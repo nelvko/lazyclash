@@ -82,6 +82,7 @@ type dashboardOptions struct {
 	TrafficHistory                  []trafficPoint
 	TrafficNow                      time.Time
 	TrafficScale                    trafficChartScale
+	overviewCardMinHeight           int // Height of the other card in a paired overview row.
 	ipInfo                          overviewIPState
 	websiteTests                    websiteTestState
 	websiteDrag                     overviewWebsiteDragState

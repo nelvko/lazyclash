@@ -133,6 +133,56 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 	}
 }
 
+func TestWebsiteCardCentersOnlySingleRowInFinalBody(t *testing.T) {
+	sites := append(app.DefaultWebsites(), app.Website{Name: "Example", URL: "https://example.org/"})
+	for _, tc := range []struct {
+		name                  string
+		width, count, columns int
+	}{
+		{"three sites beside a tall IP card", 150, 3, 3},
+		{"four sites beside a tall IP card", 150, 4, 3},
+		{"three sites in two columns", 100, 3, 2},
+		{"three sites in a standalone card", 80, 3, 3},
+		{"single site below a wrapped header", 24, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := dashboardOptions{websites: sites[:tc.count], Locale: i18n.New(i18n.English),
+				Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}},
+				ipInfo:   overviewIPState{info: app.IPInfo{IP: "203.0.113.7", ISP: strings.Repeat("Example Network ", 4)}},
+			}
+			layout := overviewLayout(o, tc.width)
+			card := findTarget(t, Model{targets: layout.cards}, "overview.card.dashboard.website.title")
+			controls := Model{targets: layout.targets}
+			header := findTarget(t, controls, "website.all")
+			if want := card.Y + len(overviewWebsiteHeading(o, overviewInnerWidth(card.W)).lines); header.Y != want {
+				t.Fatalf("header action moved to line %d, want %d", header.Y, want)
+			}
+			bodyStart, bodyEnd := header.Y+2, card.Y+card.H-1
+			first := findTarget(t, controls, overviewWebsiteDragID(sites[0]))
+			if tc.count <= tc.columns {
+				above, below := first.Y-bodyStart, bodyEnd-(first.Y+2)
+				if above < 0 || below < 0 || above-below > 1 || below-above > 1 {
+					t.Fatalf("single website row has %d body lines above and %d below", above, below)
+				}
+			} else if first.Y != bodyStart {
+				t.Fatalf("two-row grid starts on line %d, want body start %d", first.Y, bodyStart)
+			}
+			for i, site := range o.websites {
+				name := findTarget(t, controls, overviewWebsiteDragID(site))
+				result := findTarget(t, controls, websiteActionID(site))
+				if name.Y != first.Y+3*(i/tc.columns) || result.Y != name.Y+1 {
+					t.Fatalf("unexpected website positions: name %+v, result %+v", name, result)
+				}
+				nameText := ansi.Strip(ansi.Cut(layout.lines[name.Y], name.X, name.X+name.W))
+				resultText := strings.TrimSpace(ansi.Strip(ansi.Cut(layout.lines[result.Y], result.X, result.X+result.W)))
+				if nameText != site.Name || resultText != o.Locale.T("dashboard.website.test") {
+					t.Fatalf("%s hit regions contain %q and %q", site.Name, nameText, resultText)
+				}
+			}
+		})
+	}
+}
+
 func TestWebsitePreviewHeightIsIndependentOfOverflow(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 12)
 	for _, lang := range []string{i18n.Chinese, i18n.English} {

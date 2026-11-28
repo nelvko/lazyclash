@@ -37,12 +37,15 @@ func overviewLayout(o dashboardOptions, width int) dashboardBlock {
 			}
 			body.lines = append(body.lines, gap)
 		}
-		render := func(index, w int) dashboardBlock {
+		render := func(index, w int, options dashboardOptions) dashboardBlock {
 			card := cards[index]
-			return overviewNamedCard(card.id, card.render(o, w), w)
+			return overviewNamedCard(card.id, card.render(options, w), w)
 		}
 		if paired && cards[index].id != "dashboard.traffic.title" {
-			row := overviewColumns(o, render(index, columnWidth), render(index+1, columnWidth), columnWidth)
+			right := render(index+1, columnWidth, o)
+			leftOptions := o
+			leftOptions.overviewCardMinHeight = len(right.lines)
+			row := overviewColumns(o, render(index, columnWidth, leftOptions), right, columnWidth)
 			// An odd spare cell stays outside the cards, preserving equal widths.
 			if 2*columnWidth+2 < width {
 				for y := range row.lines {
@@ -52,7 +55,7 @@ func overviewLayout(o dashboardOptions, width int) dashboardBlock {
 			body.append(row)
 			index += 2
 		} else {
-			body.append(render(index, width))
+			body.append(render(index, width, o))
 			index++
 		}
 	}

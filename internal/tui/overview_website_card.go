@@ -20,11 +20,22 @@ func overviewWebsiteDragID(site app.Website) string { return overviewWebsiteDrag
 func overviewWebsiteCard(o dashboardOptions, width int) dashboardBlock {
 	inner := overviewInnerWidth(width)
 	visible := o.websites[:min(len(o.websites), websiteCapacity(inner))]
-	content := o.websiteGrid(visible, inner, panel)
-	for len(content.lines) < 5 {
+	heading := overviewWebsiteHeading(o, inner)
+	grid := o.websiteGrid(visible, inner, panel)
+	// Reserve two site rows. A taller paired card can give the body more room
+	// after the heading, its separator, and the two outer padding lines.
+	bodyHeight := max(5, o.overviewCardMinHeight-len(heading.lines)-3)
+	var content dashboardBlock
+	if len(visible) > 0 && len(visible) <= websiteColumns(inner) {
+		for range (bodyHeight - len(grid.lines)) / 2 {
+			content.blank()
+		}
+	}
+	content.append(grid)
+	for len(content.lines) < bodyHeight {
 		content.blank()
 	}
-	card := overviewPanel(o, width, overviewWebsiteHeading(o, inner), content, nil)
+	card := overviewPanel(o, width, heading, content, nil)
 	o.paintWebsiteDropArrow(&card, width, panel)
 	return card
 }
