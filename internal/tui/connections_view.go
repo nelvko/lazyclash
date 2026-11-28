@@ -287,20 +287,20 @@ func (m *Model) connectionsBody(width int) (string, []hitRegion) {
 
 func (m *Model) connectionsEmptyState() emptyStateOptions {
 	state := emptyStateOptions{Title: m.tr("connections.empty")}
-	filtered := strings.TrimSpace(m.connections.search.Value()) != ""
-	filterState := func() emptyStateOptions {
-		state := emptyStateOptions{Title: m.tr("connections.no_matches"),
-			ActionID: "conn.reset-filter", ActionLabel: m.tr("empty.clear_filters")}
-		if _, err := m.connectionMatcher(); err != nil {
-			state.Title, state.Error = m.tr("connections.invalid_regex"), true
-		}
-		return state
-	}
 	if m.connections.closedView {
-		if filtered {
-			return filterState()
-		}
 		state.Title = m.tr("connections.closed_empty")
+	}
+	if strings.TrimSpace(m.connections.search.Value()) != "" {
+		if _, err := m.connectionMatcher(); err != nil {
+			return emptyStateOptions{Title: m.tr("connections.invalid_regex"), Error: true,
+				ActionID: "conn.reset-filter", ActionLabel: m.tr("empty.clear_filters")}
+		}
+		if total, _ := m.connectionTotalCount(); total > 0 {
+			state = emptyStateOptions{Title: m.tr("connections.no_matches"),
+				ActionID: "conn.reset-filter", ActionLabel: m.tr("empty.clear_filters")}
+		}
+	}
+	if m.connections.closedView || m.coreListIdle() {
 		return state
 	}
 	if core, ok := m.coreEmptyState(); ok {
@@ -326,9 +326,6 @@ func (m *Model) connectionsEmptyState() emptyStateOptions {
 			state.ActionID, state.ActionLabel, state.Disabled = "conn.retry", m.tr("empty.retry"), m.runtime.pending
 		}
 		return state
-	}
-	if filtered {
-		return filterState()
 	}
 	return state
 }

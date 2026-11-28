@@ -111,6 +111,8 @@ func TestLogsHintsFollowEditingPauseAndFocusedControls(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := logsModel()
 		m.locale = i18n.New(language)
+		m.syncRuntime()
+		primeLogRuntime(&m)
 		m, _ = update(m, key("/"))
 		if m.contextHelp() != m.tr("navigation.logs.searching") {
 			t.Fatal("logs search advertises list shortcuts")

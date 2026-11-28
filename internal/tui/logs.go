@@ -23,6 +23,7 @@ type logsState struct {
 	search                          textinput.Model
 	editing, paused                 bool
 	active                          bool
+	live                            bool // The current log stream has completed its handshake.
 	err                             error
 	started, reconnecting           bool
 	recoveryUntil                   time.Time
@@ -88,19 +89,39 @@ func (s *logsState) canJumpToLatest() bool {
 	return s.holding || s.paused
 }
 
+func (m *Model) canToggleLogPause() bool {
+	if m.logs.paused {
+		return true // Releasing the local display snapshot never needs a stream.
+	}
+	state, _ := m.corePageState()
+	return m.snapshotReady && state == "" && m.logs.active && m.logs.live
+}
+
+func (s *logsState) canClear() bool {
+	return len(s.entries) > 0 || len(s.frozen) > 0
+}
+
 func (m *Model) resumeLogs() tea.Cmd {
 	m.logs.paused, m.logs.frozen = false, nil
 	m.resetLogsView()
-	return m.syncRuntime()
+	return nil
 }
 
 func (m *Model) reconnectLogs() tea.Cmd {
+	if m.coreListIdle() {
+		return nil
+	}
 	m.logs.startReconnect(nil)
 	return tea.Batch(m.retryRuntime(), m.refreshCoreStatus())
 }
 
 func (s *logsState) startReconnect(err error) {
-	s.reconnecting, s.err = true, err
+	s.live, s.reconnecting, s.err = false, true, err
+	s.recoveryUntil = time.Time{}
+}
+
+func (s *logsState) resetConnection() {
+	s.live, s.reconnecting, s.err = false, false, nil
 	s.recoveryUntil = time.Time{}
 }
 
@@ -108,7 +129,7 @@ func (s *logsState) connected(now time.Time) {
 	if s.reconnecting {
 		s.recoveryUntil = now.Add(logRecoveryDuration)
 	}
-	s.reconnecting, s.err = false, nil
+	s.live, s.reconnecting, s.err = true, false, nil
 }
 
 func (m *Model) logsDisplayEntries() ([]mihomo.LogEntry, uint64) {
@@ -125,6 +146,9 @@ func (m *Model) logsActivate(id string) tea.Cmd {
 	}
 	switch id {
 	case "logs.follow":
+		if !m.canToggleLogPause() {
+			return nil
+		}
 		if !m.logs.paused {
 			m.pauseLogs()
 			return nil
@@ -138,6 +162,9 @@ func (m *Model) logsActivate(id string) tea.Cmd {
 	case "logs.case", "logs.word", "logs.regex":
 		m.toggleLogFilter(id)
 	case "logs.clear":
+		if !m.logs.canClear() {
+			return nil
+		}
 		m.logs.first += uint64(len(m.logs.entries))
 		m.logs.entries, m.logs.frozen = nil, nil
 		m.logs.frozenFirst = m.logs.first

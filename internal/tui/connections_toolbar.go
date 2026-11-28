@@ -114,6 +114,9 @@ func (m *Model) connectionStatus() (string, string) {
 		}
 		return m.tr("empty.read_failed"), errorColor
 	}
+	if m.coreListIdle() {
+		return "", muted
+	}
 	if state, coreStatus := m.corePageState(); state != "" {
 		return coreStatus, muted
 	}
@@ -121,6 +124,9 @@ func (m *Model) connectionStatus() (string, string) {
 		return m.tr("connections.paused"), warning
 	}
 	if m.connectionSnapshot() == nil {
+		if m.runtime.received && m.runtime.snapshot.State == "ready" && m.runtime.snapshot.Connections != nil {
+			return m.tr("empty.loading"), muted
+		}
 		status := runtimeStatus(m.runtime.snapshot, m.runtime.received, m.runtime.pending, m.snapshot.Installed, m.locale)
 		return status, muted
 	}

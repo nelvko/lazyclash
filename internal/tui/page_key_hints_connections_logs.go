@@ -145,7 +145,10 @@ func (m *Model) logsContextHelp() string {
 	if action != "" {
 		parts = append(parts, tr("navigation.logs.action."+action))
 	}
-	parts = append(parts, tr("navigation.logs.search"), tr("navigation.logs.reconnect"))
+	parts = append(parts, tr("navigation.logs.search"))
+	if !m.coreListIdle() {
+		parts = append(parts, tr("navigation.logs.reconnect"))
+	}
 	entries, _ := m.logsDisplayEntries()
 	match, err := m.logMatcher()
 	for _, entry := range entries {
@@ -157,9 +160,11 @@ func (m *Model) logsContextHelp() string {
 	if m.logs.canJumpToLatest() {
 		parts = append(parts, tr("navigation.logs.latest"))
 	}
-	parts = append(parts, tr("navigation.logs."+state))
-	if m.focus == "logs.list" {
-		parts = append(parts, tr("navigation.logs.space."+state))
+	if m.canToggleLogPause() {
+		parts = append(parts, tr("navigation.logs."+state))
+		if m.focus == "logs.list" {
+			parts = append(parts, tr("navigation.logs.space."+state))
+		}
 	}
 	parts = append(parts, tr("navigation.logs.controls"))
 	return strings.Join(parts, " · ")

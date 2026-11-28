@@ -1,17 +1,33 @@
 package tui
 
+// An absent core or a clean stop has no live rows. Transitions, failed units
+// and unreadable snapshots still need their diagnostic or loading state.
+func (m *Model) coreListIdle() bool {
+	s := &m.snapshot
+	if !m.snapshotReady {
+		return false
+	}
+	if !s.Installed {
+		// Platforms without a service manager can still manage saved profiles.
+		return s.ServiceError == "" || s.Service.State == "unsupported"
+	}
+	return s.ServiceError == "" && s.Service.State == "inactive" && !s.Service.Active
+}
+
 // Live pages share the confirmed service state. A stopped core is not a failed
 // connection, even while the monitor stays subscribed to observe its next start.
 func (m *Model) corePageState() (state, label string) {
 	if !m.snapshotReady {
 		return "", ""
 	}
-	if !m.snapshot.Installed {
+	if !m.snapshot.Installed && m.coreListIdle() {
 		return "uninstalled", m.tr("runtime.status.not_installed")
 	}
 	if m.snapshot.ServiceError != "" {
-		label, _ = coreSummary(m.snapshot, m.locale)
-		return "unavailable", label
+		if m.snapshot.Service.State == "unknown" {
+			return "unavailable", m.tr("dashboard.status.unknown")
+		}
+		return "unavailable", m.tr("dashboard.status.unavailable")
 	}
 	switch m.snapshot.Service.State {
 	case "activating":

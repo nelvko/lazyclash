@@ -76,6 +76,10 @@ func (m *Model) providersSupported(kind providerKind) bool {
 	return ok
 }
 
+func (m *Model) canOpenProviders(kind providerKind) bool {
+	return m.snapshotReady && m.snapshot.Installed && m.snapshot.Service.Active && m.snapshot.ServiceError == "" && m.providersSupported(kind)
+}
+
 func (m *Model) readProviders(ctx context.Context, kind providerKind) (providerSnapshot, error) {
 	if kind == providerProxies {
 		b := m.backend.(proxyProviderBackend)
@@ -166,6 +170,9 @@ func (m *Model) providersVisible() bool {
 }
 
 func (m *Model) openProviders(kind providerKind) tea.Cmd {
+	if !m.canOpenProviders(kind) {
+		return nil
+	}
 	m.stopProviders()
 	if m.providers.kind != kind {
 		m.providers.search.Reset()

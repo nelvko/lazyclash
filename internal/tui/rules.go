@@ -346,9 +346,6 @@ func (m *Model) focusRule(list *rulesList, index int) {
 }
 
 func (m *Model) rulesStatus() string {
-	if state, status := m.corePageState(); state != "" {
-		return status
-	}
 	if !m.rules.received {
 		return m.tr("rules.loading")
 	}

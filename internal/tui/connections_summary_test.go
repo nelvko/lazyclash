@@ -56,7 +56,7 @@ func TestConnectionsHeaderTotalsUseResponseAndExcludeMemory(t *testing.T) {
 }
 
 func TestConnectionsHeaderTotalsDistinguishUnavailableAndEmpty(t *testing.T) {
-	for _, state := range []string{"nil", "unreceived", "unavailable", "empty"} {
+	for _, state := range []string{"nil", "unreceived", "unavailable", "empty", "zero"} {
 		t.Run(state, func(t *testing.T) {
 			m := totalsFixture(t, i18n.English)
 			switch state {
@@ -68,12 +68,18 @@ func TestConnectionsHeaderTotalsDistinguishUnavailableAndEmpty(t *testing.T) {
 				m.runtime.snapshot.State = "unavailable"
 			case "empty":
 				m.runtime.snapshot.Connections.Connections = []mihomo.Connection{}
+			case "zero":
+				m.runtime.snapshot.Connections = &mihomo.ConnectionSnapshot{}
 			}
 			for _, compact := range []bool{false, true} {
 				value := ansi.Strip(m.connectionTotals(compact))
 				if state == "empty" {
 					if !strings.Contains(value, "3.0 MiB") || !strings.Contains(value, "5.0 MiB") {
 						t.Fatalf("empty active array discarded cumulative totals: %q", value)
+					}
+				} else if state == "zero" {
+					if strings.Count(value, "0 B") != 2 || !strings.Contains(ansi.Strip(strings.Join(m.connectionTabs(80).lines, "\n")), m.tr("connections.tab_active", "0")) {
+						t.Fatalf("measured zero count or totals were hidden: %q", value)
 					}
 				} else if strings.Count(value, "--") != 2 || strings.Contains(value, "0 B") {
 					t.Fatalf("unavailable totals were displayed as observed zeroes: %q", value)

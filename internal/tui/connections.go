@@ -89,16 +89,38 @@ func (s *connectionsState) finishCloseRequest(result resultMsg) {
 	}
 }
 
-// Pause freezes this page's observation; runtime monitoring and exact-ID close
-// checks continue to use the live core snapshot.
+// A foreground service read can observe a stop or replacement before the stream
+// receives the corresponding status event and clears its previous sample.
+func (m *Model) liveConnectionSnapshot() *mihomo.ConnectionSnapshot {
+	sample := &m.runtime.snapshot
+	if !m.runtime.received || sample.State != "ready" || sample.Connections == nil {
+		return nil
+	}
+	if m.snapshotReady {
+		if state, _ := m.corePageState(); state != "" {
+			return nil
+		}
+		current, observed := m.snapshot.Service, sample.Service
+		if current.PID > 0 && observed.PID > 0 && current.PID != observed.PID {
+			return nil
+		}
+		if current.StartTimestampMonotonic > 0 && observed.StartTimestampMonotonic > 0 && current.StartTimestampMonotonic != observed.StartTimestampMonotonic {
+			return nil
+		}
+	}
+	return sample.Connections
+}
+
+// Pause freezes the displayed sample. Close actions still use the live one.
 func (m *Model) connectionSnapshot() *mihomo.ConnectionSnapshot {
-	if !m.runtime.received || m.runtime.snapshot.State != "ready" || m.runtime.snapshot.Connections == nil {
+	snapshot := m.liveConnectionSnapshot()
+	if snapshot == nil {
 		return nil
 	}
 	if m.connections.paused {
 		return m.connections.frozen
 	}
-	return m.runtime.snapshot.Connections
+	return snapshot
 }
 
 func (m *Model) displayedConnectionRates() connectionRatesState {
@@ -135,11 +157,11 @@ func (m *Model) reconcileConnections() {
 			}
 		}
 	}
-	if m.connections.detail != nil && m.runtime.snapshot.Connections != nil {
+	if snapshot := m.liveConnectionSnapshot(); m.connections.detail != nil && snapshot != nil {
 		if m.connections.detailHistorical || m.connections.detailGeneration != m.connections.history.generation {
 			return
 		}
-		for _, c := range m.runtime.snapshot.Connections.Connections {
+		for _, c := range snapshot.Connections {
 			if c.ID == m.connections.detail.ID && c.Start.Equal(m.connections.detail.Start) {
 				copy := c
 				m.connections.detail = &copy
@@ -166,10 +188,11 @@ func (m *Model) canCloseDetail() bool {
 }
 
 func (m *Model) connectionActive(connection mihomo.Connection) bool {
-	if m.runtime.snapshot.State != "ready" || m.runtime.snapshot.Connections == nil || !m.runtime.received {
+	snapshot := m.liveConnectionSnapshot()
+	if snapshot == nil {
 		return false
 	}
-	for _, c := range m.runtime.snapshot.Connections.Connections {
+	for _, c := range snapshot.Connections {
 		if c.ID == connection.ID && c.Start.Equal(connection.Start) {
 			return true
 		}
@@ -177,7 +200,8 @@ func (m *Model) connectionActive(connection mihomo.Connection) bool {
 	return false
 }
 func (m *Model) canCloseAllConnections() bool {
-	return !m.connections.closedView && m.connections.detail == nil && !m.busy && !m.quitting && m.runtime.received && m.runtime.snapshot.State == "ready" && m.runtime.snapshot.Connections != nil && len(m.runtime.snapshot.Connections.Connections) > 0
+	snapshot := m.liveConnectionSnapshot()
+	return !m.connections.closedView && m.connections.detail == nil && !m.busy && !m.quitting && snapshot != nil && len(snapshot.Connections) > 0
 }
 
 func (m *Model) canClearConnectionHistory() bool {

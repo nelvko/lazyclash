@@ -18,7 +18,7 @@ func emptyStreamModel(t *testing.T, language, page string) Model {
 	m.locale, m.page = i18n.New(language), page
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
 	m.logs = newLogsState(m.locale)
-	m.logs.active = true
+	m.logs.active, m.logs.live = true, true
 	return m
 }
 
@@ -29,11 +29,33 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 			prepare             func(*Model)
 		}{
 			{"empty", "connections.empty", "", func(*Model) {}},
-			{"filter", "connections.no_matches", "conn.reset-filter", func(m *Model) { m.connections.search.SetValue("missing") }},
-			{"stopped", "runtime.status.stopped", "core.start", func(m *Model) {
+			{"filter", "connections.no_matches", "conn.reset-filter", func(m *Model) {
+				m.runtime.snapshot.Connections.Connections = []mihomo.Connection{fixtureConnection("first", "one.example.invalid", 0)}
+				m.connections.search.SetValue("missing")
+			}},
+			{"filtered-empty", "connections.empty", "", func(m *Model) { m.connections.search.SetValue("missing") }},
+			{"uninstalled", "connections.empty", "", func(m *Model) {
+				m.snapshot.Installed = false
+			}},
+			{"stopped", "connections.empty", "", func(m *Model) {
+				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
+			}},
+			{"filtered-stopped", "connections.empty", "", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 				m.runtime.snapshot.State, m.runtime.snapshot.Connections = "stopped", nil
 				m.connections.search.SetValue("missing")
+			}},
+			{"filtered-uninstalled", "connections.empty", "", func(m *Model) {
+				m.snapshot.Installed = false
+				m.connections.search.SetValue("missing")
+			}},
+			{"invalid-regex-stopped", "connections.invalid_regex", "conn.reset-filter", func(m *Model) {
+				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
+				m.connections.regex = true
+				m.connections.search.SetValue("[")
+			}},
+			{"failed-service", "runtime.status.failed", "core.start", func(m *Model) {
+				m.snapshot.Service.State, m.snapshot.Service.Active = "failed", false
 			}},
 			{"read-failure", "empty.read_failed", "conn.retry", func(m *Model) {
 				m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "connection source unavailable"
@@ -46,6 +68,11 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 			{"closed-history", "connections.closed_empty", "", func(m *Model) {
 				m.connections.closedView = true
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
+				m.connections.search.SetValue("missing")
+			}},
+			{"invalid-regex-archive", "connections.invalid_regex", "conn.reset-filter", func(m *Model) {
+				m.connections.closedView, m.connections.regex = true, true
+				m.connections.search.SetValue("[")
 			}},
 		} {
 			t.Run(language+"/"+test.name, func(t *testing.T) {
@@ -76,7 +103,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 		}{
 			{"empty", "empty.logs.none", "", func(*Model) {}},
 			{"filter", "logs.no_matches", "logs.reset-filters", func(m *Model) { m.logs.level = 2 }},
-			{"stopped", "runtime.status.stopped", "", func(m *Model) {
+			{"stopped", "empty.logs.none", "", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 				m.logs.err, m.logs.reconnecting = errors.New("old stream failure"), true
 				m.logs.search.SetValue("missing")
@@ -85,7 +112,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 				m.logs.err, m.logs.reconnecting = errors.New("log source unavailable"), true
 				m.logs.search.SetValue("missing")
 			}},
-			{"opening", "logs.opening", "", func(m *Model) { m.logs.active = false }},
+			{"opening", "logs.opening", "", func(m *Model) { m.logs.live = false }},
 			{"paused-empty", "logs.display_paused", "", func(m *Model) {
 				m.pauseLogs()
 				m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "arrived while paused"}})
@@ -237,6 +264,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 					m.width, m.height, m.focus = size[0], size[1], "content"
 					switch condition {
 					case "filter":
+						m.runtime.snapshot.Connections.Connections = []mihomo.Connection{fixtureConnection("first", "one.example.invalid", 0)}
 						m.connections.search.SetValue("missing")
 					case "failure":
 						m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "source unreadable"
@@ -265,7 +293,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 						t.Fatal("making room for an empty state truncated the toolbar")
 					}
 					state := m.connectionsEmptyState()
-					if state.ActionID == "" {
+					if condition != "stopped" && state.ActionID == "" {
 						t.Fatal("test did not exercise an empty state with a recovery action")
 					}
 					m, _ = update(m, special(tea.KeyPgDown))
@@ -273,7 +301,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 						t.Fatal("empty list swallowed PgDn instead of scrolling its document")
 					}
 					m, _ = update(m, special(tea.KeyEnd))
-					if plain := ansi.Strip(m.screen); !strings.Contains(plain, state.Title) || !hasAction(m.targets, state.ActionID) {
+					if plain := ansi.Strip(m.screen); !strings.Contains(plain, state.Title) || state.ActionID != "" && !hasAction(m.targets, state.ActionID) {
 						t.Fatalf("empty reason or action was unreachable at %v:\n%s", size, plain)
 					}
 					assertCanvas(t, m.screen, size[0], size[1])

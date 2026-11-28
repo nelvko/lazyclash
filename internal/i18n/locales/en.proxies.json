@@ -9,7 +9,7 @@
   "proxies.uninstalled": "Install Mihomo to browse proxy groups.",
   "proxies.stopped": "Start Mihomo to browse current proxy groups.",
   "proxies.unavailable": "Current proxy groups are unavailable. Check the API diagnostic.",
-  "proxies.no_groups": "The core returned no proxy groups for this mode.",
+  "proxies.no_groups": "No proxy groups",
   "proxies.empty_group": "This group has no members.",
   "proxies.no_selection": "No current selection",
   "proxies.members": "%d options",

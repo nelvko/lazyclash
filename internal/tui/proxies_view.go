@@ -59,6 +59,9 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 		return finish()
 	}
 	if !m.proxiesReady() {
+		if m.coreListIdle() {
+			return finishEmpty(emptyStateOptions{Title: m.tr("proxies.no_groups")})
+		}
 		if state, ok := m.coreEmptyState(); ok {
 			return finishEmpty(state)
 		}

@@ -61,7 +61,7 @@ func (m *Model) pageHeader() pageHeader {
 		if m.proxiesReady() && !m.proxiesDirect() && !m.proxiesNarrow() && m.hasExpandedProxyGroups() {
 			h.titleAction = headerAction{id: "proxies.collapse_all", label: tr("proxies.collapse_all"), enabled: !m.quitting}
 		}
-		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.providersSupported(providerProxies)})
+		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providerProxies)})
 	case "profiles":
 		h.actions = []headerAction{{"profiles.update-all", tr("header.updateAll"), "↻", len(m.profiles()) > 0}}
 	case "connections":
@@ -76,26 +76,26 @@ func (m *Model) pageHeader() pageHeader {
 		}
 		h.actions = []headerAction{{"conn.pause", pause, compact, m.canPauseConnections()}, bulk}
 	case "rules":
-		h.actions = []headerAction{{"rules.providers", tr("providers.title.rules"), "≡", m.providersSupported(providerRules)}}
+		h.actions = []headerAction{{"rules.providers", tr("providers.title.rules"), "≡", m.canOpenProviders(providerRules)}}
 	case "logs":
 		follow, compact := tr("logs.pause_display"), "Ⅱ"
-		if !m.logs.active && !m.logs.reconnecting {
-			h.summary = tr("header.connecting")
-		}
 		if m.logs.paused {
-			h.summary = tr("header.paused")
 			follow, compact = tr("logs.resume_display"), "▶"
 		}
-		h.actions = []headerAction{{"logs.clear", tr("logs.clear"), "×", true}, {"logs.follow", follow, compact, true}}
+		h.actions = []headerAction{{"logs.clear", tr("logs.clear"), "×", m.logs.canClear()}, {"logs.follow", follow, compact, m.canToggleLogPause()}}
 		if !m.snapshotReady {
 			h.summary, _ = m.logsStatus()
-			h.actions = nil
+		} else if m.coreListIdle() {
+			return h
 		} else if state, status := m.corePageState(); state != "" {
 			h.summary = status
-			h.actions = []headerAction{{"logs.clear", tr("logs.clear"), "×", true}}
 			if id, label := m.corePageAction(); id != "" {
-				h.actions = append(h.actions, headerAction{id, label, "", true})
+				h.actions = append(h.actions, headerAction{id, label, "▶", true})
 			}
+		} else if m.logs.paused {
+			h.summary = tr("header.paused")
+		} else if !m.logs.live && !m.logs.reconnecting {
+			h.summary = tr("header.connecting")
 		}
 	}
 	return h

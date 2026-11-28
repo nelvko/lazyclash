@@ -77,6 +77,7 @@ func (m *Model) stopRuntime() {
 		task.finish()
 	}
 	m.runtime.active, m.runtime.pending, m.logs.active = false, false, false
+	m.logs.live = false
 	m.logs.recoveryUntil = time.Time{}
 }
 
@@ -293,8 +294,9 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		}
 		retainRunningVersion(&current, &m.snapshot)
 		changed := event.Instance != m.runtime.instance
-		if changed {
-			m.logs.recoveryUntil = time.Time{}
+		idle := current.State == "stopped" || current.State == "uninstalled"
+		if changed || idle {
+			m.logs.resetConnection()
 		}
 		if changed || current.State != "ready" {
 			*s = current
@@ -328,12 +330,14 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		if current.State == "uninstalled" {
 			m.snapshot.Installed, m.snapshot.ConfigReady, m.snapshot.Service.Active = false, false, false
 		}
-		if current.State == "stopped" || current.State == "uninstalled" {
+		if idle {
+			m.logs.paused, m.logs.frozen = false, nil
 			m.snapshot.Groups, m.snapshot.Proxies = nil, nil
 			m.runtime.history.clear()
+		} else if current.State != "ready" {
+			m.logs.startReconnect(nil)
 		}
 		if current.State != "ready" {
-			m.logs.startReconnect(nil)
 			m.runtime.chartScale.lowSince = time.Time{}
 		}
 		m.runtime.history.observeSnapshot(m.snapshot)

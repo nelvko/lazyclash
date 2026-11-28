@@ -524,7 +524,7 @@ def main():
         elif args.mode == "no-profile":
             terminal.wait("Running")
             terminal.key(b"2")
-            terminal.wait("The core returned no proxy groups for this mode.")
+            terminal.wait("No proxy groups")
             terminal.exit()
         elif args.mode == "runtime-settings":
             if not all(value and 1024 <= value <= 65535 for value in
@@ -672,7 +672,7 @@ def main():
             cli("stop")
             cli("rules", success=False)
             terminal.key(b"g")
-            terminal.wait("Core stopped")
+            terminal.wait("No effective rules")
             terminal.wait_absent("needle.example.invalid")
             cli("start")
             terminal.key(b"g")
@@ -753,7 +753,7 @@ def main():
 
             cli("stop")
             cli("logs", "--lines", "1", "--duration", "1s", success=False)
-            terminal.wait("Core stopped")
+            terminal.wait("Capture ended")
             stopped = json.loads(cli("status", "--json"))["Service"]
             if stopped["Active"] or stopped["State"] != "inactive":
                 raise AssertionError("Log capture ended without the dedicated service stopping")

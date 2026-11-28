@@ -42,6 +42,8 @@ func headerModel(page string, width, height int) Model {
 	m.rules.received = true
 	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: sampleRules()}
 	m.logs.paused = true
+	m.logs.live = true
+	m.appendLogs([]mihomo.LogEntry{{Message: "Header fixture"}})
 	m.layout()
 	return m
 }

@@ -9,7 +9,7 @@
   "proxies.uninstalled": "安装 Mihomo 后即可浏览代理组。",
   "proxies.stopped": "启动 Mihomo 后即可浏览当前代理组。",
   "proxies.unavailable": "无法读取当前代理组，请查看 API 诊断。",
-  "proxies.no_groups": "内核在当前模式下未返回代理组。",
+  "proxies.no_groups": "暂无策略组",
   "proxies.empty_group": "此代理组没有成员。",
   "proxies.no_selection": "暂无当前选择",
   "proxies.members": "%d 项",

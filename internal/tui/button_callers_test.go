@@ -21,6 +21,10 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					m.page, m.focus = "logs", "logs.follow"
 					m.snapshot.Installed, m.snapshot.Service.Active = true, true
 					m.snapshot.Service.State = "active"
+					m.syncRuntime()
+					primeLogRuntime(m)
+					m.acceptRuntimeEvent(logSessionEvent("fixture entry"))
+					defer m.stopRuntime()
 					m.layout()
 					return m.screen, m.targets
 				}},

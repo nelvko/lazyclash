@@ -16,7 +16,7 @@ import (
 func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, size := range [][2]int{{80, 24}, {60, 18}} {
-			for _, state := range []string{"empty", "no matches", "stopped", "failed", "invalid search"} {
+			for _, state := range []string{"empty", "no matches", "uninstalled", "stopped", "failed", "read failure while stopped", "invalid search"} {
 				t.Run(fmt.Sprintf("%s/%v/%s", language, size, state), func(t *testing.T) {
 					m := rulesModel(t, &fakeBackend{})
 					m.locale = i18n.New(language)
@@ -29,12 +29,15 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 					case "no matches":
 						m.rules.search.SetValue("unmatched query")
 						want, action = "rules.no_matches", "rules.empty.clear"
-					case "stopped":
+					case "uninstalled", "stopped":
+						m.snapshot.Installed = state == "stopped"
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
-						m.rules.snapshot = app.RuleSnapshot{State: "stopped"}
+						m.rules.snapshot = app.RuleSnapshot{State: state}
 						m.rules.search.SetValue("unmatched query")
-						want, action = "runtime.status.stopped", "core.start"
-					case "failed":
+					case "failed", "read failure while stopped":
+						if state == "read failure while stopped" {
+							m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
+						}
 						m.rules.snapshot = app.RuleSnapshot{State: "unavailable"}
 						m.rules.err = errors.New("rule read diagnostic")
 						m.rules.search.SetValue("unmatched query")
@@ -53,6 +56,9 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 					if action != "" && !hasAction(body.targets, action) {
 						t.Fatalf("missing recovery action %s: %+v", action, body.targets)
 					}
+					if action == "" && len(body.targets) != 0 {
+						t.Fatalf("unexpected empty-list action: %+v", body.targets)
+					}
 					assertRulesProxyEmptyCentered(t, body.lines, body.targets, g.width, g.height)
 					m.layout()
 					assertCanvas(t, m.screen, size[0], size[1])
@@ -66,7 +72,7 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, size := range [][2]int{{80, 24}, {60, 18}} {
-			for _, state := range []string{"empty", "no matches", "stopped", "failed", "direct", "empty group"} {
+			for _, state := range []string{"empty", "no matches", "uninstalled", "stopped", "failed", "direct", "empty group"} {
 				t.Run(fmt.Sprintf("%s/%v/%s", language, size, state), func(t *testing.T) {
 					m, backend := proxiesModel(t, size[0], size[1])
 					m.locale = i18n.New(language)
@@ -80,10 +86,10 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 					case "no matches":
 						m.proxies.search.SetValue("unmatched query")
 						want, action = "proxies.search_no_match", "proxies.empty.clear"
-					case "stopped":
+					case "uninstalled", "stopped":
+						m.snapshot.Installed = state == "stopped"
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 						m.proxies.search.SetValue("unmatched query")
-						want, action = "runtime.status.stopped", "core.start"
 					case "failed":
 						m.snapshot.APIError = "proxy read diagnostic"
 						m.proxies.search.SetValue("unmatched query")
@@ -105,6 +111,9 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 					if action != "" && !hasAction(hits, action) {
 						t.Fatalf("missing recovery action %s: %+v", action, hits)
 					}
+					if hasAction(hits, "card.install") || hasAction(hits, "core.start") {
+						t.Fatalf("unexpected core action in proxy directory: %+v", hits)
+					}
 					if state != "empty group" {
 						assertRulesProxyEmptyCentered(t, strings.Split(body, "\n"), hits, g.width, g.height)
 					}
@@ -119,6 +128,25 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 					assertRegions(t, m.targets, size[0], size[1])
 				})
 			}
+		}
+	}
+}
+
+func TestIdleRulesListImmediatelyDropsRowsFromThePreviousProcess(t *testing.T) {
+	for _, installed := range []bool{false, true} {
+		m := rulesModel(t, &fakeBackend{})
+		m.rules.search.SetValue("one.example.invalid")
+		if len(m.filteredRules()) != 1 {
+			t.Fatal("expected a cached, filtered row before the core stopped")
+		}
+		m.snapshot.Installed = installed
+		m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
+		m.layout()
+		if m.ruleCount() != "" || len(m.filteredRules()) != 0 || hasAction(m.targets, "rule.0") {
+			t.Fatal("stopped core exposed a previous process's rule count or row")
+		}
+		if _, ok := m.selectRule("rule.0"); ok || m.rulesEmptyState().Title != m.tr("rules.empty") {
+			t.Fatal("stopped core retained the old rule as a keyboard target")
 		}
 	}
 }

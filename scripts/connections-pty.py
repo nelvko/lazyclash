@@ -777,7 +777,8 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(words["connections.confirm_all_title"])
         preview.capture(terminal, output, "close-all-confirmation", args)
         terminal.key(b"y")
-        terminal.wait(words["connections.no_matches"])
+        terminal.wait(words["connections.empty"])
+        wait_count(terminal, 0, 0)
         assert words["connections.close_all_requested"] not in terminal.screen.text(), "routine success unexpectedly opened a toast"
         search(terminal, "")
         terminal.wait(words["connections.empty"])

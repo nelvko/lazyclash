@@ -249,6 +249,9 @@ func (m *Model) logsPrefix(width int) dashboardBlock {
 	if m.dashboardOptions().BodyTopRows == 0 {
 		b = m.logsToolbar(width, m.filterToolbarRows(width))
 	}
+	if m.coreListIdle() {
+		return b
+	}
 	state, status := m.corePageState()
 	if state != "" {
 		b.lines = append(b.lines, themed(cellCrop(status, width), muted, bg, false))
@@ -256,12 +259,27 @@ func (m *Model) logsPrefix(width int) dashboardBlock {
 			b.lines = append(b.lines, themed(cellCrop(m.tr("logs.ended"), width), muted, bg, false))
 		}
 	}
-	if m.logs.err != nil && state == "" {
-		value := m.tr("logs.unavailable", m.localizeError(m.logs.err))
+	if detail := m.logsFailure(); detail != "" {
+		value := m.tr("logs.unavailable", detail)
 		lines := strings.Split(wrapText(themed(value, errorColor, bg, false), max(1, width)), "\n")
 		b.lines = append(b.lines, lines[:min(2, len(lines))]...)
 	}
 	return b
+}
+
+func (m *Model) logsFailure() string {
+	// The ownership check can fail before a log socket exists.
+	if m.snapshot.ServiceError != "" {
+		return m.locale.Diagnostic(m.snapshot.ServiceError, m.snapshot.ServiceDiagnostic)
+	}
+	if m.logs.err != nil {
+		return m.localizeError(m.logs.err)
+	}
+	s := &m.runtime.snapshot
+	if (s.State == "unavailable" || s.State == "unsupported") && s.Error != "" {
+		return m.locale.Diagnostic(s.Error, s.Diagnostic)
+	}
+	return ""
 }
 
 func (m *Model) logsCapacity(width int) int {
@@ -283,6 +301,12 @@ func (m *Model) logsStatus() (string, string) {
 		}
 		return m.tr("empty.read_failed"), errorColor
 	}
+	if m.coreListIdle() {
+		if len(m.logs.entries) > 0 {
+			return m.tr("logs.ended"), muted
+		}
+		return "", ""
+	}
 	if state, status := m.corePageState(); state != "" {
 		return status, muted
 	}
@@ -295,7 +319,7 @@ func (m *Model) logsStatus() (string, string) {
 	if m.logs.paused {
 		return m.tr("logs.display_paused"), warning
 	}
-	if !m.logs.active {
+	if !m.logs.live {
 		return m.tr("logs.opening"), muted
 	}
 	if len(m.logs.entries) == 0 {
@@ -389,7 +413,8 @@ func (m *Model) logsFooter(width int, status, color string) dashboardBlock {
 
 func (m *Model) logsEmptyState() emptyStateOptions {
 	entries, _ := m.logsDisplayEntries()
-	if len(entries) == 0 {
+	idle := m.coreListIdle()
+	if len(entries) == 0 && !idle {
 		if core, ok := m.coreEmptyState(); ok {
 			if core.ActionID != "snapshot.retry" {
 				// The page header owns the installed core's recovery controls;
@@ -399,18 +424,22 @@ func (m *Model) logsEmptyState() emptyStateOptions {
 			return core
 		}
 	}
-	if state, _ := m.corePageState(); m.logs.err != nil && state == "" {
-		// Reconnect remains in the page header instead of adding a duplicate
-		// target to the empty viewport.
-		return emptyStateOptions{Title: m.tr("empty.read_failed"), Detail: m.localizeError(m.logs.err), Error: true}
+	if state, _ := m.corePageState(); !idle && state == "" {
+		// Ctrl+R reconnects the stream without discarding the retained log.
+		if detail := m.logsFailure(); detail != "" {
+			return emptyStateOptions{Title: m.tr("empty.read_failed"), Detail: detail, Error: true}
+		}
 	}
 	if _, err := m.logMatcher(); err != nil {
 		return emptyStateOptions{Title: m.tr("logs.invalid_regex"), Error: true,
 			ActionID: "logs.reset-filters", ActionLabel: m.tr("empty.clear_filters")}
 	}
-	if strings.TrimSpace(m.logs.search.Value()) != "" || m.logs.level != 0 {
+	if idle && len(entries) == 0 {
+		return emptyStateOptions{Title: m.tr("empty.logs.none")}
+	}
+	if m.logFilterActive() {
 		state := emptyStateOptions{Title: m.tr("logs.no_matches"), ActionID: "logs.reset-filters", ActionLabel: m.tr("empty.clear_filters")}
-		if core, ok := m.coreEmptyState(); ok && len(entries) > 0 {
+		if core, ok := m.coreEmptyState(); ok && !idle && len(entries) > 0 {
 			state.Detail = core.Title + " · " + m.tr("logs.ended")
 		}
 		return state
@@ -418,7 +447,7 @@ func (m *Model) logsEmptyState() emptyStateOptions {
 	if m.logs.paused {
 		return emptyStateOptions{Title: m.tr("logs.display_paused")}
 	}
-	if !m.logs.active && !m.logs.reconnecting {
+	if !m.logs.live && !m.logs.reconnecting {
 		return emptyStateOptions{Title: m.tr("logs.opening")}
 	}
 	return emptyStateOptions{Title: m.tr("empty.logs.none")}

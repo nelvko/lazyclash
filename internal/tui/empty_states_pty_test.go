@@ -110,7 +110,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
 	m.rules.active, m.rules.received = true, true
 	m.rules.snapshot = app.RuleSnapshot{State: "ready"}
-	m.logs.active = true
+	m.logs.active, m.logs.live = true, true
 	if c.state == "filtered" {
 		m.rules.snapshot.Rules = []mihomo.Rule{{Index: 0, Type: "Domain", Payload: "fixture.example.invalid", Proxy: "DIRECT", Size: -1}}
 		m.rules.search.SetValue("missing")
@@ -128,7 +128,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 	if c.state == "failed" {
 		m.rules.snapshot.State, m.rules.err = "unavailable", errors.New("Fixture rule source unavailable")
 		m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "Fixture connection source unavailable"
-		m.logs.err, m.logs.reconnecting = errors.New("Fixture log source unavailable"), true
+		m.logs.startReconnect(errors.New("Fixture log source unavailable"))
 		m.snapshot.APIError = "Fixture proxy source unavailable"
 	}
 	if c.state == "initial-failed" {
@@ -171,12 +171,10 @@ func (f *emptyStatesPTYModel) selectCase() {
 			state = m.logsEmptyState()
 		case "proxies":
 			switch c.state {
-			case "empty":
+			case "empty", "stopped":
 				state.Title = m.tr("proxies.no_groups")
 			case "filtered":
 				state.Title = m.tr("proxies.search_no_match")
-			case "stopped":
-				state.Title = m.tr("runtime.status.stopped")
 			case "failed":
 				state.Title = m.tr("empty.proxies.failed")
 			}

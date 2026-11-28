@@ -26,6 +26,10 @@ type rulesList struct {
 	matchErr    error
 }
 
+func (m *Model) rulesReady() bool {
+	return m.rules.received && m.rules.snapshot.State == "ready" && !m.coreListIdle()
+}
+
 func (m *Model) rulesList() *rulesList {
 	source := m.rules.snapshot.Rules
 	var first *mihomo.Rule
@@ -33,7 +37,7 @@ func (m *Model) rulesList() *rulesList {
 		first = &source[0]
 	}
 	search := ruleSearch{strings.TrimSpace(m.rules.search.Value()), m.rules.caseSensitive, m.rules.wholeWord, m.rules.regex}
-	ready := m.rules.received && m.rules.snapshot.State == "ready"
+	ready := m.rulesReady()
 	if list := m.rules.list; list != nil && list.first == first && list.count == len(source) && list.ready == ready && list.search == search {
 		return list
 	}

@@ -46,6 +46,34 @@ func (b *panelProvidersBackend) Snapshot(ctx context.Context) (app.Snapshot, err
 	return b.fakeBackend.Snapshot(ctx)
 }
 
+func TestProviderEntryRequiresAnActiveCore(t *testing.T) {
+	for _, kind := range []providerKind{providerProxies, providerRules} {
+		for _, installed := range []bool{false, true} {
+			m := headerModel(string(kind), 120, 32)
+			id := string(kind) + ".providers"
+			hit := findTarget(t, m, id)
+			m.snapshot.Installed = installed
+			m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
+			m.layout()
+			if m.pageHeader().enabled(id) || hasAction(m.targets, id) || hasAction(m.focusTargets(), id) {
+				t.Fatalf("offline %s entry remained active", kind)
+			}
+			m, _ = click(m, hit)
+			if cmd := m.activate(id); cmd != nil || m.providers.open {
+				t.Fatalf("offline %s entry opened its modal", kind)
+			}
+			m.snapshot.Installed = true
+			m.snapshot.Service.State, m.snapshot.Service.Active = "active", true
+			m.snapshot.APIError = "independent proxy directory error"
+			m.layout()
+			if !m.pageHeader().enabled(id) || !hasAction(m.targets, id) || m.activate(id) == nil || !m.providers.open {
+				t.Fatalf("running core blocked its separate %s provider API", kind)
+			}
+			m.stopProviders()
+		}
+	}
+}
+
 func proxyProviderPanelModel(t *testing.T) (Model, *panelProvidersBackend) {
 	t.Helper()
 	m, original := proxiesModel(t, 160, 45)

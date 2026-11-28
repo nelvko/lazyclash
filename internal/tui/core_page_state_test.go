@@ -10,9 +10,12 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
-func TestStoppedPagesOfferStartAndDoNotReportReconnecting(t *testing.T) {
+func TestIdleCorePagesShowTheirOwnEmptyLists(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, page := range []string{"logs", "rules", "connections", "proxies"} {
+		for page, title := range map[string]string{
+			"logs": "empty.logs.none", "rules": "rules.empty",
+			"connections": "connections.empty", "proxies": "proxies.no_groups",
+		} {
 			t.Run(language+"/"+page, func(t *testing.T) {
 				m := themeSample("overview-running")
 				m.locale = i18n.New(language)
@@ -22,35 +25,44 @@ func TestStoppedPagesOfferStartAndDoNotReportReconnecting(t *testing.T) {
 				m.rules.received, m.rules.snapshot = true, app.RuleSnapshot{State: "stopped"}
 				m.logs = newLogsState(m.locale)
 				m.logs.reconnecting = true
-				m.layout()
-				plain := ansi.Strip(m.screen)
-				if !strings.Contains(plain, m.tr("runtime.status.stopped")) || !hasAction(m.targets, "core.start") {
-					t.Fatalf("stopped page lost its state or Start action:\n%s", plain)
-				}
-				for _, misleading := range []string{m.tr("logs.reconnecting"), m.tr("logs.opening"), m.tr("header.connecting")} {
-					if strings.Contains(plain, misleading) {
-						t.Fatalf("stopped page advertises %q:\n%s", misleading, plain)
+				for _, installed := range []bool{true, false} {
+					m.snapshot.Installed = installed
+					m.layout()
+					plain := ansi.Strip(m.screen)
+					if !strings.Contains(plain, m.tr(title)) {
+						t.Fatalf("installed=%t: missing list status %q:\n%s", installed, m.tr(title), plain)
 					}
-				}
-				if hasAction(m.targets, "rules.retry") || hasAction(m.targets, "logs.retry") || hasAction(m.targets, "logs.follow") {
-					t.Fatal("stopped page retained its live retry/follow controls")
-				}
-				m.focus = "core.start"
-				if m.contextHelp() != m.tr("navigation.default") {
-					t.Fatal("Start action advertised an unrelated list or refresh shortcut")
-				}
-				m.snapshot.Installed = false
-				m.rules.snapshot.State, m.runtime.snapshot.State = "uninstalled", "uninstalled"
-				m.layout()
-				if !hasAction(m.targets, "card.install") || hasAction(m.targets, "core.start") {
-					t.Fatalf("uninstalled page did not replace Start with Install: %+v", m.targets)
-				}
-				m.focus = "card.install"
-				if m.contextHelp() != m.tr("navigation.default") {
-					t.Fatal("Install action advertised an unrelated list or refresh shortcut")
+					for _, id := range []string{"core.start", "card.install", "rules.retry", "logs.retry", "logs.follow"} {
+						if hasAction(m.targets, id) {
+							t.Errorf("installed=%t: idle list offers %s", installed, id)
+						}
+					}
+					for _, key := range []string{"logs.reconnecting", "logs.opening", "header.connecting"} {
+						if strings.Contains(plain, m.tr(key)) {
+							t.Errorf("installed=%t: idle list advertises %q", installed, m.tr(key))
+						}
+					}
 				}
 			})
 		}
+	}
+}
+
+func TestIdleListRequiresAConfirmedCoreState(t *testing.T) {
+	m := themeSample("overview-running")
+	m.snapshot.Service.Active, m.snapshot.Service.State = false, "failed"
+	if m.coreListIdle() {
+		t.Fatal("a failed service was treated as a normal stop")
+	}
+	m.snapshot.Installed = false
+	m.snapshot.ServiceError = "fixture service inspection failed"
+	state, ok := m.coreEmptyState()
+	if m.coreListIdle() || !ok || !state.Error || !strings.Contains(state.Detail, m.snapshot.ServiceError) {
+		t.Fatalf("service inspection failure was hidden: %+v", state)
+	}
+	m.snapshot.Service.State = "unsupported"
+	if !m.coreListIdle() {
+		t.Fatal("an absent core on a platform without a service manager should have empty lists")
 	}
 }
 
@@ -66,7 +78,7 @@ func TestStoppedLogsRetainHistoryAndResumeLiveState(t *testing.T) {
 		t.Fatalf("stopping lost retained history or its stale-data label:\n%s", plain)
 	}
 	m.snapshot.Service.Active, m.snapshot.Service.State = true, "active"
-	m.logs.reconnecting = false
+	m.logs.reconnecting, m.logs.live = false, true
 	m.layout()
 	if plain := ansi.Strip(m.screen); strings.Contains(plain, m.tr("runtime.status.stopped")) || !strings.Contains(plain, m.tr("logs.capturing")) {
 		t.Fatalf("running log stream retained the stopped state:\n%s", plain)

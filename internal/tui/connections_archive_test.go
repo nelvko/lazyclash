@@ -42,6 +42,83 @@ func archiveObserve(m *Model, connections []mihomo.Connection, at time.Time) {
 	m.layout()
 }
 
+func TestConnectionsInactiveListKeepsSearchAndArchiveWithoutLiveSample(t *testing.T) {
+	for _, installed := range []bool{true, false} {
+		m, archived := archiveFixture(t, &fakeBackend{})
+		m.width, m.height = 160, 40
+		// A service observation can arrive before the runtime feed clears its
+		// previous sample. The archive already contains one completed request.
+		m.snapshot.Installed = installed
+		m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
+		m.layout()
+		toolbar := ansi.Strip(strings.Join(m.connectionsToolbar(130, m.connectionToolbarRows(130)).lines, "\n"))
+		if !strings.Contains(toolbar, m.tr("connections.tab_active", "--")) || !strings.Contains(toolbar, m.tr("connections.tab_closed", "1")) ||
+			!hasAction(m.targets, "conn.search") || !hasAction(m.targets, "conn.closed") || len(m.filteredConnections()) != 0 {
+			t.Fatalf("inactive list showed a stale sample or lost its controls: %s", toolbar)
+		}
+		if status, _ := m.connectionStatus(); status != "" || strings.Count(ansi.Strip(m.connectionTotals(false)), "--") != 2 ||
+			m.canCloseAllConnections() || m.canPauseConnections() || m.connectionActive(m.runtime.snapshot.Connections.Connections[0]) {
+			t.Fatal("inactive list retained live metrics, status, or actions")
+		}
+		m.connectionActivate("conn.closed")
+		m.connections.search.SetValue("absent.example.invalid")
+		if state := m.connectionsEmptyState(); state.Title != m.tr("connections.no_matches") || state.ActionID != "conn.reset-filter" {
+			t.Fatal("searching existing archive records did not distinguish no matches from an empty archive")
+		}
+		m.connections.search.SetValue(archived.Metadata.Host)
+		if visible := m.filteredConnections(); len(visible) != 1 || visible[0].ID != archived.ID {
+			t.Fatal("local archive lost its searchable row after live sampling stopped")
+		}
+	}
+}
+
+func TestConnectionsForegroundServiceObservationGuardsLiveSample(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		update  func(*app.Snapshot)
+		visible bool
+	}{
+		{"same process", func(*app.Snapshot) {}, true},
+		{"unreported PID", func(s *app.Snapshot) { s.Service.PID = 0 }, true},
+		{"unreported start time", func(s *app.Snapshot) { s.Service.StartTimestampMonotonic = 0 }, true},
+		{"failed service", func(s *app.Snapshot) { s.Service.State, s.Service.Active = "failed", false }, false},
+		{"service read error", func(s *app.Snapshot) { s.ServiceError = "service query failed" }, false},
+		{"new PID", func(s *app.Snapshot) { s.Service.PID++ }, false},
+		{"reused PID", func(s *app.Snapshot) { s.Service.StartTimestampMonotonic++ }, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			m, archived := archiveFixture(t, &fakeBackend{})
+			m.runtime.snapshot.Service.StartTimestampMonotonic = 1000
+			current := m.snapshot
+			current.Service, current.ServiceObservedAt = m.runtime.snapshot.Service, time.Now()
+			test.update(&current)
+			m.adoptSnapshot(current)
+			m.layout()
+			live := m.runtime.snapshot.Connections.Connections[0]
+			if (len(m.filteredConnections()) == 1) != test.visible || m.connectionActive(live) != test.visible ||
+				m.canCloseAllConnections() != test.visible || m.canPauseConnections() != test.visible {
+				t.Fatal("list or actions used a different observation from the confirmed service")
+			}
+			if _, known := m.connectionTotalCount(); known != test.visible || strings.Contains(ansi.Strip(m.connectionTotals(false)), "--") == test.visible {
+				t.Fatal("live counts or totals did not follow the observation")
+			}
+			if !test.visible {
+				m.connectionActivate("conn.close-all")
+				if m.connections.confirming || hasAction(m.targets, "conn.close-all") {
+					t.Fatal("the old sample offered to close connections on the current service")
+				}
+				if status, _ := m.connectionStatus(); status == m.tr("runtime.status.live") {
+					t.Fatal("a superseded connection sample was reported live")
+				}
+			}
+			m.connectionActivate("conn.closed")
+			if rows := m.filteredConnections(); len(rows) != 1 || rows[0].ID != archived.ID {
+				t.Fatal("a foreground service read changed the local archive")
+			}
+		})
+	}
+}
+
 func TestConnectionsArchiveTabsSearchAndKeyboardPreserveQuery(t *testing.T) {
 	m, first := archiveFixture(t, &fakeBackend{})
 	m.connections.search.SetValue("ONE.EXAMPLE.INVALID")

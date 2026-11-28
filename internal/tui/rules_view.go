@@ -18,7 +18,7 @@ func (m *Model) ruleSearchWidth(width int) int {
 }
 
 func (m *Model) ruleSearchFieldWidth(width int) int {
-	if m.rules.received && m.rules.snapshot.State == "ready" {
+	if m.rulesReady() {
 		// Reserve the widest filtered count so typing does not move the frame.
 		countWidth := 2*len(strconv.Itoa(len(m.rules.snapshot.Rules))) + 3
 		if width-countWidth-2 >= 12 {
@@ -29,7 +29,7 @@ func (m *Model) ruleSearchFieldWidth(width int) int {
 }
 
 func (m *Model) ruleCount() string {
-	if !m.rules.received || m.rules.snapshot.State != "ready" {
+	if !m.rulesReady() {
 		return ""
 	}
 	total := len(m.rules.snapshot.Rules)
@@ -204,13 +204,6 @@ func (m *Model) rulesBodyWindow(width, start, height int) ruleBodyWindow {
 }
 
 func (m *Model) rulesEmptyState() emptyStateOptions {
-	coreState := func() (emptyStateOptions, bool) {
-		state, ok := m.coreEmptyState()
-		if ok && state.Error && state.ActionID == "" {
-			state.ActionID, state.ActionLabel = "rules.retry", m.tr("rules.retry_label")
-		}
-		return state, ok
-	}
 	// Snapshot errors take priority over search, including a ready snapshot
 	// whose refresh failed before it returned any rows.
 	detail := ""
@@ -219,16 +212,23 @@ func (m *Model) rulesEmptyState() emptyStateOptions {
 	} else if m.rules.snapshot.Error != "" {
 		detail = m.locale.Diagnostic(m.rules.snapshot.Error, m.rules.snapshot.Diagnostic)
 	}
-	if detail != "" {
-		if state, ok := coreState(); ok {
+	idle := m.coreListIdle()
+	if !idle && (detail != "" || !m.rules.received || m.rules.snapshot.State != "ready" || len(m.rules.snapshot.Rules) == 0) {
+		if state, ok := m.coreEmptyState(); ok {
+			if state.Error && state.ActionID == "" {
+				state.ActionID, state.ActionLabel = "rules.retry", m.tr("rules.retry_label")
+			}
 			return state
 		}
+	}
+	if detail != "" {
 		return emptyStateOptions{Title: m.tr("empty.rules.failed"), Detail: detail, Error: true,
 			ActionID: "rules.retry", ActionLabel: m.tr("rules.retry_label")}
 	}
-	if !m.rules.received || m.rules.snapshot.State != "ready" || len(m.rules.snapshot.Rules) == 0 {
-		if state, ok := coreState(); ok {
-			return state
+	if idle {
+		switch m.rules.snapshot.State {
+		case "", "ready", "uninstalled", "stopped":
+			return emptyStateOptions{Title: m.tr("rules.empty")}
 		}
 	}
 	if !m.rules.received {

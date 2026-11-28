@@ -518,7 +518,7 @@ def run_suite(args, parser):
             (output / "profiles-header.txt").write_text(terminal.screen.text())
 
             terminal.key(b"2")
-            terminal.wait("Core not installed")
+            terminal.wait("No proxy groups")
             terminal.settle()
             proxy_header = "\n".join(terminal.screen.text().splitlines()[:3])
             assert "Proxies" in proxy_header, "proxy header lost its page title"
