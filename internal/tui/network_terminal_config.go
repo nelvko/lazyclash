@@ -56,7 +56,7 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 		state = "unsupported"
 	}
 	d.pair(m.tr("network.terminalConfig.state"), m.tr("terminal.state."+state))
-	if state == "conflict" && status.Detail != "" {
+	if (state == "conflict" || state == "error") && status.Detail != "" {
 		d.line(clean(m.locale.Diagnostic(status.Detail, status.Diagnostic)))
 	}
 	if command := pendingActivationCommand(status); command != "" {

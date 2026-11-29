@@ -99,10 +99,11 @@ func TestOverviewControlStatesRemainExplicit(t *testing.T) {
 		Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}},
 		Mode:         app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
 	}}
+	o.Snapshot.TerminalProxy.State = "off"
 	block := overviewNetworkCard(o, 56)
 	plain := ansi.Strip(strings.Join(block.lines, "\n"))
-	if hasAction(block.targets, "tun.toggle") || !strings.Contains(plain, "TUN") || !strings.Contains(plain, "Unsupported") || strings.Contains(plain, "System proxy") || !hasAction(block.targets, "network.tunConfig") {
-		t.Fatal("network card hid capability information, mixed in desktop controls, or made unavailable TUN actionable")
+	if hasAction(block.targets, "tun.toggle") || strings.Contains(plain, "TUN") || strings.Contains(plain, "Unsupported") || strings.Contains(plain, "System proxy") || !hasAction(block.targets, "network.configure") {
+		t.Fatal("network card must show only available capabilities and one settings entry")
 	}
 	o.Busy = true
 	core := overviewCoreCard(o, 56)

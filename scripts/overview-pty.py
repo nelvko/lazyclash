@@ -232,28 +232,20 @@ def check_network_modal(terminal, title, profile):
 
 def inspect_network_editors(preview, terminal, output, words, profile, scenario, args):
     edit = words["dashboard.network.configure"]
+    focus_control(terminal, edit)
+    point = terminal.screen.setting_control(words["dashboard.overview.network"], edit)
+    assert point, "network card missing its settings shortcut"
+    click_point(terminal, point)
+    terminal.wait(words["terminal.title"])
+    sections = [("terminal", words["terminal.title"], words["network.terminalConfig.title"])]
     if scenario == "pending":
-        primary, tun = words["terminal.title"], words["dashboard.network.tun"]
-        focus_control(terminal, "○ " + words["dashboard.network.off"])
-        saved = "● " + words["tun.saved_state"] % words["dashboard.control.on"]
-        for title, label in ((primary, edit), (tun, saved), (tun, edit)):
-            terminal.key(b"\t")
-            terminal.settle()
-            x, y = terminal.screen.setting_control(title, label)
-            assert "›" in terminal.screen.cells[y][max(0, x-3):x], "Tab did not reach " + title + " / " + label
-    for section, heading, title in (
-            ("terminal", words["terminal.title"], words["network.terminalConfig.title"]),
-            ("tun", words["dashboard.network.tun"], words["network.tunConfig.title"])):
-        if section == "tun":
-            terminal.resize(40, 16)
-            terminal.settle()
-            # Tab scrolls the next setting into the short viewport.
-            terminal.key(b"\t")
-        cancel = words["profiles.close"] if section == "tun" and scenario != "pending" else words["ports.cancel"]
-        focus_control(terminal, edit)
-        point = terminal.screen.setting_control(heading, edit)
-        assert point is not None, "network edit action missing for " + heading
+        sections.append(("tun", words["dashboard.network.tun"], words["network.tunConfig.title"]))
+    for section, heading, title in sections:
+        terminal.settle()
+        point = terminal.screen.setting_control(heading, "❯")
+        assert point, "missing settings detail: " + heading
         click_point(terminal, point)
+        cancel = words["ports.cancel"]
         terminal.wait(title)
         terminal.wait(cancel)
         if section == "terminal":
@@ -285,7 +277,8 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             click_point(terminal, point)
         else:
             terminal.key(b"\x1b")
-        terminal.wait_absent(title)
+        # The settings row's Enter hint uses the same text as the dialog title.
+        terminal.wait_absent(words["network.terminalConfig.save"] if section == "terminal" else words["network.tunConfig.policy"])
         terminal.settle()
         # Keyboard activation reopens the editor that the mouse entered.
         terminal.key(b"\r")
@@ -293,6 +286,9 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         terminal.wait(cancel)
         terminal.key(b"\x1b")
         terminal.settle()
+    terminal.key(b"\x1b")
+    terminal.settle()
+    assert focused(terminal, edit), "Esc did not return to the network card shortcut"
 
 
 def subscription_allowance(terminal):
@@ -337,37 +333,16 @@ def inspect_network_card(terminal, outline, words, scenario):
     card_rows = ["".join(row[x:right]) for row in terminal.screen.cells[y:bottom]]
     card_text = "\n".join(card_rows)
     edit = words["dashboard.network.configure"]
-    assert card_text.count(edit) == 2, "both network sections need their own editor"
+    assert card_text.count(edit) == 1, "network card needs one settings entry"
+    title = words["dashboard.overview.network"]
+    assert any(title in line and edit in line for line in card_rows), "configuration must be in the header"
+    assert words["terminal.title"] in card_text, "fixture shell must always remain visible"
+    assert (words["dashboard.network.tun"] in card_text) == (scenario == "pending"), card_text
     for hidden in ("127.0.0.1:", "17897", words["dashboard.field.systemProxy"]):
         assert hidden not in card_text, "network summary retained " + hidden
-    terminal_title, tun_title = words["terminal.title"], words["dashboard.network.tun"]
-    terminal_x, terminal_y = text_point(terminal, terminal_title)
-    tun_x, tun_y = text_point(terminal, tun_title)
-    assert x < terminal_x == tun_x < right and y < terminal_y < tun_y < bottom, "settings must line up down the card"
-    assert not "".join(terminal.screen.cells[tun_y-1][x+1:right-1]).strip(), "missing blank row between settings"
-    terminal_state = "○ " + words["dashboard.network.off"]
-    tun_state = ("● " + words["tun.saved_state"] % words["dashboard.control.on"]
-                 if scenario == "pending" else words["dashboard.network.unsupported"])
-    columns = []
-    for title, title_y, end_y, state in ((terminal_title, terminal_y, tun_y-1, terminal_state),
-                                          (tun_title, tun_y, bottom-1, tun_state)):
-        state_at = terminal.screen.setting_control(title, state)
-        edit_at = terminal.screen.setting_control(title, edit)
-        assert state_at and edit_at, (title, state, edit)
-        state_x, state_y = state_at
-        edit_x, edit_y = edit_at
-        assert title_y <= state_y <= edit_y < end_y and x < state_x < right and x < edit_x < right, (state_at, edit_at)
-        if outline["width"] >= 60:
-            assert state_y == edit_y == title_y, "wide setting must fit on one row: " + title
-        if title_y == state_y:
-            assert terminal_x < state_x, "state must follow the setting name: " + title
-        if state_y == edit_y:
-            assert state_x < edit_x, "configuration must follow the setting state: " + title
-        columns.append((state_x, edit_x))
-    assert columns[0] == columns[1], "the two settings must align their states and configuration controls"
     if scenario == "pending":
-        tun_text = " ".join("".join(row[x+1:right-1]).strip() for row in terminal.screen.cells[tun_y+1:bottom-1])
-        assert words["dashboard.overview.tunActual"] % words["dashboard.control.off"] in tun_text, "actual state missing beneath TUN"
+        # The saved policy is on, but this running core reports TUN off.
+        assert card_text.count(words["tun.notApplied"]) == 1, card_text
 
 
 def inspect_row_cards(preview, terminal, output, width, height, words, profile, scenario, args):

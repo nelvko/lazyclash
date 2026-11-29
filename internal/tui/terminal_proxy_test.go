@@ -68,13 +68,19 @@ func TestTerminalProxyInstallationFailureDoesNotSaveSuccess(t *testing.T) {
 }
 
 func TestOverviewTerminalProxyShowsDesiredAndAppliedSeparately(t *testing.T) {
-	for state, label := range map[string]string{"uninstalled": "notSetUp", "incomplete": "incomplete", "conflict": "conflict", "off": "off", "on": "on", "pending": "pending", "enabling": "enabling", "disabling": "disabling", "unsupported": "unsupported", "error": "syncError"} {
+	for state, label := range map[string]string{"uninstalled": "notSetUp", "incomplete": "incomplete", "conflict": "conflict", "off": "off", "on": "applied", "pending": "pending", "enabling": "enabling", "disabling": "disabling", "unsupported": "unsupported", "error": "syncError"} {
 		o := dashboardOptions{Snapshot: hostTUNBackend().snapshot}
 		o.Snapshot.TerminalProxy = shellintegration.Status{State: state, Desired: state == "pending", Pending: state == "pending", ActivationCommand: "source '/private/example/bash.sh'"}
 		for _, width := range []int{16, 40, 100} {
 			card := overviewNetworkCard(o, width)
 			assertCanvas(t, strings.Join(card.lines, "\n"), width, len(card.lines))
 			assertRegions(t, card.targets, width, len(card.lines))
+			if state == "unsupported" {
+				if hasAction(card.targets, "terminal.toggle") || strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), o.Locale.T("terminal.title")) {
+					t.Fatal("unsupported shell exposed a terminal proxy control")
+				}
+				continue
+			}
 			if width >= 100 && !strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), o.Locale.T("dashboard.network."+label)) {
 				t.Fatalf("lost %s state", state)
 			}

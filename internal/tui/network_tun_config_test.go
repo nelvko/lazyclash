@@ -19,10 +19,10 @@ func TestNetworkTUNDraftRequiresSaveAndHostConfirmation(t *testing.T) {
 	}
 	m := ready(b)
 	defer m.stopRuntime()
-	m.width, m.height, m.focus = 120, 32, "network.tunConfig"
+	m.width, m.height, m.page, m.focus = 120, 32, "settings", "network.tunDetails"
 	open := func() {
 		t.Helper()
-		m.openNetworkConfig("tun")
+		m.activate(m.focus)
 		m.layout()
 		if !m.ports.open || m.ports.tunEnabled != m.snapshot.TUN {
 			t.Fatal("TUN settings did not open with the saved policy")
@@ -32,7 +32,7 @@ func TestNetworkTUNDraftRequiresSaveAndHostConfirmation(t *testing.T) {
 	open()
 	m, _ = click(m, findTarget(t, m, "tun.policy"))
 	m, _ = update(m, key("esc"))
-	if m.ports.open || m.focus != "network.tunConfig" || len(changes) != 0 {
+	if m.ports.open || m.focus != "network.tunDetails" || len(changes) != 0 {
 		t.Fatal("cancelling a TUN edit applied it or lost the originating control")
 	}
 	open()
@@ -47,7 +47,7 @@ func TestNetworkTUNDraftRequiresSaveAndHostConfirmation(t *testing.T) {
 		t.Fatal("enabling TUN bypassed the confirmation or changed observed state")
 	}
 	m, _ = update(m, key("esc"))
-	if m.focus != "network.tunConfig" || m.form != "" || len(changes) != 0 {
+	if m.focus != "network.tunDetails" || m.form != "" || len(changes) != 0 {
 		t.Fatal("cancelling host confirmation applied the policy or lost focus")
 	}
 	open()
@@ -68,7 +68,7 @@ func TestNetworkTUNDraftRequiresSaveAndHostConfirmation(t *testing.T) {
 		t.Fatal("disabling did not start the asynchronous TUN update")
 	}
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if m.form != "" || m.ports.open || m.focus != "network.tunConfig" || len(changes) != 2 || changes[1] || m.snapshot.TUN {
+	if m.form != "" || m.ports.open || m.focus != "network.tunDetails" || len(changes) != 2 || changes[1] || m.snapshot.TUN {
 		t.Fatalf("disabling: form=%q, open=%t, focus=%q, writes=%v, saved=%t", m.form, m.ports.open, m.focus, changes, m.snapshot.TUN)
 	}
 }
@@ -95,7 +95,7 @@ func TestNetworkTUNShowsObservedStateAndRestrictsEditing(t *testing.T) {
 			m := ready(b)
 			defer m.stopRuntime()
 			m.locale = i18n.New(lang)
-			m.focus = "network.tunConfig"
+			m.page, m.focus = "settings", "network.tunDetails"
 			m.snapshot.TUN, m.snapshot.Service.Active, m.snapshot.Service.State = true, true, "active"
 			actual := false
 			m.snapshot.TUNActual = &actual

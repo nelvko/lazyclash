@@ -54,6 +54,10 @@ func (m *Model) pageHeader() pageHeader {
 	tr := m.tr
 	h := pageHeader{}
 	switch m.page {
+	case "settings":
+		if m.settingsShortcut == "settings.network" {
+			h.actions = []headerAction{{"network.returnOverview", tr("dashboard.website.back"), "‹", !m.quitting}}
+		}
 	case "proxies":
 		if m.width >= 50 {
 			h.leading = m.proxyModeActions()

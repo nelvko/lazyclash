@@ -296,6 +296,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 		Groups:  []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}},
 		Desired: app.DesiredState{Known: true, Running: false}, Drift: drift,
 	}
+	snapshot.TerminalProxy.State = "off"
 	for _, width := range []int{112, 87, 72} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			o := dashboardOptions{Height: 45, GuideDismissed: true, Snapshot: snapshot, Runtime: liveRuntime(), RuntimeReceived: true}
@@ -305,7 +306,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 			for _, word := range strings.Fields(strings.ReplaceAll(ansi.Strip(body), "│", " ")) {
 				words[word]++
 			}
-			for _, value := range []string{o.Locale.T("dashboard.field.connections"), "↑ Upload", "↓ Download", "1.0 MiB", "2.0 MiB", "2.0 KiB/s", "4.0 KiB/s", "16.0 MiB", "Unsupported", "Installed version: v1.20.0", "Running version: v1.19.33", "Restart to use the installed version", o.Locale.T("dashboard.core.stopRequested")} {
+			for _, value := range []string{o.Locale.T("dashboard.field.connections"), "↑ Upload", "↓ Download", "1.0 MiB", "2.0 MiB", "2.0 KiB/s", "4.0 KiB/s", "16.0 MiB", "Installed version: v1.20.0", "Running version: v1.19.33", "Restart to use the installed version", o.Locale.T("dashboard.core.stopRequested")} {
 				for _, word := range strings.Fields(value) {
 					if words[word] == 0 {
 						t.Errorf("overview lost word %q from detail %q", word, value)
@@ -315,7 +316,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 			}
 			assertCanvas(t, body, width, len(rows))
 			assertRegions(t, hits, width, len(rows))
-			for id, label := range map[string]string{"card.profiles": o.Locale.T("dashboard.overview.profilesAction"), "network.primaryConfig": o.Locale.T("dashboard.network.configure"), "network.tunConfig": o.Locale.T("dashboard.network.configure"), "card.proxies": o.Locale.T("dashboard.overview.proxiesAction")} {
+			for id, label := range map[string]string{"card.profiles": o.Locale.T("dashboard.overview.profilesAction"), "network.configure": o.Locale.T("dashboard.network.configure"), "card.proxies": o.Locale.T("dashboard.overview.proxiesAction")} {
 				found := false
 				for _, hit := range hits {
 					if hit.ID == id {

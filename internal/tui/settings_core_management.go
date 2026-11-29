@@ -8,16 +8,16 @@ import (
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 )
 
-func (m *Model) openCoreSettings() {
+func (m *Model) openOverviewSettings(section, target string) {
 	m.browsePage("settings")
-	m.settingsFromOverview = true
+	m.settingsShortcut = section
 	m.settingsPointerFocus = false
-	m.focus = "install" // The installed version row opens version details.
+	m.focus = target
 
 	o := m.navigationOptions()
 	left, _, _ := settingsColumns(o, dashboardBodyWidth(o))
 	for _, card := range left.cards {
-		if card.ID == "settings.core" {
+		if card.ID == section {
 			// Reveal the section from its heading if it is taller than the viewport.
 			card.H = min(card.H, max(1, dashboardGeometry(o).height))
 			m.revealBodyTarget(card)

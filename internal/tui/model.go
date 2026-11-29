@@ -156,7 +156,7 @@ type Model struct {
 	tooltip               tooltipState
 	settingsTab           coreSettingsTab
 	settingsPointerFocus  bool
-	settingsFromOverview  bool
+	settingsShortcut      string // Section opened from the overview.
 	tunFocus              string
 	guideSkipped          bool
 	scroll, total         int
@@ -1052,7 +1052,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.navigate(navPages()[int(key[0]-'1')])
 			break
 		}
-		if key == "esc" && m.settingsFromOverview && !m.sidebarOpen {
+		if key == "esc" && m.settingsShortcut != "" && !m.sidebarOpen {
 			m.navigate("overview")
 			break
 		}
@@ -1502,7 +1502,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		return m.openNetworkConfig("proxy")
 	case "core.manage":
 		if m.page == "overview" && m.snapshotReady && m.snapshot.Installed && !m.busy && !m.quitting {
-			m.openCoreSettings()
+			m.openOverviewSettings("settings.core", "install")
 		}
 		return nil
 	case "core.checkUpdate":
@@ -1572,10 +1572,33 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 			m.openPageSelectionMenu("overview", id, d)
 		}
 		return nil
-	case "network.primaryConfig":
-		return m.openNetworkConfig("terminal")
-	case "network.tunConfig":
-		return m.openNetworkConfig("tun")
+	case "network.configure":
+		o := m.navigationOptions()
+		if m.pageSelectionMenuAvailable("overview") && o.networkConfigAvailable() {
+			m.focus = id
+			target := "network.tunDetails"
+			if o.hasTerminalNetworkSetting() {
+				target = "network.terminalDetails"
+			}
+			m.openOverviewSettings("settings.network", target)
+		}
+		return nil
+	case "network.terminalDetails", "network.tunDetails":
+		o := m.navigationOptions()
+		if m.pageSelectionMenuAvailable("settings") && o.networkConfigAvailable() {
+			if id == "network.terminalDetails" && o.hasTerminalNetworkSetting() {
+				return m.openNetworkConfig("terminal")
+			}
+			if id == "network.tunDetails" && o.Snapshot.Capabilities.TUN.Supported {
+				return m.openNetworkConfig("tun")
+			}
+		}
+		return nil
+	case "network.returnOverview":
+		if m.pageSelectionMenuAvailable("settings") && m.settingsShortcut == "settings.network" {
+			m.navigate("overview")
+		}
+		return nil
 	case "logo":
 		return m.startLogoPulse()
 	}

@@ -51,7 +51,7 @@ func (m *Model) rememberPageView() {
 
 // Browsing changes the page while retaining ownership of the navigation keys.
 func (m *Model) browsePage(page string) {
-	m.settingsFromOverview = false
+	m.settingsShortcut = ""
 	if m.providers.open {
 		m.providersActivate("providers.back")
 	}
@@ -224,6 +224,9 @@ func (m *Model) enterContent() {
 	m.sidebarOpen = false
 	targets := m.contentTargets()
 	remembered := m.restoredContentFocus(m.pageViews[m.page])
+	if m.page == "overview" && remembered == "network.configure" && !m.navigationOptions().networkConfigAvailable() {
+		remembered = "overview.card.dashboard.overview.network"
+	}
 	if m.page == "overview" && m.inlineInstallVisible() {
 		if m.wizard.step == stepConfirm && m.wizard.focus == "back" {
 			// Preflight may have discovered an existing core while the user was away.

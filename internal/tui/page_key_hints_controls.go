@@ -236,8 +236,14 @@ func (m *Model) settingsContextHelp() string {
 		label = "navigation.controls.editPorts"
 	case "core.checkUpdate":
 		label = "core_update.check"
-	case "network.primaryConfig", "network.tunConfig":
+	case "network.configure":
 		label = "dashboard.network.configure"
+	case "network.terminalDetails":
+		label = "network.terminalConfig.title"
+	case "network.tunDetails":
+		label = "network.tunConfig.title"
+	case "network.returnOverview":
+		label = "dashboard.website.back"
 	case "card.profiles":
 		label = "navigation.controls.openProfiles"
 	case "card.proxies":

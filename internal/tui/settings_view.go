@@ -99,19 +99,23 @@ const (
 func settingsColumns(o dashboardOptions, width int) (left, right dashboardBlock, leftWidth int) {
 	stack := func(cardWidth int, sections ...func(dashboardOptions, int) dashboardBlock) dashboardBlock {
 		var column dashboardBlock
-		for i, section := range sections {
-			if i > 0 {
+		for _, section := range sections {
+			card := section(o, cardWidth)
+			if len(card.lines) == 0 {
+				continue
+			}
+			if len(column.lines) > 0 {
 				column.blank()
 			}
-			column.append(section(o, cardWidth))
+			column.append(card)
 		}
 		return column
 	}
 	if width < settingsColumnsMinWidth {
-		return stack(width, settingsInterface, settingsMihomo, settingsCore), dashboardBlock{}, width
+		return stack(width, settingsInterface, settingsMihomo, settingsCore, settingsNetwork), dashboardBlock{}, width
 	}
 	leftWidth = (width - settingsColumnGap) / 2
-	left = stack(leftWidth, settingsInterface, settingsCore)
+	left = stack(leftWidth, settingsInterface, settingsCore, settingsNetwork)
 	right = settingsMihomo(o, width-leftWidth-settingsColumnGap)
 	return left, right, leftWidth
 }

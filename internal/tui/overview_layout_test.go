@@ -30,7 +30,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 	commonOwners := map[string]string{
 		"core.manage": "dashboard.control.core", "core.toggle": "dashboard.control.core",
 		"mode.rule": "dashboard.control.routingMode", "mode.global": "dashboard.control.routingMode", "mode.direct": "dashboard.control.routingMode", "card.proxies": "dashboard.control.routingMode",
-		"card.profiles": "dashboard.profile.title", "tun.toggle": "dashboard.overview.network", "network.primaryConfig": "dashboard.overview.network",
+		"card.profiles": "dashboard.profile.title", "tun.toggle": "dashboard.overview.network", "network.configure": "dashboard.overview.network",
 		"ip.refresh":  "dashboard.overview.ipInfo",
 		"website.all": "dashboard.website.title", "website.add": "dashboard.website.title",
 	}
@@ -390,7 +390,8 @@ func TestOverviewNetworkMovesAddressesToDetailsAndKeepsControllerMetadataSafe(t 
 				Installed: true, MixedPort: 17890, Controller: "http://private-user:private-password@127.0.0.1:19090/private-path?token=private-token#private-fragment",
 			}}
 			card := func() string { return ansi.Strip(strings.Join(overviewNetworkCard(o, 100).lines, "\n")) }
-			if value := card(); strings.Contains(value, "127.0.0.1:") || !hasAction(overviewNetworkCard(o, 100).targets, "network.primaryConfig") {
+			o.Snapshot.TerminalProxy.State = "off"
+			if value := card(); strings.Contains(value, "127.0.0.1:") || !hasAction(overviewNetworkCard(o, 100).targets, "network.configure") {
 				t.Fatalf("network overview retained detail addresses or lost its settings entry: %s", value)
 			}
 			for _, secret := range []string{"private-user", "private-password", "private-path", "private-token", "private-fragment"} {
@@ -421,39 +422,65 @@ func TestOverviewNetworkMovesAddressesToDetailsAndKeepsControllerMetadataSafe(t 
 	}
 }
 
-func TestOverviewNetworkSeparatesSavedAndObservedHostTUN(t *testing.T) {
+func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
+	on, off := true, false
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		t.Run(language, func(t *testing.T) {
-			locale := i18n.New(language)
-			actual := false
-			o := dashboardOptions{Locale: locale, Snapshot: app.Snapshot{
-				Installed: true, TUN: true, TUNActual: &actual, TUNError: "Host TUN differs from its saved policy",
-				Service:      service.Status{Active: true, State: "active"},
-				Capabilities: app.Capabilities{Scope: "system", Runtime: app.Capability{Supported: true}, TUN: app.Capability{Supported: true}},
-			}}
-			card := func() string { return ansi.Strip(strings.Join(overviewNetworkCard(o, 100).lines, "\n")) }
-			if value := card(); !strings.Contains(value, locale.T("tun.saved_state", locale.T("dashboard.control.on"))) || !strings.Contains(value, locale.T("dashboard.overview.tunActual", locale.T("dashboard.control.off"))) || !strings.Contains(value, o.Snapshot.TUNError) || !hasAction(overviewNetworkCard(o, 100).targets, "tun.toggle") {
-				t.Fatalf("host TUN mismatch lost saved/observed distinction, scope or recovery action: %s", value)
-			}
-			for _, missing := range []string{"no observation", "service error", "API error"} {
-				o.Snapshot.TUNActual, o.Snapshot.ServiceError, o.Snapshot.APIError = &actual, "", ""
-				switch missing {
-				case "no observation":
-					o.Snapshot.TUNActual = nil
-				case "service error":
-					o.Snapshot.ServiceError = "Service unavailable"
-				case "API error":
+		for _, tc := range []struct {
+			name, service, label, indicator string
+			policy                          bool
+			actual                          *bool
+			apiError, serviceError, pending bool
+		}{
+			{name: "confirmed on", service: "active", label: "dashboard.network.on", indicator: "●", policy: true, actual: &on},
+			{name: "confirmed off", service: "active", label: "dashboard.network.off", indicator: "○", actual: &off},
+			{name: "enable not applied", service: "active", label: "tun.notApplied", indicator: "●", policy: true, actual: &off},
+			{name: "disable not applied", service: "active", label: "tun.notApplied", indicator: "○", actual: &on},
+			{name: "no observation", service: "active", label: "dashboard.status.unknown", policy: true},
+			{name: "API error", service: "active", label: "dashboard.status.unknown", policy: true, actual: &on, apiError: true},
+			{name: "service error", service: "active", label: "dashboard.status.unknown", policy: true, actual: &on, serviceError: true},
+			{name: "start will enable", service: "inactive", label: "tun.onNextStart", indicator: "●", policy: true},
+			{name: "stopped and off", service: "inactive", label: "dashboard.network.off", indicator: "○"},
+			{name: "applying with drift", service: "active", label: "tun.applying", indicator: "◌", policy: true, actual: &off, pending: true},
+			{name: "applying without observation", service: "active", label: "tun.applying", indicator: "◌", policy: true, pending: true},
+		} {
+			t.Run(language+"/"+tc.name, func(t *testing.T) {
+				o := dashboardOptions{Locale: i18n.New(language), Snapshot: hostTUNBackend().snapshot}
+				o.Snapshot.Service = service.Status{Active: tc.service == "active", State: tc.service}
+				o.Snapshot.TUN, o.Snapshot.TUNActual = tc.policy, tc.actual
+				if tc.apiError {
 					o.Snapshot.APIError = "Controller unavailable"
 				}
-				if value := card(); !strings.Contains(value, locale.T("dashboard.overview.tunActual", locale.T("dashboard.status.unknown"))) || strings.Contains(value, locale.T("dashboard.overview.tunActual", locale.T("dashboard.control.on"))) || strings.Contains(value, locale.T("dashboard.overview.tunActual", locale.T("dashboard.control.off"))) {
-					t.Fatalf("%s presented saved or stale TUN as observed: %s", missing, value)
+				if tc.serviceError {
+					o.Snapshot.ServiceError = "Manager unavailable"
 				}
-			}
-			o.Busy = true
-			if len(overviewNetworkCard(o, 100).targets) != 0 {
-				t.Fatal("busy network card retained an actionable control")
-			}
-		})
+				if tc.pending {
+					o.PendingOperation = "tun"
+				}
+
+				card := overviewNetworkCard(o, 100)
+				var rows []string
+				for _, line := range card.lines {
+					if text := strings.TrimSpace(ansi.Strip(line)); text != "" {
+						rows = append(rows, text)
+					}
+				}
+				label := o.Locale.T(tc.label)
+				if len(rows) != 3 || rows[1] != o.Locale.T("dashboard.network.tun") ||
+					!strings.HasSuffix(rows[2], label) || tc.indicator != "" && rows[2] != tc.indicator+" "+label {
+					t.Fatalf("want one TUN status %q and indicator %q, got %q", label, tc.indicator, rows)
+				}
+
+				// A mismatch can occur in either direction. Toggling reverses the saved
+				// host policy, including when runtime and saved values disagree.
+				if tc.indicator == "○" || tc.indicator == "●" {
+					control, _ := o.overviewSwitch("tun.toggle")
+					intent, ok := control.Intent()
+					if !ok || intent == tc.policy || !hasAction(card.targets, "tun.toggle") {
+						t.Fatalf("cannot reverse saved TUN policy %t through its switch", tc.policy)
+					}
+				}
+			})
+		}
 	}
 }
 

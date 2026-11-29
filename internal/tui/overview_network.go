@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"cmp"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -10,79 +12,126 @@ import (
 )
 
 type overviewNetworkSetting struct {
-	title   string
-	status  overviewControl
-	config  overviewControl
-	command overviewControl
-	notes   []string
+	title  string
+	status overviewControl
+	extra  overviewControl // Optional shell activation command.
+}
+
+func (o dashboardOptions) hasTerminalNetworkSetting() bool {
+	state := o.Snapshot.TerminalProxy.State
+	return state != "" && state != "unsupported"
+}
+
+func (o dashboardOptions) networkConfigAvailable() bool {
+	return o.Snapshot.Installed && !o.Busy && !o.StateUnavailable &&
+		(o.hasTerminalNetworkSetting() || o.Snapshot.Capabilities.TUN.Supported)
 }
 
 func overviewNetworkCard(o dashboardOptions, width int) dashboardBlock {
 	inner := overviewInnerWidth(width)
-	settings := []overviewNetworkSetting{overviewTerminalSetting(o), overviewTUNSetting(o)}
-	nameWidth, controlsWidth := 0, 0
-	for _, setting := range settings {
-		nameWidth = max(nameWidth, ansi.StringWidth(setting.title))
-		controlsWidth = max(controlsWidth, ansi.StringWidth(setting.status.face)+2+ansi.StringWidth(setting.config.face))
+	var settings []overviewNetworkSetting
+	if o.hasTerminalNetworkSetting() {
+		settings = append(settings, overviewTerminalSetting(o))
 	}
-	statusX := nameWidth + 2
-	if statusX+controlsWidth > inner {
-		statusX = 0
+	if o.Snapshot.Capabilities.TUN.Supported {
+		settings = append(settings, overviewTUNSetting(o))
 	}
-	var content dashboardBlock
-	for i, setting := range settings {
-		if i > 0 {
-			content.blank()
+	title := overviewHeading(o, o.Locale.T("dashboard.overview.network"))
+	heading := overviewLabelControl(o, inner, title, overviewControlButton{
+		id: "network.configure", label: o.Locale.T("dashboard.network.configure"), enabled: o.networkConfigAvailable(),
+	}, buttonText)
+	if len(settings) == 0 {
+		// Keep the header height on narrow cards when its unavailable action disappears.
+		headerRows := len(heading.lines)
+		heading = overviewTextBlock([]string{title}, inner)
+		for len(heading.lines) < headerRows {
+			heading.blank()
 		}
-		content.append(setting.render(inner, statusX))
 	}
-	title := overviewTextBlock([]string{overviewHeading(o, o.Locale.T("dashboard.overview.network"))}, inner)
-	return overviewPanel(o, width, title, content, nil)
+	body := overviewNetworkBody(o, settings, inner, o.overviewCardMinHeight-len(heading.lines)-3)
+	return overviewPanel(o, width, heading, body, nil)
 }
 
-func (s overviewNetworkSetting) render(width, statusX int) dashboardBlock {
-	b := overviewTextBlock([]string{s.title}, width)
-	y := 0
-	if statusX == 0 {
-		y = len(b.lines)
-	}
-	s.status.place(&b, statusX, y, width)
-	configX := max(0, width-ansi.StringWidth(s.config.face))
-	if statusX+ansi.StringWidth(s.status.face)+2 > configX {
-		y = len(b.lines)
-	}
-	s.config.place(&b, configX, y, width)
-	if s.command.face != "" {
-		s.command.place(&b, statusX, len(b.lines), width)
-	}
-	// Put observations under the visible state, past its focus gutter and padding.
-	if len(s.notes) > 0 {
-		indent := min(statusX+3, max(0, width-2))
-		for _, line := range overviewTextBlock(s.notes, width-indent).lines {
-			b.lines = append(b.lines, strings.Repeat(" ", indent)+line)
+func overviewNetworkBody(o dashboardOptions, settings []overviewNetworkSetting, width, minHeight int) dashboardBlock {
+	// Reserve a consistent width for a compact switch in either layout.
+	const gap = 2
+	tr := o.Locale.T
+	switchWidth := ansi.StringWidth(tr("dashboard.network.tun")) + ansi.StringWidth(tr("dashboard.network.off")) + 6
+	minColumn := max(switchWidth, ansi.StringWidth(tr("terminal.title")))
+	const maxSettings = 3
+	height := max(3, minHeight)
+	stackFields := width < switchWidth+ansi.StringWidth(tr("terminal.title"))+1
+	if width < maxSettings*minColumn+(maxSettings-1)*gap {
+		// Reserve room for three rows, separators and the optional shell command.
+		height = max(7, height)
+		if stackFields {
+			height = max(10, height)
 		}
+	}
+	if len(settings) == 0 {
+		key := "dashboard.status.unavailable"
+		if o.StateUnavailable {
+			key = "dashboard.status.unknown"
+		}
+		notice := themed(o.Locale.T(key), muted, panel, o.Dim)
+		return centerContentBlock(overviewTextBlock([]string{notice}, width), width, height)
+	}
+
+	var group dashboardBlock
+	cellWidth := (width - (len(settings)-1)*gap) / len(settings)
+	if len(settings) == 1 || cellWidth >= minColumn {
+		var columns []dashboardBlock
+		for _, setting := range settings {
+			cell := dashboardBlock{lines: []string{cellCrop(setting.title, cellWidth)}}
+			cell.append(networkControlRow(setting.status, cellWidth))
+			if setting.extra.face != "" {
+				cell.append(networkControlRow(setting.extra, cellWidth))
+			}
+			columns = append(columns, centerContentBlock(cell, cellWidth, len(cell.lines)))
+		}
+		group = joinDashboardBlocks(gap, columns...)
+		// In columns all switches are on the same row, above the optional command.
+		slices.SortStableFunc(group.targets, func(a, b hitRegion) int { return cmp.Compare(a.Y, b.Y) })
+	} else {
+		// Present a compact list with shared label and state columns on small terminals.
+		listWidth := min(34, width)
+		nameWidth := 0
+		for _, setting := range settings {
+			nameWidth = max(nameWidth, ansi.StringWidth(setting.title))
+		}
+		statusX := max(nameWidth+1, min(listWidth/2, listWidth-switchWidth))
+		for i, setting := range settings {
+			if i > 0 {
+				group.blank()
+			}
+			if stackFields {
+				group.lines = append(group.lines, cellCrop(setting.title, listWidth))
+				group.append(networkControlRow(setting.status, listWidth))
+			} else {
+				row := networkControlRow(setting.status, listWidth-statusX)
+				row.lines[0] = cellPad(cellPad(setting.title, statusX)+row.lines[0], listWidth)
+				for j := range row.targets {
+					row.targets[j].X += statusX
+				}
+				group.append(row)
+			}
+			if setting.extra.face != "" {
+				extra := networkControlRow(setting.extra, listWidth)
+				group.append(centerContentBlock(extra, listWidth, 1))
+			}
+		}
+	}
+	return centerContentBlock(group, width, height)
+}
+
+// A summary face always occupies one row. Full status and diagnostics live in settings.
+func networkControlRow(control overviewControl, width int) dashboardBlock {
+	face := cellCrop(control.face, width)
+	b := dashboardBlock{lines: []string{face}}
+	if w := ansi.StringWidth(face); control.id != "" && w > 0 {
+		b.targets = []hitRegion{{ID: control.id, W: w, H: 1}}
 	}
 	return b
-}
-
-func networkAction(o dashboardOptions, id, label string, enabled bool) overviewControl {
-	opts := dashboardButtonOptions(id, o, false, panel)
-	opts.Disabled = !enabled
-	if !o.PlainButtons {
-		opts.Kind = buttonText
-	}
-	if !enabled {
-		id = ""
-	}
-	return overviewControl{id: id, face: renderButton(o.Locale.T(label), opts)}
-}
-
-func (o dashboardOptions) networkSetting(title, configID, switchID string, control Switch) overviewNetworkSetting {
-	return overviewNetworkSetting{
-		title:  overviewHeading(o, o.Locale.T(title)),
-		status: o.switchControl(switchID, control),
-		config: networkAction(o, configID, "dashboard.network.configure", o.Snapshot.Installed && !o.Busy && !o.StateUnavailable),
-	}
 }
 
 func (o dashboardOptions) networkSwitch() Switch {
@@ -105,6 +154,7 @@ func (o dashboardOptions) terminalSwitch() Switch {
 		control.On = false
 	case "on":
 		control.On = true
+		control.OnLabel = tr("dashboard.network.applied")
 	case "uninstalled", "incomplete":
 		label := "dashboard.network.notSetUp"
 		if t.State == "incomplete" {
@@ -133,20 +183,25 @@ func (o dashboardOptions) terminalSwitch() Switch {
 }
 
 func overviewTerminalSetting(o dashboardOptions) overviewNetworkSetting {
-	tr, t := o.Locale.T, o.Snapshot.TerminalProxy
-	setting := o.networkSetting("terminal.title", "network.primaryConfig", "terminal.toggle", o.terminalSwitch())
-	if !o.StateUnavailable && pendingActivationCommand(t) != "" {
-		setting.command = networkAction(o, "terminal.activation", "dashboard.network.activationCommand", !o.Busy)
+	t := o.Snapshot.TerminalProxy
+	setting := overviewNetworkSetting{
+		title: overviewHeading(o, o.Locale.T("terminal.title")), status: o.switchControl("terminal.toggle", o.terminalSwitch()),
 	}
-	if !o.StateUnavailable && t.State == "error" {
-		setting.notes = append(setting.notes, themed(tr("terminal.state.error"), warning, panel, o.Dim))
+	if !o.StateUnavailable && pendingActivationCommand(t) != "" {
+		action := overviewControlButton{id: "terminal.activation", label: o.Locale.T("dashboard.network.activationCommand"), enabled: !o.Busy}
+		setting.extra.face = overviewButton(o, action, buttonText)
+		if action.enabled {
+			setting.extra.id = action.id
+		}
 	}
 	return setting
 }
 
-func (o dashboardOptions) tunSwitch() (Switch, string) {
+func (o dashboardOptions) tunSwitch() Switch {
 	tr, s := o.Locale.T, o.Snapshot
 	control := o.networkSwitch()
+	// The switch edits the saved policy, including when Mihomo has yet to apply it.
+	control.On = s.TUN
 	switch {
 	case o.StateUnavailable:
 		control.Disabled, control.Message = true, tr("dashboard.status.unknown")
@@ -154,46 +209,27 @@ func (o dashboardOptions) tunSwitch() (Switch, string) {
 		control.Disabled, control.Message = true, tr("dashboard.network.unsupported")
 	case !s.Installed:
 		control.Disabled, control.Message = true, tr("dashboard.status.unavailable")
-	default:
-		control.On = s.TUN
-		issue := runtimeControlIssue(s, o.Locale)
-		control.Disabled = control.Disabled || issue != ""
-		if o.PendingOperation == "tun" {
-			control.Pending, control.Message = true, tr("tun.applying")
-		}
-		verified := s.Service.Active && s.TUNActual != nil && s.APIError == "" && issue == ""
-		if verified && *s.TUNActual == s.TUN {
-			return control, ""
-		}
-		control.OffLabel = tr("tun.saved_state", tr("dashboard.control.off"))
-		control.OnLabel = tr("tun.saved_state", tr("dashboard.control.on"))
-		if s.Service.Active {
-			actual := tr("dashboard.status.unknown")
-			if verified {
-				actual = tr("dashboard.control.off")
-				if *s.TUNActual {
-					actual = tr("dashboard.control.on")
-				}
-			}
-			return control, tr("dashboard.overview.tunActual", actual)
-		}
+	case o.PendingOperation == "tun":
+		control.Pending, control.Message = true, tr("tun.applying")
+	case runtimeControlIssue(s, o.Locale) != "":
+		control.Disabled, control.Message = true, tr("dashboard.status.unknown")
+	case !s.Service.Active && (s.Service.State == "inactive" || s.Service.State == "failed"):
+		control.OnLabel = tr("tun.onNextStart")
+	case !s.Service.Active || s.TUNActual == nil || s.APIError != "":
+		control.OnLabel, control.OffLabel, control.Color = tr("dashboard.status.unknown"), tr("dashboard.status.unknown"), muted
+	case *s.TUNActual != s.TUN:
+		control.OnLabel, control.OffLabel, control.Color = tr("tun.notApplied"), tr("tun.notApplied"), warning
 	}
-	return control, ""
+	return control
 }
 
 func overviewTUNSetting(o dashboardOptions) overviewNetworkSetting {
-	control, observed := o.tunSwitch()
-	setting := o.networkSetting("dashboard.network.tun", "network.tunConfig", "tun.toggle", control)
-	if observed != "" {
-		setting.notes = append(setting.notes, themed(observed, warning, panel, o.Dim))
+	return overviewNetworkSetting{
+		title: overviewHeading(o, o.Locale.T("dashboard.network.tun")), status: o.switchControl("tun.toggle", o.tunSwitch()),
 	}
-	if problem := o.Snapshot.TUNError; !o.StateUnavailable && problem != "" {
-		setting.notes = append(setting.notes, themed(clean(o.Locale.Detail(problem)), warning, panel, o.Dim))
-	}
-	return setting
 }
 
-// If a fresh observation removes the focused action, stay in its network row.
+// If a fresh observation removes the focused action, keep focus inside the network card.
 func (m *Model) syncNetworkActionFocus() {
 	if m.page != "overview" || m.busy {
 		return
@@ -201,26 +237,26 @@ func (m *Model) syncNetworkActionFocus() {
 	o := m.navigationOptions()
 	switch m.focus {
 	case "terminal.activation":
-		if pendingActivationCommand(o.Snapshot.TerminalProxy) != "" {
+		if !o.StateUnavailable && pendingActivationCommand(o.Snapshot.TerminalProxy) != "" {
 			return
 		}
 		m.focus = "terminal.toggle"
 		fallthrough
 	case "terminal.toggle":
-		if o.terminalSwitch().Enabled() {
+		if o.hasTerminalNetworkSetting() && o.terminalSwitch().Enabled() {
 			return
 		}
-		m.focus = "network.primaryConfig"
 	case "tun.toggle":
-		if control, _ := o.tunSwitch(); control.Enabled() {
+		if o.tunSwitch().Enabled() {
 			return
 		}
-		m.focus = "network.tunConfig"
+	case "network.configure":
 	default:
 		return
 	}
-	if !o.Snapshot.Installed {
-		m.focus = "overview.card.dashboard.overview.network"
+	m.focus = "overview.card.dashboard.overview.network"
+	if o.networkConfigAvailable() {
+		m.focus = "network.configure"
 	}
 }
 

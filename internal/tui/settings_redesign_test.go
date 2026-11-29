@@ -96,11 +96,14 @@ func TestSettingsCardsStackAtTheirNaturalHeights(t *testing.T) {
 				checkColumn := func(x, width int, cards ...func(dashboardOptions, int) dashboardBlock) int {
 					t.Helper()
 					var want []string
-					for index, render := range cards {
-						if index > 0 {
+					for _, render := range cards {
+						card := render(o, width)
+						if len(card.lines) == 0 {
+							continue
+						}
+						if len(want) > 0 {
 							want = append(want, "")
 						}
-						card := render(o, width)
 						for _, target := range card.targets {
 							target.X += x
 							target.Y += len(want)
@@ -124,10 +127,10 @@ func TestSettingsCardsStackAtTheirNaturalHeights(t *testing.T) {
 				}
 				var height int
 				if tc.width < 80 {
-					height = checkColumn(0, tc.width, settingsInterface, settingsMihomo, settingsCore)
+					height = checkColumn(0, tc.width, settingsInterface, settingsMihomo, settingsCore, settingsNetwork)
 				} else {
 					left := (tc.width - 2) / 2
-					leftHeight := checkColumn(0, left, settingsInterface, settingsCore)
+					leftHeight := checkColumn(0, left, settingsInterface, settingsCore, settingsNetwork)
 					rightHeight := checkColumn(left+2, tc.width-left-2, settingsMihomo)
 					height = max(leftHeight, rightHeight)
 				}
@@ -661,7 +664,10 @@ func TestSettingsDoesNotRepeatRuntimeAndProfileActions(t *testing.T) {
 			}
 		}
 		plain := ansi.Strip(body)
-		for _, removed := range []string{o.Snapshot.Mode.Error, o.Snapshot.TUNError, o.Locale.T("dashboard.control.routingMode"), o.Locale.T("tun.host_scope"), o.Snapshot.RunningVersion} {
+		if !strings.Contains(settingsPaintedTarget(t, body, hits, "network.tunDetails"), o.Locale.T("tun.host_scope")) {
+			t.Fatal("the TUN details link must identify the affected host")
+		}
+		for _, removed := range []string{o.Snapshot.Mode.Error, o.Snapshot.TUNError, o.Locale.T("dashboard.control.routingMode"), o.Snapshot.RunningVersion} {
 			if strings.Contains(plain, removed) {
 				t.Fatalf("settings retained the duplicated runtime display %q", removed)
 			}

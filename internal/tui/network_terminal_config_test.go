@@ -14,9 +14,10 @@ import (
 
 func terminalConfigModel(t *testing.T, backend *fakeBackend) Model {
 	t.Helper()
+	backend.snapshot.TerminalProxy = shellintegration.Status{State: "off", Shell: "bash"}
 	m := ready(backend)
-	m.focus = "network.primaryConfig"
-	cmd := m.openNetworkConfig("terminal")
+	m.page, m.focus = "settings", "network.terminalDetails"
+	cmd := m.activate(m.focus)
 	m, _ = update(m, actionCmd(t, cmd)())
 	if !m.ports.open || m.ports.step != "edit" || m.ports.focus != "ports.mixed" {
 		t.Fatalf("terminal settings did not open for editing: %s, %s", m.ports.step, m.ports.focus)
@@ -42,8 +43,8 @@ func TestTerminalConfigReviewsOnlySharedPort(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.ports.open || m.page != "overview" || m.focus != "network.primaryConfig" {
-		t.Fatal("cancel did not return to the overview configuration button")
+	if m.ports.open || m.page != "settings" || m.focus != "network.terminalDetails" {
+		t.Fatal("cancel did not return to the terminal row in Settings")
 	}
 }
 
@@ -58,6 +59,17 @@ func TestTerminalPortRestartReviewDefaultsToBack(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	if !m.ports.open || m.busy || m.ports.step != "edit" || m.ports.mixed.Value() != "18080" {
 		t.Fatal("Enter did not return to the draft without a restart")
+	}
+}
+
+func TestTerminalSettingsShowShellSyncDiagnostic(t *testing.T) {
+	m := terminalConfigModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	m.snapshot.TerminalProxy.State = "error"
+	m.snapshot.TerminalProxy.Detail = "proxy environment differs from the last shell acknowledgment"
+	d := wizardDocument{locale: m.locale, width: 78}
+	m.terminalConfigFields(&d)
+	if !strings.Contains(ansi.Strip(strings.Join(d.lines, "\n")), m.locale.Detail(m.snapshot.TerminalProxy.Detail)) {
+		t.Fatal("terminal settings omitted the shell synchronization diagnostic")
 	}
 }
 

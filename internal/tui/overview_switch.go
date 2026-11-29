@@ -15,8 +15,7 @@ func (o dashboardOptions) overviewSwitch(id string) (Switch, bool) {
 	case "terminal.toggle":
 		return o.terminalSwitch(), true
 	case "tun.toggle":
-		control, _ := o.tunSwitch()
-		return control, true
+		return o.tunSwitch(), true
 	default:
 		return Switch{}, false
 	}

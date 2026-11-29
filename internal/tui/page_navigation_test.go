@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
 func pageNavigationModel() Model {
@@ -96,15 +97,16 @@ func TestOverviewHeadingActionsRequireExplicitActivationAfterEnteringCard(t *tes
 	for _, action := range []struct{ card, id string }{
 		{"dashboard.control.core", "core.manage"},
 		{"dashboard.profile.title", "card.profiles"},
-		{"dashboard.overview.network", "network.primaryConfig"},
+		{"dashboard.overview.network", "network.configure"},
 		{"dashboard.control.routingMode", "card.proxies"},
 	} {
 		t.Run(action.id, func(t *testing.T) {
 			reads, mutations := 0, 0
 			backend := &fakeBackend{snapshot: app.Snapshot{
 				Installed: true, ConfigReady: true, HasRun: true, GuideDismissed: true,
-				Service: service.Status{Active: true, State: "active"},
-				Mode:    app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
+				Service:       service.Status{Active: true, State: "active"},
+				Mode:          app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
+				TerminalProxy: shellintegration.Status{State: "off", Shell: "bash"},
 			}}
 			backend.getSettings = func(context.Context) (app.RuntimeSettings, error) { reads++; return app.RuntimeSettings{}, nil }
 			backend.control = func(context.Context, string) error { mutations++; return nil }
@@ -119,6 +121,93 @@ func TestOverviewHeadingActionsRequireExplicitActivationAfterEnteringCard(t *tes
 				t.Fatalf("entering a card activated its heading navigation: page=%s focus=%s", m.page, m.focus)
 			}
 		})
+	}
+}
+
+func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		name, shell, target string
+		host, mouse         bool
+		width, height       int
+	}{
+		{"current shell", "zsh", "network.terminalDetails", false, false, 120, 32},
+		{"sudo host", "", "network.tunDetails", true, true, 40, 16},
+		{"root shell and host", "bash", "network.terminalDetails", true, true, 160, 45},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := settingsTestSnapshot()
+			if !tc.host {
+				s.Capabilities.Scope, s.Capabilities.TUN = "user", app.Capability{}
+			}
+			s.TerminalProxy.State = "unsupported"
+			if tc.shell != "" {
+				s.TerminalProxy = shellintegration.Status{State: "off", Shell: tc.shell}
+			}
+			m := ready(&fakeBackend{snapshot: s})
+			directionCleanup(t, &m)
+			m.width, m.height, m.focus = tc.width, tc.height, "network.configure"
+			m.settingsTab = resourcesTab
+			m.revealContentFocus()
+			m.layout()
+			scroll, id := m.scroll, m.id
+			if tc.mouse {
+				m, _ = click(m, findTarget(t, m, "network.configure"))
+			} else {
+				m, _ = update(m, special(tea.KeyEnter))
+			}
+			if m.page != "settings" || m.focus != tc.target || m.settingsTab != resourcesTab || m.ports.open || m.id != id {
+				t.Fatalf("configuration landed at %s/%s instead of %s", m.page, m.focus, tc.target)
+			}
+			if !strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.overview.network")) || !hasAction(m.targets, tc.target) {
+				t.Fatal("the network section and focused row must both be visible")
+			}
+			if hits := m.contentTargets(); hasAction(hits, "network.terminalDetails") != (tc.shell != "") || hasAction(hits, "network.tunDetails") != tc.host {
+				t.Fatal("network settings rows do not match the current session and service scope")
+			}
+			if tc.mouse {
+				m, _ = click(m, findTarget(t, m, "network.returnOverview"))
+			} else {
+				m, _ = update(m, special(tea.KeyEscape))
+			}
+			if m.page != "overview" || m.focus != "network.configure" || !hasAction(m.targets, m.focus) || m.scroll != scroll {
+				t.Fatalf("return from settings lost the overview action: %s/%s, scroll %d, want %d", m.page, m.focus, m.scroll, scroll)
+			}
+		})
+	}
+}
+
+func TestNetworkSettingsUnavailableActionsCannotOpenDetails(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, TerminalProxy: shellintegration.Status{State: "unsupported"}}})
+	directionCleanup(t, &m)
+	m.activate("network.configure")
+	if m.page != "overview" {
+		t.Fatal("a stale overview action opened settings without an available capability")
+	}
+	m.navigate("settings")
+	m.layout()
+	if m.pageHeader().owns("network.returnOverview") || hasAction(m.contentTargets(), "network.terminalDetails") || hasAction(m.contentTargets(), "network.tunDetails") {
+		t.Fatal("ordinary settings entry exposed contextual or unsupported actions")
+	}
+	for _, id := range []string{"network.terminalDetails", "network.tunDetails", "network.returnOverview"} {
+		if cmd := m.activate(id); cmd != nil || m.ports.open || m.page != "settings" {
+			t.Fatalf("inactive action %q changed the page or opened an editor", id)
+		}
+	}
+}
+
+func TestPageNavigationNetworkSettingsReturnAfterCapabilityLoss(t *testing.T) {
+	s := settingsTestSnapshot()
+	s.Capabilities.Scope, s.Capabilities.TUN = "user", app.Capability{}
+	s.TerminalProxy = shellintegration.Status{State: "off", Shell: "fish"}
+	m := ready(&fakeBackend{snapshot: s})
+	directionCleanup(t, &m)
+	m.width, m.height, m.focus = 80, 24, "network.configure"
+	m, _ = update(m, special(tea.KeyEnter))
+	m.snapshot.TerminalProxy.State = "unsupported"
+	m.layout()
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.page != "overview" || m.focus != "overview.card.dashboard.overview.network" || hasAction(m.targets, "network.configure") {
+		t.Fatalf("return after the shell became unavailable lost its card: %s/%s", m.page, m.focus)
 	}
 }
 
@@ -186,6 +275,9 @@ func TestPageNavigationOverviewManageRevealsInstalledVersionAndReturns(t *testin
 			}
 			if m.page != "settings" || m.focus != "install" || m.wizard.open || m.busy || m.id != id {
 				t.Fatalf("Manage should navigate to the installed-version row: page=%s focus=%s details=%t busy=%t", m.page, m.focus, m.wizard.open, m.busy)
+			}
+			if m.pageHeader().owns("network.returnOverview") {
+				t.Fatal("Manage exposed the network settings return button")
 			}
 			row := settingsPaintedTarget(t, m.screen, m.targets, "install")
 			if !strings.HasPrefix(row, "›") || !strings.Contains(row, m.snapshot.Version) {
