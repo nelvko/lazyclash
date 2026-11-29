@@ -9,7 +9,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/configuration"
@@ -83,21 +82,14 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 							if left.X != 0 || right.X != left.W+2 || width-left.W-right.W-2 != width%2 || left.W != right.W || left.H != right.H || left.H != wantHeight || left.Y != y || right.Y != y {
 								t.Fatalf("paired cards lost equal dimensions or aligned edges: %+v / %+v at y=%d", left, right, y)
 							}
+							if y > 0 && body.lines[y-1] != "" {
+								t.Fatal("paired cards lost their full-width page gutter")
+							}
 							y += max(left.H, right.H) + 1
 						}
 						traffic := cards["overview.card.dashboard.traffic.title"]
 						if traffic.X != 0 || traffic.W != width || traffic.Y != y || traffic.Y+traffic.H != len(body.lines) {
 							t.Fatalf("full-width traffic card lost its row: %+v at y=%d", traffic, y)
-						}
-						ip := cards["overview.card.dashboard.overview.ipInfo"]
-						gap := uv.NewScreenBuffer(width, 1)
-						uv.NewStyledString(body.lines[ip.Y-1]).Draw(gap, gap.Bounds())
-						for x := range width {
-							want := bg
-							if x >= ip.X && x < ip.X+ip.W {
-								want = panel
-							}
-							expectThemeColor(t, "route/IP row gap", gap.CellAt(x, 0).Style.Bg, want)
 						}
 					} else {
 						y := 0
@@ -156,6 +148,16 @@ func TestOverviewRouteAndIPFocusIndependently(t *testing.T) {
 		m.revealContentFocus()
 		m.layout()
 		assertOverviewCardPerimeters(t, m, tc.card)
+		g := dashboardGeometry(m.navigationOptions())
+		screen := themeViewCells(m)
+		for _, card := range overviewCardRegionsFromModel(m) {
+			if card.ID == "overview.card.dashboard.overview.ipInfo" {
+				y := g.y + card.Y - m.scroll - 1
+				for x := g.x; x < g.x+g.width; x++ {
+					expectThemeColor(t, "route/IP row gap", screen.CellAt(x, y).Style.Bg, bg)
+				}
+			}
+		}
 		if !m.contentNavigationKey(special(tea.KeyEnter)) || m.focus != tc.action {
 			t.Fatalf("entering %s focused %s, want %s", tc.card, m.focus, tc.action)
 		}

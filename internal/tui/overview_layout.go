@@ -29,13 +29,7 @@ func overviewLayout(o dashboardOptions, width int) dashboardBlock {
 	var body dashboardBlock
 	for index := 0; index < len(cards); {
 		if index > 0 {
-			gap := ""
-			if paired && cards[index].id == "dashboard.website.title" {
-				// Join the route and IP surfaces across the gap without extending either focus region.
-				right := themed(strings.Repeat(" ", columnWidth), text, panel, o.Dim)
-				gap = themed(cellPad(strings.Repeat(" ", columnWidth+2)+right, width), text, bg, o.Dim)
-			}
-			body.lines = append(body.lines, gap)
+			body.blank()
 		}
 		render := func(index, w int, options dashboardOptions) dashboardBlock {
 			card := cards[index]
