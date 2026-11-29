@@ -226,6 +226,7 @@
   "dashboard.ip.asn": "ASN",
   "dashboard.ip.waiting": "Waiting for IP lookup…",
   "dashboard.ip.loading": "Looking up public IP…",
+  "dashboard.ip.afterStart": "Start the core to see the public IP",
   "dashboard.ip.unavailable": "Local proxy unavailable",
   "dashboard.ip.failed": "IP lookup failed",
   "dashboard.overview.currentProxy": "Current proxy",

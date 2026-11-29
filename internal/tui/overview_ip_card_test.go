@@ -77,20 +77,24 @@ func TestOverviewIPHeaderShowsSuccessfulAgeOutsideRefreshTarget(t *testing.T) {
 
 func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 	for _, tc := range []struct {
-		name, message                            string
-		active, loading, failed, focused, target bool
+		name, message, serviceState                   string
+		unavailable, loading, failed, focused, target bool
 	}{
-		{name: "proxy stopped", message: "dashboard.ip.unavailable"},
-		{name: "waiting", message: "dashboard.ip.waiting", active: true, target: true},
-		{name: "initial request", message: "dashboard.ip.loading", active: true, loading: true},
-		{name: "focused request", message: "dashboard.ip.loading", active: true, loading: true, focused: true, target: true},
-		{name: "failed", message: "dashboard.ip.failed", active: true, failed: true, target: true},
+		{name: "core stopped", serviceState: "inactive", message: "dashboard.ip.afterStart"},
+		{name: "snapshot unavailable", serviceState: "inactive", unavailable: true, message: "dashboard.ip.unavailable"},
+		{name: "stopping", serviceState: "deactivating", message: "dashboard.ip.unavailable"},
+		{name: "service failed", serviceState: "failed", message: "dashboard.ip.unavailable"},
+		{name: "waiting", message: "dashboard.ip.waiting", serviceState: "active", target: true},
+		{name: "initial request", message: "dashboard.ip.loading", serviceState: "active", loading: true},
+		{name: "focused request", message: "dashboard.ip.loading", serviceState: "active", loading: true, focused: true, target: true},
+		{name: "failed", message: "dashboard.ip.failed", serviceState: "active", failed: true, target: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			o := dashboardOptions{Snapshot: app.Snapshot{
-				Installed: true, MixedPort: 7890, Service: service.Status{Active: tc.active, State: "active"},
+			active := tc.serviceState == "active"
+			o := dashboardOptions{StateUnavailable: tc.unavailable, Snapshot: app.Snapshot{
+				Installed: true, MixedPort: 7890, Service: service.Status{Active: active, State: tc.serviceState},
 			}, ipInfo: overviewIPState{loading: tc.loading, failed: tc.failed}}
-			if !tc.active || tc.failed {
+			if !active || tc.failed {
 				o.ipInfo.info = app.IPInfo{IP: "198.51.100.7"}
 			}
 			if tc.focused {

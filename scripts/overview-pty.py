@@ -420,7 +420,8 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
                 assert label in card_text, "website card omitted " + label
         if name == "ipInfo":
             if scenario in ("stopped", "unavailable"):
-                assert words["dashboard.ip.unavailable"] in terminal.screen.text(), "missing unavailable IP state"
+                message = "dashboard.ip.afterStart" if scenario == "stopped" else "dashboard.ip.unavailable"
+                assert words[message] in terminal.screen.text(), "incorrect IP status message"
             else:
                 assert_fixture_ip(terminal, words)
         preview.capture(terminal, output, "%s-card-%dx%d" % (name, width, height), args)

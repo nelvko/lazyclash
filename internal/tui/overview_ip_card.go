@@ -18,7 +18,11 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 	var lines []string
 	switch {
 	case !available:
-		lines = []string{themed(tr("dashboard.ip.unavailable"), muted, panel, o.Dim)}
+		message := tr("dashboard.ip.unavailable")
+		if _, state := o.coreStatus(); state == "OFF" {
+			message = tr("dashboard.ip.afterStart")
+		}
+		lines = []string{themed(message, muted, panel, o.Dim)}
 	case state.failed && !state.loading:
 		lines = []string{themed(tr("dashboard.ip.failed"), warning, panel, o.Dim)}
 	case info.IP != "":
