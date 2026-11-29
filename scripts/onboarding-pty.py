@@ -300,15 +300,15 @@ def words(language):
              "install": "下载并安装", "downloading": "正在下载", "cancelled": "安装已取消，清理已完成",
              "core": "内核状态", "profiles": "订阅", "quit": "q 退出", "more": "更多选项", "details": "显示详情",
              "method": "下载方式", "network": "下载方式", "prefix": "加速地址",
-             "choices": ("直连", "使用环境代理", "GitHub 加速"), "retry": "重试", "back": "返回概览",
-             "start": "启动内核", "ready": "无需订阅即可启动内核", "apply": "应用"}
+             "choices": ("直连", "GitHub 加速", "指定代理"), "retry": "重试", "back": "返回概览",
+             "start": "启动内核", "ready": "无需订阅即可启动内核", "save": "保存", "proxy": "代理服务器地址"}
             if language == "zh-Hans" else
             {"overview": "Overview", "title": "Install the Mihomo Core", "later": "Set up later",
              "install": "Download and install", "downloading": "Downloading", "cancelled": "Installation canceled; cleanup completed",
              "core": "Core Status", "profiles": "Profiles", "quit": "q Quit", "more": "More options", "details": "Show details",
              "method": "Download method", "network": "Download method", "prefix": "Acceleration URL",
-             "choices": ("Direct", "Use environment proxy", "GitHub acceleration"), "retry": "Retry", "back": "Back to overview",
-             "start": "Start core", "ready": "start the core without a subscription", "apply": "Apply"})
+             "choices": ("Direct", "GitHub acceleration", "Custom proxy"), "retry": "Retry", "back": "Back to overview",
+             "start": "Start core", "ready": "start the core without a subscription", "save": "Save", "proxy": "Proxy server address"})
 
 
 def exercise_options(terminal, output, name, labels, args):
@@ -319,16 +319,15 @@ def exercise_options(terminal, output, name, labels, args):
     for label in labels["choices"]:
         terminal.wait(label)
     capture(terminal, output, name + "-network-direct", args)
-    terminal.key(b"\x1b[C")  # direct -> environment
-    capture(terminal, output, name + "-network-environment", args)
-    terminal.key(b"\x1b[C")  # environment -> accelerated
+    terminal.key(b"\x1b[C")  # Direct -> GitHub acceleration
     terminal.wait(labels["prefix"])
     terminal.key(b"\t")
     prefix = "https://pty.example.invalid/"
     terminal.key(prefix.encode("ascii"))
     terminal.wait(prefix)
     capture(terminal, output, name + "-network-accelerated", args)
-    terminal.key(b"\t")
+    terminal.key(b"\t")  # Clear address
+    terminal.key(b"\t")  # Preview full URL
     terminal.key(b"\r")
     terminal.wait("https://github.com/")
     for _ in range(12):
@@ -337,7 +336,8 @@ def exercise_options(terminal, output, name, labels, args):
         terminal.key(b"\x1b[B")
     terminal.wait("version.txt")
     capture(terminal, output, name + "-network-url-preview", args)
-    terminal.key(b"\x1b[Z")
+    terminal.key(b"\x1b[Z")  # Clear address
+    terminal.key(b"\x1b[Z")  # Address field
     settle(terminal)
     for columns, rows in ((60, 20), (80, 24), (120, 32)):
         terminal.resize(columns, rows)
@@ -357,10 +357,15 @@ def exercise_options(terminal, output, name, labels, args):
     terminal.wait_absent(prefix)
     terminal.wait_absent(labels["prefix"])
     capture(terminal, output, name + "-network-discarded", args)
-    terminal.key(b"\r")  # Applying environment mode requests a fresh read-only check.
-    focus_control(terminal, labels["apply"])
-    terminal.key(b"\r")
-    terminal.wait_absent(labels["choices"][2])
+    terminal.click_text(labels["choices"][2])
+    terminal.wait(labels["proxy"])
+    terminal.key(b"\t")
+    terminal.key(b"socks5://127.0.0.1:1080")
+    terminal.wait("socks5://127.0.0.1:1080")
+    capture(terminal, output, name + "-network-proxy", args)
+    terminal.click_text(labels["save"])
+    terminal.wait_absent(labels["proxy"])
+    terminal.wait(labels["choices"][2])
     terminal.wait("v1.19.33")
     capture(terminal, output, name + "-network-applied", args)
 
@@ -398,7 +403,6 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     raise AssertionError("Quit hint is not in the final terminal row")
                 if scenario == "options":
                     exercise_options(terminal, output, name, labels, args)
-                    expected["checks"] = 2
                     terminal.resize(columns, rows)
                 elif args.test_binary:
                     if scenario == "check-retry":

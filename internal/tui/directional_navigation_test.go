@@ -273,8 +273,8 @@ func TestDirectionalNavigationOverlaysOwnTheirKeys(t *testing.T) {
 				m = connectionsModel(t, &fakeBackend{})
 				m, _ = click(m, findTarget(t, m, "conn.close-all"))
 			case "wizard choice":
-				m.openNetwork(false)
-				m.wizard.focus = "download-method"
+				m.openNetwork()
+				m.wizard.focus = "method-direct"
 			}
 			directionCleanup(t, &m)
 			m.layout()
@@ -298,7 +298,7 @@ func TestDirectionalNavigationOverlaysOwnTheirKeys(t *testing.T) {
 						t.Fatal("direction key escaped connection confirmation")
 					}
 				case "wizard choice":
-					if !m.wizard.networkOpen || m.wizard.focus != "download-method" {
+					if !m.wizard.networkOpen || m.wizard.focus != "method-"+m.wizard.draft.Method {
 						t.Fatal("direction key escaped the wizard choice")
 					}
 				}

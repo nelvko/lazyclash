@@ -66,7 +66,7 @@ func TestWizardNetworkBilingualLabelsKeepIndependentResults(t *testing.T) {
 			m := ready(b)
 			m.locale = i18n.New(sample.language)
 			m.wizard.release = testRelease()
-			m.openNetwork(false)
+			m.openNetwork()
 			commands := commandBatch(t, m.testNetwork())
 			m, _ = update(m, commands[0]())
 			m, _ = update(m, commands[2]())

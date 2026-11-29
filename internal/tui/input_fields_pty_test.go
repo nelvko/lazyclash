@@ -122,7 +122,7 @@ func inputFieldsScenario(t *testing.T, scenario, language string) (Model, string
 			m.wizard.version.Focus()
 			m.wizard.focus, id = "version-input", "version-input"
 		} else if scenario == "wizard-prefix" {
-			m.openNetwork(false)
+			m.openNetwork()
 			m.wizard.draft.Method = "accelerated"
 			m.wizard.local.Blur()
 			m.wizard.prefix.Focus()

@@ -422,10 +422,9 @@ def main():
             # and does not permit embedded credentials; Esc discards the draft.
             terminal.key(b"n")
             terminal.wait("Download method")
-            for label in ("Direct", "Use environment proxy", "GitHub acceleration"):
+            for label in ("Direct", "GitHub acceleration", "Custom proxy"):
                 terminal.wait(label)
-            terminal.key(b"\r")  # direct -> environment
-            terminal.key(b"\r")  # environment -> accelerated
+            terminal.key(b"\x1b[C")  # Direct -> GitHub acceleration
             terminal.wait("Acceleration URL")
             terminal.key(b"\t")
             terminal.key(b"https://accelerator.example.invalid/")
@@ -492,15 +491,15 @@ def main():
             terminal.wait("Install the Mihomo Core")
             terminal.key(b"n")  # Cancel the automatic lookup and open its draft.
             terminal.wait("Download method")
-            terminal.wait("Package connection: Not tested")
+            terminal.wait("Direct")
             if args.download_method == "environment":
-                terminal.key(b"\r")  # Direct -> explicit environment proxy.
-                terminal.wait("(*) Use environment proxy")
-            else:
-                terminal.wait("(*) Direct")
+                terminal.click_text("Environment proxy")
             terminal.click_text("Test connection")
-            terminal.wait("Version information: Passed", timeout=90)
-            terminal.wait("Package connection: Passed", timeout=90)
+            terminal.wait("Both connection tests passed", timeout=90)
+            terminal.click_text("Both connection tests passed")
+            terminal.wait("Version information")
+            terminal.wait("Package connection")
+            terminal.wait("Passed")
             terminal.settle()
             if "Package connection: Failed" in terminal.screen.text():
                 raise AssertionError("Real remote package connection failed")

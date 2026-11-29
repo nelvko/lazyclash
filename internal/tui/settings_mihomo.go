@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
@@ -66,62 +65,23 @@ func (m *Model) settingsTabNavigation(key string) bool {
 func settingsTabs(o dashboardOptions, width, inset int) dashboardBlock {
 	const minGap, maxGap = 2, 6
 	inner := width - 2*inset
-	// Borrow one cell from the card inset so the first label still aligns
-	// with the section heading. Between labels, use the existing gap.
-	side := min(1, inset)
-	pad := strings.Repeat(" ", side)
-	var labels [len(coreSettingsTabs)]string
-	labelWidth := 0
-	for i, id := range coreSettingsTabs {
-		labels[i] = o.Locale.T(id)
-		labelWidth += ansi.StringWidth(labels[i])
+	tabs := tabStrip{active: coreSettingsTabs[o.settingsTab], focused: o.Focus, surface: panel, dim: o.Dim, allTargets: o.settingsMouseTabs}
+	total := 0
+	for _, id := range coreSettingsTabs {
+		label := o.Locale.T(id)
+		total += ansi.StringWidth(label)
+		tabs.items = append(tabs.items, tabLabel{id, label})
 	}
-	gaps := len(labels) - 1
+	gaps := len(tabs.items) - 1
 	gap := minGap
-	if labelWidth+minGap*gaps <= inner {
-		gap = min(maxGap, (inner-labelWidth)/gaps)
+	if total+minGap*gaps <= inner {
+		gap = min(maxGap, (inner-total)/gaps)
 	} else {
-		for i, id := range coreSettingsTabs {
-			labels[i] = o.Locale.T(id + ".compact")
+		for i := range tabs.items {
+			tabs.items[i].label = o.Locale.T(tabs.items[i].id + ".compact")
 		}
 	}
-
-	var block dashboardBlock
-	x := inset
-	for i, id := range coreSettingsTabs {
-		label := cellCrop(labels[i], inner)
-		w := ansi.StringWidth(label)
-		if x > inset && x+gap+w > width-inset {
-			x = inset
-		}
-		if x == inset {
-			rule := strings.Repeat(" ", inset) + themed(strings.Repeat("─", inner), divider, panel, o.Dim)
-			block.lines = append(block.lines, strings.Repeat(" ", inset-side), rule)
-		} else {
-			block.lines[len(block.lines)-2] += strings.Repeat(" ", gap-2*side)
-			x += gap
-		}
-		y := len(block.lines) - 2
-		active := i == int(o.settingsTab)
-		ink := muted
-		if active {
-			ink = accent
-			mark := themed(strings.Repeat("━", w), accent, panel, o.Dim)
-			block.lines[y+1] = ansi.Cut(block.lines[y+1], 0, x) + mark + ansi.Cut(block.lines[y+1], x+w, width)
-			if o.Focus == id {
-				label = lipgloss.NewStyle().Bold(true).Render(label)
-			}
-		}
-		block.lines[y] += themed(pad+label+pad, ink, panel, o.Dim)
-		if w > 0 && (active || o.settingsMouseTabs) {
-			block.targets = append(block.targets, hitRegion{ID: id, X: x - side, Y: y, W: w + 2*side, H: 2})
-		}
-		x += w
-	}
-	for i, line := range block.lines {
-		block.lines[i] = themed(cellPad(line, width), text, panel, o.Dim)
-	}
-	return block
+	return tabs.layout(width, inset, gap)
 }
 
 func settingsMihomo(o dashboardOptions, width int) dashboardBlock {

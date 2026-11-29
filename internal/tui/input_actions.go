@@ -33,10 +33,10 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 		return true, m.updatePortsInput(clearKey)
 	}
 	if m.wizard.open || m.wizard.networkOpen {
-		if (m.wizard.networkOpen && field != "prefix") || (!m.wizard.networkOpen && field != "local" && field != "version-input") {
+		if (m.wizard.networkOpen && field != "prefix" && field != "proxy-url") || (!m.wizard.networkOpen && field != "local" && field != "version-input") {
 			return false, nil
 		}
-		if m.busy || m.quitting {
+		if m.busy && m.job != "network" || m.quitting {
 			return true, nil
 		}
 		m.wizard.focus, m.wizard.reveal = field, true

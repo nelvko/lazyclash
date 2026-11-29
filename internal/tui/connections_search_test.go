@@ -217,7 +217,7 @@ func TestConnectionsMatchingShortcutsDoNotLeakThroughDetailsOrConfirmation(t *te
 			case "confirmation":
 				m, _ = click(m, findTarget(t, m, "conn.close-all"))
 			case "network":
-				m.openNetwork(false)
+				m.openNetwork()
 			case "busy":
 				m.busy = true
 			}

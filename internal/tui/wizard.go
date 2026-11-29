@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -51,7 +52,7 @@ type wizardState struct {
 	reveal                          bool
 	localMode, specific, reinstall  bool
 	installRequested                bool
-	version, local, prefix          textinput.Model
+	version, local, prefix, proxy   textinput.Model
 	release                         mihomo.Release
 	plan                            app.InstallPlan
 	result                          app.InstallResult
@@ -61,8 +62,8 @@ type wizardState struct {
 	err, failedKind, failedStage    string
 	returnErr, returnFailed         string
 	returnFocus                     string
-	remember                        bool
-	previewURL                      bool
+	resumeVersionCheck              bool
+	previewURL, testDetails         bool
 	versionTest, fileTest           checkState
 	testRelease                     mihomo.Release
 	testPending                     int
@@ -71,18 +72,20 @@ type wizardState struct {
 }
 
 func newWizard() wizardState {
-	input := func(hint string, hidden bool) textinput.Model {
+	input := func(hint string) textinput.Model {
 		v := textinput.New()
 		v.SetVirtualCursor(false)
 		v.CharLimit = 8192
 		styleInput(&v, inputBackground, false)
 		v.Placeholder = hint
-		if hidden {
-			v.EchoMode = textinput.EchoPassword
-		}
 		return v
 	}
-	return wizardState{step: stepCore, cfg: downloadnet.Config{Method: "direct"}, draft: downloadnet.Config{Method: "direct"}, focus: "continue", version: input("v1.19.33", false), local: input("/absolute/path/to/mihomo", false), prefix: input("https://your-accelerator.example/", false), versionTest: checkState{Status: checkNotTested}, fileTest: checkState{Status: checkNotTested}}
+	return wizardState{
+		step: stepCore, focus: "continue",
+		cfg:     downloadnet.Config{Method: downloadnet.MethodDirect},
+		version: input("v1.19.33"), local: input("/absolute/path/to/mihomo"),
+		prefix: input(""), proxy: input("socks5://127.0.0.1:1080"),
+	}
 }
 func (m *Model) selection() string {
 	if m.wizard.specific {
@@ -216,6 +219,7 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 		w.err = clean(m.localizeError(v.err))
 		if v.kind == "save-network" {
 			w.err = m.tr("wizard.preferences_not_saved", w.err)
+			w.focus, w.reveal = "save-network", true
 			return nil
 		}
 		w.failedKind = v.kind
@@ -307,197 +311,19 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 			m.message += " · " + geo.Summary(m.locale)
 		}
 	case "save-network":
-		return m.applyNetwork()
+		w.cfg = w.cfg.WithRoute(w.draft)
+		m.message = m.tr("wizard.network.saved")
+		return m.closeNetwork()
 	}
 	w.reveal = true
 	return nil
-}
-func (m *Model) openNetwork(fromFailure bool) {
-	w := &m.wizard
-	w.installRequested = false
-	if m.busy && m.job != "install" {
-		m.abortLookup()
-	}
-	if m.job == "install" {
-		return
-	}
-	w.networkOpen = true
-	w.draft = w.cfg.Normalized()
-	w.prefix.SetValue(w.draft.Prefix)
-	w.returnFocus = w.focus
-	w.returnErr, w.returnFailed = w.err, w.failedKind
-	w.focus = "download-method"
-	w.scroll = 0
-	w.reveal = true
-	w.remember = false
-	w.previewURL = false
-	w.versionTest = checkState{Status: checkNotTested}
-	w.fileTest = checkState{Status: checkNotTested}
-	w.testPending = 0
-	if !fromFailure && w.failedKind == "" {
-		w.err = ""
-	}
-}
-func (m *Model) draftChanged() {
-	if m.job == "network" {
-		m.abortLookup()
-	}
-	w := &m.wizard
-	w.versionTest = checkState{Status: checkNotTested}
-	w.fileTest = checkState{Status: checkNotTested}
-	w.testPending = 0
-	w.err = ""
-}
-func (m *Model) testNetwork() tea.Cmd {
-	w := &m.wizard
-	cfg := w.draft.Normalized()
-	if err := cfg.Validate(); err != nil {
-		w.err = m.localizeError(err)
-		return nil
-	}
-	ctx := m.newJob("network")
-	id := m.id
-	backend := m.backend
-	selection := m.selection()
-	r := w.release
-	if r.Asset == "" && w.cachedSelection == selection {
-		r = w.cachedRelease
-	}
-	w.versionTest = checkState{Status: checkTesting}
-	w.fileTest = checkState{Status: checkNotApplicable, Detail: m.tr("wizard.network.resolve_file")}
-	w.testPending = 1
-	w.testRelease = r
-	cmds := []tea.Cmd{func() tea.Msg {
-		if selection == "latest" {
-			check, err := backend.CheckUpdate(ctx, mihomo.ChannelStable, cfg)
-			if err != nil {
-				return networkMsg{id: id, kind: "version", err: err}
-			}
-			if check.LatestVersion == "" {
-				return networkMsg{id: id, kind: "version", err: diagnostic.New("diagnostic.release.versionChoice", "choose latest or a stable Mihomo version such as v1.19.33")}
-			}
-			selection = check.LatestVersion
-		}
-		release, err := backend.ResolveRelease(ctx, selection, cfg)
-		return networkMsg{id: id, kind: "version", release: release, err: err}
-	}, m.spinner.Tick}
-	if r.Asset != "" {
-		w.fileTest = checkState{Status: checkTesting}
-		w.testPending++
-		cmds = append(cmds, m.fileTestCmd(ctx, id, r, cfg))
-	}
-	return tea.Batch(cmds...)
-}
-func (m *Model) fileTestCmd(ctx context.Context, id uint64, r mihomo.Release, cfg downloadnet.Config) tea.Cmd {
-	backend := m.backend
-	return func() tea.Msg {
-		err := backend.TestReleaseFile(ctx, r, cfg)
-		return networkMsg{id: id, kind: "file", release: r, err: err}
-	}
-}
-func (m *Model) handleNetworkResult(v networkMsg) tea.Cmd {
-	w := &m.wizard
-	w.testPending--
-	status := checkState{Status: checkPassed}
-	if v.err != nil {
-		status = checkState{Status: checkFailed, Detail: clean(m.localizeError(v.err))}
-	}
-	var cmd tea.Cmd
-	if v.kind == "version" {
-		w.versionTest = status
-		if v.err == nil {
-			w.versionTest.Detail = m.tr("wizard.network.resolved", v.release.Version)
-			different := w.testRelease != v.release
-			w.testRelease = v.release
-			if different || w.fileTest.Status == checkNotApplicable {
-				w.fileTest = checkState{Status: checkTesting, Detail: v.release.Asset}
-				w.testPending++
-				cmd = m.fileTestCmd(m.opCtx, m.id, v.release, w.draft)
-			}
-		}
-	} else if v.release == w.testRelease {
-		status.Detail = m.tr("wizard.network.asset", v.release.Asset, status.Detail)
-		w.fileTest = status
-	}
-	if w.testPending <= 0 {
-		m.busy = false
-		m.job = ""
-		if m.cancel != nil {
-			m.cancel()
-		}
-		m.message = m.tr("wizard.network.completed")
-	}
-	return cmd
-}
-func (m *Model) saveAndApplyNetwork() tea.Cmd {
-	cfg := m.wizard.draft.Normalized()
-	if err := cfg.Validate(); err != nil {
-		m.wizard.err = m.localizeError(err)
-		return nil
-	}
-	if !m.wizard.remember {
-		return m.applyNetwork()
-	}
-	ctx := m.newJob("save-network")
-	id := m.id
-	backend := m.backend
-	return tea.Batch(func() tea.Msg {
-		err := backend.SaveNetworkPreferences(ctx, cfg)
-		return wizardMsg{id: id, kind: "save-network", err: err}
-	}, m.spinner.Tick)
-}
-func (m *Model) applyNetwork() tea.Cmd {
-	w := &m.wizard
-	changed := w.cfg != w.draft.Normalized()
-	w.installRequested = false
-	w.cfg = w.draft.Normalized()
-	m.returnFromNetwork()
-	m.message = m.tr("wizard.network.applied")
-	retry := w.returnFailed
-	w.err = ""
-	w.failedKind = ""
-	if (w.open || w.inline) && w.updateMode {
-		w.updateCheck = app.CoreUpdateCheck{}
-		w.step = stepUpdate
-		return m.checkCoreUpdate()
-	}
-	if changed {
-		w.updateCheck = app.CoreUpdateCheck{}
-		w.release = mihomo.Release{}
-		w.plan = app.InstallPlan{}
-		if w.step == stepConfirm || w.step == stepResult {
-			w.step = stepVersion
-		}
-	}
-	if (w.open || w.inline) && !w.localMode && (retry != "" || w.step == stepVersion) {
-		if !w.specific {
-			return m.checkInstallVersion()
-		}
-		return m.resolveVersion()
-	}
-	return nil
-}
-func (m *Model) closeNetwork() {
-	if m.job == "network" || m.job == "save-network" {
-		m.abortLookup()
-	}
-	w := &m.wizard
-	w.err, w.failedKind = w.returnErr, w.returnFailed
-	m.returnFromNetwork()
-}
-func (m *Model) returnFromNetwork() {
-	w := &m.wizard
-	w.networkOpen = false
-	w.focus = w.returnFocus
-	w.scroll = 0
-	w.reveal = true
-	if m.page == "settings" && m.focus == "network" {
-		m.revealContentFocus()
-	}
 }
 func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
 	w := &m.wizard
+	if m.job == "save-network" {
+		return nil
+	}
 	if key == "esc" {
 		w.installRequested = false
 		if m.job == "install" {
@@ -512,20 +338,14 @@ func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 			delta = -1
 		}
 		if len(w.controls) > 0 {
-			i := -1
-			for n, id := range w.controls {
-				if id == w.focus {
-					i = n
-					break
-				}
+			i := slices.Index(w.controls, w.focus)
+			if i == -1 && delta < 0 {
+				i = 0
 			}
 			w.focus = w.controls[(i+delta+len(w.controls))%len(w.controls)]
 			w.reveal = true
 		}
 		return textinput.Blink
-	}
-	if m.job == "save-network" {
-		return nil
 	}
 	if m.wizardInput() != nil {
 		if key == "enter" {
@@ -534,27 +354,22 @@ func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.updateWizardInput(k)
 	}
 
+	if w.networkOpen && strings.HasPrefix(w.focus, "method-") && m.navigateDownloadTabs(key) {
+		return nil
+	}
 	switch key {
 	case "enter", "space", " ":
 		return m.wizardActivate(w.focus)
-	case "left", "right":
-		if w.focus == "download-method" || w.focus == "version-mode" {
-			delta := 1
-			if key == "left" {
-				delta = -1
-			}
-			return m.cycleOption(w.focus, delta)
+	case "left", "right", "up", "down":
+		if w.focus == "version-mode" {
+			return m.wizardActivate(w.focus)
 		}
-	case "up":
-		if w.focus == "download-method" || w.focus == "version-mode" {
-			return m.cycleOption(w.focus, -1)
+		switch key {
+		case "up":
+			w.scroll = max(0, w.scroll-1)
+		case "down":
+			w.scroll++
 		}
-		w.scroll = max(0, w.scroll-1)
-	case "down":
-		if w.focus == "download-method" || w.focus == "version-mode" {
-			return m.cycleOption(w.focus, 1)
-		}
-		w.scroll++
 	case "pgup":
 		w.scroll = max(0, w.scroll-max(1, m.height-10))
 	case "pgdown":
@@ -589,6 +404,9 @@ func (m *Model) updateWizardInput(msg tea.Msg) tea.Cmd {
 			switch w.focus {
 			case "prefix":
 				w.draft.Prefix = input.Value()
+			case "proxy-url":
+				w.draft.ProxyURL = input.Value()
+				w.maskProxyCredentials()
 			}
 			m.draftChanged()
 		} else {
@@ -609,8 +427,12 @@ func (m *Model) wizardInput() *textinput.Model {
 	if w.networkOpen {
 		switch w.focus {
 		case "prefix":
-			if w.draft.Normalized().Method == "accelerated" {
+			if w.draft.Method == downloadnet.MethodAccelerated {
 				return &w.prefix
+			}
+		case "proxy-url":
+			if w.draft.Method == downloadnet.MethodProxy {
+				return &w.proxy
 			}
 		}
 	} else {
@@ -640,39 +462,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		return nil
 	}
 	if w.networkOpen {
-		if m.job == "save-network" && id != "back" {
-			return nil
-		}
-		switch id {
-		case "download-method":
-			return m.cycleOption(id, 1)
-		case "method-direct", "method-environment", "method-accelerated":
-			w.draft.Method = strings.TrimPrefix(id, "method-")
-			m.draftChanged()
-			w.reveal = true
-		case "url-preview":
-			w.previewURL = !w.previewURL
-			w.reveal = true
-		case "remember":
-			w.remember = !w.remember
-		case "test":
-			if !m.busy {
-				return m.testNetwork()
-			}
-		case "apply-network":
-			if m.busy {
-				m.abortLookup()
-			}
-			return m.saveAndApplyNetwork()
-		case "back":
-			m.closeNetwork()
-		case "prefix":
-			if input := m.wizardInput(); input != nil {
-				input.Focus()
-				return textinput.Blink
-			}
-		}
-		return nil
+		return m.activateDownloadControl(id)
 	}
 	switch id {
 	case "manual-install":
@@ -692,7 +482,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 			return m.runCoreInstall(notificationOperation{Key: "upgrade", Context: m.tr("core_update.title")})
 		}
 	case "network":
-		m.openNetwork(w.err != "")
+		m.openNetwork()
 	case "back", "cancel":
 		w.installRequested = false
 		if m.busy {
@@ -828,30 +618,4 @@ func stageLabel(stage string) string {
 	default:
 		return clean(stage)
 	}
-}
-
-func (m *Model) cycleOption(id string, delta int) tea.Cmd {
-	if id == "version-mode" {
-		return m.wizardActivate(id)
-	}
-	w := &m.wizard
-	if !w.networkOpen || m.job == "save-network" {
-		return nil
-	}
-	if id != "download-method" {
-		return nil
-	}
-	options := []string{"direct", "environment", "accelerated"}
-	current := &w.draft.Method
-	index := 0
-	for i, value := range options {
-		if value == *current {
-			index = i
-			break
-		}
-	}
-	*current = options[(index+delta+len(options))%len(options)]
-	m.draftChanged()
-	w.reveal = true
-	return nil
 }

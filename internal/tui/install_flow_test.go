@@ -210,15 +210,12 @@ func TestInstallEmptyVersionFailsAfterOneSharedCheck(t *testing.T) {
 	}
 }
 
-func TestInstallNetworkApplyRechecksWithoutRetainingPendingInstallation(t *testing.T) {
+func TestDownloadSaveDuringResolveOrPreflightKeepsVersionWithoutResumingInstall(t *testing.T) {
 	for _, stage := range []string{"resolve", "prepare"} {
 		t.Run(stage, func(t *testing.T) {
 			checks, resolves, installs := 0, 0, 0
 			b := &fakeBackend{checkUpdate: func(_ context.Context, _ mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
 				checks++
-				if checks == 2 && cfg.Method != "environment" {
-					t.Fatal("network apply did not use the changed connection")
-				}
 				return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateNotInstalled, CheckedAt: time.Now()}, nil
 			}, resolve: func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
 				resolves++
@@ -236,15 +233,15 @@ func TestInstallNetworkApplyRechecksWithoutRetainingPendingInstallation(t *testi
 			}
 			late := actionCmd(t, cmd)()
 			m, _ = activateWizard(m, "network")
-			m.wizard.draft.Method = "environment"
-			m, check := activateWizard(m, "apply-network")
-			if !m.busy || m.job != "check-update" || m.wizard.installRequested {
-				t.Fatal("network apply retained an earlier install authorization")
+			m.wizard.draft = downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "http://localhost:3128"}
+			m, save := activateWizard(m, "save-network")
+			m, _ = update(m, actionCmd(t, save)())
+			if m.wizard.networkOpen || m.busy || m.wizard.installRequested || m.wizard.cfg.Method != downloadnet.MethodProxy || m.wizard.updateCheck.LatestVersion != "v1.19.33" {
+				t.Fatal("saving replaced the completed version query or retained an earlier install authorization")
 			}
 			m, _ = update(m, late)
-			m, _ = update(m, actionCmd(t, check)())
-			if checks != 2 || resolves != 1 || installs != 0 || m.busy || m.wizard.step != stepVersion || m.wizard.installRequested {
-				t.Fatal("network recheck or stale result resumed an installation")
+			if checks != 1 || resolves != 1 || installs != 0 || m.busy || m.wizard.step != stepVersion || m.wizard.installRequested {
+				t.Fatal("saving or a stale result resumed an installation")
 			}
 		})
 	}

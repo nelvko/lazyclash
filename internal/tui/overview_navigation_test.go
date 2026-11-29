@@ -51,7 +51,7 @@ func TestOverviewModeArrowsBrowseAndActivationAppliesOnce(t *testing.T) {
 				t.Fatalf("Tab skipped the next mode, focus=%q", m.focus)
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-			m.openNetwork(false)
+			m.openNetwork()
 			m.layout()
 			m, _ = update(m, special(tea.KeyLeft))
 			if !m.wizard.networkOpen || m.focus != "mode.global" {

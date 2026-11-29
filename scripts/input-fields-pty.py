@@ -66,7 +66,7 @@ def target(state, identity):
 
 
 def clear_glyph(state):
-    return "×" if state["scenario"] == "ports-mixed" else "x"
+    return "×" if state["scenario"] in ("ports-mixed", "wizard-prefix") else "x"
 
 
 def hover_clear(terminal, report, state):

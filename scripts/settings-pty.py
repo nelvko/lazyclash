@@ -588,6 +588,48 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
         terminal.cleanup()
 
 
+def check_download_settings(preview, terminal, words, output, args):
+    # Start on the Settings row. Test and preview use the in-memory release
+    # fixture, so these checks never depend on a public accelerator or proxy.
+    terminal.click_text(words["settings.downloadSettings"])
+    terminal.wait(words["wizard.network.direct_help"])
+    preview.capture(terminal, output, "download-direct-160x45", args)
+    terminal.click_text(words["wizard.method.accelerated"])
+    terminal.wait(words["wizard.network.prefix"])
+    terminal.key(b"\t")
+    terminal.key(b"https://mirror.example/")
+    terminal.click_text(words["wizard.network.preview_toggle"])
+    terminal.wait("https://mirror.example/https://github.com/")
+    preview.capture(terminal, output, "download-preview-160x45", args)
+    terminal.click_text(words["wizard.test_connection"])
+    terminal.wait(words["wizard.network.tests_passed"])
+    assert words["wizard.network.file_download"] not in terminal.screen.text()
+    terminal.click_text(words["wizard.network.tests_passed"])
+    terminal.wait(words["wizard.network.file_download"])
+    preview.capture(terminal, output, "download-tests-160x45", args)
+    terminal.click_text(words["wizard.method.proxy"])
+    terminal.wait(words["wizard.network.proxy_url"])
+    terminal.key(b"\t")
+    terminal.key(b"socks5://127.0.0.1:1088")
+    terminal.wait("socks5://127.0.0.1:1088")
+    terminal.resize(40, 24)
+    terminal.settle()
+    terminal.wait("socks5://127.0.0.1:1088")
+    preview.capture(terminal, output, "download-proxy-40x24", args)
+    terminal.click_text(words["wizard.network.save"])
+    terminal.wait_absent(words["wizard.network.proxy_url"])
+    terminal.resize(160, 45)
+    terminal.settle()
+    terminal.wait(words["wizard.method.proxy"] + " ❯")
+    terminal.click_text(words["settings.downloadSettings"])
+    terminal.wait("socks5://127.0.0.1:1088")
+    terminal.click_text(words["wizard.method.direct"])
+    terminal.wait(words["wizard.network.direct_help"])
+    terminal.click_text(words["wizard.cancel"])
+    terminal.wait_absent(words["wizard.network.direct_help"])
+    terminal.wait(words["wizard.method.proxy"] + " ❯")
+
+
 def check_switch_interactions(preview, terminal, words, profile, output, args):
     hints = "dashboard.interface.keyHints"
     point = check_switch(terminal, words, hints, True, profile)
@@ -647,6 +689,11 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"7")
         terminal.wait(words["settings.interface"])
         terminal.settle()
+        if args.download_only:
+            check_download_settings(preview, terminal, words, output, args)
+            terminal.exit()
+            print(f"PASS {language}/{profile}: download tabs, URL preview, connection test, Save and Cancel at 160x45 and 40x24", flush=True)
+            return
         if args.switches_only:
             check_switch_interactions(preview, terminal, words, profile, output, args)
             terminal.exit()
@@ -668,10 +715,10 @@ def exercise(preview, binary, output, language, profile, args):
         check_card_stacks(terminal, words, (("interface", "core"), ("mihomo",)))
         preview.capture(terminal, output, "settings-wide", args)
         click(terminal, (download_x, download_y))
-        terminal.wait(words["wizard.method.environment"])
+        terminal.wait(words["wizard.method.accelerated"])
         preview.capture(terminal, output, "download-settings", args)
         terminal.key(b"\x1b")
-        terminal.wait_absent(words["wizard.method.environment"])
+        terminal.wait_absent(words["wizard.method.accelerated"])
         if not args.modals_only:
             check_tab_strip(preview, terminal, words, profile, output, args)
         if args.tabs_only:
@@ -1152,9 +1199,9 @@ def exercise(preview, binary, output, language, profile, args):
                 # Reopening immediately verifies the trigger kept keyboard focus.
                 for _ in range(2):
                     terminal.key(b"\r")
-                    terminal.wait(words["wizard.method.environment"])
+                    terminal.wait(words["wizard.method.accelerated"])
                     terminal.key(b"\x1b")
-                    terminal.wait_absent(words["wizard.method.environment"])
+                    terminal.wait_absent(words["wizard.method.accelerated"])
             focus(terminal, "7897 ❯", words["settings.proxyPorts"], words["navigation.controls.editPorts"])
             terminal.key(b"\r")
             terminal.wait(words["access.proxyTitle"])
@@ -1219,6 +1266,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument("--switches-only", action="store_true", help="Verify pending, failed and confirmed slider actions")
+    scenario.add_argument("--download-only", action="store_true", help="Verify and capture download methods, tests and saved selections")
     scenario.add_argument("--tabs-only", action="store_true", help="Verify and capture tab spacing, row spacing, focus and hover")
     scenario.add_argument("--auth-only", action="store_true", help="Verify and capture the proxy authentication editor")
     scenario.add_argument("--bind-only", action="store_true", help="Verify bind address choices, manual fallback and access rule summaries")

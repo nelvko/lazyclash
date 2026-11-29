@@ -215,7 +215,7 @@ func TestProxyNetworkDialogClearsCardEdgesWithoutReflow(t *testing.T) {
 		t.Fatal("rich grid fixture lost its visible card edges")
 	}
 
-	m.openNetwork(false)
+	m.openNetwork()
 	m.layout()
 	card := m.proxyNode(0, 0, grid.cardWidth)
 	if !m.wizard.networkOpen || strings.ContainsAny(m.screen, "▄▀▗▝") {

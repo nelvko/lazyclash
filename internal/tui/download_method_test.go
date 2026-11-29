@@ -4,42 +4,79 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 )
 
-func TestDownloadMethodChoicesAreExclusiveAndOnlyAccelerationShowsPrefix(t *testing.T) {
-	m := ready(&fakeBackend{})
-	m.openNetwork(false)
-	for _, method := range []string{"direct", "environment", "accelerated"} {
-		if m.wizard.draft.Method != method {
-			t.Fatalf("selected %q, want %q", m.wizard.draft.Method, method)
+func clearDownloadProxyEnvironment(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"} {
+		t.Setenv(name, "")
+		t.Setenv(strings.ToLower(name), "")
+	}
+}
+
+func TestDownloadTabsFollowDraftAndKeyboardOrder(t *testing.T) {
+	clearDownloadProxyEnvironment(t)
+	for _, size := range [][2]int{{160, 45}, {80, 24}, {60, 20}, {40, 16}} {
+		m := ready(&fakeBackend{})
+		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m.openNetwork()
+		m.layout()
+		for _, method := range []string{"direct", "accelerated", "proxy"} {
+			if m.wizard.draft.Method != method || m.wizard.focus != "method-"+method {
+				t.Fatalf("size %v: selected %q, focus %q, want %q", size, m.wizard.draft.Method, m.wizard.focus, method)
+			}
+			doc, _, _ := m.wizardDocument(80)
+			if hasAction(doc.targets, "method-environment") || hasAction(doc.targets, "prefix") != (method == "accelerated") || hasAction(doc.targets, "proxy-url") != (method == "proxy") {
+				t.Fatalf("unexpected controls for %s: %+v", method, doc.targets)
+			}
+			plain := ansi.Strip(strings.Join(doc.lines, "\n"))
+			if strings.Contains(plain, "(*)") || strings.Contains(plain, "Remember") || strings.Contains(plain, "Not tested") {
+				t.Fatalf("unexpected initial dialog content: %s", plain)
+			}
+			m, _ = update(m, special(tea.KeyRight))
 		}
-		doc, _, _ := m.wizardDocument(90)
-		plain := ansi.Strip(strings.Join(doc.lines, "\n"))
-		if strings.Count(plain, "(*)") != 1 {
-			t.Fatalf("download methods are not exclusive: %s", plain)
+		m, _ = update(m, special(tea.KeyEnd))
+		if m.wizard.draft.Method != "proxy" {
+			t.Fatal("End did not reach the last tab")
 		}
-		prefix := false
-		for _, hit := range doc.targets {
-			prefix = prefix || hit.ID == "prefix"
-			if hit.ID == "mirror" || hit.ID == "proxy-url" || hit.ID == "proxy-mode" {
-				t.Fatalf("obsolete network combination still available: %s", hit.ID)
+		m, _ = update(m, special(tea.KeyHome))
+		for _, want := range []string{"back", "test", "save-network", "method-direct"} {
+			m, _ = update(m, special(tea.KeyTab))
+			if m.wizard.focus != want {
+				t.Fatalf("size %v: Tab focused %s, want %s", size, m.wizard.focus, want)
 			}
 		}
-		if prefix != (method == "accelerated") {
-			t.Fatalf("prefix visible for method %q: %t", method, prefix)
+		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		if m.wizard.focus != "save-network" {
+			t.Fatalf("Shift+Tab focused %s", m.wizard.focus)
 		}
-		m.cycleOption("download-method", 1)
+		left, test, save := findTarget(t, m, "back"), findTarget(t, m, "test"), findTarget(t, m, "save-network")
+		if left.Y > test.Y || test.Y > save.Y || left.Y == test.Y && left.X+left.W >= test.X || test.Y == save.Y && test.X+test.W > save.X {
+			t.Fatalf("size %v: footer order %v %v %v", size, left, test, save)
+		}
+		if size[0] >= 80 && (left.Y != save.Y || test.X-left.X-left.W <= save.X-test.X-test.W) {
+			t.Fatalf("wide footer must group Test and Save on the right: %v %v %v", left, test, save)
+		}
 	}
-	if m.wizard.draft.Method != "direct" {
-		t.Fatal("method choices did not wrap")
+}
+
+func TestSavedEnvironmentTabRemainsReachableWithoutProxy(t *testing.T) {
+	clearDownloadProxyEnvironment(t)
+	m := ready(&fakeBackend{})
+	m.wizard.cfg.Method = downloadnet.MethodEnvironment
+	m.openNetwork()
+	doc, _, _ := m.wizardDocument(100)
+	if !hasAction(doc.targets, "method-environment") || m.wizard.focus != "method-environment" {
+		t.Fatal("saved environment tab is unavailable")
 	}
 }
 
 func TestAccelerationPreviewExpandsTheActualFullURL(t *testing.T) {
 	m := ready(&fakeBackend{})
-	m.openNetwork(false)
+	m.openNetwork()
 	m.wizard.draft = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
 	m.wizard.release = testRelease()
 	setProxyTestGroup(&m, "PROXY")
@@ -62,7 +99,7 @@ func TestEnvironmentProxyStatusNeverDisplaysCredentials(t *testing.T) {
 	t.Setenv("NO_PROXY", "")
 	t.Setenv("no_proxy", "")
 	m := ready(&fakeBackend{})
-	m.openNetwork(false)
+	m.openNetwork()
 	m.wizard.draft.Method = "environment"
 	doc, _, _ := m.wizardDocument(120)
 	plain := ansi.Strip(strings.Join(doc.lines, "\n"))

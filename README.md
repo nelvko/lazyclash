@@ -49,7 +49,7 @@ TUI 默认打开概览。在「设置 → 常规 → 启动页面」可选择任
 
 - `i` 或首页 **下载并安装 / Download and install**：未安装时聚焦概览安装区，共用版本检查功能查询最新稳定版；点击 **下载并安装** 后执行预检和安装，无需再选择唯一支持的内核或重复确认首次安装。已安装时进入管理页。
 - `b`：直接打开本地可执行文件安装选项，点击安装后检查版本并执行预检。
-- `n` 或 Settings → **Download method / 下载方式**：选择直连、使用环境代理或 GitHub 加速。
+- `n` 或 Settings → **Download method / 下载方式**：打开与安装向导共用的下载设置。
 - `a` 或 **Import config**：添加订阅 URL 或本地 Mihomo YAML；可在安装内核前保存，标记等待内核校验。
 - 侧栏 `↑↓` / `j/k` 立即切换右侧页面，焦点留在导航；`Home/End` 到第一／最后一页，首尾不循环。`Enter`、`→` 或 `l` 进入当前页上次有效的内容位置，首次进入则落到主要列表、卡片或内容视图；这次按键只移动焦点。常驻侧栏中的 `←` / `h` 不移动焦点。
 - `1–7` 直接打开 Overview / Proxies / Profiles / Connections / Rules / Logs / Settings 并进入内容，与侧栏顺序一致。`c` 仍可打开 Connections，窄窗口使用 Menu。
@@ -146,8 +146,9 @@ Logs 通过当前 Mihomo 的认证本机控制 API 获取实时事件，默认�
 | 方式 | 连接行为 |
 | --- | --- |
 | 直连 | 请求原始 GitHub 地址，忽略代理环境变量 |
-| 使用环境代理 | 读取 HTTP(S)_PROXY、ALL_PROXY、NO_PROXY 等标准环境变量；不是操作系统原生代理检测 |
-| GitHub 加速 | 在完整原始 URL 前添加用户填写的 HTTP(S) 前缀，忽略代理环境变量 |
+| GitHub 加速 | 在完整 GitHub URL 前添加填写的 HTTP(S) 前缀 |
+| 指定代理 | 通过填写的 HTTP、HTTPS、SOCKS5 或 SOCKS5H 代理访问原始地址 |
+| 环境代理 | 读取 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 和 `NO_PROXY` 等环境变量。检测到代理或已保存此方式时显示 |
 
 只有 GitHub 加速显示可编辑的“加速地址”。前缀去除首尾空格、统一末尾一个 `/`，再直接拼接完整 URL，例如 `https://accelerator.example.invalid/https://github.com/MetaCubeX/mihomo/releases/download/...`；保留内层 `https://`，不整体编码 URL。前缀不接受凭据、查询参数、片段或模板占位符。界面可展开预览，未知私有路径脱敏。不会自动选择公共加速站或修改操作系统网络设置。
 
@@ -155,7 +156,7 @@ Logs 通过当前 Mihomo 的认证本机控制 API 获取实时事件，默认�
 
 连接测试分别显示“版本信息”和“安装包连接”。版本测试复用 `CheckUpdate` 并固定版本解析设备资源；安装包探测最多读取前 4 KiB，检查响应状态、长度和 gzip 头，不代替完整下载、解压及执行版本检查。修改草稿会使测试结果失效，不会逐字符联网。
 
-返回放弃草稿；应用默认只影响当前会话，勾选“记住下载偏好”才保存可安全持久化的设置。修改下载方式后只重新检查版本，仍需主动点击安装。
+用 ← / → 切换方式，Tab 移动焦点。「取消」放弃草稿，「测试连接」只检测当前填写的地址。「保存」将所选方式持久化，下次启动和两个入口均会沿用。加速地址和代理地址分别保存，带账号密码的代理地址只可用于测试。安装仍需在向导中手动确认。
 
 安装与升级不依赖 `api.github.com`，也不获取上游预期 SHA256 或签名。HTTPS 请求保持 TLS 证书验证；明确配置 HTTP 加速前缀时，该段连接没有 TLS 保护。下载限制为 64 MiB，解压后的可执行文件限制为 128 MiB，完整读取 gzip 检查格式与 CRC，并执行 `-v` 精确核对所选版本，再由既有事务验证配置并发布。这些检查可以发现传输损坏、格式及版本错误，不能独立证明上游真实性；安装记录中的本地 SHA256 用于后续文件变化检测和恢复，不是官方校验值。信任范围包含所选下载站或加速站。
 
@@ -184,7 +185,7 @@ sudo /usr/local/bin/lazyclash
 | `uninstall` | 卸载已停止且关闭自启的内核及服务，保留订阅和偏好 |
 | `shell` | 安装、检查或卸载当前 Shell 的集成，也可手动输出代理环境变量 |
 
-安装和升级可用 `--download-method direct|environment|accelerated` 和 `--acceleration-prefix URL` 覆盖本次下载设置。长期偏好保存在 TUI 的下载设置中。运行中的 Mihomo 升级后会重启并验证，已停止的保持停止。更新 lazyclash 客户端请使用新版发行包，普通用户可运行包内的 `install.sh`，并用 `lazyclash --version` 核对客户端版本。
+安装和升级可用 `--download-method direct|accelerated|proxy|environment` 覆盖本次下载方式。加速前缀使用 `--acceleration-prefix URL`，指定代理使用 `--download-proxy URL`。长期偏好保存在 TUI 的下载设置中。运行中的 Mihomo 升级后会重启并验证，已停止的保持停止。更新 lazyclash 客户端请使用新版发行包，普通用户可运行包内的 `install.sh`，并用 `lazyclash --version` 核对客户端版本。
 
 标准输入或输出重定向时，命令不打开 TUI、不询问确认。输出格式由参数决定，例如 `lazyclash status > status.txt` 写入可读摘要。结果写到标准输出，错误和进度写到标准错误。
 

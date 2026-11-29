@@ -75,14 +75,15 @@ func TestCoreUpdateRequiresManualCheckAndConfirmation(t *testing.T) {
 	if !m.wizard.networkOpen {
 		t.Fatal("download settings row did not open the network editor")
 	}
-	m, _ = update(m, special(tea.KeyLeft))
+	m, _ = update(m, special(tea.KeyRight))
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = update(m, tea.PasteMsg{Content: download.Prefix})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 16})
-	m, _ = activateWizard(m, "apply-network")
+	m, save := activateWizard(m, "save-network")
+	m, _ = update(m, actionCmd(t, save)())
 	if m.wizard.networkOpen || m.page != "settings" || m.focus != "network" ||
 		!strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, m.focus), m.tr("wizard.method.accelerated")) {
-		t.Fatalf("after applying download settings: page %q, focus %q, modal open %t, method %q, error %q",
+		t.Fatalf("after saving download settings: page %q, focus %q, modal open %t, method %q, error %q",
 			m.page, m.focus, m.wizard.networkOpen, m.wizard.cfg.Method, m.wizard.err)
 	}
 	m.openWizard(false)
@@ -329,7 +330,7 @@ func TestCoreUpdateCompactReviewShowsVersionsStatusAndRestartWarning(t *testing.
 	}
 }
 
-func TestCoreUpdateCheckFailureHasRetryFocusAndClosedWizardDoesNotCheckOnNetworkApply(t *testing.T) {
+func TestCoreUpdateCheckFailureHasRetryFocusAndClosedWizardDoesNotRetryOnNetworkSave(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "v1.19.32"}, checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
 		return app.CoreUpdateCheck{}, errors.New("fixture network error")
 	}})
@@ -340,9 +341,11 @@ func TestCoreUpdateCheckFailureHasRetryFocusAndClosedWizardDoesNotCheckOnNetwork
 		t.Fatal("failed check did not focus the visible retry action")
 	}
 	m.wizard.open = false
-	m.openNetwork(false)
-	m.wizard.draft.Method = "environment"
-	if cmd := m.applyNetwork(); cmd != nil || m.busy {
+	m.openNetwork()
+	m.wizard.draft = downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "socks5://127.0.0.1:1080"}
+	m, save := activateWizard(m, "save-network")
+	m, _ = update(m, actionCmd(t, save)())
+	if m.wizard.networkOpen || m.busy || m.wizard.cfg.Method != downloadnet.MethodProxy {
 		t.Fatal("network-only settings triggered a stale update operation")
 	}
 }

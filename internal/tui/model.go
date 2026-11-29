@@ -1180,7 +1180,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "b":
 			cmd = m.openWizard(true)
 		case "n":
-			m.openNetwork(false)
+			m.openNetwork()
 		case "a":
 			if m.page == "profiles" {
 				cmd = m.activate("profiles.url")
@@ -1599,7 +1599,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case id == "install":
 		return m.openWizard(false)
 	case id == "network":
-		m.openNetwork(false)
+		m.openNetwork()
 	case id == "import" || id == "add":
 		return m.openForm()
 	case id == "guide.later":

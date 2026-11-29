@@ -395,6 +395,101 @@ func TestInlineCancelWaitsForCleanupAndKeepsNavigation(t *testing.T) {
 	}
 }
 
+func TestDownloadEditorResumesInterruptedVersionQueryWithCommittedRoute(t *testing.T) {
+	for _, save := range []bool{false, true} {
+		t.Run(fmt.Sprintf("save=%v", save), func(t *testing.T) {
+			var checked, written []downloadnet.Config
+			b := &fakeBackend{
+				checkUpdate: func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+					checked = append(checked, cfg)
+					return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: channel}, ctx.Err()
+				},
+				save: func(ctx context.Context, cfg downloadnet.Config) error {
+					written = append(written, cfg)
+					return ctx.Err()
+				},
+			}
+			m := ready(b)
+			m.width, m.height, m.focus = 160, 42, "setup.install"
+			original := m.wizard.cfg
+			stale := inlineOperationMsg(t, m.checkInstallVersion())
+			m.layout()
+			m, _ = update(m, key("n"))
+			m, _ = activateWizard(m, "method-proxy")
+			m, _ = update(m, special(tea.KeyTab))
+			proxy := downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "socks5://127.0.0.1:1080"}
+			m, _ = update(m, tea.PasteMsg{Content: proxy.ProxyURL})
+			m, _ = update(m, stale)
+			if !m.wizard.networkOpen || m.busy || m.wizard.updateCheck.LatestVersion != "" {
+				t.Fatal("the interrupted version query replaced download settings")
+			}
+			want := original
+			var resumed tea.Cmd
+			if save {
+				want = proxy
+				m, resumed = activateWizard(m, "save-network")
+				m, resumed = update(m, inlineOperationMsg(t, resumed))
+			} else {
+				m, resumed = update(m, special(tea.KeyEscape))
+			}
+			if m.wizard.networkOpen || m.job != "check-update" || m.wizard.installRequested || m.wizard.cfg != want {
+				t.Fatal("leaving the download editor failed to resume the read-only version query")
+			}
+			m, _ = update(m, inlineOperationMsg(t, resumed))
+			if len(checked) != 2 || checked[0] != original || checked[1] != want || !m.inlineCanInstall() {
+				t.Fatalf("resumed version query used unexpected routes %+v", checked)
+			}
+			if save && (len(written) != 1 || written[0] != want) || !save && len(written) != 0 {
+				t.Fatalf("unexpected writes to download preferences %+v", written)
+			}
+			m, _ = update(m, key("7"))
+			m, _ = click(m, findTarget(t, m, "network"))
+			if !m.wizard.networkOpen || m.wizard.draft != want || m.wizard.proxy.Value() != want.ProxyURL {
+				t.Fatal("settings did not show the route committed in the installer")
+			}
+		})
+	}
+}
+
+func TestInstallerCanTestAuthenticatedProxyWithoutExposingOrSavingCredentials(t *testing.T) {
+	const endpoint = "http://fixture-user:fixture-password@127.0.0.1:3128"
+	probes := 0
+	m := ready(&fakeBackend{
+		checkUpdate: func(_ context.Context, _ mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+			probes++
+			if cfg.Method != downloadnet.MethodProxy || cfg.ProxyURL != endpoint {
+				t.Fatal("the proxy connection test lost its configured endpoint")
+			}
+			return app.CoreUpdateCheck{}, errors.New("proxy is unavailable")
+		},
+		save: func(context.Context, downloadnet.Config) error {
+			t.Fatal("authenticated URL reached persistent preferences")
+			return nil
+		},
+	})
+	m.width, m.height = 150, 40
+	m, _ = activateWizard(m, "network")
+	m, _ = activateWizard(m, "method-proxy")
+	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, tea.PasteMsg{Content: endpoint})
+	m, cmd := activateWizard(m, "test")
+	m, _ = update(m, inlineOperationMsg(t, cmd))
+	if probes != 1 || !m.wizard.testDetails || m.wizard.versionTest.Status != checkFailed {
+		t.Fatal("an authenticated proxy should support a temporary connection test")
+	}
+	m, _ = activateWizard(m, "save-network")
+	if m.busy || !m.wizard.networkOpen || m.wizard.focus != "proxy-url" || m.wizard.proxy.Err == nil {
+		t.Fatal("credentials should prevent saving and focus the editable proxy address")
+	}
+	if strings.Contains(m.screen, "fixture-user") || strings.Contains(m.screen, "fixture-password") {
+		t.Fatal("the editor or probe diagnostics exposed the proxy credentials")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.wizard.proxy.Value() != "" || m.wizard.draft.ProxyURL != "" || m.wizard.cfg.Method != downloadnet.MethodDirect {
+		t.Fatal("cancel retained the temporary authenticated endpoint")
+	}
+}
+
 func TestInlineDownloadMethodChangeInvalidatesPendingInstallation(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m, cmd := activateWizard(m, "install")
@@ -403,14 +498,14 @@ func TestInlineDownloadMethodChangeInvalidatesPendingInstallation(t *testing.T) 
 	if !m.wizard.networkOpen || m.busy || m.wizard.installRequested {
 		t.Fatal("network editor retained an earlier installation authorization")
 	}
-	m.wizard.draft = downloadnet.Config{Method: downloadnet.MethodEnvironment}
-	m, cmd = activateWizard(m, "apply-network")
-	if !m.busy || m.job != "check-update" || m.wizard.installRequested {
-		t.Fatal("applying a method did not perform only a fresh version check")
+	m.wizard.draft = downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "http://localhost:3128"}
+	m, cmd = activateWizard(m, "save-network")
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.busy || m.wizard.networkOpen || m.wizard.installRequested || !m.inlineCanInstall() {
+		t.Fatal("saving should return to the available pinned version and wait for an explicit install")
 	}
 	m, _ = update(m, late)
-	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if m.busy || m.wizard.step != stepVersion || m.wizard.release.Asset != "" || m.wizard.cfg.Method != downloadnet.MethodEnvironment {
+	if m.busy || m.wizard.step != stepVersion || m.wizard.release.Asset != "" || m.wizard.cfg.Method != downloadnet.MethodProxy {
 		t.Fatal("stale resolution resumed installation after the download method changed")
 	}
 }

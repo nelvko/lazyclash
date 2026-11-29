@@ -101,13 +101,13 @@ func themeSample(name string) Model {
 				m.wizard.err = "Enter a valid stable version, for example v1.19.33."
 			}
 		case "network", "network-tests":
-			m.openNetwork(false)
+			m.openNetwork()
 			m.wizard.draft.Method = "accelerated"
 			m.wizard.prefix.SetValue("https://accelerator.example.invalid/")
 			m.wizard.versionTest = checkState{Status: "Failed", Detail: "Version information: request timed out; retry later."}
 			m.wizard.fileTest = checkState{Status: "Passed", Detail: "Release file probe passed (4 KiB)."}
-			m.wizard.focus = "download-method"
-			m.hover = "download-method"
+			m.wizard.focus = "method-accelerated"
+			m.hover = "method-accelerated"
 		case "confirm":
 			m.wizard.step, m.wizard.focus = stepConfirm, "install"
 			m.wizard.plan = app.InstallPlan{Release: testRelease(), ActualPath: "/tmp/lazyclash-preview/installation/mihomo", Operation: "install", DiskKnown: true, FreeBytes: 1 << 30}

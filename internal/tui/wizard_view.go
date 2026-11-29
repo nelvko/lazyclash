@@ -61,7 +61,7 @@ func (d *wizardDocument) label(s string) {
 }
 func (d *wizardDocument) control(id, label, focused string) {
 	blocked := d.disabled != nil && d.disabled(id)
-	if id != "download-method" && id != "remember" && id != "reinstall" {
+	if id != "reinstall" {
 		kind := buttonSecondary
 		if id == "details" || id == "url-preview" {
 			kind = buttonText
@@ -79,7 +79,7 @@ func (d *wizardDocument) control(id, label, focused string) {
 	}
 	prefix := "  "
 	color, background := text, modalBackground
-	if strings.HasPrefix(label, "(*)") || strings.HasPrefix(label, "[x]") {
+	if strings.HasPrefix(label, "[x]") {
 		color, background = selectionForeground, selectionBackground
 	}
 	if id == focused {
@@ -121,7 +121,11 @@ func (d *wizardDocument) field(id, label string, input *textinput.Model, focus s
 	width := min(d.width, inputFieldMaxWidth)
 	*input = prepareInputField(*input, inputFieldTextWidth(width, 0, true), modalBackground, input.Err != nil)
 	blocked := d.disabled != nil && d.disabled(id)
-	field := renderInputField(*input, inputFieldOptions{ID: id, ClearID: id + ".clear", ClearHovered: d.hover == id+".clear", ClearFocused: focus == id+".clear", Width: width, Surface: modalBackground,
+	clearGlyph := ""
+	if id == "prefix" || id == "proxy-url" {
+		clearGlyph = "×"
+	}
+	field := renderInputField(*input, inputFieldOptions{ID: id, ClearID: id + ".clear", ClearGlyph: clearGlyph, ClearHovered: d.hover == id+".clear", ClearFocused: focus == id+".clear", Width: width, Surface: modalBackground,
 		Focused: id == focus, Hovered: id == d.hover, Invalid: input.Err != nil, Disabled: blocked})
 	for _, hit := range field.targets {
 		hit.Y += len(d.lines)
@@ -167,16 +171,6 @@ func (d *wizardDocument) pair(label, value string) {
 }
 func (m *Model) wizardSourceName(cfg downloadnet.Config) string {
 	return m.tr("wizard.method." + cfg.Normalized().Method)
-}
-func (m *Model) wizardProxySummary(cfg downloadnet.Config) string {
-	if cfg.Normalized().Method == "environment" {
-		status, err := downloadnet.EnvironmentStatus()
-		if err != nil {
-			return m.tr("wizard.environment.invalid")
-		}
-		return m.tr("wizard.environment." + status)
-	}
-	return m.tr("wizard.environment.ignored")
 }
 func (m *Model) wizardByteSize(n int64) string {
 	if n < 0 {
@@ -228,7 +222,10 @@ func (m *Model) wizardFailedStage(stage string) string {
 
 func (m *Model) wizardControlDisabled(id string) bool {
 	if m.job == "save-network" {
-		return id != "back"
+		return true
+	}
+	if id == "test" && m.job == "network" {
+		return false
 	}
 	if m.busy {
 		switch id {
@@ -246,61 +243,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 		title = m.tr("core_update.title")
 	}
 	if w.networkOpen {
-		title = m.tr("wizard.network.title")
-		choices := make([]string, 0, 3)
-		for _, method := range []string{"direct", "environment", "accelerated"} {
-			mark := "( ) "
-			if method == w.draft.Normalized().Method {
-				mark = "(*) "
-			}
-			choices = append(choices, mark+m.tr("wizard.method."+method))
-		}
-		separator := "  "
-		if d.width < 66 {
-			separator = "\n"
-		}
-		d.control("download-method", strings.Join(choices, separator), w.focus)
-		if w.draft.Normalized().Method == "accelerated" {
-			d.space()
-			d.field("prefix", m.tr("wizard.network.prefix"), &w.prefix, w.focus)
-			d.line(m.tr("wizard.network.prefix_help"))
-			d.control("url-preview", m.tr("wizard.network.preview_toggle"), w.focus)
-			if w.previewURL {
-				original := "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt"
-				if w.release.URL != "" {
-					original = w.release.URL
-				}
-				if value, err := w.draft.Preview(original); err == nil {
-					d.line(value)
-				} else {
-					d.line(themed(m.localizeError(err), errorColor, modalBackground, false))
-				}
-			}
-		}
-		d.space()
-		d.line(m.wizardProxySummary(w.draft))
-		d.space()
-		d.label(m.tr("wizard.network.test"))
-		d.check(m.tr("wizard.network.version_query"), w.versionTest)
-		d.check(m.tr("wizard.network.file_download"), w.fileTest)
-		d.line(m.tr("wizard.network.test_limit"))
-		d.space()
-		mark := "[ ]"
-		if w.remember {
-			mark = "[x]"
-		}
-		d.control("remember", mark+m.tr("wizard.network.remember"), w.focus)
-		d.space()
-		d.line(m.tr("wizard.network.scope"))
-		if w.err != "" {
-			d.space()
-			d.line(themed(clean(w.err), errorColor, modalBackground, false))
-		}
-		apply := m.tr("wizard.apply")
-		if w.failedKind != "" && w.failedKind != "save-network" {
-			apply = m.tr("wizard.apply_retry")
-		}
-		return d, []wizardButton{{"back", m.tr("wizard.back")}, {"test", m.tr("wizard.test_connection")}, {"apply-network", apply}}, title
+		return m.downloadDocument(d)
 	}
 	switch w.step {
 	case stepUpdate:
@@ -580,7 +523,11 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 		boxH = min(33, m.height-4)
 	}
 	if boxW < 34 || boxH < 10 {
-		lines := []string{logo + " · " + wizardStepLabel(m.locale, w.step), m.tr("wizard.enlarge"), m.tr("wizard.compact_help")}
+		title := wizardStepLabel(m.locale, w.step)
+		if w.networkOpen {
+			title = m.tr("wizard.network.title")
+		}
+		lines := []string{logo + " · " + title, m.tr("wizard.enlarge"), m.tr("wizard.compact_help")}
 		if w.cancelling {
 			lines = append(lines, m.tr("wizard.cancelling_progress"))
 		}
@@ -595,47 +542,8 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 	}
 	innerW := boxW - 2*modalBodyInset
 	doc, buttons, title := m.wizardDocument(innerW)
-	// Construct bottom actions independently, wrapping at narrow widths.
-	var footer []string
-	var buttonHits []hitRegion
-	line := ""
-	row := 0
-	for _, b := range buttons {
-		kind := buttonSecondary
-		switch b.ID {
-		case "continue", "install", "upgrade", "apply-network", "retry":
-			kind = buttonPrimary
-		case "check-update":
-			kind = buttonPrimary
-			for _, other := range buttons {
-				if other.ID == "upgrade" {
-					kind = buttonSecondary
-				}
-			}
-		case "done":
-			if w.err == "" {
-				kind = buttonPrimary
-			}
-		}
-		blocked := m.wizardControlDisabled(b.ID)
-		label := renderButton(b.Label, buttonOptions{
-			Kind: kind, Surface: modalBackground, Focused: w.focus == b.ID, Hovered: m.hover == b.ID,
-			Disabled: blocked && !m.busy, Busy: blocked && m.busy, Plain: m.buttonPlain(),
-		})
-		bw := min(innerW, ansi.StringWidth(label))
-		if ansi.StringWidth(line) > 0 && ansi.StringWidth(line)+bw > innerW {
-			footer = append(footer, cellPad(line, innerW))
-			line = ""
-			row++
-		}
-		bx := ansi.StringWidth(line)
-		line += cellCrop(label, innerW)
-		if !blocked {
-			buttonHits = append(buttonHits, hitRegion{ID: b.ID, X: bx, Y: row, W: bw, H: 1})
-		}
-	}
-	footer = append(footer, cellPad(line, innerW))
-	footerH := len(footer)
+	footer := m.wizardFooter(buttons, innerW)
+	footerH := len(footer.lines)
 	if modal {
 		boxH = min(boxH, len(doc.lines)+footerH+9)
 	}
@@ -646,6 +554,15 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 	bodyH := max(1, boxH-bodyY-footerH-4)
 	w.controls = nil
 	for _, r := range doc.targets {
+		if w.networkOpen && strings.HasPrefix(r.ID, "method-") && r.ID != "method-"+w.draft.Normalized().Method {
+			continue // The arrow keys navigate the tab strip as one focus stop.
+		}
+		// The clear button wins overlapping mouse hits, but follows the
+		// text field in the keyboard reading order.
+		last := len(w.controls) - 1
+		if w.networkOpen && last >= 0 && w.controls[last] == r.ID+".clear" {
+			w.controls[last], r.ID = r.ID, w.controls[last]
+		}
 		w.controls = append(w.controls, r.ID)
 	}
 	for _, b := range buttons {
@@ -672,6 +589,9 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 	step := wizardStepLabel(m.locale, w.step)
 	if w.networkOpen {
 		step = m.tr("wizard.network.subtitle")
+		if ansi.StringWidth(step) > innerW {
+			step = m.tr("wizard.network.subtitle_short")
+		}
 	}
 	if bodyY == 5 {
 		surface.put(modalBodyInset, 2, themed(cellCrop(step, innerW), muted, modalBackground, false))
@@ -690,16 +610,23 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 	}
 	footerY := boxH - footerH - 3
 	surface.divider(footerY - 1)
-	for i, line := range footer {
+	for i, line := range footer.lines {
 		surface.put(modalBodyInset, footerY+i, line)
 	}
-	for _, r := range buttonHits {
+	for _, r := range footer.targets {
 		r.X += modalBodyInset
 		r.Y += footerY
 		hits = append(hits, surface.screen(r))
 	}
 	help := m.tr("wizard.help")
-	if m.busy {
+	if m.job == "save-network" {
+		help = m.tr("wizard.network.saving")
+	} else if w.networkOpen {
+		help = m.tr("wizard.network.help")
+		if ansi.StringWidth(help) > innerW {
+			help = m.tr("wizard.network.help_compact")
+		}
+	} else if m.busy {
 		help = m.tr("wizard.busy_help")
 	}
 	surface.put(modalBodyInset, boxH-2, helpText(cellCrop(help, innerW), modalBackground, false))
@@ -707,4 +634,65 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 		surface.put(boxW-modalBodyInset, bodyY+bodyH-1, themed("↕", info, modalBackground, false))
 	}
 	return surface.render(base), hits
+}
+
+func (m *Model) wizardFooter(buttons []wizardButton, width int) dashboardBlock {
+	w := &m.wizard
+	labels := make([]string, len(buttons))
+	rightWidth := 0
+	for i, b := range buttons {
+		kind := buttonSecondary
+		switch b.ID {
+		case "continue", "install", "upgrade", "save-network", "retry":
+			kind = buttonPrimary
+		case "check-update":
+			kind = buttonPrimary
+			for _, other := range buttons {
+				if other.ID == "upgrade" {
+					kind = buttonSecondary
+				}
+			}
+		case "done":
+			if w.err == "" {
+				kind = buttonPrimary
+			}
+		}
+		blocked := m.wizardControlDisabled(b.ID)
+		labels[i] = cellCrop(renderButton(b.Label, buttonOptions{
+			Kind: kind, Surface: modalBackground, Focused: w.focus == b.ID, Hovered: m.hover == b.ID,
+			Disabled: blocked && !m.busy, Busy: blocked && m.busy, Plain: m.buttonPlain(),
+		}), width)
+		if i > 0 {
+			rightWidth += ansi.StringWidth(labels[i])
+		}
+	}
+	var block dashboardBlock
+	line := ""
+	for i, b := range buttons {
+		label := labels[i]
+		bw, x := ansi.StringWidth(label), ansi.StringWidth(line)
+		// Keep the network dialog's Test and Save together on the right.
+		// If even that group wraps, each remaining action ends its own row.
+		split := w.networkOpen && i > 0
+		if x > 0 && (x+bw > width || (split && i == 1 && x+rightWidth > width)) {
+			block.lines = append(block.lines, cellPad(line, width))
+			line, x = "", 0
+		}
+		if split {
+			groupWidth := rightWidth
+			if groupWidth > width {
+				groupWidth = bw
+			}
+			padding := max(0, width-groupWidth-x)
+			line += strings.Repeat(" ", padding)
+			x += padding
+			rightWidth -= bw
+		}
+		if !m.wizardControlDisabled(b.ID) {
+			block.targets = append(block.targets, hitRegion{ID: b.ID, X: x, Y: len(block.lines), W: bw, H: 1})
+		}
+		line += label
+	}
+	block.lines = append(block.lines, cellPad(line, width))
+	return block
 }

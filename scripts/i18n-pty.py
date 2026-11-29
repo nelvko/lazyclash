@@ -65,9 +65,7 @@ def settle(terminal):
 
 
 def cancel_initial_lookup(terminal, title, network_choice):
-    # The first-run version query owns the global busy state and disables the
-    # language actions. Opening download settings explicitly cancels that
-    # read-only query; Esc then discards the unchanged network draft.
+    # Exercise the first-run modal even if the automatic version query is in flight.
     terminal.wait(title)
     terminal.key(b"n")
     terminal.wait(network_choice)
@@ -84,13 +82,20 @@ def run(binary, output):
         terminal = Terminal([*env, "LC_ALL=C", *command])
         try:
             terminal.wait("Overview")
-            cancel_initial_lookup(terminal, "Install the Mihomo Core", "Use environment proxy")
+            cancel_initial_lookup(terminal, "Install the Mihomo Core", "GitHub acceleration")
             terminal.key(b"7")
             terminal.wait("Language")
             click(terminal, "Download settings")
-            terminal.wait("Use environment proxy")
-            terminal.key(b"\x1b")
-            terminal.wait_absent("Use environment proxy")
+            terminal.wait("GitHub acceleration")
+            click(terminal, "Custom proxy")
+            terminal.wait("Proxy server address")
+            terminal.key(b"\t")
+            proxy = "socks5://127.0.0.1:1080"
+            terminal.key(proxy.encode())
+            terminal.wait(proxy)
+            click(terminal, "Save")
+            terminal.wait_absent("Proxy server address")
+            assert json.loads((Path(home) / "preferences.json").read_text())["Network"] == {"method": "proxy", "proxy_url": proxy}
             click(terminal, dropdown_trigger(terminal, "Auto"))
             dropdown_option(terminal, "Auto", checked=True)
             dropdown_option(terminal, "English")
@@ -119,7 +124,7 @@ def run(binary, output):
         terminal = Terminal([*env, "LC_ALL=C", *command])
         try:
             terminal.wait("概览")
-            cancel_initial_lookup(terminal, "安装 Mihomo 内核", "使用环境代理")
+            cancel_initial_lookup(terminal, "安装 Mihomo 内核", "GitHub 加速")
             terminal.key(b"7")
             terminal.wait("语言")
             dropdown_trigger(terminal, "简体中文")
@@ -131,11 +136,13 @@ def run(binary, output):
             terminal.key(b"1")
             terminal.wait("安装 Mihomo 内核")
             terminal.key(b"n")
-            terminal.wait("使用环境代理")
-            terminal.wait("GitHub 加速")
+            terminal.wait("代理服务器地址")
+            terminal.wait(proxy)
             capture(terminal, output, "network-zh")
-            terminal.key(b"\x1b")
-            terminal.wait_absent("使用环境代理")
+            click(terminal, "直连")
+            click(terminal, "取消")
+            terminal.wait_absent("GitHub 加速")
+            assert json.loads((Path(home) / "preferences.json").read_text())["Network"] == {"method": "proxy", "proxy_url": proxy}
             terminal.key(b"7")
             terminal.wait("语言")
             click(terminal, dropdown_trigger(terminal, "简体中文"))
@@ -156,7 +163,7 @@ def run(binary, output):
         terminal = Terminal([*env, "LC_ALL=zh_CN.UTF-8", *command])
         try:
             terminal.wait("概览")
-            cancel_initial_lookup(terminal, "安装 Mihomo 内核", "使用环境代理")
+            cancel_initial_lookup(terminal, "安装 Mihomo 内核", "GitHub 加速")
             terminal.key(b"7")
             terminal.wait("语言")
             click(terminal, dropdown_trigger(terminal, "自动"))

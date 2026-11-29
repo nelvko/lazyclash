@@ -643,7 +643,6 @@ func TestResizePreservesWizardInputNetworkFocusAndJob(t *testing.T) {
 	m.wizard.local.SetValue("/tmp/中文/mihomo")
 	m.wizard.cfg = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
 	m.wizard.draft = m.wizard.cfg
-	m.wizard.remember = true
 	ctx := m.newJob("resolve")
 	id := m.id
 	for _, size := range [][2]int{{120, 32}, {100, 28}, {80, 24}, {60, 20}, {120, 18}, {160, 45}, {60, 20}, {120, 32}} {
@@ -651,7 +650,7 @@ func TestResizePreservesWizardInputNetworkFocusAndJob(t *testing.T) {
 		if m.id != id || ctx.Err() != nil || !m.busy || m.job != "resolve" || m.wizard.focus != "version-input" {
 			t.Fatalf("resize %v changed active operation or focus", size)
 		}
-		if m.wizard.version.Value() != "v1.19.33" || m.wizard.local.Value() != "/tmp/中文/mihomo" || m.wizard.cfg != m.wizard.draft || !m.wizard.remember {
+		if m.wizard.version.Value() != "v1.19.33" || m.wizard.local.Value() != "/tmp/中文/mihomo" || m.wizard.cfg != m.wizard.draft {
 			t.Fatal("resize discarded choices")
 		}
 		assertCanvas(t, m.View().Content, size[0], size[1])
@@ -776,7 +775,7 @@ func TestLateMessagesCannotReplaceCurrentOperation(t *testing.T) {
 	m.newJob("resolve")
 	old := m.id
 	m.abortLookup()
-	m.openNetwork(false)
+	m.openNetwork()
 	m.wizard.versionTest = checkState{Status: "Not tested"}
 	id := m.id
 	stale := []tea.Msg{resultMsg{id: old, snapshot: app.Snapshot{Installed: true}, hasSnapshot: true}, wizardMsg{id: old, kind: "prepare", plan: app.InstallPlan{Release: testRelease()}}, networkMsg{id: old, kind: "version", release: testRelease()}, nextProgressMsg{progressMsg: progressMsg{id: old, progress: mihomo.Progress{Stage: "done"}}}}
@@ -788,44 +787,32 @@ func TestLateMessagesCannotReplaceCurrentOperation(t *testing.T) {
 	}
 }
 
-func TestNetworkDraftBackAndExplicitRemember(t *testing.T) {
-	for _, remember := range []bool{false, true} {
-		t.Run(fmt.Sprint(remember), func(t *testing.T) {
-			saves := 0
-			b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, save: func(context.Context, downloadnet.Config) error { saves++; return nil }}
-			m := ready(b)
-			original := m.wizard.cfg
-			m, _ = update(m, key("n"))
-			m.wizard.draft = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
-			m, _ = activateWizard(m, "back")
-			if m.wizard.cfg != original || saves != 0 || m.wizard.networkOpen {
-				t.Fatal("Back applied network draft")
-			}
-			m, _ = update(m, key("n"))
-			if m.wizard.remember {
-				t.Fatal("remember must require an explicit choice")
-			}
-			m.wizard.draft = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
-			if remember {
-				m, _ = activateWizard(m, "remember")
-			}
-			if saves != 0 {
-				t.Fatal("remember toggle wrote preferences before Apply")
-			}
-			var cmd tea.Cmd
-			m, cmd = activateWizard(m, "apply-network")
-			if remember {
-				if !m.busy || saves != 0 {
-					t.Fatal("save should be asynchronous")
-				}
-				m, _ = update(m, actionCmd(t, cmd)())
-			} else if m.busy {
-				t.Fatal("session-only apply unexpectedly started a job")
-			}
-			if m.wizard.networkOpen || m.wizard.cfg.Method != "accelerated" || saves != map[bool]int{false: 0, true: 1}[remember] {
-				t.Fatal("explicit Apply semantics incorrect")
-			}
-		})
+func TestNetworkDraftIsPersistedOnlyOnSave(t *testing.T) {
+	var saves []downloadnet.Config
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, save: func(_ context.Context, cfg downloadnet.Config) error {
+		saves = append(saves, cfg)
+		return nil
+	}})
+	original := m.wizard.cfg
+	draft := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://accelerator.example.invalid/"}
+	m, _ = update(m, key("n"))
+	m.wizard.draft = draft
+	m, _ = activateWizard(m, "back")
+	if m.wizard.networkOpen || m.wizard.cfg != original || len(saves) != 0 {
+		t.Fatal("Cancel committed the draft")
+	}
+	m, _ = update(m, key("n"))
+	if m.wizard.draft != original {
+		t.Fatal("reopening restored a canceled edit")
+	}
+	m.wizard.draft = draft
+	m, cmd := activateWizard(m, "save-network")
+	if !m.busy || len(saves) != 0 || m.wizard.cfg != original {
+		t.Fatal("Save must wait for preference storage before adopting the draft")
+	}
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.wizard.networkOpen || m.wizard.cfg != draft || len(saves) != 1 || saves[0] != draft {
+		t.Fatalf("Save did not commit the selected route exactly once: %+v", saves)
 	}
 }
 
@@ -851,7 +838,7 @@ func TestNetworkEditInvalidatesChecksAndLateRequests(t *testing.T) {
 	}
 }
 
-func TestMetadataFailureKeepsNetworkReachableAndApplyRetries(t *testing.T) {
+func TestMetadataFailureKeepsNetworkReachableAndWaitsForExplicitRetry(t *testing.T) {
 	calls := 0
 	var used downloadnet.Config
 	b := &fakeBackend{resolve: func(_ context.Context, _ string, cfg downloadnet.Config) (mihomo.Release, error) {
@@ -879,10 +866,12 @@ func TestMetadataFailureKeepsNetworkReachableAndApplyRetries(t *testing.T) {
 		t.Fatal("network settings inaccessible after metadata failure")
 	}
 	m.wizard.draft = downloadnet.Config{Method: "environment"}
-	m, cmd = activateWizard(m, "apply-network")
-	if !m.busy || m.wizard.networkOpen || m.job != "resolve" {
-		t.Fatal("Apply & retry did not start metadata retry")
+	m, cmd = activateWizard(m, "save-network")
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.busy || m.wizard.networkOpen || calls != 1 {
+		t.Fatal("saving the network settings retried the failed request")
 	}
+	m, cmd = activateWizard(m, "resolve")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if calls != 2 || used.Method != "environment" || m.wizard.release.Version == "" || m.wizard.err != "" {
 		t.Fatal("retry did not use selected connection")
@@ -986,7 +975,7 @@ func TestFailedInstallSurvivesNetworkBackAndDraftEdits(t *testing.T) {
 			m.layout()
 			m, _ = activateWizard(m, "network")
 			if edit {
-				m.wizard.focus = "download-method"
+				m.wizard.focus = "method-direct"
 				m, _ = update(m, special(tea.KeyRight))
 			}
 			m, _ = activateWizard(m, "back")
@@ -1133,7 +1122,7 @@ func TestFailedRefreshPreservesLastSnapshotAndProfilesDeduplicate(t *testing.T) 
 	}
 }
 
-func TestRememberFailureKeepsDraftAndOriginalInstallFailure(t *testing.T) {
+func TestNetworkSaveFailureKeepsDraftAndOriginalInstallFailure(t *testing.T) {
 	b := &fakeBackend{save: func(context.Context, downloadnet.Config) error {
 		return errors.New("credentials must remain session-only")
 	}}
@@ -1146,8 +1135,7 @@ func TestRememberFailureKeepsDraftAndOriginalInstallFailure(t *testing.T) {
 	m, _ = activateWizard(m, "network")
 	original := m.wizard.cfg
 	m.wizard.draft = downloadnet.Config{Method: "environment"}
-	m, _ = activateWizard(m, "remember")
-	m, cmd := activateWizard(m, "apply-network")
+	m, cmd := activateWizard(m, "save-network")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if !m.wizard.networkOpen || m.wizard.cfg != original || !strings.Contains(m.wizard.err, "session-only") {
 		t.Fatal("failed preference save applied settings or lost editable draft")

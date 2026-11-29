@@ -49,7 +49,7 @@ func TestCachedReleaseRemainsAvailableForIndependentFileTest(t *testing.T) {
 			if m.wizard.release.Asset != "" || m.wizard.err == "" {
 				t.Fatal("lookup did not fail as expected")
 			}
-			m.openNetwork(true)
+			m.openNetwork()
 			m, cmd = activateWizard(m, "test")
 			commands := commandBatch(t, cmd)
 			if changedSelection {
@@ -98,7 +98,7 @@ func TestNetworkTestPinsSharedStableVersionAndSelectedNetwork(t *testing.T) {
 		},
 	}
 	m := ready(b)
-	m.openNetwork(false)
+	m.openNetwork()
 	m.wizard.draft = cfg
 	commands := commandBatch(t, m.testNetwork())
 	m, probe := update(m, commands[0]())
@@ -137,7 +137,7 @@ func TestChangedReleaseIdentityReprobesFileAndIgnoresOldResult(t *testing.T) {
 				}}
 				m := ready(b)
 				m.wizard.release = old
-				m.openNetwork(false)
+				m.openNetwork()
 				m, cmd := activateWizard(m, "test")
 				commands := commandBatch(t, cmd)
 				m, reprobe := update(m, commands[0]())
@@ -168,14 +168,13 @@ func TestChangedReleaseIdentityReprobesFileAndIgnoresOldResult(t *testing.T) {
 func TestNetworkSaveLocksDraftAgainstKeyboardPasteAndMouse(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 40})
-	m.openNetwork(false)
+	m.openNetwork()
 	m.wizard.draft = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
 	m.wizard.prefix.SetValue(m.wizard.draft.Prefix)
-	m.wizard.remember = true
-	m.wizard.focus = "download-method"
+	m.wizard.focus = "method-accelerated"
 	m.wizard.reveal = true
 	m.layout()
-	methodTarget := findTarget(t, m, "download-method")
+	methodTarget := findTarget(t, m, "method-direct")
 	before := m.wizard.draft
 	prefix := m.wizard.prefix.Value()
 	ctx := m.newJob("save-network")
@@ -183,19 +182,19 @@ func TestNetworkSaveLocksDraftAgainstKeyboardPasteAndMouse(t *testing.T) {
 	m.wizard.focus = "prefix"
 	m, _ = update(m, key("q123"))
 	m, _ = update(m, tea.PasteMsg{Content: "https://different.example.invalid/"})
-	for _, control := range []string{"download-method", "remember"} {
+	for _, control := range []string{"method-accelerated", "method-proxy"} {
 		m.wizard.focus = control
 		m, _ = update(m, special(tea.KeyRight))
 		m, _ = update(m, special(tea.KeyEnter))
 	}
-	m.wizard.focus = "download-method"
+	m.wizard.focus = "method-accelerated"
 	m.wizard.reveal = true
 	m.layout()
-	if hasAction(m.targets, "download-method") || hasAction(m.targets, "remember") {
+	if hasAction(m.targets, "method-accelerated") || hasAction(m.targets, "method-proxy") {
 		t.Fatal("preference save retained a clickable draft choice")
 	}
 	m, _ = click(m, methodTarget)
-	if m.wizard.draft != before || m.wizard.prefix.Value() != prefix || !m.wizard.remember || m.id != id || !m.busy || ctx.Err() != nil {
+	if m.wizard.draft != before || m.wizard.prefix.Value() != prefix || m.id != id || !m.busy || ctx.Err() != nil {
 		t.Fatal("input modified or canceled an in-flight preference save")
 	}
 	m.cancel()
@@ -246,18 +245,19 @@ func TestWrappedPageBodyTargetsMatchTheirPaintedRows(t *testing.T) {
 
 func TestResizeKeepsFocusedWizardBodyControlVisible(t *testing.T) {
 	m := ready(&fakeBackend{})
-	m.openNetwork(false)
-	m.wizard.focus = "remember"
+	m.openNetwork()
+	m.wizard.draft.Method = downloadnet.MethodAccelerated
+	m.wizard.focus = "url-preview"
 	m.wizard.reveal = true
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
 	for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 20}, {120, 18}, {100, 28}, {120, 32}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		if m.wizard.focus != "remember" {
+		if m.wizard.focus != "url-preview" {
 			t.Fatal("resize changed focus")
 		}
-		target := findTarget(t, m, "remember")
+		target := findTarget(t, m, "url-preview")
 		line := strings.Split(m.View().Content, "\n")[target.Y]
-		if !strings.Contains(ansi.Strip(ansi.Cut(line, target.X, target.X+target.W)), "Remember") {
+		if !strings.Contains(ansi.Strip(ansi.Cut(line, target.X, target.X+target.W)), "URL") {
 			t.Fatalf("focused target not actually visible at %v", size)
 		}
 	}
@@ -349,7 +349,7 @@ func TestNewWizardClearsPreviousFailureAndNetworkPreviewIsActual(t *testing.T) {
 		t.Fatal("new flow retained previous retry state")
 	}
 	m.wizard.release = testRelease()
-	m.openNetwork(false)
+	m.openNetwork()
 	m.wizard.draft = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
 	m.wizard.previewURL = true
 	doc, _, _ := m.wizardDocument(300)

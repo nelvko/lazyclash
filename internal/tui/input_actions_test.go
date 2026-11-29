@@ -38,8 +38,8 @@ func TestInputClearTabAndEnter(t *testing.T) {
 			m.layout()
 			findTarget(t, m, id+".clear")
 			mod := tea.ModShift
-			if scenario == "profile-url" || scenario == "inline-version" {
-				mod = 0 // Page controls follow their rendered row/column order.
+			if scenario == "profile-url" || scenario == "inline-version" || scenario == "wizard-prefix" {
+				mod = 0 // These controls follow their rendered row/column order.
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: mod})
 			focus := m.focus

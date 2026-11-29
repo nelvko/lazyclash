@@ -6,6 +6,12 @@
 
 例如，`python3 scripts/overview-pty.py --lang en --profile truecolor` 会临时构建 TUI 测试程序，结束后自动回收。已有测试程序可通过 `--binary` 复用。需要交付截图时，加上 `--png --keep-artifacts --output 目标目录`，成功后将证据导出到指定目录；单独传入 `--output` 只导出摘要。手动导出的材料和旧版脚本的历史记录由使用者保管。
 
+## 设置页和安装向导的下载设置
+
+`python3 scripts/settings-pty.py --download-only` 验证设置页的标签切换、地址预览、连接测试、取消和保存，覆盖中英文及真彩、256 色、无色终端。安装向导用 `scripts/onboarding-pty.py --binary <TUI 测试程序> --test-binary --scenario options` 验证相同操作。中文 160×45 和 60×20 两轮均只执行一次启动时的版本查询，保存下载方式后的安装、预检、启动调用数均为零。
+
+`python3 scripts/i18n-pty.py bin/lazyclash` 使用真实客户端和临时数据目录，从设置页保存指定代理后重新启动，在中文安装入口核对原地址。切换到直连后取消，再次读取偏好文件确认原值。四种显式代理协议的请求由 `internal/downloadnet` 中的本地 HTTP、HTTPS 和 SOCKS 隧道测试验证。在专用 Debian/arm64 测试机上，`./scripts/verify-linux.sh proxyctl-e2e` 通过全包测试，`./scripts/e2e.sh proxyctl-e2e` 通过直连模式的真实安装、升级和连接测试。
+
 ## GeoData 校验、订阅换源与恢复
 
 在专用 OrbStack Linux VM 上运行 `./scripts/service-scopes-e2e.sh "$VM" /absolute/linux/lazyclash /absolute/vm/mihomo --geodata-only`。脚本为普通用户和系统各建一个随机命名的实例，使用本地 HTTP 服务提供两份同名 GeoSite 库。两份库的 `cn` 分类匹配不同的测试域名，实际代理请求能够识别内核使用了哪一份。

@@ -81,7 +81,7 @@ func (m *Model) openWizard(local bool) tea.Cmd {
 func (m *Model) handleInlineWizardResult(v wizardMsg) tea.Cmd {
 	previous := m.focus
 	cmd := m.handleWizardResult(v)
-	if !m.wizard.inline {
+	if !m.wizard.inline || v.kind == "save-network" {
 		return cmd
 	}
 	// Results may arrive after a page switch or a Tab. Only replace the control
@@ -220,7 +220,11 @@ func (m *Model) inlineInstallKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	// A read-only first-run query must not trap users who want to import a
 	// profile, choose another route, or use an executable they already have.
-	if m.job != "install" && (key == "a" || key == "n" || key == "b" || key == "i") {
+	if key == "n" && m.job != "install" {
+		m.openNetwork()
+		return true, nil
+	}
+	if m.job != "install" && (key == "a" || key == "b" || key == "i") {
 		if m.busy {
 			m.abortLookup()
 		}
@@ -286,7 +290,7 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 		m.notification.operation.Inline = true
 		return cmd
 	case "network":
-		m.openNetwork(w.err != "")
+		m.openNetwork()
 	case "local", "version-input":
 		if m.busy {
 			m.abortLookup()

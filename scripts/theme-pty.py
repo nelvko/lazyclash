@@ -88,7 +88,7 @@ def settle(terminal):
 
 def enter_network(terminal):
     terminal.key(b"n")
-    terminal.wait("Use environment proxy")
+    terminal.wait("GitHub acceleration")
 
 
 def focused_prefix(terminal):
@@ -454,8 +454,7 @@ def exercise_network(terminal, output, profile):
     # Network setup is a single method choice. Prefixes are visible
     # public URLs, and abandoning the modal discards the complete draft.
     enter_network(terminal)
-    terminal.key(b"\r")  # Direct -> environment
-    terminal.key(b"\r")  # Environment -> GitHub acceleration
+    terminal.key(b"\x1b[C")  # Direct -> GitHub acceleration
     terminal.wait("Acceleration URL")
     terminal.key(b"\t")
     terminal.key(PREFIX.encode("ascii"))
@@ -478,7 +477,7 @@ def exercise_network(terminal, output, profile):
     terminal.wait_absent("Acceleration URL")
     terminal.wait_absent(PREFIX)
     terminal.key(b"\x1b")
-    terminal.wait_absent("Use environment proxy")
+    terminal.wait_absent("GitHub acceleration")
     terminal.wait("Routing Policy")
 
 

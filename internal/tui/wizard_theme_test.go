@@ -13,7 +13,8 @@ import (
 
 func TestWizardNetworkChecksKeepIndependentSemanticStates(t *testing.T) {
 	m := ready(&fakeBackend{})
-	m.openNetwork(false)
+	m.openNetwork()
+	m.wizard.testDetails = true
 	m.wizard.versionTest = checkState{Status: "Failed", Detail: "Version information unavailable"}
 	m.wizard.fileTest = checkState{Status: "Passed", Detail: "Asset probe passed"}
 	doc, _, _ := m.wizardDocument(120)
