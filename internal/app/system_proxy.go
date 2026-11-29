@@ -78,7 +78,7 @@ func (a *App) observeSystemProxy(ctx context.Context, port int) (Capability, Sys
 	actual, err := desktopproxy.Inspect(ctx, owner)
 	capability := Capability{Supported: actual.Available}
 	if !capability.Supported {
-		capability.Reason = "a writable GNOME proxy configuration in the calling local graphical session is required"
+		capability.Reason = "a writable desktop proxy configuration in the calling local graphical session is required"
 		if err != nil {
 			capability.Reason = err.Error()
 		}
@@ -91,7 +91,7 @@ func (a *App) observeSystemProxy(ctx context.Context, port int) (Capability, Sys
 			port = -1
 		}
 	}
-	if err == nil && actual.Owned && actual.Applied && !actual.Conflict && port >= 0 && (port == 0 || port != actual.Port) {
+	if err == nil && actual.Owned && !actual.Conflict && port >= 0 && (actual.RefreshPending || actual.Applied && (port == 0 || port != actual.Port)) {
 		writeErr := desktopproxy.Reconcile(ctx, owner, port, strings.Split(localproxy.Bypass, ","))
 		actual, err = desktopproxy.Inspect(ctx, owner)
 		err = errors.Join(writeErr, err)
@@ -109,12 +109,14 @@ func (a *App) observeSystemProxy(ctx context.Context, port int) (Capability, Sys
 }
 
 func systemProxyStatus(actual desktopproxy.Status, port int, err error) SystemProxyStatus {
-	status := SystemProxyStatus{Desktop: "GNOME", Port: actual.Port, Detail: actual.Detail, CanDisable: actual.Owned}
+	status := SystemProxyStatus{Desktop: actual.Desktop, Port: actual.Port, Detail: actual.Detail, CanDisable: actual.Owned}
 	switch {
 	case err != nil:
 		status.State, status.Detail = "error", err.Error()
 	case actual.Conflict:
 		status.State = "conflict"
+	case actual.RefreshPending:
+		status.State, status.Detail = "error", "running KDE applications still need a proxy reload notification"
 	case actual.Applied && actual.Owned && port > 0 && actual.Port == port:
 		status.State = "on"
 	case actual.Owned && actual.Applied:
@@ -142,7 +144,7 @@ func (a *App) syncRunningDesktopLocked(ctx context.Context) error {
 	if err != nil {
 		return diagnostic.New("diagnostic.systemProxy.sync", "core change completed; could not synchronize the desktop proxy: %w", err)
 	}
-	if !state.Owned || !state.Applied || state.Conflict {
+	if !state.Owned || (!state.Applied && !state.RefreshPending) || state.Conflict {
 		return nil
 	}
 	port, err := a.runningLoopbackPortLocked(ctx)
@@ -152,7 +154,7 @@ func (a *App) syncRunningDesktopLocked(ctx context.Context) error {
 	if err != nil {
 		return diagnostic.New("diagnostic.systemProxy.listener", "core change completed; the desktop proxy listener could not be confirmed: %w", err)
 	}
-	if state.Port == port && state.Applied {
+	if state.Port == port && state.Applied && !state.RefreshPending {
 		return nil
 	}
 	return a.reconcileManagedDesktop(ctx, port)

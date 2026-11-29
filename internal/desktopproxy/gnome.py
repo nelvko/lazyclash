@@ -9,8 +9,14 @@ import sys
 from gi.repository import Gio, GLib
 
 
+def proxy_root():
+    if sys.argv[1] == "deepin":
+        return deepin_proxy_root()
+    return Gio.Settings.new("org.gnome.system.proxy")
+
+
 def settings():
-    root = Gio.Settings.new("org.gnome.system.proxy")
+    root = proxy_root()
     if root.props.backend.__gtype__.name != "DConfSettingsBackend":
         sys.exit(2)
     # Checking writability alone cannot detect a missing D-Bus writer.
@@ -42,10 +48,12 @@ def proxy_fields(root):
 
 
 def snapshot(fields):
-    return {
+    values = {
         name: {"value": group.get_value(key).unpack(), "user": group.get_user_value(key) is not None}
         for name, (group, key) in fields.items()
     }
+    values.update(deepin_authentication_in_use())
+    return values
 
 
 def main():
@@ -73,7 +81,7 @@ def main():
             group.reset(key)
     # GSettings has atomic transactions but no compare-and-swap. Compare
     # the live backend again after staging and directly before publication.
-    live = proxy_fields(Gio.Settings.new("org.gnome.system.proxy"))
+    live = proxy_fields(proxy_root())
     if snapshot(live) != observed:
         sys.exit(3)
     root.apply()

@@ -255,7 +255,7 @@
   "diagnostic.warning.runningVersion": "Running service version is unavailable; the running process will be left untouched",
   "diagnostic.warning.restart": "The running Mihomo process will keep its current binary until an explicit restart",
   "diagnostic.capability.tun": "TUN controls host traffic and requires a root-managed system service; the user service supports ordinary HTTP/SOCKS proxying",
-  "diagnostic.capability.systemProxy": "a writable GNOME proxy configuration in the calling local graphical session is required",
+  "diagnostic.capability.systemProxy": "a writable desktop proxy configuration in the calling local graphical session is required",
   "diagnostic.capability.runtime": "Linux with an available systemd service manager is required",
   "diagnostic.snapshot.serviceUnavailable": "Managed service is unavailable; resolve the service diagnostic first",
   "diagnostic.snapshot.tunPolicy": "Mihomo reports TUN enabled outside the managed user-service policy; stop and inspect the service",

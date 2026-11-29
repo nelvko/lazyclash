@@ -47,8 +47,8 @@ func TestDesktopProxyRequiresCredentialFreeListener(t *testing.T) {
 }
 
 func TestSystemProxyStatusRequiresDesktopAndCoreReadback(t *testing.T) {
-	live := desktopproxy.Status{Available: true, Owned: true, Applied: true, Port: 18900}
-	if s := systemProxyStatus(live, 18900, nil); s.State != "on" || !s.CanDisable {
+	live := desktopproxy.Status{Desktop: "KDE Plasma", Available: true, Owned: true, Applied: true, Port: 18900}
+	if s := systemProxyStatus(live, 18900, nil); s.State != "on" || !s.CanDisable || s.Desktop != live.Desktop {
 		t.Fatal(s)
 	}
 	for _, port := range []int{-1, 0, 18901} {
@@ -56,6 +56,11 @@ func TestSystemProxyStatusRequiresDesktopAndCoreReadback(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
+	live.RefreshPending = true
+	if s := systemProxyStatus(live, 18900, nil); s.State != "error" || s.Detail == "" || !s.CanDisable {
+		t.Fatal(s)
+	}
+	live.RefreshPending = false
 	live.Applied = false
 	if s := systemProxyStatus(live, 18900, nil); s.State != "unapplied" || !s.CanDisable || s.CanEnable {
 		t.Fatal(s)
@@ -73,13 +78,18 @@ func TestSystemProxyStatusRequiresDesktopAndCoreReadback(t *testing.T) {
 	}
 }
 
-// Opt in only from a disposable user's local GNOME login. This exercises the
+// Opt in only from a disposable user's local graphical login. This exercises the
 // real user unit, Mihomo, desktop settings and persistent ownership across App instances.
-func TestLiveGNOMESystemProxy(t *testing.T) {
+func TestLiveDesktopSystemProxy(t *testing.T) {
 	binary := os.Getenv("LAZYCLASH_TEST_DESKTOP_MIHOMO")
 	if binary == "" {
-		t.Skip("requires a disposable GNOME session and LAZYCLASH_TEST_DESKTOP_MIHOMO")
+		t.Skip("requires a disposable desktop session and LAZYCLASH_TEST_DESKTOP_MIHOMO")
 	}
+	runLiveDesktopSystemProxy(t, binary, nil)
+}
+
+func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, int)) {
+	t.Helper()
 	if os.Getuid() == 0 {
 		t.Fatal("requires an ordinary user's desktop")
 	}
@@ -136,6 +146,9 @@ func TestLiveGNOMESystemProxy(t *testing.T) {
 	if err := a.Control(ctx, "start"); err != nil {
 		t.Fatal(err)
 	}
+	if traffic != nil {
+		traffic(a, 0)
+	}
 	if err := a.SetSystemProxy(ctx, true); err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +158,9 @@ func TestLiveGNOMESystemProxy(t *testing.T) {
 		}
 	}()
 	check("on", port)
+	if traffic != nil {
+		traffic(a, port)
+	}
 	a, err = New(home, name)
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +185,16 @@ func TestLiveGNOMESystemProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("on", port)
+	if traffic != nil {
+		traffic(a, port)
+		if err := a.SetSystemProxy(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		traffic(a, 0) // The same controller is running while the client connects directly.
+		if err := a.SetSystemProxy(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := a.Control(ctx, "stop"); err != nil {
 		t.Fatal(err)
 	}

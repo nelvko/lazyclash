@@ -83,6 +83,9 @@ func (m *Model) systemProxyDocument(d *wizardDocument) []wizardButton {
 	} else if s.State == "off" && !s.CanEnable {
 		d.line(m.tr("system.listenerRequired"))
 	}
+	if s.Desktop == "KDE Plasma" {
+		d.line(m.tr("system.plasmaReload"))
+	}
 	action := o.systemProxyDetailAction()
 	if action == "system.release" {
 		d.line(m.tr("system.keepExternal"))

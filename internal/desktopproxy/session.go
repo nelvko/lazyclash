@@ -102,8 +102,9 @@ func callerDesktop(uid, euid int, env func(string) string, showSelf func() (map[
 	if !localBusAddress(env("DBUS_SESSION_BUS_ADDRESS"), "/run/user/"+owner) {
 		return ""
 	}
-	desktop := desktopFamily(env("XDG_CURRENT_DESKTOP"))
-	if desktop == "" || (env("WAYLAND_DISPLAY") == "" && !strings.HasPrefix(env("DISPLAY"), ":")) {
+	declaredDesktop := env("XDG_CURRENT_DESKTOP")
+	desktop := desktopFamily(declaredDesktop)
+	if (declaredDesktop != "" && desktop == "") || (env("WAYLAND_DISPLAY") == "" && !strings.HasPrefix(env("DISPLAY"), ":")) {
 		return ""
 	}
 	p, err := showSelf()
@@ -133,8 +134,16 @@ func callerDesktop(uid, euid int, env func(string) string, showSelf func() (map[
 	default:
 		return ""
 	}
-	if named := p["Desktop"]; named != "" && loginDesktopFamily(named) != desktop {
-		return ""
+	if named := p["Desktop"]; named != "" {
+		family := loginDesktopFamily(named)
+		if declaredDesktop == "" {
+			// Some desktop session files omit DesktopNames. logind binds the
+			// selected session to this caller, unlike a shared user manager.
+			return family
+		}
+		if family != desktop {
+			return ""
+		}
 	}
 	return desktop
 }
@@ -161,6 +170,14 @@ func desktopFamily(value string) string {
 			return "gnome"
 		case "kde", "plasma":
 			return "kde"
+		case "x-cinnamon", "cinnamon":
+			return "cinnamon"
+		case "dde":
+			return "deepin"
+		case "mate", "budgie", "unity", "deepin", "pantheon", "ukui":
+			return name
+		case "xfce", "lxde", "lxqt", "cosmic":
+			return ""
 		}
 	}
 	return ""
@@ -171,6 +188,12 @@ func desktopFamily(value string) string {
 func loginDesktopFamily(name string) string {
 	lower := strings.ToLower(name)
 	switch lower {
+	case "ubuntu-budgie", "budgie-desktop":
+		return "budgie"
+	case "unity7", "ubuntu-unity":
+		return "unity"
+	case "cinnamon2d", "cinnamon-wayland":
+		return "cinnamon"
 	case "ubuntu", "ubuntu-xorg", "ubuntu-wayland":
 		return "gnome"
 	case "plasmax11", "plasmawayland", "plasma-x11", "plasma-wayland":

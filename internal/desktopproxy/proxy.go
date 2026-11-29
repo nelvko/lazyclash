@@ -1,4 +1,4 @@
-// Package desktopproxy manages the manual proxy in the caller's local GNOME login.
+// Package desktopproxy manages the manual proxy in the caller's local graphical login.
 package desktopproxy
 
 import (
@@ -11,20 +11,20 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 
-	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
 // Status describes desktop settings, independently of the core's availability.
 type Status struct {
-	Available bool   `json:"available"`
-	Owned     bool   `json:"owned"`
-	Applied   bool   `json:"applied"`
-	Conflict  bool   `json:"conflict"`
-	Port      int    `json:"port,omitempty"`
-	Detail    string `json:"detail,omitempty"`
+	Desktop        string `json:"desktop,omitempty"`
+	Available      bool   `json:"available"`
+	Owned          bool   `json:"owned"`
+	Applied        bool   `json:"applied"`
+	Conflict       bool   `json:"conflict"`
+	Port           int    `json:"port,omitempty"`
+	RefreshPending bool   `json:"refresh_pending,omitempty"`
+	Detail         string `json:"detail,omitempty"`
 }
 
 type journal struct {
@@ -32,17 +32,49 @@ type journal struct {
 	Original snapshot `json:"original"`
 	Bypass   []string `json:"bypass"`
 	Port     int      `json:"port"`
-	// During a port change either complete GSettings transaction may be live.
+	// During a port change either complete settings transaction may be live.
 	Previous int `json:"previous_port,omitempty"`
+	// A KIO notification can fail independently of the configuration write.
+	RefreshPending bool `json:"refresh_pending,omitempty"`
+	Restoring      bool `json:"restoring,omitempty"`
+}
+
+var (
+	errUnavailable = errors.New("desktop proxy settings are unavailable or read-only")
+	errChanged     = errors.New("desktop proxy settings changed outside lazyclash")
+)
+
+type field struct {
+	Value any  `json:"value"`
+	User  bool `json:"user"`
+}
+
+type snapshot map[string]field
+
+type change struct {
+	Before snapshot `json:"before"`
+	After  snapshot `json:"after"`
+}
+
+// A settings database may be shared by different desktop environments.
+// Its name keys the ownership journal; desktop is only the display label.
+type desktopSettings struct {
+	database    string
+	refresh     func(context.Context) error
+	access      func(context.Context, *change) (snapshot, error)
+	canTakeOver func(snapshot) bool
+	target      func(*journal, int) snapshot
 }
 
 type manager struct {
 	dir     string
-	backend func(context.Context, *change) (snapshot, error)
+	desktop string
+	desktopSettings
 }
 
 func current(ctx context.Context) (manager, error) {
-	if CurrentDesktop(ctx) != "gnome" {
+	family := CurrentDesktop(ctx)
+	if family == "" {
 		return manager{}, errUnavailable
 	}
 	account, err := user.LookupId(strconv.Itoa(os.Getuid()))
@@ -53,9 +85,23 @@ func current(ctx context.Context) (manager, error) {
 	if custom := os.Getenv("XDG_CONFIG_HOME"); custom != "" && custom != dir {
 		return manager{}, errUnavailable
 	}
-	// The dconf writer runs on this account's bus. Only use its ordinary
-	// database and one ownership journal shared by all lazyclash instances.
-	return manager{filepath.Join(dir, "lazyclash", "desktop-proxy"), runGnome}, nil
+	m := manager{dir: filepath.Join(dir, "lazyclash", "desktop-proxy")}
+	switch family {
+	case "kde":
+		m.desktop = "KDE Plasma"
+		m.desktopSettings, err = plasmaSettings()
+	default:
+		m.desktop = map[string]string{
+			"gnome": "GNOME", "cinnamon": "Cinnamon", "mate": "MATE",
+			"budgie": "Budgie", "unity": "Unity", "deepin": "Deepin",
+			"pantheon": "Pantheon", "ukui": "UKUI",
+		}[family]
+		if m.desktop == "" {
+			return manager{}, errUnavailable
+		}
+		m.desktopSettings = gsettingsBackend(family)
+	}
+	return m, err
 }
 
 func Inspect(ctx context.Context, owner string) (Status, error) {
@@ -74,9 +120,20 @@ func (m manager) inspect(ctx context.Context, owner string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	record, raw, recordErr := m.load()
+	if record != nil && record.Owner == owner && record.Previous != 0 {
+		// Observing the new port can complete an interrupted transaction.
+		// Take the writer lock before reading desktop state and reload the
+		// journal in case another operation finished while switching locks.
+		unlock()
+		unlock, err = store.Lock(ctx, m.dir)
+		if err != nil {
+			return Status{}, err
+		}
+		record, raw, recordErr = m.load()
+	}
 	defer unlock()
-	record, _, recordErr := m.load()
-	live, err := m.backend(ctx, nil)
+	live, err := m.access(ctx, nil)
 	if errors.Is(err, errUnavailable) && (record == nil || record.Owner != owner) {
 		return Status{}, nil
 	}
@@ -84,13 +141,14 @@ func (m manager) inspect(ctx context.Context, owner string) (Status, error) {
 		return Status{}, err
 	}
 	if recordErr != nil {
-		return Status{Available: true}, recordErr
+		return Status{Available: true, Desktop: m.desktop}, recordErr
 	}
-	return record.status(live, owner), nil
+	status, _, err := m.observeLocked(record, raw, live, owner)
+	return status, err
 }
 
 func (m manager) load() (*journal, []byte, error) {
-	raw, err := store.Read(filepath.Join(m.dir, "gnome.json"))
+	raw, err := store.Read(filepath.Join(m.dir, m.database+".json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, nil
 	}
@@ -99,63 +157,11 @@ func (m manager) load() (*journal, []byte, error) {
 	}
 	var j journal
 	if json.Unmarshal(raw, &j) != nil || j.Owner == "" || j.Port < 1 || j.Port > 65535 ||
-		j.Previous < 0 || j.Previous > 65535 || !canTakeOver(j.Original) {
-		return nil, nil, errors.New("invalid GNOME proxy ownership record")
+		j.Previous < 0 || j.Previous > 65535 || j.Restoring && !j.RefreshPending ||
+		j.RefreshPending && m.refresh == nil || !m.canTakeOver(j.Original) {
+		return nil, nil, errors.New("invalid desktop proxy ownership record")
 	}
 	return &j, raw, nil
-}
-
-func canTakeOver(s snapshot) bool {
-	if len(s) != 12 || s["mode"].Value != "none" {
-		return false
-	}
-	for _, key := range []string{"use-same-proxy", "http.use-authentication"} {
-		if _, ok := s[key].Value.(bool); !ok {
-			return false
-		}
-	}
-	// A dormant profile can still contain credentials in a malformed host.
-	// Keep URLs and userinfo out of the private recovery record.
-	for _, scheme := range []string{"http", "https", "ftp", "socks"} {
-		port, ok := s[scheme+".port"].Value.(float64)
-		if !ok || port < 0 || port > 65535 || float64(int(port)) != port {
-			return false
-		}
-		host, ok := s[scheme+".host"].Value.(string)
-		if !ok || strings.ContainsAny(host, "@/\\\r\n") {
-			return false
-		}
-	}
-	hosts, ok := s["ignore-hosts"].Value.([]any)
-	if !ok {
-		return false
-	}
-	for _, entry := range hosts {
-		host, ok := entry.(string)
-		if !ok || strings.Contains(host, "@") || strings.Contains(host, "://") {
-			return false
-		}
-	}
-	return true
-}
-
-func (j *journal) target(port int) snapshot {
-	hosts := slices.Clone(j.Original["ignore-hosts"].Value.([]any))
-	for _, host := range j.Bypass {
-		if !slices.Contains(hosts, any(host)) {
-			hosts = append(hosts, host)
-		}
-	}
-	target := snapshot{"mode": {"manual", true}, "ignore-hosts": {hosts, true},
-		"use-same-proxy": {false, true}, "http.use-authentication": {false, true}}
-	for _, scheme := range []string{"http", "https", "socks"} {
-		target[scheme+".host"] = field{localproxy.Host, true}
-		target[scheme+".port"] = field{float64(port), true} // encoding/json decodes numbers as float64.
-	}
-	// GNOME's FTP-specific setting requests an FTP proxy protocol. Mihomo
-	// serves HTTP and SOCKS, so let FTP use the SOCKS fallback as well.
-	target["ftp.host"], target["ftp.port"] = field{"", true}, field{float64(0), true}
-	return target
 }
 
 // After resetting a key its inherited default may have changed since takeover.
@@ -172,27 +178,35 @@ func sameOverrides(a, b snapshot) bool {
 	return true
 }
 
-func (j *journal) status(live snapshot, owner string) Status {
-	s := Status{Available: true}
+func (m manager) observeLocked(j *journal, raw []byte, live snapshot, owner string) (Status, []byte, error) {
+	s := Status{Available: true, Desktop: m.desktop}
 	switch {
 	case j == nil:
-		s.Conflict = !canTakeOver(live)
+		s.Conflict = !m.canTakeOver(live)
 	case j.Owner != owner:
 		s.Conflict = true
 	default:
 		s.Owned = true
 		for _, port := range []int{j.Port, j.Previous} {
-			if port > 0 && reflect.DeepEqual(live, j.target(port)) {
-				s.Applied, s.Port = true, port
-				return s
+			if port > 0 && reflect.DeepEqual(live, m.target(j, port)) {
+				s.Applied, s.Port, s.RefreshPending = true, port, j.RefreshPending
+				// Once the new port has been observed the old port can only
+				// be an external edit. Retire it without writing the desktop.
+				if j.Previous != 0 && port == j.Port {
+					j.Previous = 0
+					updated, err := saveJournal(filepath.Join(m.dir, m.database+".json"), j, raw)
+					return s, updated, err
+				}
+				return s, raw, nil
 			}
 		}
-		s.Conflict = !sameOverrides(j.Original, live) || !canTakeOver(live)
+		s.Conflict = !sameOverrides(j.Original, live) || !m.canTakeOver(live)
+		s.RefreshPending = j.Restoring && !s.Conflict
 	}
 	if s.Conflict {
 		s.Detail = "desktop proxy settings are managed elsewhere or have changed"
 	}
-	return s
+	return s, raw, nil
 }
 
 // Set explicitly enables the proxy or releases ownership (port zero).
@@ -221,7 +235,7 @@ func (m manager) update(ctx context.Context, owner string, port int, bypass []st
 	if owner == "" || port < 0 || port > 65535 {
 		return errors.New("invalid desktop proxy owner or port")
 	}
-	path := filepath.Join(m.dir, "gnome.json")
+	path := filepath.Join(m.dir, m.database+".json")
 	if automatic {
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -232,7 +246,7 @@ func (m manager) update(ctx context.Context, owner string, port int, bypass []st
 	// Explicit acquisition may start with no record. Check writability before
 	// creating any files. Automatic updates only visit an existing record.
 	if !automatic {
-		if _, err := m.backend(ctx, nil); err != nil {
+		if _, err := m.access(ctx, nil); err != nil {
 			return err
 		}
 	}
@@ -248,12 +262,19 @@ func (m manager) update(ctx context.Context, owner string, port int, bypass []st
 	if automatic && (record == nil || record.Owner != owner) {
 		return nil
 	}
-	live, err := m.backend(ctx, nil)
+	live, err := m.access(ctx, nil)
 	if err != nil {
 		return err
 	}
-	status := record.status(live, owner)
-	if automatic && !status.Applied {
+	status, raw, err := m.observeLocked(record, raw, live, owner)
+	if err != nil {
+		return err
+	}
+	if automatic && record.Restoring {
+		// Finish a previously requested release even if the core restarted.
+		port = 0
+	}
+	if automatic && !status.Applied && !(record.Restoring && !status.Conflict) {
 		return nil
 	}
 	if port == 0 {
@@ -261,7 +282,19 @@ func (m manager) update(ctx context.Context, owner string, port int, bypass []st
 			return nil
 		}
 		if status.Applied {
+			if m.refresh != nil && !record.Restoring {
+				record.Restoring, record.RefreshPending = true, true
+				raw, err = saveJournal(path, record, raw)
+				if err != nil {
+					return err
+				}
+			}
 			if err := m.replace(ctx, live, record.Original); err != nil {
+				return err
+			}
+		}
+		if record.RefreshPending && !status.Conflict && m.refresh != nil {
+			if err := m.refresh(ctx); err != nil {
 				return err
 			}
 		}
@@ -275,42 +308,48 @@ func (m manager) update(ctx context.Context, owner string, port int, bypass []st
 	if record == nil {
 		record = &journal{Owner: owner, Original: live, Bypass: slices.Clone(bypass)}
 	}
-	if !status.Applied || status.Port != port {
+	if !status.Applied || status.Port != port || record.Restoring {
 		record.Previous, record.Port = status.Port, port
-		pending, err := json.Marshal(record)
+		record.RefreshPending, record.Restoring = m.refresh != nil, false
+		raw, err = saveJournal(path, record, raw)
 		if err != nil {
 			return err
 		}
-		if err := store.Replace(path, pending, raw, 0600); err != nil {
-			return err
-		}
-		raw = pending
-		if err := m.replace(ctx, live, record.target(port)); err != nil {
+		if err := m.replace(ctx, live, m.target(record, port)); err != nil {
 			return err
 		}
 	}
-	if record.Previous == 0 {
+	if record.RefreshPending {
+		if err := m.refresh(ctx); err != nil {
+			return err
+		}
+	} else if record.Previous == 0 {
 		return nil
 	}
-	record.Previous, record.Port = 0, port
-	done, err := json.Marshal(record)
+	record.Previous, record.Port, record.RefreshPending = 0, port, false
+	_, err = saveJournal(path, record, raw)
+	return err
+}
+
+func saveJournal(path string, record *journal, previous []byte) ([]byte, error) {
+	raw, err := json.Marshal(record)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return store.Replace(path, done, raw, 0600)
+	return raw, store.Replace(path, raw, previous, 0600)
 }
 
 func (m manager) replace(ctx context.Context, before, after snapshot) error {
 	// Compare all managed fields again in the writer, immediately before apply.
-	if _, err := m.backend(ctx, &change{before, after}); err != nil {
+	if _, err := m.access(ctx, &change{before, after}); err != nil {
 		return err
 	}
-	live, err := m.backend(ctx, nil)
+	live, err := m.access(ctx, nil)
 	if err != nil {
 		return err
 	}
 	if !sameOverrides(after, live) {
-		return errors.New("GNOME did not confirm the requested proxy settings")
+		return errors.New("desktop did not confirm the requested proxy settings")
 	}
 	return nil
 }

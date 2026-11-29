@@ -21,6 +21,18 @@ func TestCallerDesktopRequiresOwnLocalGraphicalLogin(t *testing.T) {
 		{name: "Ubuntu login", uid: 1000, props: map[string]string{"Desktop": "ubuntu"}, want: "gnome"},
 		{name: "GNOME Flashback login", uid: 1000, props: map[string]string{"Desktop": "gnome-flashback-metacity"}, want: "gnome"},
 		{name: "local KDE X11", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "KDE", "XDG_SESSION_TYPE": "x11", "DISPLAY": ":1", "WAYLAND_DISPLAY": ""}, props: map[string]string{"Desktop": "plasma", "Type": "x11"}, want: "kde"},
+		{name: "Cinnamon", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "X-Cinnamon"}, props: map[string]string{"Desktop": "cinnamon2d"}, want: "cinnamon"},
+		{name: "MATE", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "MATE"}, props: map[string]string{"Desktop": "mate"}, want: "mate"},
+		{name: "Budgie", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "Budgie:GNOME"}, props: map[string]string{"Desktop": "ubuntu-budgie"}, want: "budgie"},
+		{name: "Unity", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "Unity:Unity7:ubuntu"}, props: map[string]string{"Desktop": "unity"}, want: "unity"},
+		{name: "Deepin", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "Deepin"}, props: map[string]string{"Desktop": "deepin"}, want: "deepin"},
+		{name: "DDE native shell", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "DDE"}, props: map[string]string{"Desktop": "deepin"}, want: "deepin"},
+		{name: "Pantheon", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "Pantheon"}, props: map[string]string{"Desktop": "pantheon"}, want: "pantheon"},
+		{name: "UKUI", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "UKUI"}, props: map[string]string{"Desktop": "ukui"}, want: "ukui"},
+		{name: "unsupported session with GNOME components", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": "XFCE:GNOME"}, props: map[string]string{"Desktop": ""}},
+		{name: "Deepin session file without DesktopNames", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": ""}, props: map[string]string{"Desktop": "deepin"}, want: "deepin"},
+		{name: "unidentified desktop", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": ""}, props: map[string]string{"Desktop": ""}},
+		{name: "SSH cannot borrow logind desktop fallback", uid: 1000, env: map[string]string{"XDG_CURRENT_DESKTOP": ""}, props: map[string]string{"Desktop": "deepin", "Remote": "yes"}},
 		{name: "root desktop login", uid: 0, want: "gnome"},
 		{name: "sudo root", uid: 0, env: map[string]string{"SUDO_USER": "alice"}},
 		{name: "sudo login shell", uid: 0, env: map[string]string{"SUDO_UID": "1000", "SUDO_COMMAND": "/bin/bash"}},
@@ -97,10 +109,10 @@ func TestLiveDesktopSession(t *testing.T) {
 	want := os.Getenv("LAZYCLASH_TEST_DESKTOP_SESSION")
 	switch want {
 	case "":
-		t.Skip("set LAZYCLASH_TEST_DESKTOP_SESSION to gnome, kde or none")
+		t.Skip("set LAZYCLASH_TEST_DESKTOP_SESSION to a desktop family or none")
 	case "none":
 		want = ""
-	case "gnome", "kde":
+	case "gnome", "kde", "cinnamon", "mate", "budgie", "unity", "deepin", "pantheon", "ukui":
 	default:
 		t.Fatalf("invalid expected desktop %q", want)
 	}

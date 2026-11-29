@@ -36,7 +36,7 @@ func (b *systemProxyBackend) SetSystemProxy(_ context.Context, enabled bool) err
 func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	b := &systemProxyBackend{fakeBackend: hostTUNBackend()}
 	b.snapshot.Capabilities.SystemProxy.Supported = true
-	b.snapshot.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: "off", CanEnable: true}
+	b.snapshot.SystemProxy = app.SystemProxyStatus{Desktop: "KDE Plasma", State: "off", CanEnable: true}
 	b.snapshot.TerminalProxy.State = "off"
 	m := ready(b.fakeBackend)
 	defer m.stopRuntime()
@@ -48,6 +48,11 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	if !m.ports.open || m.ports.focus != "ports.cancel" || !slices.Equal(m.ports.controls, []string{"ports.cancel", "system.enable"}) {
 		t.Fatalf("unexpected desktop controls: %v", m.ports.controls)
+	}
+	m.layout()
+	if screen := ansi.Strip(m.screen); !strings.Contains(screen, "KDE Plasma") ||
+		!strings.Contains(screen, strings.Fields(m.tr("system.plasmaReload"))[0]) {
+		t.Fatal("the Plasma details did not explain application reloads")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, special(tea.KeyEscape))
