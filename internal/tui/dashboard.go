@@ -453,10 +453,11 @@ func regionsOverlap(a, b hitRegion) bool {
 }
 
 type dashboardBlock struct {
-	lines   []string
-	targets []hitRegion
-	cards   []hitRegion
-	footerY int
+	lines      []string
+	targets    []hitRegion
+	cards      []hitRegion
+	footerY    int
+	emptyBodyY int // First body row of a centered overview notice, below its heading.
 }
 
 func (b *dashboardBlock) append(block dashboardBlock) {

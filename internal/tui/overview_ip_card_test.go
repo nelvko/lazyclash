@@ -112,6 +112,7 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 			if !strings.Contains(view, o.Locale.T(tc.message)) || strings.Contains(view, "198.51.100.7") || hasAction(card.targets, "ip.refresh") != tc.target {
 				t.Fatalf("incorrect lookup state or action in %s", view)
 			}
+			assertCenteredCardMessage(t, card.lines[3:len(card.lines)-1], o.Locale.T(tc.message))
 		})
 	}
 }

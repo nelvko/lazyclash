@@ -25,8 +25,11 @@ func overviewWebsiteCard(o dashboardOptions, width int) dashboardBlock {
 	// Reserve two site rows. A taller paired card can give the body more room
 	// after the heading, its separator, and the two outer padding lines.
 	bodyHeight := max(5, o.overviewCardMinHeight-len(heading.lines)-3)
+	if len(visible) == 0 {
+		return overviewEmptyPanel(o, width, heading, grid, bodyHeight)
+	}
 	var content dashboardBlock
-	if len(visible) > 0 && len(visible) <= websiteColumns(inner) {
+	if len(visible) <= websiteColumns(inner) {
 		for range (bodyHeight - len(grid.lines)) / 2 {
 			content.blank()
 		}

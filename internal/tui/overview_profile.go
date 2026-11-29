@@ -12,9 +12,15 @@ func overviewProfileCard(o dashboardOptions, width int) dashboardBlock {
 	inner := overviewInnerWidth(width)
 	name := snapshotProfileName(*s, s.Applied, o.Locale)
 	lines := []string{overviewHeading(o, clean(name))}
+	heading := overviewLabelControl(o, inner, overviewHeading(o, tr("dashboard.profile.title")), overviewControlButton{
+		id: "card.profiles", label: tr("dashboard.overview.profilesAction"), enabled: !o.Busy,
+	}, buttonText)
+	if s.Applied == "" {
+		return overviewEmptyPanel(o, width, heading, overviewTextBlock(lines, inner), 1)
+	}
 	info := snapshotProfileDetails(s, s.Applied)
 	switch {
-	case s.Applied != "" && !s.ConfigReady:
+	case !s.ConfigReady:
 		lines = append(lines, themed(tr("dashboard.profile.notApplied"), muted, panel, o.Dim))
 	case info != nil:
 		if status := profileWarning(*info, s, o.Locale); status != "" {
@@ -33,7 +39,5 @@ func overviewProfileCard(o dashboardOptions, width int) dashboardBlock {
 			}
 		}
 	}
-	return overviewActionPanel(o, width, tr("dashboard.profile.title"), content, overviewControlButton{
-		id: "card.profiles", label: tr("dashboard.overview.profilesAction"), enabled: !o.Busy,
-	})
+	return overviewPanel(o, width, heading, content, nil)
 }

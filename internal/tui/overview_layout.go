@@ -120,9 +120,18 @@ func overviewCardHeight(o dashboardOptions, block dashboardBlock, width, height 
 		insert = block.footerY
 		block.footerY += padding
 	}
-	lines := append([]string(nil), block.lines[:insert]...)
 	blank := overviewSurface(nil, width, 3, o)[1]
-	for range padding {
+	above := 0
+	if block.emptyBodyY > 0 {
+		above = padding / 2
+	}
+	lines := make([]string, 0, height)
+	lines = append(lines, block.lines[:block.emptyBodyY]...)
+	for range above {
+		lines = append(lines, blank)
+	}
+	lines = append(lines, block.lines[block.emptyBodyY:insert]...)
+	for range padding - above {
 		lines = append(lines, blank)
 	}
 	block.lines = append(lines, block.lines[insert:]...)

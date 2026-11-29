@@ -123,6 +123,13 @@ func overviewActionPanel(o dashboardOptions, width int, title string, content da
 	return overviewPanel(o, width, heading, content, nil)
 }
 
+func overviewEmptyPanel(o dashboardOptions, width int, heading, notice dashboardBlock, minBodyHeight int) dashboardBlock {
+	body := centerContentBlock(notice, overviewInnerWidth(width), max(len(notice.lines), minBodyHeight))
+	card := overviewPanel(o, width, heading, body, nil)
+	card.emptyBodyY = len(card.lines) - len(body.lines) - 1
+	return card
+}
+
 func overviewControlPanel(o dashboardOptions, width int, title string, lines []string, buttons []overviewControlButton, metadata ...string) dashboardBlock {
 	inner := overviewInnerWidth(width)
 	heading := overviewHeading(o, title)

@@ -15,6 +15,7 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 	state := o.ipInfo
 	info := state.info
 	var updated string
+	var notice string
 	var lines []string
 	switch {
 	case !available:
@@ -22,9 +23,9 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 		if _, state := o.coreStatus(); state == "OFF" {
 			message = tr("dashboard.ip.afterStart")
 		}
-		lines = []string{themed(message, muted, panel, o.Dim)}
+		notice = themed(message, muted, panel, o.Dim)
 	case state.failed && !state.loading:
-		lines = []string{themed(tr("dashboard.ip.failed"), warning, panel, o.Dim)}
+		notice = themed(tr("dashboard.ip.failed"), warning, panel, o.Dim)
 	case info.IP != "":
 		var location []string
 		for _, part := range []string{info.Country, info.Region, info.City} {
@@ -47,9 +48,9 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 			updated = profileAge(state.checkedAt, o.Now, o.Locale)
 		}
 	case state.loading:
-		lines = []string{themed(tr("dashboard.ip.loading"), muted, panel, o.Dim)}
+		notice = themed(tr("dashboard.ip.loading"), muted, panel, o.Dim)
 	default:
-		lines = []string{themed(tr("dashboard.ip.waiting"), muted, panel, o.Dim)}
+		notice = themed(tr("dashboard.ip.waiting"), muted, panel, o.Dim)
 	}
 	refresh := overviewControlButton{id: "ip.refresh", label: "↻", enabled: available && !o.Busy}
 	if available && state.loading {
@@ -58,6 +59,9 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 		refresh.enabled = refresh.enabled && o.Focus == refresh.id
 	}
 	heading := overviewIPHeading(o, inner, updated, refresh)
+	if notice != "" {
+		return overviewEmptyPanel(o, width, heading, overviewTextBlock([]string{notice}, inner), 1)
+	}
 	return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
 }
 
