@@ -53,6 +53,8 @@ func (m *Model) portsContextHelp() string {
 	}
 	label := ""
 	switch m.ports.focus {
+	case "system.enable", "system.disable", "system.release":
+		label = m.tr(m.ports.focus)
 	case "terminal.copyActivation":
 		label = m.tr("terminal.activationCopy")
 	case "ports.mixed", "ports.review":
@@ -62,7 +64,7 @@ func (m *Model) portsContextHelp() string {
 		}
 	case "ports.cancel", "ports.done", "ports.back":
 		label = m.tr(m.ports.focus)
-		if m.ports.kind == "activation" || m.ports.kind == "tun" && !m.canConfigureHostTUN() {
+		if m.ports.kind == "activation" || m.ports.kind == "system" || m.ports.kind == "tun" && !m.canConfigureHostTUN() {
 			label = m.tr("profiles.close")
 		}
 	case "tun.policy", "ports.private":

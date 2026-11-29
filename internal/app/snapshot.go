@@ -35,6 +35,7 @@ type Snapshot struct {
 	CoreSettings        mihomo.GeneralSettings
 	GeoRestartPending   bool
 	TerminalProxy       shellintegration.Status
+	SystemProxy         SystemProxyStatus
 	ProfilePending      bool
 	Generation          string
 	Applied             string
@@ -58,7 +59,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 	var observedMixedPort *int
 	var terminalPublicationError error
 	err := a.locked(ctx, func() error {
-		out.Capabilities = a.Capabilities()
+		out.Capabilities = a.serviceCapabilities()
 		prefs, _, err := a.loadPreferencesLocked()
 		if err != nil {
 			return err
@@ -194,11 +195,17 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		if out.Drift == "" && out.Mode.Actual != "" && out.Mode.Desired != out.Mode.Actual {
 			out.Drift = "The running mode differs from the saved configuration; apply the desired mode again"
 		}
+		desktopPort := -1
 		if observedMixedPort != nil {
-			terminal := out.RuntimeSettings
-			terminal.MixedPort = *observedMixedPort
-			terminalPublicationError = a.publishTerminalEndpoint(terminal.TerminalProxyPort())
+			settings := out.RuntimeSettings
+			settings.MixedPort = *observedMixedPort
+			desktopPort = settings.LoopbackMixedPort()
+			terminalPublicationError = a.publishTerminalEndpoint(desktopPort)
+		} else if !out.Installed || out.ServiceError == "" && !out.Service.Active && out.Service.PID == 0 &&
+			(out.Service.State == "inactive" || out.Service.State == "failed" || out.Service.State == "not-found") {
+			desktopPort = 0
 		}
+		out.Capabilities.SystemProxy, out.SystemProxy = a.observeSystemProxy(ctx, desktopPort)
 		return ctx.Err()
 	})
 	out.TerminalProxy = a.terminalProxyStatus()

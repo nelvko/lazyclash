@@ -197,7 +197,7 @@
   "ports.restart_boundary": "Apply stops and restarts this managed core, then reconnects the control API. On failure, recovery attempts to restore the prior configuration and service state.",
   "ports.apply_restart": "Apply & restart",
   "ports.stopped_boundary": "The service will remain stopped. Changes take effect the next time it starts.",
-  "ports.preserved": "Profiles, system proxy, DNS, TUN and autostart settings are preserved.",
+  "ports.preserved": "Profiles, DNS, TUN and autostart settings are preserved.",
   "ports.back": "Back",
   "ports.applying": "Applying",
   "ports.applying_title": "Applying runtime settings",

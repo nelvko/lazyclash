@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -192,14 +193,26 @@ func (m *Manager) prepareInstallDirs() error {
 	return secureDir(m.installMetadata())
 }
 
+func renderIntegrationScript(filename, shell, executable string) ([]byte, error) {
+	script, err := integrationScripts.ReadFile("scripts/" + filename)
+	if err != nil {
+		return nil, err
+	}
+	bypass := localproxy.Bypass
+	if shell == "fish" {
+		bypass = strings.ReplaceAll(bypass, ",", " ")
+	}
+	text := strings.NewReplacer("@LAZYCLASH_EXECUTABLE@", integrationQuote(executable, shell), "@LAZYCLASH_BYPASS@", bypass)
+	return []byte(text.Replace(string(script))), nil
+}
+
 func (m *Manager) planInstall(shell, executable string) (installJournal, error) {
 	journal := installJournal{Version: installReceiptVersion, Shell: shell}
 	path := m.IntegrationPath(shell)
-	script, err := integrationScripts.ReadFile("scripts/" + filepath.Base(path))
+	script, err := renderIntegrationScript(filepath.Base(path), shell, executable)
 	if err != nil {
 		return journal, err
 	}
-	script = bytes.ReplaceAll(script, []byte("@LAZYCLASH_EXECUTABLE@"), []byte(integrationQuote(executable, shell)))
 	// A release install can replace a previously downloaded standalone binary.
 	// Refresh only our verified script so new shells call the installed path.
 	if receipt, _, err := m.readInstallReceipt(shell); err == nil {

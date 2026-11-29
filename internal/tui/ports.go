@@ -65,12 +65,20 @@ func newPortsState() portsState {
 }
 
 func (m *Model) openNetworkConfig(kind string) tea.Cmd {
-	if !m.snapshot.Installed {
+	if kind == "system" && !m.navigationOptions().hasSystemNetworkSetting() {
+		return nil
+	}
+	if !m.snapshot.Installed && kind != "system" {
 		m.failure = m.tr("ports.require_install")
 		return nil
 	}
 	p := newPortsState()
 	p.kind, p.open, p.returnFocus, p.reveal = kind, true, m.focus, true
+	if kind == "system" {
+		p.step, p.focus = "details", "ports.cancel"
+		m.ports = p
+		return nil
+	}
 	if kind == "tun" {
 		p.step, p.focus = "edit", "ports.cancel"
 		p.tunOriginal, p.tunEnabled = m.snapshot.TUN, m.snapshot.TUN
@@ -318,7 +326,9 @@ func (m *Model) closePorts() {
 	m.ports.access = accessDraft{}
 	m.ports.plan = app.RuntimeSettingsPlan{}
 	m.focus = m.ports.returnFocus
-	if !m.snapshot.Installed {
+	if m.ports.kind == "system" {
+		m.syncNetworkActionFocus()
+	} else if !m.snapshot.Installed {
 		m.focus = "install"
 	} else if m.ports.kind == "activation" {
 		m.syncNetworkActionFocus()
@@ -378,6 +388,11 @@ func (m *Model) portsActivate(id string) tea.Cmd {
 		}
 	}
 	switch id {
+	case "system.enable", "system.disable", "system.release":
+		if m.ports.kind == "system" && id == m.navigationOptions().systemProxyDetailAction() {
+			m.closePorts()
+			return m.systemProxyAction(id == "system.enable")
+		}
 	case "terminal.copyActivation":
 		if command := pendingActivationCommand(m.snapshot.TerminalProxy); m.ports.kind == "activation" && command != "" {
 			m.ports.step = "copy-requested"
@@ -577,6 +592,10 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 		return m.networkTUNDocument(width)
 	}
 	d := wizardDocument{locale: m.locale, width: width, hover: m.hover, plain: m.buttonPlain(), busy: m.busy}
+	if p.kind == "system" {
+		buttons := m.systemProxyDocument(&d)
+		return d, buttons, ""
+	}
 	if p.kind == "activation" {
 		buttons := m.terminalActivationDocument(&d)
 		return d, buttons, ""
@@ -644,6 +663,9 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 			buttons = append(buttons, wizardButton{"ports.cancel", m.tr("ports.cancel")})
 		} else {
 			d.line(m.tr("ports.preserved"))
+			if m.snapshot.SystemProxy.State == "on" {
+				d.line(m.tr("system.portChange"))
+			}
 		}
 		buttons = append(buttons, wizardButton{"ports.apply", label})
 	case "applying":
@@ -756,7 +778,8 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	}
 	inner := w - 2*inset
 	doc, buttons, subtitle := m.portsDocument(inner)
-	if (p.kind == "tun" || p.kind == "activation") && len(buttons) == 1 {
+	if (p.kind == "tun" || p.kind == "activation") && len(buttons) == 1 ||
+		p.kind == "system" && p.focus != buttons[len(buttons)-1].ID {
 		p.focus = buttons[0].ID
 	}
 	p.controls = nil
@@ -778,7 +801,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		if !blocked {
 			p.controls = append(p.controls, button.ID)
 		}
-		primary := button.ID == "terminal.copyActivation" || button.ID == "tun.save" || button.ID == "ports.review" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
+		primary := p.kind == "system" && button.ID != "ports.cancel" || button.ID == "terminal.copyActivation" || button.ID == "tun.save" || button.ID == "ports.review" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
 		kind := buttonSecondary
 		if primary {
 			kind = buttonPrimary

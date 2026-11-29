@@ -24,7 +24,7 @@ __lazyclash_bypass() {
     emulate -L zsh
     local __lc_item __lc_rest __lc_seen=','
     __lazyclash_bypass_value=''
-    __lc_rest="${__lazyclash_old_values[7]},${__lazyclash_old_values[8]},localhost,127.0.0.1,::1,"
+    __lc_rest="${__lazyclash_old_values[7]},${__lazyclash_old_values[8]},@LAZYCLASH_BYPASS@,"
     while [[ -n $__lc_rest ]]; do
         __lc_item=${__lc_rest%%,*}; __lc_rest=${__lc_rest#*,}
         __lc_item=${__lc_item#${__lc_item%%[![:space:]]*}}

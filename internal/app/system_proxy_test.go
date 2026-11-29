@@ -1,0 +1,180 @@
+package app
+
+import (
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/nelvko/lazyclash/internal/desktopproxy"
+	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/mihomo"
+)
+
+func TestDesktopProxyRequiresCredentialFreeListener(t *testing.T) {
+	for _, method := range []byte{0, 2, 255} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			conn, err := listener.Accept()
+			if err == nil {
+				defer conn.Close()
+				var request [3]byte
+				_, err = io.ReadFull(conn, request[:])
+				if err == nil && request != [3]byte{5, 1, 0} {
+					err = errors.New("unexpected SOCKS methods")
+				}
+				if err == nil {
+					_, err = conn.Write([]byte{5, method})
+				}
+			}
+			done <- err
+		}()
+		err = checkDesktopListener(t.Context(), listener.Addr().(*net.TCPAddr).Port)
+		listener.Close()
+		if serverErr := <-done; serverErr != nil {
+			t.Fatal(serverErr)
+		}
+		if (err == nil) != (method == 0) {
+			t.Fatalf("SOCKS method %d: %v", method, err)
+		}
+	}
+}
+
+func TestSystemProxyStatusRequiresDesktopAndCoreReadback(t *testing.T) {
+	live := desktopproxy.Status{Available: true, Owned: true, Applied: true, Port: 18900}
+	if s := systemProxyStatus(live, 18900, nil); s.State != "on" || !s.CanDisable {
+		t.Fatal(s)
+	}
+	for _, port := range []int{-1, 0, 18901} {
+		if s := systemProxyStatus(live, port, nil); s.State != "unavailable" || !s.CanDisable || s.CanEnable {
+			t.Fatal(s)
+		}
+	}
+	live.Applied = false
+	if s := systemProxyStatus(live, 18900, nil); s.State != "unapplied" || !s.CanDisable || s.CanEnable {
+		t.Fatal(s)
+	}
+	live.Conflict = true
+	if s := systemProxyStatus(live, 18900, nil); s.State != "conflict" || !s.CanDisable || s.CanEnable {
+		t.Fatal(s)
+	}
+	live.Owned = false
+	if s := systemProxyStatus(live, 18900, nil); s.CanDisable || s.CanEnable {
+		t.Fatal(s)
+	}
+	if s := systemProxyStatus(live, 18900, errors.New("read failed")); s.State != "error" || s.Detail == "" {
+		t.Fatal(s)
+	}
+}
+
+// Opt in only from a disposable user's local GNOME login. This exercises the
+// real user unit, Mihomo, desktop settings and persistent ownership across App instances.
+func TestLiveGNOMESystemProxy(t *testing.T) {
+	binary := os.Getenv("LAZYCLASH_TEST_DESKTOP_MIHOMO")
+	if binary == "" {
+		t.Skip("requires a disposable GNOME session and LAZYCLASH_TEST_DESKTOP_MIHOMO")
+	}
+	if os.Getuid() == 0 {
+		t.Fatal("requires an ordinary user's desktop")
+	}
+	ctx := t.Context()
+	home, name := t.TempDir(), "lazyclash-desktop-"+randomID()
+	a, err := New(home, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := a.PrepareInstall(ctx, mihomo.Release{}, binary, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.InstallCore(ctx, plan, downloadnet.Config{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := a.Control(ctx, "stop"); err != nil {
+			t.Error(err)
+		}
+		if err := a.RemoveCore(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	configure := func() int {
+		t.Helper()
+		port, err := a.GetRuntimeSettings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		available := availableSettings(t)
+		port.MixedPort, port.ControllerPort = available.MixedPort, available.ControllerPort
+		plan, err := a.PrepareRuntimeSettings(ctx, port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
+			t.Fatal(err)
+		}
+		return port.MixedPort
+	}
+	check := func(want string, port int) {
+		t.Helper()
+		s, err := a.Snapshot(ctx)
+		if err != nil || !s.Capabilities.SystemProxy.Supported || s.SystemProxy.State != want || s.SystemProxy.Port != port {
+			t.Fatalf("system proxy = %+v, capability = %+v, error = %v", s.SystemProxy, s.Capabilities.SystemProxy, err)
+		}
+	}
+	port := configure()
+	check("off", 0)
+	if err := a.SetSystemProxy(ctx, true); err == nil {
+		t.Fatal("stopped endpoint was accepted")
+	}
+	if err := a.Control(ctx, "start"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetSystemProxy(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := a.SetSystemProxy(ctx, false); err != nil {
+			t.Error(err)
+		}
+	}()
+	check("on", port)
+	a, err = New(home, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Control(ctx, "restart"); err != nil {
+		t.Fatal(err)
+	}
+	check("on", port)
+	port = configure()
+	live, err := desktopproxy.Inspect(ctx, a.proxyNamespace())
+	if err != nil || !live.Applied || live.Port != port {
+		t.Fatalf("port commit: %+v %v", live, err)
+	}
+	config := filepath.Join(t.TempDir(), "profile.yaml")
+	if err := os.WriteFile(config, []byte("rules: ['MATCH,DIRECT']\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.AddSubscription(ctx, "desktop-e2e", config); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply(ctx, "desktop-e2e"); err != nil {
+		t.Fatal(err)
+	}
+	check("on", port)
+	if err := a.Control(ctx, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	live, err = desktopproxy.Inspect(ctx, a.proxyNamespace())
+	if err != nil || live.Owned || live.Applied || live.Conflict {
+		t.Fatalf("stop: %+v %v", live, err)
+	}
+	check("off", 0)
+}

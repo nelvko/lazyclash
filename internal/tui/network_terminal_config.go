@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
@@ -64,8 +65,8 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 	}
 	p := &m.ports
 	address := m.tr("access.disabled")
-	if port := p.current.TerminalProxyPort(); port > 0 {
-		address = net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	if port := p.current.LoopbackMixedPort(); port > 0 {
+		address = net.JoinHostPort(localproxy.Host, strconv.Itoa(port))
 	}
 	d.pair(m.tr("ports.proxy_address"), address)
 	d.field("ports.mixed", m.tr("network.terminalConfig.port"), &p.mixed, p.focus)

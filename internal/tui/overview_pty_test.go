@@ -126,6 +126,8 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 	case "pending":
 		s.ProfilePending, s.ProfileDetails[0].Pending = true, true
 		s.Capabilities.Scope, s.Capabilities.TUN.Supported = "system", true
+		s.Capabilities.SystemProxy.Supported = true
+		s.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: "off", CanEnable: true}
 		s.TUN = true
 		actual := false
 		s.TUNActual = &actual

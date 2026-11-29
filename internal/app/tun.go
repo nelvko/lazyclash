@@ -63,7 +63,7 @@ func (a *App) setTUNPolicy(ctx context.Context, enabled bool) error {
 // SetTUN applies the host traffic policy after the CLI or TUI has obtained the
 // explicit scope confirmation. User instances never request elevation.
 func (a *App) SetTUN(ctx context.Context, enabled bool) error {
-	if enabled && !a.Capabilities().TUN.Supported {
+	if enabled && !a.serviceCapabilities().TUN.Supported {
 		return diagnostic.New("diagnostic.runtime.tunUnavailable", "TUN requires root's system service; an ordinary user service supports HTTP/SOCKS proxying only")
 	}
 	return a.locked(ctx, func() error {

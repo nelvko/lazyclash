@@ -415,10 +415,17 @@ func (a *App) ApplyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 		}
 		keep = true
 		result = RuntimeSettingsResult{Settings: fresh.Proposed, Controller: controller, Restarted: fresh.Active, Changed: true}
-		if publishErr := a.publishTerminalEndpoint(result.Settings.TerminalProxyPort()); publishErr != nil {
-			return diagnostic.New("diagnostic.settings.endpointPublish", "ports were saved, but terminal proxy endpoint could not be published: %w", publishErr)
+		port := result.Settings.LoopbackMixedPort()
+		var desktopErr error
+		if !fresh.Active || port == 0 {
+			desktopErr = a.reconcileManagedDesktop(ctx, 0)
+		} else {
+			desktopErr = a.syncRunningDesktopLocked(ctx)
 		}
-		return nil
+		if publishErr := a.publishTerminalEndpoint(port); publishErr != nil {
+			return errors.Join(desktopErr, diagnostic.New("diagnostic.settings.endpointPublish", "ports were saved, but terminal proxy endpoint could not be published: %w", publishErr))
+		}
+		return desktopErr
 	})
 	return result, err
 }

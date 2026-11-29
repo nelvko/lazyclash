@@ -87,21 +87,21 @@ func TestCopyProxyAddressEncodesSelectedAccountAndRejectsStaleChoice(t *testing.
 func TestTerminalEndpointUsesReachableLoopbackBindingAndSourceRules(t *testing.T) {
 	s := RuntimeSettings{MixedPort: 7897, AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}}
 	s.BindAddress = "192.0.2.1"
-	if s.TerminalProxyPort() != 7897 {
+	if s.LoopbackMixedPort() != 7897 {
 		t.Fatal("inactive binding suppressed local proxy")
 	}
 	s.AllowLAN = true
-	if s.TerminalProxyPort() != 0 {
+	if s.LoopbackMixedPort() != 0 {
 		t.Fatal("published an unbound loopback")
 	}
 	s.BindAddress = "*"
 	s.LANDisallowedIPs = "127.0.0.0/8"
-	if s.TerminalProxyPort() != 0 {
+	if s.LoopbackMixedPort() != 0 {
 		t.Fatal("published a blocked loopback")
 	}
 	s.LANDisallowedIPs = ""
 	s.LANAllowedIPs = ""
-	if s.TerminalProxyPort() != 0 {
+	if s.LoopbackMixedPort() != 0 {
 		t.Fatal("empty allow list exposed a loopback endpoint")
 	}
 }

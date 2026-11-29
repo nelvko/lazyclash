@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -249,7 +250,7 @@ func appliedEnvironment(port int) bool {
 	for _, item := range strings.Split(bypass, ",") {
 		seen[strings.TrimSpace(item)] = true
 	}
-	for _, item := range []string{"localhost", "127.0.0.1", "::1"} {
+	for _, item := range strings.Split(localproxy.Bypass, ",") {
 		if !seen[item] {
 			return false
 		}

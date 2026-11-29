@@ -2,7 +2,7 @@
 
 Linux/systemd 支持普通用户的 user 代理和 root 的独立 system 实例。system Mihomo 使用专用非 root 账号；明确确认后可开启整台主机的 host TUN。`sudo lazyclash` 选择 root 实例，不复制原用户配置、不切换原服务。路径与权限见 [服务 scope](service-scopes.md) 和 [权限边界](permissions.md)。
 
-每个内核由自己的 systemd unit 直接启动。TUI 关闭、终端挂断或 CLI 返回均不发送 Stop；没有常驻 lazyclash daemon 或独立 helper。系统代理自动设置、普通用户 TUN、UID 流量筛选和其他平台/init 不在首发范围。项目未发行，不读取或迁移旧 unit、manifest 和部署布局。
+每个内核由自己的 systemd unit 直接启动。TUI 关闭、终端挂断或 CLI 返回均不发送 Stop；没有常驻 lazyclash daemon 或独立 helper。桌面代理由本地图形登录中的客户端管理。退出、停机及恢复行为见[桌面代理](desktop-proxy.md)。普通用户 TUN、UID 流量筛选和其他平台/init 不在首发范围。项目未发行，不读取或迁移旧 unit、manifest 和部署布局。
 
 ## 安装、启动与自启动
 

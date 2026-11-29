@@ -14,14 +14,13 @@ type Capabilities struct {
 	SystemProxy Capability `json:"system_proxy"`
 }
 
-// Capabilities reports the selected service scope. Only the system unit can
+// serviceCapabilities reports the selected service scope. Only the system unit can
 // receive the bounded capabilities needed for explicitly enabled host TUN.
-func (a *App) Capabilities() Capabilities {
+func (a *App) serviceCapabilities() Capabilities {
 	c := Capabilities{
-		Scope:       "user",
-		Runtime:     Capability{Supported: a.Service != nil},
-		TUN:         Capability{Reason: "TUN controls host traffic and requires a root-managed system service; the user service supports ordinary HTTP/SOCKS proxying"},
-		SystemProxy: Capability{Reason: "automatic system proxy changes are not implemented; lazyclash shell env explicitly prints shell proxy variables"},
+		Scope:   "user",
+		Runtime: Capability{Supported: a.Service != nil},
+		TUN:     Capability{Reason: "TUN controls host traffic and requires a root-managed system service; the user service supports ordinary HTTP/SOCKS proxying"},
 	}
 	if s, ok := a.Service.(interface{ ServiceScope() service.Scope }); ok && s.ServiceScope() == service.System {
 		c.Scope = "system"

@@ -239,15 +239,19 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
     terminal.wait(words["terminal.title"])
     sections = [("terminal", words["terminal.title"], words["network.terminalConfig.title"])]
     if scenario == "pending":
+        sections.insert(0, ("system", words["dashboard.field.systemProxy"], words["network.systemConfig.title"]))
         sections.append(("tun", words["dashboard.network.tun"], words["network.tunConfig.title"]))
     for section, heading, title in sections:
         terminal.settle()
         point = terminal.screen.setting_control(heading, "❯")
         assert point, "missing settings detail: " + heading
         click_point(terminal, point)
-        cancel = words["ports.cancel"]
+        cancel = words["profiles.close" if section == "system" else "ports.cancel"]
         terminal.wait(title)
         terminal.wait(cancel)
+        if section == "system":
+            terminal.wait("GNOME")
+            terminal.wait(words["system.enable"])
         if section == "terminal":
             terminal.wait("bash")
             terminal.wait(words["network.terminalConfig.save"])
@@ -278,7 +282,8 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         else:
             terminal.key(b"\x1b")
         # The settings row's Enter hint uses the same text as the dialog title.
-        terminal.wait_absent(words["network.terminalConfig.save"] if section == "terminal" else words["network.tunConfig.policy"])
+        modal_action = {"system": "system.enable", "terminal": "network.terminalConfig.save", "tun": "network.tunConfig.policy"}
+        terminal.wait_absent(words[modal_action[section]])
         terminal.settle()
         # Keyboard activation reopens the editor that the mouse entered.
         terminal.key(b"\r")
@@ -338,7 +343,8 @@ def inspect_network_card(terminal, outline, words, scenario):
     assert any(title in line and edit in line for line in card_rows), "configuration must be in the header"
     assert words["terminal.title"] in card_text, "fixture shell must always remain visible"
     assert (words["dashboard.network.tun"] in card_text) == (scenario == "pending"), card_text
-    for hidden in ("127.0.0.1:", "17897", words["dashboard.field.systemProxy"]):
+    assert (words["dashboard.field.systemProxy"] in card_text) == (scenario == "pending"), card_text
+    for hidden in ("127.0.0.1:", "17897"):
         assert hidden not in card_text, "network summary retained " + hidden
     if scenario == "pending":
         # The saved policy is on, but this running core reports TUN off.

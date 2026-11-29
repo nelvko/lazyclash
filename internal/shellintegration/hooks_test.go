@@ -34,12 +34,12 @@ func hookFixture(t *testing.T, shell string) (script, dir string) {
 	if shell == "fish" {
 		filename = "fish.fish"
 	}
-	data, err := integrationScripts.ReadFile(filepath.ToSlash(filepath.Join("scripts", filename)))
+	data, err := renderIntegrationScript(filename, shell, binary)
 	if err != nil {
 		t.Fatal(err)
 	}
 	script = filepath.Join(dir, filename)
-	if err := os.WriteFile(script, []byte(strings.ReplaceAll(string(data), "@LAZYCLASH_EXECUTABLE@", hookQuote(binary))), 0600); err != nil {
+	if err := os.WriteFile(script, data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	return script, session

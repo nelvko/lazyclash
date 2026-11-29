@@ -12,6 +12,8 @@ func (o dashboardOptions) overviewSwitch(id string) (Switch, bool) {
 	case "core.toggle":
 		control, _ := o.coreStatus()
 		return control, true
+	case "system.toggle":
+		return o.systemProxySwitch(), true
 	case "terminal.toggle":
 		return o.terminalSwitch(), true
 	case "tun.toggle":
@@ -25,6 +27,8 @@ func (m *Model) applyOverviewSwitch(id string, on bool) tea.Cmd {
 	switch id {
 	case "core.toggle":
 		return m.setCoreRunning(on)
+	case "system.toggle":
+		return m.systemProxyAction(on)
 	case "terminal.toggle":
 		return m.terminalProxyAction(on)
 	case "tun.toggle":

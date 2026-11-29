@@ -1576,20 +1576,19 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		o := m.navigationOptions()
 		if m.pageSelectionMenuAvailable("overview") && o.networkConfigAvailable() {
 			m.focus = id
-			target := "network.tunDetails"
-			if o.hasTerminalNetworkSetting() {
-				target = "network.terminalDetails"
-			}
-			m.openOverviewSettings("settings.network", target)
+			m.openOverviewSettings("settings.network", o.firstNetworkDetail())
 		}
 		return nil
-	case "network.terminalDetails", "network.tunDetails":
+	case "network.systemDetails", "network.terminalDetails", "network.tunDetails":
 		o := m.navigationOptions()
 		if m.pageSelectionMenuAvailable("settings") && o.networkConfigAvailable() {
-			if id == "network.terminalDetails" && o.hasTerminalNetworkSetting() {
+			if id == "network.systemDetails" && o.hasSystemNetworkSetting() {
+				return m.openNetworkConfig("system")
+			}
+			if id == "network.terminalDetails" && o.Snapshot.Installed && o.hasTerminalNetworkSetting() {
 				return m.openNetworkConfig("terminal")
 			}
-			if id == "network.tunDetails" && o.Snapshot.Capabilities.TUN.Supported {
+			if id == "network.tunDetails" && o.Snapshot.Installed && o.Snapshot.Capabilities.TUN.Supported {
 				return m.openNetworkConfig("tun")
 			}
 		}

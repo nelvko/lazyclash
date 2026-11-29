@@ -133,8 +133,8 @@ func TestUserServiceTUNBoundary(t *testing.T) {
 	if err := a.SetTUN(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
-	c := a.Capabilities()
-	if c.Scope != "user" || c.TUN.Supported || c.SystemProxy.Supported || c.TUN.Reason == "" {
+	c := a.serviceCapabilities()
+	if c.Scope != "user" || c.TUN.Supported || c.TUN.Reason == "" {
 		t.Fatalf("incorrect capability report: %+v", c)
 	}
 	after, _ := installationTree(filepath.Join(a.Home, "installation"))

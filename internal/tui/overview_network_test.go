@@ -194,6 +194,8 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 		b := hostTUNBackend()
 		b.snapshot.Service = service.Status{State: "active", Active: true}
 		b.snapshot.TerminalProxy.State = "off"
+		b.snapshot.Capabilities.SystemProxy.Supported = true
+		b.snapshot.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: "off", CanEnable: true}
 		m := ready(b)
 		m.width, m.height = size[0], size[1]
 		m.focus = "overview.card.dashboard.overview.network"
@@ -205,7 +207,8 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 			id  string
 		}{
 			{special(tea.KeyEnter), "network.configure"},
-			{tab, "terminal.toggle"}, {tab, "tun.toggle"}, {back, "terminal.toggle"}, {back, "network.configure"},
+			{tab, "system.toggle"}, {tab, "terminal.toggle"}, {tab, "tun.toggle"},
+			{back, "terminal.toggle"}, {back, "system.toggle"}, {back, "network.configure"},
 		} {
 			m, _ = update(m, step.key)
 			if m.focus != step.id || m.ports.open || m.form != "" || m.busy {

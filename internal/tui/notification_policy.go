@@ -16,7 +16,7 @@ func (op notificationOperation) announcesSuccess(page string) bool {
 	case "profile.apply", "profile.deactivate", "profile.add", "profile.create",
 		"profile.delete", "profile.refresh", "profile.refresh-all", "service.restart", "terminal-proxy", "settings.copyProxyAddress":
 		return true
-	case "service.start", "service.stop", "tun":
+	case "service.start", "service.stop", "tun", "system-proxy":
 		return page != "overview"
 	case "install", "upgrade", "ports-apply":
 		return page != op.Page
@@ -37,6 +37,12 @@ func (m *Model) controlCompletion(s app.Snapshot, message string) (string, bool)
 		return m.tr("feedback.profile_ready_to_use", message), false
 	case key == "terminal-proxy" && pendingActivationCommand(s.TerminalProxy) != "":
 		return m.tr("terminal.savedActivation"), true
+	case strings.HasPrefix(key, "system-proxy:"):
+		p := s.SystemProxy
+		if !s.Capabilities.SystemProxy.Supported || key == "system-proxy:enable" && p.State != "on" ||
+			key == "system-proxy:disable" && (p.CanDisable || p.State != "off" && p.State != "conflict") {
+			return m.tr("system.unconfirmed"), true
+		}
 	case key == "tun":
 		switch {
 		case s.ServiceError == "" && !s.Service.Active && (s.Service.State == "inactive" || s.Service.State == "failed"):

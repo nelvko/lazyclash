@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/spf13/cobra"
 )
 
@@ -20,7 +21,7 @@ func newEnvCommand(backend func() *app.App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "export http_proxy='http://127.0.0.1:%d'\nexport https_proxy='http://127.0.0.1:%d'\nexport all_proxy='socks5h://127.0.0.1:%d'\nexport HTTP_PROXY=\"$http_proxy\" HTTPS_PROXY=\"$https_proxy\" ALL_PROXY=\"$all_proxy\"\nexport no_proxy='localhost,127.0.0.1,::1' NO_PROXY='localhost,127.0.0.1,::1'\n", port, port, port)
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "export http_proxy='http://%[1]s:%[2]d'\nexport https_proxy='http://%[1]s:%[2]d'\nexport all_proxy='socks5h://%[1]s:%[2]d'\nexport HTTP_PROXY=\"$http_proxy\" HTTPS_PROXY=\"$https_proxy\" ALL_PROXY=\"$all_proxy\"\nexport no_proxy='%[3]s' NO_PROXY='%[3]s'\n", localproxy.Host, port, localproxy.Bypass)
 		return err
 	}}
 	cmd.Flags().BoolVar(&unset, "unset", false, "Print unset commands even when uninstalled or configuration is damaged")

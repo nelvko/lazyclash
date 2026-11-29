@@ -23,13 +23,30 @@ func (o dashboardOptions) hasTerminalNetworkSetting() bool {
 }
 
 func (o dashboardOptions) networkConfigAvailable() bool {
-	return o.Snapshot.Installed && !o.Busy && !o.StateUnavailable &&
-		(o.hasTerminalNetworkSetting() || o.Snapshot.Capabilities.TUN.Supported)
+	return !o.Busy && !o.StateUnavailable && o.firstNetworkDetail() != ""
+}
+
+func (o dashboardOptions) firstNetworkDetail() string {
+	switch {
+	case o.hasSystemNetworkSetting():
+		return "network.systemDetails"
+	case o.Snapshot.Installed && o.hasTerminalNetworkSetting():
+		return "network.terminalDetails"
+	case o.Snapshot.Installed && o.Snapshot.Capabilities.TUN.Supported:
+		return "network.tunDetails"
+	default:
+		return ""
+	}
 }
 
 func overviewNetworkCard(o dashboardOptions, width int) dashboardBlock {
 	inner := overviewInnerWidth(width)
 	var settings []overviewNetworkSetting
+	if o.hasSystemNetworkSetting() {
+		settings = append(settings, overviewNetworkSetting{
+			title: overviewHeading(o, o.Locale.T("dashboard.field.systemProxy")), status: o.switchControl("system.toggle", o.systemProxySwitch()),
+		})
+	}
 	if o.hasTerminalNetworkSetting() {
 		settings = append(settings, overviewTerminalSetting(o))
 	}
@@ -231,11 +248,21 @@ func overviewTUNSetting(o dashboardOptions) overviewNetworkSetting {
 
 // If a fresh observation removes the focused action, keep focus inside the network card.
 func (m *Model) syncNetworkActionFocus() {
-	if m.page != "overview" || m.busy {
+	if m.busy {
+		return
+	}
+	if m.page == "settings" && m.focus == "network.systemDetails" && !m.ports.open {
+		m.focus = cmp.Or(m.navigationOptions().firstNetworkDetail(), "install")
+	}
+	if m.page != "overview" {
 		return
 	}
 	o := m.navigationOptions()
 	switch m.focus {
+	case "system.toggle":
+		if o.systemProxySwitch().Enabled() {
+			return
+		}
 	case "terminal.activation":
 		if !o.StateUnavailable && pendingActivationCommand(o.Snapshot.TerminalProxy) != "" {
 			return

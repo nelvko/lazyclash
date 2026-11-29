@@ -148,7 +148,10 @@ func (a *App) Control(ctx context.Context, action string) error {
 		return err
 	}
 	if action == "stop" {
-		return a.stopLocked(ctx)
+		if err := a.stopLocked(ctx); err != nil {
+			return err
+		}
+		return a.reconcileManagedDesktop(ctx, 0)
 	}
 	if err := a.recover(ctx); err != nil {
 		return err
@@ -226,7 +229,10 @@ func (a *App) Control(ctx context.Context, action string) error {
 	if err := a.waitReady(ctx, m); err != nil {
 		return a.finishOperation(r, raw, err)
 	}
-	return a.finishOperation(r, raw, a.markHasRunLocked(ctx))
+	if err := a.finishOperation(r, raw, a.markHasRunLocked(ctx)); err != nil {
+		return err
+	}
+	return a.syncRunningDesktopLocked(ctx)
 }
 
 func geoCandidateNeedsPublication(c *geoCandidate, m manifest) bool {
@@ -262,7 +268,7 @@ func (a *App) Port(ctx context.Context) (int, error) {
 		if err != nil {
 			return err
 		}
-		port = manifestSettings(m).TerminalProxyPort()
+		port = manifestSettings(m).LoopbackMixedPort()
 		if port == 0 && m.Port != 0 {
 			return terminalLoopbackUnavailable()
 		}

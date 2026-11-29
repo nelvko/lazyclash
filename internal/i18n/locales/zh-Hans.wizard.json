@@ -197,7 +197,7 @@
   "ports.restart_boundary": "应用时将停止并重启受管内核，然后重新连接控制 API。失败时会尝试恢复原有配置与服务状态。",
   "ports.apply_restart": "应用并重启",
   "ports.stopped_boundary": "服务将保持停止。设置在下次启动时生效。",
-  "ports.preserved": "保留配置、系统代理、DNS、TUN 与开机自启设置。",
+  "ports.preserved": "保留配置、DNS、TUN 与开机自启设置。",
   "ports.back": "返回",
   "ports.applying": "应用中",
   "ports.applying_title": "应用运行设置",

@@ -136,6 +136,11 @@ func (m *Model) overviewContextHelp() string {
 		switch m.focus {
 		case "core.toggle":
 			off, on = "dashboard.settings.stop", "dashboard.settings.start"
+		case "system.toggle":
+			off, on = "system.disable", "system.enable"
+			if m.snapshot.SystemProxy.State == "conflict" {
+				off = "system.release"
+			}
 		case "terminal.toggle":
 			off, on = "navigation.controls.disableTerminal", "navigation.controls.enableTerminal"
 		case "tun.toggle":
@@ -238,6 +243,8 @@ func (m *Model) settingsContextHelp() string {
 		label = "core_update.check"
 	case "network.configure":
 		label = "dashboard.network.configure"
+	case "network.systemDetails":
+		label = "network.systemConfig.title"
 	case "network.terminalDetails":
 		label = "network.terminalConfig.title"
 	case "network.tunDetails":

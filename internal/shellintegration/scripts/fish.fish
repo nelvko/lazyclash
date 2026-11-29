@@ -31,7 +31,7 @@ end
 function __lazyclash_bypass
     set -g __lazyclash_bypass_value
     set -l __lc_items
-    for __lc_value in $__lazyclash_bypass_original localhost 127.0.0.1 ::1
+    for __lc_value in $__lazyclash_bypass_original @LAZYCLASH_BYPASS@
         for __lc_item in (string split -- , "$__lc_value")
             set __lc_item (string trim -- "$__lc_item")
             test -n "$__lc_item"; or continue
