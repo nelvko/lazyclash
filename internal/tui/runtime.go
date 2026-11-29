@@ -333,14 +333,19 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		if idle {
 			m.logs.paused, m.logs.frozen = false, nil
 			m.snapshot.Groups, m.snapshot.Proxies = nil, nil
-			m.runtime.history.clear()
 		} else if current.State != "ready" {
 			m.logs.startReconnect(nil)
 		}
 		if current.State != "ready" {
 			m.runtime.chartScale.lowSince = time.Time{}
 		}
-		m.runtime.history.observeSnapshot(m.snapshot)
+		if current.State == "stopped" {
+			// These heartbeats continue after the traffic reader closes.
+			m.runtime.history.stopped = true
+			m.runtime.history.prune(now.Add(-trafficHistoryWindow))
+		} else {
+			m.runtime.history.observeSnapshot(m.snapshot)
+		}
 		m.snapshot.RunningVersion = s.RunningVersion
 		// The anchor is recalibrated on each ownership check; its tiny clock
 		// differences must not trigger a full profile/settings read every second.
@@ -356,7 +361,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 			}
 		}
 	case app.RuntimeTraffic:
-		if s.State != "ready" {
+		if s.State != "ready" || m.runtime.history.stopped {
 			return false
 		}
 		s.Traffic, s.TrafficError, s.TrafficDiagnostic = event.Traffic, "", nil

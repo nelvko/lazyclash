@@ -26,6 +26,7 @@ type trafficHistory struct {
 	pid                        int
 	started                    uint64
 	generation                 string
+	stopped                    bool
 	totalsKnown                bool
 	uploadTotal, downloadTotal int64
 }
@@ -33,7 +34,7 @@ type trafficHistory struct {
 func (h *trafficHistory) clear() {
 	h.points = h.points[:0]
 	h.pid, h.totalsKnown = 0, false
-	h.started = 0
+	h.started, h.stopped = 0, false
 	// Keep the timestamp watermark so a delayed pre-reset sample cannot return.
 }
 
@@ -42,14 +43,26 @@ func (h *trafficHistory) clear() {
 // when the same known process remains active.
 func (h *trafficHistory) observeSnapshot(s app.Snapshot) {
 	pid := 0
-	if s.ServiceError == "" && s.Service.Active {
+	active := s.ServiceError == "" && s.Service.Active
+	if active {
 		pid = s.Service.PID
 	}
 	stablePID := pid > 0 && pid == h.pid
 	processChanged := pid > 0 && s.Service.StartTimestampMonotonic > 0 && h.started > 0 && s.Service.StartTimestampMonotonic != h.started
 	changed := s.Generation != "" && h.generation != "" && s.Generation != h.generation
 	stopped := s.ServiceError == "" && !s.Service.Active && (s.Service.State == "inactive" || s.Service.State == "failed")
-	if !s.Installed || stopped || changed && !stablePID || pid > 0 && h.pid > 0 && pid != h.pid || processChanged {
+	if s.Generation != "" {
+		h.generation = s.Generation
+	}
+	if !s.Installed {
+		h.clear()
+		return
+	}
+	if stopped || h.stopped && !active {
+		h.stopped = true
+		return
+	}
+	if h.stopped || changed && !stablePID || pid > 0 && h.pid > 0 && pid != h.pid || processChanged {
 		h.clear()
 	}
 	if pid > 0 {
@@ -58,13 +71,9 @@ func (h *trafficHistory) observeSnapshot(s app.Snapshot) {
 			h.started = s.Service.StartTimestampMonotonic
 		}
 	}
-	if s.Generation != "" {
-		h.generation = s.Generation
-	}
 }
 
-func (h *trafficHistory) observe(s app.RuntimeSnapshot, now time.Time) bool {
-	cutoff := now.Add(-trafficHistoryWindow)
+func (h *trafficHistory) prune(cutoff time.Time) {
 	first := 0
 	for first < len(h.points) && h.points[first].At.Before(cutoff) {
 		first++
@@ -73,6 +82,11 @@ func (h *trafficHistory) observe(s app.RuntimeSnapshot, now time.Time) bool {
 		copy(h.points, h.points[first:])
 		h.points = h.points[:len(h.points)-first]
 	}
+}
+
+func (h *trafficHistory) observe(s app.RuntimeSnapshot, now time.Time) bool {
+	cutoff := now.Add(-trafficHistoryWindow)
+	h.prune(cutoff)
 	at := s.ObservedAt
 	if at.IsZero() {
 		at = now
@@ -80,11 +94,20 @@ func (h *trafficHistory) observe(s app.RuntimeSnapshot, now time.Time) bool {
 	if at.Before(cutoff) || at.After(now) || !h.lastAt.IsZero() && !at.After(h.lastAt) {
 		return false
 	}
-	h.lastAt = at
-	if s.State == "stopped" || s.State == "uninstalled" {
+	if s.State == "uninstalled" {
+		h.lastAt = at
 		h.clear()
 		return true
 	}
+	if s.State == "stopped" {
+		h.lastAt, h.stopped = at, true
+		return true
+	}
+	// A queued traffic frame cannot reopen a collection after an observed stop.
+	if h.stopped {
+		return false
+	}
+	h.lastAt = at
 	if s.Service.PID > 0 {
 		if h.pid > 0 && s.Service.PID != h.pid || h.started > 0 && s.Service.StartTimestampMonotonic > 0 && s.Service.StartTimestampMonotonic != h.started {
 			h.clear()

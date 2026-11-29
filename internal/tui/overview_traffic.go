@@ -18,14 +18,19 @@ func overviewTrafficCard(o dashboardOptions, width int) dashboardBlock {
 	if width < 76 || o.Height < 24 {
 		plotHeight = 4
 	}
+	title := overviewHeading(o, tr("dashboard.overview.traffic"))
+	_, coreState := o.coreStatus()
+	stopped := coreState == "OFF"
+	if stopped {
+		title += themed("  "+tr("dashboard.status.stopped"), muted, panel, o.Dim)
+	}
 	chart := overviewTrafficChart(o, inner, plotHeight)
-	title := tr("dashboard.overview.traffic")
-	window := tr("dashboard.overview.historyWindow")
-	if strings.Contains(chart[plotHeight], trafficChartGapMark) {
-		withKey := trafficChartGapMark + " " + tr("dashboard.overview.trafficGap") + "   " + window
-		if ansi.StringWidth(title)+2+ansi.StringWidth(withKey) <= inner {
-			window = withKey
-		}
+	heading := overviewTrafficHeading(o, inner, title, strings.Contains(chart[plotHeight], trafficChartGapMark))
+	if stopped {
+		// Keep the plot and legend in place when the live readings disappear.
+		lines := append([]string{""}, chart...)
+		lines = append(lines, "", overviewTrafficLegend(o), "")
+		return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
 	}
 
 	var lines []string
@@ -40,9 +45,7 @@ func overviewTrafficCard(o dashboardOptions, width int) dashboardBlock {
 	if showMetrics {
 		lines = append(lines, overviewTrafficReadings(o, ready, inner)...)
 	} else {
-		legend := themed(tr("dashboard.overview.upload"), trafficUploadColor, panel, o.Dim) + "   " +
-			themed(tr("dashboard.overview.download"), trafficDownloadColor, panel, o.Dim)
-		lines = append(lines, legend)
+		lines = append(lines, overviewTrafficLegend(o))
 	}
 	if !showMetrics && (!o.Snapshot.Installed || s.State == "stopped" || s.State == "uninstalled") {
 		lines = append(lines, themed(tr("dashboard.traffic.startHint"), muted, panel, o.Dim))
@@ -56,7 +59,27 @@ func overviewTrafficCard(o dashboardOptions, width int) dashboardBlock {
 			break
 		}
 	}
-	return overviewControlPanel(o, width, title, lines, nil, window)
+	return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
+}
+
+func overviewTrafficHeading(o dashboardOptions, inner int, title string, hasGap bool) dashboardBlock {
+	window := o.Locale.T("dashboard.overview.historyWindow")
+	if hasGap {
+		withKey := trafficChartGapMark + " " + o.Locale.T("dashboard.overview.trafficGap") + "   " + window
+		if ansi.StringWidth(title)+2+ansi.StringWidth(withKey) <= inner {
+			window = withKey
+		}
+	}
+	stamp := themed(window, muted, panel, o.Dim)
+	if ansi.StringWidth(window) > inner {
+		return overviewTextBlock([]string{title, stamp}, inner)
+	}
+	return overviewLabelSlot(o, inner, title, stamp, "", true)
+}
+
+func overviewTrafficLegend(o dashboardOptions) string {
+	return themed(o.Locale.T("dashboard.overview.upload"), trafficUploadColor, panel, o.Dim) + "   " +
+		themed(o.Locale.T("dashboard.overview.download"), trafficDownloadColor, panel, o.Dim)
 }
 
 func overviewTrafficReadings(o dashboardOptions, ready bool, width int) []string {

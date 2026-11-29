@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
@@ -12,6 +13,73 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 )
+
+func TestOverviewStoppedTrafficCard(t *testing.T) {
+	now := trafficChartTestNow()
+	zero := trafficPoint{At: now.Add(-time.Second), Valid: true}
+	for _, size := range []struct {
+		width, height, plotHeight int
+		language                  string
+	}{
+		{132, 45, 6, i18n.Chinese}, {68, 32, 4, i18n.Chinese}, {68, 32, 4, i18n.English},
+	} {
+		t.Run(fmt.Sprintf("%s/%dx%d", size.language, size.width, size.height), func(t *testing.T) {
+			status := service.Status{State: "inactive"}
+			o := dashboardOptions{
+				Locale: i18n.New(size.language), Height: size.height, TrafficNow: now,
+				Snapshot: app.Snapshot{Installed: true, Service: status},
+				Runtime:  app.RuntimeSnapshot{State: "stopped", Service: status}, RuntimeReceived: true,
+			}
+			stoppedLabel := o.Locale.T("dashboard.status.stopped")
+			title, window := o.Locale.T("dashboard.overview.traffic"), o.Locale.T("dashboard.overview.historyWindow")
+			inner := overviewInnerWidth(size.width)
+			emptyPlot := overviewTrafficChart(o, inner, size.plotHeight)
+			for _, tc := range []struct {
+				name    string
+				history []trafficPoint
+				curve   bool
+			}{
+				{name: "empty"},
+				{name: "zero", history: []trafficPoint{zero}},
+				{name: "expired and invalid", history: []trafficPoint{
+					{At: now.Add(-trafficHistoryWindow - time.Nanosecond), Down: 900, Valid: true},
+					{At: now, Down: 100},
+				}},
+				{name: "only upload", history: []trafficPoint{{At: now.Add(-trafficHistoryWindow), Up: 900, Valid: true}}, curve: true},
+				{name: "download to zero", history: []trafficPoint{{At: now.Add(-2 * time.Second), Down: 512, Valid: true}, zero}, curve: true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					o.TrafficHistory = tc.history
+					rows := overviewTrafficCard(o, size.width).lines
+					if len(rows) != size.plotHeight+9 {
+						t.Fatalf("stopped card height = %d, want %d", len(rows), size.plotHeight+9)
+					}
+					heading := strings.TrimSpace(ansi.Strip(rows[1]))
+					if !strings.HasPrefix(heading, title+"  "+stoppedLabel+" ") || !strings.HasSuffix(heading, window) {
+						t.Fatalf("misplaced stop annotation or time window: %q", heading)
+					}
+					var body []string
+					for _, row := range rows[3 : len(rows)-1] {
+						body = append(body, strings.TrimRight(ansi.Strip(ansi.Cut(row, 2, size.width-2)), " "))
+					}
+					plot := overviewTrafficChart(o, inner, size.plotHeight)
+					if hasCurve := !slices.Equal(plot[:size.plotHeight], emptyPlot[:size.plotHeight]); hasCurve != tc.curve {
+						t.Fatalf("has visible curve = %t, want %t", hasCurve, tc.curve)
+					}
+					wantBody := []string{""}
+					for _, row := range plot {
+						wantBody = append(wantBody, strings.TrimRight(ansi.Strip(row), " "))
+					}
+					legend := o.Locale.T("dashboard.overview.upload") + "   " + o.Locale.T("dashboard.overview.download")
+					wantBody = append(wantBody, "", legend, "")
+					if !slices.Equal(body, wantBody) {
+						t.Fatalf("expected just the plot, axes and legend in the stopped card:\n%s", strings.Join(body, "\n"))
+					}
+				})
+			}
+		})
+	}
+}
 
 func TestOverviewTrafficCardsDistinguishWaitingIdleAndFailure(t *testing.T) {
 	o := dashboardOptions{
@@ -23,7 +91,8 @@ func TestOverviewTrafficCardsDistinguishWaitingIdleAndFailure(t *testing.T) {
 		t.Helper()
 		for _, width := range []int{40, 100, 160} {
 			card := ansi.Strip(strings.Join(overviewTrafficCard(o, width).lines, "\n"))
-			if strings.Contains(card, waiting) != (want == waiting) || strings.Contains(card, idle) != (want == idle) ||
+			if strings.Contains(card, o.Locale.T("dashboard.status.stopped")) ||
+				strings.Contains(card, waiting) != (want == waiting) || strings.Contains(card, idle) != (want == idle) ||
 				want == waiting && strings.Contains(card, o.Locale.T("runtime.status.partial")) {
 				t.Fatalf("width %d expected chart state %q:\n%s", width, want, card)
 			}
@@ -84,7 +153,7 @@ func TestOverviewTrafficSummaryKeepsRunningUnavailableMetricsUnknown(t *testing.
 			t.Fatalf("running unavailable summary omitted %q:\n%s", label, plain)
 		}
 	}
-	for _, stale := range []string{"2.0 KiB/s", "4.0 KiB/s", "1.0 MiB", "2.0 MiB", "16.0 MiB", o.Locale.T("dashboard.traffic.startHint")} {
+	for _, stale := range []string{"2.0 KiB/s", "4.0 KiB/s", "1.0 MiB", "2.0 MiB", "16.0 MiB", o.Locale.T("dashboard.traffic.startHint"), o.Locale.T("dashboard.status.stopped")} {
 		if strings.Contains(plain, stale) {
 			t.Fatalf("running unavailable summary retained %q:\n%s", stale, plain)
 		}

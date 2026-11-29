@@ -127,13 +127,43 @@ func TestTrafficScaleRuntimeNewCoreNeverInheritsThePreviousRange(t *testing.T) {
 	}
 }
 
-func TestTrafficScaleRuntimeStoppedChartHidesItsPreviousRange(t *testing.T) {
+func TestStoppedTrafficHistoryExpiresAndANewRunStartsFresh(t *testing.T) {
 	m, base := trafficScaleRuntimeModel(t)
-	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: base.Add(time.Second), Snapshot: app.RuntimeSnapshot{
-		State: "stopped", Service: service.Status{State: "inactive"},
-	}})
+	at := base.Add(time.Second)
+	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at, Traffic: &mihomo.Traffic{Down: 1024}})
+	stop := app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 2, ObservedAt: at.Add(time.Second), Snapshot: app.RuntimeSnapshot{
+		State: "stopped", Service: service.Status{State: "inactive"}}}
+	// A stop action's full snapshot may reach the UI before the live watcher.
+	stopped := m.snapshot
+	stopped.Service, stopped.ServiceObservedAt = stop.Snapshot.Service, stop.ObservedAt
+	m.adoptSnapshot(stopped)
+	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at.Add(time.Millisecond), Traffic: &mihomo.Traffic{Down: 999}})
+	m.acceptRuntimeEvent(stop)
+	before := slices.Clone(m.runtime.history.points)
 	options := m.dashboardOptions()
-	if len(options.TrafficHistory) != 0 || options.TrafficScale.maximum != 0 || !m.runtime.chartScale.lowSince.IsZero() {
-		t.Fatal("stopping retained a visible range, history, or shrink deadline")
+	if len(options.TrafficHistory) != 2 || options.TrafficHistory[1].Down != 1024 || options.TrafficScale.maximum == 0 || !m.runtime.chartScale.lowSince.IsZero() {
+		t.Fatal("stop lost recent history, its scale, or retained the shrink deadline")
+	}
+	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: stop.ObservedAt.Add(time.Second), Traffic: &mihomo.Traffic{Down: 999}})
+	stop.ObservedAt = stop.ObservedAt.Add(2 * time.Second)
+	m.acceptRuntimeEvent(stop)
+	if !slices.Equal(before, m.runtime.history.points) {
+		t.Fatal("late traffic or a second stopped heartbeat altered recent samples")
+	}
+
+	t.Run("expiry without traffic", func(t *testing.T) {
+		idle := m
+		idle.runtime.history.points = []trafficPoint{{At: time.Now().Add(-trafficHistoryWindow - time.Second), Down: 1024, Valid: true}}
+		stop.ObservedAt = time.Now()
+		idle.acceptRuntimeEvent(stop)
+		if len(idle.dashboardOptions().TrafficHistory) > 0 {
+			t.Fatal("the stopped heartbeat retained traffic older than sixty seconds")
+		}
+	})
+	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 3, ObservedAt: time.Now(), Snapshot: app.RuntimeSnapshot{
+		State: "ready", Service: service.Status{Active: true, State: "active", PID: 42}}})
+	options = m.dashboardOptions()
+	if len(options.TrafficHistory) != 0 || options.TrafficScale.maximum != 0 {
+		t.Fatal("reused PID inherited history across a confirmed stop")
 	}
 }

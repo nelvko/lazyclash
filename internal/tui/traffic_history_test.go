@@ -103,7 +103,7 @@ func TestTrafficHistoryResetsOnlyOnObservedProcessOrCounterChanges(t *testing.T)
 		{name: "same process", beforePID: 10, afterPID: 10, afterState: "ready", want: 2},
 		{name: "changed process", beforePID: 10, afterPID: 20, afterState: "ready", want: 1},
 		{name: "unknown process counters reset", afterState: "ready", want: 1},
-		{name: "stopped", beforePID: 10, afterState: "stopped"},
+		{name: "stopped", beforePID: 10, afterState: "stopped", want: 1},
 		{name: "uninstalled", beforePID: 10, afterState: "uninstalled"},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
@@ -136,7 +136,7 @@ func TestTrafficHistoryFullSnapshotsPreserveStableProcessesAndResetConfirmedChan
 		{name: "configuration generation same process", change: func(s *app.Snapshot) { s.Generation = "two" }},
 		{name: "different process", change: func(s *app.Snapshot) { s.Service.PID = 20 }, cleared: true},
 		{name: "generation without known process", change: func(s *app.Snapshot) { s.Generation, s.Service.PID = "two", 0 }, cleared: true},
-		{name: "confirmed stop", change: func(s *app.Snapshot) { s.Service.Active, s.Service.State = false, "inactive" }, cleared: true},
+		{name: "confirmed stop", change: func(s *app.Snapshot) { s.Service.Active, s.Service.State = false, "inactive" }},
 		{name: "uninstalled", change: func(s *app.Snapshot) { s.Installed = false }, cleared: true},
 		{name: "unknown service", change: func(s *app.Snapshot) {
 			s.Service.Active, s.Service.State, s.ServiceError = false, "inactive", "Status unavailable"

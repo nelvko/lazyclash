@@ -130,22 +130,10 @@ func overviewEmptyPanel(o dashboardOptions, width int, heading, notice dashboard
 	return card
 }
 
-func overviewControlPanel(o dashboardOptions, width int, title string, lines []string, buttons []overviewControlButton, metadata ...string) dashboardBlock {
+func overviewControlPanel(o dashboardOptions, width int, title string, lines []string, buttons []overviewControlButton) dashboardBlock {
 	inner := overviewInnerWidth(width)
-	heading := overviewHeading(o, title)
-	content := overviewTextBlock(lines, inner)
-	if len(metadata) > 0 {
-		if detail := clean(metadata[0]); detail != "" {
-			if gap := inner - ansi.StringWidth(title) - ansi.StringWidth(detail); gap >= 2 {
-				heading += themed(strings.Repeat(" ", gap)+detail, muted, panel, o.Dim)
-			} else {
-				before := overviewTextBlock([]string{themed(detail, muted, panel, o.Dim)}, inner)
-				before.append(content)
-				content = before
-			}
-		}
-	}
-	return overviewPanel(o, width, overviewTextBlock([]string{heading}, inner), content, buttons)
+	heading := overviewTextBlock([]string{overviewHeading(o, title)}, inner)
+	return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), buttons)
 }
 
 func overviewPanel(o dashboardOptions, width int, b, content dashboardBlock, buttons []overviewControlButton) dashboardBlock {
