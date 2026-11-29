@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 // LoopbackMixedPort checks the IPv4 loopback binding and source rules for the
@@ -33,6 +34,36 @@ func (s RuntimeSettings) LoopbackMixedPort() int {
 	return s.MixedPort
 }
 
+// Desktop publication requires the live binding and access policy. Shell
+// integration can use saved values for fields omitted by older control APIs.
+// A negative port indicates incomplete evidence, zero a confirmed exclusion.
+func (s RuntimeSettings) observedLoopbackPorts(cfg mihomo.Configuration) (terminal, desktop int) {
+	if cfg.MixedPort == nil {
+		return -1, -1
+	}
+	if *cfg.MixedPort == 0 {
+		return 0, 0
+	}
+	s.MixedPort = *cfg.MixedPort
+	if cfg.AllowLAN != nil {
+		s.AllowLAN = *cfg.AllowLAN
+	}
+	if cfg.BindAddress != nil {
+		s.BindAddress = *cfg.BindAddress
+	}
+	if cfg.LANAllowedIPs != nil {
+		s.LANAllowedIPs = strings.Join(cfg.LANAllowedIPs, "\n")
+	}
+	if cfg.LANDisallowedIPs != nil {
+		s.LANDisallowedIPs = strings.Join(cfg.LANDisallowedIPs, "\n")
+	}
+	port := s.LoopbackMixedPort()
+	if cfg.AllowLAN == nil || cfg.BindAddress == nil || cfg.LANAllowedIPs == nil || cfg.LANDisallowedIPs == nil {
+		return port, -1
+	}
+	return port, port
+}
+
 func terminalLoopbackUnavailable() error {
 	return diagnostic.New("diagnostic.settings.terminalLoopback", "the mixed proxy binding or access rules exclude 127.0.0.1")
 }
@@ -42,7 +73,7 @@ func (a *App) proxyNamespace() string {
 	return hex.EncodeToString(hash[:])
 }
 
-func (a *App) runningLoopbackPortLocked(ctx context.Context) (int, error) {
+func (a *App) runningLoopbackPortLocked(ctx context.Context, requireLivePolicy bool) (int, error) {
 	if err := a.requireService(); err != nil {
 		return 0, err
 	}
@@ -65,13 +96,15 @@ func (a *App) runningLoopbackPortLocked(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if cfg.MixedPort == nil || *cfg.MixedPort == 0 {
+	port, desktop := manifestSettings(manifest).observedLoopbackPorts(cfg)
+	if requireLivePolicy {
+		port = desktop
+	}
+	if cfg.MixedPort == nil || *cfg.MixedPort == 0 || port < 0 {
 		return 0, fmt.Errorf("Mihomo did not confirm an active mixed proxy port")
 	}
-	runtime := manifestSettings(manifest)
-	runtime.MixedPort = *cfg.MixedPort
-	if runtime.LoopbackMixedPort() == 0 {
+	if port == 0 {
 		return 0, terminalLoopbackUnavailable()
 	}
-	return *cfg.MixedPort, nil
+	return port, nil
 }

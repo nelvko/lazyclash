@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -199,9 +200,34 @@ func (c Client) Select(ctx context.Context, group, node string) error {
 }
 
 type Configuration struct {
-	Mode      string
-	TUN       bool
-	MixedPort *int
+	Mode             string
+	TUN              bool
+	MixedPort        *int
+	AllowLAN         *bool
+	BindAddress      *string
+	LANAllowedIPs    []string
+	LANDisallowedIPs []string
+}
+
+// Mihomo serializes an empty source filter as either null or []. Keep both
+// distinct from a missing key, which cannot confirm the live access policy.
+type reportedPrefixes []string
+
+func (p *reportedPrefixes) UnmarshalJSON(raw []byte) error {
+	var values []string
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return err
+	}
+	for _, value := range values {
+		if _, err := netip.ParsePrefix(value); err != nil {
+			return err
+		}
+	}
+	if values == nil {
+		values = []string{}
+	}
+	*p = values
+	return nil
 }
 
 // ConfirmProxyPorts reads the core's bound listener ports. A disabled port
@@ -235,9 +261,13 @@ func (c Client) Configuration(ctx context.Context) (Configuration, error) {
 		return Configuration{}, err
 	}
 	var cfg struct {
-		Mode      string `json:"mode"`
-		MixedPort *int   `json:"mixed-port"`
-		TUN       *struct {
+		Mode             string           `json:"mode"`
+		MixedPort        *int             `json:"mixed-port"`
+		AllowLAN         *bool            `json:"allow-lan"`
+		BindAddress      *string          `json:"bind-address"`
+		LANAllowedIPs    reportedPrefixes `json:"lan-allowed-ips"`
+		LANDisallowedIPs reportedPrefixes `json:"lan-disallowed-ips"`
+		TUN              *struct {
 			Enable *bool `json:"enable"`
 		} `json:"tun"`
 	}
@@ -247,7 +277,11 @@ func (c Client) Configuration(ctx context.Context) (Configuration, error) {
 	if cfg.MixedPort != nil && (*cfg.MixedPort < 0 || *cfg.MixedPort > 65535) {
 		return Configuration{}, diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
 	}
-	return Configuration{Mode: cfg.Mode, TUN: *cfg.TUN.Enable, MixedPort: cfg.MixedPort}, nil
+	return Configuration{
+		Mode: cfg.Mode, TUN: *cfg.TUN.Enable, MixedPort: cfg.MixedPort,
+		AllowLAN: cfg.AllowLAN, BindAddress: cfg.BindAddress,
+		LANAllowedIPs: cfg.LANAllowedIPs, LANDisallowedIPs: cfg.LANDisallowedIPs,
+	}, nil
 }
 
 // Reload re-reads the -f path that the managed service was launched with.

@@ -73,7 +73,7 @@ func (a *App) SetTerminalProxy(ctx context.Context, enabled bool) error {
 }
 
 func (a *App) terminalEndpointLocked(ctx context.Context) (shellintegration.Endpoint, error) {
-	port, err := a.runningLoopbackPortLocked(ctx)
+	port, err := a.runningLoopbackPortLocked(ctx, false)
 	if err == nil {
 		err = a.probeProxy(ctx, port)
 	}

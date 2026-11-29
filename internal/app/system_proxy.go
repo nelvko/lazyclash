@@ -33,7 +33,7 @@ func (a *App) SetSystemProxy(ctx context.Context, enabled bool) error {
 		return desktopproxy.Set(ctx, owner, 0, nil)
 	}
 	return a.locked(ctx, func() error {
-		port, err := a.runningLoopbackPortLocked(ctx)
+		port, err := a.runningLoopbackPortLocked(ctx, true)
 		if err != nil {
 			return err
 		}
@@ -147,7 +147,7 @@ func (a *App) syncRunningDesktopLocked(ctx context.Context) error {
 	if !state.Owned || (!state.Applied && !state.RefreshPending) || state.Conflict {
 		return nil
 	}
-	port, err := a.runningLoopbackPortLocked(ctx)
+	port, err := a.runningLoopbackPortLocked(ctx, true)
 	if err == nil {
 		err = checkDesktopListener(ctx, port)
 	}

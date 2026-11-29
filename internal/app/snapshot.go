@@ -56,7 +56,7 @@ type Snapshot struct {
 
 func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 	var out Snapshot
-	var observedMixedPort *int
+	var observed mihomo.Configuration
 	var terminalPublicationError error
 	err := a.locked(ctx, func() error {
 		out.Capabilities = a.serviceCapabilities()
@@ -182,7 +182,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 				out.Mode.ErrorDiagnostic = err
 			} else {
 				out.Mode.Actual = cfg.Mode
-				observedMixedPort = cfg.MixedPort
+				observed = cfg
 				out.TUNActual = &cfg.TUN
 				if cfg.TUN != out.TUN {
 					out.TUNError = "Running TUN differs from the saved policy; restart the service"
@@ -195,12 +195,9 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		if out.Drift == "" && out.Mode.Actual != "" && out.Mode.Desired != out.Mode.Actual {
 			out.Drift = "The running mode differs from the saved configuration; apply the desired mode again"
 		}
-		desktopPort := -1
-		if observedMixedPort != nil {
-			settings := out.RuntimeSettings
-			settings.MixedPort = *observedMixedPort
-			desktopPort = settings.LoopbackMixedPort()
-			terminalPublicationError = a.publishTerminalEndpoint(desktopPort)
+		terminalPort, desktopPort := out.RuntimeSettings.observedLoopbackPorts(observed)
+		if terminalPort >= 0 {
+			terminalPublicationError = a.publishTerminalEndpoint(terminalPort)
 		} else if !out.Installed || out.ServiceError == "" && !out.Service.Active && out.Service.PID == 0 &&
 			(out.Service.State == "inactive" || out.Service.State == "failed" || out.Service.State == "not-found") {
 			desktopPort = 0
