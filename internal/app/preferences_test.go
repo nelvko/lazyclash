@@ -22,6 +22,7 @@ func TestPreferencesPersistSafeSettingsAndKeepCredentialsSessionOnly(t *testing.
 		{Method: downloadnet.MethodAccelerated, Prefix: "https://user:private-token@mirror.example/"},
 		{Method: downloadnet.MethodAccelerated, Prefix: "https://mirror.example/private-token"},
 		{Method: downloadnet.MethodAccelerated, Prefix: "https://mirror.example/#private-token"},
+		{Method: downloadnet.MethodProxy, ProxyURL: "http://user:private-token@proxy.example"},
 	} {
 		if err := a.SaveNetworkPreferences(t.Context(), cfg); err == nil || strings.Contains(err.Error(), "private-token") {
 			t.Fatalf("credential preference accepted or echoed: %v", err)
@@ -52,6 +53,39 @@ func TestPreferencesPersistSafeSettingsAndKeepCredentialsSessionOnly(t *testing.
 	loaded, err := other.LoadPreferences(t.Context())
 	if err != nil || loaded.Network != good || !loaded.GuideDismissed {
 		t.Fatalf("loaded=%+v err=%v", loaded, err)
+	}
+}
+
+func TestSavingDownloadRouteRemembersOnlySelectedAddress(t *testing.T) {
+	a, _ := testApp(t)
+	prefix := "https://accelerator.example/cache/"
+	proxy := "socks5h://127.0.0.1:1080"
+	for _, cfg := range []downloadnet.Config{
+		{Method: downloadnet.MethodProxy, ProxyURL: proxy},
+		{Method: downloadnet.MethodAccelerated, Prefix: prefix, ProxyURL: "http://stale.example"},
+		{Method: downloadnet.MethodDirect, Prefix: "discarded", ProxyURL: "discarded"},
+	} {
+		if err := a.SaveNetworkPreferences(t.Context(), cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(a.Home, "preferences.json")
+	before := string(read(t, path))
+	invalid := downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "socks5://user:private-password@localhost:1080"}
+	if err := invalid.Validate(); err != nil {
+		t.Fatalf("authenticated proxy was rejected for a connection test: %v", err)
+	}
+	if err := a.SaveNetworkPreferences(t.Context(), invalid); err == nil || strings.Contains(err.Error(), "private-") || string(read(t, path)) != before {
+		t.Fatalf("failed save exposed credentials or changed settings: %v", err)
+	}
+	reopened, err := New(a.Home, a.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefs, err := reopened.ReadPreferences(t.Context())
+	want := downloadnet.Config{Method: downloadnet.MethodDirect, Prefix: prefix, ProxyURL: proxy}
+	if err != nil || prefs.Network != want {
+		t.Fatalf("reopened download settings = %+v, err = %v, want %+v", prefs.Network, err, want)
 	}
 }
 
@@ -228,6 +262,8 @@ func TestUnsupportedNetworkPreferencesNeverSilentlyBecomeDirectOrGetOverwritten(
 		`{"Network":{"source":null,"proxy_mode":null}}`,
 		`{"Network":{"method":"unknown"}}`,
 		`{"Network":{"method":"accelerated","prefix":"https://user:private-token@accelerator.example/"}}`,
+		`{"Network":{"method":"proxy","proxy_url":""}}`,
+		`{"Network":{"method":"direct","proxy_url":"https://user:private-token@proxy.example"}}`,
 	} {
 		a, _ := testApp(t)
 		path := filepath.Join(a.Home, "preferences.json")
@@ -253,6 +289,7 @@ func TestLegacyNetworkPreferencesMigrateWithoutBlockingStartOrPreferenceUpdates(
 		{"environment", `{"source":"official","proxy_mode":"environment"}`, downloadnet.Config{Method: downloadnet.MethodEnvironment}},
 		{"accelerated", `{"source":"prefix","prefix":"https://accelerator.example/proxy///","proxy_mode":"none"}`, downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://accelerator.example/proxy/"}},
 		{"empty-inactive-fields", `{"source":"official","proxy_mode":"none","mirror":"","proxy_url":""}`, downloadnet.Config{Method: downloadnet.MethodDirect}},
+		{"inactive-legacy-prefix", `{"source":"official","proxy_mode":"none","prefix":"https://private-token.example/"}`, downloadnet.Config{Method: downloadnet.MethodDirect}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, _ := installedApp(t)

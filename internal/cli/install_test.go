@@ -164,6 +164,9 @@ func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testi
 		{"--download-method", "direct", "--acceleration-prefix", "https://accelerator.example/"},
 		{"--download-method", "accelerated", "--acceleration-prefix", "https://private-user:private-pass@accelerator.example/"},
 		{"--download-method", "accelerated", "--acceleration-prefix", "https://accelerator.example/?token=private-token"},
+		{"--download-proxy", "http://proxy.example"},
+		{"--download-method", "proxy"},
+		{"--download-method", "proxy", "--download-proxy", "https://proxy.example/?token=private-token"},
 		{"--proxy-mode", "none"},
 		{"--download-source", "official"},
 		{"--download-mirror", "https://mirror.example/{version}/{asset}"},
@@ -179,5 +182,41 @@ func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testi
 	}
 	if queries != 1 {
 		t.Fatal("invalid settings triggered network activity", queries)
+	}
+}
+
+func TestInstallCLIUsesStoredProxyAndKeepsExplicitOverridesPrivate(t *testing.T) {
+	a, _ := installBackend(t)
+	saved := downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "socks5h://localhost:1080"}
+	if err := a.SaveNetworkPreferences(t.Context(), saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, saved.ProxyURL},
+		{[]string{"--download-proxy", "http://user:private-password@localhost:8080"}, "http://user:private-password@localhost:8080"},
+	} {
+		called := false
+		a.Resolve = func(ctx context.Context, _ string, cfg downloadnet.Config) (mihomo.Release, error) {
+			called = true
+			if cfg.Method != downloadnet.MethodProxy || cfg.ProxyURL != tc.want {
+				t.Fatal("proxy settings were not passed to the version query")
+			}
+			return mihomo.Release{Version: "v1.20.0"}, ctx.Err()
+		}
+		cmd := newInstallCommand(func() *app.App { return a })
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(append([]string{"--dry-run"}, tc.args...))
+		if err := cmd.ExecuteContext(t.Context()); err != nil || !called || strings.Contains(out.String(), "private-password") {
+			t.Fatalf("proxy dry run failed or exposed credentials: %v", err)
+		}
+	}
+	prefs, err := a.LoadPreferences(t.Context())
+	if err != nil || prefs.Network != saved {
+		t.Fatal("command-line override changed saved preferences", err)
 	}
 }

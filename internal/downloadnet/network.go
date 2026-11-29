@@ -24,18 +24,19 @@ const (
 	MethodDirect      = "direct"
 	MethodEnvironment = "environment"
 	MethodAccelerated = "accelerated"
+	MethodProxy       = "proxy"
 )
 
 // Config selects one route for version queries and release files.
 // Accelerators receive the complete original GitHub URL after Prefix.
 type Config struct {
-	Method string `json:"method"`
-	Prefix string `json:"prefix,omitempty"`
+	Method   string `json:"method"`
+	Prefix   string `json:"prefix,omitempty"`
+	ProxyURL string `json:"proxy_url,omitempty"`
 }
 
 // Migrate only legacy routes that have an exact equivalent. Unsupported stored
-// settings must not silently become direct connections, and new writes contain
-// only Method and Prefix.
+// settings must not silently become direct connections.
 func (c *Config) UnmarshalJSON(raw []byte) error {
 	var stored struct {
 		Method    json.RawMessage `json:"method"`
@@ -51,10 +52,16 @@ func (c *Config) UnmarshalJSON(raw []byte) error {
 	if err := decoder.Decode(&stored); err != nil {
 		return invalid
 	}
-	decoded := Config{Prefix: stored.Prefix}
-	legacy := len(stored.Source) > 0 || len(stored.ProxyMode) > 0 || len(stored.Mirror) > 0 || len(stored.ProxyURL) > 0
+	var decoded Config
+	legacy := len(stored.Source) > 0 || len(stored.ProxyMode) > 0 || len(stored.Mirror) > 0
 	if !legacy {
 		if len(stored.Method) > 0 && json.Unmarshal(stored.Method, &decoded.Method) != nil {
+			return invalid
+		}
+		if decoded.Method != "" {
+			decoded.Prefix = stored.Prefix
+		}
+		if len(stored.ProxyURL) > 0 && (decoded.Method == "" || json.Unmarshal(stored.ProxyURL, &decoded.ProxyURL) != nil) {
 			return invalid
 		}
 	} else {
@@ -80,6 +87,7 @@ func (c *Config) UnmarshalJSON(raw []byte) error {
 			decoded.Method = MethodEnvironment
 		case source == "prefix" && proxy == "none":
 			decoded.Method = MethodAccelerated
+			decoded.Prefix = stored.Prefix
 		default:
 			return invalid
 		}
@@ -92,13 +100,24 @@ func (c Config) Normalized() Config {
 	if c.Method == "" {
 		c.Method = MethodDirect
 	}
-	if c.Method == MethodAccelerated {
-		c.Prefix = strings.TrimSpace(c.Prefix)
-		if c.Prefix != "" {
-			c.Prefix = strings.TrimRight(c.Prefix, "/") + "/"
-		}
-	} else {
-		c.Prefix = ""
+	c.Prefix = strings.TrimSpace(c.Prefix)
+	if c.Prefix != "" {
+		c.Prefix = strings.TrimRight(c.Prefix, "/") + "/"
+	}
+	c.ProxyURL = strings.TrimSpace(c.ProxyURL)
+	return c
+}
+
+// WithRoute applies the selected route and its address. Other saved addresses
+// survive switching modes, and inactive draft fields never enter preferences.
+func (c Config) WithRoute(selected Config) Config {
+	selected = selected.Normalized()
+	c.Method = selected.Method
+	switch c.Method {
+	case MethodAccelerated:
+		c.Prefix = selected.Prefix
+	case MethodProxy:
+		c.ProxyURL = selected.ProxyURL
 	}
 	return c
 }
@@ -118,8 +137,17 @@ func webURL(raw string) (*url.URL, error) {
 }
 func proxyURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" && u.Scheme != "socks5h") || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return nil, diagnostic.New("diagnostic.network.proxyURL", "proxy must be an HTTP, HTTPS, SOCKS5 or SOCKS5H URL without a path or query")
+	invalid := diagnostic.New("diagnostic.network.proxyURL", "use an HTTP, HTTPS, SOCKS5 or SOCKS5H proxy address without a path, query or fragment")
+	if err != nil || u.Hostname() == "" || strings.ContainsAny(raw, "?#") {
+		return nil, invalid
+	}
+	switch u.Scheme {
+	case "http", "https", "socks5", "socks5h":
+	default:
+		return nil, invalid
+	}
+	if path := u.EscapedPath(); path != "" && path != "/" {
+		return nil, invalid
 	}
 	if p := u.Port(); p != "" {
 		n, e := strconv.Atoi(p)
@@ -131,10 +159,32 @@ func proxyURL(raw string) (*url.URL, error) {
 }
 
 func (c Config) Validate() error {
+	return c.validate(false)
+}
+
+// ValidateForSave checks the active route and every address that will be
+// written, including previously saved addresses for inactive routes.
+func (c Config) ValidateForSave() error {
+	return c.validate(true)
+}
+
+func (c Config) validate(forSave bool) error {
 	c = c.Normalized()
 	switch c.Method {
-	case MethodDirect, MethodEnvironment:
-	case MethodAccelerated:
+	case MethodDirect, MethodEnvironment, MethodAccelerated, MethodProxy:
+	default:
+		return diagnostic.New("diagnostic.network.method", "download method must be direct, accelerated, proxy or environment")
+	}
+	if c.Method == MethodProxy || (forSave && c.ProxyURL != "") {
+		u, err := proxyURL(c.ProxyURL)
+		if err != nil {
+			return err
+		}
+		if forSave && u.User != nil {
+			return diagnostic.New("diagnostic.preferences.proxyCredentials", "remove the username and password from the proxy address before saving")
+		}
+	}
+	if c.Method == MethodAccelerated || (forSave && c.Prefix != "") {
 		u, err := webURL(c.Prefix)
 		if err != nil {
 			return diagnostic.New("diagnostic.network.prefixURL", "invalid GitHub acceleration prefix URL")
@@ -142,8 +192,16 @@ func (c Config) Validate() error {
 		if u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(c.Prefix, "{}") {
 			return diagnostic.New("diagnostic.network.prefixPlain", "acceleration prefix must be a plain HTTP(S) URL without credentials, query parameters or placeholders")
 		}
-	default:
-		return diagnostic.New("diagnostic.network.method", "download method must be direct, environment or accelerated")
+		if forSave {
+			// Unknown path components can themselves be private tokens.
+			for _, part := range strings.Split(u.Path, "/") {
+				switch part {
+				case "", "proxy", "github", "github.com", "gh", "cache", "MetaCubeX", "mihomo", "releases", "release", "download", "downloads":
+				default:
+					return diagnostic.New("diagnostic.preferences.privatePath", "use a public acceleration prefix without private path components to save it")
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -364,8 +422,15 @@ func NewClient(cfg Config, timeout time.Duration) (*http.Client, error) {
 		}
 		return classified
 	}
-	if cfg.Method == MethodEnvironment {
+	switch cfg.Method {
+	case MethodEnvironment:
 		tr.Proxy = environmentProxy()
+	case MethodProxy:
+		proxy, err := proxyURL(cfg.ProxyURL)
+		if err != nil {
+			return nil, err
+		}
+		tr.Proxy = http.ProxyURL(proxy)
 	}
 	return &http.Client{Transport: tr, Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {

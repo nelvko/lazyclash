@@ -22,7 +22,7 @@ func TestDownloadMethodsRouteEveryURLConsistently(t *testing.T) {
 		"https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/v1.2.3",
 		"https://github.com/MetaCubeX/mihomo/releases/download/v1.2.3/mihomo.gz",
 	} {
-		for _, cfg := range []Config{{}, {Method: MethodDirect}, {Method: MethodEnvironment}, {Method: MethodAccelerated, Prefix: "  https://prefix.example/cache///  "}} {
+		for _, cfg := range []Config{{}, {Method: MethodDirect}, {Method: MethodEnvironment}, {Method: MethodProxy, ProxyURL: "http://proxy.example:1080"}, {Method: MethodAccelerated, Prefix: "  https://prefix.example/cache///  "}} {
 			want := original
 			if cfg.Method == MethodAccelerated {
 				want = "https://prefix.example/cache/" + original
@@ -41,6 +41,12 @@ func TestDownloadMethodsRouteEveryURLConsistently(t *testing.T) {
 		{Method: MethodAccelerated, Prefix: "https://example.org/{asset}"},
 		{Method: MethodAccelerated, Prefix: "ftp://example.org"},
 		{Method: MethodAccelerated, Prefix: "https://example.org?"},
+		{Method: MethodProxy},
+		{Method: MethodProxy, ProxyURL: "ftp://private-user:private-pass@example.org"},
+		{Method: MethodProxy, ProxyURL: "http://example.org/private-path"},
+		{Method: MethodProxy, ProxyURL: "http://example.org?token=private-token"},
+		{Method: MethodProxy, ProxyURL: "http://example.org#private-fragment"},
+		{Method: MethodProxy, ProxyURL: "http://example.org:65536"},
 	} {
 		if err := cfg.Validate(); err == nil || strings.Contains(err.Error(), "private-") {
 			t.Fatalf("unsafe validation error: %v", err)
@@ -110,10 +116,24 @@ func TestEnvironmentSnapshotAndNoProxyDoNotAffectDirectOrAccelerated(t *testing.
 	}
 }
 
+func fixtureProxyRoute(t *testing.T, method, variable, endpoint string) Config {
+	t.Helper()
+	clearProxyEnvironment(t)
+	if method == MethodEnvironment {
+		t.Setenv(variable, endpoint)
+		return Config{Method: method}
+	}
+	t.Setenv(variable, "http://127.0.0.1:1")
+	t.Setenv("NO_PROXY", "*")
+	return Config{Method: method, ProxyURL: endpoint}
+}
+
 func TestRealHTTPAndHTTPSProxyConnect(t *testing.T) {
-	for _, secure := range []bool{false, true} {
-		t.Run(map[bool]string{false: "http", true: "https"}[secure], func(t *testing.T) {
-			clearProxyEnvironment(t)
+	for _, tc := range []struct{ method, scheme string }{
+		{MethodEnvironment, "http"}, {MethodEnvironment, "https"},
+		{MethodProxy, "http"}, {MethodProxy, "https"},
+	} {
+		t.Run(tc.method+"/"+tc.scheme, func(t *testing.T) {
 			origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Connection", "close")
 				_, _ = io.WriteString(w, "proxy fixture origin")
@@ -149,7 +169,7 @@ func TestRealHTTPAndHTTPSProxyConnect(t *testing.T) {
 				downstream.Close()
 			})
 			var proxy *httptest.Server
-			if secure {
+			if tc.scheme == "https" {
 				proxy = httptest.NewTLSServer(handler)
 			} else {
 				proxy = httptest.NewServer(handler)
@@ -157,15 +177,15 @@ func TestRealHTTPAndHTTPSProxyConnect(t *testing.T) {
 			defer proxy.Close()
 			parsed, _ := url.Parse(proxy.URL)
 			parsed.User = url.UserPassword("user", "pass")
-			t.Setenv("HTTPS_PROXY", parsed.String())
-			client, err := NewClient(Config{Method: MethodEnvironment}, 3*time.Second)
+			cfg := fixtureProxyRoute(t, tc.method, "HTTPS_PROXY", parsed.String())
+			client, err := NewClient(cfg, 3*time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer client.CloseIdleConnections()
 			roots := x509.NewCertPool()
 			roots.AddCert(origin.Certificate())
-			if secure {
+			if tc.scheme == "https" {
 				roots.AddCert(proxy.Certificate())
 			}
 			client.Transport.(*http.Transport).TLSClientConfig = origin.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
@@ -186,9 +206,11 @@ func TestRealHTTPAndHTTPSProxyConnect(t *testing.T) {
 }
 
 func TestRealSOCKS5AndSOCKS5HProxy(t *testing.T) {
-	for _, scheme := range []string{"socks5", "socks5h"} {
-		t.Run(scheme, func(t *testing.T) {
-			clearProxyEnvironment(t)
+	for _, tc := range []struct{ method, scheme string }{
+		{MethodEnvironment, "socks5"}, {MethodEnvironment, "socks5h"},
+		{MethodProxy, "socks5"}, {MethodProxy, "socks5h"},
+	} {
+		t.Run(tc.method+"/"+tc.scheme, func(t *testing.T) {
 			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Connection", "close")
 				_, _ = io.WriteString(w, "SOCKS fixture")
@@ -270,8 +292,8 @@ func TestRealSOCKS5AndSOCKS5HProxy(t *testing.T) {
 				_, err = io.Copy(conn, upstream)
 				finished <- err
 			}()
-			t.Setenv("HTTP_PROXY", scheme+"://user:pass@"+listener.Addr().String())
-			client, err := NewClient(Config{Method: MethodEnvironment}, 3*time.Second)
+			cfg := fixtureProxyRoute(t, tc.method, "HTTP_PROXY", tc.scheme+"://user:pass@"+listener.Addr().String())
+			client, err := NewClient(cfg, 3*time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}

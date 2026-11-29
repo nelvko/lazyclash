@@ -8,8 +8,9 @@ import (
 
 func addDownloadFlags(cmd *cobra.Command) *downloadnet.Config {
 	overrides := &downloadnet.Config{}
-	cmd.Flags().StringVar(&overrides.Method, "download-method", "", "Download method: direct, environment, or accelerated")
+	cmd.Flags().StringVar(&overrides.Method, "download-method", "", "Download method: direct, accelerated, proxy, or environment")
 	cmd.Flags().StringVar(&overrides.Prefix, "acceleration-prefix", "", "HTTP(S) prefix prepended to every complete GitHub URL in accelerated mode")
+	cmd.Flags().StringVar(&overrides.ProxyURL, "download-proxy", "", "HTTP(S) or SOCKS5(H) proxy address for proxy mode")
 	return overrides
 }
 
@@ -23,7 +24,13 @@ func configuredDownload(cmd *cobra.Command, cfg, overrides downloadnet.Config) (
 			return downloadnet.Config{}, usageError{diagnostic.New("diagnostic.cli.accelerationMethod", "--acceleration-prefix requires --download-method accelerated or saved accelerated settings")}
 		}
 	}
-	cfg = cfg.Normalized()
+	if cmd.Flags().Changed("download-proxy") {
+		if cfg.Method != downloadnet.MethodProxy {
+			return downloadnet.Config{}, usageError{diagnostic.New("diagnostic.cli.downloadProxyMethod", "--download-proxy requires --download-method proxy or saved proxy settings")}
+		}
+		cfg.ProxyURL = overrides.ProxyURL
+	}
+	cfg = (downloadnet.Config{}).WithRoute(cfg)
 	if err := cfg.Validate(); err != nil {
 		return downloadnet.Config{}, usageError{err}
 	}

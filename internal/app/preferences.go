@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,7 +65,7 @@ func (a *App) loadPreferencesLocked() (Preferences, []byte, error) {
 		p.StartPage = StartPageOverview
 	}
 	p.Network = p.Network.Normalized()
-	if err := rememberableNetwork(p.Network); err != nil {
+	if err := p.Network.ValidateForSave(); err != nil {
 		return p, nil, diagnostic.New("diagnostic.preferences.networkInvalid", "stored download settings are invalid or contain credentials; file preserved")
 	}
 	for i, site := range p.Websites {
@@ -102,30 +101,6 @@ func (a *App) ReadPreferences(ctx context.Context) (Preferences, error) {
 	return p, err
 }
 
-func rememberableNetwork(cfg downloadnet.Config) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	prefix := cfg.Normalized().Prefix
-	if prefix == "" {
-		return nil
-	}
-	u, err := url.Parse(prefix)
-	if err != nil || u.Hostname() == "" || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return diagnostic.New("diagnostic.preferences.credentials", "download settings containing credentials or query parameters are session-only and cannot be remembered")
-	}
-	// Restrict remembered path components to public release/proxy vocabulary.
-	// Arbitrary paths (which may themselves be tokens) remain session-only.
-	for _, part := range strings.Split(u.Path, "/") {
-		switch part {
-		case "", "proxy", "github", "github.com", "gh", "cache", "MetaCubeX", "mihomo", "releases", "release", "download", "downloads":
-		default:
-			return diagnostic.New("diagnostic.preferences.privatePath", "download URLs containing private or unrecognized path components are session-only and cannot be remembered")
-		}
-	}
-	return nil
-}
-
 func (a *App) savePreferencesLocked(p Preferences, old []byte) error {
 	raw, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
@@ -154,11 +129,10 @@ func (a *App) editPreferences(ctx context.Context, edit func(*Preferences) error
 }
 
 func (a *App) SaveNetworkPreferences(ctx context.Context, cfg downloadnet.Config) error {
-	cfg = cfg.Normalized()
-	if err := rememberableNetwork(cfg); err != nil {
-		return err
-	}
-	return a.editPreferences(ctx, func(p *Preferences) error { p.Network = cfg; return nil })
+	return a.editPreferences(ctx, func(p *Preferences) error {
+		p.Network = p.Network.WithRoute(cfg)
+		return p.Network.ValidateForSave()
+	})
 }
 
 func (a *App) SetGuideDismissed(ctx context.Context, dismissed bool) error {
