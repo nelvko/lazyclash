@@ -493,7 +493,7 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 					case "testing":
 						m.testProxyNode("PROXY", "AUTO")
 						t.Cleanup(m.stopProxyTests)
-						expected = m.proxies.spinner.View()
+						expected = m.latencySpinner.View()
 					case "result":
 						m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{
 							result: mihomo.ProxyDelay{State: "success", Delay: 127},

@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
@@ -70,21 +72,18 @@ func (o dashboardOptions) paintWebsiteDropArrow(card *dashboardBlock, width int,
 	if drag.direction == "" {
 		return
 	}
-	nameID, resultID := overviewWebsiteDragID(drag.neighbor), websiteActionID(drag.neighbor)
+	nameID := overviewWebsiteDragID(drag.neighbor)
 	var name hitRegion
-	below, resultEnd := 0, width
 	for _, hit := range card.targets {
-		switch hit.ID {
-		case nameID:
+		if hit.ID == nameID {
 			name = hit
-		case resultID:
-			below = hit.Y + hit.H
-			resultEnd = min(resultEnd, hit.X+hit.W)
+			break
 		}
 	}
 	if name.W == 0 {
 		return
 	}
+	below := name.Y + 2 // Leave room for the result row.
 	mark := drag.direction
 	drop := hitRegion{ID: overviewWebsiteDropPrefix + drag.neighbor.URL, Y: name.Y, W: 1, H: 1}
 	diagonal := false
@@ -96,8 +95,7 @@ func (o dashboardOptions) paintWebsiteDropArrow(card *dashboardBlock, width int,
 	case "↓":
 		drop.X, drop.Y = name.X+(name.W-1)/2, name.Y-1
 	case "↑":
-		// Keep a path from the name through even a short or wrapped result.
-		drop.X, drop.Y = min(name.X+(name.W-1)/2, resultEnd-1), below
+		drop.X, drop.Y = name.X+(name.W-1)/2, below
 	case "↙", "↘", "↖", "↗":
 		diagonal = true
 		drop.Y = name.Y - 1
@@ -117,6 +115,12 @@ func (o dashboardOptions) paintWebsiteDropArrow(card *dashboardBlock, width int,
 	}
 	line := card.lines[drop.Y]
 	card.lines[drop.Y] = ansi.Cut(line, 0, drop.X) + themed(mark, focus, surface, o.Dim) + ansi.Cut(line, drop.X+drop.W, width)
+	if drag.direction == "↑" {
+		// The result sits at the opposite edge. Keep a path from the name
+		// through the blank cell immediately above the arrow while dragging.
+		drop.Y--
+		drop.H++
+	}
 	if diagonal {
 		// A pointer can approach a corner horizontally or vertically first.
 		// Keep the two columns straddling the name edge active up to the arrow.
@@ -139,7 +143,13 @@ func overviewWebsiteHeading(o dashboardOptions, width int) dashboardBlock {
 	more := overviewControlButton{id: "website.viewAll", label: o.Locale.T("dashboard.website.viewAll"), enabled: !o.Busy}
 	overflow := len(o.websites) > websiteCapacity(width)
 	moreFace := overviewButton(o, more, buttonIcon)
-	addFace, allFace := overviewButton(o, add, buttonIcon), overviewButton(o, all, buttonIcon)
+	iconFace := func(button overviewControlButton) string {
+		options := dashboardButtonOptions(button.id, o, false, panel)
+		options.Kind, options.Width, options.Disabled = buttonInlineIcon, 3, !button.enabled
+		options.TextColor, options.InlineIconHoverColor = muted, accent
+		return renderButton(" "+button.label, options)
+	}
+	addFace, allFace := iconFace(add), iconFace(all)
 	counted := more
 	counted.label = fmt.Sprintf("%s %d", more.label, len(o.websites))
 	if face := overviewButton(o, counted, buttonIcon); ansi.StringWidth(title+face+addFace+allFace)+2 <= width {
@@ -196,8 +206,7 @@ func (o dashboardOptions) websiteTestsAvailable() bool {
 
 func (o dashboardOptions) websiteCell(site app.Website, width int, background string) dashboardBlock {
 	dragID := overviewWebsiteDragID(site)
-	// The two rows share the compact button's focus gutter and left padding.
-	inset := min(2, max(0, width-1))
+	inset := min(2, max(0, (width-1)/2))
 	surface, style := background, lipgloss.NewStyle()
 	marker := ""
 	switch {
@@ -209,7 +218,7 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	case !o.websiteDrag.active() && !o.Busy && o.Hover == dragID && len(o.websites) > 1:
 		marker = themed("⠿", muted, background, o.Dim)
 	}
-	name := ansi.Truncate(clean(site.Name), max(1, width-inset), "…")
+	name := cellCrop(clean(site.Name), max(1, width-2*inset))
 	face := cellPad(marker, inset) + themed(style.Render(name), text, surface, o.Dim)
 	b := dashboardBlock{lines: []string{cellPad(face, width)}}
 	if nameWidth := ansi.StringWidth(name); !o.Busy && nameWidth > 0 {
@@ -221,45 +230,53 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	}
 
 	id := websiteActionID(site)
-	opts := dashboardButtonOptions(id, o, false, background)
-	opts.Kind, opts.Compact = buttonText, true
-	opts.TextHoverBackground = hoverBackground
-	available := o.websiteTestsAvailable()
-	pending := o.websiteTests.rows[site.URL].pending()
-	opts.Hovered = opts.Hovered && available && !pending
-	opts.Disabled = !available && !pending && !opts.Focused
-	status, color := o.websiteTestStatus(site.URL)
-	opts.TextColor = color
-	value := ansi.Truncate(renderButton(ansi.Truncate(status, max(1, width-2), "…"), opts), width, "")
-	if !o.Busy {
-		b.targets = append(b.targets, hitRegion{ID: id, Y: 1, W: ansi.StringWidth(value), H: 1})
+	status, color, alignToIcon := o.websiteTestStatus(site.URL)
+	focused := o.Focus == id
+	if !focused && !o.websiteTestsAvailable() && !o.websiteTests.rows[site.URL].pending() {
+		color = disabled
 	}
-	b.lines = append(b.lines, value)
+	right := width - inset
+	// One-cell indicators and the last digit start where the lightning does.
+	if alignToIcon && right-inset >= ansi.StringWidth(iconTestAll) {
+		right -= ansi.StringWidth(iconTestAll) - 1
+	}
+	value := cellCrop(status, max(0, right-inset))
+	valueWidth := ansi.StringWidth(value)
+	start := right - valueWidth
+	focusMarker := ""
+	if focused {
+		focusMarker = themed(iconFocus, focus, background, o.Dim)
+	}
+	line := cellPad(focusMarker, start) + themed(value, color, background, o.Dim)
+	b.lines = append(b.lines, themed(cellPad(line, width), text, background, o.Dim))
+	if !o.Busy && valueWidth > 0 {
+		b.targets = append(b.targets, hitRegion{ID: id, X: start, Y: 1, W: valueWidth, H: 1})
+	}
 	return b
 }
 
-func (o dashboardOptions) websiteTestStatus(site string) (string, string) {
+func (o dashboardOptions) websiteTestStatus(site string) (label, foreground string, alignToIcon bool) {
 	tr := o.Locale.T
 	row := o.websiteTests.rows[site]
 	switch {
 	case o.StateUnavailable || !overviewProxyAvailable(o.Snapshot):
-		return tr("dashboard.status.unavailable"), muted
+		return tr("dashboard.status.unavailable"), muted, false
 	case row.queued:
-		return tr("dashboard.website.queued"), muted
+		return cmp.Or(o.websiteSpinnerFrame, spinner.MiniDot.Frames[0]), muted, true
 	case row.pending():
-		return tr("dashboard.website.running"), accent
+		return cmp.Or(o.websiteSpinnerFrame, spinner.MiniDot.Frames[0]), proxyNodeEmphasizedBlue, true
 	case row.result.StatusCode > 0:
 		ms := max(1, row.result.Duration.Milliseconds())
 		color := success
 		if ms >= 500 {
 			color = websiteSlowLatency
 		}
-		return fmt.Sprintf("%d ms", ms), color
+		return fmt.Sprint(ms), color, true
 	case errors.Is(row.err, context.DeadlineExceeded):
-		return tr("dashboard.website.timeout"), errorColor
+		return tr("dashboard.website.timeout"), errorColor, false
 	case row.err != nil:
-		return tr("dashboard.status.failed"), errorColor
+		return tr("dashboard.status.failed"), errorColor, false
 	default:
-		return tr("dashboard.website.test"), accent
+		return iconTestAll, muted, false
 	}
 }

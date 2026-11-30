@@ -62,6 +62,61 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 	m.websiteTests.clear()
 }
 
+func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
+	backend := newOverviewPTYBackend("running")
+	m := New(t.Context(), backend, "en")
+	m.busy = false
+	m.adoptSnapshot(backend.snapshot)
+	m.width, m.height = 160, 48
+	site := m.websites[0]
+	m.focus = websiteActionID(site)
+	m.layout()
+
+	initialID := m.latencySpinner.ID()
+	m, cmd := update(m, special(tea.KeyEnter))
+	defer func() { m.websiteTests.clear() }()
+	if cmd == nil || !m.latencyTestsVisible() || m.latencySpinner.ID() == initialID {
+		t.Fatal("starting a website request did not start the visible spinner")
+	}
+	hit := findTarget(t, m, websiteActionID(site))
+	initialFrame := visibleLatencyLabel(t, m, hit.ID)
+	m, cmd = update(m, m.latencySpinner.Tick())
+	if cmd == nil || visibleLatencyLabel(t, m, hit.ID) == initialFrame || findTarget(t, m, hit.ID) != hit {
+		t.Fatal("website spinner did not advance in its original cell")
+	}
+
+	pausedID := m.latencySpinner.ID()
+	staleTick := m.latencySpinner.Tick()
+	m, _ = update(m, key("2"))
+	m, cmd = update(m, staleTick)
+	if cmd != nil || m.latencyTestsVisible() || !m.websiteTests.rows[site.URL].pending() {
+		t.Fatal("leaving the overview should stop rendering ticks while the request continues")
+	}
+	m, _ = update(m, key("1"))
+	if !m.latencyTestsVisible() || m.latencySpinner.ID() == pausedID {
+		t.Fatal("returning to a pending website should resume the visible spinner")
+	}
+	frame := m.latencySpinner.View()
+	m, _ = update(m, staleTick)
+	if m.latencySpinner.View() != frame {
+		t.Fatal("an old tick advanced the restarted website spinner")
+	}
+
+	request := m.websiteTests.rows[site.URL].request
+	m, _ = update(m, websiteTestMsg{
+		url: site.URL, request: request,
+		result: app.WebsiteTestResult{StatusCode: 200, Duration: 73 * time.Millisecond},
+	})
+	result := findTarget(t, m, hit.ID)
+	if m.latencyTestsVisible() || visibleLatencyLabel(t, m, hit.ID) != "73" || result.X+result.W-1 != hit.X {
+		t.Fatal("website result did not replace the spinner at the same right edge")
+	}
+	m, cmd = update(m, m.latencySpinner.Tick())
+	if cmd != nil || visibleLatencyLabel(t, m, hit.ID) != "73" {
+		t.Fatal("spinner kept scheduling frames after the final result")
+	}
+}
+
 func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
 	b := &fakeBackend{testWebsite: func(ctx context.Context, _ app.Website) (app.WebsiteTestResult, error) {
 		return app.WebsiteTestResult{StatusCode: 200}, ctx.Err()

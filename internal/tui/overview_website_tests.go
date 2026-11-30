@@ -158,13 +158,19 @@ func (m *Model) acceptWebsiteTest(msg websiteTestMsg) tea.Cmd {
 	return m.nextWebsiteTests()
 }
 
-func (s *websiteTestState) finishBatch() {
+func (s websiteTestState) pending() bool {
 	for _, row := range s.rows {
 		if row.pending() {
-			return
+			return true
 		}
 	}
-	s.batch = false
+	return false
+}
+
+func (s *websiteTestState) finishBatch() {
+	if !s.pending() {
+		s.batch = false
+	}
 }
 
 func (s *websiteTestState) clear() {

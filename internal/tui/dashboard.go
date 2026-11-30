@@ -84,6 +84,7 @@ type dashboardOptions struct {
 	overviewCardHeight              int // Zero for content-sized cards.
 	ipInfo                          overviewIPState
 	websiteTests                    websiteTestState
+	websiteSpinnerFrame             string
 	websiteDrag                     overviewWebsiteDragState
 	websites                        []app.Website
 	// Body and its targets are relative to the first content row beneath the

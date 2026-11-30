@@ -162,12 +162,12 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					}
 				case "testing":
 					m.testProxyNode("PROXY", "HK 01")
-					expected = m.proxies.spinner.View()
+					expected = m.latencySpinner.View()
 				case "queued":
 					for _, node := range []string{"AUTO", "HK 02", "JP 01", "US 01", "HK 01"} {
 						m.testProxyNode("PROXY", node)
 					}
-					expected = m.proxies.spinner.View()
+					expected = m.latencySpinner.View()
 				}
 				defer m.stopProxyTests()
 				for _, width := range []int{14, 29, 50, 72} {

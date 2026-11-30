@@ -428,18 +428,18 @@ func (m *Model) proxyDelayLabel(group, node string) (label, foreground string, a
 	}
 	switch m.proxyNodeTestState(group, node) {
 	case "testing":
-		return m.proxies.spinner.View(), proxyNodeEmphasizedBlue, true
+		return m.latencySpinner.View(), proxyNodeEmphasizedBlue, true
 	case "queued":
-		return m.proxies.spinner.View(), muted, true
+		return m.latencySpinner.View(), muted, true
 	}
 	if m.proxies.testing {
 		key, path := proxyResultKey(group, node), m.proxyPathKey(group, node)
 		if m.proxies.inflight[key] && m.proxies.inflightPaths[key] == path {
-			return m.proxies.spinner.View(), proxyNodeEmphasizedBlue, true
+			return m.latencySpinner.View(), proxyNodeEmphasizedBlue, true
 		}
 		for _, target := range m.proxies.queue {
 			if target.group == group && target.node == node && target.path == path {
-				return m.proxies.spinner.View(), muted, true
+				return m.latencySpinner.View(), muted, true
 			}
 		}
 	}

@@ -430,6 +430,9 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	o.TrafficHistory, o.TrafficNow = m.runtime.history.points, o.Now
 	o.ipInfo = m.ipInfo
 	o.websiteTests, o.websites = m.websiteTests, m.websites
+	if m.page == "overview" && m.websiteTests.pending() {
+		o.websiteSpinnerFrame = m.latencySpinner.View()
+	}
 	o.websiteDrag = m.websiteDrag
 	o.Monochrome = m.monochrome()
 	if m.menu.open && m.menu.dropdown != nil {

@@ -18,6 +18,8 @@ from tui_layout import sidebar_visible
 
 
 SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
+WEBSITE_TEST_ICON = "⚡︎"
+WEBSITE_SPINNER_FRAMES = frozenset("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 
 def labels(language):
@@ -509,18 +511,75 @@ def exercise_ip_route(preview, terminal, output, words, report, args):
     print("PASS IP route changes: one initial lookup, deferred off Overview, latest selection displayed", flush=True)
 
 
-def website_status_point(terminal, name, status):
-    name_x, name_y = text_point(terminal, name)
-    for x, y in text_points(terminal, status):
-        if y == name_y + 1 and abs(x - name_x) <= 4:
-            return x, y
-    raise AssertionError(f"{name} did not display {status!r}\n" + terminal.screen.text())
+def website_status_bounds(terminal, name, dialog_title=None):
+    columns, rows = terminal.screen.columns, terminal.screen.rows
+    if dialog_title:
+        inner = min(82, columns) - 4
+        heading = text_point(terminal, dialog_title)
+        assert heading is not None, "All-sites heading is not visible"
+        title_x, title_y = heading
+        names = ((x, y) for x, y in text_points(terminal, name)
+                 if title_x <= x < title_x + inner and y >= title_y + 3)
+        point = next(names, None)
+    else:
+        body = columns - (25 if sidebar_visible(columns, rows) else 4)
+        inner = ((body - 2) // 2 if body >= 90 else body) - 4
+        point = text_point(terminal, name)
+    assert point is not None, f"{name} is outside the website grid\n" + terminal.screen.text()
+    name_x, name_y = point
+    cols = 3 if inner >= 62 else 2 if inner >= 40 else 1
+    width = (inner - 2 * (cols - 1)) // cols
+    return name_x - 2, name_x - 2 + width, name_y + 1
+
+
+def website_status_point(terminal, name, status, dialog_title=None):
+    left, right, y = website_status_bounds(terminal, name, dialog_title)
+    padding = 2 + (status.isdecimal() or status in WEBSITE_SPINNER_FRAMES)
+    row = terminal.screen.cells[y]
+    for x, row_y in text_points(terminal, status):
+        if row_y == y and left + 2 <= x < right:
+            if "".join(row[x:right]) == status + " " * padding:
+                return x, y
+    raise AssertionError(f"{name} did not display {status!r} at its right edge\n" + terminal.screen.text())
+
+
+def wait_website_status(terminal, name, status, dialog_title=None):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if not terminal.screen.synchronized and terminal.screen.state == "text":
+            try:
+                return website_status_point(terminal, name, status, dialog_title)
+            except AssertionError:
+                pass
+        terminal.read(0.05)
+    return website_status_point(terminal, name, status, dialog_title)
+
+
+def website_header_control(terminal, title, icon):
+    heading = text_point(terminal, title)
+    if heading is None:
+        return None
+    return next(((x, y) for x, y in text_points(terminal, icon) if y == heading[1]), None)
+
+
+def terminal_website_color(preview, profile, rgb, ansi256):
+    return preview.PREVIEW.palette(ansi256) if profile == "256" else tuple(bytes.fromhex(rgb))
+
+
+def focus_website_all(terminal, title):
+    for _ in range(30):
+        terminal.settle()
+        if point := website_header_control(terminal, title, WEBSITE_TEST_ICON):
+            x, y = point
+            if terminal.screen.cells[y][x - 2] == "›":
+                return
+        terminal.key(b"\t")
+    raise AssertionError("Tab did not focus the website batch control\n" + terminal.screen.text())
 
 
 def exercise_websites(preview, terminal, output, words, report, profile, args):
     title = words["dashboard.website.title"]
-    test_all = "⚡︎"
-    test = words["dashboard.website.test"]
+    test = WEBSITE_TEST_ICON
     terminal.wait("203.0.113.17")
     terminal.wait(title)
     terminal.settle()
@@ -529,8 +588,24 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
         website_status_point(terminal, name, test)
     sites = [text_point(terminal, name) for name in ("GitHub", "Google", "Cloudflare")]
     assert sites[0][1] == sites[1][1] == sites[2][1] and sites[0][0] < sites[1][0] < sites[2][0], sites
-    heading, icon = text_point(terminal, title), text_point(terminal, test_all)
+    heading, icon = text_point(terminal, title), website_header_control(terminal, title, test)
     assert icon[0] > sites[-1][0] and icon[1] == heading[1]
+    add = website_header_control(terminal, title, "＋")
+    assert add[1] == icon[1] and icon[0] - add[0] == 5, (add, icon)
+    if profile != "no-color":
+        screen = terminal.screen
+        idle = terminal_website_color(preview, profile, "a9afbc", 249)
+        hover = terminal_website_color(preview, profile, "85b3e0", 110)
+        assert screen.styles[add[1]][add[0]][0] == screen.styles[icon[1]][icon[0]][0] == idle
+        for target, neighbor in ((add, icon), (icon, add)):
+            x, y = target
+            surface = screen.styles[y][x][1]
+            mouse_event(terminal, 35, target, "M")
+            terminal.settle()
+            assert screen.styles[y][x][:2] == (hover, surface)
+            assert screen.styles[neighbor[1]][neighbor[0]][0] == idle
+        mouse_event(terminal, 35, heading, "M")
+        terminal.settle()
     preview.capture(terminal, output, "website-defaults-160x45", args)
 
     return_navigation(terminal, words)
@@ -542,7 +617,8 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     assert focused(terminal, "＋"), terminal.screen.text()
     terminal.key(b"\t")
     terminal.settle()
-    assert focused(terminal, test_all), terminal.screen.text()
+    x, y = website_header_control(terminal, title, test)
+    assert terminal.screen.cells[y][x - 2] == "›", terminal.screen.text()
     tip = words["dashboard.website.allTooltip"]
 
     def tip_visible():
@@ -568,36 +644,36 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
         raise AssertionError("Tab did not reach the GitHub test\n" + terminal.screen.text())
     assert not tip_visible(), "moving to a site kept the all-sites tooltip open"
     terminal.key(b"\r")
-    terminal.wait("173 ms")
+    wait_website_status(terminal, "GitHub", "173")
     website_status_point(terminal, "Google", test)
     website_status_point(terminal, "Cloudflare", test)
     hover_website_grip(preview, terminal, "GitHub")
-    hover_website_result(preview, terminal, "GitHub", "173 ms", profile, focused=True)
-    terminal.click_text("173 ms")
-    terminal.settle()
+    hover_website_result(preview, terminal, "GitHub", "173", profile, focused=True)
     assert words["dashboard.website.clickTest"] % "GitHub" in terminal.screen.text().splitlines()[-1]
+    click_point(terminal, website_status_point(terminal, "GitHub", "173"))
+    terminal.settle()
     website_status_point(terminal, "Google", test)
     website_status_point(terminal, "Cloudflare", test)
 
-    mouse_event(terminal, 35, text_point(terminal, test_all), "M")
+    mouse_event(terminal, 35, website_header_control(terminal, title, test), "M")
     wait_for_tip()
-    terminal.click_text(test_all)
-    terminal.wait("212 ms")  # Google fixture returns HTTP 403 with a measured response time.
+    click_point(terminal, website_header_control(terminal, title, test))
+    wait_website_status(terminal, "Google", "212")  # HTTP 403 still has a measured response time.
     assert not tip_visible(), "starting the website tests kept the tooltip open"
-    website_status_point(terminal, "Google", "212 ms")
+    website_status_point(terminal, "Google", "212")
     terminal.wait(words["dashboard.website.timeout"])
     hover_website_grip(preview, terminal, "Cloudflare")
     hover_website_result(preview, terminal, "Cloudflare", words["dashboard.website.timeout"], profile, focused=False)
-    terminal.click_text(words["dashboard.website.timeout"])
-    terminal.settle()
     assert words["dashboard.website.clickTest"] % "Cloudflare" in terminal.screen.text().splitlines()[-1]
+    click_point(terminal, website_status_point(terminal, "Cloudflare", words["dashboard.website.timeout"]))
+    terminal.settle()
     terminal.click_text("Cloudflare")
     terminal.settle()
     website_status_point(terminal, "Cloudflare", words["dashboard.website.timeout"])
     preview.capture(terminal, output, "website-tests-160x45", args)
     terminal.resize(80, 24)
     terminal.settle()
-    focus_control(terminal, test_all)
+    focus_website_all(terminal, title)
     terminal.key(b"\r")
     terminal.wait("Cloudflare")
     terminal.wait(words["dashboard.website.timeout"])
@@ -665,6 +741,7 @@ def assert_website_grip(terminal, name):
 
 
 def hover_website_grip(preview, terminal, name):
+    terminal.settle()
     x, y = text_point(terminal, name)
     width = preview.SMOKE.cell_width(name)
     idle = terminal.screen.styles[y][x:x+width]
@@ -673,7 +750,8 @@ def hover_website_grip(preview, terminal, name):
         mouse_event(terminal, 35, (x+offset, y), "M")
         terminal.settle()
         assert_website_grip(terminal, name)
-        assert terminal.screen.styles[y][x:x+width] == idle, (name, offset, "name style changed")
+        assert terminal.screen.styles[y][x:x+width] == idle, (
+            name, offset, "name style changed", idle, terminal.screen.styles[y][x:x+width])
         assert terminal.screen.styles[y][x-2][1] == idle[0][1], (name, offset, "grip highlighted")
     return x-2, y
 
@@ -683,7 +761,7 @@ def hover_website_result(preview, terminal, name, status, profile, focused):
     width = preview.SMOKE.cell_width(status)
     screen = terminal.screen
     before = screen.styles[y][x:x+width]
-    gutter = x-2
+    gutter, _, _ = website_status_bounds(terminal, name)
     marker = "›" if focused else " "
     assert screen.cells[y][gutter] == marker, screen.text()
     gutter_style = screen.styles[y][gutter]
@@ -691,10 +769,10 @@ def hover_website_result(preview, terminal, name, status, profile, focused):
     terminal.settle()
     assert "⠿" not in screen.text(), screen.text()
     assert screen.cells[y][gutter] == marker and screen.styles[y][gutter] == gutter_style, screen.text()
-    for old, new in zip(before, screen.styles[y][x:x+width]):
-        assert new[0] == old[0] and not new[3], (name, status, old, new)
-        if profile == "truecolor":
-            assert old[1] != new[1] == (60, 68, 76), (name, status, old, new)
+    assert screen.styles[y][x:x+width] == before, (name, status, before, screen.styles[y][x:x+width])
+    assert not any(style[3] for style in before)
+    if profile != "no-color":
+        assert all(style[1] == gutter_style[1] for style in before), (name, status, before, gutter_style)
 
 
 def website_drop_arrow(preview, terminal, source, target, direction):
@@ -727,7 +805,7 @@ def website_drop_arrow(preview, terminal, source, target, direction):
 
 
 def exercise_overview_drag(preview, terminal, output, words, names, args):
-    test = words["dashboard.website.test"]
+    test = WEBSITE_TEST_ICON
     points = [text_point(terminal, name) for name in names]
     assert points[0][1] == points[1][1] == points[2][1] < points[3][1], points
     assert points[0][0] < points[1][0] < points[2][0], points
@@ -736,13 +814,13 @@ def exercise_overview_drag(preview, terminal, output, words, names, args):
     for name in names:
         website_status_point(terminal, name, test)
     click_point(terminal, website_status_point(terminal, "Status API", test))
-    terminal.wait("91 ms")
+    wait_website_status(terminal, "Status API", "91")
 
     # On the last drag GitHub starts immediately to the right of Cloudflare.
     for source, target, direction in (("GitHub", "Status API", "↓"), ("Google", "Status API", "→"),
                                       ("GitHub", "Status API", "↗"), ("GitHub", "Cloudflare", "←")):
         start = text_point(terminal, source)
-        end = website_status_point(terminal, target, "91 ms") if direction == "↗" else text_point(terminal, target)
+        end = website_status_point(terminal, target, "91") if direction == "↗" else text_point(terminal, target)
         if direction == "←":
             start = hover_website_grip(preview, terminal, source)
             preview.capture(terminal, output, "website-overview-hover-160x45", args)
@@ -762,7 +840,7 @@ def exercise_overview_drag(preview, terminal, output, words, names, args):
         assert website_order(terminal, names) == names, terminal.screen.text()
         assert terminal.screen.cells[arrow[1]][arrow[0]] != direction, terminal.screen.text()
         for name in names:
-            website_status_point(terminal, name, "91 ms" if name == "Status API" else test)
+            website_status_point(terminal, name, "91" if name == "Status API" else test)
 
 
 def exercise_website_diagonal(preview, terminal, output, names, words, profile, args):
@@ -770,7 +848,7 @@ def exercise_website_diagonal(preview, terminal, output, names, words, profile, 
     assert website_order(terminal, names) == names
     hover_website_grip(preview, terminal, "YouTube")
     preview.capture(terminal, output, "youtube-hover-160x45", args)
-    test = words["dashboard.website.test"]
+    test = WEBSITE_TEST_ICON
     hover_website_result(preview, terminal, "YouTube", test, profile, focused=False)
     click_point(terminal, text_point(terminal, "YouTube"))
     hover_website_grip(preview, terminal, "YouTube")
@@ -852,13 +930,13 @@ def verify_custom_website(preview, terminal, output, words, report, args):
     terminal.wait("203.0.113.17")
     assert website_order(terminal, names) == names, terminal.screen.text()
     assert "tail.example" not in terminal.screen.text(), terminal.screen.text()
-    test = words["dashboard.website.test"]
+    test = WEBSITE_TEST_ICON
     click_point(terminal, website_status_point(terminal, "Status API", test))
-    terminal.wait("91 ms")  # Only the saved https://status.example/ready returns this value.
+    wait_website_status(terminal, "Status API", "91")  # Only the saved URL returns this value.
     for name in ("GitHub", "Cloudflare", "Google"):
         website_status_point(terminal, name, test)
-    terminal.click_text("⚡︎")
-    terminal.wait("173 ms")
+    click_point(terminal, website_header_control(terminal, words["dashboard.website.title"], test))
+    wait_website_status(terminal, "GitHub", "173")
     terminal.wait(words["dashboard.website.timeout"])
     preview.capture(terminal, output, "website-custom-grid-160x45", args)
 
@@ -869,7 +947,7 @@ def verify_custom_website(preview, terminal, output, words, report, args):
     terminal.wait(words["dashboard.website.listTitle"])
     terminal.key(b"\x1b[F")  # End reveals the last site in the compact dialog.
     terminal.wait("Google")
-    terminal.wait("212 ms")
+    wait_website_status(terminal, "Google", "212", words["dashboard.website.listTitle"])
     preview.capture(terminal, output, "website-custom-full-list", args)
     open_website_menu(terminal, words, "Google")
     preview.capture(terminal, output, "website-menu-40x16", args)
@@ -909,27 +987,42 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     terminal.settle()
     assert focused(terminal, words["dashboard.website.back"]), terminal.screen.text()
     source = text_point(terminal, "Google")
-    click_point(terminal, (source[0], source[1]+1))
-    terminal.wait("212 ms")
+    click_point(terminal, website_status_point(terminal, "Google", WEBSITE_TEST_ICON, title))
+    wait_website_status(terminal, "Google", "212", title)
     terminal.click_text(words["dashboard.website.all"])
     title_x, title_y = text_point(terminal, title)
 
-    def check_status(key, rgb):
-        label = words[key]
-        terminal.wait(label)
-        points = [(x, y) for x, y in text_points(terminal, label)
-                  if title_x <= x < title_x+78 and title_y+3 <= y < title_y+12]
-        assert points, terminal.screen.text()
-        if profile == "truecolor":
-            assert all(terminal.screen.styles[y][x][0] == rgb for x, y in points), (label, points)
+    sites = ("GitHub", "YouTube", "Wikipedia", "Cloudflare", "GitLab", "Apple", "Mozilla", "Google", "Codeberg")
+    active = terminal_website_color(preview, profile, "b8cfec", 153)
+    queued = terminal_website_color(preview, profile, "a9afbc", 249)
 
-    check_status("dashboard.website.running", (133, 179, 224))
-    check_status("dashboard.website.queued", (169, 175, 188))
+    def shared_frame(previous=None):
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            if not terminal.screen.synchronized and terminal.screen.state == "text":
+                cells = []
+                for name in sites:
+                    _, right, y = website_status_bounds(terminal, name, title)
+                    x = right - 4
+                    cells.append((terminal.screen.cells[y][x], terminal.screen.styles[y][x][0]))
+                frame = cells[0][0]
+                if frame != previous and frame in WEBSITE_SPINNER_FRAMES and all(cell[0] == frame for cell in cells):
+                    assert profile == "no-color" or cells == [(frame, active)] * 3 + [(frame, queued)] * 6, cells
+                    return frame
+            terminal.read(0.05)
+        raise AssertionError("active and queued sites did not share a changing Test spinner\n" + terminal.screen.text())
+
+    frame = shared_frame()
+    shared_frame(frame)
     preview.capture(terminal, output, "website-list-testing-160x45", args)
-    terminal.wait("173 ms")
-    terminal.wait_absent(words["dashboard.website.running"])
-    check_status("dashboard.website.timeout", (242, 141, 146))
-    check_status("dashboard.status.failed", (242, 141, 146))
+    wait_website_status(terminal, "GitHub", "173", title)
+    wait_website_status(terminal, "Google", "212", title)
+    wait_website_status(terminal, "Codeberg", words["dashboard.status.failed"], title)
+    for name, key in (("Cloudflare", "dashboard.website.timeout"), ("Codeberg", "dashboard.status.failed")):
+        x, y = website_status_point(terminal, name, words[key], title)
+        if profile != "no-color":
+            error = terminal_website_color(preview, profile, "f28d92", 210)
+            assert terminal.screen.styles[y][x][0] == error, (name, key)
     preview.capture(terminal, output, "website-list-160x45", args)
     # The first row of the dialog and the dimmed card may contain the same name.
     target = next((x, y) for x, y in text_points(terminal, "GitHub")

@@ -179,6 +179,7 @@ type Model struct {
 	input                 textinput.Model
 	paths                 pathCompletion
 	spinner               spinner.Model
+	latencySpinner        spinner.Model
 	width, height         int
 	targets               []hitRegion
 	screen                string
@@ -213,6 +214,7 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	spin.Spinner = spinner.Dot
 	opCtx, cancel := context.WithCancel(ctx)
 	m := Model{ctx: ctx, backend: backend, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: newWizard(), proxies: newProxiesState(), profileCreate: newProfileCreateState()}
+	m.latencySpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 	if len(languages) > 0 {
 		m.languageOverride = languages[0]
 	}
@@ -402,6 +404,11 @@ func (m *Model) cancelTask(quit bool) {
 		m.ports.cancelling = true
 	}
 }
+func (m *Model) latencyTestsVisible() bool {
+	return m.proxyTestsRunning() || m.page == "overview" && !m.quitting &&
+		m.snapshotReady && !m.snapshotStale && overviewProxyAvailable(m.snapshot) && m.websiteTests.pending()
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if mouse, ok := msg.(tea.MouseMsg); ok && m.page == "overview" && (m.form == "" || m.form == "website-list") {
 		wasDragging := m.websiteDrag.active()
@@ -428,7 +435,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	previousPage, initialFocus := m.page, m.focus
-	wasProxyTesting := m.proxyTestsRunning()
+	wasLatencyVisible := m.latencyTestsVisible()
 	switch v := msg.(type) {
 	case tooltipDelayMsg:
 		if !m.tooltip.showAfterDelay(v) {
@@ -782,9 +789,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = waitProgress(v.ctx, v.updates)
 		}
 	case spinner.TickMsg:
-		if v.ID == m.proxies.spinner.ID() {
-			if m.proxyTestsRunning() {
-				m.proxies.spinner, cmd = m.proxies.spinner.Update(v)
+		if v.ID == m.latencySpinner.ID() {
+			if m.latencyTestsVisible() {
+				m.latencySpinner, cmd = m.latencySpinner.Update(v)
 				if cmd != nil {
 					m.renderLayout()
 				}
@@ -1308,10 +1315,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, keyboard := msg.(tea.KeyPressMsg); keyboard && m.focus != initialFocus {
 		m.tooltip.focusRequest = m.focus
 	}
-	if !wasProxyTesting && m.proxyTestsRunning() {
+	if !wasLatencyVisible && m.latencyTestsVisible() {
 		// A fresh spinner ignores ticks left over from an earlier run.
-		m.proxies.spinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
-		cmd = tea.Batch(cmd, m.proxies.spinner.Tick)
+		m.latencySpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
+		cmd = tea.Batch(cmd, m.latencySpinner.Tick)
 	}
 	m.layout()
 	intro := m.syncLogoIntro()
