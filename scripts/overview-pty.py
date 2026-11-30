@@ -873,7 +873,7 @@ def verify_custom_website(preview, terminal, output, words, report, args):
     print("PASS custom websites: add, right-click and keyboard menus, edit, sort across columns and rows, restart, test, remove", flush=True)
 
 
-def exercise_website_list(preview, terminal, output, words, report, args):
+def exercise_website_list(preview, terminal, output, words, report, profile, args):
     more = words["dashboard.website.viewAll"]
     title = words["dashboard.website.listTitle"]
     terminal.wait("203.0.113.17")
@@ -892,11 +892,26 @@ def exercise_website_list(preview, terminal, output, words, report, args):
     click_point(terminal, (source[0], source[1]+1))
     terminal.wait("212 ms")
     terminal.click_text(words["dashboard.website.all"])
+    title_x, title_y = text_point(terminal, title)
+
+    def check_status(key, rgb):
+        label = words[key]
+        terminal.wait(label)
+        points = [(x, y) for x, y in text_points(terminal, label)
+                  if title_x <= x < title_x+78 and title_y+3 <= y < title_y+12]
+        assert points, terminal.screen.text()
+        if profile == "truecolor":
+            assert all(terminal.screen.styles[y][x][0] == rgb for x, y in points), (label, points)
+
+    check_status("dashboard.website.running", (133, 179, 224))
+    check_status("dashboard.website.queued", (169, 175, 188))
+    preview.capture(terminal, output, "website-list-testing-160x45", args)
     terminal.wait("173 ms")
-    terminal.settle()
+    terminal.wait_absent(words["dashboard.website.running"])
+    check_status("dashboard.website.timeout", (242, 141, 146))
+    check_status("dashboard.status.failed", (242, 141, 146))
     preview.capture(terminal, output, "website-list-160x45", args)
     # The first row of the dialog and the dimmed card may contain the same name.
-    title_x, title_y = text_point(terminal, title)
     target = next((x, y) for x, y in text_points(terminal, "GitHub")
                   if x == title_x+2 and y == title_y+3)
     mouse_event(terminal, 0, source, "M")
@@ -929,11 +944,12 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         settings.mkdir(mode=0o700)
         sites = [{"Name": name, "URL": f"https://site{i}.example/"} for i, name in enumerate(names)]
         (settings / "preferences.json").write_text(json.dumps({"Network": {"method": "direct"}, "Websites": sites}))
-        fixture = "manage-websites"  # Use the isolated, persistent website backend.
+        if scenario == "website-diagonal":
+            fixture = "manage-websites"
     terminal = fixture_terminal(preview, binary, report, language, profile, fixture)
     try:
         if scenario == "website-list":
-            exercise_website_list(preview, terminal, output, words, report, args)
+            exercise_website_list(preview, terminal, output, words, report, profile, args)
             return
         if scenario == "website-diagonal":
             exercise_website_diagonal(preview, terminal, output, names, words, profile, args)

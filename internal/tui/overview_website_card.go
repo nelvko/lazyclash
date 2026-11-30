@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -217,10 +219,10 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	opts := dashboardButtonOptions(id, o, false, background)
 	opts.Kind, opts.Compact = buttonText, true
 	opts.TextHoverBackground = hoverBackground
-	opts.Busy = o.websiteTests.rows[site.URL].pending()
-	canTest := o.websiteTestsAvailable() && !opts.Busy
-	opts.Hovered = opts.Hovered && canTest
-	opts.Disabled = !canTest && !opts.Focused
+	available := o.websiteTestsAvailable()
+	pending := o.websiteTests.rows[site.URL].pending()
+	opts.Hovered = opts.Hovered && available && !pending
+	opts.Disabled = !available && !pending && !opts.Focused
 	status, color := o.websiteTestStatus(site.URL)
 	opts.TextColor = color
 	value := ansi.Truncate(renderButton(ansi.Truncate(status, max(1, width-2), "…"), opts), width, "")
@@ -248,8 +250,10 @@ func (o dashboardOptions) websiteTestStatus(site string) (string, string) {
 			color = websiteSlowLatency
 		}
 		return fmt.Sprintf("%d ms", ms), color
-	case row.err != nil:
+	case errors.Is(row.err, context.DeadlineExceeded):
 		return tr("dashboard.website.timeout"), errorColor
+	case row.err != nil:
+		return tr("dashboard.status.failed"), errorColor
 	default:
 		return tr("dashboard.website.test"), accent
 	}

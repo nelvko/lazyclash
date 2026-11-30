@@ -210,6 +210,10 @@ Linux/arm64 上隔离的 Mihomo/systemd 实例验证了静置时秒数递增、�
 
 专用 Linux/arm64 虚拟机中，真实 Mihomo/systemd 实例从「刚刚启动」跨过第一分钟，外部重启后 PID 变化，概览重新显示「刚刚启动」。真实启停、启动失败回读、终端缩放与临时服务清理均通过。Go 回归另覆盖整小时和整天的边界、过期观测、未知 PID、缺失或未来的启动时间。记录位于 `.test-artifacts/core-quiet-overview/`。
 
+## 网站测速状态（2026-11-30）
+
+160×45 的「全部站点」PTY 同时测试九个站点，核对排队的灰色、测试中的蓝色，以及完成后「超时」和「失败」的柔红色。中文真彩和英文无色终端均验证了状态文字，概览卡另覆盖 80×24。应用层使用本地 HTTP 夹具核对响应头超时和代理鉴权失败。[网站测试中](../.test-artifacts/latency-status-website/screens/20261130-170152-fa624d/zh-Hans/truecolor/website-list/website-list-testing-160x45.png) · [网站测试结果](../.test-artifacts/latency-status-website/screens/20261130-170152-fa624d/zh-Hans/truecolor/website-list/website-list-160x45.png)
+
 ## 直连节点延迟测试（2026-11-30）
 
 Debian/arm64 上使用 Mihomo v1.19.33 验证了内置 `DIRECT`、自定义直连节点、选中 `DIRECT` 的 Selector 和 Inline 集合中的直连节点。通过 `App.TestProxyDelay` 发起请求，在测试环境将目标替换为本地 HTTP 204 服务。四种路径均返回了延迟，当前节点选择保持原值，`REJECT` 未向目标发起请求。

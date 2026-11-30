@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"time"
 )
@@ -42,6 +43,10 @@ func probeWebsite(ctx context.Context, client *http.Client, endpoint string) (We
 	if err != nil {
 		if ctx.Err() != nil {
 			return WebsiteTestResult{}, ctx.Err()
+		}
+		var networkErr net.Error
+		if errors.As(err, &networkErr) && networkErr.Timeout() {
+			return WebsiteTestResult{}, context.DeadlineExceeded
 		}
 		return WebsiteTestResult{}, errors.New("website request through Mihomo failed")
 	}

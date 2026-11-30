@@ -38,8 +38,8 @@ func TestWebsiteTargetsUseConfiguredProxy(t *testing.T) {
 	sites := append(DefaultWebsites(), Website{URL: "example.net:8443/health"}, Website{URL: "http://example.net/health"})
 	wantRequests := []string{"CONNECT github.com:443", "CONNECT www.google.com:443", "CONNECT www.cloudflare.com:443", "CONNECT example.net:8443", "GET example.net"}
 	for i, site := range sites {
-		if result, err := a.TestWebsite(t.Context(), site); err == nil || result != (WebsiteTestResult{}) {
-			t.Fatal("website test reported a measurement after proxy rejection")
+		if result, err := a.TestWebsite(t.Context(), site); err == nil || errors.Is(err, context.DeadlineExceeded) || result != (WebsiteTestResult{}) {
+			t.Fatalf("proxy rejection should fail the website test: result=%+v err=%v", result, err)
 		}
 		select {
 		case request := <-requests:
@@ -79,9 +79,20 @@ func TestWebsiteProbePreservesDeadline(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	if _, err := probeWebsite(ctx, server.Client(), server.URL); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal(err)
-	}
+	t.Run("context deadline", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		if _, err := probeWebsite(ctx, server.Client(), server.URL); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	})
+	t.Run("transport timeout", func(t *testing.T) {
+		transport := server.Client().Transport.(*http.Transport).Clone()
+		defer transport.CloseIdleConnections()
+		transport.ResponseHeaderTimeout = 50 * time.Millisecond
+		client := &http.Client{Transport: transport}
+		if _, err := probeWebsite(t.Context(), client, server.URL+"/private"); err != context.DeadlineExceeded {
+			t.Fatalf("expected a timeout without request details, got %v", err)
+		}
+	})
 }

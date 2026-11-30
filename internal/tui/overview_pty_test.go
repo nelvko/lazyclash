@@ -29,7 +29,7 @@ func TestOverviewPTYFixture(t *testing.T) {
 		scenario = "running"
 	}
 	b := newOverviewPTYBackend(scenario)
-	if scenario == "manage-websites" {
+	if scenario == "manage-websites" || scenario == "website-list" {
 		b.websitePrefs = &app.App{Home: filepath.Join(filepath.Dir(report), "settings")}
 	}
 	language := os.Getenv("LAZYCLASH_OVERVIEW_PTY_LANGUAGE")
@@ -207,6 +207,14 @@ func (b *overviewPTYBackend) RemoveWebsite(ctx context.Context, site app.Website
 }
 
 func (b *overviewPTYBackend) TestWebsite(ctx context.Context, site app.Website) (app.WebsiteTestResult, error) {
+	if b.scenario == "website-list" {
+		// Leave the bounded batch visible long enough for the PTY to inspect its rows.
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+			return app.WebsiteTestResult{}, ctx.Err()
+		}
+	}
 	switch site.Name {
 	case "GitHub":
 		b.websiteGitHub.Add(1)

@@ -107,7 +107,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 		delete(o.websiteTests.rows, sites[2].URL)
 		card := overviewWebsiteCard(o, 70)
 		view := ansi.Strip(strings.Join(card.lines, "\n"))
-		for _, want := range []string{o.Locale.T("dashboard.website.timeout"), "1 ms", o.Locale.T("dashboard.website.test")} {
+		for _, want := range []string{o.Locale.T("dashboard.status.failed"), "1 ms", o.Locale.T("dashboard.website.test")} {
 			if !strings.Contains(view, want) {
 				t.Fatalf("missing %s in %s", want, view)
 			}
@@ -285,7 +285,9 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 		{label: "500 ms", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
 		{label: "501 ms", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
 		{label: "超时", color: errorColor, row: websiteTestRow{err: context.DeadlineExceeded}},
-		{label: "测试中", row: websiteTestRow{cancel: func() {}}},
+		{label: "失败", color: errorColor, row: websiteTestRow{err: errors.New("proxy authentication required")}},
+		{label: "等待中", color: muted, row: websiteTestRow{queued: true}},
+		{label: "测试中", color: accent, row: websiteTestRow{cancel: func() {}}},
 		{label: "不可用", unavailable: true},
 	} {
 		for _, interaction := range []struct{ name, hover, focus string }{
@@ -297,6 +299,12 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 					StateUnavailable: state.unavailable}
 				o.websiteTests.rows = map[string]websiteTestRow{site.URL: state.row}
 				line := o.websiteCell(site, 24, panel).lines[1]
+				if state.row.pending() {
+					o.Busy = true
+					if busy := o.websiteCell(site, 24, panel); busy.lines[1] != line || len(busy.targets) != 0 {
+						t.Fatal("a separate operation should preserve the pending status and block interaction")
+					}
+				}
 				plain := ansi.Strip(line)
 				if strings.Contains(plain, "›") != (interaction.focus == id) || strings.Trim(plain, " ›") != state.label {
 					t.Fatalf("wrong result text or focus marker: %q", plain)
