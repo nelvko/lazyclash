@@ -222,6 +222,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	if m.visibleCurrentProxyMember(g) >= 0 {
 		o := dashboardButtonOptions(locateID, m.navigationOptions(), false, surface)
 		o.Kind, o.Disabled = buttonInlineIcon, m.busy || m.quitting
+		o.Bold = true
 		button := renderButton(iconLocateProxy, o)
 		if buttonWidth := ansi.StringWidth(button); available-sortBudget >= buttonWidth {
 			locateValue = button
