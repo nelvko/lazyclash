@@ -192,6 +192,45 @@ func TestProxiesSortButtonOnlyChangesItsOwnGroup(t *testing.T) {
 	}
 }
 
+func TestProxiesGroupActionsFollowVisualOrder(t *testing.T) {
+	for _, width := range []int{80, 160} {
+		for _, expanded := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%d/expanded=%t", width, expanded), func(t *testing.T) {
+				m, _ := proxiesModel(t, width, 40)
+				if !expanded {
+					setProxyTestGroup(&m, "")
+					m.layout()
+				}
+				actions := []struct{ id, icon string }{
+					{proxyLocatePrefix + "0", iconLocateProxy},
+					{"proxies.test.0", iconTestAll},
+					{"proxies.sort.0", iconProxySortDefault},
+				}
+				var preceding hitRegion
+				for _, action := range actions {
+					hit := findTarget(t, m, action.id)
+					row := strings.Split(m.screen, "\n")[hit.Y]
+					face := ansi.Strip(ansi.Cut(row, hit.X, hit.X+hit.W))
+					if !strings.Contains(face, action.icon) || preceding.W > 0 && (hit.Y != preceding.Y || hit.X < preceding.X+preceding.W) {
+						t.Fatalf("%s is out of order or does not match its face: hit=%+v previous=%+v face=%q", action.id, hit, preceding, face)
+					}
+					preceding = hit
+					m, _ = update(m, special(tea.KeyTab))
+					if m.focus != action.id {
+						t.Fatalf("Tab focused %s, want %s", m.focus, action.id)
+					}
+				}
+				for _, id := range []string{actions[1].id, actions[0].id, "group.0"} {
+					m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+					if m.focus != id {
+						t.Fatalf("Shift+Tab focused %s, want %s", m.focus, id)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestProxiesFoldedSortButtonCyclesInPlace(t *testing.T) {
 	for _, width := range []int{80, 160} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

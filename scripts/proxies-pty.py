@@ -352,7 +352,7 @@ def assert_header_hover(terminal, name, profile):
     points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (cell_offset(cells, trailing.start("count")), y)]
     faces = {}
     for label, left_padding, right_padding in (
-        (LOCATE_CURRENT_ICON, 1, 1), (SORT_GROUP_ICONS["delay"], 1, 2), (TEST_GROUP_ICON, 1, 1)
+        (LOCATE_CURRENT_ICON, 1, 1), (TEST_GROUP_ICON, 1, 1), (SORT_GROUP_ICONS["delay"], 1, 2)
     ):
         offset = line.index(label)
         start = cell_offset(cells, offset)
@@ -762,9 +762,21 @@ def exercise(preview, binary, output, language, profile, args):
         # Each input cycles immediately, and measurements keep the resulting order.
         sort_x, sort_y = group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"])
         default_tip = words["proxies.sort.tooltip"] % words["proxies.sort.default"]
-        terminal.key(b"\t\t")  # Group heading → locate → sort.
+        locate_tip = words["proxies.locate.tooltip"]
+        test_tip = words["proxies.test.tooltip"]
+        terminal.key(b"\t")
+        terminal.wait(locate_tip)
+        terminal.key(b"\t")
+        terminal.wait(test_tip)
+        terminal.key(b"\t")
         terminal.wait(default_tip)
         assert terminal.screen.cells[sort_y][sort_x - 3] == "›", "Tab did not focus the sort button"
+        terminal.key(b"\x1b[Z")
+        terminal.wait(test_tip)
+        terminal.key(b"\x1b[Z")
+        terminal.wait(locate_tip)
+        terminal.key(b"\t\t")
+        terminal.wait(default_tip)
         preview.capture(terminal, output, "group-sort-focus", args)
         terminal.key(b"\r")
         wait_until(terminal, lambda: group_has_action(terminal, "PROXY", SORT_GROUP_ICONS["name"]), "Enter did not sort by name")
@@ -1044,9 +1056,9 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
         assert tip not in terminal.screen.text(), "locating kept its tooltip open"
         _, heading_y, _, heading = group_header(terminal, "PROXY")
         assert heading_y == y and heading.rstrip().endswith(DISCLOSURE_EXPANDED), "locating did not open the group in place"
-        columns = [group_action_position(terminal, "PROXY", label)[0] for label in
-                   (LOCATE_CURRENT_ICON, SORT_GROUP_ICONS["default"], TEST_GROUP_ICON)]
-        assert columns == list(range(columns[0], columns[0] + 15, 5)), "group actions are out of order or have uneven spacing"
+        locate_x, test_x, sort_x = (group_action_position(terminal, "PROXY", label)[0] for label in
+                                    (LOCATE_CURRENT_ICON, TEST_GROUP_ICON, SORT_GROUP_ICONS["default"]))
+        assert (test_x - locate_x, sort_x - test_x) == (4, 6), "group actions are out of order or have unexpected spacing"
         current_card("PROXY", "AUTO")
 
         terminal.resize(120, 25)

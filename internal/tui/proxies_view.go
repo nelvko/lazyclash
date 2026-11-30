@@ -259,7 +259,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	name := themed(lipgloss.NewStyle().Bold(true).Render(clean(g.Name)), color, surface, false)
 	prefix := themed(marker, focus, surface, false)
 	typeLabel := themed(kind, muted, surface, false)
-	right := locateValue + sortValue + testValue + themed(trailing, muted, surface, false)
+	right := locateValue + testValue + sortValue + themed(trailing, muted, surface, false)
 	var b dashboardBlock
 	if narrow {
 		meta := "  " + typeLabel
@@ -298,16 +298,16 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			hit.tip = tooltipBinding{owner: locateID, text: m.tr("proxies.locate.tooltip"), onFocus: true}
 			b.targets = append(b.targets, hit)
 		}
-		if sortWidth > 0 && sortable {
-			hit := hitRegion{ID: sortID, X: leftWidth + locateWidth, Y: actionY, W: sortWidth, H: 1}
-			hit.tip = tooltipBinding{owner: sortID, text: m.tr("proxies.sort.tooltip", m.tr("proxies.sort."+sortOrder)), onFocus: true}
-			b.targets = append(b.targets, hit)
-		}
 		if testWidth > 0 {
-			hit := hitRegion{ID: testID, X: leftWidth + locateWidth + sortWidth, Y: actionY, W: testWidth, H: 1}
+			hit := hitRegion{ID: testID, X: leftWidth + locateWidth, Y: actionY, W: testWidth, H: 1}
 			if !testing && !showCanceled {
 				hit.tip = tooltipBinding{owner: testID, text: m.tr("proxies.test.tooltip"), onFocus: true}
 			}
+			b.targets = append(b.targets, hit)
+		}
+		if sortWidth > 0 && sortable {
+			hit := hitRegion{ID: sortID, X: leftWidth + locateWidth + testWidth, Y: actionY, W: sortWidth, H: 1}
+			hit.tip = tooltipBinding{owner: sortID, text: m.tr("proxies.sort.tooltip", m.tr("proxies.sort."+sortOrder)), onFocus: true}
 			b.targets = append(b.targets, hit)
 		}
 	}
