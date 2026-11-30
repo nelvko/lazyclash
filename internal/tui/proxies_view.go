@@ -193,24 +193,27 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	testing := m.proxies.testGroup == g.Name && m.proxies.testing
 	showResult := m.proxies.testGroup == g.Name && m.proxies.testStatusVisible
 	if testing || showResult || m.proxyGroupHasTestAction(g) {
+		testBudget := actionBudget
+		if sortable {
+			testBudget-- // even the smallest sort trigger can show its disclosure arrow
+		}
+		o := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
+		o.Kind, o.Compact, o.Disabled = buttonText, width < 52, m.busy || m.quitting
 		label := iconTestAll
 		switch {
 		case testing:
 			label = fmt.Sprintf("%s %d/%d", m.tr("proxies.cancel_test"), m.proxies.completed, m.proxies.total)
 		case showResult:
 			label = m.tr("proxies.test."+m.proxies.testStatus, m.proxies.completed, m.proxies.total)
-		}
-		o := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
-		o.Kind, o.Compact, o.Disabled = buttonText, width < 52, m.busy || m.quitting
-		if !testing && !showResult {
+			o.TextColor = muted
+			if m.proxies.testStatus == "done" {
+				label = m.proxyTestDoneLabel(label, testBudget-ansi.StringWidth(renderButton("", o)), o)
+			}
+		default:
 			o.Kind, o.Compact = buttonIcon, true
 		}
 		testValue = renderButton(label, o)
-		testBudget := actionBudget
-		if sortable {
-			testBudget-- // even the smallest sort trigger can show its disclosure arrow
-		}
-		if (testing || showResult) && ansi.StringWidth(testValue) > testBudget {
+		if (testing || showResult && m.proxies.testStatus == "canceled") && ansi.StringWidth(testValue) > testBudget {
 			testValue = renderButton(fmt.Sprintf("%d/%d", m.proxies.completed, m.proxies.total), o)
 		}
 		testValue = cellCrop(testValue, testBudget)
@@ -282,6 +285,35 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	return b
 }
 
+func (m *Model) proxyTestDoneLabel(done string, width int, o buttonOptions) string {
+	issues := m.proxies.timeouts + m.proxies.failures
+	prefix := done + " · "
+	suffix := m.tr("proxies.test.issues", issues)
+	if issues > 0 && !m.proxiesNarrow() {
+		var parts []string
+		if m.proxies.timeouts > 0 {
+			parts = append(parts, m.tr("proxies.test.timeouts", m.proxies.timeouts))
+		}
+		if m.proxies.failures > 0 {
+			parts = append(parts, m.tr("proxies.test.failures", m.proxies.failures))
+		}
+		if details := strings.Join(parts, " · "); ansi.StringWidth(prefix+details) <= width {
+			suffix = details
+		}
+	}
+	if ansi.StringWidth(prefix+suffix) > width {
+		prefix = fmt.Sprintf("✓%d/%d ", m.proxies.completed, m.proxies.total)
+		suffix = fmt.Sprintf("!%d", issues)
+		if ansi.StringWidth(prefix+suffix) > width {
+			prefix = ""
+		}
+	}
+	if issues > 0 && !o.Disabled {
+		suffix = themed(suffix, errorColor, o.Surface, o.Dim)
+	}
+	return prefix + suffix
+}
+
 func (m *Model) proxyGroupBody(gi, width int) dashboardBlock {
 	indices := m.proxyMembers(m.snapshot.Groups[gi])
 	if len(indices) == 0 {
@@ -345,8 +377,11 @@ func (m *Model) proxyDelayLabel(group, node string) (string, string) {
 	if !m.proxyTestable(group, node) {
 		return m.tr("proxies.not_applicable"), muted
 	}
-	if state := m.proxyNodeTestState(group, node); state != "" {
-		return m.tr("proxies." + state), accent
+	switch m.proxyNodeTestState(group, node) {
+	case "testing":
+		return m.tr("proxies.testing"), accent
+	case "queued":
+		return m.tr("proxies.queued"), muted
 	}
 	if m.proxies.testing {
 		key, path := proxyResultKey(group, node), m.proxyPathKey(group, node)
@@ -368,9 +403,9 @@ func (m *Model) proxyDelayLabel(group, node string) (string, string) {
 		}
 		return fmt.Sprintf("%d ms", r.Delay), color
 	case "timeout":
-		return m.tr("proxies.timeout"), muted
+		return m.tr("proxies.timeout"), errorColor
 	case "failed":
-		return m.tr("proxies.test_failed"), muted
+		return m.tr("proxies.test_failed"), errorColor
 	default:
 		return m.tr("proxies.not_tested"), muted
 	}
@@ -381,6 +416,10 @@ func proxyNodeForeground(foreground string, emphasized bool) string {
 		switch foreground {
 		case muted:
 			return proxyNodeEmphasizedMeta
+		case accent:
+			return proxyNodeEmphasizedBlue
+		case errorColor:
+			return proxyNodeEmphasizedError
 		case success:
 			return proxyNodeEmphasizedFast
 		case warning:
@@ -458,7 +497,7 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	if reference && valueWidth > 0 {
 		arrowColor := muted
 		if selected {
-			arrowColor = proxyNodeSelectedLink
+			arrowColor = proxyNodeEmphasizedBlue
 		}
 		if focused || m.hover == referenceID {
 			arrowColor = text

@@ -12,7 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
-func TestProxiesLatencyPaletteHighlightsFastAndSlowSuccessfulSamples(t *testing.T) {
+func TestProxiesLatencyResultColors(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	for _, tc := range []struct {
 		state string
@@ -20,7 +20,7 @@ func TestProxiesLatencyPaletteHighlightsFastAndSlowSuccessfulSamples(t *testing.
 		color string
 	}{
 		{"success", 42, success}, {"success", 149, success}, {"success", 150, warning},
-		{"timeout", 0, muted}, {"failed", 0, muted},
+		{"timeout", 0, errorColor}, {"failed", 0, errorColor},
 	} {
 		m.proxies.results[proxyResultKey("PROXY", "HK 01")] = proxyMeasurement{
 			result: mihomo.ProxyDelay{State: tc.state, Delay: tc.delay}, path: m.proxyPathKey("PROXY", "HK 01"),
@@ -40,10 +40,10 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 		{name: "untested", emphasized: proxyNodeEmphasizedMeta},
 		{name: "fast", result: "success", delay: 149, emphasized: proxyNodeEmphasizedFast},
 		{name: "slow", result: "success", delay: 150, emphasized: proxyNodeEmphasizedSlow},
-		{name: "timeout", result: "timeout", emphasized: proxyNodeEmphasizedMeta},
-		{name: "failed", result: "failed", emphasized: proxyNodeEmphasizedMeta},
-		{name: "testing", emphasized: accent},
-		{name: "queued", emphasized: accent},
+		{name: "timeout", result: "timeout", emphasized: proxyNodeEmphasizedError},
+		{name: "failed", result: "failed", emphasized: proxyNodeEmphasizedError},
+		{name: "testing", emphasized: proxyNodeEmphasizedBlue},
+		{name: "queued", emphasized: proxyNodeEmphasizedMeta},
 	}
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, state := range states {

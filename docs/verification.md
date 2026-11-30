@@ -210,6 +210,10 @@ Linux/arm64 上隔离的 Mihomo/systemd 实例验证了静置时秒数递增、�
 
 专用 Linux/arm64 虚拟机中，真实 Mihomo/systemd 实例从「刚刚启动」跨过第一分钟，外部重启后 PID 变化，概览重新显示「刚刚启动」。真实启停、启动失败回读、终端缩放与临时服务清理均通过。Go 回归另覆盖整小时和整天的边界、过期观测、未知 PID、缺失或未来的启动时间。记录位于 `.test-artifacts/core-quiet-overview/`。
 
+## 代理组测速状态（2026-11-30）
+
+在 PTY 中为七个可测成员发起整组测速，夹具返回一次超时和一次失败。160×45 的组头分别列出两种异常，80×24 的折叠组头显示「异常 2」。单节点用例连续测试六项，前四项显示蓝色「测试中」，另外两项在选中和普通卡面上均显示灰色「等待中」。Go 回归覆盖取消、重测计数归零和迟到结果。[宽屏完成状态](../.test-artifacts/proxy-delay-states/zh-true/zh-Hans/truecolor/measurement-complete.png) · [窄屏折叠组头](../.test-artifacts/proxy-delay-states/zh-true/multi-group/test-complete-80x24.png) · [单节点排队](../.test-artifacts/proxy-delay-states/zh-true/node-delay/individual-tests-queued.png)
+
 ## 网站测速状态（2026-11-30）
 
 160×45 的「全部站点」PTY 同时测试九个站点，核对排队的灰色、测试中的蓝色，以及完成后「超时」和「失败」的柔红色。中文真彩和英文无色终端均验证了状态文字，概览卡另覆盖 80×24。应用层使用本地 HTTP 夹具核对响应头超时和代理鉴权失败。[网站测试中](../.test-artifacts/latency-status-website/screens/20261130-170152-fa624d/zh-Hans/truecolor/website-list/website-list-testing-160x45.png) · [网站测试结果](../.test-artifacts/latency-status-website/screens/20261130-170152-fa624d/zh-Hans/truecolor/website-list/website-list-160x45.png)

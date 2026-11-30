@@ -59,10 +59,11 @@ const (
 	routingFocus                   = "#ffcc83"
 
 	proxyNodeSelectedBackground = "#3d546b"
-	proxyNodeSelectedLink       = "#b8cfec"
+	proxyNodeEmphasizedBlue     = "#b8cfec"
 	proxyNodeEmphasizedMeta     = "#cfd5df"
 	proxyNodeEmphasizedFast     = "#b8dfb3"
 	proxyNodeEmphasizedSlow     = routingFocus
+	proxyNodeEmphasizedError    = "#f8b5b8"
 
 	switchOnThumb = "#a8cff2"
 )

@@ -484,7 +484,7 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 		name, current, focus, hover, color string
 	}{
 		{name: "ordinary", current: "HK 01", color: muted},
-		{name: "selected", current: "AUTO", color: proxyNodeSelectedLink},
+		{name: "selected", current: "AUTO", color: proxyNodeEmphasizedBlue},
 		{name: "focused card", current: "AUTO", focus: "node.0.0", color: text},
 		{name: "focused reference", current: "AUTO", focus: "proxies.reference.0.0", color: text},
 		{name: "hovered reference", current: "HK 01", hover: "proxies.reference.0.0", color: text},

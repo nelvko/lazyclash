@@ -263,6 +263,11 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 			t.Run(fmt.Sprint(width, "/", lang), func(t *testing.T) {
 				m, _ := proxiesModel(t, width, 40)
 				m.locale = i18n.New(lang)
+				summary := map[int]string{
+					160: m.tr("proxies.test.timeouts", 1) + " · " + m.tr("proxies.test.failures", 2),
+					80:  m.tr("proxies.test.issues", 3),
+					32:  "!3",
+				}[width]
 				m.sortProxies("delay")
 				bodyWidth := dashboardBodyWidth(m.dashboardOptions())
 				initial, hits := m.proxiesBody(bodyWidth)
@@ -274,6 +279,7 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 				}{{"testing", 9}, {"testing", 10}, {"canceled", 10}, {"done", 47}} {
 					m.proxies.testGroup, m.proxies.testStatus = "PROXY", state.status
 					m.proxies.completed, m.proxies.total = state.done, 47
+					m.proxies.timeouts, m.proxies.failures = 1, 2
 					m.proxies.testing = state.status == "testing"
 					m.proxies.testStatusVisible = !m.proxies.testing
 					body, hits := m.proxiesBody(bodyWidth)
@@ -285,12 +291,60 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 					}
 					count := fmt.Sprintf("%d/47", state.done)
 					line := strings.Split(body, "\n")[test.Y]
-					if !strings.Contains(ansi.Strip(ansi.Cut(line, test.X, test.X+test.W)), count) || strings.Count(ansi.Strip(body), count) != 1 {
+					action := ansi.Strip(ansi.Cut(line, test.X, test.X+test.W))
+					if !strings.Contains(action, count) || strings.Count(ansi.Strip(body), count) != 1 {
 						t.Fatalf("%s did not place %s once in its action: %s", state.status, count, ansi.Strip(line))
+					}
+					if summary != "" && strings.Contains(action, summary) != (state.status == "done") {
+						t.Fatalf("%s action %q has incorrect summary, expected %q only on completion", state.status, action, summary)
 					}
 				}
 			})
 		}
+	}
+}
+
+func TestProxiesGroupIssuesCountOnlyAcceptedResultsFromThisRun(t *testing.T) {
+	m, _ := proxiesModel(t, 160, 40)
+	m.testProxyGroup()
+	defer m.stopProxyTests()
+	stale := proxyTestMessage(m, "PROXY", "HK 01", 0)
+	stale.result.State = "timeout"
+	for _, node := range m.snapshot.Groups[0].All {
+		msg := proxyTestMessage(m, "PROXY", node, 55)
+		switch node {
+		case "AUTO":
+			m.snapshot.Groups[1].Now = "HK 01" // drop the result for the previous route
+			msg.result.State = "failed"
+		case "HK 01":
+			msg.result.State = "timeout"
+		case "HK 02":
+			msg.result.State = "failed"
+		case "JP 01":
+			msg.err = fmt.Errorf("test backend unavailable")
+		case "SG 01":
+			msg.err = context.Canceled
+		}
+		m.acceptProxyDelay(msg)
+		m.acceptProxyDelay(msg) // duplicate delivery must count once
+	}
+	if m.proxies.testStatus != "done" || m.proxies.timeouts != 1 || m.proxies.failures != 2 {
+		t.Fatalf("group result: %s, %d timeouts, %d failures", m.proxies.testStatus, m.proxies.timeouts, m.proxies.failures)
+	}
+	m.testProxyNode("PROXY", "HK 01")
+	m.acceptProxyNodeDelay(proxyNodeTestMessage(t, m, "PROXY", "HK 01", 60))
+	if m.proxies.timeouts != 1 || m.proxies.failures != 2 {
+		t.Fatal("an individual retry changed the completed group summary")
+	}
+	m.testProxyGroup()
+	m.acceptProxyDelay(stale)
+	for _, node := range m.snapshot.Groups[0].All {
+		m.acceptProxyDelay(proxyTestMessage(m, "PROXY", node, 55))
+	}
+	header := m.proxyGroupHeader(0, dashboardBodyWidth(m.dashboardOptions()), m.proxyHeaderColumns())
+	content := ansi.Strip(strings.Join(header.lines, "\n"))
+	if !strings.Contains(content, m.tr("proxies.test.done", 7, 7)+" · "+m.tr("proxies.test.issues", 0)) {
+		t.Fatalf("successful second round did not report zero issues: %s", content)
 	}
 }
 

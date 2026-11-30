@@ -471,6 +471,13 @@ def delay_label(terminal, name):
     return "".join(terminal.screen.cells[y][x:x + width]).strip()
 
 
+def assert_delay_color(terminal, name, expected):
+    x, y, width = delay_slot(terminal, name)
+    labels = terminal.screen.cells[y][x:x + width]
+    foregrounds = {terminal.screen.styles[y][x + i][0] for i, cell in enumerate(labels) if cell.strip()}
+    assert foregrounds == {expected}, "%s delay %r has colors %r, expected %r" % (name, "".join(labels).strip(), foregrounds, expected)
+
+
 def wait_delay(terminal, name, expected):
     def ready():
         try:
@@ -764,28 +771,40 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "measurement-canceled", args)
         terminal.key(b"t")
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline progress after retry")
+        assert delay_label(terminal, "HK 01") == delay_label(terminal, "HK 02") == words["proxies.testing"]
+        assert delay_label(terminal, "DIRECT") == words["proxies.queued"]
+        if profile != "no-color":
+            assert_delay_color(terminal, "HK 01", terminal_color(preview, profile, "b8cfec", 153))
+            assert_delay_color(terminal, "HK 02", terminal_color(preview, profile, "85b3e0", 110))
+            assert_delay_color(terminal, "DIRECT", terminal_color(preview, profile, "a9afbc", 249))
+        preview.capture(terminal, output, "measurement-running", args)
         wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 7), "measurement did not finish")
         terminal.wait("211 ms")
         terminal.wait(words["proxies.timeout"])
         wait_delay(terminal, "DIRECT", "23 ms")
         completed_label = words["proxies.test.done"] % (7, 7)
-        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", completed_label), "completed measurement count left the group header")
+        timeouts, failures = words["proxies.test.timeouts"] % 1, words["proxies.test.failures"] % 1
+        result = " · ".join((completed_label, timeouts, failures))
+        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", result), "completed group omitted its timeout or failure count")
         terminal.settle()
         after = candidate_order(terminal)
         assert after == before, "measurement silently reordered candidates: %r -> %r" % (before, after)
         assert "777 ms" not in terminal.screen.text(), "late canceled value leaked into completed result"
         if profile != "no-color":
-            for name in ("HK 01", "US 01", "SG 01", "AUTO"):
-                name_x, y = candidate_position(terminal, name)
-                delay_x, _, width = delay_slot(terminal, name)
-                value_color = terminal.screen.styles[y][delay_x + width - 1][0]
-                if name == "HK 01":
-                    assert value_color == terminal_color(preview, profile, "b8dfb3", 157), "selected 45 ms value lost its light green"
-                elif name == "US 01":
-                    assert value_color == terminal_color(preview, profile, "f9ae58", 215), "211 ms is not amber"
-                else:
-                    assert value_color == terminal.screen.styles[y + 1][name_x][0], "delay status is not muted: " + name
+            soft_red = terminal_color(preview, profile, "f28d92", 210)
+            assert_delay_color(terminal, "HK 01", terminal_color(preview, profile, "b8dfb3", 157))
+            assert_delay_color(terminal, "US 01", terminal_color(preview, profile, "f9ae58", 215))
+            assert_delay_color(terminal, "SG 01", soft_red)
+            assert_delay_color(terminal, "AUTO", soft_red)
+            _, y, _, heading = group_header(terminal, "PROXY")
+            for label in (timeouts, failures):
+                start = cell_offset(terminal.screen.cells[y], heading.index(label))
+                assert terminal.screen.styles[y][start][0] == soft_red, "group count lost its error color: " + label
         preview.capture(terminal, output, "measurement-complete", args)
+        if profile != "no-color":
+            hover_cell(terminal, *candidate_position(terminal, "SG 01"))
+            assert_delay_color(terminal, "SG 01", terminal_color(preview, profile, "f8b5b8", 224))
+            hover_cell(terminal, 0, 0)
         wait_until(terminal, lambda: completed_label not in terminal.screen.text(), "completed measurement status stayed visible", timeout=5)
         terminal.wait("211 ms")
         terminal.settle()
@@ -1051,7 +1070,9 @@ def exercise_groups(preview, binary, output, args):
         terminal.settle()
         assert group_label not in terminal.screen.text() and group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "leaving the member view kept its group label or expansion"
         completed = words["proxies.test.done"] % (7, 7)
-        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", completed), "returning to the directory interrupted the group test")
+        compact_count = completed + " · " + words["proxies.test.issues"] % 2
+        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", compact_count), "narrow directory lost its completed test or issue count")
+        preview.capture(terminal, output, "test-complete-80x24", args)
 
         terminal.resize(200, 50)
         terminal.settle()
@@ -1081,7 +1102,8 @@ def exercise_groups(preview, binary, output, args):
         group_action(terminal, "AUTO", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4) and not group_progress(terminal, words, "PROXY", 7), "cross-group testing did not transfer the active round")
         preview.capture(terminal, output, "cross-group-testing", args)
-        wait_until(terminal, lambda: group_has_action(terminal, "AUTO", words["proxies.test.done"] % (4, 4)), "AUTO testing did not finish")
+        auto_result = words["proxies.test.done"] % (4, 4) + " · " + words["proxies.test.timeouts"] % 1
+        wait_until(terminal, lambda: group_has_action(terminal, "AUTO", auto_result), "AUTO testing lost its timeout count")
         terminal.settle()
         assert "777 ms" not in terminal.screen.text(), "old group test generation published a late result"
 
@@ -1095,7 +1117,8 @@ def exercise_groups(preview, binary, output, args):
         preview.capture(terminal, output, "test-expands-in-place-200x50", args)
         collapse_all(terminal, words)
         assert all(group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_COLLAPSED) for name in ("PROXY", "AUTO")), "collapse all left a group open"
-        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", completed), "collapsed group lost its measurement result")
+        full_count = " · ".join((completed, words["proxies.test.timeouts"] % 1, words["proxies.test.failures"] % 1))
+        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", full_count), "collapsed group lost its measurement breakdown")
         terminal.settle()
         assert "777 ms" not in terminal.screen.text(), "collapse all admitted an old generation's result"
         preview.capture(terminal, output, "all-collapsed-testing-complete", args)
@@ -1176,10 +1199,25 @@ def exercise_node_delay(preview, binary, output, args):
         for name in MEMBERS:
             assert_delay_right_aligned(terminal, name)
         preview.capture(terminal, output, "right-aligned-retested-values-failed-reference", args)
+
+        # Four individual requests run concurrently. The selected reference and
+        # the ordinary DIRECT card wait behind them on different surfaces.
+        for name in ("HK 01", "HK 02", "JP 01", "US 01", "AUTO", "DIRECT"):
+            x, y, width = delay_slot(terminal, name)
+            click_cell(terminal, x + width // 2, y)
+        hover_cell(terminal, 0, 0)
+        wait_delay(terminal, "AUTO", words["proxies.queued"])
+        assert delay_label(terminal, "DIRECT") == words["proxies.queued"]
+        assert_delay_color(terminal, "AUTO", terminal_color(preview, profile, "cfd5df", 188))
+        assert_delay_color(terminal, "DIRECT", terminal_color(preview, profile, "a9afbc", 249))
+        preview.capture(terminal, output, "individual-tests-queued", args)
+        wait_delay(terminal, "DIRECT", "24 ms")
+        wait_delay(terminal, "AUTO", words["proxies.test_failed"])
+        assert_delay_color(terminal, "AUTO", terminal_color(preview, profile, "f8b5b8", 224))
         terminal.exit()
         calls = json.loads(report.read_text())
-        assert calls["requests"] == {"PROXY/HK 01": 2, "PROXY/US 01": 1, "PROXY/AUTO": 2, "PROXY/DIRECT": 1}, calls
-        assert calls["tests"] == 6 and calls["canceled"] == 0 and calls["max_tests"] == 1, calls
+        assert calls["requests"] == {"PROXY/HK 01": 3, "PROXY/HK 02": 1, "PROXY/JP 01": 1, "PROXY/US 01": 2, "PROXY/AUTO": 3, "PROXY/DIRECT": 2}, calls
+        assert calls["tests"] == 12 and calls["canceled"] == 0 and calls["max_tests"] == 4, calls
         assert calls["selections"] == 0 and calls["modes"] == 0 and calls["selected"]["PROXY"] == "AUTO", calls
         (output / "pty.raw").write_bytes(terminal.raw)
         print("PASS independent node-delay fixture: right-aligned values/statuses, repeat test, untested/failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)

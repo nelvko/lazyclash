@@ -176,7 +176,7 @@ func TestProxiesNodeDelayTimeoutDoesNotUnderlineOnHoverOrFocus(t *testing.T) {
 						}
 					}
 					label, color := m.proxyDelayLabel("PROXY", "HK 01")
-					if state == "timeout" && (label != m.tr("proxies.timeout") || color != muted) {
+					if state == "timeout" && (label != m.tr("proxies.timeout") || color != errorColor) {
 						t.Fatalf("timeout text or color changed: label=%q color=%s", label, color)
 					}
 				})

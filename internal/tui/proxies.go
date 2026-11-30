@@ -45,6 +45,7 @@ type proxiesState struct {
 	inflightPaths             map[string]string
 	nodeTests                 proxyNodeTests
 	completed, total          int
+	timeouts, failures        int
 	testGroup, testStatus     string
 	testStatusVisible         bool
 	pendingGroup, pendingNode string
@@ -1113,6 +1114,7 @@ func (m *Model) testProxyGroup() tea.Cmd {
 	m.proxies.inflight = make(map[string]bool)
 	m.proxies.inflightPaths = make(map[string]string)
 	m.proxies.total, m.proxies.completed = len(m.proxies.queue), 0
+	m.proxies.timeouts, m.proxies.failures = 0, 0
 	m.proxies.testGroup = g.Name
 	m.proxies.testing = true
 	m.proxies.testStatus = "testing"
@@ -1164,6 +1166,12 @@ func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
 			msg.result = mihomo.ProxyDelay{State: "failed"}
 		}
 		m.proxies.results[key] = proxyMeasurement{result: msg.result, path: msg.target.path}
+		switch msg.result.State {
+		case "timeout":
+			m.proxies.timeouts++
+		case "failed":
+			m.proxies.failures++
+		}
 	}
 	m.proxies.completed++
 	if len(m.proxies.queue) > 0 {
