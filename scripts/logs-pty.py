@@ -458,7 +458,10 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "clear-continuing-stream", args)
         terminal.key(b"\x12")
         wait_until(terminal, lambda: calls(report).get("streams") == 2, "Ctrl+R did not replace the log request")
-        wait_log_footer(terminal, words, "logs.recovered")
+        next_event = calls(report)["emitted"]
+        wait_until(terminal, lambda: any(index >= next_event for index in event_numbers(terminal)),
+                   "replacement log stream did not render a new event")
+        wait_log_footer(terminal, words, "logs.capturing")
         assert_no_connection_notice_in_list(terminal, words)
         assert_continuing(terminal, report)
         assert_stream(terminal, report, 2, 1)
