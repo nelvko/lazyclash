@@ -10,7 +10,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 func (m *Model) proxyButton(id, label string, surface string, enabled bool) string {
@@ -105,7 +104,8 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 			b.blank()
 		}
 		g := m.snapshot.Groups[gi]
-		b.append(m.proxyGroupHeader(gi, width, columns))
+		header := m.proxyGroupHeader(gi, width, columns)
+		b.append(header)
 		if m.proxyGroupExpanded(g.Name) {
 			if layout.memberGutter > 0 {
 				b.blank()
@@ -118,7 +118,10 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 				b.append(m.emptyState(width, 3, m.proxyEmptyMembers(gi)))
 			} else {
 				layout.appendBlock(b)
-				layout.appendGrid(gi, members)
+				if m.proxiesNarrow() {
+					header = dashboardBlock{} // The separate member page has its own fixed title.
+				}
+				layout.appendGrid(gi, members, header)
 				b = dashboardBlock{}
 			}
 		}
@@ -242,11 +245,10 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		left := prefix + cellPad(name, nameWidth) + columnGap + cellPad(typeLabel, typeWidth) + columnGap
 		b.lines = []string{cellPad(left+summary, leftWidth) + right}
 	}
-	actionY := 0
-	if !m.compactProxyCards() {
+	actionY := m.proxyHeaderPadding()
+	if actionY > 0 {
 		b.lines = append([]string{""}, b.lines...)
 		b.blank()
-		actionY = 1
 	}
 	for i, line := range b.lines {
 		b.lines[i] = themed(cellPad(line, width), text, surface, false)
@@ -536,29 +538,6 @@ func proxyBodyTextTargets(hits []hitRegion) iter.Seq[hitRegion] {
 			}
 		}
 	}
-}
-
-// Body targets are in section order, with each full-height heading before its
-// member cards. Once a heading is visible, there is no need for a second label.
-func proxyStickyGroup(groups []mihomo.Group, hits []hitRegion, scroll, height int) string {
-	if scroll <= 0 || height <= 0 {
-		return ""
-	}
-	group, memberPrefix := "", ""
-	for hit := range proxyBodyTextTargets(hits) {
-		if indexText, ok := strings.CutPrefix(hit.ID, "group."); ok {
-			if hit.Y+hit.H > scroll {
-				break
-			}
-			index, err := strconv.Atoi(indexText)
-			if err == nil && index >= 0 && index < len(groups) {
-				group, memberPrefix = groups[index].Name, "node."+indexText+"."
-			}
-		} else if memberPrefix != "" && hit.Y < scroll+height && hit.Y+hit.H > scroll && strings.HasPrefix(hit.ID, memberPrefix) {
-			return group
-		}
-	}
-	return ""
 }
 
 // Count unique members in visual order if at least one text row is visible.

@@ -96,9 +96,10 @@ type dashboardOptions struct {
 	BodyTop     dashboardBlock
 	// A windowed body supplies only these logical rows, while targets retain
 	// their positions in the complete body for clipping and keyboard navigation.
-	BodyStart, BodyTotal              int
-	ProxyStickyGroup, ProxyRangeLabel string
-	installClock inlineInstallClock
+	BodyStart, BodyTotal int
+	BodyPinned           dashboardBlock // Overlays the first rows of the scrolling viewport.
+	ProxyRangeLabel      string
+	installClock         inlineInstallClock
 }
 
 type dashboardLayout struct {
@@ -290,23 +291,16 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	if c := o.installClock; c.label != "" && (c.y < scroll || c.y >= scroll+g.height) {
 		put(g.x+c.x, g.contentY-1, themed(c.label, muted, bg, o.Dim))
 	}
-	if o.Page == "proxies" && o.Width >= sidebarMinWidth {
-		group := o.ProxyStickyGroup
-		if o.BodyTotal == 0 {
-			group = proxyStickyGroup(o.Snapshot.Groups, bodyTargets, scroll, g.height)
-		}
-		if group != "" {
-			// Reuse the space below the title so the list and fixed search
-			// stay on the same rows as the label appears and disappears.
-			x := 0
-			if g.sidebar {
-				x = sidebarWidth
-			}
-			label := strings.Repeat(" ", g.x-x) + tr("proxies.search_group", clean(group))
-			put(x, g.contentY-1, themed(cellPad(label, o.Width-x), accent, bg, o.Dim))
-		}
+	pinned := len(o.BodyPinned.lines)
+	for i, line := range o.BodyPinned.lines {
+		put(g.x, g.y+i, line)
 	}
-	for i := 0; i < g.height && scroll+i < total; i++ {
+	for _, r := range o.BodyPinned.targets {
+		r.X += g.x
+		r.Y += g.y
+		add(r)
+	}
+	for i := pinned; i < g.height && scroll+i < total; i++ {
 		index := scroll + i - o.BodyStart
 		if index >= 0 && index < len(bodyLines) {
 			put(g.x, g.y+i, cellPad(bodyLines[index], g.width))
@@ -316,7 +310,7 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 		bodyHit := r
 		r.X += g.x
 		r.Y += g.y - scroll
-		if r, ok := clipRegion(r, g.x, g.y, g.width, g.height); ok {
+		if r, ok := clipRegion(r, g.x, g.y+pinned, g.width, g.height-pinned); ok {
 			add(r)
 		} else if tipsEnabled && bodyHit.tip.text != "" && bodyHit.tip.owner == o.Focus {
 			o.tooltips.offscreen = bodyHit
@@ -336,7 +330,7 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	if o.BodyRange && g.y+g.height < dashboardContentBottom(o) {
 		label := o.ProxyRangeLabel
 		if o.BodyTotal == 0 {
-			label = proxyVisibleRange(o.Locale, bodyTargets, scroll, g.height, g.width)
+			label = proxyVisibleRange(o.Locale, bodyTargets, scroll+pinned, g.height-pinned, g.width)
 		}
 		put(g.x+max(0, g.width-ansi.StringWidth(label)), g.y+g.height, themed(cellCrop(label, g.width), muted, bg, o.Dim))
 	}

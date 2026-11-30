@@ -725,6 +725,7 @@ func (m *Model) proxyListKey(k tea.KeyPressMsg) bool {
 	distance := func(a, b int) int { return max(a-b, b-a) }
 	next := max(0, index)
 	if key == "home" {
+		m.scroll = min(m.scroll, list[0].Y)
 		next = 0
 	} else if key == "end" {
 		next = len(list) - 1
@@ -775,10 +776,7 @@ func (m *Model) openRootProxyGroup(gi int) {
 	}
 	// Keep the heading in place unless the member-range footer clips its name.
 	view := dashboardGeometry(m.dashboardOptions())
-	nameOffset := 0
-	if !m.compactProxyCards() {
-		nameOffset = 1
-	}
+	nameOffset := m.proxyHeaderPadding()
 	for _, hit := range m.targets {
 		if hit.ID == m.focus {
 			m.scroll += max(0, hit.Y+nameOffset+1-view.y-view.height)

@@ -1014,10 +1014,16 @@ def exercise_groups(preview, binary, output, args):
         preview.capture(terminal, output, "expanded-in-place-120x25", args)
 
         wheel_body(terminal)
-        terminal.wait(group_label)
-        assert not group_has_action(terminal, "PROXY", TEST_GROUP_ICON), "sticky label appeared with the heading still visible"
-        assert candidate_position(terminal, "US 01")[1] > 0, "sticky label appeared without the group's nodes"
+        _, sticky_y, sticky_icon_x, sticky_heading = group_header(terminal, "PROXY")
+        assert (sticky_y, sticky_icon_x) == (open_y, icon_x), "scrolling moved the pinned header"
+        assert sticky_heading.endswith(heading[heading.index("PROXY"):]), "the pinned header lost group fields or actions"
+        assert candidate_position(terminal, "US 01")[1] > sticky_y, "group members did not scroll below their header"
+        assert group_label not in terminal.screen.text(), "the pinned header has a duplicate text label"
         preview.capture(terminal, output, "sticky-scrolled-120x25", args)
+        group_action(terminal, "PROXY", words["proxies.sort.default"])
+        wait_until(terminal, lambda: sort_menu_item(terminal, words["proxies.sort.name"]), "the pinned sort button did not open its menu")
+        terminal.key(b"\x1b")
+        terminal.settle()
         wheel_body(terminal, down=False)
         assert group_header(terminal, "PROXY")[1] == first_y, "scrolling back did not restore the heading"
         assert group_label not in terminal.screen.text(), "sticky group label remained when the heading returned"
@@ -1027,7 +1033,7 @@ def exercise_groups(preview, binary, output, args):
         terminal.settle()
         assert group_header(terminal, "EMPTY")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "fixture did not scroll to later groups"
         assert not candidate_order(terminal), "fixture still contains nodes from the first group"
-        assert group_label not in terminal.screen.text(), "sticky group label remained after the last node"
+        assert not group_has_action(terminal, "PROXY", DISCLOSURE_EXPANDED), "pinned header remained after the last node"
         collapse_all(terminal, words)
         assert group_header(terminal, "PROXY")[1] == first_y, "collapse all did not restore the original directory row"
 
@@ -1097,7 +1103,7 @@ def exercise_groups(preview, binary, output, args):
         assert calls["tests"] >= 14 and calls["canceled"] > 0 and calls["max_tests"] <= 8, calls
         assert calls["selected"]["PROXY"] == "AUTO", calls
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS independent multi-group fixture: anchored expansion, sticky and narrow labels, sort, cross-group cancellation/stale isolation, collapse-all preserves testing; " + json.dumps(calls, ensure_ascii=False), flush=True)
+        print("PASS independent multi-group fixture: interactive pinned header, narrow group context, sort, cross-group cancellation/stale isolation, collapse-all preserves testing; " + json.dumps(calls, ensure_ascii=False), flush=True)
     except Exception:
         (output / "failed.txt").write_text(terminal.screen.text() + "\n")
         (output / "failed.ansi").write_bytes(terminal.raw)

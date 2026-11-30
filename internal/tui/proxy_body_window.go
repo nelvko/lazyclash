@@ -11,6 +11,7 @@ type proxyBodyPart struct {
 	block   dashboardBlock
 	group   int
 	members []int
+	header  dashboardBlock // Original inline heading for this grid, including its controls.
 }
 
 type proxyBodyLayout struct {
@@ -28,10 +29,42 @@ func (l *proxyBodyLayout) appendBlock(block dashboardBlock) {
 	l.total += len(block.lines)
 }
 
-func (l *proxyBodyLayout) appendGrid(group int, members []int) {
-	l.parts = append(l.parts, proxyBodyPart{y: l.total, group: group, members: members})
+func (l *proxyBodyLayout) appendGrid(group int, members []int, header dashboardBlock) {
+	l.parts = append(l.parts, proxyBodyPart{y: l.total, group: group, members: members, header: header})
 	rows := (len(members) + l.grid.columns - 1) / l.grid.columns
 	l.total += rows*l.grid.stride() - l.grid.rowGap
+}
+
+// Pin the inline heading at the top of the list until the end of its grid
+// pushes it offscreen. Return only the rows and controls that still fit.
+func (l proxyBodyLayout) pinnedHeader(start, height int) dashboardBlock {
+	for i, part := range l.parts {
+		header := part.header
+		h := len(header.lines)
+		if h == 0 || height <= h {
+			continue
+		}
+		if start <= part.y-l.memberGutter-h {
+			break
+		}
+		end := l.total
+		if i+1 < len(l.parts) {
+			end = l.parts[i+1].y
+		}
+		if start >= end {
+			continue
+		}
+		first := max(0, h-(end-start))
+		pinned := dashboardBlock{lines: header.lines[first:]}
+		for _, hit := range header.targets {
+			hit.Y -= first
+			if hit, ok := clipRegion(hit, 0, 0, l.width, h-first); ok {
+				pinned.targets = append(pinned.targets, hit)
+			}
+		}
+		return pinned
+	}
+	return dashboardBlock{}
 }
 
 func (l proxyBodyLayout) visibleRows(part proxyBodyPart, start, end, inset int) (int, int) {
@@ -102,7 +135,7 @@ func (m *Model) proxyTargets(width int, listOnly bool) []hitRegion {
 	return targets
 }
 
-func (m *Model) proxyBodyRange(layout proxyBodyLayout, start, end int) (stickyGroup, label string) {
+func (m *Model) proxyBodyRange(layout proxyBodyLayout, start, end int) string {
 	first, last, total, groups := 0, 0, 0, 0
 	for _, part := range layout.parts {
 		if len(part.members) == 0 {
@@ -113,15 +146,12 @@ func (m *Model) proxyBodyRange(layout proxyBodyLayout, start, end int) (stickyGr
 		if from < to {
 			if first == 0 {
 				first = total + from*layout.grid.columns + 1
-				if part.y-layout.memberGutter <= start {
-					stickyGroup = m.snapshot.Groups[part.group].Name
-				}
 			}
 			last = total + min(len(part.members), to*layout.grid.columns)
 		}
 		total += len(part.members)
 	}
-	return stickyGroup, proxyMemberRange(m.locale, first, last, total, groups, layout.width)
+	return proxyMemberRange(m.locale, first, last, total, groups, layout.width)
 }
 
 func proxyNodeWidths(width int) (rightPadding, contentWidth, valueWidth int) {

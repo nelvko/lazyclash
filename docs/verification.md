@@ -210,6 +210,12 @@ Linux/arm64 上隔离的 Mihomo/systemd 实例验证了静置时秒数递增、�
 
 专用 Linux/arm64 虚拟机中，真实 Mihomo/systemd 实例从「刚刚启动」跨过第一分钟，外部重启后 PID 变化，概览重新显示「刚刚启动」。真实启停、启动失败回读、终端缩放与临时服务清理均通过。Go 回归另覆盖整小时和整天的边界、过期观测、未知 PID、缺失或未来的启动时间。记录位于 `.test-artifacts/core-quiet-overview/`。
 
+## 代理组吸顶与折叠组测速（2026-11-30）
+
+在 120×25 和 160×40 真彩终端中，滚动展开组后，组头各列保留原来的位置。可以在吸顶组头打开排序菜单并按 Esc 返回，搜索框保持在组头上方。Go 测试另核对了新组顶出旧组时的点击范围，以及按 ↑ 时焦点节点在组头下方完整可见。[120×25 吸顶组头](../.test-artifacts/proxy-sticky-heading/directory/multi-group/sticky-scrolled-120x25.png) · [160×40 搜索与吸顶](../.test-artifacts/proxy-sticky-heading/search/zh-Hans/search-pinned-with-sticky-group.png)
+
+使用内存后端的 PTY 通过组头的闪电按钮启动并取消测速，验证折叠组保持收起。宽窄屏 Go 测试覆盖相同操作。[160×45 折叠组测速](../.test-artifacts/proxy-sticky-heading/icon/collapsed-testing-160x45.png)
+
 ## 展开组头的悬停高亮（2026-11-23）
 
 160×45 终端中的展开组头包含三行。名称行上下各有一行可点击的留白。PTY 检查了整行悬停底色，并分别点击组头下缘和下一行间隔，只有前者会折叠该组。80×24 和 120×18 的终端仍使用紧凑组头。滚动测试覆盖了组头下缘仍可见、只剩间隔以及首排节点文字开始可见时的吸顶和成员范围。

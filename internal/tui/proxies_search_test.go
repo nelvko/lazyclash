@@ -129,69 +129,112 @@ func TestProxiesEnteringGroupRevealsCurrentNodeWithoutSelecting(t *testing.T) {
 	}
 }
 
-func TestProxiesStickyGroupFollowsVisibleMembersWithoutMovingFocus(t *testing.T) {
-	m, _ := proxiesModel(t, 160, 36)
-	m.snapshot.Groups = []mihomo.Group{
-		{Name: "first", Type: "Selector", All: []string{"one", "two", "three", "four", "five", "six"}, Now: "one"},
-		{Name: "second", Type: "Selector", Now: "tail-00"},
-	}
-	for i := range 42 {
-		m.snapshot.Groups[1].All = append(m.snapshot.Groups[1].All, fmt.Sprintf("tail-%02d", i))
-	}
-	setProxyTestGroup(&m, "first")
-	m.expandProxyGroup("second")
-	m.focus = "node.0.0"
-	m.proxies.testGroup, m.proxies.testStatus, m.proxies.testStatusVisible = "first", "done", true
-	m.proxies.completed, m.proxies.total = 6, 6
-	hits := m.contentTargets()
-	first := listSearchTarget(t, hits, "group.0")
-	second := listSearchTarget(t, hits, "group.1")
-	lastMember := listSearchTarget(t, hits, "node.0.5")
-	lastTextRow := lastMember.Y + lastMember.H - 2
-	g := dashboardGeometry(m.dashboardOptions())
-	for _, state := range []struct {
-		name  string
-		row   int
-		group string
-	}{
-		{"at top", 0, ""},
-		{"heading partly visible", first.Y + first.H - 1, ""},
-		{"first heading offscreen", first.Y + first.H, "first"},
-		{"last visible first-group member", lastTextRow, "first"},
-		{"only lower edge of first group", lastTextRow + 1, ""},
-		{"second heading visible", second.Y, ""},
-		{"second heading offscreen", second.Y + second.H, "second"},
-		{"back to first heading", first.Y, ""},
-	} {
-		t.Run(state.name, func(t *testing.T) {
-			m.scroll = state.row
+func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
+	for _, height := range []int{24, 36} {
+		t.Run(fmt.Sprint(height), func(t *testing.T) {
+			m, _ := proxiesModel(t, 160, height)
+			for gi := range 2 {
+				group := &m.snapshot.Groups[gi]
+				for i := range 80 {
+					group.All = append(group.All, fmt.Sprintf("member-%d-%02d", gi, i))
+				}
+				m.expandProxyGroup(group.Name)
+			}
+			m.focus = "node.0.1"
+			m.proxies.testGroup, m.proxies.testStatus, m.proxies.testStatusVisible = "PROXY", "done", true
+			m.proxies.completed, m.proxies.total = 6, 6
+			g := dashboardGeometry(m.dashboardOptions())
+			hits := m.contentTargets()
+			headingRow := func(y int) string {
+				return ansi.Cut(strings.Split(m.screen, "\n")[y], g.x, g.x+g.width)
+			}
+			for _, gi := range []int{0, 1, 0} {
+				id := fmt.Sprintf("group.%d", gi)
+				sortID := fmt.Sprintf("proxies.sort.%d", gi)
+				testID := fmt.Sprintf("proxies.test.%d", gi)
+				heading := listSearchTarget(t, hits, id)
+				m.scroll = heading.Y
+				m.layout()
+				sort := findTarget(t, m, sortID)
+				test := findTarget(t, m, testID)
+				inline := findTarget(t, m, id)
+				want := headingRow(sort.Y)
+				m.scroll = heading.Y + 1
+				m.layout()
+				if got := findTarget(t, m, sortID); got.Y != sort.Y || headingRow(got.Y) != want {
+					t.Fatalf("group %d did not stick as soon as its top scrolled away", gi)
+				}
+				offset := listSearchTarget(t, hits, fmt.Sprintf("node.%d.16", gi)).Y
+				m.scroll = offset
+				m.layout()
+				if m.scroll != offset || m.focus != "node.0.1" {
+					t.Fatalf("scroll to group %d moved the viewport or focus: offset=%d focus=%s", gi, m.scroll, m.focus)
+				}
+				pinned := findTarget(t, m, sortID)
+				if got := headingRow(pinned.Y); got != want {
+					t.Fatalf("pinned group %d header differs from its inline row:\n got %s\nwant %s", gi, got, want)
+				}
+				group := findTarget(t, m, id)
+				delay := findTarget(t, m, testID)
+				if pinned != sort || delay != test || group != inline {
+					t.Fatalf("pinned group controls lost their columns: group=%+v sort=%+v test=%+v", group, pinned, delay)
+				}
+				for _, hit := range m.targets {
+					if strings.HasPrefix(hit.ID, "node.") && hit.Y < group.Y+group.H {
+						t.Fatalf("node target overlaps the pinned heading: %+v above %+v", hit, pinned)
+					}
+				}
+				if gi == 1 && hasAction(m.targets, "group.0") {
+					t.Fatal("scrolling into the second group left the first header pinned")
+				}
+			}
+			second := listSearchTarget(t, hits, "group.1")
+			m.scroll = second.Y - 1
 			m.layout()
-			if m.scroll != state.row || m.focus != "node.0.0" {
-				t.Fatalf("scroll fixture lost offset or focus: scroll=%d want=%d focus=%s", m.scroll, state.row, m.focus)
+			if hasAction(m.targets, "proxies.sort.0") || findTarget(t, m, "group.1").Y != g.y+1 {
+				t.Fatal("first group controls remained over the incoming second heading")
 			}
-			if got := dashboardGeometry(m.dashboardOptions()); got.y != g.y || got.height != g.height {
-				t.Fatalf("sticky context changed the viewport: got y=%d h=%d, want y=%d h=%d", got.y, got.height, g.y, g.height)
-			}
-			plain := ansi.Strip(m.screen)
-			for _, group := range []string{"first", "second"} {
-				label := m.tr("proxies.search_group", group)
-				if strings.Contains(plain, label) != (group == state.group) {
-					t.Fatalf("at offset %d, want sticky group %q, checked label %q", m.scroll, state.group, label)
-				}
-			}
-			if state.group != "" {
-				node := "node.0.0"
-				if state.group == "second" {
-					node = "node.1.0"
-				} else if state.row == lastTextRow {
-					node = lastMember.ID
-				}
-				hit := findTarget(t, m, node)
-				if hit.Y < g.y || hit.Y+hit.H > g.y+g.height {
-					t.Fatalf("sticky member outside body: target=%+v top=%d height=%d", hit, g.y, g.height)
-				}
+			m.focus = "group.0"
+			m.revealContentFocus()
+			m.layout()
+			if got := findTarget(t, m, m.focus); got.H != listSearchTarget(t, hits, m.focus).H {
+				t.Fatal("keyboard focus stayed on the outgoing heading's padding")
 			}
 		})
+	}
+}
+
+func TestProxiesStickyGroupActionsUsePinnedPosition(t *testing.T) {
+	m := proxyHoverModel(t, 100)
+	m.focus = "node.0.1"
+	m.scroll = listSearchTarget(t, m.contentTargets(), "node.0.36").Y
+	m.layout()
+	sort := findTarget(t, m, "proxies.sort.0")
+	offset := m.scroll
+	m, _ = click(m, sort)
+	if !m.menu.dropdownOpen(sort.ID) || m.menu.anchor.X != sort.X || m.menu.anchor.Y != sort.Y || m.scroll != offset {
+		t.Fatalf("sort did not open at its pinned button: anchor=%+v want=%+v offset=%d want=%d", m.menu.anchor, sort, m.scroll, offset)
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.menu.open || m.scroll != offset {
+		t.Fatalf("dismissing the menu lost the pinned position: offset=%d want=%d", m.scroll, offset)
+	}
+	m, _ = click(m, findTarget(t, m, "group.0"))
+	if m.proxyGroupExpanded("PROXY") || hasAction(m.targets, "node.0.0") || !hasAction(m.targets, "group.0") {
+		t.Fatal("clicking the pinned heading did not fold the group and restore its inline heading")
+	}
+}
+
+func TestProxiesUpRevealsWholeCardBelowStickyGroup(t *testing.T) {
+	m := proxyHoverModel(t, 100)
+	want := listSearchTarget(t, m.contentTargets(), "node.0.36")
+	m.focus, m.scroll = "node.0.40", want.Y
+	m.layout()
+	m, _ = update(m, special(tea.KeyUp))
+	hit := findTarget(t, m, want.ID)
+	heading := findTarget(t, m, "group.0")
+	if m.focus != want.ID || hit.Y < heading.Y+heading.H || hit.H != want.H {
+		t.Fatalf("up did not reveal the focused card below the pinned heading: focus=%s card=%+v heading=%+v", m.focus, hit, heading)
 	}
 }
 
@@ -211,9 +254,8 @@ func TestProxiesStickyGroupClampsAfterContentShrinks(t *testing.T) {
 	}
 	m.layout()
 	plain := ansi.Strip(m.screen)
-	if m.scroll != 0 || strings.Contains(plain, m.tr("proxies.search_group", "first")) ||
-		strings.Contains(plain, m.tr("proxies.search_group", "second")) {
-		t.Fatal("a stale offset showed a sticky label even though the shortened body fits")
+	if m.scroll != 0 || strings.Count(plain, "first") != 1 || strings.Count(plain, "second") != 1 {
+		t.Fatal("a stale offset hid or duplicated a header after the shortened body fit")
 	}
 }
 

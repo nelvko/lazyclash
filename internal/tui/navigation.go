@@ -166,9 +166,25 @@ func (m *Model) bodyListKey(k tea.KeyPressMsg) bool {
 }
 
 func (m *Model) revealBodyTarget(hit hitRegion) {
-	height := max(1, dashboardGeometry(m.dashboardOptions()).height)
-	if hit.Y < m.scroll {
-		m.scroll = hit.Y
+	g := dashboardGeometry(m.dashboardOptions())
+	height := max(1, g.height)
+	inset := 0
+	if m.page == "proxies" && !m.proxiesNarrow() && m.scroll > 0 {
+		if strings.HasPrefix(proxyCardFocus(hit.ID), "node.") {
+			// Leave room for the group heading when moving up through its grid.
+			inset = min(1+2*m.proxyHeaderPadding(), max(0, height-hit.H))
+		} else if hit.Y < m.scroll {
+			layout := m.layoutProxiesBody(g.width)
+			start := min(m.scroll, max(0, layout.total-height))
+			for _, action := range layout.pinnedHeader(start, height).targets {
+				if action.ID == hit.ID && action.H == hit.H {
+					return
+				}
+			}
+		}
+	}
+	if hit.Y-inset < m.scroll {
+		m.scroll = max(0, hit.Y-inset)
 	}
 	if hit.Y+hit.H > m.scroll+height {
 		m.scroll = max(0, hit.Y+hit.H-height)

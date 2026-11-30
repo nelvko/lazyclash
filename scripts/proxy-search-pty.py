@@ -100,10 +100,11 @@ def expanded_restoration(terminal, proxy, preview, output, words, args):
     terminal.settle()
     proxy.open_group(terminal, "PROXY")
     proxy.open_group(terminal, "AUTO")
+    auto_y = proxy.group_header(terminal, "AUTO")[1]
     terminal.key(b"\x1b[F")
     terminal.settle()
     before = view_context(terminal, proxy, words)
-    assert "PROXY" not in visible_groups(terminal, proxy), "restoration fixture did not scroll away from the first group"
+    assert proxy.group_header(terminal, "AUTO")[1] < auto_y, "restoration fixture did not scroll toward the last group"
     last_group = visible_groups(terminal, proxy)[-1]
     assert re.search(r"›\s*" + re.escape(last_group) + r"\b", proxy.group_header(terminal, last_group)[3]), "End did not focus the last group"
     preview.capture(terminal, output, "before-search-scrolled", args)
@@ -111,9 +112,15 @@ def expanded_restoration(terminal, proxy, preview, output, words, args):
     open_search(terminal, proxy, words, "slash")
     placeholder = words["proxies.search_placeholder"]
     search_y = next(y for y, row in enumerate(terminal.screen.cells) if placeholder in "".join(row))
+    heading_x, heading_y, arrow_x, heading = proxy.group_header(terminal, "PROXY")
+    node_y = proxy.candidate_position(terminal, "US 01")[1]
     proxy.wheel_body(terminal)
-    assert words["proxies.search_group"] % "PROXY" in terminal.screen.text(), "scrolling matching nodes did not expose the sticky group name"
-    assert placeholder in "".join(terminal.screen.cells[search_y]), "sticky group name moved the pinned search field"
+    pinned_x, pinned_y, pinned_arrow, pinned = proxy.group_header(terminal, "PROXY")
+    assert (pinned_x, pinned_y, pinned_arrow) == (heading_x, heading_y, arrow_x) and pinned_y > search_y, (
+        "the pinned group header moved relative to the search field")
+    assert pinned.endswith(heading[heading.index("PROXY"):]), "the pinned search result lost group fields or actions"
+    assert pinned_y < proxy.candidate_position(terminal, "US 01")[1] < node_y, "the matching nodes did not scroll below their header"
+    assert placeholder in "".join(terminal.screen.cells[search_y]), "scrolling moved the pinned search field"
     preview.capture(terminal, output, "search-pinned-with-sticky-group", args)
     paste_query(terminal, "YouTube")
     assert visible_groups(terminal, proxy) == ["YouTube"], "group-name search retained unrelated groups"

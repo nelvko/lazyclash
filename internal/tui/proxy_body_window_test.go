@@ -26,8 +26,11 @@ func TestProxyWindowMatchesFullBody(t *testing.T) {
 				full.BodyTop = m.proxiesFixedToolbar(full)
 			}
 			lines := strings.Count(full.Body, "\n") + 1
+			layout := m.layoutProxiesBody(g.width)
 			for _, offset := range []int{0, 1, 2, 3, 4, 17, lines / 2, max(0, lines-g.height-1), lines} {
 				m.scroll, full.Scroll = offset, offset
+				start := min(offset, max(0, lines-g.height))
+				full.BodyPinned = layout.pinnedHeader(start, g.height)
 				window := full
 				m.populatePageBody(&window)
 				want, wantHits, wantTotal := renderDashboard(full)
@@ -43,32 +46,32 @@ func TestProxyWindowMatchesFullBody(t *testing.T) {
 
 func TestProxyMemberRangeCountsVisibleCardRowsAndSkipsGaps(t *testing.T) {
 	type viewport struct {
-		name           string
-		start, end     int // offsets from the first card
-		group, members string
+		name       string
+		start, end int // offsets from the first card
+		members    string
 	}
 	for _, mode := range []struct {
 		profile colorprofile.Profile
 		windows []viewport
 	}{
 		{colorprofile.TrueColor, []viewport{
-			{"heading above visible names", -1, 2, "", "1–4 / 8"},
-			{"top edge only", 0, 1, "", ""},
-			{"edge above visible names", 0, 2, "PROXY", "1–4 / 8"},
-			{"name only", 1, 2, "PROXY", "1–4 / 8"},
-			{"protocol only", 2, 3, "PROXY", "1–4 / 8"},
-			{"two adjacent edges only", 3, 5, "", ""},
-			{"last edge at viewport bottom", 1, 5, "PROXY", "1–4 / 8"},
-			{"first edge at viewport top", 3, 6, "PROXY", "5–8 / 8"},
+			{"heading above visible names", -1, 2, "1–4 / 8"},
+			{"top edge only", 0, 1, ""},
+			{"edge above visible names", 0, 2, "1–4 / 8"},
+			{"name only", 1, 2, "1–4 / 8"},
+			{"protocol only", 2, 3, "1–4 / 8"},
+			{"two adjacent edges only", 3, 5, ""},
+			{"last edge at viewport bottom", 1, 5, "1–4 / 8"},
+			{"first edge at viewport top", 3, 6, "5–8 / 8"},
 		}},
 		{colorprofile.ASCII, []viewport{
-			{"heading above visible names", -2, 1, "", "1–4 / 8"},
-			{"gutter only", -1, 0, "", ""},
-			{"gutter above visible names", -1, 1, "PROXY", "1–4 / 8"},
-			{"name only", 0, 1, "PROXY", "1–4 / 8"},
-			{"protocol only", 1, 2, "PROXY", "1–4 / 8"},
-			{"row gap only", 2, 3, "", ""},
-			{"row gap at viewport top", 2, 4, "PROXY", "5–8 / 8"},
+			{"heading above visible names", -2, 1, "1–4 / 8"},
+			{"gutter only", -1, 0, ""},
+			{"gutter above visible names", -1, 1, "1–4 / 8"},
+			{"name only", 0, 1, "1–4 / 8"},
+			{"protocol only", 1, 2, "1–4 / 8"},
+			{"row gap only", 2, 3, ""},
+			{"row gap at viewport top", 2, 4, "5–8 / 8"},
 		}},
 	} {
 		m, _ := proxiesModel(t, 160, 40)
@@ -84,11 +87,8 @@ func TestProxyMemberRangeCountsVisibleCardRowsAndSkipsGaps(t *testing.T) {
 				if tc.members != "" {
 					label = m.tr("proxies.range.group", tc.members)
 				}
-				if gotGroup, gotLabel := m.proxyBodyRange(layout, start, end); gotGroup != tc.group || gotLabel != label {
-					t.Fatalf("viewport shows sticky group %q and range %q, want %q and %q", gotGroup, gotLabel, tc.group, label)
-				}
-				if group := proxyStickyGroup(m.snapshot.Groups, hits, start, end-start); group != tc.group {
-					t.Fatalf("full body shows sticky group %q, want %q", group, tc.group)
+				if got := m.proxyBodyRange(layout, start, end); got != label {
+					t.Fatalf("viewport shows range %q, want %q", got, label)
 				}
 				if got := proxyVisibleRange(m.locale, hits, start, end-start, width); got != label {
 					t.Fatalf("full body shows range %q, want %q", got, label)

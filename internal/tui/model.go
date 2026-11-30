@@ -1976,10 +1976,12 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 		layout := m.layoutProxiesBody(g.width)
 		start := min(m.scroll, max(0, layout.total-g.height))
 		end := min(layout.total, start+g.height)
-		body := m.paintProxiesBody(layout, start, end)
+		o.BodyPinned = layout.pinnedHeader(start, g.height)
+		bodyStart := start + len(o.BodyPinned.lines)
+		body := m.paintProxiesBody(layout, bodyStart, end)
 		o.Body, o.BodyTargets = strings.Join(body.lines, "\n"), body.targets
-		o.BodyStart, o.BodyTotal = start, layout.total
-		o.ProxyStickyGroup, o.ProxyRangeLabel = m.proxyBodyRange(layout, start, end)
+		o.BodyStart, o.BodyTotal = bodyStart, layout.total
+		o.ProxyRangeLabel = m.proxyBodyRange(layout, bodyStart, end)
 		return
 	}
 	o.Body, o.BodyTargets = m.pageBody(g.width)

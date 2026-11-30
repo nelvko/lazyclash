@@ -17,6 +17,13 @@ func (m *Model) compactProxyCards() bool {
 	return m.proxiesNarrow() || m.height <= proxyCompactMaxHeight
 }
 
+func (m *Model) proxyHeaderPadding() int {
+	if m.compactProxyCards() {
+		return 0
+	}
+	return 1
+}
+
 func (m *Model) proxyCardPadding() int {
 	if m.compactProxyCards() || m.buttonPlain() {
 		return 0
