@@ -386,24 +386,24 @@ func (m *Model) proxyGroupsForMode() int {
 	return len(m.proxyGroups(""))
 }
 
-func (m *Model) proxyDelayLabel(group, node string) (string, string) {
+func (m *Model) proxyDelayLabel(group, node string) (label, foreground string, alignToIcon bool) {
 	if !m.proxyTestable(group, node) {
-		return "—", muted
+		return "—", muted, false
 	}
 	switch m.proxyNodeTestState(group, node) {
 	case "testing":
-		return m.proxies.spinner.View(), muted
+		return m.proxies.spinner.View(), text, true
 	case "queued":
-		return m.tr("proxies.queued"), muted
+		return m.proxies.spinner.View(), muted, true
 	}
 	if m.proxies.testing {
 		key, path := proxyResultKey(group, node), m.proxyPathKey(group, node)
 		if m.proxies.inflight[key] && m.proxies.inflightPaths[key] == path {
-			return m.proxies.spinner.View(), muted
+			return m.proxies.spinner.View(), text, true
 		}
 		for _, target := range m.proxies.queue {
 			if target.group == group && target.node == node && target.path == path {
-				return m.tr("proxies.queued"), muted
+				return m.proxies.spinner.View(), muted, true
 			}
 		}
 	}
@@ -414,13 +414,13 @@ func (m *Model) proxyDelayLabel(group, node string) (string, string) {
 		if r.Delay >= 150 {
 			color = warning
 		}
-		return fmt.Sprintf("%d ms", r.Delay), color
+		return strconv.Itoa(r.Delay), color, true
 	case "timeout":
-		return m.tr("proxies.timeout"), errorColor
+		return m.tr("proxies.timeout"), errorColor, false
 	case "failed":
-		return m.tr("proxies.test_failed"), errorColor
+		return m.tr("proxies.test_failed"), errorColor, false
 	default:
-		return iconTestAll, muted
+		return iconTestAll, muted, false
 	}
 }
 
@@ -468,18 +468,18 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 	// Keep room for the name on narrow screens. The actual value takes only
 	// the cells it displays, and the summary has its own width budget.
 	testable := m.proxyTestable(group.Name, node)
-	layout.value, layout.color = m.proxyDelayLabel(group.Name, node)
+	value, color, alignToIcon := m.proxyDelayLabel(group.Name, node)
 	if m.busy && m.proxies.pendingGroup == group.Name && m.proxies.pendingNode == node {
-		layout.value, layout.color = m.tr("proxies.switching"), accent
+		value, color, alignToIcon = m.tr("proxies.switching"), accent, false
 	}
-	// Align the first painted cell of each icon with the wide lightning glyph.
-	// Only the cells occupied by the icon are interactive.
+	// The spinner and the final digit share the arrow's column.
+	// Their trailing padding belongs to the card's hit region.
 	iconWidth := min(ansi.StringWidth(iconTestAll), contentWidth/2)
-	layout.value = cellCrop(layout.value, contentWidth/2)
+	layout.value, layout.color = cellCrop(value, contentWidth/2), color
 	valueWidth := ansi.StringWidth(layout.value)
 	delayWidth := valueWidth
-	if valueWidth < iconWidth && layout.value == m.proxies.spinner.View() {
-		delayWidth = iconWidth
+	if alignToIcon {
+		delayWidth += iconWidth - 1
 	}
 	layout.delay = hitRegion{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - delayWidth, Y: padding, W: valueWidth, H: 1}
 	layout.nameWidth = contentWidth - delayWidth - gap

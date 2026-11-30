@@ -463,12 +463,12 @@ def delay_position(terminal, name, label):
     left, y, right = card_bounds(terminal, name)
     row = terminal.screen.cells[y]
     start, end = left + CARD_INSET, right - CARD_INSET
-    if len(label) == 1 and label in MINI_DOT_SPINNER_FRAMES:
+    if label.isdecimal() or (len(label) == 1 and label in MINI_DOT_SPINNER_FRAMES):
         end -= CARD_ICON_WIDTH - 1
     cells = row[start:end]
     line = "".join(cells)
     assert row[end:right] == [" "] * (right - end) and line.endswith(" " + label), (
-        "delay is not right-aligned with matching side insets: %s %r, expected %r" % (name, row[left:right], label))
+        "delay does not end in its expected column: %s %r, expected %r" % (name, row[left:right], label))
     # Map text back to terminal columns, retaining wide glyph continuation cells.
     x = start + cell_offset(cells, len(line) - len(label))
     return x, y, end
@@ -498,18 +498,19 @@ def delay_spinner_frame(terminal, name):
     return frame
 
 
-def wait_delay_spinner(terminal, name, previous=None):
+def wait_delay_spinner(terminal, name, previous=None, *, shared_with=()):
     frame = None
 
     def ready():
         nonlocal frame
         try:
             frame = delay_spinner_frame(terminal, name)
+            return frame != previous and all(delay_spinner_frame(terminal, member) == frame for member in shared_with)
         except AssertionError:
             return False
-        return frame != previous
 
-    wait_until(terminal, ready, "%s did not display a new MiniDot spinner frame" % name, timeout=3)
+    names = ", ".join((name, *shared_with))
+    wait_until(terminal, ready, "%s did not display the expected MiniDot spinner frame" % names, timeout=3)
     return frame
 
 
@@ -837,33 +838,29 @@ def exercise(preview, binary, output, language, profile, args):
         end = time.monotonic() + 0.25
         while time.monotonic() < end:
             terminal.read(0.05)
-        assert "777 ms" not in terminal.screen.text(), "canceled result reached current view"
+        assert not re.search(r"(?<!\S)777(?!\S)", terminal.screen.text()), "canceled result reached current view"
         preview.capture(terminal, output, "measurement-canceled", args)
         terminal.key(b"t")
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline progress after retry")
-        queued = words["proxies.queued"]
-        first_frame = wait_delay_spinner(terminal, "HK 01")
-        wait_delay_spinner(terminal, "HK 01", previous=first_frame)
-        wait_delay(terminal, "DIRECT", queued)
-        frame = delay_spinner_frame(terminal, "HK 01")
-        other_frame = delay_spinner_frame(terminal, "HK 02")
+        first_frame = wait_delay_spinner(terminal, "HK 01", shared_with=("HK 02", "DIRECT"))
+        frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame, shared_with=("HK 02", "DIRECT"))
         if profile != "no-color":
-            assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "cfd5df", 188))
-            assert_delay_color(terminal, "HK 02", other_frame, terminal_color(preview, profile, "a9afbc", 249))
-            assert_delay_color(terminal, "DIRECT", queued, terminal_color(preview, profile, "a9afbc", 249))
+            assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "d8dee9", 253))
+            assert_delay_color(terminal, "HK 02", frame, terminal_color(preview, profile, "d8dee9", 253))
+            assert_delay_color(terminal, "DIRECT", frame, terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "measurement-running", args)
         wait_group_finished(terminal, words, "PROXY")
-        terminal.wait("211 ms")
+        wait_delay(terminal, "US 01", "211")
         terminal.wait(words["proxies.timeout"])
-        wait_delay(terminal, "DIRECT", "23 ms")
+        wait_delay(terminal, "DIRECT", "23")
         terminal.settle()
         after = candidate_order(terminal)
         assert after == before, "measurement silently reordered candidates: %r -> %r" % (before, after)
-        assert "777 ms" not in terminal.screen.text(), "late canceled value leaked into completed result"
+        assert not re.search(r"(?<!\S)777(?!\S)", terminal.screen.text()), "late canceled value leaked into completed result"
         if profile != "no-color":
             soft_red = terminal_color(preview, profile, "f28d92", 210)
-            assert_delay_color(terminal, "HK 01", "45 ms", terminal_color(preview, profile, "b8dfb3", 157))
-            assert_delay_color(terminal, "US 01", "211 ms", terminal_color(preview, profile, "f9ae58", 215))
+            assert_delay_color(terminal, "HK 01", "45", terminal_color(preview, profile, "b8dfb3", 157))
+            assert_delay_color(terminal, "US 01", "211", terminal_color(preview, profile, "f9ae58", 215))
             assert_delay_color(terminal, "SG 01", words["proxies.timeout"], soft_red)
             assert_delay_color(terminal, "AUTO", words["proxies.test_failed"], soft_red)
         preview.capture(terminal, output, "measurement-complete", args)
@@ -897,7 +894,8 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.resize(width, height)
             terminal.settle()
             terminal.wait("HK 01")
-            terminal.wait("ms")
+            wait_until(terminal, lambda: re.search(r"\bHK 01 +45\b", terminal.screen.text()),
+                       "HK 01 lost its latency after resizing")
             assert_proxy_header(terminal, words)
             observed = assert_card_spacing(terminal, profile)
             assert observed == columns, "%dx%d grid shows %d columns, expected %d" % (width, height, observed, columns)
@@ -1297,7 +1295,7 @@ def exercise_groups(preview, binary, output, args):
         preview.capture(terminal, output, "cross-group-testing", args)
         wait_group_finished(terminal, words, "AUTO")
         terminal.settle()
-        assert "777 ms" not in terminal.screen.text(), "old group test generation published a late result"
+        assert not re.search(r"(?<!\S)777(?!\S)", terminal.screen.text()), "old group test generation published a late result"
 
         collapse_all(terminal, words)
         heading_y = group_header(terminal, "PROXY")[1]
@@ -1311,7 +1309,7 @@ def exercise_groups(preview, binary, output, args):
         assert all(group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_COLLAPSED) for name in ("PROXY", "AUTO")), "collapse all left a group open"
         wait_group_finished(terminal, words, "PROXY")
         terminal.settle()
-        assert "777 ms" not in terminal.screen.text(), "collapse all admitted an old generation's result"
+        assert not re.search(r"(?<!\S)777(?!\S)", terminal.screen.text()), "collapse all admitted an old generation's result"
         preview.capture(terminal, output, "all-collapsed-testing-complete", args)
         group_action(terminal, "AUTO", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4), "collapsed group's test button did not start a round")
@@ -1359,8 +1357,8 @@ def exercise_node_delay(preview, binary, output, args):
         terminal.wait("Hysteria2")
         terminal.settle()
         untested = TEST_GROUP_ICON
-        failed, queued = words["proxies.test_failed"], words["proxies.queued"]
-        values = {"AUTO": untested, "HK 01": "42 ms", "HK 02": "36 ms", "JP 01": "81 ms",
+        failed = words["proxies.test_failed"]
+        values = {"AUTO": untested, "HK 01": "42", "HK 02": "36", "JP 01": "81",
                   "SG 01": untested, "US 01": untested, "DIRECT": untested, "REJECT": "—"}
         for name, label in values.items():
             delay_position(terminal, name, label)
@@ -1384,35 +1382,38 @@ def exercise_node_delay(preview, binary, output, args):
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "click beside the arrow entered its group"
 
         # Existing and new values use the same independent, repeatable action.
-        for expected in ("45 ms", "46 ms"):
+        for expected in ("45", "46"):
             click_delay(terminal, "HK 01", values["HK 01"])
             first_frame = wait_delay_spinner(terminal, "HK 01")
-            if expected == "45 ms":
+            spinner_x, _, _ = delay_position(terminal, "HK 01", first_frame)
+            if expected == "45":
                 frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame)
-                meta_x, node_y = candidate_position(terminal, "HK 01")
-                assert_delay_color(terminal, "HK 01", frame, terminal.screen.styles[node_y + 1][meta_x][0])
+                assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "d8dee9", 253))
                 delay_position(terminal, "AUTO", untested)
                 preview.capture(terminal, output, "individual-test-spinner", args)
             wait_delay(terminal, "HK 01", expected)
+            _, _, right = delay_position(terminal, "HK 01", expected)
+            assert right - 1 == spinner_x, "completed latency shifted right of the spinner"
             values["HK 01"] = expected
         click_delay(terminal, "US 01", untested)
         wait_delay_spinner(terminal, "US 01")
-        wait_delay(terminal, "US 01", "211 ms")
-        values["US 01"] = "211 ms"
+        wait_delay(terminal, "US 01", "211")
+        values["US 01"] = "211"
 
         # A reference's delay retries failures without browsing or selecting it.
         for _ in range(2):
             click_delay(terminal, "AUTO", values["AUTO"])
             frame = wait_delay_spinner(terminal, "AUTO")
             spinner_x, row, _ = delay_position(terminal, "AUTO", frame)
+            assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "d8dee9", 253))
             assert spinner_x == x and terminal.screen.cells[row + 1][x] == ENTER_PROXY_GROUP, (
                 "reference arrow and spinner start in different columns")
             wait_delay(terminal, "AUTO", failed)
             values["AUTO"] = failed
         click_delay(terminal, "DIRECT", untested)
         wait_delay_spinner(terminal, "DIRECT")
-        wait_delay(terminal, "DIRECT", "23 ms")
-        values["DIRECT"] = "23 ms"
+        wait_delay(terminal, "DIRECT", "23")
+        values["DIRECT"] = "23"
         click_delay(terminal, "REJECT", values["REJECT"])
         terminal.settle()
         assert chosen(terminal, "AUTO"), "delay click changed the selected proxy"
@@ -1428,11 +1429,12 @@ def exercise_node_delay(preview, binary, output, args):
             x, y, right = delay_position(terminal, name, values[name])
             click_cell(terminal, (x + right) // 2, y)
         hover_cell(terminal, 0, 0)
-        wait_delay(terminal, "DIRECT", queued)
-        assert_delay_color(terminal, "AUTO", queued, terminal_color(preview, profile, "cfd5df", 188))
-        assert_delay_color(terminal, "DIRECT", queued, terminal_color(preview, profile, "a9afbc", 249))
+        frame = wait_delay_spinner(terminal, "DIRECT", shared_with=("AUTO", "HK 01"))
+        assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "d8dee9", 253))
+        assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "cfd5df", 188))
+        assert_delay_color(terminal, "DIRECT", frame, terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "individual-tests-queued", args)
-        wait_delay(terminal, "DIRECT", "24 ms")
+        wait_delay(terminal, "DIRECT", "24")
         wait_delay(terminal, "AUTO", failed)
         assert_delay_color(terminal, "AUTO", failed, terminal_color(preview, profile, "f8b5b8", 224))
         terminal.exit()

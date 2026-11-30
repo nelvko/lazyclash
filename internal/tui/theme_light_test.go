@@ -66,19 +66,16 @@ func TestLightThemeProxyCardsKeepMetadataAndDelayColors(t *testing.T) {
 	m.hover = "node.0.2"
 	m.layout()
 	screen := themeViewCells(m)
-	for _, tc := range []struct{ index, protocol, delayColor, background string }{
-		{"0.1", "S", mistGreen, mistSelection},
-		{"0.2", "T", mistAmber, "#d9e3eb"},
-		{"0.3", "V", mistGreen, mistCard},
+	for _, tc := range []struct{ index, protocol, lastDigit, delayColor, background string }{
+		{"0.1", "S", "2", mistGreen, mistSelection},
+		{"0.2", "T", "0", mistAmber, "#d9e3eb"},
+		{"0.3", "V", "1", mistGreen, mistCard},
 	} {
 		card := findTarget(t, m, "node."+tc.index)
 		delay := findTarget(t, m, "proxies.delay."+tc.index)
 		meta := screen.CellAt(card.X+2, delay.Y+1)
 		value := screen.CellAt(delay.X+delay.W-1, delay.Y)
-		for x := delay.X + delay.W - 2; x >= delay.X && value.Content == " "; x-- {
-			value = screen.CellAt(x, delay.Y)
-		}
-		if meta.Content != tc.protocol || value.Content != "s" {
+		if meta.Content != tc.protocol || value.Content != tc.lastDigit {
 			t.Fatalf("node %s: expected protocol and latency cells, got %q and %q", tc.index, meta.Content, value.Content)
 		}
 		expectThemeColor(t, "protocol", meta.Style.Fg, mistMuted)

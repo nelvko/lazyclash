@@ -25,7 +25,7 @@ func TestProxiesLatencyResultColors(t *testing.T) {
 		m.proxies.results[proxyResultKey("PROXY", "HK 01")] = proxyMeasurement{
 			result: mihomo.ProxyDelay{State: tc.state, Delay: tc.delay}, path: m.proxyPathKey("PROXY", "HK 01"),
 		}
-		if _, color := m.proxyDelayLabel("PROXY", "HK 01"); color != tc.color {
+		if _, color, _ := m.proxyDelayLabel("PROXY", "HK 01"); color != tc.color {
 			t.Errorf("state=%s delay=%d color=%s, want %s", tc.state, tc.delay, color, tc.color)
 		}
 	}
@@ -43,8 +43,8 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 		{name: "slow", result: "success", delay: 150, emphasized: proxyNodeEmphasizedSlow},
 		{name: "timeout", result: "timeout", emphasized: proxyNodeEmphasizedError},
 		{name: "failed", result: "failed", emphasized: proxyNodeEmphasizedError},
-		{name: "testing", emphasized: proxyNodeEmphasizedMeta, icon: true},
-		{name: "queued", emphasized: proxyNodeEmphasizedMeta},
+		{name: "testing", emphasized: text, icon: true},
+		{name: "queued", emphasized: proxyNodeEmphasizedMeta, icon: true},
 	}
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, state := range states {
@@ -72,15 +72,23 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 						}
 					}
 					defer m.stopProxyTests()
-					label, foreground := m.proxyDelayLabel("PROXY", "HK 01")
-					if state.icon && foreground != muted {
-						t.Fatalf("delay icon uses foreground %s, want %s", foreground, muted)
+					label, foreground, _ := m.proxyDelayLabel("PROXY", "HK 01")
+					if state.icon {
+						wantForeground := muted
+						if state.name == "testing" {
+							wantForeground = text
+						}
+						if foreground != wantForeground {
+							t.Fatalf("delay icon uses foreground %s, want %s", foreground, wantForeground)
+						}
 					}
 					const width = 50
 					labelWidth := ansi.StringWidth(label)
 					wantX := width - 2 - labelWidth
 					if state.icon {
 						wantX = width - 2 - ansi.StringWidth(iconTestAll)
+					} else if state.result == "success" {
+						wantX = width - 2 - ansi.StringWidth(iconTestAll) - labelWidth + 1
 					}
 					for _, interaction := range []string{"none", "card-hover", "delay-hover", "delay-focus"} {
 						t.Run(interaction, func(t *testing.T) {

@@ -31,7 +31,6 @@
   "proxies.sort.name": "名称",
   "proxies.sort.tooltip": "排序 · %s",
   "proxies.cancel_test": "取消",
-  "proxies.queued": "等待中",
   "proxies.timeout": "超时",
   "proxies.test_failed": "失败",
   "proxies.switching": "切换中",

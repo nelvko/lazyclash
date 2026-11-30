@@ -486,13 +486,20 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 			m.snapshot.Groups[0].Now, m.focus, m.hover = test.current, test.focus, test.hover
 			const width = 50
 			iconX := width - 2 - ansi.StringWidth(iconTestAll)
-			for _, status := range []string{"idle", "testing"} {
+			for _, status := range []string{"idle", "testing", "result"} {
 				t.Run(status, func(t *testing.T) {
 					expected := iconTestAll
-					if status == "testing" {
+					switch status {
+					case "testing":
 						m.testProxyNode("PROXY", "AUTO")
 						t.Cleanup(m.stopProxyTests)
 						expected = m.proxies.spinner.View()
+					case "result":
+						m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{
+							result: mihomo.ProxyDelay{State: "success", Delay: 127},
+							path:   m.proxyPathKey("PROXY", "AUTO"),
+						}
+						expected = "7"
 					}
 					card := m.proxyNode(0, 0, width)
 					screen := uv.NewScreenBuffer(width, len(card.lines))
@@ -502,7 +509,7 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 						t.Fatalf("reference arrow moved or occupied more than one terminal cell: %+v", arrow)
 					}
 					if delay := screen.CellAt(iconX, 1); delay.Content != expected {
-						t.Fatalf("delay icon is not aligned with the arrow: %q, want %q", delay.Content, expected)
+						t.Fatalf("delay indicator is not aligned with the arrow: %q, want %q", delay.Content, expected)
 					}
 					expectThemeColor(t, "reference arrow color", arrow.Style.Fg, test.color)
 					if got := screen.CellAt(1, 1).Content == iconFocus; got != (test.focus != "") {
@@ -1078,7 +1085,7 @@ func TestProxiesReferencedGroupHistoryDoesNotSurviveRouteChanges(t *testing.T) {
 	if result := m.proxyDelay("PROXY", "AUTO").result; result.State != "" {
 		t.Fatalf("old core group history described a newly selected route: %+v", result)
 	}
-	if label, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != iconTestAll {
+	if label, _, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != iconTestAll {
 		t.Fatalf("changed group route did not become untested: %q", label)
 	}
 	if leaf := m.proxyDelay("PROXY", "HK 01").result; leaf.State != "success" || leaf.Delay != 42 {
@@ -1181,7 +1188,7 @@ func TestProxiesDelaySchedulerIsBoundedAndKeepsFocus(t *testing.T) {
 	if m.proxies.completed != 7 || m.proxies.testing || m.proxies.cancel != nil || len(m.proxies.results) != 7 {
 		t.Fatalf("batch did not finish cleanly: %+v", m.proxies)
 	}
-	if label, _ := m.proxyDelayLabel("PROXY", "DIRECT"); label != "44 ms" {
+	if label, _, _ := m.proxyDelayLabel("PROXY", "DIRECT"); label != "44" {
 		t.Fatalf("group test left DIRECT with delay %q", label)
 	}
 }

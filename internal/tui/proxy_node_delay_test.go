@@ -116,7 +116,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 				case "success", "timeout", "failed":
 					m.proxies.results[proxyResultKey("PROXY", "HK 01")] = proxyMeasurement{result: mihomo.ProxyDelay{State: state, Delay: 57}, path: m.proxyPathKey("PROXY", "HK 01")}
 					if state == "success" {
-						expected = "57 ms"
+						expected = "57"
 					} else if state == "timeout" {
 						expected = m.tr("proxies.timeout")
 					} else {
@@ -129,7 +129,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					for _, node := range []string{"AUTO", "HK 02", "JP 01", "US 01", "HK 01"} {
 						m.testProxyNode("PROXY", node)
 					}
-					expected = m.tr("proxies.queued")
+					expected = m.proxies.spinner.View()
 				}
 				defer m.stopProxyTests()
 				for _, width := range []int{14, 29, 50, 72} {
@@ -143,8 +143,11 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					label := cellCrop(expected, (width-4)/2)
 					labelWidth := ansi.StringWidth(label)
 					wantX := width - 2 - labelWidth
-					if state == "untested" || state == "testing" {
+					switch state {
+					case "untested", "testing", "queued":
 						wantX = width - 2 - ansi.StringWidth(iconTestAll)
+					case "success":
+						wantX = width - 2 - ansi.StringWidth(iconTestAll) - labelWidth + 1
 					}
 					if action.Y != 1 || action.H != 1 || action.W != labelWidth || action.X != wantX {
 						t.Fatalf("delay action does not match its label at width %d: label=%q action=%+v", width, label, action)
@@ -184,7 +187,7 @@ func TestProxiesNodeDelayTimeoutDoesNotUnderlineOnHoverOrFocus(t *testing.T) {
 							t.Fatalf("delay underline changed incorrectly: width=%d state=%s interaction=%s underline=%t line=%q", width, state, interaction, got, card.lines[1])
 						}
 					}
-					label, color := m.proxyDelayLabel("PROXY", "HK 01")
+					label, color, _ := m.proxyDelayLabel("PROXY", "HK 01")
 					if state == "timeout" && (label != m.tr("proxies.timeout") || color != errorColor) {
 						t.Fatalf("timeout text or color changed: label=%q color=%s", label, color)
 					}
@@ -213,11 +216,13 @@ func TestProxiesNodeDelayDisabledTextIsInertAndItsSurroundingsSelectTheCard(t *t
 			}
 			const width = 50
 			card := m.proxyNode(0, ni, width)
-			label, _ := m.proxyDelayLabel("PROXY", m.snapshot.Groups[0].All[ni])
+			label, _, _ := m.proxyDelayLabel("PROXY", m.snapshot.Groups[0].All[ni])
+			labelEnd := width - 3
 			if state == "reject" {
 				label = "—"
+				labelEnd = width - 2
 			}
-			labelX := width - 2 - ansi.StringWidth(label)
+			labelX := labelEnd - ansi.StringWidth(label)
 			for x := labelX - 1; x < width; x++ {
 				hitID := ""
 				for _, hit := range card.targets {
@@ -226,7 +231,7 @@ func TestProxiesNodeDelayDisabledTextIsInertAndItsSurroundingsSelectTheCard(t *t
 					}
 				}
 				want := ""
-				if x < labelX || x >= width-2 {
+				if x < labelX || x >= labelEnd {
 					want = fmt.Sprintf("node.0.%d", ni)
 				}
 				if hitID != want {
@@ -356,11 +361,11 @@ func TestProxiesNodeDelayChangedGroupPathStartsFreshSingleRequest(t *testing.T) 
 	}
 	current := proxyNodeTestMessage(t, m, "PROXY", "AUTO", 57)
 	m, _ = update(m, current)
-	if label, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57 ms" || !m.proxies.inflight[proxyResultKey("PROXY", "AUTO")] {
+	if label, _, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57" || !m.proxies.inflight[proxyResultKey("PROXY", "AUTO")] {
 		t.Fatalf("old group activity concealed the new path's measurement: %q", label)
 	}
 	m, _ = update(m, obsolete)
-	if label, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57 ms" || m.proxyDelay("PROXY", "AUTO").result.Delay != 57 {
+	if label, _, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57" || m.proxyDelay("PROXY", "AUTO").result.Delay != 57 {
 		t.Fatalf("an old group result replaced the new path's measurement: %q", label)
 	}
 }
@@ -372,7 +377,7 @@ func TestProxiesNodeDelayOldQueuedPathDoesNotHideNewMeasurement(t *testing.T) {
 	defer m.stopProxyTests()
 	m.snapshot.Groups[1].Now = "HK 01"
 	m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 57}, path: m.proxyPathKey("PROXY", "AUTO")}
-	if label, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57 ms" || len(m.proxies.queue) != 3 {
+	if label, _, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57" || len(m.proxies.queue) != 3 {
 		t.Fatalf("an old queued path concealed the current path's measurement: label=%q queue=%+v", label, m.proxies.queue)
 	}
 }

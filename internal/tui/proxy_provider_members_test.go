@@ -32,7 +32,7 @@ func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
 			m.proxies.search.Reset()
 			m.layout()
 			card := ansi.Strip(strings.Join(m.proxyNode(0, 1, 45).lines, "\n"))
-			for _, want := range []string{"WireGuard · UDP", "42 ms"} {
+			for _, want := range []string{"WireGuard · UDP", " 42   "} {
 				if !strings.Contains(card, want) {
 					t.Fatalf("provider card missing %q: %q", want, card)
 				}

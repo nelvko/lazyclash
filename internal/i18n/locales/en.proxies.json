@@ -31,7 +31,6 @@
   "proxies.sort.name": "Name",
   "proxies.sort.tooltip": "Sort · %s",
   "proxies.cancel_test": "Cancel",
-  "proxies.queued": "Queued",
   "proxies.timeout": "Timeout",
   "proxies.test_failed": "Failed",
   "proxies.switching": "Switching",
