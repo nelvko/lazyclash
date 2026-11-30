@@ -200,12 +200,12 @@ func (m *Model) restoredContentFocus(state pageViewState) string {
 			for ni, node := range group.All {
 				if node == state.node {
 					if strings.HasPrefix(state.focus, "proxies.delay.") {
-						if _, supported := m.backend.(proxyDelayBackend); supported && m.proxyTestable(node) && m.proxiesReady() && !m.busy && !m.quitting {
+						if _, supported := m.backend.(proxyDelayBackend); supported && m.proxyTestable(group.Name, node) && m.proxiesReady() && !m.busy && !m.quitting {
 							return fmt.Sprintf("proxies.delay.%d.%d", gi, ni)
 						}
 					}
 					if strings.HasPrefix(state.focus, "proxies.reference.") {
-						if _, _, reference := m.proxyGroup(node); reference {
+						if _, reference := m.proxyReference(group.Name, node); reference {
 							return fmt.Sprintf("proxies.reference.%d.%d", gi, ni)
 						}
 					}

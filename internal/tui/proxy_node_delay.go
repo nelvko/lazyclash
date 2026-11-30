@@ -30,7 +30,7 @@ type proxyNodeDelayMsg struct {
 }
 
 func (m *Model) proxyNodeTestState(group, node string) string {
-	key, path := proxyResultKey(group, node), m.proxyPathKey(node)
+	key, path := proxyResultKey(group, node), m.proxyPathKey(group, node)
 	if request, ok := m.proxies.nodeTests.running[key]; ok && request.target.path == path {
 		return "testing"
 	}
@@ -42,12 +42,16 @@ func (m *Model) proxyNodeTestState(group, node string) string {
 	return ""
 }
 
-func (m *Model) proxyNodeTargetValid(target proxyTestTarget) bool {
+func (m *Model) proxyTestTargetValid(target proxyTestTarget) bool {
 	if m.proxiesDirect() {
 		return false
 	}
 	_, group, exists := m.proxyGroup(target.group)
-	return exists && target.node != "" && indexOf(group.All, target.node) >= 0 && m.proxyTestable(target.node) && target.path == m.proxyPathKey(target.node)
+	if !exists || indexOf(group.All, target.node) < 0 {
+		return false
+	}
+	route := m.proxyRoute(target.group, target.node)
+	return route.testable && target.path == route.key()
 }
 
 func (m *Model) testProxyNode(group, node string) tea.Cmd {
@@ -58,8 +62,8 @@ func (m *Model) testProxyNode(group, node string) tea.Cmd {
 	if _, supported := m.backend.(proxyDelayBackend); !supported || m.page != "proxies" || !m.proxiesReady() || m.busy || m.quitting {
 		return nil
 	}
-	target := proxyTestTarget{group, node, m.proxyPathKey(node)}
-	if !m.proxyNodeTargetValid(target) {
+	target := proxyTestTarget{group, node, m.proxyPathKey(group, node)}
+	if !m.proxyTestTargetValid(target) {
 		return nil
 	}
 	key := proxyResultKey(group, node)
@@ -103,7 +107,7 @@ func (m *Model) nextProxyNodeTests() tea.Cmd {
 	for len(n.queue) > 0 && len(n.running) < 4 {
 		target := n.queue[0]
 		n.queue = n.queue[1:]
-		if !m.proxyNodeTargetValid(target) {
+		if !m.proxyTestTargetValid(target) {
 			continue
 		}
 		if n.running == nil {
@@ -137,7 +141,7 @@ func (m *Model) acceptProxyNodeDelay(msg proxyNodeDelayMsg) tea.Cmd {
 		m.stopProxyNodeTests("")
 		return nil
 	}
-	if !errors.Is(msg.err, context.Canceled) && m.proxyNodeTargetValid(msg.target) {
+	if !errors.Is(msg.err, context.Canceled) && m.proxyTestTargetValid(msg.target) {
 		if msg.err != nil {
 			msg.result = mihomo.ProxyDelay{State: "failed"}
 		}
@@ -166,14 +170,14 @@ func (m *Model) stopProxyNodeTests(group string) {
 func (m *Model) pruneProxyNodeTests() {
 	n := &m.proxies.nodeTests
 	for key, request := range n.running {
-		if !m.proxyNodeTargetValid(request.target) {
+		if !m.proxyTestTargetValid(request.target) {
 			request.cancel()
 			delete(n.running, key)
 		}
 	}
 	queue := n.queue[:0]
 	for _, target := range n.queue {
-		if m.proxyNodeTargetValid(target) {
+		if m.proxyTestTargetValid(target) {
 			queue = append(queue, target)
 		}
 	}

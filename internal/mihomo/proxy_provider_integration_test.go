@@ -3,6 +3,7 @@ package mihomo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -27,6 +28,21 @@ func TestMihomoProxyProviderAPIIntegration(t *testing.T) {
 		t.Fatal("cannot inspect integration core executable")
 	}
 	var revision, requests atomic.Int32
+	unreachable, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal("cannot reserve local SOCKS failure fixture")
+	}
+	t.Cleanup(func() { _ = unreachable.Close() })
+	go func() {
+		for {
+			conn, err := unreachable.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	failedSOCKSPort := unreachable.Addr().(*net.TCPAddr).Port
 	const sourceSecret = "synthetic-provider-source-secret"
 	const sourcePath = "/private-fixture-provider"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +54,7 @@ func TestMihomoProxyProviderAPIIntegration(t *testing.T) {
 		requests.Add(1)
 		w.Header().Set("Content-Type", "application/yaml")
 		if revision.Load() == 0 {
-			_, _ = fmt.Fprint(w, "proxies: [{name: old-node, type: socks5, server: 127.0.0.1, port: 1}]\n")
+			_, _ = fmt.Fprintf(w, "proxies: [{name: old-node, type: socks5, server: 127.0.0.1, port: %d, udp: true}]\n", failedSOCKSPort)
 			return
 		}
 		_, _ = fmt.Fprint(w, "proxies: [{name: new-node-a, type: socks5, server: 127.0.0.1, port: 1}, {name: new-node-b, type: socks5, server: 127.0.0.1, port: 2}]\n")
@@ -97,7 +113,7 @@ rules: ['MATCH,PROXY']
 	// provider metadata and group membership together before testing mutation.
 	// Mihomo keeps provider-owned node details out of the /proxies directory;
 	// its group All fields still expose the effective provider membership.
-	observe := func(count int, wantNodes, removedNodes []string) []ProxyProvider {
+	observe := func(count int, wantNodes, removedNodes []string) ([]ProxyProvider, map[string]Proxy) {
 		t.Helper()
 		readyCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
@@ -134,7 +150,7 @@ rules: ['MATCH,PROXY']
 				}
 				remoteOK, groupOK = remoteReady, groupReady
 				if remoteReady && groupReady {
-					return providers
+					return providers, proxies
 				}
 			}
 			select {
@@ -144,7 +160,30 @@ rules: ['MATCH,PROXY']
 			}
 		}
 	}
-	initial := observe(1, []string{"old-node", "inline-node", "static-node"}, nil)
+	initial, proxies := observe(1, []string{"old-node", "inline-node", "static-node"}, nil)
+	members := ResolveProxyMembers(proxies, initial)
+	checkMember := func(node, provider string) ProxyMember {
+		t.Helper()
+		member, ok := members.Lookup(proxies, "PROXY", node)
+		if !ok || member.Provider != provider || member.Proxy.Type != "Socks5" {
+			t.Fatalf("real group member metadata for %s: provider=%q type=%q available=%t", node, member.Provider, member.Proxy.Type, ok)
+		}
+		return member
+	}
+	if !checkMember("old-node", "remote").Proxy.UDP {
+		t.Fatal("provider node's UDP metadata was lost")
+	}
+	checkMember("inline-node", "local-inline")
+	checkMember("static-node", "")
+	_, err = client.TestProxyDelay(ctx, "old-node")
+	var status *apiHTTPError
+	if !errors.As(err, &status) || status.status != http.StatusNotFound {
+		t.Fatal("ordinary delay route did not report provider-only node as missing")
+	}
+	delay, err := client.TestProviderProxyDelay(ctx, "remote", "old-node")
+	if err != nil || delay.State != "failed" || delay.Delay != 0 || delay.Time.IsZero() {
+		t.Fatal("provider delay route did not report the isolated SOCKS connection failure")
+	}
 	var before time.Time
 	compatible, inline := false, false
 	for _, provider := range initial {
@@ -175,7 +214,13 @@ rules: ['MATCH,PROXY']
 	if err := client.UpdateProxyProvider(ctx, "remote"); err != nil {
 		t.Fatal("real proxy provider update failed (response withheld)")
 	}
-	fresh := observe(2, []string{"new-node-a", "new-node-b", "inline-node", "static-node"}, []string{"old-node"})
+	fresh, proxies := observe(2, []string{"new-node-a", "new-node-b", "inline-node", "static-node"}, []string{"old-node"})
+	members = ResolveProxyMembers(proxies, fresh)
+	checkMember("new-node-a", "remote")
+	checkMember("new-node-b", "remote")
+	if _, ok := members.Lookup(proxies, "PROXY", "old-node"); ok {
+		t.Fatal("removed node still has group metadata after the provider refresh")
+	}
 	assertPrivate(fresh)
 	if requests.Load() <= beforeRequests {
 		t.Fatal("explicit provider update did not download the changed source")

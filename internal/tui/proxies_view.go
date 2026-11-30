@@ -331,14 +331,14 @@ func (m *Model) proxyGroupsForMode() int {
 }
 
 func (m *Model) proxyDelayLabel(group, node string) (string, string) {
-	if !m.proxyTestable(node) {
+	if !m.proxyTestable(group, node) {
 		return m.tr("proxies.not_applicable"), muted
 	}
 	if state := m.proxyNodeTestState(group, node); state != "" {
 		return m.tr("proxies." + state), accent
 	}
 	if m.proxies.testing {
-		key, path := proxyResultKey(group, node), m.proxyPathKey(node)
+		key, path := proxyResultKey(group, node), m.proxyPathKey(group, node)
 		if m.proxies.inflight[key] && m.proxies.inflightPaths[key] == path {
 			return m.tr("proxies.testing"), accent
 		}
@@ -413,7 +413,8 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	}
 	edge := themed(rail, railColor, railSurface, false)
 	value, color := m.proxyDelayLabel(g.Name, node)
-	if !m.proxyTestable(node) {
+	testable := m.proxyTestable(g.Name, node)
+	if !testable {
 		value = "—"
 	}
 	if m.busy && m.proxies.pendingGroup == g.Name && m.proxies.pendingNode == node {
@@ -422,7 +423,7 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	rightPadding, contentWidth, valueWidth := proxyNodeWidths(width)
 	nameWidth := max(0, contentWidth-valueWidth-1)
 	_, delaySupported := m.backend.(proxyDelayBackend)
-	delayEnabled := delaySupported && m.proxyTestable(node) && m.proxiesReady() && !m.busy && !m.quitting
+	delayEnabled := delaySupported && testable && m.proxiesReady() && !m.busy && !m.quitting
 	delaySurface := surface
 	delayPending := value == m.tr("proxies.testing") || value == m.tr("proxies.queued")
 	if delayEnabled && !delayPending && (m.hover == delayID || m.focus == delayID) {
@@ -435,11 +436,11 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	name := lipgloss.NewStyle().Bold(true).Render(clean(node))
 	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(name, nameWidth), text, surface, false) + themed(" ", color, surface, false) + themed(value, color, delaySurface, false) + trailing
 	metaWidth := contentWidth
-	_, _, reference := m.proxyGroup(node)
+	_, reference := m.proxyReference(g.Name, node)
 	if reference {
 		metaWidth = nameWidth
 	}
-	meta := edge + themed(" "+cellPad(clean(m.proxyNodeMeta(node)), metaWidth), proxyNodeForeground(muted, emphasized), surface, false)
+	meta := edge + themed(" "+cellPad(clean(m.proxyNodeMeta(g.Name, node)), metaWidth), proxyNodeForeground(muted, emphasized), surface, false)
 	var actions []hitRegion
 	actionX := width - rightPadding - valueWidth
 	if valueWidth > 0 {

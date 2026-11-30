@@ -28,6 +28,19 @@ func proxyTestResponse(r *http.Request, body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header), Request: r}
 }
 
+const providerDelayProxyFixture = `{"proxies":{
+	"MAIN":{"type":"Selector","now":"AUTO","all":["AUTO","remote / node","ambiguous"]},
+	"AUTO":{"type":"URLTest","now":"remote / node","all":["remote / node"]}
+}}`
+
+const providerDelayDirectory = `{"providers":{
+	"remote / source":{"name":"remote / source","type":"Proxy","vehicleType":"HTTP","proxies":[
+		{"name":"remote / node","type":"Shadowsocks","udp":true,"history":[{"time":"2026-01-01T00:00:00Z","delay":67}]},
+		{"name":"ambiguous","type":"Shadowsocks"}
+	]},
+	"inline":{"name":"inline","type":"Proxy","vehicleType":"Inline","proxies":[{"name":"ambiguous","type":"Socks5"}]}
+}}`
+
 func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
 	a, s := installedApp(t)
 	s.active = true
@@ -35,6 +48,9 @@ func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path == "/proxies" {
 			return proxyTestResponse(r, delayProxyFixture), nil
+		}
+		if r.URL.Path == "/providers/proxies" {
+			return proxyTestResponse(r, `{"providers":{}}`), nil
 		}
 		delayCalls++
 		if r.Method != http.MethodGet || (r.URL.Path != "/proxies/HK/delay" && r.URL.Path != "/proxies/AUTO/delay") {
@@ -76,6 +92,9 @@ func TestProxyDelayRejectsEmptyAndNonmemberSelectedReferences(t *testing.T) {
 				if r.URL.Path == "/proxies" {
 					return proxyTestResponse(r, `{"proxies":{"MAIN":{"type":"Selector","all":["AUTO"]},"AUTO":{"type":"URLTest","now":"`+selected+`","all":["HK"]},"HK":{"type":"Shadowsocks"},"outside":{"type":"Trojan"}}}`), nil
 				}
+				if r.URL.Path == "/providers/proxies" {
+					return proxyTestResponse(r, `{"providers":{}}`), nil
+				}
 				delayCalls++
 				return proxyTestResponse(r, `{"delay":32}`), nil
 			})}
@@ -83,6 +102,42 @@ func TestProxyDelayRejectsEmptyAndNonmemberSelectedReferences(t *testing.T) {
 				t.Fatalf("invalid selected reference reached delay endpoint: calls=%d err=%v", delayCalls, err)
 			}
 		})
+	}
+}
+
+func TestProxyDelayUsesLiveProviderSourceAndPreservesGroupRoute(t *testing.T) {
+	a, s := installedApp(t)
+	s.active = true
+	directory := providerDelayDirectory
+	var tested string
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/proxies":
+			return proxyTestResponse(r, providerDelayProxyFixture), nil
+		case "/providers/proxies":
+			return proxyTestResponse(r, directory), nil
+		default:
+			tested = r.URL.EscapedPath()
+			return proxyTestResponse(r, `{"delay":32}`), nil
+		}
+	})}
+	for _, tt := range []struct{ group, node, route string }{
+		{"MAIN", "remote / node", "/providers/proxies/remote%20%2F%20source/remote%20%2F%20node/healthcheck"},
+		{"MAIN", "AUTO", "/proxies/AUTO/delay"},
+		{"AUTO", "ambiguous", ""},
+		{"MAIN", "ambiguous", ""},
+	} {
+		t.Run(tt.group+"/"+tt.node, func(t *testing.T) {
+			tested = ""
+			result, err := a.TestProxyDelay(t.Context(), tt.group, tt.node)
+			if tested != tt.route || (err == nil) != (tt.route != "") || (err == nil && result.Delay != 32) {
+				t.Fatalf("route=%q result=%+v err=%v", tested, result, err)
+			}
+		})
+	}
+	directory = `{"providers":{}}`
+	if _, err := a.TestProxyDelay(t.Context(), "MAIN", "remote / node"); err == nil || tested != "" {
+		t.Fatalf("removed provider node reached delay endpoint: route=%q err=%v", tested, err)
 	}
 }
 
@@ -112,6 +167,9 @@ func testProxyDelayChangedCore(t *testing.T, change string) {
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path == "/proxies" {
 			return proxyTestResponse(r, delayProxyFixture), nil
+		}
+		if r.URL.Path == "/providers/proxies" {
+			return proxyTestResponse(r, `{"providers":{}}`), nil
 		}
 		close(started)
 		select {
@@ -176,6 +234,9 @@ func TestProxyDelayUnavailableOwnershipAndCancellation(t *testing.T) {
 				if r.URL.Path == "/proxies" {
 					return proxyTestResponse(r, delayProxyFixture), nil
 				}
+				if r.URL.Path == "/providers/proxies" {
+					return proxyTestResponse(r, `{"providers":{}}`), nil
+				}
 				<-r.Context().Done()
 				return nil, r.Context().Err()
 			})}
@@ -219,5 +280,36 @@ func TestSnapshotGroupsAndMetadataShareOneObservation(t *testing.T) {
 	}
 	if groups := mihomo.ProxyGroups(snapshot.Proxies); len(groups) != len(snapshot.Groups) {
 		t.Fatal("metadata and group observations differ")
+	}
+}
+
+func TestSnapshotIncludesLiveProviderMembers(t *testing.T) {
+	a, s := installedApp(t)
+	s.active = true
+	directory := providerDelayDirectory
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/proxies":
+			return proxyTestResponse(r, providerDelayProxyFixture), nil
+		case "/providers/proxies":
+			return proxyTestResponse(r, directory), nil
+		case "/configs":
+			return proxyTestResponse(r, `{"mode":"rule","tun":{"enable":false}}`), nil
+		default:
+			return proxyTestResponse(r, `{"version":"v1.19.33"}`), nil
+		}
+	})}
+	snapshot, err := a.Snapshot(t.Context())
+	if err != nil || snapshot.APIError != "" || len(snapshot.Groups) != 2 || len(snapshot.Proxies) != 2 {
+		t.Fatalf("API error=%q groups=%+v proxies=%+v err=%v", snapshot.APIError, snapshot.Groups, snapshot.Proxies, err)
+	}
+	member, ok := snapshot.ProxyMembers.Lookup(snapshot.Proxies, "MAIN", "remote / node")
+	if !ok || member.Provider != "remote / source" || member.Proxy.Type != "Shadowsocks" || !member.Proxy.UDP || len(member.Proxy.History) != 1 || member.Proxy.History[0].Delay != 67 {
+		t.Fatalf("member=%+v found=%v", member, ok)
+	}
+	directory = `{"invalid":"provider response"}`
+	snapshot, err = a.Snapshot(t.Context())
+	if err != nil || snapshot.APIError != "" || len(snapshot.Groups) != 2 || len(snapshot.ProxyMembers) != 0 {
+		t.Fatalf("bad provider response disabled the group directory: %+v, err=%v", snapshot, err)
 	}
 }

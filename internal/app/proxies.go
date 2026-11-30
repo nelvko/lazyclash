@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,10 +36,24 @@ func (a *App) TestProxyDelay(ctx context.Context, group, node string) (mihomo.Pr
 	if err != nil {
 		return mihomo.ProxyDelay{}, err
 	}
-	if err := testableProxy(proxies, group, node); err != nil {
+	if g := proxies[group]; !g.IsGroup() || !slices.Contains(g.All, node) {
+		return mihomo.ProxyDelay{}, proxyNodeUnavailable()
+	}
+	members, err := readProxyMembers(ctx, client, proxies)
+	if err != nil {
 		return mihomo.ProxyDelay{}, err
 	}
-	result, queryErr := client.TestProxyDelay(ctx, node)
+	member, err := testableProxy(proxies, members, group, node)
+	if err != nil {
+		return mihomo.ProxyDelay{}, err
+	}
+	var result mihomo.ProxyDelay
+	var queryErr error
+	if member.Provider != "" {
+		result, queryErr = client.TestProviderProxyDelay(ctx, member.Provider, node)
+	} else {
+		result, queryErr = client.TestProxyDelay(ctx, node)
+	}
 	if ctx.Err() != nil {
 		return mihomo.ProxyDelay{}, ctx.Err()
 	}
@@ -72,36 +87,44 @@ func proxyRuntimeError(s RuntimeSnapshot) error {
 	return runtimeError(s)
 }
 
-func testableProxy(proxies map[string]mihomo.Proxy, group, node string) error {
-	g, exists := proxies[group]
-	member := false
-	for _, name := range g.All {
-		member = member || name == node
+func readProxyMembers(ctx context.Context, client mihomo.Client, proxies map[string]mihomo.Proxy) (mihomo.ProxyMembers, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	providers, err := client.ProxyProviders(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if !exists || !g.IsGroup() || !member {
-		return diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+	return mihomo.ResolveProxyMembers(proxies, providers), nil
+}
+
+func proxyNodeUnavailable() error {
+	return diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+}
+
+func testableProxy(proxies map[string]mihomo.Proxy, members mihomo.ProxyMembers, group, node string) (mihomo.ProxyMember, error) {
+	target, exists := members.Lookup(proxies, group, node)
+	if !exists {
+		return mihomo.ProxyMember{}, proxyNodeUnavailable()
 	}
 	seen := make(map[string]bool)
+	member := target
 	for {
-		p, exists := proxies[node]
-		if !exists || seen[node] {
-			return diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
-		}
-		seen[node] = true
+		p := member.Proxy
 		switch strings.ToLower(p.Type) {
 		case "direct", "reject", "rejectdrop", "loadbalance", "relay":
-			return diagnostic.New("diagnostic.api.delayUnsupported", "this proxy does not have a single testable outbound route")
+			return mihomo.ProxyMember{}, diagnostic.New("diagnostic.api.delayUnsupported", "this proxy does not have a single testable outbound route")
 		}
 		if !p.IsGroup() {
-			return nil
+			return target, nil
 		}
-		selectedMember := false
-		for _, member := range p.All {
-			selectedMember = selectedMember || member == p.Now
+		if seen[node] || p.Now == "" || !slices.Contains(p.All, p.Now) {
+			return mihomo.ProxyMember{}, proxyNodeUnavailable()
 		}
-		if p.Now == "" || !selectedMember {
-			return diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+		seen[node] = true
+		group, node = node, p.Now
+		member, exists = members.Lookup(proxies, group, node)
+		if !exists {
+			return mihomo.ProxyMember{}, proxyNodeUnavailable()
 		}
-		node = p.Now
 	}
 }

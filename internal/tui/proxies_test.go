@@ -40,7 +40,7 @@ func proxiesModel(t *testing.T, width, height int) (Model, *proxiesPTYBackend) {
 }
 
 func proxyTestMessage(m Model, group, node string, delay int) proxyDelayMsg {
-	return proxyDelayMsg{generation: m.proxies.generation, target: proxyTestTarget{group: group, node: node, path: m.proxyPathKey(node)}, result: mihomo.ProxyDelay{State: "success", Delay: delay, Time: time.Now(), URL: mihomo.DefaultProxyDelayURL}}
+	return proxyDelayMsg{generation: m.proxies.generation, target: proxyTestTarget{group: group, node: node, path: m.proxyPathKey(group, node)}, result: mihomo.ProxyDelay{State: "success", Delay: delay, Time: time.Now(), URL: mihomo.DefaultProxyDelayURL}}
 }
 
 func TestProxiesFocusAndObservedSelectionRemainIndependent(t *testing.T) {
@@ -1023,7 +1023,7 @@ func TestProxiesDelaySortFreezesUntilExplicitResort(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.sortProxies("delay")
 	before := m.proxyMembers(m.snapshot.Groups[0])
-	m.proxies.results[proxyResultKey("PROXY", "US 01")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 1}, path: m.proxyPathKey("US 01")}
+	m.proxies.results[proxyResultKey("PROXY", "US 01")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 1}, path: m.proxyPathKey("PROXY", "US 01")}
 	if after := m.proxyMembers(m.snapshot.Groups[0]); !reflect.DeepEqual(after, before) {
 		t.Fatal("incoming delay sample reordered the focused list")
 	}
@@ -1040,7 +1040,7 @@ func TestProxiesReferencedGroupHistoryDoesNotSurviveRouteChanges(t *testing.T) {
 	auto := m.snapshot.Proxies["AUTO"]
 	auto.History = []mihomo.ProxyHistory{{Time: observed, Delay: 40}}
 	m.snapshot.Proxies["AUTO"] = auto
-	m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 40, Time: observed, URL: mihomo.DefaultProxyDelayURL}, path: m.proxyPathKey("AUTO")}
+	m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 40, Time: observed, URL: mihomo.DefaultProxyDelayURL}, path: m.proxyPathKey("PROXY", "AUTO")}
 	if result := m.proxyDelay("PROXY", "AUTO").result; result.State != "success" || result.Delay != 40 {
 		t.Fatal("current path-bound group observation was unavailable")
 	}
@@ -1215,20 +1215,20 @@ func TestProxiesCanceledOrChangedTestsCannotPublishLateResults(t *testing.T) {
 func TestProxiesUntestableRoutesAndHistoricalFailuresStayHonest(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	for _, node := range []string{"DIRECT", "REJECT", "BALANCE", "EMPTY", "missing"} {
-		if m.proxyTestable(node) {
+		if m.proxyTestable("PROXY", node) {
 			t.Fatalf("untestable route %q was enabled", node)
 		}
 	}
 	m.snapshot.Groups[1].Now = "DIRECT"
-	if m.proxyTestable("AUTO") {
+	if m.proxyTestable("PROXY", "AUTO") {
 		t.Fatal("a selector pointing to DIRECT was testable")
 	}
 	m.snapshot.Groups[1].Now = "AUTO"
-	if m.proxyTestable("AUTO") {
+	if m.proxyTestable("PROXY", "AUTO") {
 		t.Fatal("a cyclic route was testable")
 	}
 	m.snapshot.Groups[1].Now = "US 01"
-	if m.proxyTestable("AUTO") {
+	if m.proxyTestable("PROXY", "AUTO") {
 		t.Fatal("a selector's nonmember current route was testable")
 	}
 	p := m.snapshot.Proxies["HK 01"]

@@ -42,7 +42,7 @@ func (m *Model) proxiesContextHelp() string {
 		control = ""
 	}
 	if control == "open" {
-		if _, _, exists := m.proxyGroup(node); !exists {
+		if _, exists := m.proxyReference(group.Name, node); !exists {
 			control = ""
 		}
 		for _, location := range m.proxies.history {
@@ -98,7 +98,7 @@ func (m *Model) proxyGroupHasTestAction(name string) bool {
 		return false
 	}
 	for _, node := range group.All {
-		if m.proxyTestable(node) {
+		if m.proxyTestable(name, node) {
 			return true
 		}
 	}
@@ -106,12 +106,12 @@ func (m *Model) proxyGroupHasTestAction(name string) bool {
 }
 
 func (m *Model) proxyNodeHasTestAction(group, node string) bool {
-	if _, supported := m.backend.(proxyDelayBackend); !supported || !m.proxyTestable(node) {
+	if _, supported := m.backend.(proxyDelayBackend); !supported || !m.proxyTestable(group, node) {
 		return false
 	}
 	if m.proxyNodeTestState(group, node) != "" {
 		return false
 	}
 	key := proxyResultKey(group, node)
-	return !m.proxies.testing || m.proxies.testGroup != group || !m.proxies.inflight[key] || m.proxies.inflightPaths[key] != m.proxyPathKey(node)
+	return !m.proxies.testing || m.proxies.testGroup != group || !m.proxies.inflight[key] || m.proxies.inflightPaths[key] != m.proxyPathKey(group, node)
 }

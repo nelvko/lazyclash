@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const proxyProviderJSON = `{"name":"fixture","type":"Proxy","vehicleType":"HTTP","proxies":[{"name":"private-node-secret"},{"name":"private-node-secret-2"}],"updatedAt":"2026-11-06T00:00:00Z"}`
+const proxyProviderJSON = `{"name":"fixture","type":"Proxy","vehicleType":"HTTP","proxies":[{"name":" private-node-secret /?# ","type":"Shadowsocks","udp":true,"history":[{"time":"2026-11-06T01:00:00Z","delay":41}],"server":"private-proxy-server","password":"private-proxy-password"},{"name":"private-node-secret-2","type":"Socks5"}],"updatedAt":"2026-11-06T00:00:00Z"}`
 
 func TestProxyProvidersReadOnlyMetadataAndStableOrder(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +25,7 @@ func TestProxyProvidersReadOnlyMetadataAndStableOrder(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"providers":{
 			"fixture":`+proxyProviderJSON+`,
 			"inline":{"name":"inline","type":"Proxy","vehicleType":"Inline","proxies":[],"payload":["private-inline-secret"]},
-			"a/file":{"name":"a/file","type":"Proxy","vehicleType":"File","proxies":[{},{},{}],"updatedAt":"2026-11-06T08:00:00+08:00","url":"https://private-url-secret.invalid"}
+			"a/file":{"name":"a/file","type":"Proxy","vehicleType":"File","proxies":[{},"private-malformed-node",{"name":" "}],"updatedAt":"2026-11-06T08:00:00+08:00","url":"https://private-url-secret.invalid"}
 		}}`)
 	}))
 	defer server.Close()
@@ -39,6 +39,17 @@ func TestProxyProvidersReadOnlyMetadataAndStableOrder(t *testing.T) {
 	}
 	if !reflect.DeepEqual(names, []string{"a/file", "fixture", "inline"}) || providers[0].ProxyCount != 3 || providers[1].ProxyCount != 2 || providers[1].UpdatedAt.IsZero() || providers[2].ProxyCount != 0 || !providers[2].UpdatedAt.IsZero() {
 		t.Fatalf("provider metadata changed: %+v", providers)
+	}
+	if len(providers[0].Proxies) != 0 || len(providers[1].Proxies) != 2 {
+		t.Fatalf("unusable nodes affected the provider directory: %+v", providers)
+	}
+	node := providers[1].Proxies[0]
+	if node.Name != " private-node-secret /?# " || node.Type != "Shadowsocks" || !node.UDP || len(node.History) != 1 || node.History[0].Delay != 41 {
+		t.Fatalf("incomplete provider proxy metadata: %+v", node)
+	}
+	rawNode, err := json.Marshal(node)
+	if err != nil || strings.Contains(string(rawNode), "private-proxy-") {
+		t.Fatalf("connection settings retained in node metadata: %s %v", rawNode, err)
 	}
 	raw, err := json.Marshal(providers)
 	if err != nil || strings.Contains(string(raw), "private-") || strings.Contains(string(raw), "payload") || strings.Contains(string(raw), `"url"`) {

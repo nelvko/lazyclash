@@ -131,7 +131,25 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_absent("inline-extra")
         PROXIES.open_group(terminal, "PROXY")
         terminal.wait("Updated node")
-        preview.capture(terminal, output, "updated-main-list", args)
+        PROXIES.wait_delay(terminal, "Updated node", "67 ms")
+        left, y, right = PROXIES.card_bounds(terminal, "Updated node")
+        assert "Shadowsocks" in "".join(terminal.screen.cells[y + 1][left:right]), "provider node type is missing"
+        preview.capture(terminal, output, "updated-main-list-160x45", args)
+        PROXIES.click_delay(terminal, "Updated node")
+        PROXIES.wait_delay(terminal, "Updated node", "73 ms")
+        assert calls(report)["delays"] == ["PROXY/Updated node"], "provider node was not tested once"
+        assert PROXIES.chosen(terminal, "AUTO"), "delay click changed the selected proxy"
+        preview.capture(terminal, output, "provider-node-tested-160x45", args)
+        terminal.resize(80, 24)
+        terminal.settle()
+        if "Updated node" not in terminal.screen.text():
+            PROXIES.open_group(terminal, "PROXY")
+        PROXIES.wait_delay(terminal, "Updated node", "73 ms")
+        left, y, right = PROXIES.card_bounds(terminal, "Updated node")
+        assert "Shadowsocks" in "".join(terminal.screen.cells[y + 1][left:right]), "narrow provider node type is missing"
+        preview.capture(terminal, output, "provider-node-tested-80x24", args)
+        terminal.resize(160, 45)
+        terminal.settle()
         PANEL.click_label(terminal, words["providers.title.proxies"], header=True)
         terminal.wait("inline")
         search(terminal, "remote_slow")
@@ -156,7 +174,7 @@ def exercise(preview, binary, output, language, profile, args):
         if profile == "no-color":
             assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
         (output / "pty.raw").write_bytes(raw)
-        print("PASS %s/%s: mode headers, provider search, update/retry/batch, read-only sources, resize/scroll, close cancellation and refreshed main list; %s" %
+        print("PASS %s/%s: mode headers, provider search, update/retry/batch, read-only sources, resize/scroll, close cancellation and provider card type/delay; %s" %
               (language, profile, json.dumps(result)), flush=True)
     except Exception:
         (output / "failed.txt").write_text(terminal.screen.text() + "\n")

@@ -44,14 +44,12 @@ func (m *Model) observeCoreState(state string) tea.Cmd {
 	}
 	switch state {
 	case "stopped":
-		m.snapshot.Groups = nil
-		m.snapshot.Proxies = nil
+		m.snapshot.Groups, m.snapshot.Proxies, m.snapshot.ProxyMembers = nil, nil, nil
 		if m.snapshot.Service.Active || m.snapshot.Service.State != "inactive" || m.snapshot.ServiceError != "" {
 			return m.refreshCoreStatus()
 		}
 	case "uninstalled":
-		m.snapshot.Groups = nil
-		m.snapshot.Proxies = nil
+		m.snapshot.Groups, m.snapshot.Proxies, m.snapshot.ProxyMembers = nil, nil, nil
 		if m.snapshot.Installed {
 			return m.refreshCoreStatus()
 		}
@@ -94,7 +92,7 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 			snapshot.Installed = true
 		}
 		if runtime.State == "stopped" || runtime.State == "uninstalled" {
-			snapshot.Groups, snapshot.Proxies = nil, nil
+			snapshot.Groups, snapshot.Proxies, snapshot.ProxyMembers = nil, nil, nil
 		}
 		if runtime.State == "uninstalled" {
 			snapshot.Installed, snapshot.ConfigReady = false, false

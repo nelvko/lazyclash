@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -45,6 +46,24 @@ func TestProxyMetadataAndEmptyGroups(t *testing.T) {
 }
 
 func TestProxyDelayRequestAndResultStates(t *testing.T) {
+	node, provider := "HK /?中文", "集合 /#% 1"
+	routes := []struct {
+		name, path string
+		test       func(Client, context.Context) (ProxyDelay, error)
+	}{
+		{
+			name: "top-level", path: "/proxies/" + url.PathEscape(node) + "/delay",
+			test: func(client Client, ctx context.Context) (ProxyDelay, error) {
+				return client.TestProxyDelay(ctx, node)
+			},
+		},
+		{
+			name: "provider", path: "/providers/proxies/" + url.PathEscape(provider) + "/" + url.PathEscape(node) + "/healthcheck",
+			test: func(client Client, ctx context.Context) (ProxyDelay, error) {
+				return client.TestProviderProxyDelay(ctx, provider, node)
+			},
+		},
+	}
 	for _, tt := range []struct {
 		name, body, state string
 		status, delay     int
@@ -58,27 +77,28 @@ func TestProxyDelayRequestAndResultStates(t *testing.T) {
 		{name: "missing", status: 200, body: `{}`, wantError: true},
 		{name: "oversize", status: 200, body: `{"delay":65536}`, wantError: true},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			node := "HK /?中文"
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet || r.URL.Path != "/proxies/"+node+"/delay" || !strings.Contains(r.URL.EscapedPath(), "%2F") {
-					t.Errorf("bad method/path: %s %s", r.Method, r.URL)
+		for _, route := range routes {
+			t.Run(route.name+"/"+tt.name, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet || r.URL.EscapedPath() != route.path {
+						t.Errorf("bad method/path: %s %s", r.Method, r.URL)
+					}
+					if r.Header.Get("Authorization") != "Bearer delay-secret" || r.URL.Query().Get("url") != DefaultProxyDelayURL || r.URL.Query().Get("timeout") != "5000" || len(r.URL.Query()) != 2 {
+						t.Errorf("bad test request: %s", r.URL)
+					}
+					w.WriteHeader(tt.status)
+					_, _ = w.Write([]byte(tt.body))
+				}))
+				defer server.Close()
+				result, err := route.test(Client{BaseURL: server.URL, Secret: "delay-secret"}, t.Context())
+				if (err != nil) != tt.wantError || result.State != tt.state || result.Delay != tt.delay || result.URL != DefaultProxyDelayURL || result.Time.IsZero() {
+					t.Fatalf("result=%+v err=%v", result, err)
 				}
-				if r.Header.Get("Authorization") != "Bearer delay-secret" || r.URL.Query().Get("url") != DefaultProxyDelayURL || r.URL.Query().Get("timeout") != "5000" || len(r.URL.Query()) != 2 {
-					t.Errorf("bad test request: %s", r.URL)
+				if err != nil && (strings.Contains(err.Error(), "private-") || strings.Contains(err.Error(), "secret")) {
+					t.Fatalf("unsafe error: %v", err)
 				}
-				w.WriteHeader(tt.status)
-				_, _ = w.Write([]byte(tt.body))
-			}))
-			defer server.Close()
-			result, err := (Client{BaseURL: server.URL, Secret: "delay-secret"}).TestProxyDelay(t.Context(), node)
-			if (err != nil) != tt.wantError || result.State != tt.state || result.Delay != tt.delay || result.URL != DefaultProxyDelayURL || result.Time.IsZero() {
-				t.Fatalf("result=%+v err=%v", result, err)
-			}
-			if err != nil && (strings.Contains(err.Error(), "private-") || strings.Contains(err.Error(), "secret")) {
-				t.Fatalf("unsafe error: %v", err)
-			}
-		})
+			})
+		}
 	}
 }
 

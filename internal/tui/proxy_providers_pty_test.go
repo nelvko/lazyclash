@@ -57,6 +57,7 @@ type proxyProvidersPTYReport struct {
 	MaxActive int      `json:"max_active"`
 	Service   int      `json:"service"`
 	Modes     int      `json:"modes"`
+	Delays    []string `json:"delays"`
 }
 
 func newProxyProvidersPTYBackend(report string) *proxyProvidersPTYBackend {
@@ -100,6 +101,11 @@ func (b *proxyProvidersPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, 
 		proxy.All = slices.Clone(proxy.All)
 		proxy.History = slices.Clone(proxy.History)
 		result.Proxies[name] = proxy
+	}
+	if members := b.snapshot.ProxyMembers["PROXY"]; members != nil {
+		member := members["Updated node"]
+		member.Proxy.History = slices.Clone(member.Proxy.History)
+		result.ProxyMembers = mihomo.ProxyMembers{"PROXY": {"Updated node": member}}
 	}
 	if err := b.writeProviderReport(); err != nil {
 		return result, err
@@ -167,13 +173,32 @@ func (b *proxyProvidersPTYBackend) UpdateProxyProvider(ctx context.Context, name
 		if name == "remote_nodes" {
 			group := &b.snapshot.Groups[0]
 			if !slices.Contains(group.All, "Updated node") {
-				group.All = append(group.All, "Updated node")
+				group.All = append([]string{"Updated node"}, group.All...)
 			}
-			b.snapshot.Proxies["Updated node"] = mihomo.Proxy{Name: "Updated node", Type: "Shadowsocks"}
+			b.snapshot.ProxyMembers = mihomo.ProxyMembers{
+				"PROXY": {"Updated node": {
+					Provider: name,
+					Proxy: mihomo.Proxy{
+						Name: "Updated node", Type: "Shadowsocks", UDP: true,
+						History: []mihomo.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: 67}},
+					},
+				}},
+			}
 		}
 		return b.writeProviderReport()
 	}
 	return fmt.Errorf("unknown fixture provider %q", name)
+}
+
+func (b *proxyProvidersPTYBackend) TestProxyDelay(ctx context.Context, group, node string) (mihomo.ProxyDelay, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.snapshot.ProxyMembers[group][node].Provider != "remote_nodes" {
+		return mihomo.ProxyDelay{}, fmt.Errorf("unknown fixture provider node %q in %q", node, group)
+	}
+	b.calls.Delays = append(b.calls.Delays, group+"/"+node)
+	err := b.writeProviderReport()
+	return mihomo.ProxyDelay{State: "success", Delay: 73, Time: time.Now()}, errors.Join(err, ctx.Err())
 }
 
 func (b *proxyProvidersPTYBackend) Control(ctx context.Context, _ string) error {

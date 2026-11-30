@@ -25,15 +25,16 @@ func (m *Model) proxySearchMatchesGroup(query string, group mihomo.Group) bool {
 	return kind != "" && (strings.Contains(kind, query) || strings.Contains(strings.ToLower(m.tr("proxies.search_type."+kind)), query))
 }
 
-func (m *Model) proxySearchMatchesNode(query, node string) bool {
+func (m *Model) proxySearchMatchesNode(query, group, node string) bool {
 	if strings.Contains(strings.ToLower(node), query) {
 		return true
 	}
-	if _, reference, ok := m.proxyGroup(node); ok {
+	if reference, ok := m.proxyReference(group, node); ok {
 		// A group's current route is an observation, not the reference's name.
 		return m.proxySearchMatchesGroup(query, reference)
 	}
-	proxy := m.snapshot.Proxies[node]
+	member, _ := m.proxyMember(group, node)
+	proxy := member.Proxy
 	protocol := proxy.Type
 	if proxy.UDP {
 		protocol += " · UDP"
@@ -46,7 +47,7 @@ func (m *Model) proxyGroupMatches(query string, group mihomo.Group) bool {
 		return true
 	}
 	for _, node := range group.All {
-		if m.proxySearchMatchesNode(query, node) {
+		if m.proxySearchMatchesNode(query, group.Name, node) {
 			return true
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -84,10 +85,21 @@ type ProxyDelay struct {
 }
 
 func (c Client) TestProxyDelay(ctx context.Context, node string) (ProxyDelay, error) {
-	result := ProxyDelay{URL: DefaultProxyDelayURL}
 	if node == "" {
-		return result, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+		return ProxyDelay{URL: DefaultProxyDelayURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
+	return c.testProxyDelay(ctx, "/proxies/"+url.PathEscape(node)+"/delay")
+}
+
+func (c Client) TestProviderProxyDelay(ctx context.Context, provider, node string) (ProxyDelay, error) {
+	if strings.TrimSpace(provider) == "" || node == "" {
+		return ProxyDelay{URL: DefaultProxyDelayURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+	}
+	return c.testProxyDelay(ctx, "/providers/proxies/"+url.PathEscape(provider)+"/"+url.PathEscape(node)+"/healthcheck")
+}
+
+func (c Client) testProxyDelay(ctx context.Context, path string) (ProxyDelay, error) {
+	result := ProxyDelay{URL: DefaultProxyDelayURL}
 	// Allow the core's five-second timer to produce its authoritative HTTP 504
 	// before our bounded HTTP request expires. Preserve the caller's deadline.
 	client := &http.Client{}
@@ -97,7 +109,7 @@ func (c Client) TestProxyDelay(ctx context.Context, node string) (ProxyDelay, er
 	client.Timeout = ProxyDelayTimeout + 2*time.Second
 	c.HTTP = client
 	query := url.Values{"url": {DefaultProxyDelayURL}, "timeout": {strconv.FormatInt(ProxyDelayTimeout.Milliseconds(), 10)}}
-	raw, err := c.request(ctx, http.MethodGet, "/proxies/"+url.PathEscape(node)+"/delay?"+query.Encode(), nil)
+	raw, err := c.request(ctx, http.MethodGet, path+"?"+query.Encode(), nil)
 	result.Time = time.Now()
 	if err != nil {
 		var status *apiHTTPError

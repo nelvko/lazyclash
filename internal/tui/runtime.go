@@ -332,7 +332,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		}
 		if idle {
 			m.logs.paused, m.logs.frozen = false, nil
-			m.snapshot.Groups, m.snapshot.Proxies = nil, nil
+			m.snapshot.Groups, m.snapshot.Proxies, m.snapshot.ProxyMembers = nil, nil, nil
 		} else if current.State != "ready" {
 			m.logs.startReconnect(nil)
 		}

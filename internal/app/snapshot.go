@@ -45,6 +45,7 @@ type Snapshot struct {
 	ProfileDetails      []ProfileInfo
 	Groups              []mihomo.Group
 	Proxies             map[string]mihomo.Proxy
+	ProxyMembers        mihomo.ProxyMembers `json:"-"`
 	APIError            string
 	APIDiagnostic       error `json:"-"`
 	Desired             DesiredState
@@ -168,12 +169,17 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 				}
 				out.HasRun = true
 			}
-			out.Proxies, err = a.client(m).Proxies(ctx)
+			client := a.client(m)
+			out.Proxies, err = client.Proxies(ctx)
 			if err != nil {
 				out.APIError = err.Error()
 				out.APIDiagnostic = err
 			} else {
 				out.Groups = mihomo.ProxyGroups(out.Proxies)
+				if len(out.Groups) > 0 {
+					// The group directory remains usable if supplemental metadata is unavailable.
+					out.ProxyMembers, _ = readProxyMembers(ctx, client, out.Proxies)
+				}
 			}
 			out.Mode.Running = true
 			cfg, err := a.client(m).Configuration(ctx)

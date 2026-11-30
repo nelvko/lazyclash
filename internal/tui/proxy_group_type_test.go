@@ -23,7 +23,7 @@ func TestProxyReferenceCardUsesAPITypeInBothLanguages(t *testing.T) {
 			if kind == "LoadBalance" || kind == "Relay" {
 				summary = tc.distributed
 			}
-			if got, want := m.proxyNodeMeta(group.Name), kind+" · "+summary; got != want {
+			if got, want := m.proxyNodeMeta("PROXY", group.Name), kind+" · "+summary; got != want {
 				t.Errorf("%s reference metadata = %q, want %q", tc.language, got, want)
 			}
 		}
@@ -46,7 +46,7 @@ func TestProxySearchByGroupType(t *testing.T) {
 		}
 	}
 	m.proxies.search.SetValue("HK 02")
-	if m.proxySearchMatchesNode(m.proxySearchQuery(), auto.Name) {
+	if m.proxySearchMatchesNode(m.proxySearchQuery(), parent.Name, auto.Name) {
 		t.Fatal("searching for a selected node also matched its group reference")
 	}
 }

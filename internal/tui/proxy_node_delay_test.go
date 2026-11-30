@@ -110,7 +110,7 @@ func TestProxiesNodeDelaySlotHasFixedWidthAndRightAlignedValues(t *testing.T) {
 				expected := m.tr("proxies.not_tested")
 				switch state {
 				case "success", "timeout", "failed":
-					m.proxies.results[proxyResultKey("PROXY", "HK 01")] = proxyMeasurement{result: mihomo.ProxyDelay{State: state, Delay: 57}, path: m.proxyPathKey("HK 01")}
+					m.proxies.results[proxyResultKey("PROXY", "HK 01")] = proxyMeasurement{result: mihomo.ProxyDelay{State: state, Delay: 57}, path: m.proxyPathKey("PROXY", "HK 01")}
 					if state == "success" {
 						expected = "57 ms"
 					} else if state == "timeout" {
@@ -158,7 +158,7 @@ func TestProxiesNodeDelayTimeoutDoesNotUnderlineOnHoverOrFocus(t *testing.T) {
 				t.Run(language+"/"+state+"/"+interaction, func(t *testing.T) {
 					m, _ := proxiesModel(t, 160, 40)
 					m.locale = i18n.New(language)
-					m.proxies.results[proxyResultKey("PROXY", "HK 01")] = proxyMeasurement{result: mihomo.ProxyDelay{State: state, Delay: 355}, path: m.proxyPathKey("HK 01")}
+					m.proxies.results[proxyResultKey("PROXY", "HK 01")] = proxyMeasurement{result: mihomo.ProxyDelay{State: state, Delay: 355}, path: m.proxyPathKey("PROXY", "HK 01")}
 					if interaction == "hover" {
 						m.hover = "proxies.delay.0.1"
 					} else if interaction == "focus" {
@@ -351,7 +351,7 @@ func TestProxiesNodeDelayOldQueuedPathDoesNotHideNewMeasurement(t *testing.T) {
 	m.testProxyGroup()
 	defer m.stopProxyTests()
 	m.snapshot.Groups[1].Now = "HK 01"
-	m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 57}, path: m.proxyPathKey("AUTO")}
+	m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 57}, path: m.proxyPathKey("PROXY", "AUTO")}
 	if label, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57 ms" || len(m.proxies.queue) != 2 {
 		t.Fatalf("an old queued path concealed the current path's measurement: label=%q queue=%+v", label, m.proxies.queue)
 	}

@@ -138,16 +138,17 @@ func (m *Model) proxyNodeKeyboardTargets(gi, ni int, grid proxyGridLayout) []hit
 	rightPadding, _, valueWidth := proxyNodeWidths(grid.cardWidth)
 	leftWidth := grid.cardWidth
 	var actions []hitRegion
-	node := m.snapshot.Groups[gi].All[ni]
+	group := m.snapshot.Groups[gi]
+	node := group.All[ni]
 	if valueWidth > 0 {
 		leftWidth = grid.cardWidth - rightPadding - valueWidth
-		if _, delaySupported := m.backend.(proxyDelayBackend); delaySupported && !m.busy && !m.quitting && m.proxiesReady() && m.proxyTestable(node) {
+		if _, delaySupported := m.backend.(proxyDelayBackend); delaySupported && !m.busy && !m.quitting && m.proxiesReady() && m.proxyTestable(group.Name, node) {
 			actions = append(actions, hitRegion{
 				ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: leftWidth,
 				Y: grid.cardPadding, W: valueWidth, H: 1,
 			})
 		}
-		if _, _, reference := m.proxyGroup(node); reference && !m.busy && !m.quitting {
+		if _, reference := m.proxyReference(group.Name, node); reference && !m.busy && !m.quitting {
 			actions = append(actions, hitRegion{
 				ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: leftWidth,
 				Y: grid.cardPadding + 1, W: valueWidth, H: 1,
@@ -169,5 +170,5 @@ func (m *Model) proxyListFocusValid() bool {
 		return m.focus == fmt.Sprintf("group.%d", gi)
 	}
 	query := m.proxySearchQuery()
-	return node != "" && m.proxyGroupExpanded(group.Name) && (m.proxySearchMatchesGroup(query, group) || m.proxySearchMatchesNode(query, node))
+	return node != "" && m.proxyGroupExpanded(group.Name) && (m.proxySearchMatchesGroup(query, group) || m.proxySearchMatchesNode(query, group.Name, node))
 }

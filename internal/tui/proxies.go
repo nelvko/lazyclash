@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -140,7 +141,7 @@ func (m *Model) proxySortable(g mihomo.Group) bool {
 	}
 	found := false
 	for _, node := range g.All {
-		if m.proxySearchMatchesNode(query, node) {
+		if m.proxySearchMatchesNode(query, g.Name, node) {
 			if found {
 				return true
 			}
@@ -219,78 +220,106 @@ func (m *Model) proxyFocusedGroup() (int, mihomo.Group, string, bool) {
 	gi, g, ok := m.proxyGroup(m.proxies.activeGroup)
 	return gi, g, "", ok
 }
-func (m *Model) proxyPath(name string) []string {
-	var path []string
-	seen := make(map[string]bool)
-	for name != "" {
-		path = append(path, name)
-		if seen[name] {
-			return append(path, m.tr("proxies.cycle"))
+func (m *Model) proxyMember(group, node string) (mihomo.ProxyMember, bool) {
+	return m.snapshot.ProxyMembers.Lookup(m.snapshot.Proxies, group, node)
+}
+
+func (m *Model) proxyReference(group, node string) (mihomo.Group, bool) {
+	if _, overriding := m.snapshot.ProxyMembers[group][node]; overriding {
+		member, exists := m.proxyMember(group, node)
+		if !exists || member.Provider != "" || !member.Proxy.IsGroup() {
+			return mihomo.Group{}, false
 		}
-		seen[name] = true
-		_, g, group := m.proxyGroup(name)
-		if !group || g.Type == "LoadBalance" || g.Type == "Relay" {
+	}
+	_, reference, exists := m.proxyGroup(node)
+	return reference, exists
+}
+
+type proxyRoute struct {
+	names    []string
+	provider string
+	testable bool
+}
+
+func (r proxyRoute) key() string {
+	return strings.Join(r.names, "\x00") + "\x00" + r.provider
+}
+
+func (m *Model) proxyRoute(group, node string) proxyRoute {
+	var route proxyRoute
+	seen := make(map[string]bool)
+	valid := true
+	for node != "" {
+		route.names = append(route.names, node)
+		g, reference := m.proxyReference(group, node)
+		if !reference {
+			member, exists := m.proxyMember(group, node)
+			route.provider = member.Provider
+			route.testable = valid && exists && !member.Proxy.IsGroup()
+			switch strings.ToLower(member.Proxy.Type) {
+			case "direct", "reject", "rejectdrop", "loadbalance", "relay":
+				route.testable = false
+			}
 			break
 		}
-		name = g.Now
+		if seen[node] {
+			route.names = append(route.names, m.tr("proxies.cycle"))
+			break
+		}
+		seen[node] = true
+		if g.Type == "LoadBalance" || g.Type == "Relay" {
+			break
+		}
+		valid = valid && slices.Contains(g.All, g.Now)
+		group, node = g.Name, g.Now
 	}
-	return path
+	return route
 }
-func (m *Model) proxyPathKey(name string) string { return strings.Join(m.proxyPath(name), "\x00") }
+func (m *Model) proxyPathKey(group, node string) string {
+	return m.proxyRoute(group, node).key()
+}
 func (m *Model) proxyGroupSummary(g mihomo.Group) string {
 	if g.Type == "LoadBalance" || g.Type == "Relay" {
 		return m.tr("proxies.distributed")
 	}
-	path := m.proxyPath(g.Now)
+	path := m.proxyRoute(g.Name, g.Now).names
 	if len(path) == 0 {
 		return m.tr("proxies.no_selection")
 	}
 	return path[len(path)-1]
 }
-func (m *Model) proxyNodeMeta(name string) string {
-	if _, g, ok := m.proxyGroup(name); ok {
+func (m *Model) proxyNodeMeta(group, node string) string {
+	if g, ok := m.proxyReference(group, node); ok {
 		return m.proxyGroupTypeLabel(g.Type) + " · " + m.proxyGroupSummary(g)
 	}
-	p, ok := m.snapshot.Proxies[name]
+	member, ok := m.proxyMember(group, node)
 	if !ok {
-		switch name {
-		case "DIRECT":
-			return "Direct"
-		case "REJECT", "REJECT-DROP":
-			return "Reject"
+		if _, overriding := m.snapshot.ProxyMembers[group][node]; !overriding {
+			switch node {
+			case "DIRECT":
+				return "Direct"
+			case "REJECT", "REJECT-DROP":
+				return "Reject"
+			}
 		}
 		return m.tr("proxies.unknown_type")
 	}
-	meta := p.Type
-	if p.UDP {
+	meta := member.Proxy.Type
+	if member.Proxy.UDP {
 		meta += " · UDP"
 	}
 	return meta
 }
-func (m *Model) proxyTestable(name string) bool {
-	seen := make(map[string]bool)
-	for _, n := range m.proxyPath(name) {
-		p, exists := m.snapshot.Proxies[n]
-		if seen[n] || n == "DIRECT" || n == "REJECT" || n == "REJECT-DROP" || p.Type == "Direct" || p.Type == "Reject" || p.Type == "RejectDrop" {
-			return false
-		}
-		seen[n] = true
-		if _, g, ok := m.proxyGroup(n); ok {
-			if g.Type == "LoadBalance" || g.Type == "Relay" || g.Now == "" || indexOf(g.All, g.Now) < 0 {
-				return false
-			}
-		} else if !exists {
-			return false
-		}
-	}
-	return true
+func (m *Model) proxyTestable(group, node string) bool {
+	return m.proxyRoute(group, node).testable
 }
 func proxyResultKey(group, node string) string { return group + "\x00" + node }
 func (m *Model) proxyDelay(group, node string) proxyMeasurement {
-	if r, ok := m.proxies.results[proxyResultKey(group, node)]; ok && r.path == m.proxyPathKey(node) {
+	if r, ok := m.proxies.results[proxyResultKey(group, node)]; ok && r.path == m.proxyPathKey(group, node) {
 		return r
 	}
-	p := m.snapshot.Proxies[node]
+	member, _ := m.proxyMember(group, node)
+	p := member.Proxy
 	// Core history does not identify the selected route at measurement time.
 	// A group's old observation cannot describe its newly selected outbound.
 	if p.IsGroup() {
@@ -338,7 +367,7 @@ func (m *Model) proxyMembers(g mihomo.Group) []int {
 	query := m.proxySearchQuery()
 	all := m.proxySearchMatchesGroup(query, g)
 	for i, node := range g.All {
-		if all || m.proxySearchMatchesNode(query, node) {
+		if all || m.proxySearchMatchesNode(query, g.Name, node) {
 			indices = append(indices, i)
 		}
 	}
@@ -526,7 +555,7 @@ func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 			if m.proxyHorizontal(1) {
 				return true, nil
 			}
-			if _, _, ref := m.proxyGroup(n); ref {
+			if _, ref := m.proxyReference(g.Name, n); ref {
 				m.browseProxyReference(n)
 			}
 		} else if ok {
@@ -705,7 +734,11 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 		} else if strings.HasPrefix(id, "proxies.test.") {
 			return m.testProxyGroup()
 		} else if strings.HasPrefix(id, "proxies.reference.") && node != "" {
-			m.browseProxyReference(node)
+			if _, reference := m.proxyReference(g.Name, node); reference {
+				m.browseProxyReference(node)
+			} else {
+				m.focus = previous
+			}
 		} else if strings.HasPrefix(id, "group.") {
 			if m.proxyGroupExpanded(g.Name) {
 				if m.proxiesNarrow() {
@@ -886,7 +919,7 @@ func (m *Model) syncProxies() tea.Cmd {
 	for key, r := range m.proxies.results {
 		parts := strings.SplitN(key, "\x00", 2)
 		_, g, ok := m.proxyGroup(parts[0])
-		if !ok || len(parts) != 2 || indexOf(g.All, parts[1]) < 0 || r.path != m.proxyPathKey(parts[1]) {
+		if !ok || len(parts) != 2 || indexOf(g.All, parts[1]) < 0 || r.path != m.proxyPathKey(g.Name, parts[1]) {
 			delete(m.proxies.results, key)
 		}
 	}
@@ -930,9 +963,14 @@ func (m *Model) testProxyGroup() tea.Cmd {
 		return nil
 	}
 	var targets []proxyTestTarget
+	seen := make(map[string]bool)
 	for _, node := range g.All {
-		if m.proxyTestable(node) {
-			targets = append(targets, proxyTestTarget{g.Name, node, m.proxyPathKey(node)})
+		if seen[node] {
+			continue
+		}
+		seen[node] = true
+		if route := m.proxyRoute(g.Name, node); route.testable {
+			targets = append(targets, proxyTestTarget{g.Name, node, route.key()})
 		}
 	}
 	if len(targets) == 0 {
@@ -960,19 +998,23 @@ func (m *Model) nextProxyTest(backend proxyDelayBackend) tea.Cmd {
 		m.stopProxyTests()
 		return nil
 	}
-	if len(m.proxies.queue) == 0 {
-		return nil
+	for len(m.proxies.queue) > 0 {
+		target := m.proxies.queue[0]
+		m.proxies.queue = m.proxies.queue[1:]
+		if !m.proxyTestTargetValid(target) {
+			m.proxies.total--
+			continue
+		}
+		key := proxyResultKey(target.group, target.node)
+		m.proxies.inflight[key] = true
+		m.proxies.inflightPaths[key] = target.path
+		ctx, id := m.proxies.testCtx, m.proxies.generation
+		return func() tea.Msg {
+			result, err := backend.TestProxyDelay(ctx, target.group, target.node)
+			return proxyDelayMsg{id, target, result, err}
+		}
 	}
-	target := m.proxies.queue[0]
-	m.proxies.queue = m.proxies.queue[1:]
-	key := proxyResultKey(target.group, target.node)
-	m.proxies.inflight[key] = true
-	m.proxies.inflightPaths[key] = target.path
-	ctx, id := m.proxies.testCtx, m.proxies.generation
-	return func() tea.Msg {
-		result, err := backend.TestProxyDelay(ctx, target.group, target.node)
-		return proxyDelayMsg{id, target, result, err}
-	}
+	return nil
 }
 func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
 	if m.proxiesDirect() {
@@ -988,7 +1030,7 @@ func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
 	}
 	delete(m.proxies.inflight, key)
 	delete(m.proxies.inflightPaths, key)
-	if !errors.Is(msg.err, context.Canceled) && msg.target.path == m.proxyPathKey(msg.target.node) {
+	if !errors.Is(msg.err, context.Canceled) && m.proxyTestTargetValid(msg.target) {
 		if msg.err != nil {
 			msg.result = mihomo.ProxyDelay{State: "failed"}
 		}
@@ -996,7 +1038,9 @@ func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
 	}
 	m.proxies.completed++
 	if len(m.proxies.queue) > 0 {
-		return m.nextProxyTest(m.backend.(proxyDelayBackend))
+		if next := m.nextProxyTest(m.backend.(proxyDelayBackend)); next != nil {
+			return next
+		}
 	}
 	if len(m.proxies.inflight) == 0 {
 		m.proxies.testing = false

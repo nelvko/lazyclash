@@ -13,14 +13,15 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
-// ProxyProvider is an observation of a loaded source. Node details, URLs,
-// subscription information and health check settings remain inside the core.
+// ProxyProvider is an observation of a loaded source. Proxies contains display
+// metadata for the runtime directory and is omitted from provider summaries.
 type ProxyProvider struct {
 	Name        string    `json:"name"`
 	Type        string    `json:"type"`
 	VehicleType string    `json:"vehicleType"`
 	ProxyCount  int       `json:"proxyCount"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	Proxies     []Proxy   `json:"-"`
 }
 
 func (c Client) ProxyProviders(ctx context.Context) ([]ProxyProvider, error) {
@@ -60,7 +61,17 @@ func (c Client) ProxyProviders(ctx context.Context) ([]ProxyProvider, error) {
 		if entry.UpdatedAt != nil {
 			updated = *entry.UpdatedAt
 		}
-		providers = append(providers, ProxyProvider{Name: name, Type: *entry.Type, VehicleType: *entry.VehicleType, ProxyCount: len(proxies), UpdatedAt: updated})
+		provider := ProxyProvider{
+			Name: name, Type: *entry.Type, VehicleType: *entry.VehicleType,
+			ProxyCount: len(proxies), UpdatedAt: updated,
+		}
+		for _, raw := range proxies {
+			var proxy Proxy
+			if json.Unmarshal(raw, &proxy) == nil && strings.TrimSpace(proxy.Name) != "" {
+				provider.Proxies = append(provider.Proxies, proxy)
+			}
+		}
+		providers = append(providers, provider)
 	}
 	sort.Slice(providers, func(i, j int) bool { return providers[i].Name < providers[j].Name })
 	return providers, nil
