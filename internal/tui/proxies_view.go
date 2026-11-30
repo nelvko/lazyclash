@@ -191,8 +191,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	sortValue := ""
 	testValue := ""
 	testing := m.proxies.testGroup == g.Name && m.proxies.testing
-	showResult := m.proxies.testGroup == g.Name && m.proxies.testStatusVisible
-	if testing || showResult || m.proxyGroupHasTestAction(g) {
+	showCanceled := m.proxies.testGroup == g.Name && m.proxies.canceledVisible
+	if testing || showCanceled || m.proxyGroupHasTestAction(g) {
 		testBudget := actionBudget
 		if sortable {
 			testBudget-- // even the smallest sort trigger can show its disclosure arrow
@@ -203,17 +203,14 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		switch {
 		case testing:
 			label = fmt.Sprintf("%s %d/%d", m.tr("proxies.cancel_test"), m.proxies.completed, m.proxies.total)
-		case showResult:
-			label = m.tr("proxies.test."+m.proxies.testStatus, m.proxies.completed, m.proxies.total)
+		case showCanceled:
+			label = m.tr("proxies.test.canceled", m.proxies.completed, m.proxies.total)
 			o.TextColor = muted
-			if m.proxies.testStatus == "done" {
-				label = m.proxyTestDoneLabel(label, testBudget-ansi.StringWidth(renderButton("", o)), o)
-			}
 		default:
 			o.Kind, o.Compact = buttonIcon, true
 		}
 		testValue = renderButton(label, o)
-		if (testing || showResult && m.proxies.testStatus == "canceled") && ansi.StringWidth(testValue) > testBudget {
+		if (testing || showCanceled) && ansi.StringWidth(testValue) > testBudget {
 			testValue = renderButton(fmt.Sprintf("%d/%d", m.proxies.completed, m.proxies.total), o)
 		}
 		testValue = cellCrop(testValue, testBudget)
@@ -283,35 +280,6 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		}
 	}
 	return b
-}
-
-func (m *Model) proxyTestDoneLabel(done string, width int, o buttonOptions) string {
-	issues := m.proxies.timeouts + m.proxies.failures
-	prefix := done + " · "
-	suffix := m.tr("proxies.test.issues", issues)
-	if issues > 0 && !m.proxiesNarrow() {
-		var parts []string
-		if m.proxies.timeouts > 0 {
-			parts = append(parts, m.tr("proxies.test.timeouts", m.proxies.timeouts))
-		}
-		if m.proxies.failures > 0 {
-			parts = append(parts, m.tr("proxies.test.failures", m.proxies.failures))
-		}
-		if details := strings.Join(parts, " · "); ansi.StringWidth(prefix+details) <= width {
-			suffix = details
-		}
-	}
-	if ansi.StringWidth(prefix+suffix) > width {
-		prefix = fmt.Sprintf("✓%d/%d ", m.proxies.completed, m.proxies.total)
-		suffix = fmt.Sprintf("!%d", issues)
-		if ansi.StringWidth(prefix+suffix) > width {
-			prefix = ""
-		}
-	}
-	if issues > 0 && !o.Disabled {
-		suffix = themed(suffix, errorColor, o.Surface, o.Dim)
-	}
-	return prefix + suffix
 }
 
 func (m *Model) proxyGroupBody(gi, width int) dashboardBlock {

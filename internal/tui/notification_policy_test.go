@@ -5,7 +5,58 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
+
+func TestLatestSummariesStayInThePanelUntilDismissed(t *testing.T) {
+	m := noticeModel()
+	m.prepareNotification("profile.refresh", "Refresh profile")
+	foreground := m.notification.operation
+	n := &m.notification
+	n.recordLatestSummary("group-a", "proxies", "First")
+	first := n.items[0]
+	n.recordLatestSummary("group-b", "proxies", "Second")
+	n.recordLatestSummary("group-a", "proxies", "Updated")
+	if len(n.items) != 2 || n.items[0].Key != "group-b" {
+		t.Fatalf("expected only the latest result per group in arrival order: %+v", n.items)
+	}
+	latest := n.items[1]
+	if latest.ID != first.ID || latest.Operation == first.Operation || latest.Operation == foreground.ID ||
+		latest.Kind != "info" || latest.Page != "proxies" || latest.Message != "Updated" || !latest.Silent || n.operation != foreground {
+		t.Fatalf("summary replacement changed the foreground operation or lost its identity: %+v", latest)
+	}
+	if len(notificationLayout(m.dashboardOptions())) != 0 || m.syncNotificationTimers(time.Now()) != nil {
+		t.Fatal("panel summaries must not produce a toast or start an expiry timer")
+	}
+	m.expireNotification(notificationExpiredMsg{id: first.ID, generation: first.generation})
+	m.openNotifications(0)
+	if !n.panel.open || len(n.items) != 2 {
+		t.Fatal("summaries expired before the panel opened")
+	}
+	m.dismissNotificationID(latest.ID)
+	if len(n.items) != 1 || n.items[0].Key != "group-b" || n.dismissedOperation == foreground.ID {
+		t.Fatal("dismissing the summary affected another operation")
+	}
+}
+
+func TestLatestSummariesAllowOptimizedWheelUntilPanelOpens(t *testing.T) {
+	for _, m := range []Model{proxyHoverModel(t, 48), rulesMouseModel(t, 48, 160, 45)} {
+		t.Run(m.page, func(t *testing.T) {
+			m.notification.recordLatestSummary("group", "proxies", "Finished")
+			g := dashboardGeometry(m.dashboardOptions())
+			wheel := tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 10, Button: tea.MouseWheelDown}
+			handle := func() bool { return m.updateProxyWheel(wheel) || m.updateRulesMouse(wheel) }
+			if !handle() || m.scroll == 0 {
+				t.Fatal("a quiet summary disabled optimized scrolling")
+			}
+			m.openNotifications(0)
+			if handle() {
+				t.Fatal("optimized scrolling bypassed the open panel")
+			}
+		})
+	}
+}
 
 func TestRoutineSuccessIsQuietButFailuresStillShowImmediately(t *testing.T) {
 	m := noticeModel()

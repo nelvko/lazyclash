@@ -914,54 +914,39 @@ func TestProxiesReferenceSummaryShowsFinalNode(t *testing.T) {
 	}
 }
 
-func TestProxiesTestStatusExpiresWithoutAffectingNewWork(t *testing.T) {
-	for _, result := range []string{"done", "canceled"} {
-		t.Run(result, func(t *testing.T) {
-			m, _ := proxiesModel(t, 160, 40)
-			m.testProxyGroup()
-			var expiry tea.Cmd
-			if result == "canceled" {
-				expiry = m.testProxyGroup()
-			} else {
-				for m.proxies.testing {
-					for key := range m.proxies.inflight {
-						node := strings.SplitN(key, "\x00", 2)[1]
-						expiry = m.acceptProxyDelay(proxyTestMessage(m, "PROXY", node, 44))
-						break
-					}
-				}
-			}
-			if expiry == nil || !m.proxies.testStatusVisible || m.proxies.testStatus != result || m.proxies.testing {
-				t.Fatalf("finished test did not expose a transient result: %+v", m.proxies)
-			}
-			generation, completed, measurements := m.proxies.generation, m.proxies.completed, len(m.proxies.results)
-			fraction := fmt.Sprintf("%d/%d", completed, m.proxies.total)
-			body, _ := m.proxiesBody(dashboardBodyWidth(m.dashboardOptions()))
-			if !strings.Contains(ansi.Strip(body), fraction) {
-				t.Fatal("transient test result was not visible in its group")
-			}
-			m, _ = update(m, proxyTestStatusExpiredMsg{generation: generation - 1})
-			if !m.proxies.testStatusVisible {
-				t.Fatal("stale expiry cleared a newer result")
-			}
-			m, _ = update(m, proxyTestStatusExpiredMsg{generation: generation})
-			if m.proxies.testStatusVisible || m.proxies.testStatus != result || m.proxies.completed != completed || len(m.proxies.results) != measurements {
-				t.Fatal("expiry removed measurements instead of only the visible status")
-			}
-			body, _ = m.proxiesBody(dashboardBodyWidth(m.dashboardOptions()))
-			if strings.Contains(ansi.Strip(body), fraction) {
-				t.Fatal("expired test status remained visible")
-			}
-			m.testProxyGroup()
-			m, _ = update(m, proxyTestStatusExpiredMsg{generation: generation})
-			if !m.proxies.testing {
-				t.Fatal("old expiry canceled a newly started test")
-			}
-			m.stopProxyTests()
-			if m.proxies.testStatusVisible {
-				t.Fatal("system cancellation exposed a stale result")
-			}
-		})
+func TestProxiesCanceledStatusExpiresWithoutAffectingNewWork(t *testing.T) {
+	m, _ := proxiesModel(t, 160, 40)
+	m.testProxyGroup()
+	expiry := m.testProxyGroup()
+	if expiry == nil || !m.proxies.canceledVisible || m.proxies.testing {
+		t.Fatalf("finished test did not expose a transient result: %+v", m.proxies)
+	}
+	generation, completed, measurements := m.proxies.generation, m.proxies.completed, len(m.proxies.results)
+	fraction := fmt.Sprintf("%d/%d", completed, m.proxies.total)
+	body, _ := m.proxiesBody(dashboardBodyWidth(m.dashboardOptions()))
+	if !strings.Contains(ansi.Strip(body), fraction) {
+		t.Fatal("transient test result was not visible in its group")
+	}
+	m, _ = update(m, proxyTestCanceledExpiredMsg{generation: generation - 1})
+	if !m.proxies.canceledVisible {
+		t.Fatal("stale expiry cleared a newer result")
+	}
+	m, _ = update(m, proxyTestCanceledExpiredMsg{generation: generation})
+	if m.proxies.canceledVisible || m.proxies.completed != completed || len(m.proxies.results) != measurements {
+		t.Fatal("expiry removed measurements instead of only the visible status")
+	}
+	body, _ = m.proxiesBody(dashboardBodyWidth(m.dashboardOptions()))
+	if strings.Contains(ansi.Strip(body), fraction) {
+		t.Fatal("expired test status remained visible")
+	}
+	m.testProxyGroup()
+	m, _ = update(m, proxyTestCanceledExpiredMsg{generation: generation})
+	if !m.proxies.testing {
+		t.Fatal("old expiry canceled a newly started test")
+	}
+	m.stopProxyTests()
+	if m.proxies.canceledVisible {
+		t.Fatal("system cancellation exposed a stale result")
 	}
 }
 
@@ -1206,7 +1191,7 @@ func TestProxiesDelaySchedulerIsBoundedAndKeepsFocus(t *testing.T) {
 			t.Fatal("delay completion exceeded concurrency or changed focus/selection")
 		}
 	}
-	if m.proxies.completed != 7 || m.proxies.testStatus != "done" || m.proxies.cancel != nil || len(m.proxies.results) != 7 {
+	if m.proxies.completed != 7 || m.proxies.testing || m.proxies.cancel != nil || len(m.proxies.results) != 7 {
 		t.Fatalf("batch did not finish cleanly: %+v", m.proxies)
 	}
 	if label, _ := m.proxyDelayLabel("PROXY", "DIRECT"); label != "44 ms" {
@@ -1283,7 +1268,7 @@ func TestProxiesUntestableRoutesAndHistoricalFailuresStayHonest(t *testing.T) {
 		t.Fatal("an empty test group retained work or its cancellation context")
 	}
 	body, _ := m.proxiesBody(dashboardBodyWidth(m.dashboardOptions()))
-	if m.proxies.testStatusVisible || strings.Contains(ansi.Strip(body), "0/0") {
+	if m.proxies.canceledVisible || strings.Contains(ansi.Strip(body), "0/0") {
 		t.Fatal("an untestable group retained an idle progress status")
 	}
 }

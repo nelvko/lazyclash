@@ -20,35 +20,35 @@ import (
 // The adaptive grouped list uses the shell's scrolling and hit regions rather
 // than a second viewport.
 type proxiesState struct {
-	search                    textinput.Model
-	editing                   bool
-	searchReturn              *proxySearchReturn
-	searchCollapsed           map[string]bool
-	expanded                  map[string]bool
-	rootOpenScroll            map[string]int
-	activeGroup               string
-	sortMenu                  bool
-	sorts                     map[string]string
-	order                     map[string][]string
-	history                   []proxyLocation
-	sortReturn                proxyLocation
-	directReturn              *proxyDirectReturn
-	source                    string
-	mode                      string
-	results                   map[string]proxyMeasurement
-	generation                uint64
-	testing                   bool
-	cancel                    context.CancelFunc
-	testCtx                   context.Context
-	queue                     []proxyTestTarget
-	inflight                  map[string]bool
-	inflightPaths             map[string]string
-	nodeTests                 proxyNodeTests
-	completed, total          int
-	timeouts, failures        int
-	testGroup, testStatus     string
-	testStatusVisible         bool
-	pendingGroup, pendingNode string
+	search                     textinput.Model
+	editing                    bool
+	searchReturn               *proxySearchReturn
+	searchCollapsed            map[string]bool
+	expanded                   map[string]bool
+	rootOpenScroll             map[string]int
+	activeGroup                string
+	sortMenu                   bool
+	sorts                      map[string]string
+	order                      map[string][]string
+	history                    []proxyLocation
+	sortReturn                 proxyLocation
+	directReturn               *proxyDirectReturn
+	source                     string
+	mode                       string
+	results                    map[string]proxyMeasurement
+	generation                 uint64
+	testing                    bool
+	cancel                     context.CancelFunc
+	testCtx                    context.Context
+	queue                      []proxyTestTarget
+	inflight                   map[string]bool
+	inflightPaths              map[string]string
+	nodeTests                  proxyNodeTests
+	completed, total           int
+	passed, timeouts, failures int
+	testGroup                  string
+	canceledVisible            bool
+	pendingGroup, pendingNode  string
 }
 
 type proxyLocation struct {
@@ -76,7 +76,7 @@ type proxyDelayMsg struct {
 	result     mihomo.ProxyDelay
 	err        error
 }
-type proxyTestStatusExpiredMsg struct{ generation uint64 }
+type proxyTestCanceledExpiredMsg struct{ generation uint64 }
 type proxyDelayBackend interface {
 	TestProxyDelay(context.Context, string, string) (mihomo.ProxyDelay, error)
 }
@@ -921,14 +921,13 @@ func (m *Model) stopProxyTests() {
 }
 
 func (m *Model) stopProxyGroupTests() {
-	m.proxies.testStatusVisible = false
+	m.proxies.canceledVisible = false
 	if m.proxies.cancel != nil {
 		m.proxies.cancel()
 		m.proxies.cancel = nil
 	}
 	if m.proxies.testing {
 		m.proxies.generation++
-		m.proxies.testStatus = "canceled"
 	}
 	m.proxies.testing = false
 	m.proxies.queue = nil
@@ -1083,7 +1082,7 @@ func (m *Model) testProxyGroup() tea.Cmd {
 	}
 	if m.proxies.testing && m.proxies.testGroup == g.Name {
 		m.stopProxyGroupTests()
-		return m.showProxyTestStatus()
+		return m.showProxyTestCanceled()
 	}
 	backend, ok := m.backend.(proxyDelayBackend)
 	if !ok || !m.proxiesReady() || m.busy || m.quitting {
@@ -1114,10 +1113,9 @@ func (m *Model) testProxyGroup() tea.Cmd {
 	m.proxies.inflight = make(map[string]bool)
 	m.proxies.inflightPaths = make(map[string]string)
 	m.proxies.total, m.proxies.completed = len(m.proxies.queue), 0
-	m.proxies.timeouts, m.proxies.failures = 0, 0
+	m.proxies.passed, m.proxies.timeouts, m.proxies.failures = 0, 0, 0
 	m.proxies.testGroup = g.Name
 	m.proxies.testing = true
-	m.proxies.testStatus = "testing"
 	var commands []tea.Cmd
 	for range min(4, len(m.proxies.queue)) {
 		commands = append(commands, m.nextProxyTest(backend))
@@ -1167,6 +1165,8 @@ func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
 		}
 		m.proxies.results[key] = proxyMeasurement{result: msg.result, path: msg.target.path}
 		switch msg.result.State {
+		case "success":
+			m.proxies.passed++
 		case "timeout":
 			m.proxies.timeouts++
 		case "failed":
@@ -1181,23 +1181,25 @@ func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
 	}
 	if len(m.proxies.inflight) == 0 {
 		m.proxies.testing = false
-		m.proxies.testStatus = "done"
 		if m.proxies.cancel != nil {
 			m.proxies.cancel()
 			m.proxies.cancel = nil
 		}
-		return m.showProxyTestStatus()
+		group := m.proxies.testGroup
+		key := notificationKey("proxy.group-test", m.snapshot.Applied+"\x00"+group)
+		summary := m.tr("proxies.test.summary", clean(group), m.proxies.passed, m.proxies.timeouts, m.proxies.failures)
+		m.notification.recordLatestSummary(key, "proxies", summary)
 	}
 	return nil
 }
 
-func (m *Model) showProxyTestStatus() tea.Cmd {
+func (m *Model) showProxyTestCanceled() tea.Cmd {
 	if m.proxiesDirect() || m.proxies.total == 0 {
 		return nil
 	}
-	m.proxies.testStatusVisible = true
+	m.proxies.canceledVisible = true
 	generation := m.proxies.generation
 	return tea.Tick(2*time.Second, func(time.Time) tea.Msg {
-		return proxyTestStatusExpiredMsg{generation: generation}
+		return proxyTestCanceledExpiredMsg{generation: generation}
 	})
 }

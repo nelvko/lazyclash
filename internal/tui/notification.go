@@ -146,7 +146,29 @@ func (m *Model) syncNotification() {
 	if kind == "error" {
 		item.Details = n.details
 	}
+	switch kind {
+	case "done":
+		item.remaining = 3 * time.Second
+	case "info":
+		item.remaining = 4 * time.Second
+	}
 	n.publish(item, index)
+}
+
+// Keep the latest summary for each resource in the notification panel.
+func (n *notificationState) recordLatestSummary(key, page, message string) {
+	index := slices.IndexFunc(n.items, func(item notificationItem) bool { return item.Key == key })
+	n.nextOperation++
+	n.publish(notificationItem{
+		Operation: n.nextOperation, Key: key, Page: page, Message: message, Kind: "info", Silent: true,
+	}, index)
+}
+
+// Pointer input must reconcile an open panel, toast visibility and notification timers.
+func (n *notificationState) needsMouseUpdate() bool {
+	return n.panel.open || slices.ContainsFunc(n.items, func(item notificationItem) bool {
+		return !item.Silent || item.remaining > 0
+	})
 }
 
 func (n *notificationState) itemIndex(operation uint64, key string) int {
@@ -166,19 +188,13 @@ func (n *notificationState) itemIndex(operation uint64, key string) int {
 func (n *notificationState) publish(item notificationItem, index int) {
 	n.generation++
 	item.generation = n.generation
-	switch item.Kind {
-	case "done":
-		item.remaining = 3 * time.Second
-	case "info":
-		item.remaining = 4 * time.Second
-	}
 	if index < 0 {
 		n.nextID++
 		item.ID = n.nextID
 		n.items = append(n.items, item)
 	} else {
 		item.ID = n.items[index].ID
-		// A retry is a new arrival, but still replaces the original failure.
+		// A new operation brings the replacement to the latest position.
 		if n.items[index].Operation != item.Operation {
 			n.items = append(append(n.items[:index:index], n.items[index+1:]...), item)
 		} else {

@@ -312,6 +312,22 @@ def group_progress(terminal, words, name, total):
     return re.search(r"(?<!\S)" + re.escape(words["proxies.cancel_test"]) + r"\s+\d+/" + str(total) + r"\b", line)
 
 
+def wait_group_finished(terminal, words, name):
+    # Inspect the first finished frame. Waiting for the bolt alone would also
+    # pass if an intermediate summary replaced the action for a few seconds.
+    def finished():
+        try:
+            line = group_header(terminal, name)[3]
+        except AssertionError:
+            return False
+        if words["proxies.cancel_test"] in line:
+            return False
+        assert TEST_GROUP_ICON in line and not re.search(r"\d+/\d+", line), "finished group did not restore its test action: " + line
+        return True
+
+    wait_until(terminal, finished, "group test did not finish: " + name)
+
+
 def sort_menu_item(terminal, label):
     # A short localized label can also occur in a hint or in the body behind
     # the popup. Only use its framed menu row as the click target.
@@ -778,14 +794,10 @@ def exercise(preview, binary, output, language, profile, args):
             assert_delay_color(terminal, "HK 02", terminal_color(preview, profile, "85b3e0", 110))
             assert_delay_color(terminal, "DIRECT", terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "measurement-running", args)
-        wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 7), "measurement did not finish")
+        wait_group_finished(terminal, words, "PROXY")
         terminal.wait("211 ms")
         terminal.wait(words["proxies.timeout"])
         wait_delay(terminal, "DIRECT", "23 ms")
-        completed_label = words["proxies.test.done"] % (7, 7)
-        timeouts, failures = words["proxies.test.timeouts"] % 1, words["proxies.test.failures"] % 1
-        result = " · ".join((completed_label, timeouts, failures))
-        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", result), "completed group omitted its timeout or failure count")
         terminal.settle()
         after = candidate_order(terminal)
         assert after == before, "measurement silently reordered candidates: %r -> %r" % (before, after)
@@ -796,20 +808,23 @@ def exercise(preview, binary, output, language, profile, args):
             assert_delay_color(terminal, "US 01", terminal_color(preview, profile, "f9ae58", 215))
             assert_delay_color(terminal, "SG 01", soft_red)
             assert_delay_color(terminal, "AUTO", soft_red)
-            _, y, _, heading = group_header(terminal, "PROXY")
-            for label in (timeouts, failures):
-                start = cell_offset(terminal.screen.cells[y], heading.index(label))
-                assert terminal.screen.styles[y][start][0] == soft_red, "group count lost its error color: " + label
         preview.capture(terminal, output, "measurement-complete", args)
+        summary_title, counts = (words["proxies.test.summary"] % ("PROXY", 5, 1, 1)).splitlines()
+        assert summary_title not in terminal.screen.text(), "group summary appeared before opening notifications"
+        terminal.key(b"\x0e")  # Ctrl+N opens the notification list.
+        title = words["notification.listTitle"]
+        terminal.wait(title)
+        terminal.settle()
+        _, y = control_position(terminal, summary_title)
+        assert counts in "".join(terminal.screen.cells[y + 1]), "missing counts below the group test title: " + terminal.screen.text()
+        preview.capture(terminal, output, "measurement-notifications", args)
+        terminal.key(b"\x1b")
+        terminal.wait_absent(title)
+        assert group_has_action(terminal, "PROXY", TEST_GROUP_ICON) and candidate_order(terminal) == before, "closing notifications lost the tested group or its order"
         if profile != "no-color":
             hover_cell(terminal, *candidate_position(terminal, "SG 01"))
             assert_delay_color(terminal, "SG 01", terminal_color(preview, profile, "f8b5b8", 224))
             hover_cell(terminal, 0, 0)
-        wait_until(terminal, lambda: completed_label not in terminal.screen.text(), "completed measurement status stayed visible", timeout=5)
-        terminal.wait("211 ms")
-        terminal.settle()
-        assert candidate_order(terminal) == before, "clearing measurement status changed candidate order"
-        preview.capture(terminal, output, "measurement-quiet", args)
         assert_header_hover(terminal, "PROXY", words, profile)
         preview.capture(terminal, output, "group-header-hover", args)
         terminal.key(b"\x1b[<35;1;1M")
@@ -1069,9 +1084,7 @@ def exercise_groups(preview, binary, output, args):
         terminal.key(b"\x1b")
         terminal.settle()
         assert group_label not in terminal.screen.text() and group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "leaving the member view kept its group label or expansion"
-        completed = words["proxies.test.done"] % (7, 7)
-        compact_count = completed + " · " + words["proxies.test.issues"] % 2
-        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", compact_count), "narrow directory lost its completed test or issue count")
+        wait_group_finished(terminal, words, "PROXY")
         preview.capture(terminal, output, "test-complete-80x24", args)
 
         terminal.resize(200, 50)
@@ -1096,14 +1109,12 @@ def exercise_groups(preview, binary, output, args):
         assert group_has_action(terminal, "AUTO", words["proxies.sort.name"]), "sorting PROXY replaced AUTO's name sort"
         preview.capture(terminal, output, "multiple-expanded-independent-sort", args)
 
-        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", TEST_GROUP_ICON), "previous test result did not clear from PROXY")
         group_action(terminal, "PROXY", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "PROXY test did not start")
         group_action(terminal, "AUTO", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4) and not group_progress(terminal, words, "PROXY", 7), "cross-group testing did not transfer the active round")
         preview.capture(terminal, output, "cross-group-testing", args)
-        auto_result = words["proxies.test.done"] % (4, 4) + " · " + words["proxies.test.timeouts"] % 1
-        wait_until(terminal, lambda: group_has_action(terminal, "AUTO", auto_result), "AUTO testing lost its timeout count")
+        wait_group_finished(terminal, words, "AUTO")
         terminal.settle()
         assert "777 ms" not in terminal.screen.text(), "old group test generation published a late result"
 
@@ -1117,8 +1128,7 @@ def exercise_groups(preview, binary, output, args):
         preview.capture(terminal, output, "test-expands-in-place-200x50", args)
         collapse_all(terminal, words)
         assert all(group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_COLLAPSED) for name in ("PROXY", "AUTO")), "collapse all left a group open"
-        full_count = " · ".join((completed, words["proxies.test.timeouts"] % 1, words["proxies.test.failures"] % 1))
-        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", full_count), "collapsed group lost its measurement breakdown")
+        wait_group_finished(terminal, words, "PROXY")
         terminal.settle()
         assert "777 ms" not in terminal.screen.text(), "collapse all admitted an old generation's result"
         preview.capture(terminal, output, "all-collapsed-testing-complete", args)

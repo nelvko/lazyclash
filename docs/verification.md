@@ -212,7 +212,7 @@ Linux/arm64 上隔离的 Mihomo/systemd 实例验证了静置时秒数递增、�
 
 ## 代理组测速状态（2026-11-30）
 
-在 PTY 中为七个可测成员发起整组测速，夹具返回一次超时和一次失败。160×45 的组头分别列出两种异常，80×24 的折叠组头显示「异常 2」。单节点用例连续测试六项，前四项显示蓝色「测试中」，另外两项在选中和普通卡面上均显示灰色「等待中」。Go 回归覆盖取消、重测计数归零和迟到结果。[宽屏完成状态](../.test-artifacts/proxy-delay-states/zh-true/zh-Hans/truecolor/measurement-complete.png) · [窄屏折叠组头](../.test-artifacts/proxy-delay-states/zh-true/multi-group/test-complete-80x24.png) · [单节点排队](../.test-artifacts/proxy-delay-states/zh-true/node-delay/individual-tests-queued.png)
+在 PTY 中为七个可测成员发起整组测速，夹具返回一次超时和一次失败。在 160×45 展开组和 80×24 折叠组中，测速结束的首帧都恢复闪电按钮。按 Ctrl+N 查看成功、超时和失败数，按 Esc 返回原组。单节点用例连续测试六项，前四项显示蓝色「测试中」，另外两项在选中和普通卡面上均显示灰色「等待中」。Go 回归覆盖取消、重测计数归零和迟到结果。[宽屏完成状态](../.test-artifacts/proxy-test-quiet/zh/zh-Hans/truecolor/measurement-complete.png) · [展开右上角通知](../.test-artifacts/proxy-test-quiet/zh/zh-Hans/truecolor/measurement-notifications.png) · [窄屏折叠组头](../.test-artifacts/proxy-test-quiet/zh/multi-group/test-complete-80x24.png) · [单节点排队](../.test-artifacts/proxy-delay-states/zh-true/node-delay/individual-tests-queued.png)
 
 ## 网站测速状态（2026-11-30）
 

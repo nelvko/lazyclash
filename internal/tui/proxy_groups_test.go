@@ -200,7 +200,7 @@ func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 				t.Fatal("collapsed test button did not show the updated progress")
 			}
 			m, _ = click(m, cancel)
-			if m.proxies.testing || m.proxies.testStatus != "canceled" || m.hasExpandedProxyGroups() {
+			if m.proxies.testing || !m.proxies.canceledVisible || m.hasExpandedProxyGroups() {
 				t.Fatal("clicking cancel did not stop the test in the collapsed directory")
 			}
 		})
@@ -263,25 +263,19 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 			t.Run(fmt.Sprint(width, "/", lang), func(t *testing.T) {
 				m, _ := proxiesModel(t, width, 40)
 				m.locale = i18n.New(lang)
-				summary := map[int]string{
-					160: m.tr("proxies.test.timeouts", 1) + " · " + m.tr("proxies.test.failures", 2),
-					80:  m.tr("proxies.test.issues", 3),
-					32:  "!3",
-				}[width]
 				m.sortProxies("delay")
 				bodyWidth := dashboardBodyWidth(m.dashboardOptions())
-				initial, hits := m.proxiesBody(bodyWidth)
+				initial, initialHits := m.proxiesBody(bodyWidth)
 				rows := strings.Count(initial, "\n")
-				first := listSearchTarget(t, hits, "node.0.0")
+				first := listSearchTarget(t, initialHits, "node.0.0")
 				for _, state := range []struct {
 					status string
 					done   int
 				}{{"testing", 9}, {"testing", 10}, {"canceled", 10}, {"done", 47}} {
-					m.proxies.testGroup, m.proxies.testStatus = "PROXY", state.status
+					m.proxies.testGroup = "PROXY"
 					m.proxies.completed, m.proxies.total = state.done, 47
-					m.proxies.timeouts, m.proxies.failures = 1, 2
 					m.proxies.testing = state.status == "testing"
-					m.proxies.testStatusVisible = !m.proxies.testing
+					m.proxies.canceledVisible = state.status == "canceled"
 					body, hits := m.proxiesBody(bodyWidth)
 					assertRegions(t, hits, bodyWidth, rows+1)
 					firstNow := listSearchTarget(t, hits, first.ID)
@@ -292,11 +286,14 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 					count := fmt.Sprintf("%d/47", state.done)
 					line := strings.Split(body, "\n")[test.Y]
 					action := ansi.Strip(ansi.Cut(line, test.X, test.X+test.W))
+					if state.status == "done" {
+						if !strings.Contains(action, iconTestAll) || body != initial || !reflect.DeepEqual(hits, initialHits) {
+							t.Fatalf("completed group did not restore idle controls: %s", ansi.Strip(line))
+						}
+						continue
+					}
 					if !strings.Contains(action, count) || strings.Count(ansi.Strip(body), count) != 1 {
 						t.Fatalf("%s did not place %s once in its action: %s", state.status, count, ansi.Strip(line))
-					}
-					if summary != "" && strings.Contains(action, summary) != (state.status == "done") {
-						t.Fatalf("%s action %q has incorrect summary, expected %q only on completion", state.status, action, summary)
 					}
 				}
 			})
@@ -328,23 +325,26 @@ func TestProxiesGroupIssuesCountOnlyAcceptedResultsFromThisRun(t *testing.T) {
 		m.acceptProxyDelay(msg)
 		m.acceptProxyDelay(msg) // duplicate delivery must count once
 	}
-	if m.proxies.testStatus != "done" || m.proxies.timeouts != 1 || m.proxies.failures != 2 {
-		t.Fatalf("group result: %s, %d timeouts, %d failures", m.proxies.testStatus, m.proxies.timeouts, m.proxies.failures)
+	want := m.tr("proxies.test.summary", "PROXY", 2, 1, 2)
+	if len(m.notification.items) != 1 || m.notification.items[0].Message != want || !m.notification.items[0].Silent {
+		t.Fatalf("expected one quiet group summary %q, got %+v", want, m.notification.items)
 	}
+	original := m.notification.items[0]
 	m.testProxyNode("PROXY", "HK 01")
 	m.acceptProxyNodeDelay(proxyNodeTestMessage(t, m, "PROXY", "HK 01", 60))
-	if m.proxies.timeouts != 1 || m.proxies.failures != 2 {
-		t.Fatal("an individual retry changed the completed group summary")
+	m.testProxyGroup()
+	m.testProxyGroup() // Cancel the retry before it produces a result.
+	if len(m.notification.items) != 1 || m.notification.items[0] != original {
+		t.Fatal("a single-node retry or canceled run changed the last group summary")
 	}
 	m.testProxyGroup()
 	m.acceptProxyDelay(stale)
 	for _, node := range m.snapshot.Groups[0].All {
 		m.acceptProxyDelay(proxyTestMessage(m, "PROXY", node, 55))
 	}
-	header := m.proxyGroupHeader(0, dashboardBodyWidth(m.dashboardOptions()), m.proxyHeaderColumns())
-	content := ansi.Strip(strings.Join(header.lines, "\n"))
-	if !strings.Contains(content, m.tr("proxies.test.done", 7, 7)+" · "+m.tr("proxies.test.issues", 0)) {
-		t.Fatalf("successful second round did not report zero issues: %s", content)
+	want = m.tr("proxies.test.summary", "PROXY", 7, 0, 0)
+	if len(m.notification.items) != 1 || m.notification.items[0].Message != want {
+		t.Fatalf("second run did not replace the summary with %q: %+v", want, m.notification.items)
 	}
 }
 

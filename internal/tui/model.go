@@ -453,9 +453,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.acceptProxyDelay(v)
 	case proxyNodeDelayMsg:
 		cmd = m.acceptProxyNodeDelay(v)
-	case proxyTestStatusExpiredMsg:
+	case proxyTestCanceledExpiredMsg:
 		if v.generation == m.proxies.generation && !m.proxies.testing {
-			m.proxies.testStatusVisible = false
+			m.proxies.canceledVisible = false
 		}
 	case keyHintsSavedMsg:
 		cmd = m.acceptKeyHintsSaved(v)

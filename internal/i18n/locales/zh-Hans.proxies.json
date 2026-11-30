@@ -37,9 +37,6 @@
   "proxies.timeout": "超时",
   "proxies.test_failed": "失败",
   "proxies.switching": "切换中",
-  "proxies.test.done": "已完成 %d/%d",
-  "proxies.test.timeouts": "%d 超时",
-  "proxies.test.failures": "%d 失败",
-  "proxies.test.issues": "异常 %d",
+  "proxies.test.summary": "「%s」测速完成\n%d 成功 · %d 超时 · %d 失败",
   "proxies.test.canceled": "已取消 %d/%d"
 }
