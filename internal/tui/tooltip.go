@@ -20,6 +20,7 @@ type tooltipBinding struct {
 	owner, text string
 	onFocus     bool            // Show immediately when keyboard navigation reaches this action.
 	textAnchor  image.Rectangle // Relative to the hit region.
+	aboveRows   int             // Rows free of other text above the text anchor.
 }
 
 func (b tooltipBinding) id() string { return tooltipPrefix + b.owner }

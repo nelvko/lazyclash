@@ -371,6 +371,11 @@ func (m *Model) proxyGroupRows(gi, width int, grid proxyGridLayout, indices []in
 		if row > firstRow && grid.rowGap > 0 {
 			b.blank()
 		}
+		previousPadding := grid.cardPadding
+		if row == 0 {
+			previousPadding = m.proxyHeaderPadding()
+		}
+		aboveRows := previousPadding + grid.rowGap + grid.cardPadding
 		var cells []dashboardBlock
 		for c := 0; c < grid.columns && first+c < len(indices); c++ {
 			cells = append(cells, m.proxyNode(gi, indices[first+c], grid.cardWidth))
@@ -390,6 +395,9 @@ func (m *Model) proxyGroupRows(gi, width int, grid proxyGridLayout, indices []in
 			for _, hit := range cell.targets {
 				hit.X += grid.indent + c*(grid.cardWidth+proxyColumnGap)
 				hit.Y += rowY
+				if !hit.tip.textAnchor.Empty() {
+					hit.tip.aboveRows = aboveRows
+				}
 				b.targets = append(b.targets, hit)
 			}
 		}

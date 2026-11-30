@@ -19,6 +19,7 @@ func (m *Model) renderTooltip(content string, anchor hitRegion, top, bottom int,
 	alignText := !anchor.tip.textAnchor.Empty()
 	if alignText {
 		textRect := anchor.tooltipTextRect()
+		top = max(top, textRect.Min.Y-anchor.tip.aboveRows)
 		anchor = hitRegion{X: textRect.Min.X, Y: textRect.Min.Y, W: textRect.Dx(), H: textRect.Dy()}
 	}
 	anchor, visible := clipRegion(anchor, 0, top, m.width, bottom-top)
@@ -50,6 +51,9 @@ func (m *Model) renderTooltip(content string, anchor hitRegion, top, bottom int,
 
 	lines := strings.Split(lipgloss.Wrap(content, contentWidth, "/"), "\n")
 	above, below := anchor.Y-top, bottom-anchorBottom
+	if alignText && len(lines)+2*edge > above {
+		above = 0
+	}
 	bodyRows := min(len(lines), max(above, below)-2*edge)
 	if bodyRows < 1 {
 		return m.screen, hitRegion{}

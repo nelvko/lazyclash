@@ -53,19 +53,21 @@ func TestTooltipSurfacePlacementAtName(t *testing.T) {
 	m := Model{width: 20, height: 10, colorProfile: colorprofile.TrueColor}
 	m.screen = strings.TrimSuffix(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height), "\n")
 	for _, tc := range []struct {
-		name  string
-		x, y  int
-		toast hitRegion
-		want  hitRegion
+		name            string
+		x, y, aboveRows int
+		toast           hitRegion
+		want            hitRegion
 	}{
-		{"above the name", 4, 5, hitRegion{}, hitRegion{X: 5, Y: 5, W: 6, H: 1}},
-		{"below at body top", 4, 1, hitRegion{}, hitRegion{X: 5, Y: 3, W: 6, H: 1}},
-		{"below an overlapping toast", 4, 5, hitRegion{X: 5, Y: 5, W: 6, H: 1}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
-		{"clamp at the right edge", 15, 5, hitRegion{}, hitRegion{X: 14, Y: 5, W: 6, H: 1}},
-		{"within the body at the bottom", 4, 7, hitRegion{}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
+		{"above the name", 4, 5, 1, hitRegion{}, hitRegion{X: 5, Y: 5, W: 6, H: 1}},
+		{"below without free rows above", 4, 5, 0, hitRegion{}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
+		{"below at body top", 4, 1, 1, hitRegion{}, hitRegion{X: 5, Y: 3, W: 6, H: 1}},
+		{"below an overlapping toast", 4, 5, 2, hitRegion{X: 5, Y: 5, W: 6, H: 1}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
+		{"clamp at the right edge", 15, 5, 1, hitRegion{}, hitRegion{X: 14, Y: 5, W: 6, H: 1}},
+		{"within the body at the bottom", 4, 7, 1, hitRegion{}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
+		{"no room in either direction", 4, 7, 0, hitRegion{}, hitRegion{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			anchor := hitRegion{X: tc.x, Y: tc.y, W: 5, H: 4, tip: tooltipBinding{textAnchor: image.Rect(2, 1, 5, 2)}}
+			anchor := hitRegion{X: tc.x, Y: tc.y, W: 5, H: 4, tip: tooltipBinding{textAnchor: image.Rect(2, 1, 5, 2), aboveRows: tc.aboveRows}}
 			var notifications []notificationOverlay
 			if tc.toast.W > 0 {
 				notifications = []notificationOverlay{{Bounds: tc.toast}}
@@ -75,6 +77,17 @@ func TestTooltipSurfacePlacementAtName(t *testing.T) {
 				t.Fatalf("expected %+v, got %+v", tc.want, bounds)
 			}
 		})
+	}
+}
+
+func TestTooltipSurfaceClipsBelowWhenTheNameCannotFitAbove(t *testing.T) {
+	m := Model{width: 20, height: 8, colorProfile: colorprofile.TrueColor}
+	m.screen = strings.TrimSuffix(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height), "\n")
+	anchor := hitRegion{X: 4, Y: 4, W: 5, H: 4, tip: tooltipBinding{textAnchor: image.Rect(2, 1, 5, 2), aboveRows: 2}}
+	content := strings.Repeat("香港", 15)
+	screen, bounds := m.renderTooltip(content, anchor, 0, 7, nil)
+	if bounds.Y != 6 || bounds.H != 1 || !strings.Contains(screen, "…") {
+		t.Fatalf("tooltip should use the single row below with a truncation marker: %+v", bounds)
 	}
 }
 

@@ -153,8 +153,12 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 			if bounds.W == 0 || bounds.H < 2 {
 				t.Fatalf("the long name did not open a wrapped tooltip: %+v", bounds)
 			}
-			if bounds.X != min(nameAt.X-1, m.width-bounds.W) || bounds.Y+bounds.H != nameAt.Y {
-				t.Fatalf("tooltip %+v should sit immediately above name at (%d, %d)", bounds, nameAt.X, nameAt.Y)
+			wantY := nameAt.Y - bounds.H
+			if size.width == 80 {
+				wantY = nameAt.Y + 1
+			}
+			if bounds.X != min(nameAt.X-1, m.width-bounds.W) || bounds.Y != wantY {
+				t.Fatalf("tooltip %+v should be aligned to name at x=%d with y=%d", bounds, nameAt.X, wantY)
 			}
 			var shown strings.Builder
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
@@ -166,6 +170,11 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 			}
 
 			m, cmd = update(m, metaAt)
+			if m.hover == "" && metaAt.Y == bounds.Y {
+				// The old overlay intercepted this motion. With it dismissed,
+				// the same cell should now highlight the card normally.
+				m, cmd = update(m, metaAt)
+			}
 			if cmd != nil || m.tooltip.open != "" || m.tooltip.bounds.W != 0 || m.hover != card.ID {
 				t.Fatal("leaving the name for the same card's protocol row did not close the hover tooltip")
 			}
@@ -188,6 +197,58 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 			m, cmd = update(m, shortAt)
 			if cmd != nil || m.tooltip.pointer.ID != "" || m.tooltip.open != "" {
 				t.Fatal("a name that fits in its card created a tooltip")
+			}
+		})
+	}
+}
+
+func TestProxyNameTooltipUsesSpaceBetweenCardTextRows(t *testing.T) {
+	for _, tc := range []struct {
+		label                  string
+		width, height, repeats int
+		profile                colorprofile.Profile
+		firstRow, above        bool
+		boxRows                int
+	}{
+		{"one line under group header", 160, 40, 5, colorprofile.TrueColor, true, true, 1},
+		{"two lines between padded cards", 160, 40, 11, colorprofile.TrueColor, false, true, 2},
+		{"three lines exceed padded spacing", 160, 40, 17, colorprofile.TrueColor, false, false, 3},
+		{"border exceeds low-color spacing", 160, 40, 5, colorprofile.ANSI, false, false, 3},
+		{"no space between compact cards", 80, 24, 11, colorprofile.TrueColor, false, false, 2},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			m, _ := proxiesModel(t, tc.width, tc.height)
+			m.colorProfile, m.noColor = tc.profile, false
+			index, previousID := 1, "group.0"
+			if !tc.firstRow {
+				index += m.proxyGrid(dashboardBodyWidth(m.dashboardOptions())).columns
+				previousID = "node.0.1"
+			}
+			name := strings.Repeat("香港Ab", tc.repeats) + "尾"
+			m.snapshot.Groups[0].All[index] = name
+			m.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks"}
+			m.focus = fmt.Sprintf("node.0.%d", index)
+			m.layout()
+
+			previous := findTarget(t, m, previousID)
+			previousTextY := previous.Y + m.proxyHeaderPadding()
+			if !tc.firstRow {
+				previousTextY = previous.Y + m.proxyCardPadding() + 1
+			}
+			previousText := strings.Split(m.screen, "\n")[previousTextY]
+			card := findTarget(t, m, m.focus)
+			nameY := card.Y + m.proxyCardPadding()
+			m, _ = update(m, special(tea.KeyF1))
+			bounds := m.tooltip.bounds
+			wantY := nameY + 1
+			if tc.above {
+				wantY = nameY - tc.boxRows
+			}
+			if bounds.Y != wantY || bounds.H != tc.boxRows {
+				t.Fatalf("tooltip bounds %+v, want y=%d and height=%d", bounds, wantY, tc.boxRows)
+			}
+			if got := strings.Split(m.screen, "\n")[previousTextY]; got != previousText {
+				t.Fatal("the tooltip covered the preceding row's text")
 			}
 		})
 	}
