@@ -270,6 +270,9 @@ func (m *Model) contextHelp() string {
 	if strings.HasPrefix(m.focus, "notification.") {
 		return m.notificationContextHelp()
 	}
+	if hint := m.profileDragHelp(); hint != "" {
+		return hint
+	}
 	if strings.HasPrefix(m.focus, "nav.") || m.focus == "menu" {
 		hint := m.tr("navigation.sidebar")
 		if m.focus == "menu" {

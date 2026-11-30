@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -36,7 +37,10 @@ func TestProfileWindowMatchesFullGrid(t *testing.T) {
 			o := m.dashboardOptions()
 			g := dashboardGeometry(o)
 			o.Body, o.BodyTargets = m.profilesBody(g.width)
-			if !reflect.DeepEqual(o.BodyTargets, m.profilesTargets(g.width)) {
+			keyboardTargets := slices.DeleteFunc(slices.Clone(o.BodyTargets), func(hit hitRegion) bool {
+				return strings.HasPrefix(hit.ID, profileDragPrefix) || strings.HasPrefix(hit.ID, profileGripPrefix)
+			})
+			if !reflect.DeepEqual(keyboardTargets, m.profilesTargets(g.width)) {
 				t.Fatal("logical focus and full-grid mouse targets differ")
 			}
 			rows := strings.Count(o.Body, "\n") + 1

@@ -133,15 +133,13 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		if err != nil {
 			return err
 		}
-		out.Profiles = make([]string, 0, len(lib.Profiles))
+		out.Profiles = lib.OrderedProfileIDs()
 		out.ProfileDetails = make([]ProfileInfo, 0, len(lib.Profiles))
 		for name, entry := range lib.Profiles {
-			out.Profiles = append(out.Profiles, name)
 			if !entry.Validated {
 				out.UnvalidatedProfiles = append(out.UnvalidatedProfiles, name)
 			}
 		}
-		sort.Strings(out.Profiles)
 		sort.Strings(out.UnvalidatedProfiles)
 		for _, name := range out.Profiles {
 			info, err := a.profileInfo(lib, name, m, out.Installed)

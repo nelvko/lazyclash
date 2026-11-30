@@ -6,6 +6,10 @@
 
 例如，`python3 scripts/overview-pty.py --lang en --profile truecolor` 会临时构建 TUI 测试程序，结束后自动回收。已有测试程序可通过 `--binary` 复用。需要交付截图时，加上 `--png --keep-artifacts --output 目标目录`，成功后将证据导出到指定目录；单独传入 `--output` 只导出摘要。手动导出的材料和旧版脚本的历史记录由使用者保管。
 
+## 订阅卡片拖拽排序
+
+将 `lazyclash-fixture` 构建到产品二进制同目录，用 `python3 scripts/profiles-pty.py --drag-only --binary /absolute/path/to/lazyclash` 在隔离数据目录复验。macOS 真彩 PTY 在 160×40 核对六点、斜向箭头、Esc 取消和横向释放，在 80×24 核对单列纵向排序。横向测试在目标卡片的更新按钮上松开，检查保存只修改卡片顺序。关闭并重开后检查顺序仍与保存结果一致。[斜向拖拽](../.test-artifacts/profile-drag-pty/profiles-drag-diagonal-160x40.png) · [单列拖拽](../.test-artifacts/profile-drag-pty/profiles-drag-vertical-80x24.png)
+
 ## 设置页和安装向导的下载设置
 
 `python3 scripts/settings-pty.py --download-only` 验证设置页的标签切换、地址预览、连接测试、取消和保存，覆盖中英文及真彩、256 色、无色终端。安装向导用 `scripts/onboarding-pty.py --binary <TUI 测试程序> --test-binary --scenario options` 验证相同操作。保存新的下载方式后会再查询一次最新稳定版。用例核对查询次数，并检查预检、安装、启动的调用次数均为零。

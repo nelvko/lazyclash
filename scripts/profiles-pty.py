@@ -58,6 +58,88 @@ def assert_saved_cards(terminal, count):
         assert label not in screen, "unexpected default card or summary\n" + screen
 
 
+def profile_title_points(terminal, names):
+    points = {}
+    for y, row in enumerate(terminal.screen.cells):
+        for x, cell in enumerate(row):
+            if cell and cell != " ":
+                suffix = "".join(row[x:])
+                for name in names:
+                    if suffix.startswith(name + "  "):
+                        points[name] = (x, y)
+    assert set(points) == set(names), "profile titles missing\n" + terminal.screen.text()
+    return points
+
+
+def profile_order(terminal, names):
+    points = profile_title_points(terminal, names)
+    return sorted(points, key=lambda name: points[name][::-1])
+
+
+def mouse_event(terminal, button, point, final="M"):
+    x, y = point
+    terminal.key(f"\x1b[<{button};{x+1};{y+1}{final}".encode())
+
+
+def drag_to(terminal, point, arrow):
+    def arrow_count():
+        return sum(row.count(arrow) for row in terminal.screen.cells[3:-1])
+
+    before = arrow_count()
+    mouse_event(terminal, 32, point)
+    wait_until(terminal, lambda: arrow_count() > before, "drag arrow missing: " + arrow)
+
+
+def exercise_profile_drag(terminal, names, capture):
+    terminal.settle()
+    order = profile_order(terminal, names)
+    points = profile_title_points(terminal, names)
+    left, right, next_row = (points[name] for name in order[:3])
+    assert left[0] < right[0] and left[1] == right[1] < next_row[1], points
+    mouse_event(terminal, 35, right)
+    terminal.wait("⠿")
+    x, y = right
+    grip = (terminal.screen.cells[y].index("⠿", 0, x), y)
+    capture("profiles-drag-hover-160x40")
+    mouse_event(terminal, 35, (x, y+1))
+    terminal.wait_absent("⠿")
+
+    mouse_event(terminal, 35, right)
+    terminal.wait("⠿")
+    mouse_event(terminal, 35, grip)
+    mouse_event(terminal, 0, grip)
+    drag_to(terminal, next_row, "↙")
+    assert profile_order(terminal, names) == order, "order changed before release"
+    capture("profiles-drag-diagonal-160x40")
+    terminal.key(b"\x1b")
+    terminal.wait_absent("↙")
+    mouse_event(terminal, 0, next_row, "m")
+    terminal.settle()
+    assert profile_order(terminal, names) == order, "Escape saved a pending reorder"
+
+    # Release over the right card's refresh control to check that drop owns it.
+    mouse_event(terminal, 0, left)
+    refresh = (terminal.screen.cells[y].index("↻", x), y)
+    drag_to(terminal, refresh, "→")
+    capture("profiles-drag-horizontal-160x40")
+    mouse_event(terminal, 0, refresh, "m")
+    order.insert(1, order.pop(0))
+    wait_until(terminal, lambda: profile_order(terminal, names) == order, "horizontal order did not update")
+
+    terminal.resize(80, 24)
+    terminal.settle()
+    points = profile_title_points(terminal, names)
+    start, end = (points[order[i]] for i in (0, 2))
+    assert start[0] == end[0] and start[1] < end[1], points
+    mouse_event(terminal, 0, start)
+    drag_to(terminal, end, "↓")
+    capture("profiles-drag-vertical-80x24")
+    mouse_event(terminal, 0, end, "m")
+    order.insert(2, order.pop(0))
+    wait_until(terminal, lambda: profile_order(terminal, names) == order, "single column order did not update")
+    return order
+
+
 def assert_settings_allowance(terminal, quota, expiry):
     terminal.wait("Remaining / total")
     rows = terminal.screen.text().splitlines()
@@ -107,16 +189,23 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
-    test_artifacts.run_pty(parser, run_suite)
+    parser.add_argument("--drag-only", action="store_true", help="Verify drag sorting with saved local subscriptions")
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("profiles_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
+    preview = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(preview)
+    preview.capture_arguments(parser)
+    test_artifacts.run_pty(parser, run_suite, preview)
 
 
-def run_suite(args, parser):
+def run_suite(args, parser, preview):
+    preview.configure_fonts(parser, args)
     binary, output = args.binary.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("pty_smoke", Path(__file__).with_name("pty-smoke.py"))
-    smoke = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(smoke)
+    smoke = preview.SMOKE
+    if args.drag_only:
+        run_drag_suite(binary, output, preview, args)
+        return
     payload = [b"rules: ['MATCH,DIRECT']\n"]
     provider_name = ["pty-airport"]
     gib = 1024**3
@@ -640,6 +729,55 @@ def run_suite(args, parser):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def run_drag_suite(binary, output, preview, args):
+    with tempfile.TemporaryDirectory(prefix="lazyclash-profiles-drag-") as workspace:
+        base = Path(workspace)
+        home = base / "home"
+        home.mkdir(mode=0o700)
+        (home / "preferences.json").write_text(json.dumps({
+            "HasRun": True, "GuideDismissed": True, "StartPage": "profiles",
+        }))
+        instance = UserInstance(binary, home, "lazyclash-profiles-drag-" + uuid.uuid4().hex[:12])
+        command = [sys.executable, "-c", preview.WRAPPER, "160", "40", "truecolor", "en",
+                   *instance.product("--lang", "en")]
+        names = ["Home", "Work", "Travel", "Backup"]
+        for name in names:
+            source = base / (name + ".yaml")
+            source.write_text("rules: ['MATCH,DIRECT']\n")
+            subprocess.run(instance.fixture("profile", "add", str(source), "--name", name),
+                           check=True, capture_output=True, timeout=15)
+        library = home / "configuration" / "library.json"
+        original = json.loads(library.read_text())
+        ids = {record["name"]: profile_id for profile_id, record in original["profiles"].items()}
+
+        terminal = preview.SMOKE.Terminal(command)
+        terminal.screen = preview.StyledScreen(160, 40)
+        try:
+            terminal.wait("Update all")
+            assert_saved_cards(terminal, len(names))
+            order = exercise_profile_drag(terminal, names,
+                                          lambda name: preview.capture(terminal, output, name, args))
+            saved = json.loads(library.read_text())
+            assert saved["profile_order"] == [ids[name] for name in order], "saved drag order differs from grid"
+            assert saved["profiles"] == original["profiles"], "sorting changed subscription records"
+            assert not (home / "installation").exists(), "sorting applied a runtime profile"
+            terminal.exit()
+        finally:
+            terminal.cleanup()
+
+        terminal = preview.SMOKE.Terminal(command)
+        terminal.screen = preview.StyledScreen(160, 40)
+        try:
+            terminal.wait("Update all")
+            assert_saved_cards(terminal, len(names))
+            assert profile_order(terminal, names) == order, "subscription order was lost after reopening"
+            preview.capture(terminal, output, "profiles-drag-reopened-160x40", args)
+            terminal.exit()
+        finally:
+            terminal.cleanup()
+    print("PASS subscription drag grips, diagonal cancel, horizontal and vertical reorder, and reopen persistence")
 
 
 if __name__ == "__main__":

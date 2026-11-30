@@ -20,6 +20,7 @@ import (
 
 type profilesState struct {
 	url               textinput.Model
+	drag              profileDragState
 	urlError          string
 	urlErrorValue     string
 	pasteDeadline     time.Time

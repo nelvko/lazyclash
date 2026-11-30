@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -52,8 +53,9 @@ type ProfileRecord struct {
 // Blobs are written first; interrupted writes may leave an unreferenced private
 // blob, but cannot publish only part of a profile update.
 type Library struct {
-	Version  int                      `json:"version"`
-	Profiles map[string]ProfileRecord `json:"profiles"`
+	Version      int                      `json:"version"`
+	Profiles     map[string]ProfileRecord `json:"profiles"`
+	ProfileOrder []string                 `json:"profile_order,omitempty"`
 }
 
 type Repository struct{ Root string }
@@ -61,6 +63,27 @@ type Repository struct{ Root string }
 func Hash(raw []byte) string {
 	h := sha256.Sum256(raw)
 	return hex.EncodeToString(h[:])
+}
+
+// OrderedProfileIDs returns the saved order, followed by newly added IDs in
+// ascending order. With no saved order the IDs are all in ascending order.
+func (l Library) OrderedProfileIDs() []string {
+	ids := make([]string, 0, len(l.Profiles))
+	listed := make(map[string]bool, len(l.ProfileOrder))
+	for _, id := range l.ProfileOrder {
+		if _, exists := l.Profiles[id]; exists && !listed[id] {
+			ids = append(ids, id)
+			listed[id] = true
+		}
+	}
+	sortedFrom := len(ids)
+	for id := range l.Profiles {
+		if !listed[id] {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids[sortedFrom:])
+	return ids
 }
 
 func (r Repository) Load() (Library, []byte, error) {
@@ -96,6 +119,9 @@ func (l Library) validate() error {
 	if l.Version != LibraryVersion || l.Profiles == nil {
 		return invalid
 	}
+	if len(l.ProfileOrder) > 0 && !slices.Equal(l.ProfileOrder, l.OrderedProfileIDs()) {
+		return invalid
+	}
 	used := make(map[string]bool)
 	for name, record := range l.Profiles {
 		p := record.Spec
@@ -125,6 +151,10 @@ func (l Library) validate() error {
 // validated affected profiles. It does not read every blob: unrelated corruption
 // must not prevent removing a profile from the library.
 func (r Repository) Save(lib Library, expected []byte) error {
+	if len(lib.ProfileOrder) > 0 {
+		// Imports and deletes publish their new order with the same index write.
+		lib.ProfileOrder = lib.OrderedProfileIDs()
+	}
 	if err := lib.validate(); err != nil {
 		return err
 	}

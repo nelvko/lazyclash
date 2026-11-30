@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/configuration"
@@ -165,12 +164,7 @@ func (a *App) ListProfiles(ctx context.Context) ([]ProfileInfo, error) {
 		if err != nil {
 			return err
 		}
-		names := make([]string, 0, len(lib.Profiles))
-		for name := range lib.Profiles {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
+		for _, name := range lib.OrderedProfileIDs() {
 			info, err := a.profileInfo(lib, name, m, installed)
 			if err != nil {
 				return err

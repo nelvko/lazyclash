@@ -1,0 +1,94 @@
+package tui
+
+import (
+	"cmp"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+func gridDragDirection(from, to, columns int) string {
+	dx, dy := cmp.Compare(to%columns, from%columns), cmp.Compare(to/columns, from/columns)
+	arrows := [3][3]string{
+		{"↖", "↑", "↗"},
+		{"←", "", "→"},
+		{"↙", "↓", "↘"},
+	}
+	return arrows[dy+1][dx+1]
+}
+
+func (m *Model) dragHit(x, y int) hitRegion {
+	point := hitRegion{X: x, Y: y, W: 1, H: 1}
+	if m.notification.covers(x, y) || regionsOverlap(point, m.tooltip.bounds) {
+		return hitRegion{}
+	}
+	for _, target := range m.targets {
+		if regionsOverlap(point, target) {
+			return target
+		}
+	}
+	return hitRegion{}
+}
+
+func dragGrip(active, hovered bool, background string, dim bool) string {
+	switch {
+	case active:
+		return themed("⠿", accent, background, dim)
+	case hovered:
+		return themed("⠿", muted, background, dim)
+	default:
+		return ""
+	}
+}
+
+// Paint the arrow in the existing gap on the side the pointer enters from.
+// The target starts at its title and extends through the last content row.
+func paintGridDropArrow(block *dashboardBlock, width int, target hitRegion, dropID, direction, surface string, dim bool) {
+	if target.W == 0 {
+		return
+	}
+	mark := direction
+	drop := hitRegion{ID: dropID, Y: target.Y, W: 1, H: 1}
+	diagonal := false
+	switch mark {
+	case "→":
+		drop.X, drop.W, mark = target.X-2, 2, "→ "
+	case "←":
+		drop.X, drop.W, mark = target.X+target.W, 2, " ←"
+	case "↓":
+		drop.X, drop.Y = target.X+(target.W-1)/2, target.Y-1
+	case "↑":
+		drop.X, drop.Y = target.X+(target.W-1)/2, target.Y+target.H
+	case "↙", "↘", "↖", "↗":
+		diagonal = true
+		drop.Y = target.Y - 1
+		if mark == "↖" || mark == "↗" {
+			drop.Y = target.Y + target.H
+		}
+		if mark == "↙" || mark == "↖" {
+			drop.X = target.X + target.W
+		} else {
+			drop.X = target.X - 1
+		}
+	default:
+		return
+	}
+	if drop.X < 0 || drop.X+drop.W > width || drop.Y < 0 || drop.Y >= len(block.lines) {
+		return
+	}
+	line := cellPad(block.lines[drop.Y], width)
+	block.lines[drop.Y] = ansi.Cut(line, 0, drop.X) + themed(mark, focus, surface, dim) + ansi.Cut(line, drop.X+drop.W, width)
+	if direction == "↑" {
+		// Keep the last target row and the arrow reachable.
+		drop.Y--
+		drop.H++
+	}
+	if diagonal {
+		// A pointer can approach a corner horizontally or vertically first.
+		// Keep the two columns straddling the target edge active up to the arrow.
+		drop.X = min(drop.X, target.X+target.W-1)
+		drop.W = 2
+		top := min(target.Y, drop.Y)
+		drop.H, drop.Y = max(target.Y, drop.Y)-top+1, top
+	}
+	block.targets = append(block.targets, drop)
+}

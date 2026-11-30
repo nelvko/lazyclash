@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -109,6 +110,9 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 		m.clearOverviewLookups()
 	}
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
+	if d := m.profilesUI.drag; d.active() && !slices.Equal(d.order, m.profiles()) {
+		m.cancelProfileDrag()
+	}
 	if searchFocus.group != "" {
 		m.focus = cmp.Or(m.restoredContentFocus(searchFocus), "content")
 	}

@@ -65,70 +65,18 @@ func (o dashboardOptions) websiteGrid(sites []app.Website, inner int, surface st
 	return content
 }
 
-// Paint in the existing gap on the incoming side, after wrapping and column
-// layout have established the actual name and result positions.
 func (o dashboardOptions) paintWebsiteDropArrow(card *dashboardBlock, width int, surface string) {
 	drag := o.websiteDrag
 	if drag.direction == "" {
 		return
 	}
-	nameID := overviewWebsiteDragID(drag.neighbor)
-	var name hitRegion
-	for _, hit := range card.targets {
-		if hit.ID == nameID {
-			name = hit
-			break
+	for _, name := range card.targets {
+		if name.ID == overviewWebsiteDragID(drag.neighbor) {
+			name.H = 2 // Include the result row below the name.
+			paintGridDropArrow(card, width, name, overviewWebsiteDropPrefix+drag.neighbor.URL, drag.direction, surface, o.Dim)
+			return
 		}
 	}
-	if name.W == 0 {
-		return
-	}
-	below := name.Y + 2 // Leave room for the result row.
-	mark := drag.direction
-	drop := hitRegion{ID: overviewWebsiteDropPrefix + drag.neighbor.URL, Y: name.Y, W: 1, H: 1}
-	diagonal := false
-	switch mark {
-	case "→":
-		drop.X, drop.W, mark = name.X-2, 2, "→ "
-	case "←":
-		drop.X, drop.W, mark = name.X+name.W, 2, " ←"
-	case "↓":
-		drop.X, drop.Y = name.X+(name.W-1)/2, name.Y-1
-	case "↑":
-		drop.X, drop.Y = name.X+(name.W-1)/2, below
-	case "↙", "↘", "↖", "↗":
-		diagonal = true
-		drop.Y = name.Y - 1
-		if mark == "↖" || mark == "↗" {
-			drop.Y = below
-		}
-		if mark == "↙" || mark == "↖" {
-			drop.X = name.X + name.W
-		} else {
-			drop.X = name.X - 1
-		}
-	default:
-		return
-	}
-	if drop.X < 0 || drop.X+drop.W > width || drop.Y < 0 || drop.Y >= len(card.lines) {
-		return
-	}
-	line := card.lines[drop.Y]
-	card.lines[drop.Y] = ansi.Cut(line, 0, drop.X) + themed(mark, focus, surface, o.Dim) + ansi.Cut(line, drop.X+drop.W, width)
-	if drag.direction == "↑" {
-		// Keep the path from the name to the arrow active across the result row.
-		drop.Y--
-		drop.H++
-	}
-	if diagonal {
-		// A pointer can approach a corner horizontally or vertically first.
-		// Keep the two columns straddling the name edge active up to the arrow.
-		drop.X = min(drop.X, name.X+name.W-1)
-		drop.W = 2
-		top := min(name.Y, drop.Y)
-		drop.H, drop.Y = max(name.Y, drop.Y)-top+1, top
-	}
-	card.targets = append(card.targets, drop)
 }
 
 func overviewWebsiteHeading(o dashboardOptions, width int) dashboardBlock {
@@ -207,15 +155,14 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	dragID := overviewWebsiteDragID(site)
 	inset := min(2, max(0, (width-1)/2))
 	surface, style := background, lipgloss.NewStyle()
-	marker := ""
+	source := o.websiteDrag.source == site
+	hovered := !o.websiteDrag.active() && !o.Busy && o.Hover == dragID && len(o.websites) > 1
+	marker := dragGrip(source, hovered, background, o.Dim)
 	switch {
-	case o.websiteDrag.source == site:
+	case source:
 		surface, style = selectionBackground, style.Bold(true)
-		marker = themed("⠿", accent, background, o.Dim)
 	case o.websiteDrag.neighbor == site:
 		surface, style = hoverBackground, style.Underline(true)
-	case !o.websiteDrag.active() && !o.Busy && o.Hover == dragID && len(o.websites) > 1:
-		marker = themed("⠿", muted, background, o.Dim)
 	}
 	name := cellCrop(clean(site.Name), max(1, width-2*inset))
 	nameWidth := ansi.StringWidth(name)

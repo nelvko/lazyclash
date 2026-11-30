@@ -80,6 +80,7 @@ func (m *Model) paintProfiles(l profileGridLayout, start, end int) dashboardBloc
 
 	}
 	out.copyVisibleBlock(l.empty, l.emptyY, start)
+	m.paintProfileDropArrow(&out, l, start)
 	return out
 }
 

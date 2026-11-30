@@ -56,6 +56,7 @@ type Backend interface {
 	SaveProfileDocument(context.Context, app.ProfileDocument, []byte) error
 	GetProfileSettings(context.Context, string) (app.ProfileSettings, error)
 	SaveProfileSettings(context.Context, app.ProfileSettings) error
+	RelocateProfile(context.Context, string, string, bool) error
 	Refresh(context.Context, string) error
 	RefreshAllProfiles(context.Context) (app.ProfileRefreshSummary, error)
 	DeleteProfileWithReplacement(context.Context, string, string) error
@@ -445,6 +446,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.syncNotificationTimers(time.Now())
 	case tea.BlurMsg:
 		m.cancelOverviewWebsiteDrag()
+		m.cancelProfileDrag()
 		if strings.HasPrefix(m.hover, overviewWebsiteDragPrefix) {
 			m.hover = ""
 		}
@@ -616,6 +618,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.WindowSizeMsg:
 		m.cancelOverviewWebsiteDrag()
+		m.cancelProfileDrag()
 		if m.page == "settings" || m.tooltip.pointer.ID != "" || strings.HasPrefix(m.hover, overviewWebsiteDragPrefix) {
 			m.hover = ""
 		}
@@ -895,6 +898,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.hover = ""
 		}
 		key := v.String()
+		profileDragging := m.profilesUI.drag.active()
+		m.cancelProfileDrag()
+		if profileDragging && key == "esc" {
+			break
+		}
 		if m.websiteDrag.active() {
 			m.cancelOverviewWebsiteDrag()
 			if key == "esc" {
@@ -1311,6 +1319,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.websiteDrag.active() && (!m.websiteInteractionsAvailable() || m.menu.open) {
 		m.cancelOverviewWebsiteDrag()
+	}
+	if m.profilesUI.drag.active() && !m.profileDragAvailable() {
+		m.cancelProfileDrag()
 	}
 	if _, keyboard := msg.(tea.KeyPressMsg); keyboard && m.focus != initialFocus {
 		m.tooltip.focusRequest = m.focus
@@ -1733,6 +1744,9 @@ func (m *Model) cycleFocus(delta int) {
 // Proxy cards and tooltips use the current frame's hit regions for hover.
 // Repaint when the hovered target or displayed tooltip changes.
 func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
+	if m.profilesUI.drag.active() {
+		return false, nil
+	}
 	if m.page != "proxies" && len(m.tooltip.anchors) == 0 {
 		return false, nil
 	}
@@ -1751,6 +1765,11 @@ func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
 }
 
 func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
+	if m.page == "profiles" {
+		if handled, cmd := m.profileDragMouse(event); handled {
+			return cmd
+		}
+	}
 	k := event.Mouse()
 	covered := m.tooltip.bounds.W > 0 && regionsOverlap(hitRegion{X: k.X, Y: k.Y, W: 1, H: 1}, m.tooltip.bounds)
 	switch event.(type) {

@@ -172,6 +172,9 @@ func (f *fakeBackend) RelocateWebsite(ctx context.Context, site, neighbor app.We
 	}
 	return nil, errors.New("missing relocate website fixture")
 }
+func (f *fakeBackend) RelocateProfile(context.Context, string, string, bool) error {
+	return errors.New("missing relocate profile fixture")
+}
 func (f *fakeBackend) TestWebsite(ctx context.Context, site app.Website) (app.WebsiteTestResult, error) {
 	if f.testWebsite != nil {
 		return f.testWebsite(ctx, site)

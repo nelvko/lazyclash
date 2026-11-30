@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 
@@ -37,16 +36,7 @@ func (m *Model) overviewWebsiteDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 		m.cancelOverviewWebsiteDrag()
 		return false, nil
 	}
-	point := hitRegion{X: p.X, Y: p.Y, W: 1, H: 1}
-	var hit hitRegion
-	if !m.notification.covers(p.X, p.Y) && !regionsOverlap(point, m.tooltip.bounds) {
-		for _, target := range m.targets {
-			if regionsOverlap(point, target) {
-				hit = target
-				break
-			}
-		}
-	}
+	hit := m.dragHit(p.X, p.Y)
 	_, release := event.(tea.MouseReleaseMsg)
 	if press {
 		if strings.HasPrefix(hit.ID, overviewWebsiteDropPrefix) {
@@ -101,14 +91,7 @@ func (m *Model) websiteDragDirection(from, to int) string {
 	if m.form == "website-list" {
 		width = m.websiteListInnerWidth()
 	}
-	cols := websiteColumns(width)
-	dx, dy := cmp.Compare(to%cols, from%cols), cmp.Compare(to/cols, from/cols)
-	arrows := [3][3]string{
-		{"↖", "↑", "↗"},
-		{"←", "", "→"},
-		{"↙", "↓", "↘"},
-	}
-	return arrows[dy+1][dx+1]
+	return gridDragDirection(from, to, websiteColumns(width))
 }
 
 func (m *Model) overviewWebsiteIndex(id string) int {
