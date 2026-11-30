@@ -29,6 +29,13 @@ func Download(ctx context.Context, dest string, progress func(string)) error {
 }
 
 func DownloadRelease(ctx context.Context, dest string, release Release, cfg downloadnet.Config, progress func(Progress)) error {
+	return DownloadReleaseWithPartial(ctx, dest, "", release, cfg, progress)
+}
+
+// DownloadReleaseWithPartial can save an interrupted transfer between attempts.
+// The caller owns partialPath in its private instance directory and serializes
+// access under the installation lock. An empty path disables retention.
+func DownloadReleaseWithPartial(ctx context.Context, dest, partialPath string, release Release, cfg downloadnet.Config, progress func(Progress)) error {
 	if err := validRelease(release); err != nil {
 		return err
 	}
@@ -41,29 +48,35 @@ func DownloadRelease(ctx context.Context, dest string, release Release, cfg down
 	if err != nil {
 		return err
 	}
-	return transfer(ctx, dest, source, release.Size, release.Version, client, progress)
+	return transferRelease(ctx, dest, source, release.Size, release.Version, client, progress, partialPath)
 }
 
 type downloadWriter struct {
-	writer            io.Writer
-	stage, detail     string
-	report            func(Progress)
-	downloaded, total int64
-	started, last     time.Time
+	writer                    io.Writer
+	stage, detail             string
+	report                    func(Progress)
+	downloaded, total, offset int64
+	writeErr                  error
+	started, last             time.Time
 }
 
 func (w *downloadWriter) Write(p []byte) (int, error) {
 	n, err := w.writer.Write(p)
+	w.writeErr = err
 	w.downloaded += int64(n)
 	now := time.Now()
 	if now.Sub(w.last) >= 100*time.Millisecond {
 		w.last = now
-		w.report(Progress{Stage: w.stage, Downloaded: w.downloaded, Total: w.total, BytesPerSecond: float64(w.downloaded) / now.Sub(w.started).Seconds(), Detail: w.detail})
+		w.report(Progress{Stage: w.stage, Downloaded: w.offset + w.downloaded, Total: w.total, BytesPerSecond: float64(w.downloaded) / now.Sub(w.started).Seconds(), Detail: w.detail})
 	}
 	return n, err
 }
 
 func transfer(ctx context.Context, dest string, source string, expectedSize int64, expectedVersion string, client *http.Client, progress func(Progress)) error {
+	return transferRelease(ctx, dest, source, expectedSize, expectedVersion, client, progress, "")
+}
+
+func transferRelease(ctx context.Context, dest string, source string, expectedSize int64, expectedVersion string, client *http.Client, progress func(Progress), partialPath string) error {
 	report := func(p Progress) {
 		if progress != nil {
 			progress(p)
@@ -74,27 +87,34 @@ func transfer(ctx context.Context, dest string, source string, expectedSize int6
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if partialPath != "" {
+		defer func() {
+			if ctx.Err() != nil {
+				os.Remove(partialPath)
+			}
+		}()
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	report(Progress{Stage: "query", Total: expectedSize, Detail: "Connecting to selected release-file source"})
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
-	if err != nil {
-		return diagnostic.New("diagnostic.download.request", "cannot construct release-file request")
+	key := releasePartialKey(source, expectedVersion)
+	saved := readReleasePartial(partialPath, key, expectedSize)
+	if saved != nil {
+		defer saved.file.Close()
 	}
-	req.Header.Set("Accept-Encoding", "identity")
-	resp, err := client.Do(req)
+	resp, offset, err := releaseResponse(ctx, client, source, saved)
 	if err != nil {
-		return downloadnet.Failure(ctx, "release-file download", err)
+		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return downloadnet.HTTPError("release-file download", resp.StatusCode)
+	if offset == 0 && saved != nil {
+		os.Remove(partialPath)
 	}
 	if badArchiveMedia(resp.Header.Get("Content-Type")) {
 		return diagnostic.New("diagnostic.download.contentType", "release-file source returned HTML or JSON instead of gzip")
 	}
-	if expectedSize > 0 && resp.ContentLength >= 0 && resp.ContentLength != expectedSize {
+	if expectedSize > 0 && resp.ContentLength >= 0 && resp.ContentLength != expectedSize-offset {
 		return diagnostic.New("diagnostic.download.contentLength", "release-file Content-Length differs from the probed release size")
 	}
 	if resp.ContentLength > MaxArchiveSize {
@@ -107,28 +127,60 @@ func transfer(ctx context.Context, dest string, source string, expectedSize int6
 	defer os.Remove(archive.Name())
 	defer archive.Close()
 	total := expectedSize
-	if total == 0 && resp.ContentLength > 0 {
+	if offset > 0 {
+		total = saved.Total
+	} else if total == 0 && resp.ContentLength > 0 {
 		total = resp.ContentLength
 	}
-	started := time.Now()
-	writer := &downloadWriter{writer: archive, report: report, stage: "download", detail: "Downloading Mihomo release bytes", total: total, started: started, last: started}
-	report(Progress{Stage: "download", Total: total, Detail: "Downloading Mihomo release bytes"})
-	n, err := io.Copy(writer, io.LimitReader(resp.Body, MaxArchiveSize+1))
-	if ctx.Err() != nil {
-		return ctx.Err()
+	// A resumable staging file starts with its identity, so one rename can
+	// publish the validator and its exact bytes together after interruption.
+	var archiveStart int64
+	tag := resp.Header.Get("ETag")
+	retain := partialPath != "" && strongReleaseTag(tag) && total > 0 && total <= MaxArchiveSize
+	if retain {
+		archiveStart, err = writeReleasePartialHeader(archive, releasePartialHeader{key, tag, total})
+		if err != nil {
+			return err
+		}
 	}
-	if err != nil {
-		return downloadnet.Failure(ctx, "release-file download", err)
+	if offset > 0 {
+		if _, err := io.CopyN(archive, saved.file, offset); err != nil {
+			os.Remove(partialPath)
+			return err
+		}
+	}
+	started := time.Now()
+	writer := &downloadWriter{writer: archive, report: report, stage: "download", detail: "Downloading Mihomo release bytes", total: total, offset: offset, started: started, last: started}
+	report(Progress{Stage: "download", Downloaded: offset, Total: total, Detail: writer.detail})
+	copied, err := io.Copy(writer, io.LimitReader(resp.Body, MaxArchiveSize-offset+1))
+	n := offset + copied
+	if ctx.Err() != nil {
+		report(Progress{Stage: "download", Downloaded: n, Total: total, Detail: writer.detail})
+		return ctx.Err()
 	}
 	if n > MaxArchiveSize {
 		return diagnostic.New("diagnostic.download.archiveLimit", "Mihomo archive exceeds 64 MiB")
 	}
-	if expectedSize > 0 && n != expectedSize {
+	if err != nil || (total > 0 && n != total) {
+		report(Progress{Stage: "download", Downloaded: n, Total: total, Detail: writer.detail})
+		if writer.writeErr != nil {
+			return writer.writeErr
+		}
+		if retain && copied > 0 && n < total && archive.Sync() == nil {
+			// Caching is best-effort. Preserve the actual download error.
+			_ = os.Rename(archive.Name(), partialPath)
+		}
+		if err != nil {
+			return downloadnet.Failure(ctx, "release-file download", err)
+		}
 		return diagnostic.New("diagnostic.download.assetSize", "release-file size differs from the probed release size")
 	}
+	if saved != nil {
+		os.Remove(partialPath)
+	}
 	elapsed := time.Since(writer.started).Seconds()
-	report(Progress{Stage: "download", Downloaded: n, Total: total, BytesPerSecond: float64(n) / elapsed, Detail: "Release-file transfer complete"})
-	if _, err = archive.Seek(0, io.SeekStart); err != nil {
+	report(Progress{Stage: "download", Downloaded: n, Total: total, BytesPerSecond: float64(copied) / elapsed, Detail: "Release-file transfer complete"})
+	if _, err = archive.Seek(archiveStart, io.SeekStart); err != nil {
 		return err
 	}
 	gz, err := gzip.NewReader(archive)

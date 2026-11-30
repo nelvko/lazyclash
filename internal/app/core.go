@@ -284,13 +284,15 @@ func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg down
 		return result, err
 	}
 	newBin := filepath.Join(stage, "mihomo")
+	partial := filepath.Join(a.Home, ".core-download.partial")
 	if fresh.Local != "" {
+		os.Remove(partial)
 		report("download", "Copying the selected local Mihomo binary")
 		err = copyBinary(ctx, fresh.Local, newBin)
 	} else if a.DownloadRelease != nil {
 		err = a.DownloadRelease(ctx, newBin, fresh.Release, cfg, progress)
 	} else {
-		err = mihomo.DownloadRelease(ctx, newBin, fresh.Release, cfg, progress)
+		err = mihomo.DownloadReleaseWithPartial(ctx, newBin, partial, fresh.Release, cfg, progress)
 	}
 	if err != nil {
 		return result, err
