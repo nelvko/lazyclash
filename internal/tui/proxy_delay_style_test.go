@@ -103,12 +103,9 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							} else if interaction == "card-hover" || interaction == "delay-hover" {
 								surface = raised
 							}
-							metaColor, delayColor, valueSurface := muted, foreground, surface
+							metaColor, delayColor := muted, foreground
 							if surface != gridCardBackground {
 								metaColor, delayColor = proxyNodeEmphasizedMeta, state.emphasized
-							}
-							if (interaction == "delay-hover" || interaction == "delay-focus") && state.name != "testing" && state.name != "queued" {
-								delayColor, valueSurface = foreground, inputBackground
 							}
 							metaRow := uv.NewScreenBuffer(50, 1)
 							uv.NewStyledString(card.lines[2]).Draw(metaRow, metaRow.Bounds())
@@ -118,8 +115,8 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 								t.Fatalf("Shadowsocks protocol label: got %+v, want style %+v", first, wantMeta)
 							}
 							padded := strings.Repeat(" ", slot.W-ansi.StringWidth(label)) + label
-							if !strings.Contains(line, themed(padded, delayColor, valueSurface, false)) {
-								t.Fatalf("delay lost its state color, alignment or interaction background: %q", line)
+							if !strings.Contains(line, themed(padded, delayColor, surface, false)) {
+								t.Fatalf("delay lost its state color, alignment or card background: %q", line)
 							}
 							plain := ansi.Strip(line)
 							if ansi.StringWidth(plain) != 50 || ansi.Cut(plain, slot.X, slot.X+slot.W) != padded ||

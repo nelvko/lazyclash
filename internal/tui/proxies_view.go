@@ -484,17 +484,12 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	nameWidth := max(0, contentWidth-valueWidth-1)
 	_, delaySupported := m.backend.(proxyDelayBackend)
 	delayEnabled := delaySupported && testable && m.proxiesReady() && !m.busy && !m.quitting
-	delaySurface := surface
-	delayPending := value == m.tr("proxies.testing") || value == m.tr("proxies.queued")
-	if delayEnabled && !delayPending && (m.hover == delayID || m.focus == delayID) {
-		delaySurface = inputBackground
-	}
-	color = proxyNodeForeground(color, emphasized && delaySurface == surface)
+	color = proxyNodeForeground(color, emphasized)
 	value = cellCrop(value, valueWidth)
 	value = strings.Repeat(" ", valueWidth-ansi.StringWidth(value)) + value
 	trailing := themed(strings.Repeat(" ", rightPadding), text, surface, false)
 	name := lipgloss.NewStyle().Bold(true).Render(clean(node))
-	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(name, nameWidth), text, surface, false) + themed(" ", color, surface, false) + themed(value, color, delaySurface, false) + trailing
+	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(name, nameWidth), text, surface, false) + themed(" ", color, surface, false) + themed(value, color, surface, false) + trailing
 	metaWidth := contentWidth
 	reference := m.canBrowseProxyReference(g.Name, node)
 	if reference {
