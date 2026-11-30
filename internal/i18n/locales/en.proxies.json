@@ -29,6 +29,7 @@
   "proxies.sort.default": "Default order",
   "proxies.sort.delay": "Delay",
   "proxies.sort.name": "Name",
+  "proxies.sort.tooltip": "Sort · %s",
   "proxies.cancel_test": "Cancel",
   "proxies.not_applicable": "N/A",
   "proxies.testing": "Testing",

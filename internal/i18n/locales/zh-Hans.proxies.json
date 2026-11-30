@@ -29,6 +29,7 @@
   "proxies.sort.default": "默认顺序",
   "proxies.sort.delay": "延迟",
   "proxies.sort.name": "名称",
+  "proxies.sort.tooltip": "排序 · %s",
   "proxies.cancel_test": "取消",
   "proxies.not_applicable": "不适用",
   "proxies.testing": "测试中",

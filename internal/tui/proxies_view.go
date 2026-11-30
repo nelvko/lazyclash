@@ -304,6 +304,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		}
 		if sortWidth > 0 {
 			hit := hitRegion{ID: sortID, X: leftWidth + locateWidth, Y: actionY, W: sortWidth, H: 1, DropdownRight: true}
+			hit.tip = tooltipBinding{owner: sortID, text: m.tr("proxies.sort.tooltip", m.proxySortDropdown(g.Name).label()), onFocus: true}
 			b.targets = append(b.targets, hit)
 		}
 		if testWidth > 0 {

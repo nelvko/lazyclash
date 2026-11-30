@@ -770,12 +770,14 @@ def exercise(preview, binary, output, language, profile, args):
 
         # Sort is explicit, and measurements never reorder its frozen sequence.
         sort_x, sort_y = group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"])
+        default_tip = words["proxies.sort.tooltip"] % words["proxies.sort.default"]
         terminal.key(b"\t\t")  # Group heading → locate → sort.
-        terminal.settle()
+        terminal.wait(default_tip)
         assert terminal.screen.cells[sort_y][sort_x - 3] == "›", "Tab did not focus the sort button"
         preview.capture(terminal, output, "group-sort-focus", args)
         terminal.key(b"\r")
         dropdown_option(terminal, words["proxies.sort.default"], checked=True)
+        assert default_tip not in terminal.screen.text(), "opening the sort menu kept its tooltip visible"
         sort_label = words["proxies.sort.delay"]
         wait_until(terminal, lambda: sort_menu_item(terminal, sort_label), "sort menu did not show delay order")
         terminal.key(b"\x1b[B")
@@ -785,6 +787,7 @@ def exercise(preview, binary, output, language, profile, args):
         wait_until(terminal, lambda: not sort_menu_item(terminal, sort_label), "sort menu did not close on Enter")
         assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["delay"]) == (sort_x, sort_y), "sort selection moved the icon center"
         hover_cell(terminal, sort_x, sort_y)
+        terminal.wait(words["proxies.sort.tooltip"] % sort_label)
         preview.capture(terminal, output, "group-sort-hover", args)
         terminal.key(b"\x1b[H")
         hover_cell(terminal, 0, 0)
@@ -1256,7 +1259,7 @@ def exercise_groups(preview, binary, output, args):
         assert_group_sort(terminal, words, "PROXY", "delay")
         assert_group_sort(terminal, words, "AUTO", "name")
         hover_cell(terminal, *group_action_position(terminal, "AUTO", SORT_GROUP_ICONS["name"]))
-        terminal.settle()
+        terminal.wait(words["proxies.sort.tooltip"] % words["proxies.sort.name"])
         preview.capture(terminal, output, "group-sort-name", args)
         hover_cell(terminal, 0, 0)
         preview.capture(terminal, output, "multiple-expanded-independent-sort", args)
