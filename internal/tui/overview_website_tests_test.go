@@ -141,6 +141,9 @@ func TestOverviewWebsiteBatchRevealsResults(t *testing.T) {
 			if cmd == nil || !m.websiteTests.batch || m.focus != "website.all" {
 				t.Fatalf("batch did not start with stable focus: %q", m.focus)
 			}
+			if m.tooltip.focused("website.all").ID != "" || m.tooltip.open != "" {
+				t.Fatal("the running test-all action still offers its startup tooltip")
+			}
 			if m.scroll > card.Y || m.scroll+height < card.Y+min(card.H, height) {
 				t.Fatalf("scroll %d, viewport height %d, card at %d with height %d", m.scroll, height, card.Y, card.H)
 			}

@@ -426,7 +426,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	var cmd tea.Cmd
-	previousPage := m.page
+	previousPage, initialFocus := m.page, m.focus
 	switch v := msg.(type) {
 	case tooltipDelayMsg:
 		if !m.tooltip.showAfterDelay(v) {
@@ -1293,6 +1293,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.websiteDrag.active() && (!m.websiteInteractionsAvailable() || m.menu.open) {
 		m.cancelOverviewWebsiteDrag()
+	}
+	if _, keyboard := msg.(tea.KeyPressMsg); keyboard && m.focus != initialFocus {
+		m.tooltip.focusRequest = m.focus
 	}
 	m.layout()
 	intro := m.syncLogoIntro()

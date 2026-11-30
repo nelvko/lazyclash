@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -34,7 +35,16 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 	}
 	context := o.Help
 	if o.tooltips != nil && o.tooltips.open != "" {
-		context = o.Locale.T("tooltip.dismiss")
+		dismiss := o.Locale.T("tooltip.dismiss")
+		if tooltipAnchor(o.tooltips.anchors, o.tooltips.open).tip.onFocus {
+			// The focused action still accepts its usual activation keys.
+			hints := slices.DeleteFunc(strings.Split(context, " · "), func(hint string) bool {
+				return hint == "" || strings.HasPrefix(hint, "Esc ")
+			})
+			context = strings.Join(append(hints, dismiss), " · ")
+		} else {
+			context = dismiss
+		}
 	}
 	if context == "" {
 		context = o.Locale.T("dashboard.footer.default")

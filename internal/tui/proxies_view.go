@@ -264,7 +264,11 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			b.targets = append(b.targets, hitRegion{ID: sortID, X: leftWidth, Y: actionY, W: sortWidth, H: 1, DropdownRight: true})
 		}
 		if testWidth > 0 {
-			b.targets = append(b.targets, hitRegion{ID: testID, X: leftWidth + sortWidth, Y: actionY, W: testWidth, H: 1})
+			hit := hitRegion{ID: testID, X: leftWidth + sortWidth, Y: actionY, W: testWidth, H: 1}
+			if !testing && !showCanceled {
+				hit.tip = tooltipBinding{owner: testID, text: m.tr("proxies.test.tooltip"), onFocus: true}
+			}
+			b.targets = append(b.targets, hit)
 		}
 	}
 	// Keep the primary group target full-height for keyboard navigation.

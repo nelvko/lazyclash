@@ -176,6 +176,9 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 				}
 				group := findTarget(t, m, id)
 				delay := findTarget(t, m, testID)
+				if gi == 1 && tooltipAnchor(m.tooltip.anchors, testID) != delay {
+					t.Fatalf("idle tooltip lost its pinned anchor: %+v", delay)
+				}
 				if pinned != sort || delay != test || group != inline {
 					t.Fatalf("pinned group controls lost their columns: group=%+v sort=%+v test=%+v", group, pinned, delay)
 				}

@@ -132,7 +132,8 @@ func overviewWebsiteHeading(o dashboardOptions, width int) dashboardBlock {
 	title := overviewHeading(o, o.Locale.T("dashboard.website.title"))
 	add := overviewControlButton{id: "website.add", label: "＋", enabled: !o.Busy}
 	all := overviewControlButton{id: "website.all", label: iconTestAll}
-	all.enabled = o.websiteTestsAvailable() && len(o.websites) > 0 && (o.websiteTests.canTestAll(o.websites) || o.Focus == all.id)
+	canTestAll := o.websiteTests.canTestAll(o.websites)
+	all.enabled = o.websiteTestsAvailable() && len(o.websites) > 0 && (canTestAll || o.Focus == all.id)
 	// Reserve the overflow action's space even when hidden. Crossing the
 	// two-row limit must not move the neighboring cards on compact terminals.
 	more := overviewControlButton{id: "website.viewAll", label: o.Locale.T("dashboard.website.viewAll"), enabled: !o.Busy}
@@ -171,7 +172,11 @@ func overviewWebsiteHeading(o dashboardOptions, width int) dashboardBlock {
 		for _, action := range slots[start:end] {
 			w := min(width, ansi.StringWidth(action.face))
 			if action.control.enabled {
-				row.targets = append(row.targets, hitRegion{ID: action.control.id, X: x, Y: len(row.lines) - 1, W: w, H: 1})
+				hit := hitRegion{ID: action.control.id, X: x, Y: len(row.lines) - 1, W: w, H: 1}
+				if o.tooltips != nil && hit.ID == all.id && canTestAll {
+					hit.tip = tooltipBinding{owner: all.id, text: o.Locale.T("dashboard.website.allTooltip"), onFocus: true}
+				}
+				row.targets = append(row.targets, hit)
 			}
 			x += w
 		}

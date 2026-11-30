@@ -775,8 +775,15 @@ def exercise(preview, binary, output, language, profile, args):
         assert len(before) == 8, "incomplete candidate order before measurement: " + repr(before)
         header_row = group_header(terminal, "PROXY")[1]
         first_card = candidate_position(terminal, before[0])
-        terminal.key(b"t")
+        tip = words["proxies.test.tooltip"]
+        _, y, _, line = group_header(terminal, "PROXY")
+        bolt_x = cell_offset(terminal.screen.cells[y], line.index(TEST_GROUP_ICON))
+        hover_cell(terminal, bolt_x, y)
+        terminal.wait(tip)
+        preview.capture(terminal, output, "group-test-tooltip", args)
+        click_cell(terminal, bolt_x, y)
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline group progress")
+        assert tip not in terminal.screen.text(), "starting a group test kept its tooltip open"
         assert group_header(terminal, "PROXY")[1] == header_row and candidate_position(terminal, before[0]) == first_card, "starting a measurement shifted its heading or cards"
         terminal.key(b"t")
         wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 7), "measurement did not cancel")

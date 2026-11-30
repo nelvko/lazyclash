@@ -171,6 +171,9 @@ func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 			m.layout()
 			heading := findTarget(t, m, "group.1")
 			test := findTarget(t, m, "proxies.test.1")
+			if test.tip.text != m.tr("proxies.test.tooltip") || test.tip.owner != test.ID || !test.tip.onFocus {
+				t.Fatalf("collapsed test button lost its tooltip: %+v", test)
+			}
 			row := strings.Split(m.screen, "\n")[test.Y]
 			if face := strings.TrimSpace(ansi.Strip(ansi.Cut(row, test.X, test.X+test.W))); face != iconTestAll {
 				t.Fatalf("collapsed test action displays %q, want %q", face, iconTestAll)
@@ -287,10 +290,16 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 					line := strings.Split(body, "\n")[test.Y]
 					action := ansi.Strip(ansi.Cut(line, test.X, test.X+test.W))
 					if state.status == "done" {
+						if test.tip.text != m.tr("proxies.test.tooltip") || test.tip.owner != test.ID || !test.tip.onFocus {
+							t.Fatalf("idle lightning button lost its tooltip: %+v", test)
+						}
 						if !strings.Contains(action, iconTestAll) || body != initial || !reflect.DeepEqual(hits, initialHits) {
 							t.Fatalf("completed group did not restore idle controls: %s", ansi.Strip(line))
 						}
 						continue
+					}
+					if test.tip.text != "" {
+						t.Fatalf("%s label offered the idle lightning tooltip", state.status)
 					}
 					if !strings.Contains(action, count) || strings.Count(ansi.Strip(body), count) != 1 {
 						t.Fatalf("%s did not place %s once in its action: %s", state.status, count, ansi.Strip(line))

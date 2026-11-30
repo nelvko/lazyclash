@@ -9,10 +9,11 @@ func (m *Model) updateProxyWheel(event tea.MouseWheelMsg) bool {
 		return false
 	}
 	scroll, hover, sidebarOffset := m.scroll, m.hover, m.sidebar.viewport.YOffset()
+	openTip := m.tooltip.open
 	m.mouse(event)
 	g := dashboardGeometry(m.dashboardOptions())
 	m.scroll = min(m.scroll, max(0, m.total-g.height))
-	if m.scroll != scroll || m.hover != hover || m.sidebar.viewport.YOffset() != sidebarOffset {
+	if m.scroll != scroll || m.hover != hover || m.sidebar.viewport.YOffset() != sidebarOffset || m.tooltip.open != openTip {
 		m.renderLayout()
 	}
 	return true

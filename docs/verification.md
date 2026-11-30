@@ -216,6 +216,10 @@ Linux/arm64 上隔离的 Mihomo/systemd 实例验证了静置时秒数递增、�
 
 中英文 160×45 真彩终端验证了两种完成结果。夹具返回 5 成功、1 超时、1 失败时，节点显示各自结果，组头恢复闪电。另一组 2 超时、1 失败时，右上角提示「未测得延迟」并列出两项计数。提示自动收起后，按 `Ctrl+N` 可以回看完整统计。[整组未测得延迟](../.test-artifacts/proxy-test-no-latency/zh-Hans/truecolor/measurement-no-latency.png) · [回看统计](../.test-artifacts/proxy-test-no-latency/zh-Hans/truecolor/measurement-no-latency-history.png)
 
+## 测速按钮提示（2026-11-30）
+
+中英文 160×45 真彩终端中，鼠标悬停在代理组或网站测试卡的闪电上分别显示「延迟测试」和「测试全部」，Tab 聚焦时立即显示。快捷键提示位于底栏。点击闪电或按 Enter 开始测速后，提示收起。折叠代理组也能通过 Tab 聚焦闪电，按 Enter 会展开该组并开始测速。[代理组悬停](../.test-artifacts/latency-tooltips-short/proxy/zh-Hans/truecolor/group-test-tooltip.png) · [折叠组键盘聚焦](../.test-artifacts/latency-tooltips-short/zh-Hans-proxy-lightning-keyboard.png) · [网站测试卡键盘聚焦](../.test-artifacts/latency-tooltips-short/web/20261130-212614-b94e6c/zh-Hans/truecolor/websites/website-test-tooltip.png)
+
 ## 网站测速状态（2026-11-30）
 
 160×45 的「全部站点」PTY 同时测试九个站点，核对排队的灰色、测试中的蓝色，以及完成后「超时」和「失败」的柔红色。中文真彩和英文无色终端均验证了状态文字，概览卡另覆盖 80×24。应用层使用本地 HTTP 夹具核对响应头超时和代理鉴权失败。[网站测试中](../.test-artifacts/latency-status-website/screens/20261130-170152-fa624d/zh-Hans/truecolor/website-list/website-list-testing-160x45.png) · [网站测试结果](../.test-artifacts/latency-status-website/screens/20261130-170152-fa624d/zh-Hans/truecolor/website-list/website-list-160x45.png)

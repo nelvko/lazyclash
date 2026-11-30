@@ -17,6 +17,7 @@ const (
 // The owner is the control's focus ID. The anchor can be its icon or the action itself.
 type tooltipBinding struct {
 	owner, text string
+	onFocus     bool // Show immediately when keyboard navigation reaches this action.
 }
 
 func (b tooltipBinding) id() string { return tooltipPrefix + b.owner }
@@ -48,13 +49,14 @@ func (b tooltipBinding) label(label string, o dashboardOptions, surface string, 
 type tooltipDelayMsg uint64
 
 type tooltipState struct {
-	anchors    []hitRegion // Visible icons in the current interactive layer.
-	offscreen  hitRegion   // Focused icon outside the viewport, in body coordinates.
-	pointer    hitRegion   // Its position must still match when the timer fires.
-	generation tooltipDelayMsg
-	open       string // Icon ID, for both keyboard and mouse.
-	keyboard   bool
-	bounds     hitRegion
+	anchors      []hitRegion // Visible icons in the current interactive layer.
+	offscreen    hitRegion   // Focused icon outside the viewport, in body coordinates.
+	pointer      hitRegion   // Its position must still match when the timer fires.
+	generation   tooltipDelayMsg
+	open         string // Icon ID, for both keyboard and mouse.
+	keyboard     bool
+	focusRequest string // One keyboard focus change, resolved against the next frame.
+	bounds       hitRegion
 }
 
 func tooltipAnchor(targets []hitRegion, id string) hitRegion {
@@ -80,6 +82,7 @@ func (t *tooltipState) focused(focus string) hitRegion {
 
 func (t *tooltipState) dismiss() {
 	t.open, t.keyboard, t.pointer, t.bounds = "", false, hitRegion{}, hitRegion{}
+	t.focusRequest = ""
 }
 
 // A deliberate hover over a different icon can replace a keyboard tooltip.
@@ -137,6 +140,16 @@ func (t *tooltipState) sync(targets []hitRegion, focus, hover string) {
 		if hit.tip.text != "" {
 			t.anchors = append(t.anchors, hit)
 		}
+	}
+	// A pinned group header represents the same action as its offscreen original.
+	if t.offscreen.ID != "" && tooltipAnchor(t.anchors, t.offscreen.ID).ID != "" {
+		t.offscreen = hitRegion{}
+	}
+	if t.focusRequest != "" {
+		if hit := tooltipAnchor(t.anchors, t.focusRequest); hit.tip.onFocus && hit.ID == focus {
+			t.open, t.keyboard = hit.ID, true
+		}
+		t.focusRequest = ""
 	}
 	if t.pointer.ID != "" && (hover != t.pointer.ID || tooltipAnchor(t.anchors, t.pointer.ID) != t.pointer) {
 		t.pointer = hitRegion{}

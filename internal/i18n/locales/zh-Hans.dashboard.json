@@ -233,6 +233,7 @@
   "dashboard.overview.traffic": "实时流量",
   "dashboard.website.title": "网站测试",
   "dashboard.website.all": "全部测试",
+  "dashboard.website.allTooltip": "测试全部",
   "dashboard.website.add": "添加网站",
   "dashboard.website.edit": "编辑",
   "dashboard.website.remove": "移除",

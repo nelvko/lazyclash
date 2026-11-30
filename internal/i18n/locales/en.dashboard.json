@@ -233,6 +233,7 @@
   "dashboard.overview.traffic": "Live Traffic",
   "dashboard.website.title": "Website Tests",
   "dashboard.website.all": "Test all",
+  "dashboard.website.allTooltip": "Test all",
   "dashboard.website.add": "Add website",
   "dashboard.website.edit": "Edit",
   "dashboard.website.remove": "Remove",

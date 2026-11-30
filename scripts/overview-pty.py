@@ -543,6 +543,22 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     terminal.key(b"\t")
     terminal.settle()
     assert focused(terminal, test_all), terminal.screen.text()
+    tip = words["dashboard.website.allTooltip"]
+
+    def tip_visible():
+        # The English footer uses the same wording as the tooltip.
+        return any(heading[1] < y <= heading[1]+2 for _, y in text_points(terminal, tip))
+
+    def wait_for_tip():
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if not terminal.screen.synchronized and tip_visible():
+                return
+            terminal.read(0.05)
+        raise AssertionError("missing tooltip below the lightning button\n" + terminal.screen.text())
+
+    wait_for_tip()
+    preview.capture(terminal, output, "website-test-tooltip", args)
     for _ in range(4):
         terminal.key(b"\t")
         terminal.settle()
@@ -550,6 +566,7 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
             break
     else:
         raise AssertionError("Tab did not reach the GitHub test\n" + terminal.screen.text())
+    assert not tip_visible(), "moving to a site kept the all-sites tooltip open"
     terminal.key(b"\r")
     terminal.wait("173 ms")
     website_status_point(terminal, "Google", test)
@@ -562,8 +579,11 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     website_status_point(terminal, "Google", test)
     website_status_point(terminal, "Cloudflare", test)
 
+    mouse_event(terminal, 35, text_point(terminal, test_all), "M")
+    wait_for_tip()
     terminal.click_text(test_all)
     terminal.wait("212 ms")  # Google fixture returns HTTP 403 with a measured response time.
+    assert not tip_visible(), "starting the website tests kept the tooltip open"
     website_status_point(terminal, "Google", "212 ms")
     terminal.wait(words["dashboard.website.timeout"])
     hover_website_grip(preview, terminal, "Cloudflare")

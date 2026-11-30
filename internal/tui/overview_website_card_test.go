@@ -20,7 +20,7 @@ import (
 func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		sites := app.DefaultWebsites()
-		o := dashboardOptions{websites: sites, Locale: i18n.New(language), Snapshot: app.Snapshot{
+		o := dashboardOptions{websites: sites, Locale: i18n.New(language), tooltips: &tooltipState{}, Snapshot: app.Snapshot{
 			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 		}}
 		o.websiteTests.rows = map[string]websiteTestRow{
@@ -47,6 +47,9 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 				case "website.all":
 					all = hit
 				}
+			}
+			if all.tip.owner != all.ID || !all.tip.onFocus || all.tip.text != o.Locale.T("dashboard.website.allTooltip") {
+				t.Fatalf("width %d: missing test-all tooltip on the action: %+v", width, all)
 			}
 			if width >= 24 && (add.Y != all.Y || add.X+add.W != all.X || all.X+all.W != width-2) {
 				t.Fatalf("width %d: add and test all are not adjacent at the right edge of the header", width)

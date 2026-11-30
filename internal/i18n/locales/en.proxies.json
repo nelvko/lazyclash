@@ -37,6 +37,7 @@
   "proxies.timeout": "Timeout",
   "proxies.test_failed": "Failed",
   "proxies.switching": "Switching",
+  "proxies.test.tooltip": "Latency test",
   "proxies.test.summary": "%s latency test complete\n%d passed · %d timed out · %d failed",
   "proxies.test.no_latency": "%s returned no latency results",
   "proxies.test.timeouts": "%d timed out",
