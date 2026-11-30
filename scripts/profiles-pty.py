@@ -617,17 +617,22 @@ def run_suite(args, parser, preview):
                 header_row(terminal, action)
             terminal.key(b"7")
             terminal.wait("Download settings")
-            terminal.key(b"1")
-            terminal.wait("Not installed")
+            # Go directly to Profiles. Entering Overview starts a release
+            # check that can keep the subscription input disabled.
             terminal.key(b"3")
+            terminal.click_text("Subscription URL or local file path")
+            terminal.wait("Esc Leave input")
             provider_name[0] = "My Airport"
-            terminal.key(b"a")
+            before = len(requests)
             paste(terminal, replacement_address)
+            terminal.wait(replacement_address)
+            terminal.wait("Enter Import")
             terminal.key(b"\r")
             wait_until(terminal, lambda: profile_id("My Airport (1)") is not None, "duplicate automatic name was not disambiguated")
             terminal.wait_absent("Fetching and validating")
             duplicate_id = profile_id("My Airport (1)")
             assert duplicate_id != primary_id[0], "duplicate import reused the existing profile ID"
+            assert requests[before:] == ["/replacement"], "duplicate import did not fetch its intended source once"
             # A saved record precedes the TUI receiving the action result.
             # Wait for the new card before clicking the header.
             terminal.wait("My Airport (1)")
