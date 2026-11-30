@@ -80,7 +80,7 @@ func TestPageNavigationEnterRestoresActionFocusWithoutActivatingIt(t *testing.T)
 
 func TestPageNavigationOverviewStartsAtCardBeforeItsControls(t *testing.T) {
 	m := pageNavigationModel()
-	m.snapshot.GuideDismissed = true
+	m.snapshot.Installed = true
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
 	if !strings.HasPrefix(m.focus, "overview.card.") || m.busy || m.wizard.open || m.form != "" {
@@ -366,16 +366,18 @@ func TestOverviewManageIgnoresStaleActivation(t *testing.T) {
 	}
 }
 
-func TestPageNavigationWebsiteFocusSurvivesInstallationStateChanges(t *testing.T) {
+func TestPageNavigationRemovingCoreMovesWebsiteFocusToInstallation(t *testing.T) {
 	m := pageNavigationModel()
-	m.snapshot.GuideDismissed = true
+	m.snapshot.Installed = true
 	m.focus = "overview.card.dashboard.website.title"
-	for _, installed := range []bool{true, false, true} {
-		m.snapshot.Installed = installed
-		m.layout()
-		if m.focus != "overview.card.dashboard.website.title" || !hasAction(m.contentTargets(), m.focus) {
-			t.Fatalf("installed=%v: lost website card focus: %s", installed, m.focus)
-		}
+	m.layout()
+	if !hasAction(m.contentTargets(), m.focus) {
+		t.Fatal("installed overview lost its website card")
+	}
+	m.snapshot.Installed = false
+	m.layout()
+	if m.focus != "setup.install" || !hasAction(m.contentTargets(), m.focus) {
+		t.Fatalf("uninstalled overview left an invisible website focus: %s", m.focus)
 	}
 }
 
@@ -566,7 +568,7 @@ func TestPageNavigationActiveFocusSurvivesSnapshotReordering(t *testing.T) {
 	})
 }
 
-func TestPageNavigationRemovedOverviewGuideRestoresVisibleCardFocus(t *testing.T) {
+func TestPageNavigationExternallyInstalledCoreRestoresVisibleCardFocus(t *testing.T) {
 	m := pageNavigationModel()
 	m.navigate("overview")
 	m.layout()
@@ -574,7 +576,7 @@ func TestPageNavigationRemovedOverviewGuideRestoresVisibleCardFocus(t *testing.T
 	if oldFocus != "setup.install" {
 		t.Fatalf("fixture did not focus the setup action: %s", oldFocus)
 	}
-	m.snapshot.GuideDismissed = true
+	m.snapshot.Installed = true
 	m.layout()
 	if m.focus == oldFocus || !strings.HasPrefix(m.focus, "overview.card.") {
 		t.Fatalf("removed guide left an invisible content focus: %s", m.focus)
@@ -603,7 +605,7 @@ func TestPageNavigationOverviewCardIDsRemainUniqueAndStableAcrossResize(t *testi
 				m := pageNavigationModel()
 				m.locale = i18n.New(language)
 				m.snapshot.Installed, m.snapshot.GuideDismissed = state.installed, state.guideDismissed
-				setup := !state.installed && !state.guideDismissed
+				setup := !state.installed
 				m.focus = "overview.card.dashboard.overview.ipInfo"
 				if setup {
 					m.focus = "setup.install"

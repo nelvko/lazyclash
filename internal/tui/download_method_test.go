@@ -74,6 +74,26 @@ func TestSavedEnvironmentTabRemainsReachableWithoutProxy(t *testing.T) {
 	}
 }
 
+func TestOverviewSelectsPresetOrSavedAccelerator(t *testing.T) {
+	for _, tc := range []struct{ saved, want string }{
+		{"", "https://gh-proxy.org/"},
+		{"https://custom.example/", "https://custom.example/"},
+	} {
+		m := ready(&fakeBackend{})
+		m.wizard.cfg.Prefix = tc.saved
+		m.wizard.more = true
+		cmd := m.applyInstallChoice("setup.method", downloadnet.MethodAccelerated)
+		if m.job != "save-network" || m.wizard.prefix.Value() != tc.want {
+			t.Fatalf("saved prefix %q: job=%q, editor=%q", tc.saved, m.job, m.wizard.prefix.Value())
+		}
+		m, _ = update(m, inlineOperationMsg(t, cmd))
+		want := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: tc.want}
+		if m.wizard.networkOpen || m.wizard.cfg != want {
+			t.Fatalf("saved prefix %q: overview route=%+v", tc.saved, m.wizard.cfg)
+		}
+	}
+}
+
 func TestAccelerationPreviewExpandsTheActualFullURL(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.openNetwork()

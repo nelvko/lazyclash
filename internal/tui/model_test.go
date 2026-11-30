@@ -216,7 +216,6 @@ func (f *fakeBackend) SaveNetworkPreferences(ctx context.Context, cfg downloadne
 	}
 	return nil
 }
-func (f *fakeBackend) SetGuideDismissed(context.Context, bool) error { return nil }
 func (f *fakeBackend) SetAutostart(ctx context.Context, enabled bool) error {
 	if f.autostart != nil {
 		return f.autostart(ctx, enabled)
@@ -604,7 +603,7 @@ func TestInitialOverviewAndExplicitInstallFlow(t *testing.T) {
 	if m.page != "overview" || m.wizard.open || m.wizard.networkOpen {
 		t.Fatal("startup must leave the dashboard browsable")
 	}
-	for _, label := range []string{"Install the Mihomo Core", "Latest stable version", "Download and install"} {
+	for _, label := range []string{"Core Status", "Not installed", "v1.19.33 (Stable)", "Download and install"} {
 		if !strings.Contains(ansi.Strip(m.View().Content), label) {
 			t.Fatalf("missing %s", label)
 		}

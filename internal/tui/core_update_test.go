@@ -77,6 +77,7 @@ func TestCoreUpdateRequiresManualCheckAndConfirmation(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyRight))
 	m, _ = update(m, special(tea.KeyTab))
+	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.PasteMsg{Content: download.Prefix})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 16})
 	m, save := activateWizard(m, "save-network")

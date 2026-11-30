@@ -339,22 +339,22 @@ class Terminal:
     def local_ready(self, source):
         # The initial footer may paint before the asynchronous state read ends.
         # Wait for the ready preparation view before sending its local shortcut.
-        self.wait("Install the Mihomo Core")
+        self.wait("Download and install")
         self.key(b"1")  # Explicitly enter Overview content from navigation.
         self.key(b"b")
-        self.wait("Local Mihomo executable")
+        self.wait("Absolute path")
         self.key(os.fsencode(source))
         # Typing a long path produces multiple incremental frames. Waiting for
         # its visible suffix and draining them prevents later Tab checks from
         # inspecting old input frames, especially with notifications present.
-        self.wait(os.fsdecode(source)[-24:])
+        self.wait(os.fsdecode(source)[-16:])
         self.settle()
         # The local source shortcut opens the inline options. Follow real Tab
         # navigation so the viewport reveals the focused installation action.
         for _ in range(16):
             self.key(b"\t")
             self.settle()
-            if re.search(r"›\s*(?:\[\s*)?Install(?:\s*\])?", self.screen.text()):
+            if re.search(r"›\s*(?:\[\s*)?Install local core(?:\s*\])?(?=\s{2,}|$)", self.screen.text(), re.MULTILINE):
                 return
         raise AssertionError("Local installation action is not keyboard accessible\n" + self.screen.text())
 
@@ -397,7 +397,7 @@ def main():
     parser.add_argument("--binary", required=True)
     parser.add_argument("--home", required=True)
     parser.add_argument("--service-name", required=True)
-    parser.add_argument("--mode", choices=["empty", "download-network", "installed", "install-local", "no-profile", "runtime", "rules", "logs", "runtime-settings"], required=True)
+    parser.add_argument("--mode", choices=["empty", "download-network", "installed", "install-local", "install-local-start", "no-profile", "runtime", "rules", "logs", "runtime-settings"], required=True)
     parser.add_argument("--download-method", choices=["direct", "environment"], default="direct",
                         help="Explicit real download route for download-network mode; never retries another route")
     parser.add_argument("--mihomo-bin")
@@ -420,7 +420,7 @@ def main():
         terminal.wait_absent("Loading state")
         terminal.wait("q Quit")
         if args.mode == "empty":
-            terminal.wait("Install the Mihomo Core")
+            terminal.wait("Download and install")
             terminal.key(b"a")
             terminal.wait("Subscription URL or local YAML path")
             terminal.key(b"\x1b")
@@ -471,9 +471,9 @@ def main():
             terminal.local_ready(slow)
             mark = len(terminal.text())
             terminal.key(b"\r")  # preflight and install, without another page
-            terminal.wait("Checking executable", after=mark)
+            terminal.wait("Verify Mihomo", after=mark)
             terminal.key(b"\x1b")
-            terminal.wait("Installation canceled; cleanup completed", after=mark)
+            terminal.wait("Installation canceled", after=mark)
             if (home / "installation").exists():
                 raise AssertionError("canceled install left a half installation")
             terminal.exit(b"\x03")
@@ -487,7 +487,7 @@ def main():
             counter.unlink()
             signal_terminal.local_ready(slow)
             signal_terminal.key(b"\r")
-            signal_terminal.wait("Checking executable")
+            signal_terminal.wait("Verify Mihomo")
             os.kill(signal_terminal.pid, signal.SIGTERM)
             signal_terminal.wait_exit(expected=143)
             if (home / "installation").exists() or list(home.glob(".install-*")) or list(home.glob(".core-stage-*")):
@@ -495,7 +495,7 @@ def main():
             slow.unlink()
             counter.unlink()
         elif args.mode == "download-network":
-            terminal.wait("Install the Mihomo Core")
+            terminal.wait("Download and install")
             terminal.key(b"n")  # Cancel the automatic lookup and open its draft.
             terminal.wait("Download method")
             terminal.wait("Direct")
@@ -517,15 +517,41 @@ def main():
             terminal.key(b"\x1b")
             terminal.wait_absent("Package connection")
             terminal.exit()
-        elif args.mode == "install-local":
+        elif args.mode in ("install-local", "install-local-start"):
             if not args.mihomo_bin:
-                parser.error("--mihomo-bin is required for install-local mode")
+                parser.error("--mihomo-bin is required for a local installation")
+            if args.mode == "install-local-start" and (args.mixed_port == args.controller_port or
+                    not all(p and 1024 <= p <= 65535 for p in (args.mixed_port, args.controller_port))):
+                parser.error("install-local-start requires distinct dedicated --mixed-port and --controller-port")
             terminal.local_ready(args.mihomo_bin)
             mark = len(terminal.text())
             terminal.key(b"\r")
             terminal.wait("is installed and verified", after=mark)
-            terminal.wait("start the core without a subscription")
+            terminal.wait("View overview")
             terminal.wait("Start core")
+            terminal.key(b"3")
+            terminal.wait_absent("View overview")
+            terminal.key(b"1")
+            if args.mode == "install-local-start":
+                subprocess.run(instance.fixture("settings", "ports", "--mixed-port", str(args.mixed_port),
+                                                "--controller-port", str(args.controller_port)), check=True,
+                               capture_output=True, timeout=30)
+
+                def service_status():
+                    result = subprocess.run(instance.product("status", "--json"), check=True, capture_output=True, timeout=15)
+                    return json.loads(result.stdout)["Service"]
+
+                if service_status()["Active"]:
+                    raise AssertionError("Installation started the service before the explicit Start core action")
+                terminal.click_text("Start core")
+                terminal.wait("Running", timeout=30)
+                active = service_status()
+                if not active["Active"] or active["PID"] <= 0:
+                    raise AssertionError("Start core did not start the dedicated service")
+            else:
+                terminal.click_text("View overview")
+                terminal.wait("Stopped")
+            terminal.wait_absent("View overview")
             terminal.exit()
         elif args.mode == "no-profile":
             terminal.wait("Running")

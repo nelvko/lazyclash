@@ -100,7 +100,7 @@ func TestReleaseVerificationDetailsDescribeActualChecksWithoutOfficialDigestClai
 		t.Run(sample.language, func(t *testing.T) {
 			assertChecks := func(name, screen string) {
 				t.Helper()
-				plain := ansi.Strip(screen)
+				plain := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(screen), "│", " ")), " ")
 				for _, check := range sample.checks {
 					if !strings.Contains(plain, check) {
 						t.Fatalf("%s omitted actual verification detail %q: %s", name, check, plain)
@@ -121,17 +121,6 @@ func TestReleaseVerificationDetailsDescribeActualChecksWithoutOfficialDigestClai
 				m.wizard.step = step
 				doc, _, _ := m.wizardDocument(180)
 				assertChecks(string(step), strings.Join(doc.lines, "\n"))
-			}
-			m = ready(&fakeBackend{})
-			m.locale = i18n.New(sample.language)
-			m.beginInlineInstall(false, false)
-			m.wizard.more = true
-			screen, _ := m.inlineInstallBody(180)
-			assertChecks("inline more options", screen)
-			m.wizard.more = false
-			screen, _ = m.inlineInstallBody(180)
-			if strings.Contains(ansi.Strip(screen), sample.checks[len(sample.checks)-1]) {
-				t.Fatal("collapsed first-run guide retained expanded verification details")
 			}
 		})
 	}

@@ -14,6 +14,7 @@ type dropdown struct {
 	Placeholder string
 	CenterPopup bool
 	ShowCursor  bool
+	FillWidth   bool // Fill the allotted field column; the popup keeps its natural width.
 }
 
 const dropdownGutter = 2
@@ -61,6 +62,9 @@ func (d dropdown) render(id string, o buttonOptions, expanded bool, width int) (
 	total := ideal + dropdownGutter
 	if width > 0 {
 		total = min(width, total)
+		if d.FillWidth {
+			total = width
+		}
 	}
 	arrow := "▾"
 	if expanded {
@@ -77,7 +81,7 @@ func (d dropdown) render(id string, o buttonOptions, expanded bool, width int) (
 		value = renderButton(arrow, o)
 	} else {
 		// Reclaim decorative padding before truncating a value on a narrow row.
-		pad := max(0, 2-(ideal-faceWidth))
+		pad := min(2, max(0, 2-(ideal-faceWidth)))
 		label := strings.Repeat(" ", pad/2) + cellPad(d.label(), faceWidth-4-pad) + " " + arrow + strings.Repeat(" ", pad-pad/2)
 		value = renderButton(label, o)
 	}

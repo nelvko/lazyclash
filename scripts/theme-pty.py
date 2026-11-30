@@ -305,8 +305,8 @@ def exercise_notifications(terminal, output, profile):
     terminal.key(b"\x01\x0bhttps://example.invalid/sub")
     terminal.wait_absent(validation)
     terminal.key(b"\t")  # End editing before using a page shortcut.
-    terminal.key(b"1")
-    terminal.wait("Routing Policy")
+    terminal.key(b"7")
+    terminal.wait("General")
     terminal.wait_absent(validation)
     terminal.key(b"s")
     terminal.wait("Start service")  # The same failure can be shown again after closing.
@@ -314,19 +314,19 @@ def exercise_notifications(terminal, output, profile):
     terminal.wait("Notifications")
     terminal.key(b"x")
     terminal.wait_absent("Start service")
-    empty_shortcut(terminal, "Routing Policy")
+    empty_shortcut(terminal, "General")
 
     terminal.key(b"a")
-    terminal.wait("Import configuration")
+    terminal.wait("Add subscription")
     terminal.key(b"\r")
     terminal.wait("A value is required")
     terminal.key(b"\x1b")
-    terminal.wait_absent("Import configuration")
+    terminal.wait_absent("Add subscription")
     terminal.wait_absent("A value is required")
-    empty_shortcut(terminal, "Routing Policy")
+    empty_shortcut(terminal, "General")
     save_screen(terminal, output, profile, "notification-canceled")
     terminal.resize(160, 45)
-    terminal.wait("Routing Policy")
+    terminal.wait("General")
 
 
 def exercise_profile_updates(terminal, output, profile, command, directory):
@@ -447,7 +447,7 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     empty_shortcut(terminal, "Settings")
     terminal.resize(160, 45)
     terminal.key(b"1")
-    terminal.wait("Routing Policy")
+    terminal.wait("Core Status")
 
 
 def exercise_network(terminal, output, profile):
@@ -476,13 +476,21 @@ def exercise_network(terminal, output, profile):
     terminal.wait_absent(PREFIX)
     terminal.key(b"\x1b")
     terminal.wait_absent("GitHub acceleration")
-    terminal.wait("Routing Policy")
+    terminal.wait("Core Status")
 
 
 def exercise(binary, output, profile, notifications_only, colors_only):
     terminal = None
     with tempfile.TemporaryDirectory(prefix="lazyclash-theme-pty-") as temporary:
         home = Path(temporary) / "home"
+        prefs = home / "preferences.json"
+        initial_prefs = None
+        if not colors_only:
+            # Keep the notification stack empty until the fixture generates
+            # its first error. The missing-core overview checks for a release.
+            home.mkdir()
+            initial_prefs = json.dumps({"StartPage": "settings"})
+            prefs.write_text(initial_prefs)
         service = "lazyclash-theme-" + uuid.uuid4().hex[:12]
         instance = UserInstance(binary, home, service)
         product = instance.product()
@@ -496,13 +504,12 @@ def exercise(binary, output, profile, notifications_only, colors_only):
             terminal.wait("q Quit")
             mark = len(terminal.text())
             terminal.resize(160, 45)
-            terminal.wait("Install the Mihomo Core", after=mark)
-            terminal.click_text("Set up later")
-            terminal.wait("Routing Policy")
-            save_screen(terminal, output, profile, "overview")
             if colors_only:
+                terminal.wait("Download and install", after=mark)
+                save_screen(terminal, output, profile, "overview")
                 check_overview_colors(terminal.screen, profile)
             else:
+                terminal.wait("General", after=mark)
                 exercise_notifications(terminal, output, profile)
                 exercise_profile_updates(terminal, output, profile, instance.fixture(), Path(temporary))
                 if not notifications_only:
@@ -522,8 +529,8 @@ def exercise(binary, output, profile, notifications_only, colors_only):
                 styled = [m.group(1) for m in SGR.finditer(raw) if m.group(1) not in (b"", b"0")]
                 if styled:
                     raise AssertionError("NO_COLOR run emitted SGR styling: " + repr(styled[:4]))
-            if (home / "installation").exists() or (home / "preferences.json").exists():
-                raise AssertionError("read-only theme exercise installed a core or saved preferences")
+            if (home / "installation").exists() or (prefs.read_text() if prefs.exists() else None) != initial_prefs:
+                raise AssertionError("read-only theme exercise installed a core or changed preferences")
             return {"profile": profile, "status": "passed", "sizes": [(160, 45)] if colors_only else SIZES + [(40, 24), (40, 13)],
                     "notifications_only": notifications_only,
                     "rgb": bool(RGB.search(raw)), "indexed": bool(INDEXED.search(raw))}

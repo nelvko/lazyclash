@@ -43,6 +43,8 @@ type wizardState struct {
 	updateCheck                     app.CoreUpdateCheck
 	upgradeResult                   app.CoreUpgradeResult
 	refreshError                    string
+	startRequest                    uint64 // Service operation started from this installation result.
+	startError                      string
 	open, networkOpen, inline, more bool
 	step                            wizardStep
 	cfg, draft                      downloadnet.Config
@@ -52,11 +54,13 @@ type wizardState struct {
 	reveal                          bool
 	localMode, specific, reinstall  bool
 	installRequested                bool
+	installCancelled                bool // Show the acknowledged cancellation on the inline setup form.
 	version, local, prefix, proxy   textinput.Model
 	release                         mihomo.Release
 	plan                            app.InstallPlan
 	result                          app.InstallResult
 	progress                        mihomo.Progress
+	transfers                       installTransfers
 	logs                            []string
 	details, cancelling             bool
 	err, failedKind, failedStage    string
@@ -94,6 +98,7 @@ func (m *Model) selection() string {
 	return "latest"
 }
 func (m *Model) requestInstall() tea.Cmd {
+	m.wizard.installCancelled = false
 	m.wizard.installRequested = true
 	return m.resolveVersion(notificationOperation{Key: "install", Context: m.tr("notification.install")})
 }
@@ -168,21 +173,31 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 	m.wizard.err = ""
 	m.wizard.failedStage = ""
 	m.wizard.progress = mihomo.Progress{Stage: "deploy", Detail: "Rechecking installation requirements"}
+	m.wizard.transfers = m.wizard.transfers.start(plan, time.Now())
 	m.wizard.logs = nil
 	m.wizard.scroll = 0
 	m.wizard.focus = "cancel"
 	m.wizard.reveal = true
 	updates := make(chan progressMsg, 32)
 	var latestMu sync.Mutex
-	latest := m.wizard.progress
+	latest := progressMsg{id: id, progress: m.wizard.progress, transfers: m.wizard.transfers}
 	report := func(p mihomo.Progress) {
 		latestMu.Lock()
-		latest = p
-		latestMu.Unlock()
+		defer latestMu.Unlock()
+		latest.progress = p
+		latest.transfers = latest.transfers.observe(p, time.Now())
 		select {
-		case updates <- progressMsg{id: id, progress: p}:
+		case updates <- latest:
+			return
 		default:
 		}
+		// Keep the newest snapshot even when rendering lags behind the GEO
+		// downloads. The reader may have freed a slot since the first select.
+		select {
+		case <-updates:
+		default:
+		}
+		updates <- latest
 	}
 	run := func() tea.Msg {
 		defer close(updates)
@@ -196,6 +211,8 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 		} else {
 			result, err = backend.InstallCore(ctx, plan, cfg, report)
 		}
+		finished := time.Now()
+		installCommitted := !upgrading && err == nil
 		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 		defer cancel()
 		s, se := backend.Snapshot(refreshCtx)
@@ -205,7 +222,9 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 		latestMu.Lock()
 		finalProgress := latest
 		latestMu.Unlock()
-		return wizardMsg{id: id, kind: kind, result: result, upgradeResult: upgraded, snapshot: s, hasSnapshot: se == nil, refreshError: se, progress: finalProgress, err: err}
+		finalProgress.transfers.stopped = finished
+		finalProgress.transfers.retryable = err != nil && !errors.Is(err, context.Canceled)
+		return wizardMsg{id: id, kind: kind, result: result, installCommitted: installCommitted, upgradeResult: upgraded, snapshot: s, hasSnapshot: se == nil, refreshError: se, progress: finalProgress.progress, transfers: finalProgress.transfers, err: err}
 	}
 	return tea.Batch(run, waitProgress(ctx, updates), m.spinner.Tick)
 }
@@ -213,6 +232,7 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 	w := &m.wizard
 	if v.progress.Stage != "" {
 		w.progress = v.progress
+		w.transfers = v.transfers
 	}
 	if v.err != nil {
 		w.installRequested = false
@@ -311,7 +331,16 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 			m.message += " · " + geo.Summary(m.locale)
 		}
 	case "save-network":
-		w.cfg = w.cfg.WithRoute(w.draft)
+		cfg := w.cfg.WithRoute(w.draft)
+		failedLookup := w.returnFailed == "install-check" && w.returnErr != ""
+		recheck := failedLookup || w.returnFocus == "method" && !w.localMode
+		if w.inline && recheck && cfg.Normalized() != w.cfg.Normalized() {
+			w.resumeVersionCheck = true
+			if failedLookup && m.page == "overview" && m.focus == "setup.method" {
+				m.focus = "setup.resolve"
+			}
+		}
+		w.cfg = cfg
 		m.message = m.tr("wizard.network.saved")
 		return m.closeNetwork()
 	}
@@ -411,12 +440,14 @@ func (m *Model) updateWizardInput(msg tea.Msg) tea.Cmd {
 			m.draftChanged()
 		} else {
 			w.installRequested = false
-			if m.busy {
+			if m.busy && !(w.inline && m.job == "check-update") {
 				m.abortLookup()
 			}
 			w.release = mihomo.Release{}
 			w.plan = app.InstallPlan{}
-			w.err = ""
+			if !w.inline || w.failedKind != "install-check" {
+				w.err = ""
+			}
 		}
 	}
 	return cmd

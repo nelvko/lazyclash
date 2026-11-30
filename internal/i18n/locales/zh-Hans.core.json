@@ -24,8 +24,6 @@
   "model.service_start_done": "服务启动完成",
   "model.service_stop_done": "服务停止完成",
   "model.service_restart_done": "服务重启完成",
-  "model.saving_guide": "正在保存引导偏好…",
-  "model.guide_dismissed": "已关闭引导，仍可在设置中安装内核和配置网络",
   "model.updating_autostart": "正在更新开机自启…",
   "model.autostart_saved": "开机自启已更新",
   "model.invalid_mode": "代理模式必须为 rule、global 或 direct",

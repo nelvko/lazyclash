@@ -301,6 +301,15 @@ func TestInstalledCoreManualReplacementStillReviewsThePlan(t *testing.T) {
 	}
 }
 
+type installFlowPTYBackend struct {
+	*fakeBackend
+	observation atomic.Pointer[app.Snapshot]
+}
+
+func (b *installFlowPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error) {
+	return *b.observation.Load(), ctx.Err()
+}
+
 // Explicit real-PTY fixture: all backend activity is in memory. No executable,
 // network, managed installation or system service is touched.
 func TestInstallFlowPTYFixture(t *testing.T) {
@@ -310,12 +319,42 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 	}
 	var checks, resolves, prepares, installs, starts atomic.Int32
 	scenario := os.Getenv("LAZYCLASH_INSTALL_PTY_SCENARIO")
-	b := &fakeBackend{}
-	b.control = func(ctx context.Context, action string) error {
-		if action == "start" {
-			starts.Add(1)
+	b := &installFlowPTYBackend{fakeBackend: &fakeBackend{}}
+	b.observation.Store(&app.Snapshot{
+		Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}},
+	})
+	// The PTY driver acknowledges each capture after the frame settles.
+	waitForCapture := func(ctx context.Context, stage string) error {
+		ticker := time.NewTicker(25 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			if _, err := os.Stat(report + "." + stage); err == nil {
+				return nil
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-ticker.C:
+			}
 		}
-		return ctx.Err()
+	}
+	b.control = func(ctx context.Context, action string) error {
+		if action != "start" {
+			return errors.New("unexpected fixture service action")
+		}
+		if starts.Add(1) == 1 && scenario == "start-retry" {
+			return errors.New("fixture listener occupied")
+		}
+		if err := waitForCapture(ctx, "start"); err != nil {
+			return err
+		}
+		snap := *b.observation.Load()
+		snap.Service.Active, snap.Service.State = true, "active"
+		snap.Service.PID, snap.RunningVersion = 42, snap.Version
+		b.observation.Store(&snap)
+		return nil
 	}
 	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, _ downloadnet.Config) (app.CoreUpdateCheck, error) {
 		attempt := checks.Add(1)
@@ -324,10 +363,15 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 			return app.CoreUpdateCheck{}, ctx.Err()
 		case <-time.After(120 * time.Millisecond):
 		}
+		if scenario == "check-local" && attempt == 1 {
+			if err := waitForCapture(ctx, "checking"); err != nil {
+				return app.CoreUpdateCheck{}, err
+			}
+		}
 		if channel != mihomo.ChannelStable {
 			return app.CoreUpdateCheck{}, errors.New("fixture expected stable channel")
 		}
-		if scenario == "check-retry" && attempt == 1 {
+		if scenario == "check-local" || (scenario == "check-retry" && attempt == 1) {
 			return app.CoreUpdateCheck{}, errors.New("Fixture version check failed while reading release metadata. Retry when the test mirror publishes its manifest.")
 		}
 		return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: channel, Status: mihomo.UpdateNotInstalled, CheckedAt: time.Now()}, nil
@@ -344,17 +388,99 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		return app.InstallPlan{Release: release, Local: local, ActualPath: "/tmp/fixture/mihomo", Operation: "install"}, ctx.Err()
 	}
 	b.install = func(ctx context.Context, plan app.InstallPlan, _ downloadnet.Config, progress func(mihomo.Progress)) (app.InstallResult, error) {
-		installs.Add(1)
-		progress(mihomo.Progress{Stage: "download", Downloaded: 12 << 20, Total: 20 << 20, BytesPerSecond: 2 << 20,
+		attempt := installs.Add(1)
+		received := int64(12 << 20)
+		if scenario == "restart" && attempt == 2 {
+			received = 1 << 20
+		}
+		progress(mihomo.Progress{Stage: "download", Downloaded: received, Total: 20 << 20, BytesPerSecond: 2 << 20,
 			Detail: "Fixture transfer is copying the selected release to the staging directory before verifying the archive checksum."})
-		if scenario == "success" || scenario == "check-retry" {
-			select {
-			case <-ctx.Done():
-				return app.InstallResult{}, ctx.Err()
-			case <-time.After(250 * time.Millisecond):
+		if scenario != "cancel" {
+			if err := waitForCapture(ctx, "download"); err != nil {
+				return app.InstallResult{}, err
 			}
-			b.snapshot = onboardingDefaultSnapshot()
-			return app.InstallResult{InstalledVersion: plan.Release.Version, Operation: "install"}, nil
+			if scenario == "resume" || scenario == "restart" {
+				if attempt == 1 {
+					return app.InstallResult{}, &downloadnet.Error{Kind: "connection", Operation: "download"}
+				}
+				if err := waitForCapture(ctx, "retry"); err != nil {
+					return app.InstallResult{}, err
+				}
+			}
+			progress(mihomo.Progress{Stage: "deploy", Detail: "Validating configuration and committing the staged installation"})
+			progress(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 3 << 20, Total: 4 << 20, BytesPerSecond: 1 << 20})
+			if scenario == "geo-cancel" {
+				progress(mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", Downloaded: 728 << 10, Total: 16 << 20, BytesPerSecond: 1 << 20})
+				progress(mihomo.Progress{Stage: "geodata", Detail: "ASN.mmdb", Downloaded: 712 << 10, Total: 9 << 20, BytesPerSecond: 1 << 20})
+			}
+			progress(mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 2 << 20, Total: 8 << 20, BytesPerSecond: 1 << 20})
+			if scenario == "slow-stall" {
+				if err := waitForCapture(ctx, "sample"); err != nil {
+					return app.InstallResult{}, err
+				}
+				progress(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 4 << 20, Total: 4 << 20, FileStatus: mihomo.FileComplete})
+				site := mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 2 << 20, Total: 8 << 20, BytesPerSecond: 16 << 10}
+				ticker := time.NewTicker(time.Second)
+				defer ticker.Stop()
+				for range 4 {
+					select {
+					case <-ctx.Done():
+						return app.InstallResult{}, ctx.Err()
+					case <-ticker.C:
+						site.Downloaded += 16 << 10
+						progress(site)
+					}
+				}
+				// The UI's normal clock must reveal and update a stall even
+				// though the backend emits no progress until the driver resumes it.
+				if err := waitForCapture(ctx, "resume-data"); err != nil {
+					return app.InstallResult{}, err
+				}
+				site.Downloaded += 16 << 10
+				progress(site)
+			}
+			geo := &app.GeoPreparation{}
+			if err := waitForCapture(ctx, "geo"); err != nil {
+				if scenario != "geo-cancel" || !errors.Is(err, context.Canceled) {
+					return app.InstallResult{}, err
+				}
+				geo.Cancelled = true
+			} else {
+				finish := func(name string) {
+					if scenario == "partial" && name == "GeoSite.dat" {
+						progress(mihomo.Progress{Stage: "geodata", Detail: name, Downloaded: 2 << 20, Total: 8 << 20, FileStatus: mihomo.FileTimedOut})
+						geo.Failed = append(geo.Failed, name)
+						return
+					}
+					size := int64(4 << 20)
+					if name == "GeoSite.dat" {
+						size = 8 << 20
+					}
+					progress(mihomo.Progress{Stage: "geodata", Detail: name, Downloaded: size, Total: size, FileStatus: mihomo.FileComplete})
+					geo.Prepared = append(geo.Prepared, name)
+				}
+				var remaining []string
+				for _, name := range app.DefaultGeoFiles() {
+					if name == "geoip.metadb" || name == "GeoSite.dat" {
+						finish(name)
+					} else {
+						remaining = append(remaining, name)
+						progress(mihomo.Progress{Stage: "geodata", Detail: name, Downloaded: 2 << 20, Total: 4 << 20, BytesPerSecond: 1 << 20})
+					}
+				}
+				if scenario == "success" || scenario == "partial" {
+					if err := waitForCapture(ctx, "geo-remaining"); err != nil {
+						return app.InstallResult{}, err
+					}
+				}
+				for _, name := range remaining {
+					finish(name)
+				}
+			}
+			snap := onboardingDefaultSnapshot()
+			b.observation.Store(&snap)
+			return app.InstallResult{InstalledVersion: plan.Release.Version, Operation: "install",
+				GeoData: geo}, nil
 		}
 		<-ctx.Done()
 		time.Sleep(80 * time.Millisecond)

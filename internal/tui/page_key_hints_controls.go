@@ -158,7 +158,6 @@ func (m *Model) overviewContextHelp() string {
 // rebuilding the complete Overview layout merely to produce a key hint.
 func (m *Model) overviewCardHasControls() bool {
 	var render func(dashboardOptions, int) dashboardBlock
-	paired := true
 	switch m.focus {
 	case "overview.card.dashboard.control.core":
 		render = overviewCoreCard
@@ -172,14 +171,12 @@ func (m *Model) overviewCardHasControls() bool {
 		render = overviewWebsiteCard
 	case "overview.card.dashboard.overview.ipInfo":
 		render = overviewIPCard
-	case "overview.card.dashboard.guide.title":
-		render, paired = getStarted, false
 	default:
 		return false
 	}
 	o := m.navigationOptions()
 	width := dashboardBodyWidth(o)
-	if paired && width >= 90 {
+	if width >= 90 && !overviewSetupVisible(o) {
 		width = (width - 2) / 2
 	}
 	return len(render(o, width).targets) > 0

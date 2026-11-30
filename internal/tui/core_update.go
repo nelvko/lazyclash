@@ -25,6 +25,10 @@ func (m *Model) checkInstallVersion(operation ...notificationOperation) tea.Cmd 
 		return nil
 	}
 	w := &m.wizard
+	if w.inline && m.focus == "setup.resolve" {
+		// Retry disappears while checking. Use the same focus as the initial query.
+		m.focus = "setup.install"
+	}
 	w.updateMode, w.upgrading = false, false
 	w.step, w.focus, w.reveal = stepVersion, "install", true
 	w.release, w.plan = mihomo.Release{}, app.InstallPlan{}

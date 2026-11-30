@@ -320,7 +320,7 @@ for ((attempt=0; attempt<50; attempt++)); do
 done
 [[ -f "$work/default-ports-blocked" ]]
 python3 "$work/pty-smoke.py" --binary "$app" --home "$local_home" --service-name "$local_name" --mode install-local --mihomo-bin "$e2e_home/installation/mihomo" --output "$work/pty-install-local.txt"
-[[ ! -e "$local_home/installation/runtime/geoip.metadb" && ! -e "$local_home/installation/runtime/GeoSite.dat" ]]
+for file in "${geo_files[@]}"; do test ! -e "$local_home/installation/runtime/$file"; done
 if LAZYCLASH_HOME="$local_home" LAZYCLASH_SERVICE="$local_name" "$app" start > "$work/blocked-start.log" 2>&1; then
   printf 'Stopped local service unexpectedly started on occupied default ports\n' >&2
   exit 1

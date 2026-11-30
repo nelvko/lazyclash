@@ -267,10 +267,7 @@ func (m *Model) contextHelp() string {
 	if m.busy {
 		return m.tr("navigation.hints.busy")
 	}
-	if m.page == "overview" && m.focus == "install" && overviewSetupVisible(m.navigationOptions()) {
-		return m.tr("dashboard.guide.hint")
-	}
-	if m.focus == "core.start" || m.focus == "card.install" || m.focus == "snapshot.retry" {
+	if m.focus == "core.start" || m.focus == "core.install" || m.focus == "snapshot.retry" {
 		return m.tr("navigation.default")
 	}
 	if m.page == "proxies" || m.page == "rules" {

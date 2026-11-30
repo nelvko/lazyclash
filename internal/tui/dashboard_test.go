@@ -72,12 +72,12 @@ func TestOverviewUninitializedIsBrowsable(t *testing.T) {
 	body, bodyTargets := overviewContent(options, dashboardBodyWidth(options))
 	plain := ansi.Strip(value + "\n" + body)
 	allTargets := append(append([]hitRegion(nil), targets...), bodyTargets...)
-	for _, part := range []string{"Get Started", "Install the Mihomo Core", "Install Mihomo", "Set up later", "− Not installed"} {
+	for _, part := range []string{"Core Status", "Mihomo", "Install core", "− Not installed"} {
 		if !strings.Contains(plain, part) {
 			t.Errorf("missing %q", part)
 		}
 	}
-	for _, id := range []string{"install", "guide.later", "nav.overview", "nav.proxies", "nav.profiles", "nav.connections", "nav.rules", "nav.logs", "nav.settings"} {
+	for _, id := range []string{"core.install", "nav.overview", "nav.proxies", "nav.profiles", "nav.connections", "nav.rules", "nav.logs", "nav.settings"} {
 		if !hasAction(allTargets, id) {
 			t.Errorf("missing action %s", id)
 		}
@@ -90,17 +90,11 @@ func TestOverviewUninitializedIsBrowsable(t *testing.T) {
 	if total <= 0 {
 		t.Fatal("body height missing")
 	}
-	// A dismissed guide leaves status cards and permanent navigation intact.
-	options.GuideDismissed = true
-	value, targets, _ = renderDashboard(options)
-	if strings.Contains(ansi.Strip(value), "Get Started") || hasAction(targets, "dismiss") {
-		t.Fatal("dismissed guide still visible")
-	}
-	if !hasAction(targets, "nav.settings") {
-		t.Fatal("dismiss removed permanent navigation")
-	}
-	if !hasAction(targets, "card.profiles") || !hasAction(targets, "core.install") || hasAction(targets, "card.install") {
-		t.Fatal("dismiss removed the profile or core card action")
+	for _, width := range []int{56, 96, 135} {
+		cards := overviewLayout(options, width).cards
+		if len(cards) != 1 || cards[0].ID != "overview.card.dashboard.control.core" || cards[0].W != width {
+			t.Fatalf("expected one full-width core card at %d columns, got %+v", width, cards)
+		}
 	}
 }
 
@@ -267,7 +261,7 @@ func TestDashboardFooterUsesContextAndDoesNotKeepRefreshNotice(t *testing.T) {
 }
 
 func TestOverviewRowsSizeIndependentlyAndEmptyMetricsStayClear(t *testing.T) {
-	o := dashboardOptions{Width: 160, Height: 45, Page: "overview", GuideDismissed: true}
+	o := dashboardOptions{Width: 160, Height: 45, Page: "overview", Snapshot: app.Snapshot{Installed: true}}
 	body, _, _ := renderDashboard(o)
 	plain := ansi.Strip(body)
 	if strings.Contains(plain, o.Locale.T("dashboard.field.connections")) || strings.Contains(plain, "You can explore") {
@@ -275,12 +269,12 @@ func TestOverviewRowsSizeIndependentlyAndEmptyMetricsStayClear(t *testing.T) {
 	}
 	// Traffic diagnostics grow the last card independently of the pairs above it.
 	_, _, shortHeight := renderDashboard(o)
+	short := overviewLayout(o, 112)
 	o.Runtime = app.RuntimeSnapshot{State: "unavailable", Error: strings.Repeat("runtime diagnostic ", 50)}
 	_, _, tallHeight := renderDashboard(o)
 	if tallHeight <= shortHeight {
 		t.Fatal("long diagnostic was not retained in the scrollable card")
 	}
-	short := overviewLayout(dashboardOptions{Height: 45, GuideDismissed: true}, 112)
 	tall := overviewLayout(o, 112)
 	if !slices.Equal(short.cards[:len(short.cards)-1], tall.cards[:len(tall.cards)-1]) {
 		t.Fatal("traffic diagnostic changed an earlier card")
@@ -299,7 +293,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 	snapshot.TerminalProxy.State = "off"
 	for _, width := range []int{112, 87, 72} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			o := dashboardOptions{Height: 45, GuideDismissed: true, Snapshot: snapshot, Runtime: liveRuntime(), RuntimeReceived: true}
+			o := dashboardOptions{Height: 45, Snapshot: snapshot, Runtime: liveRuntime(), RuntimeReceived: true}
 			body, hits := overviewContent(o, width)
 			rows := strings.Split(body, "\n")
 			words := map[string]int{}
@@ -375,13 +369,13 @@ func TestInstalledCoreDoesNotRequireGuideOrSubscription(t *testing.T) {
 }
 
 func TestDashboardMouseCoordinatesFollowScrolling(t *testing.T) {
-	o := dashboardOptions{Width: 60, Height: 20, Page: "overview", GuideSkipped: true}
+	o := dashboardOptions{Width: 60, Height: 20, Page: "overview", Snapshot: app.Snapshot{Installed: true}}
 	value, regions, total := renderDashboard(o)
 	if total <= o.Height-7 {
 		t.Fatal("short viewport should require scrolling")
 	}
 	lines := strings.Split(value, "\n")
-	labels := map[string]string{"core.install": "Install core", "card.profiles": o.Locale.T("dashboard.overview.profilesAction")}
+	labels := map[string]string{"card.profiles": o.Locale.T("dashboard.overview.profilesAction")}
 	for _, r := range regions {
 		if label, ok := labels[r.ID]; ok {
 			cells := ansi.Strip(ansi.Cut(lines[r.Y], r.X, r.X+r.W))
@@ -413,7 +407,7 @@ func TestDashboardMouseCoordinatesFollowScrolling(t *testing.T) {
 			}
 		}
 	}
-	if scrolledAway == 0 || hasAction(regions, "core.install") {
+	if scrolledAway == 0 || hasAction(regions, "core.toggle") {
 		t.Fatal("fixture did not scroll away the initial core action")
 	}
 	if !strings.Contains(ansi.Strip(value), o.Locale.T("dashboard.overview.traffic")) {
@@ -506,7 +500,7 @@ func TestCellWrappingOverlayAndFocus(t *testing.T) {
 	}
 	o.Dim = true
 	dimmed, _, _ := renderDashboard(o)
-	if !strings.Contains(ansi.Strip(dimmed), "Get Started") || !strings.Contains(ansi.Strip(dimmed), "Overview") {
+	if !strings.Contains(ansi.Strip(dimmed), "Core Status") || !strings.Contains(ansi.Strip(dimmed), "Overview") {
 		t.Fatal("dimmed backdrop lost underlying page")
 	}
 }

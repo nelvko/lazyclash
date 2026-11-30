@@ -42,8 +42,8 @@ func headerCoreState(o dashboardOptions) (full, compact, color string) {
 	return full, compact, color
 }
 
-// Both the read-only global badge and the interactive card use this service
-// observation. A foreground operation can report progress but never a result.
+// The badge and card use the same service observation. During an initial
+// installation the operation also knows when the core has been committed.
 func (o dashboardOptions) coreStatus() (Switch, string) {
 	s, tr := o.Snapshot, o.Locale.T
 	control := Switch{
@@ -54,6 +54,15 @@ func (o dashboardOptions) coreStatus() (Switch, string) {
 	case o.StateUnavailable:
 		control.Message, control.Color = "? "+tr("dashboard.status.unknown"), muted
 		return control, "?"
+	case o.CoreAction == "download-core":
+		control.Pending, control.Message, control.Color = true, tr("dashboard.setup.downloading"), warning
+		return control, "WAIT"
+	case o.CoreAction == "install":
+		control.Pending, control.Message, control.Color = true, tr("wizard.step.installing"), warning
+		return control, "WAIT"
+	case o.CoreAction == "finish-install":
+		control.Message, control.Color = "○ "+tr("dashboard.status.stopped"), muted
+		return control, "OFF"
 	case !s.Installed:
 		control.Message, control.Color = "− "+tr("dashboard.status.notInstalled"), muted
 		return control, "N/A"

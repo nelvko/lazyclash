@@ -19,6 +19,12 @@ func (m *Model) applyMenuResult(result menuResult) tea.Cmd {
 		return nil
 	case m.logs.levelMenu:
 		return m.logsLevelMenuResult(result)
+	case m.menu.anchor.ID == "setup.version" || m.menu.anchor.ID == "setup.method":
+		if result.Closed {
+			m.hover = ""
+			return m.applyInstallChoice(m.menu.anchor.ID, result.Action)
+		}
+		return nil
 	case m.menu.anchor.ID == overviewRouteGroupTarget:
 		m.applyOverviewGroupChoice(result)
 		return nil
@@ -62,6 +68,12 @@ func (m *Model) reconcileMenu() {
 		}
 	case m.logs.levelMenu:
 		m.reconcileLogsLevelMenu()
+	case m.menu.dropdownOpen("setup.version") || m.menu.dropdownOpen("setup.method"):
+		if !m.wizard.inline || m.wizard.step != stepVersion || !m.wizard.more || !m.pageSelectionMenuAvailable("overview") {
+			m.menu.dismiss()
+		} else {
+			m.installDropdown(m.menu.anchor.ID).sync(&m.menu)
+		}
 	case m.menu.dropdownOpen(overviewRouteGroupTarget):
 		m.reconcileOverviewGroupMenu()
 	case m.page == "settings":
@@ -99,7 +111,8 @@ func (m *Model) dismissMenu() {
 }
 
 func (m *Model) pageSelectionMenuAvailable(page string) bool {
-	return m.page == page && !m.busy && !m.quitting && !m.sidebarOpen &&
+	lookup := page == "overview" && m.wizard.inline && m.wizard.step == stepVersion && m.job == "check-update"
+	return m.page == page && (!m.busy || lookup) && !m.quitting && !m.sidebarOpen &&
 		!m.providers.open && !m.ports.open && !m.wizard.open &&
 		!m.wizard.networkOpen && m.form == "" && !m.notification.panel.open
 }

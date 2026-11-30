@@ -22,7 +22,7 @@ func newLogoIntroModel(t *testing.T) Model {
 }
 
 func logoIntroInitialResult() resultMsg {
-	return resultMsg{id: 1, hasSnapshot: true, snapshot: app.Snapshot{GuideDismissed: true}}
+	return resultMsg{id: 1, hasSnapshot: true, snapshot: app.Snapshot{Installed: true}}
 }
 
 func waitingLogoIntro(t *testing.T) Model {
@@ -217,7 +217,7 @@ func TestSidebarLogoIntroInitialFailureDoesNotReplayAfterRefresh(t *testing.T) {
 		t.Fatalf("failed initial snapshot did not consume the intro: %+v", m.logoIntro)
 	}
 	m.refresh()
-	m, _ = update(m, resultMsg{id: m.id, hasSnapshot: true, snapshot: app.Snapshot{GuideDismissed: true}})
+	m, _ = update(m, resultMsg{id: m.id, hasSnapshot: true, snapshot: app.Snapshot{Installed: true}})
 	if !m.snapshotReady || m.busy || m.logoIntro.waiting || m.logoIntro.frame != 0 || m.syncLogoIntro() != nil {
 		t.Fatal("successful refresh replayed the failed startup intro")
 	}

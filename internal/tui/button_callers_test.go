@@ -78,10 +78,9 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					card := notificationCard(item, o, 54, 1, true)
 					return card.Content, card.Targets
 				}},
-				{"get-started", "guide.later", "install", func(m *Model) (string, []hitRegion) {
-					m.focus = "install"
-					b := getStarted(m.navigationOptions(), 120)
-					return strings.Join(b.lines, "\n"), b.targets
+				{"core-install", "setup.done", "setup.job-route", func(m *Model) (string, []hitRegion) {
+					m.wizard.step, m.wizard.err, m.focus = stepResult, "Interrupted", "setup.job-route"
+					return m.inlineInstallBody(120)
 				}},
 			} {
 				t.Run(fmt.Sprintf("%s/%s/plain=%v", sample.name, language, plain), func(t *testing.T) {

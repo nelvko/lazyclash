@@ -141,7 +141,7 @@ func TestInlineFailedCheckMoreOptionsHaveUniqueKeyboardTargets(t *testing.T) {
 		m, _ = update(m, special(tea.KeyTab))
 		visited[m.focus] = true
 	}
-	for _, id := range []string{"setup.network", "setup.version-mode", "setup.local-mode"} {
+	for _, id := range []string{"setup.version", "setup.change-route", "setup.choose-file", "setup.resolve", "setup.method"} {
 		if !visited[id] {
 			t.Fatalf("Tab navigation cannot reach %s after a failed check", id)
 		}
@@ -226,7 +226,7 @@ func TestInlinePendingQueryDoesNotTrapAlternativeSetupShortcuts(t *testing.T) {
 	}
 }
 
-func TestInlineOneInstallActionKeepsProgressAndSuccessUntilExplicitStart(t *testing.T) {
+func TestInlineInstallKeepsResultUntilUserReturnsToOverview(t *testing.T) {
 	starts, installs := 0, 0
 	b := &fakeBackend{control: func(_ context.Context, action string) error {
 		starts++
@@ -254,40 +254,27 @@ func TestInlineOneInstallActionKeepsProgressAndSuccessUntilExplicitStart(t *test
 			if m.page != "settings" || !m.busy {
 				t.Fatal("installation prevented browsing another page")
 			}
-			m, _ = update(m, key("1"))
 		}
 		m, cmd = update(m, inlineOperationMsg(t, cmd))
 	}
-	if installs != 1 || starts != 0 || !m.snapshot.Installed || !m.inlineInstallVisible() || m.wizard.step != stepResult || !hasAction(m.contentTargets(), "setup.start") {
-		t.Fatal("success did not retain the explicit Start action")
-	}
-	m, cmd = activateWizard(m, "start")
-	if starts != 0 || !m.busy {
-		t.Fatal("start was not an explicit asynchronous action")
-	}
-	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if starts != 1 || m.inlineInstallVisible() || m.wizard.open {
-		t.Fatal("successful start did not restore the ordinary overview")
-	}
-}
-
-func TestInlineSkipCancelsLookupAndRejectsLateResults(t *testing.T) {
-	m := New(t.Context(), &fakeBackend{}, "en")
-	m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	late := inlineOperationMsg(t, cmd)
-	old := m.id
-	m, _ = activateWizard(m, "later")
-	m, _ = update(m, late)
-	if m.busy || m.id == old || m.wizard.inline || !m.guideSkipped || m.snapshot.GuideDismissed {
-		t.Fatal("session skip retained its query or persisted a guide dismissal")
+	if installs != 1 || starts != 0 || !m.snapshot.Installed || m.page != "settings" || m.wizard.step != stepResult {
+		t.Fatal("background installation started the core or changed the current page")
 	}
 	m, _ = update(m, key("1"))
-	if m.inlineInstallVisible() || m.busy {
-		t.Fatal("returning to Overview reopened skipped setup")
+	if !m.inlineInstallVisible() || m.focus != "setup.start" || hasAction(m.contentTargets(), "core.toggle") {
+		t.Fatal("returning to the overview lost the pending install result")
+	}
+	m, _ = update(m, resultMsg{id: m.id, hasSnapshot: true, snapshot: b.snapshot})
+	if !m.inlineInstallVisible() || !hasAction(m.contentTargets(), "setup.done") {
+		t.Fatal("refreshing the installed snapshot dismissed the pending result")
+	}
+	m, _ = click(m, findTarget(t, m, "setup.done"))
+	if starts != 0 || m.busy || m.snapshot.Service.Active || m.inlineInstallVisible() || !hasAction(m.contentTargets(), "core.toggle") {
+		t.Fatal("acknowledging the result should display the ordinary stopped overview")
 	}
 }
 
-func TestInlineReplacementDefaultsToLaterEvenAfterLeavingOverview(t *testing.T) {
+func TestInlineReplacementDefaultsToBackEvenAfterLeavingOverview(t *testing.T) {
 	for _, background := range []bool{false, true} {
 		t.Run(fmt.Sprint("background=", background), func(t *testing.T) {
 			m := ready(&fakeBackend{prepare: func(_ context.Context, r mihomo.Release, _ string, _ bool) (app.InstallPlan, error) {
@@ -313,11 +300,11 @@ func TestInlineReplacementDefaultsToLaterEvenAfterLeavingOverview(t *testing.T) 
 				}
 				m, _ = update(m, key("1"))
 			}
-			if m.focus != "setup.later" {
+			if m.focus != "setup.back" {
 				t.Fatalf("review initially focused %q", m.focus)
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.busy || !m.guideSkipped || m.inlineInstallVisible() {
+			if m.busy || !m.inlineInstallVisible() || m.wizard.step != stepVersion {
 				t.Fatal("default Enter did not leave the existing core alone")
 			}
 		})
@@ -330,10 +317,10 @@ func TestInlineActionOrderMatchesTabTraversal(t *testing.T) {
 		step                wizardStep
 		err                 string
 	}{
-		{"install", "setup.later", "setup.install", stepVersion, ""},
-		{"replace", "setup.later", "setup.install", stepConfirm, ""},
-		{"success", "setup.done", "setup.start", stepResult, ""},
-		{"failure", "setup.done", "setup.retry", stepResult, "offline"},
+		{"install", "setup.more", "setup.install", stepVersion, ""},
+		{"replace", "setup.back", "setup.install", stepConfirm, ""},
+		{"failure route", "setup.done", "setup.job-route", stepResult, "offline"},
+		{"failure retry", "setup.job-route", "setup.retry", stepResult, "offline"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := ready(&fakeBackend{})
@@ -356,10 +343,108 @@ func TestInlineActionOrderMatchesTabTraversal(t *testing.T) {
 	}
 }
 
+func TestExpandedInstallOptionsFollowFormRows(t *testing.T) {
+	for _, language := range []string{"en", "zh-Hans"} {
+		for _, width := range []int{48, 80, 160} {
+			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
+				m := ready(&fakeBackend{})
+				m.locale = i18n.New(language)
+				m.width, m.height = width, 45
+				m.layout()
+				m, _ = click(m, findTarget(t, m, "setup.more"))
+
+				chain := []string{"setup.version", "setup.method", "setup.more", "setup.install"}
+				for i, id := range chain {
+					if m.focus != id {
+						t.Fatalf("Tab reached %s, want %s", m.focus, id)
+					}
+					if i+1 < len(chain) {
+						m, _ = update(m, special(tea.KeyTab))
+					}
+				}
+				for i := len(chain) - 2; i >= 0; i-- {
+					m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+					if m.focus != chain[i] {
+						t.Fatalf("Shift+Tab reached %s, want %s", m.focus, chain[i])
+					}
+				}
+
+				version := findTarget(t, m, "setup.version")
+				network := findTarget(t, m, "setup.method")
+				more := findTarget(t, m, "setup.more")
+				if version.Y >= network.Y || network.Y >= more.Y || version.X != network.X || version.W != network.W {
+					t.Fatalf("selectors and actions do not follow the parameter grid: %+v %+v %+v", version, network, more)
+				}
+			})
+		}
+	}
+}
+
+func TestInstallOptionSelectionPreservesDraftAndCurrentChoice(t *testing.T) {
+	m := ready(&fakeBackend{})
+	m.width, m.height = 160, 45
+	m.layout()
+	m, _ = click(m, findTarget(t, m, "setup.more"))
+	m, _ = click(m, findTarget(t, m, "setup.version"))
+	m, _ = update(m, special(tea.KeyDown))
+	if !m.menu.dropdownOpen("setup.version") || m.wizard.specific || m.busy {
+		t.Fatal("browsing versions changed the selection")
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if !m.wizard.specific || m.focus != "setup.version-input" {
+		t.Fatal("choosing a specific version did not focus its editor")
+	}
+	m, _ = update(m, tea.PasteMsg{Content: "v1.2.3"})
+	m, _ = click(m, findTarget(t, m, "setup.version"))
+	m, _ = update(m, special(tea.KeyEnter))
+	if !m.wizard.specific || m.busy || m.wizard.version.Value() != "v1.2.3" {
+		t.Fatal("reselecting the current version changed the draft or began a lookup")
+	}
+	m, _ = click(m, findTarget(t, m, "setup.version"))
+	m, _ = update(m, special(tea.KeyEnd))
+	m, _ = update(m, special(tea.KeyEnter))
+	if !m.wizard.localMode || m.focus != "setup.local" || hasAction(m.contentTargets(), "setup.method") {
+		t.Fatal("choosing a local file did not reveal its editor and hide the network selector")
+	}
+	m, _ = click(m, findTarget(t, m, "setup.version"))
+	m, _ = update(m, special(tea.KeyUp))
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.wizard.localMode || !m.wizard.specific || m.wizard.version.Value() != "v1.2.3" || !hasAction(m.contentTargets(), "setup.method") {
+		t.Fatal("returning to a specific version lost the previous draft")
+	}
+}
+
+func TestLocalInstallRequiresAbsolutePath(t *testing.T) {
+	m := ready(&fakeBackend{})
+	m.beginInlineInstall(true, false)
+	for _, tc := range []struct {
+		path         string
+		hint, canRun bool
+	}{
+		{"", false, false},
+		{"  ", false, false},
+		{"bin/mihomo", true, false},
+		{"/tmp/mihomo", false, true},
+	} {
+		m.wizard.local.SetValue(tc.path)
+		if m.inlineCanInstall() != tc.canRun {
+			t.Fatalf("unexpected install availability for %q", tc.path)
+		}
+		body, _ := m.inlineInstallBody(120)
+		compact := strings.Join(strings.Fields(ansi.Strip(body)), "")
+		hint := strings.Join(strings.Fields(m.tr("dashboard.setup.pathHint")), "")
+		if strings.Contains(compact, hint) != tc.hint {
+			t.Fatalf("path guidance does not match input %q:\n%s", tc.path, ansi.Strip(body))
+		}
+	}
+}
+
 func TestInlineInputsOwnPrintableKeysAndPreserveDraftAcrossPages(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m, _ = activateWizard(m, "more")
-	m, _ = activateWizard(m, "version-mode")
+	m, _ = activateWizard(m, "version")
+	m, _ = update(m, special(tea.KeyDown))
+	m, _ = update(m, special(tea.KeyEnter))
 	for _, r := range "q1234567" {
 		m, _ = update(m, key(string(r)))
 	}
@@ -386,12 +471,12 @@ func TestInlineCancelWaitsForCleanupAndKeepsNavigation(t *testing.T) {
 	m, _ = update(m, key("7"))
 	previous := m.focus
 	m, _ = update(m, wizardMsg{id: m.id, kind: "install", err: context.Canceled})
-	if m.busy || m.wizard.step != stepResult || m.page != "settings" || m.focus != previous {
+	if m.busy || m.wizard.step != stepVersion || m.page != "settings" || m.focus != previous {
 		t.Fatal("cleanup result took navigation or failed to retain the inline result")
 	}
 	m, _ = update(m, key("1"))
-	if !hasAction(m.contentTargets(), "setup.retry") || m.wizard.err == "" {
-		t.Fatal("cancelled installation lost its retry action")
+	if !m.wizard.installCancelled || m.wizard.err != "" || !strings.Contains(ansi.Strip(m.View().Content), "Installation canceled.") {
+		t.Fatal("cancellation did not restore the install form with its notice")
 	}
 }
 
@@ -510,39 +595,180 @@ func TestInlineDownloadMethodChangeInvalidatesPendingInstallation(t *testing.T) 
 	}
 }
 
-func TestInlineStartFailureRemainsRetryableAndVisibleAfterPageSwitch(t *testing.T) {
-	attempts := 0
-	b := &fakeBackend{snapshot: onboardingDefaultSnapshot(), control: func(context.Context, string) error {
-		attempts++
-		if attempts == 1 {
-			return errors.New("fixture start failed")
-		}
-		return nil
-	}}
+func TestInlineSuccessfulInstallFocusesStart(t *testing.T) {
+	m := ready(&fakeBackend{})
+	m.wizard.step, m.focus = stepInstalling, "setup.cancel"
+	snapshot := onboardingDefaultSnapshot()
+	m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: snapshot, result: app.InstallResult{InstalledVersion: snapshot.Version}})
+	targets := m.contentTargets()
+	if m.focus != "setup.start" || len(targets) != 2 || targets[0].ID != "setup.done" || targets[1].ID != "setup.start" || m.snapshot.Service.Active {
+		t.Fatalf("successful installation offered unexpected focus or actions: %s %+v", m.focus, targets)
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
+	if m.busy || !m.inlineInstallVisible() {
+		t.Fatal("a held key activated the newly focused Start button")
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.focus != "setup.done" {
+		t.Fatalf("Shift+Tab from Start focused %q", m.focus)
+	}
+	m, _ = update(m, special(tea.KeyTab))
+	if m.focus != "setup.start" {
+		t.Fatalf("Tab from View overview focused %q", m.focus)
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.wizard.step != stepResult || !m.inlineInstallVisible() {
+		t.Fatal("leaving the content area dismissed the install result")
+	}
+}
+
+func TestInlineResultRetainsInstalledCoreUntilStartSucceeds(t *testing.T) {
+	const problem = "fixture start failed"
+	b := &fakeBackend{}
 	m := ready(b)
-	m.wizard.inline, m.wizard.step = true, stepResult
-	m.wizard.result.InstalledVersion = b.snapshot.Version
-	m.focus = "setup.start"
-	m, cmd := activateWizard(m, "start")
-	if duplicate := m.inlineInstallActivate("setup.start"); duplicate != nil {
-		t.Fatal("pending start accepted a duplicate action")
+	m.width, m.height = 120, 42
+	m.wizard.step, m.focus = stepInstalling, "setup.cancel"
+	b.snapshot = onboardingDefaultSnapshot()
+	result := app.InstallResult{InstalledVersion: b.snapshot.Version, GeoData: &app.GeoPreparation{Cancelled: true}}
+	m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: b.snapshot, result: result})
+	attempts := 0
+	b.control = func(ctx context.Context, action string) error {
+		attempts++
+		if action != "start" {
+			t.Fatalf("unexpected service operation %q", action)
+		}
+		switch attempts {
+		case 1:
+			return errors.New(problem)
+		case 2:
+			return nil // Control accepted the request, but the service is still stopped.
+		}
+		b.snapshot.Service.State, b.snapshot.Service.Active = "active", true
+		return ctx.Err()
+	}
+	start := findTarget(t, m, "setup.start")
+	m, cmd := click(m, start)
+	if !m.busy || !m.inlineInstallVisible() {
+		t.Fatal("starting dismissed the installation result before receiving the outcome")
+	}
+	if m.inlineInstallActivate("setup.start") != nil || m.inlineInstallActivate("setup.done") != nil || !m.inlineInstallVisible() {
+		t.Fatal("a second activation resubmitted the start or dismissed the pending result")
 	}
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if !m.inlineInstallVisible() || !strings.Contains(m.failure, "fixture start failed") || !hasAction(m.contentTargets(), "setup.start") {
-		t.Fatal("start failure lost the retryable success region")
+	if attempts != 1 || m.busy || m.completedInstall == nil || m.snapshot.Service.Active ||
+		!strings.Contains(ansi.Strip(m.screen), problem) || hasAction(m.contentTargets(), "setup.retry") {
+		t.Fatalf("start failure lost the installed result, its error, or offered an install retry:\n%s", ansi.Strip(m.screen))
 	}
-	m, _ = update(m, key("7"))
-	if len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" {
-		t.Fatal("background start failure became inaccessible after leaving Overview")
-	}
-	m, _ = update(m, key("1"))
-	if len(m.dashboardOptions().Notifications) != 0 {
-		t.Fatal("inline failure was duplicated as an overlapping toast")
-	}
-	m, cmd = activateWizard(m, "start")
+	m, cmd = click(m, findTarget(t, m, "setup.start"))
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if attempts != 2 || m.inlineInstallVisible() || m.failure != "" {
-		t.Fatal("explicit start retry did not restore the ordinary overview")
+	if attempts != 2 || m.busy || m.completedInstall == nil || m.snapshot.Service.Active {
+		t.Fatal("a successful control call dismissed the result without an active service observation")
+	}
+	m, cmd = click(m, findTarget(t, m, "setup.start"))
+	m, _ = update(m, inlineOperationMsg(t, cmd))
+	if attempts != 3 || m.busy || !m.snapshot.Service.Active || m.inlineInstallVisible() || m.page != "overview" || !hasAction(m.contentTargets(), "core.toggle") {
+		t.Fatal("successful start did not display the running overview")
+	}
+}
+
+func TestInlineCommittedInstallRemainsAcknowledgableAfterRefreshFailure(t *testing.T) {
+	b := &fakeBackend{}
+	b.install = func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+		return app.InstallResult{InstalledVersion: "v1.19.33"}, nil
+	}
+	m := ready(b)
+	b.snapshotErr = errors.New("unavailable")
+	m.width, m.height = 120, 40
+	m.wizard.plan = app.InstallPlan{Release: testRelease()}
+	cmds := commandBatch(t, m.runCoreInstall())
+	m, _ = update(m, cmds[0]())
+	body, controls := m.inlineInstallBody(110)
+	if m.completedInstall == nil || !m.snapshotStale || len(controls) != 2 || controls[0].ID != "setup.done" || controls[1].ID != "setup.start" ||
+		m.completedInstall.result.InstalledVersion != "v1.19.33" || !strings.Contains(ansi.Strip(body), m.tr("dashboard.setup.refreshFailed")) {
+		t.Fatalf("refresh error hid the committed install or exposed a retry: %s", ansi.Strip(body))
+	}
+	b.snapshot, b.snapshotErr = onboardingDefaultSnapshot(), nil
+	starts := 0
+	b.control = func(ctx context.Context, action string) error {
+		if action != "start" {
+			t.Fatalf("unexpected service operation %q", action)
+		}
+		starts++
+		b.snapshot.Service.Active, b.snapshot.Service.State = true, "active"
+		b.snapshotErr = errors.New("fixture service snapshot unavailable")
+		return ctx.Err()
+	}
+	m, cmd := click(m, findTarget(t, m, "setup.start"))
+	m, _ = update(m, inlineOperationMsg(t, cmd))
+	if starts != 1 || !m.inlineInstallVisible() || !m.snapshotStale {
+		t.Fatal("the result was dismissed before actual service state could be confirmed")
+	}
+	b.snapshotErr = nil
+	m, cmd = click(m, findTarget(t, m, "setup.start"))
+	m, _ = update(m, inlineOperationMsg(t, cmd))
+	if starts != 1 || !m.snapshot.Service.Active || m.inlineInstallVisible() {
+		t.Fatal("retry did not observe the running core without another service operation")
+	}
+}
+
+func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
+	for _, saveFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("saveFails=%v", saveFails), func(t *testing.T) {
+			const saveError = "cannot write test preferences"
+			b := &fakeBackend{save: func(context.Context, downloadnet.Config) error {
+				if saveFails {
+					return errors.New(saveError)
+				}
+				return nil
+			}}
+			m := ready(b)
+			m.width, m.height = 160, 45
+			now := time.Now()
+			m.wizard.transfers = installTransfers{started: now.Add(-13 * time.Second), stopped: now}
+			m.wizard.transfers = m.wizard.transfers.observe(mihomo.Progress{
+				Stage: "download", Downloaded: 5 << 20, Total: 5 << 20,
+			}, now)
+			b.snapshot = onboardingDefaultSnapshot()
+			result := app.InstallResult{InstalledVersion: b.snapshot.Version}
+			m, _ = update(m, wizardMsg{id: m.id, kind: "install", result: result, hasSnapshot: true, snapshot: b.snapshot})
+			m, _ = update(m, key("7"))
+			m, _ = click(m, findTarget(t, m, "network"))
+			if !m.wizard.networkOpen {
+				t.Fatal("settings download row did not open the editor")
+			}
+			m, _ = activateWizard(m, "method-direct")
+			m, cmd := activateWizard(m, "save-network")
+			m, _ = update(m, actionCmd(t, cmd)())
+			if saveFails {
+				if !m.wizard.networkOpen || !strings.Contains(m.wizard.err, saveError) {
+					t.Fatal("failed save lost its error inside the network editor")
+				}
+				m, _ = update(m, special(tea.KeyEscape))
+			} else {
+				if m.wizard.networkOpen || m.busy || m.wizard.cfg.Normalized().Method != downloadnet.MethodDirect {
+					t.Fatalf("saving download settings launched another job or lost the new method: %s %+v", m.job, m.wizard.cfg)
+				}
+				m, cmd = click(m, findTarget(t, m, "core.checkUpdate"))
+				m, _ = update(m, actionCmd(t, cmd)())
+				m, _ = update(m, special(tea.KeyEscape))
+			}
+			m, _ = update(m, key("1"))
+			body, controls := m.inlineInstallBody(dashboardBodyWidth(m.dashboardOptions()))
+			if !m.inlineInstallVisible() || len(controls) != 2 || controls[0].ID != "setup.done" || controls[1].ID != "setup.start" || m.focus != "setup.start" ||
+				m.completedInstall == nil || m.completedInstall.result.InstalledVersion != result.InstalledVersion ||
+				!strings.Contains(ansi.Strip(body), m.tr("dashboard.setup.installed")) || strings.Contains(ansi.Strip(body), saveError) {
+				t.Fatalf("settings replaced the pending installation result: %s", ansi.Strip(body))
+			}
+			for _, want := range []string{m.tr("dashboard.setup.elapsed", "0:13"), "5.0 MiB", "✓"} {
+				if !strings.Contains(ansi.Strip(body), want) {
+					t.Fatalf("settings replaced the completed transfer record %q: %s", want, ansi.Strip(body))
+				}
+			}
+			m, _ = click(m, findTarget(t, m, "setup.done"))
+			if m.inlineInstallVisible() || !hasAction(m.contentTargets(), "core.toggle") {
+				t.Fatal("acknowledging the pending result did not show the stopped core")
+			}
+		})
 	}
 }
 
@@ -550,12 +776,14 @@ func TestInlineMoreOptionsRetainFocusAndRemoveHiddenFieldsFromTabOrder(t *testin
 	m := ready(&fakeBackend{})
 	m.width, m.height = 80, 24
 	m, _ = activateWizard(m, "more")
-	m, _ = activateWizard(m, "local-mode")
+	m, _ = activateWizard(m, "version")
+	m, _ = update(m, special(tea.KeyEnd))
+	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, key("x"))
 	if m.focus != "setup.local" || !m.wizard.local.Focused() {
 		t.Fatal("local source did not focus its Bubbles input")
 	}
-	if !hasAction(m.targets, "setup.local") || hasAction(m.contentTargets(), "setup.version-mode") {
+	if !hasAction(m.targets, "setup.local") || hasAction(m.contentTargets(), "setup.method") {
 		t.Fatal("local source did not reveal its input or retained irrelevant remote version controls")
 	}
 	m, _ = activateWizard(m, "more")
@@ -612,7 +840,7 @@ func TestInlinePresentationRetainsSidebarAndFitsTerminal(t *testing.T) {
 					if state == "initial" && size[0] >= 60 && size[1] >= 18 && !hasAction(m.targets, "setup.install") {
 						t.Fatal("primary installation action is below the initial fold")
 					}
-					if state == "initial" && strings.Contains(ansi.Strip(m.screen), m.tr("wizard.local.choose")) {
+					if state == "initial" && hasAction(m.contentTargets(), "setup.version") {
 						t.Fatal("advanced options were not collapsed")
 					}
 				})
@@ -634,9 +862,11 @@ func TestInlineInstallTextUsesAvailableWidthAndControlsStayCompact(t *testing.T)
 			m.layout()
 			input := findTarget(t, m, "setup.local")
 			install := findTarget(t, m, "setup.install")
-			later := findTarget(t, m, "setup.later")
-			if input.W != min(60, tc.textWidth) || input.X != tc.textX || later.X != tc.textX || install.X != later.X+later.W {
-				t.Fatalf("local input %+v and buttons %+v %+v do not fit the left-aligned form", input, later, install)
+			more := findTarget(t, m, "setup.more")
+			localChoice := findTarget(t, m, "setup.version")
+			if input.X != localChoice.X || input.W > min(47, tc.textWidth) ||
+				localChoice.Y >= input.Y || more.Y <= input.Y || install.Y < more.Y {
+				t.Fatalf("local input %+v does not fit its value column %+v below disclosure %+v and install %+v", input, localChoice, more, install)
 			}
 
 			// An unbroken path or diagnostic can use the complete row. Check
@@ -651,18 +881,6 @@ func TestInlineInstallTextUsesAvailableWidthAndControlsStayCompact(t *testing.T)
 					t.Fatalf("expected all %d %q cells, wrapped at %d columns:\n%s", length, marker, want, screen)
 				}
 			}
-			m.wizard.step, m.wizard.details = stepInstalling, true
-			m.wizard.progress = mihomo.Progress{Stage: "download", Total: 100, Detail: strings.Repeat("~", length)}
-			m.wizard.logs = []string{strings.Repeat("^", length)}
-			m.layout()
-			checkText("~")
-			checkText("^")
-			screen := ansi.Strip(m.screen)
-			barWidth := min(54, tc.textWidth)
-			if strings.Count(screen, "░") != barWidth || !strings.Contains(screen, strings.Repeat("░", barWidth)) {
-				t.Fatalf("expected a %d-cell progress bar:\n%s", barWidth, screen)
-			}
-
 			m.wizard.step, m.wizard.err = stepResult, strings.Repeat("#", length)
 			m.layout()
 			checkText("#")

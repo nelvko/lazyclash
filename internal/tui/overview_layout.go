@@ -10,7 +10,7 @@ import (
 // Paired cards share both edges and dimensions; each row grows independently.
 func overviewLayout(o dashboardOptions, width int) dashboardBlock {
 	if overviewSetupVisible(o) {
-		return overviewNamedCard("dashboard.guide.title", getStarted(o, width), width)
+		return overviewNamedCard("dashboard.control.core", overviewCoreCard(o, width), width)
 	}
 	cards := []struct {
 		id     string

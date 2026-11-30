@@ -115,7 +115,6 @@ func (m *Model) navigationOptions() dashboardOptions {
 	o := m.dashboardOptions()
 	o.Snapshot, o.Focus, o.Hover = m.snapshot, m.focus, m.hover
 	o.StateUnavailable = !m.snapshotReady || m.snapshotStale
-	o.GuideDismissed = m.snapshot.GuideDismissed
 	o.Runtime, o.RuntimeReceived, o.RuntimePending = m.runtime.snapshot, m.runtime.received, m.runtime.pending
 	return o
 }
@@ -228,9 +227,11 @@ func (m *Model) enterContent() {
 		remembered = "overview.card.dashboard.overview.network"
 	}
 	if m.page == "overview" && m.inlineInstallVisible() {
-		if m.wizard.step == stepConfirm && m.wizard.focus == "back" {
+		if m.completedInstall != nil {
+			remembered = "setup.start"
+		} else if m.wizard.step == stepConfirm && m.wizard.focus == "back" {
 			// Preflight may have discovered an existing core while the user was away.
-			remembered = "setup.later"
+			remembered = "setup.back"
 		} else if m.wizard.step == stepVersion && m.wizard.err != "" && remembered == "setup.install" {
 			remembered = "setup.resolve"
 		}
@@ -264,14 +265,14 @@ func (m *Model) enterContent() {
 						chosen = "setup.retry"
 					}
 				} else if m.wizard.step == stepConfirm && m.wizard.plan.BlockedReason != "" {
-					chosen = "setup.later"
+					chosen = "setup.back"
 				} else if m.wizard.step == stepVersion && m.wizard.err != "" {
 					chosen = "setup.resolve"
 				}
 				break
 			}
 			if overviewSetupVisible(m.navigationOptions()) {
-				chosen = "install"
+				chosen = "core.install"
 				break
 			}
 			for _, target := range targets {

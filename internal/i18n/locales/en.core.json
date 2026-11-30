@@ -24,8 +24,6 @@
   "model.service_start_done": "Service start completed",
   "model.service_stop_done": "Service stop completed",
   "model.service_restart_done": "Service restart completed",
-  "model.saving_guide": "Saving guide preference…",
-  "model.guide_dismissed": "Guide dismissed; Install and Network remain in Settings",
   "model.updating_autostart": "Updating service autostart…",
   "model.autostart_saved": "Service autostart updated",
   "model.invalid_mode": "Proxy mode must be rule, global or direct",

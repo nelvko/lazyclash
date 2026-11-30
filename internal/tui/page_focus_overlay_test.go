@@ -10,7 +10,7 @@ import (
 
 func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 	m := pageNavigationModel()
-	m.snapshot.GuideDismissed = true
+	m.snapshot.Installed = true
 	m.focus = "overview.card.dashboard.control.routingMode"
 	m.newJob("action")
 	defer m.cancel()

@@ -51,8 +51,6 @@ type dashboardOptions struct {
 	Focus                           string
 	OpenDropdown                    string
 	Hover                           string
-	GuideDismissed                  bool
-	GuideSkipped                    bool
 	Scroll                          int
 	Dim                             bool
 	Message, Failure                string
@@ -100,6 +98,7 @@ type dashboardOptions struct {
 	// their positions in the complete body for clipping and keyboard navigation.
 	BodyStart, BodyTotal              int
 	ProxyStickyGroup, ProxyRangeLabel string
+	installClock inlineInstallClock
 }
 
 type dashboardLayout struct {
@@ -287,6 +286,10 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	}
 	scroll := max(0, min(o.Scroll, max(0, total-g.height)))
 	o.Scroll = scroll
+	// Pin just the clock when its card heading scrolls out of view.
+	if c := o.installClock; c.label != "" && (c.y < scroll || c.y >= scroll+g.height) {
+		put(g.x+c.x, g.contentY-1, themed(c.label, muted, bg, o.Dim))
+	}
 	if o.Page == "proxies" && o.Width >= sidebarMinWidth {
 		group := o.ProxyStickyGroup
 		if o.BodyTotal == 0 {
@@ -526,57 +529,7 @@ func overviewContent(o dashboardOptions, width int) (string, []hitRegion) {
 }
 
 func overviewSetupVisible(o dashboardOptions) bool {
-	return !o.StateUnavailable && !o.Snapshot.Installed && !o.GuideSkipped && !o.GuideDismissed && !o.Snapshot.GuideDismissed
-}
-
-func getStarted(o dashboardOptions, width int) dashboardBlock {
-	tr := o.Locale.T
-	inner := max(1, width-4)
-	lines := strings.Split(wrapText(themed(tr("dashboard.guide.title"), muted, panel, o.Dim), inner), "\n")
-	lines = append(lines, "")
-	lines = append(lines, strings.Split(wrapText(themed(lipgloss.NewStyle().Bold(true).Render(tr("dashboard.guide.installTitle")), accent, panel, o.Dim), inner), "\n")...)
-	for _, key := range []string{"dashboard.guide.installDescription", "dashboard.guide.readyHint"} {
-		lines = append(lines, strings.Split(wrapText(themed(tr(key), text, panel, o.Dim), inner), "\n")...)
-	}
-	lines = append(lines, "")
-	b := dashboardBlock{}
-	buttons := []struct {
-		id, label string
-		primary   bool
-	}{{"guide.later", tr("dashboard.guide.later"), false}, {"install", tr("dashboard.guide.install"), true}}
-	x := 0
-	buttonLine := ""
-	for _, button := range buttons {
-		label := renderButton(button.label, dashboardButtonOptions(button.id, o, button.primary, panel))
-		label = cellCrop(label, inner)
-		w := ansi.StringWidth(label)
-		if x > 0 && x+w > inner {
-			lines = append(lines, cellPad(buttonLine, inner))
-			buttonLine = ""
-			x = 0
-		}
-		left, top := 2, 1
-		if width < 4 {
-			left, top = 0, 0
-		}
-		b.targets = append(b.targets, hitRegion{ID: button.id, X: left + x, Y: top + len(lines), W: w, H: 1})
-		buttonLine += label
-		x += w
-	}
-	lines = append(lines, cellPad(buttonLine, inner))
-	lines = append(lines, "")
-	for _, key := range []string{"dashboard.guide.hint", "dashboard.guide.boundary"} {
-		lines = append(lines, strings.Split(wrapText(themed(tr(key), muted, panel, o.Dim), inner), "\n")...)
-	}
-	b.lines = panelFrame(lines, width, len(lines)+2, o, accent)
-	visible := b.targets[:0]
-	for _, target := range b.targets {
-		if target, ok := clipRegion(target, 0, 0, width, len(b.lines)); ok {
-			visible = append(visible, target)
-		}
-	}
-	b.targets = visible
-	return b
+	return !o.StateUnavailable && !o.Snapshot.Installed
 }
 
 func dashboardModeLabel(mode string, locale i18n.Localizer) string {

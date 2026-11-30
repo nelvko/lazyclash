@@ -100,8 +100,7 @@ func TestSidebarKeyboardRevealsFirstAndLastWithoutScrollingBody(t *testing.T) {
 }
 
 func TestSidebarWheelKeepsFittingMenuAndBodyIndependent(t *testing.T) {
-	m := ready(&fakeBackend{})
-	m.guideSkipped = true
+	m := ready(&fakeBackend{snapshot: onboardingDefaultSnapshot()})
 	m.width, m.height, m.focus = 120, 20, "nav.overview"
 	m.layout()
 	hit := findTarget(t, m, "nav.overview")

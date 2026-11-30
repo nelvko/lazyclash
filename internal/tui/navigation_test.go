@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 )
 
@@ -171,20 +171,15 @@ func TestCompactMenuCapturesPageSearchAndDismissesBeforeBodyClick(t *testing.T) 
 	}
 }
 
-func TestDismissedGuideKeepsCardOperationsUsable(t *testing.T) {
+func TestUninstalledOverviewKeepsSubscriptionsAccessibleFromSidebar(t *testing.T) {
 	added := false
 	m := ready(&fakeBackend{snapshot: app.Snapshot{GuideDismissed: true}, add: func(context.Context, string, string) error { added = true; return nil }})
 	m.width, m.height = 160, 45
 	m.layout()
-	if strings.Contains(ansi.Strip(m.screen), "Get Started") {
-		t.Fatal("layout reset a dismissed guide")
+	if !hasAction(m.targets, "setup.install") || hasAction(m.targets, "card.profiles") {
+		t.Fatal("expected only the core installation card")
 	}
-	findTarget(t, m, "card.profiles")
-	findTarget(t, m, "core.install")
-	if hasAction(m.contentTargets(), "card.install") {
-		t.Fatal("uninstalled overview retained a duplicate kernel installation action")
-	}
-	m, _ = update(m, m.activate("card.profiles"))
+	m, _ = click(m, findTarget(t, m, "nav.profiles"))
 	if m.page != "profiles" || m.form != "" || added {
 		t.Fatal("Manage profiles did not open the configuration page without importing")
 	}

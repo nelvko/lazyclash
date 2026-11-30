@@ -33,7 +33,6 @@ type Backend interface {
 	TestWebsite(context.Context, app.Website) (app.WebsiteTestResult, error)
 	ReadPreferences(context.Context) (app.Preferences, error)
 	SaveNetworkPreferences(context.Context, downloadnet.Config) error
-	SetGuideDismissed(context.Context, bool) error
 	SaveLanguagePreference(context.Context, string) error
 	SaveStartPagePreference(context.Context, string) error
 	SaveThemePreference(context.Context, string) error
@@ -96,22 +95,25 @@ type resultMsg struct {
 	transient       bool
 }
 type wizardMsg struct {
-	updateCheck   app.CoreUpdateCheck
-	upgradeResult app.CoreUpgradeResult
-	refreshError  error
-	progress      mihomo.Progress
-	id            uint64
-	kind          string
-	release       mihomo.Release
-	plan          app.InstallPlan
-	result        app.InstallResult
-	snapshot      app.Snapshot
-	hasSnapshot   bool
-	err           error
+	installCommitted bool
+	updateCheck      app.CoreUpdateCheck
+	upgradeResult    app.CoreUpgradeResult
+	refreshError     error
+	progress         mihomo.Progress
+	transfers        installTransfers
+	id               uint64
+	kind             string
+	release          mihomo.Release
+	plan             app.InstallPlan
+	result           app.InstallResult
+	snapshot         app.Snapshot
+	hasSnapshot      bool
+	err              error
 }
 type progressMsg struct {
-	id       uint64
-	progress mihomo.Progress
+	id        uint64
+	progress  mihomo.Progress
+	transfers installTransfers
 }
 type nextProgressMsg struct {
 	progressMsg
@@ -158,7 +160,6 @@ type Model struct {
 	settingsPointerFocus  bool
 	settingsShortcut      string // Section opened from the overview.
 	tunFocus              string
-	guideSkipped          bool
 	scroll, total         int
 	logoFrame             int
 	logoGeneration        uint64
@@ -185,6 +186,7 @@ type Model struct {
 	statusGeneration      uint64
 	statusCancel          context.CancelFunc
 	wizard                wizardState
+	completedInstall      *wizardState
 	runtime               runtimeState
 	ipInfo                overviewIPState
 	overviewRoute         overviewProxyRoute
@@ -224,7 +226,7 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	m.startPage = cmp.Or(prefs.StartPage, app.StartPageOverview)
 	m.page = m.startPage
 	if m.page == app.StartPageOverview {
-		m.focus = "install"
+		m.focus = "core.install"
 	}
 	m.savedLanguage, _ = i18n.Normalize(prefs.Language)
 	m.savedLanguage = cmp.Or(m.savedLanguage, i18n.Auto)
@@ -722,14 +724,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.failure = ""
 		}
 		m.finishProfileSelection(v)
+		m.finishInstallStart(v)
 		if m.quitting && !m.keyHints.pending {
 			return m, tea.Quit
-		}
-		if m.wizard.inline && m.wizard.step == stepResult && m.notification.operation.Key == "service.start" && v.actionSucceeded {
-			m.wizard.inline = false
-			if m.page == "overview" && strings.HasPrefix(m.focus, "setup.") {
-				m.focus = "core.toggle"
-			}
 		}
 	case wizardMsg:
 		if v.id != m.id {
@@ -772,6 +769,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case nextProgressMsg:
 		if v.id == m.id && m.busy {
 			m.wizard.progress = v.progress
+			m.wizard.transfers = v.transfers
 			m.wizard.logs = append(m.wizard.logs, m.stageLabel(v.progress.Stage)+": "+clean(m.localizeDetail(v.progress.Detail)))
 			if len(m.wizard.logs) > 80 {
 				m.wizard.logs = m.wizard.logs[len(m.wizard.logs)-80:]
@@ -1624,12 +1622,6 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		m.openNetwork()
 	case id == "import" || id == "add":
 		return m.openForm()
-	case id == "guide.later":
-		m.guideSkipped = true
-		m.scroll = 0
-		m.returnToNavigation()
-	case id == "dismiss":
-		return m.begin(m.tr("model.saving_guide"), m.tr("model.guide_dismissed"), func(ctx context.Context) error { return m.backend.SetGuideDismissed(ctx, true) }, notificationOperation{Key: "guide.dismiss", Context: m.tr("dashboard.guide.later")})
 	case id == "start" || id == "stop" || id == "restart":
 		return m.serviceAction(id)
 	case strings.HasPrefix(id, "mode."):
@@ -1951,6 +1943,12 @@ func (m *Model) pageBody(width int) (string, []hitRegion) {
 
 func (m *Model) populatePageBody(o *dashboardOptions) {
 	g := dashboardGeometry(*o)
+	if o.InlineInstall {
+		card := m.inlineInstallCard(*o, g.width)
+		o.Body, o.BodyTargets = strings.Join(card.lines, "\n"), card.targets
+		o.installClock = card.clock
+		return
+	}
 	if m.page == "logs" && o.BodyTopRows > 0 {
 		o.BodyTop = m.logsToolbar(g.width, o.BodyTopRows)
 	}

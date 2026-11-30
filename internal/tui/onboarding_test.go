@@ -17,16 +17,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
-type onboardingBackend struct {
-	*fakeBackend
-	guideSaves int
-}
-
-func (b *onboardingBackend) SetGuideDismissed(context.Context, bool) error {
-	b.guideSaves++
-	return nil
-}
-
 func onboardingReady(t *testing.T, backend Backend, language string) Model {
 	t.Helper()
 	m := New(t.Context(), backend, language)
@@ -85,7 +75,7 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 					if hasAction(m.targets, "setup.install") {
 						t.Fatal("pending version check retained a clickable Install button")
 					}
-					findTarget(t, m, "setup.later")
+					findTarget(t, m, "setup.more")
 					beforeID := m.id
 					m, _ = update(m, special(tea.KeyEnter))
 					if m.wizard.open || m.wizard.step != stepVersion || !m.busy || m.id != beforeID || calls != 0 {
@@ -95,12 +85,12 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 					if m.busy || m.wizard.updateCheck.LatestVersion != "v1.19.33" || calls != 0 {
 						t.Fatal("checking the recommended version resolved, installed or started a core")
 					}
-					for _, id := range []string{"setup.install", "setup.later"} {
+					for _, id := range []string{"setup.install", "setup.more"} {
 						hit := findTarget(t, m, id)
 						painted := ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[hit.Y], hit.X, hit.X+hit.W))
 						label := m.tr("wizard.download_install")
-						if id == "setup.later" {
-							label = m.tr("dashboard.guide.later")
+						if id == "setup.more" {
+							label = m.tr("dashboard.setup.more")
 						}
 						if !strings.Contains(painted, label) {
 							t.Fatalf("%s target misses translated label %q: %q", id, label, painted)
@@ -115,7 +105,7 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 func TestOnboardingUnknownInstallationDoesNotSuggestFreshSetup(t *testing.T) {
 	b := &fakeBackend{snapshotErr: errors.New("installation state is unreadable")}
 	m := onboardingReady(t, b, "en")
-	if m.snapshotReady || overviewSetupVisible(m.navigationOptions()) || hasAction(m.targets, "install") {
+	if m.snapshotReady || overviewSetupVisible(m.navigationOptions()) || hasAction(m.targets, "core.install") || hasAction(m.targets, "setup.install") {
 		t.Fatal("failed state read was presented as a confirmed fresh installation")
 	}
 	if !strings.Contains(m.failure, "installation state is unreadable") {
@@ -140,36 +130,17 @@ func TestOnboardingLateInitialSnapshotPreservesUserNavigation(t *testing.T) {
 	}
 }
 
-func TestOnboardingSetUpLaterOnlySkipsTheCurrentSession(t *testing.T) {
-	b := &onboardingBackend{fakeBackend: &fakeBackend{}}
+func TestUninstalledOverviewShowsInstallationEvenAfterGuideWasDismissed(t *testing.T) {
+	b := &fakeBackend{snapshot: app.Snapshot{GuideDismissed: true}}
 	m := onboardingReady(t, b, "en")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
-	beforeID := m.id
-	m, _ = click(m, findTarget(t, m, "setup.later"))
-	if b.guideSaves != 0 || b.prefs.GuideDismissed || m.snapshot.GuideDismissed || m.busy || m.id != beforeID {
-		t.Fatal("set up later persisted a guide preference or started a backend operation")
-	}
-	if overviewSetupVisible(m.navigationOptions()) || hasAction(m.targets, "setup.later") {
-		t.Fatal("set up later did not leave the preparation view")
-	}
-	if !hasAction(m.contentTargets(), "core.install") || hasAction(m.contentTargets(), "card.install") {
-		t.Fatal("skipped setup did not retain exactly one ordinary installation entry")
-	}
 	m, _ = update(m, key("3"))
 	if m.page != "profiles" || m.wizard.open {
-		t.Fatal("leaving setup prevented ordinary page navigation")
+		t.Fatal("uninstalled core prevented ordinary page navigation")
 	}
 	m, _ = update(m, key("1"))
-	if m.page != "overview" || overviewSetupVisible(m.navigationOptions()) {
-		t.Fatal("returning to Overview reopened setup during the same session")
-	}
-	m, _ = update(m, key("i"))
-	if m.wizard.open || !m.wizard.inline || m.wizard.step != stepVersion || b.guideSaves != 0 {
-		t.Fatal("set up later removed the explicit installation entry point")
-	}
-	next := onboardingReady(t, b, "en")
-	if next.focus != "setup.install" || !overviewSetupVisible(next.navigationOptions()) {
-		t.Fatal("a session-only skip suppressed setup on the next launch")
+	if !m.inlineInstallVisible() || m.page != "overview" || !hasAction(m.targets, "setup.install") || hasAction(m.contentTargets(), "card.profiles") {
+		t.Fatal("returning to Overview did not retain the uninstalled core card")
 	}
 }
 
@@ -202,7 +173,7 @@ func TestOnboardingDefaultConfigurationNeedsNoSubscriptionOrGuideCompletion(t *t
 			if !hasAction(actions, "card.profiles") {
 				t.Fatal("empty subscription card lost its navigation entry")
 			}
-			if overviewSetupVisible(m.navigationOptions()) || hasAction(actions, "install") || hasAction(actions, "guide.later") || !hasAction(actions, "core.toggle") || calls != 0 || m.busy {
+			if overviewSetupVisible(m.navigationOptions()) || hasAction(actions, "core.install") || !hasAction(actions, "core.toggle") || calls != 0 || m.busy {
 				t.Fatal("a subscription or completed guide was required before explicitly starting the built-in configuration")
 			}
 			m.focus = "core.toggle"
@@ -248,19 +219,17 @@ func TestOnboardingInstallationResultKeepsDefaultReadyAndStopped(t *testing.T) {
 	}
 }
 
-func TestOnboardingPresentationHasOnePreparationStepAcrossLanguagesAndSizes(t *testing.T) {
+func TestUninstalledOverviewHasOneCoreCardAcrossLanguagesAndSizes(t *testing.T) {
 	for _, language := range []string{"en", "zh-Hans"} {
 		locale := i18n.New(language)
 		for _, size := range [][2]int{{160, 45}, {120, 32}, {100, 20}, {80, 24}, {60, 20}, {30, 12}, {20, 7}, {10, 4}, {1, 1}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
-				o := dashboardOptions{Locale: locale, Width: size[0], Height: size[1], Page: "overview", Focus: "install"}
-				body, actions := overviewContent(o, dashboardBodyWidth(o))
+				o := dashboardOptions{Locale: locale, Width: size[0], Height: size[1], Page: "overview", Focus: "core.install"}
+				body, _ := overviewContent(o, dashboardBodyWidth(o))
 				plain := ansi.Strip(body)
-				if strings.Contains(plain, "1 / 3") || strings.Contains(plain, locale.T("dashboard.guide.steps", 1)) || hasAction(actions, "import") || hasAction(actions, "dismiss") {
-					t.Fatal("initial setup retained a fixed import/start checklist or a persistent-dismiss action")
-				}
-				if cards := overviewLayout(o, dashboardBodyWidth(o)).cards; len(cards) > 1 {
-					t.Fatal("unavailable dashboard cards distract from the initial installation panel")
+				width := dashboardBodyWidth(o)
+				if cards := overviewLayout(o, width).cards; width >= 4 && (len(cards) != 1 || cards[0].W != width) {
+					t.Fatalf("expected one full-width core card, got %+v", cards)
 				}
 				for _, label := range []string{locale.T("dashboard.overview.route"), locale.T("dashboard.traffic.title")} {
 					if strings.Contains(plain, label) {

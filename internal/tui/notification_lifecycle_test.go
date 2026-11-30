@@ -44,7 +44,7 @@ func TestAbortingInlineLookupRetiresPublishedProgress(t *testing.T) {
 		t.Fatalf("version check was not published on the other page: %+v", m.notification.items)
 	}
 	m, _ = update(m, key("1"))
-	m, _ = activateWizard(m, "later")
+	m, _ = update(m, key("b"))
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if m.busy || len(m.notification.items) != 0 {
 		t.Fatalf("aborted lookup retained or replayed progress: %+v", m.notification.items)

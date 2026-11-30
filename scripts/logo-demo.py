@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capture and verify the sidebar logo's wake-and-dream animation in a real PTY.
 
-The demo uses an isolated lazyclash home with startup guidance dismissed. It
+The demo opens Profiles in an isolated lazyclash home. It
 does not install a core, create a service, change network settings, or read a
 real user home. Pass --size repeatedly to verify multiple terminal sizes.
 """
@@ -49,7 +49,7 @@ FRAMES = [
 def prepare_home(home):
     """Keep logo-only captures independent of the startup release lookup."""
     home.mkdir()
-    (home / "preferences.json").write_text(json.dumps({"GuideDismissed": True}) + "\n")
+    (home / "preferences.json").write_text(json.dumps({"StartPage": "profiles"}) + "\n")
 
 
 def wait_until(terminal, predicate, label, timeout=10):
@@ -107,7 +107,7 @@ def capture(binary, output, size, frames=None):
         command = [sys.executable, "-c", WRAPPER, *UserInstance(binary, home, service).product()]
         terminal = SMOKE.Terminal(command)
         try:
-            terminal.wait("Overview")
+            terminal.wait("Profiles")
             terminal.resize(columns, rows)
 
             def ready():

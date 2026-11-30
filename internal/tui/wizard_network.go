@@ -188,8 +188,8 @@ func (m *Model) closeNetwork() tea.Cmd {
 	if m.page == "settings" && m.focus == "network" {
 		m.revealContentFocus()
 	}
-	// Opening the dialog can interrupt the initial read-only version query.
-	// Resume only that query; a failed or cancelled install needs a new action.
+	// Recheck the version if the dialog interrupted its query or a new route
+	// was saved after a lookup failure. Installation still needs its own action.
 	if w.resumeVersionCheck && !m.quitting {
 		w.resumeVersionCheck = false
 		if w.updateMode {

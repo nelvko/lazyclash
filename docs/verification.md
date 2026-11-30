@@ -8,9 +8,23 @@
 
 ## 设置页和安装向导的下载设置
 
-`python3 scripts/settings-pty.py --download-only` 验证设置页的标签切换、地址预览、连接测试、取消和保存，覆盖中英文及真彩、256 色、无色终端。安装向导用 `scripts/onboarding-pty.py --binary <TUI 测试程序> --test-binary --scenario options` 验证相同操作。中文 160×45 和 60×20 两轮均只执行一次启动时的版本查询，保存下载方式后的安装、预检、启动调用数均为零。
+`python3 scripts/settings-pty.py --download-only` 验证设置页的标签切换、地址预览、连接测试、取消和保存，覆盖中英文及真彩、256 色、无色终端。安装向导用 `scripts/onboarding-pty.py --binary <TUI 测试程序> --test-binary --scenario options` 验证相同操作。保存新的下载方式后会再查询一次最新稳定版。用例核对查询次数，并检查预检、安装、启动的调用次数均为零。
 
 `python3 scripts/i18n-pty.py bin/lazyclash` 使用真实客户端和临时数据目录，从设置页保存指定代理后重新启动，在中文安装入口核对原地址。切换到直连后取消，再次读取偏好文件确认原值。四种显式代理协议的请求由 `internal/downloadnet` 中的本地 HTTP、HTTPS 和 SOCKS 隧道测试验证。在专用 Debian/arm64 测试机上，`./scripts/verify-linux.sh proxyctl-e2e` 通过全包测试，`./scripts/e2e.sh proxyctl-e2e` 通过直连模式的真实安装、升级和连接测试。
+
+## 未安装内核的概览（2026-11-29）
+
+运行 `scripts/onboarding-pty.py --binary <TUI 测试程序> --test-binary`。安装结果页的 `--scenario success` 验证「查看概览」后服务保持停止，`--scenario start` 验证点击「启动内核」并等待成功后进入运行中的概览，`--scenario start-retry` 验证启动失败后在同一页重试。测试程序用 `./scripts/project-go test -c -o /tmp/lazyclash-tui.test ./internal/tui` 构建。测试后端在下载与启动阶段等待 PTY 确认，便于复查进度条和等待启动的界面。
+
+概览首装 PTY 用例支持 `--scenario options`（摘要、选择器、本地路径）、`check-retry` 与 `check-local`（版本查询失败），以及 `success`、`cancel`、`partial` 和 `geo-cancel`。用 `resume` 与 `restart` 检查统一的「重试」按钮和下一次传输的起始位置。用 `slow-stall` 观察慢速估时、连续十秒没有数据及恢复传输后的速率。这里的进度来自测试后端；`internal/mihomo` 和 `internal/cli` 的本地 HTTP 测试验证真实 Range 请求与回退。可分别用 `--size 160x45`、`--size 80x24` 和 `--size 60x20` 复查布局。
+
+专用 Debian 12/arm64 虚拟机通过了 `./scripts/verify-linux.sh proxyctl-e2e` 全包测试和上述三个尺寸的中文 PTY 成功流程。`./scripts/e2e.sh proxyctl-e2e` 验证了真实 Mihomo 下载、GeoData、systemd 和本地二进制安装 PTY，包括手动返回概览后服务处于已停止状态。
+
+安装卡的 `geo-cancel`、`partial` 和 `success` 用例核对内核与 GeoData 的分组、进度条起点，以及从 0/4 到 4/4 的就绪计数。中文真彩终端使用 160×45、60×36 和 60×20，短屏通过滚动核对安装总用时、文件体积和按钮。英文无色终端另验证断点续传、重新下载和启动重试。[宽屏取消](../.test-artifacts/install-grouped-files/20261130-022421-7dd61f/zh-Hans-truecolor-160x45-geo-cancel-result-files.png) · [窄屏取消](../.test-artifacts/install-grouped-files/20261130-022421-7dd61f/zh-Hans-truecolor-60x36-geo-cancel-result-files.png) · [部分失败](../.test-artifacts/install-grouped-files/20261130-022421-7dd61f/zh-Hans-truecolor-160x45-partial-result-files.png)
+
+用 `--scenario slow-stall` 检查文件速率、剩余时间和整次安装的计时。从内核下载切换到 GeoData 后，核对卡头显示「已安装」、Mihomo 行保留绿色 ✓，GeoData 标题的「下载中 · 已就绪」随文件完成更新。160×45 下，文件名、进度、体积、速率和慢速估时同排。60×36 下，速率和估时显示在体积下一行。宽窄屏都在 GeoData 标题下留一行。卡片标题右侧的「已用时」在停滞时继续走，完成后定格。60×20 用例还会向下滚动，检查时间仍靠右且只出现一次。[宽屏下载内核](../.test-artifacts/install-clock-heading-zh/20261130-025352-bec8ab/zh-Hans-truecolor-160x45-success-download.png) · [宽屏 GeoData 下载](../.test-artifacts/install-geodata-phase/frames/160x45-geo-mid.png) · [窄屏 GeoData 下载](../.test-artifacts/install-geodata-phase/frames/60x20-geo-mid.png)
+
+在 Debian/arm64 专用用户实例中，已通过 `python3 scripts/pty-smoke.py --mode install-local-start --binary "$app" --home "$test_home" --service-name "$test_service" --mihomo-bin "$mihomo" --mixed-port "$mixed" --controller-port "$controller" --output "$test_output"`。将 `lazyclash-fixture` 放在客户端同目录，用 `--mixed-port` 和 `--controller-port` 指定两个空闲端口。实测 Mihomo v1.19.33 本地安装后服务停止，点击「启动内核」后概览显示运行中，独立读取的 systemd 状态为 active 且 PID 有效。结束后用相同的 `LAZYCLASH_HOME` 与 `LAZYCLASH_SERVICE` 依次执行 `lazyclash stop` 和 `lazyclash uninstall` 清理。终端夹具另通过中文真彩 160×45 和 60×20，以及英文无色 80×24 的查看、启动和失败重试。[宽屏双按钮](../.test-artifacts/install-result-actions/20261130-020424-7790ec/zh-Hans-truecolor-160x45-start-success.png) · [窄屏重试](../.test-artifacts/install-result-actions/20261130-020424-7790ec/zh-Hans-truecolor-60x20-start-retry-start-error.png)
 
 ## GeoData 校验、订阅换源与恢复
 
