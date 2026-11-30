@@ -25,7 +25,8 @@ const (
 type buttonOptions struct {
 	Kind                 buttonKind
 	Surface              string
-	TextColor            string // Optional foreground for text actions on colored surfaces.
+	TextColor            string // Optional foreground for text and icon actions on colored surfaces.
+	InlineIconHoverColor string // Optional foreground for inline icons on hover.
 	TextHoverBackground  string // Text buttons can highlight their face on hover in place of an underline.
 	Focused, Hovered     bool
 	Disabled, Busy       bool
@@ -87,7 +88,7 @@ func renderButton(label string, o buttonOptions) string {
 		case o.Kind == buttonIcon:
 			foreground, background = text, buttonHoverBackground
 		case o.Kind == buttonInlineIcon:
-			foreground = text
+			foreground = cmp.Or(o.InlineIconHoverColor, text)
 		case o.Kind == buttonPrimary:
 			background = buttonPrimaryHoverBackground
 		case o.Kind == buttonDanger:

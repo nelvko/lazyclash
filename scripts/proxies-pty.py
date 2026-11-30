@@ -344,7 +344,7 @@ def cycle_group_sort(terminal, name, current, next_order):
     terminal.settle()
 
 
-def assert_header_hover(terminal, name, profile):
+def assert_header_hover(preview, terminal, name, profile):
     terminal.key(b"\x1b[H")
     terminal.settle()
     x, y, arrow, line = group_header(terminal, name)
@@ -358,7 +358,12 @@ def assert_header_hover(terminal, name, profile):
     points.extend((column, y) for column in icon_columns)
     hover_cell(terminal, 0, 0)
     normal = terminal.screen.styles[y - 1][left][1]
-    idle_icon_colors = {column: terminal.screen.styles[y][column][0] for column in icon_columns}
+    idle_color = terminal_color(preview, profile, "a9afbc", 249)
+    hover_color = terminal_color(preview, profile, "85b3e0", 110)
+    if profile != "no-color":
+        assert terminal.screen.styles[y][x][0] == hover_color, "expanded title lost its accent"
+        assert all(terminal.screen.styles[y][column][0] == idle_color for column in icon_columns), (
+            "idle group icons do not use the summary color")
     first_x, first_y = min((candidate_position(terminal, member) for member in MEMBERS), key=lambda p: (p[1], p[0]))
     assert first_y == y + 3, "unexpected distance from the group heading to the first node name"
     if profile == "no-color":
@@ -381,9 +386,9 @@ def assert_header_hover(terminal, name, profile):
             continue
         hover = terminal.screen.styles[y - 1][left][1]
         assert hover != normal, "header padding did not receive hover background"
-        for column, idle_color in idle_icon_colors.items():
-            highlighted = terminal.screen.styles[y][column][0] != idle_color
-            assert highlighted == ((column, y) == (hx, hy)), "hover did not brighten only its icon"
+        for column in icon_columns:
+            expected = hover_color if (column, y) == (hx, hy) else idle_color
+            assert terminal.screen.styles[y][column][0] == expected, "hover did not accent only its icon"
         for row in (y - 1, y, y + 1):
             assert all(style[1] == hover for style in terminal.screen.styles[row][left:right]), "header hover has an uneven background"
         assert terminal.screen.styles[y + 2][first_x][1] == normal, "card edge shares header hover"
@@ -884,7 +889,7 @@ def exercise(preview, binary, output, language, profile, args):
             hover_cell(terminal, *candidate_position(terminal, "SG 01"))
             assert_delay_color(terminal, "SG 01", words["proxies.timeout"], terminal_color(preview, profile, "f8b5b8", 224))
             hover_cell(terminal, 0, 0)
-        assert_header_hover(terminal, "PROXY", profile)
+        assert_header_hover(preview, terminal, "PROXY", profile)
         preview.capture(terminal, output, "group-header-hover", args)
         terminal.key(b"\x1b[<35;1;1M")
 
@@ -1385,8 +1390,8 @@ def exercise_node_delay(preview, binary, output, args):
         assert_delay_color(terminal, "SG 01", untested, terminal_color(preview, profile, "a9afbc", 249))
         assert_delay_color(terminal, "AUTO", untested, terminal_color(preview, profile, "cfd5df", 188))
         bolt_x, bolt_y = group_action_position(terminal, "PROXY", TEST_GROUP_ICON)
-        assert terminal.screen.styles[bolt_y][bolt_x][0] == terminal_color(preview, profile, "85b3e0", 110), (
-            "group test bolt lost its accent color")
+        assert terminal.screen.styles[bolt_y][bolt_x][0] == terminal_color(preview, profile, "a9afbc", 249), (
+            "idle group test icon does not match the summary color")
         preview.capture(terminal, output, "edge-aligned-initial-values-statuses", args)
 
         # Blank cells beside actions belong to the selected card.

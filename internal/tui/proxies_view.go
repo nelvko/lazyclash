@@ -203,6 +203,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	countWidth := 2*cols.count + 1
 	equalButtons := actionBudget >= 2*iconButtonWidth+max(iconButtonWidth, countWidth)
 	renderIcon := func(label string, options buttonOptions) string {
+		options.TextColor, options.InlineIconHoverColor = muted, accent
 		if equalButtons {
 			options.Width = iconFaceWidth
 			if ansi.StringWidth(label) == 2 {
@@ -251,9 +252,11 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			if width < o.Width {
 				icon = ansi.Truncate(icon, 1, "")
 			}
-			color := accent
+			color := muted
 			if o.Disabled {
 				color = disabled
+			} else if o.Hovered {
+				color = accent
 			}
 			sortValue = themed(cellPad(icon, width), color, surface, o.Dim)
 		}
