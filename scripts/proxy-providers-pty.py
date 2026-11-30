@@ -131,12 +131,12 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_absent("inline-extra")
         PROXIES.open_group(terminal, "PROXY")
         terminal.wait("Updated node")
-        PROXIES.wait_delay(terminal, "Updated node", "67 ms")
+        PROXIES.wait_delay(terminal, "Updated node", "67")
         left, y, right = PROXIES.card_bounds(terminal, "Updated node")
         assert "Shadowsocks" in "".join(terminal.screen.cells[y + 1][left:right]), "provider node type is missing"
         preview.capture(terminal, output, "updated-main-list-160x45", args)
-        PROXIES.click_delay(terminal, "Updated node")
-        PROXIES.wait_delay(terminal, "Updated node", "73 ms")
+        PROXIES.click_delay(terminal, "Updated node", "67")
+        PROXIES.wait_delay(terminal, "Updated node", "73")
         assert calls(report)["delays"] == ["PROXY/Updated node"], "provider node was not tested once"
         assert PROXIES.chosen(terminal, "AUTO"), "delay click changed the selected proxy"
         preview.capture(terminal, output, "provider-node-tested-160x45", args)
@@ -144,7 +144,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         if "Updated node" not in terminal.screen.text():
             PROXIES.open_group(terminal, "PROXY")
-        PROXIES.wait_delay(terminal, "Updated node", "73 ms")
+        PROXIES.wait_delay(terminal, "Updated node", "73")
         left, y, right = PROXIES.card_bounds(terminal, "Updated node")
         assert "Shadowsocks" in "".join(terminal.screen.cells[y + 1][left:right]), "narrow provider node type is missing"
         preview.capture(terminal, output, "provider-node-tested-80x24", args)
