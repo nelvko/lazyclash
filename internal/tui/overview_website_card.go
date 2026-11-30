@@ -181,10 +181,13 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	id := websiteActionID(site)
 	status, color := o.websiteTestStatus(site.URL)
 	focused := o.Focus == id
-	if !focused && !o.websiteTestsAvailable() && !o.websiteTests.rows[site.URL].pending() {
+	available := o.websiteTestsAvailable()
+	value := cellCrop(status, width-2*inset)
+	if available && o.Hover == id && value == iconTestAll {
+		color = accent
+	} else if !available && !focused && !o.websiteTests.rows[site.URL].pending() {
 		color = disabled
 	}
-	value := cellCrop(status, width-2*inset)
 	valueWidth := ansi.StringWidth(value)
 	start := (width - valueWidth) / 2
 	focusMarker := ""

@@ -314,9 +314,10 @@ func TestWebsiteResultIsOnlyKeyboardActionAndNeverOverlapsName(t *testing.T) {
 		o.Focus = ""
 		idle := o.websiteCell(site, width, panel)
 		o.Hover = result.ID
-		if hovered := o.websiteCell(site, width, panel); !slices.Equal(hovered.lines, idle.lines) ||
-			!slices.Equal(hovered.targets, idle.targets) || strings.Contains(ansi.Strip(hovered.lines[result.Y]), "›") {
-			t.Fatal("hovering a result changed the site or imitated keyboard focus")
+		hovered := o.websiteCell(site, width, panel)
+		if hovered.lines[0] != idle.lines[0] || ansi.Strip(hovered.lines[result.Y]) != ansi.Strip(idle.lines[result.Y]) ||
+			!slices.Equal(hovered.targets, idle.targets) {
+			t.Fatal("hovering a result changed the site's text, focus marker or targets")
 		}
 	}
 }
@@ -337,7 +338,7 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 		{name: "failed", label: "失败", color: errorColor, row: websiteTestRow{err: errors.New("proxy authentication required")}},
 		{name: "queued", label: spinner.MiniDot.Frames[0], color: muted, row: websiteTestRow{queued: true}},
 		{name: "active", label: spinner.MiniDot.Frames[0], color: proxyNodeEmphasizedBlue, row: websiteTestRow{cancel: func() {}}},
-		{name: "unavailable", label: "不可用", unavailable: true},
+		{name: "unavailable", label: "不可用", color: muted, unavailable: true},
 	} {
 		for _, interaction := range []struct{ name, hover, focus string }{
 			{"idle", "", ""}, {"hover", id, ""}, {"focus", "", id}, {"focus and hover", id, id},
@@ -370,14 +371,21 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 				if interaction.focus == id {
 					expectThemeColor(t, "focus marker", screen.CellAt(0, 0).Style.Fg, focus)
 				}
+				wantColor := state.color
+				switch {
+				case state.label == iconTestAll && interaction.hover == id:
+					wantColor = accent
+				case state.unavailable && interaction.focus != id:
+					wantColor = disabled
+				}
 				for x := 0; x < screen.Width(); x++ {
 					cell := screen.CellAt(x, 0)
 					if cell.Content == "" {
 						continue // Second terminal cell of a wide glyph.
 					}
 					expectThemeColor(t, "face background", cell.Style.Bg, panel)
-					if state.color != "" && hit.X <= x && x < hit.X+hit.W {
-						expectThemeColor(t, "result foreground", cell.Style.Fg, state.color)
+					if hit.X <= x && x < hit.X+hit.W {
+						expectThemeColor(t, "result foreground", cell.Style.Fg, wantColor)
 					}
 					if cell.Style.Underline != uv.UnderlineNone {
 						t.Fatalf("unexpected underline at column %d", x)
@@ -385,6 +393,44 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
+	for _, surface := range []struct {
+		name, background string
+		openList         bool
+	}{
+		{"overview card", panel, false},
+		{"all sites", modalBackground, true},
+	} {
+		t.Run(surface.name, func(t *testing.T) {
+			m, _ := overviewWebsiteDragModel(t, 8)
+			m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, app.ThemeDark, false
+			if surface.openList {
+				m.activate("website.viewAll")
+				if m.form != "website-list" {
+					t.Fatal("all sites did not open")
+				}
+			}
+			m.layout()
+			hit := findTarget(t, m, websiteActionID(m.websites[0]))
+			check := func(want string) {
+				t.Helper()
+				screen := themeViewCells(m)
+				cell := screen.CellAt(hit.X, hit.Y)
+				if cell.Content != iconTestAll {
+					t.Fatalf("result glyph = %q, want %q", cell.Content, iconTestAll)
+				}
+				expectThemeColor(t, "result foreground", cell.Style.Fg, want)
+				expectThemeColor(t, "result background", cell.Style.Bg, surface.background)
+			}
+			check(muted)
+			m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
+			check(accent)
+			m, _ = update(m, tea.MouseMotionMsg{X: hit.X + hit.W, Y: hit.Y})
+			check(muted)
+		})
 	}
 }
 

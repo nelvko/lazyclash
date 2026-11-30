@@ -656,6 +656,8 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     else:
         raise AssertionError("Tab did not reach the GitHub test\n" + terminal.screen.text())
     assert not tip_visible(), "moving to a site kept the all-sites tooltip open"
+    hover_website_lightning(preview, terminal, "GitHub", profile, focused=True)
+    preview.capture(terminal, output, "website-lightning-hover-160x45", args)
     terminal.key(b"\r")
     wait_website_status(terminal, "GitHub", "173")
     website_status_point(terminal, "Google", test)
@@ -788,6 +790,29 @@ def hover_website_result(preview, terminal, name, status, profile, focused):
         assert all(style[1] == gutter_style[1] for style in before), (name, status, before, gutter_style)
 
 
+def hover_website_lightning(preview, terminal, name, profile, *, focused=False, dialog_title=None):
+    x, y = website_status_point(terminal, name, WEBSITE_TEST_ICON, dialog_title)
+    left, _, _, _ = website_site_bounds(terminal, name, dialog_title)
+    screen = terminal.screen
+    idle = terminal_website_color(preview, profile, "a9afbc", 249)
+    accent = terminal_website_color(preview, profile, "85b3e0", 110)
+    orange = terminal_website_color(preview, profile, "f9ae58", 215)
+    marker = next((col for col in range(left, x) if screen.cells[y][col] == "›"), None)
+    assert (marker is not None) == focused, screen.text()
+    for point, expected in (((x - 1, y), idle), ((x, y), accent)):
+        before = screen.styles[y][x]
+        mouse_event(terminal, 35, point, "M")
+        terminal.settle()
+        assert "⠿" not in screen.text(), screen.text()
+        assert screen.styles[y][x][1:] == before[1:], (name, point, screen.styles[y][x], before)
+        if marker is not None:
+            assert screen.cells[y][marker] == "›", screen.text()
+        if profile != "no-color":
+            assert screen.styles[y][x][0] == expected, (name, point, screen.styles[y][x][0], expected)
+            if marker is not None:
+                assert screen.styles[y][marker][0] == orange, screen.text()
+
+
 def website_drop_arrow(preview, terminal, source, target, direction):
     sx, sy = text_point(terminal, source)
     tx, ty = text_point(terminal, target)
@@ -861,11 +886,10 @@ def exercise_website_diagonal(preview, terminal, output, names, words, profile, 
     assert website_order(terminal, names) == names
     hover_website_grip(preview, terminal, "YouTube")
     preview.capture(terminal, output, "youtube-hover-160x45", args)
-    test = WEBSITE_TEST_ICON
-    hover_website_result(preview, terminal, "YouTube", test, profile, focused=False)
+    hover_website_lightning(preview, terminal, "YouTube", profile)
     click_point(terminal, text_point(terminal, "YouTube"))
     hover_website_grip(preview, terminal, "YouTube")
-    hover_website_result(preview, terminal, "YouTube", test, profile, focused=True)
+    hover_website_lightning(preview, terminal, "YouTube", profile, focused=True)
     preview.capture(terminal, output, "youtube-result-160x45", args)
     for source_index, target_index, direction in ((2, 4, "↙"), (0, 4, "↘"), (4, 2, "↗"), (4, 0, "↖"),
                                                   (4, 1, "↑"), (1, 4, "↓"), (0, 2, "→"), (2, 0, "←")):
@@ -999,6 +1023,10 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     terminal.wait("Google")
     terminal.settle()
     assert focused(terminal, words["dashboard.website.back"]), terminal.screen.text()
+    terminal.key(b"\x1b[H")
+    terminal.settle()
+    hover_website_lightning(preview, terminal, "GitHub", profile, focused=True, dialog_title=title)
+    preview.capture(terminal, output, "website-list-lightning-hover-160x45", args)
     source = text_point(terminal, "Google")
     click_point(terminal, website_status_point(terminal, "Google", WEBSITE_TEST_ICON, title))
     wait_website_status(terminal, "Google", "212", title)
