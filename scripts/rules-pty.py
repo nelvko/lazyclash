@@ -231,9 +231,21 @@ def exercise(preview, binary, output, language, profile, args):
 
         search(terminal, "[")
         toggle(terminal, ".*")
-        terminal.wait(words["rules.invalid_regex"])
-        rule_count(terminal, "0 / 60")
-        preview.capture(terminal, output, "invalid-regex", args)
+        message = words["rules.invalid_regex"]
+        for width, height in ((160, 45), (40, 9)):
+            terminal.resize(width, height)
+            terminal.settle()
+            terminal.wait(message)
+            count_x, input_y = rule_count(terminal, "0 / 60")
+            error_x, error_y = position(terminal, message)
+            assert error_y > input_y + 1, "regex error did not move into the list body"
+            assert terminal.screen.text().count(message) == 1, "regex error appeared twice"
+            if profile != "no-color":
+                assert terminal.screen.styles[input_y][count_x - 3][0] == terminal.screen.styles[error_y][error_x][0], "search border does not use the error color"
+            terminal.wait(words["empty.rules.clear_search"])
+            preview.capture(terminal, output, "invalid-regex-%dx%d" % (width, height), args)
+        terminal.resize(160, 45)
+        terminal.settle()
         search(terminal, "(github|youtube)_domain")
         terminal.wait("github_domain")
         terminal.wait("youtube_domain")

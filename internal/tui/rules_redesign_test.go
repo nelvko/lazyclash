@@ -62,21 +62,34 @@ func TestRulesFilterModesPreserveOrderAndUnicodeWords(t *testing.T) {
 }
 
 func TestRulesInvalidRegexRecoversWhileEditing(t *testing.T) {
-	m := rulesModel(t, &fakeBackend{})
-	m, _ = update(m, key("/"))
-	m, _ = update(m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt})
-	m, _ = update(m, tea.PasteMsg{Content: "["})
-	if !m.rules.regex || len(m.filteredRules()) != 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("rules.invalid_regex")) || hasAction(m.targets, "rule.0") {
-		t.Fatal("invalid expression did not hide results and report its error")
-	}
-	m, _ = update(m, special(tea.KeyBackspace))
-	m, _ = update(m, tea.PasteMsg{Content: "^needle\\."})
-	if list := m.filteredRules(); len(list) != 1 || list[0].Index != 1 || strings.Contains(ansi.Strip(m.screen), m.tr("rules.invalid_regex")) {
-		t.Fatal("correcting the expression did not restore current matches")
-	}
-	m, _ = update(m, special(tea.KeyEnter))
-	if m.rules.editing || m.focus != "rule.1" {
-		t.Fatal("finishing corrected search did not select its result")
+	for _, size := range []tea.WindowSizeMsg{{Width: 160, Height: 45}, {Width: 40, Height: 9}, {Width: 40, Height: 8}} {
+		t.Run(fmt.Sprintf("%dx%d", size.Width, size.Height), func(t *testing.T) {
+			m := rulesModel(t, &fakeBackend{})
+			m, _ = update(m, size)
+			m, _ = update(m, key("/"))
+			m, _ = update(m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt})
+			m, _ = update(m, tea.PasteMsg{Content: "["})
+			message := m.tr("rules.invalid_regex")
+			if !m.rules.regex || len(m.filteredRules()) != 0 || strings.Count(ansi.Strip(m.screen), message) != 1 || hasAction(m.targets, "rule.0") {
+				t.Fatalf("invalid expression should hide results and report one error:\n%s", ansi.Strip(m.screen))
+			}
+			if !hasAction(m.targets, "rules.empty.clear") {
+				g := dashboardGeometry(m.dashboardOptions())
+				m, _ = update(m, tea.MouseWheelMsg{X: g.x, Y: g.y + g.height - 1, Button: tea.MouseWheelDown})
+			}
+			if !hasAction(m.targets, "rules.empty.clear") {
+				t.Fatalf("clear search is unreachable below the error:\n%s", ansi.Strip(m.screen))
+			}
+			m, _ = update(m, special(tea.KeyBackspace))
+			m, _ = update(m, tea.PasteMsg{Content: "^needle\\."})
+			if list := m.filteredRules(); len(list) != 1 || list[0].Index != 1 || strings.Contains(ansi.Strip(m.screen), message) {
+				t.Fatal("correcting the expression did not restore current matches")
+			}
+			m, _ = update(m, special(tea.KeyEnter))
+			if m.rules.editing || m.focus != "rule.1" {
+				t.Fatal("finishing corrected search did not select its result")
+			}
+		})
 	}
 }
 

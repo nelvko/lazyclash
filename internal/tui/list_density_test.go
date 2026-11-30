@@ -97,8 +97,8 @@ func TestListToolbarsReserveOnlyVisibleSearchAndStatusRows(t *testing.T) {
 	m.rules.search.SetValue("[")
 	rows := m.filterToolbarRows(76)
 	bar := m.rulesToolbar(76, rows)
-	if rows != 4 || !strings.Contains(ansi.Strip(bar.lines[3]), m.tr("rules.invalid_regex")) {
-		t.Fatal("invalid search did not add its visible diagnostic row")
+	if rows != 3 || len(bar.lines) != rows {
+		t.Fatal("invalid search changed the toolbar height")
 	}
 }
 

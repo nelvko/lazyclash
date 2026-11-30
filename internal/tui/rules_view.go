@@ -50,9 +50,6 @@ func (m *Model) rulesToolbar(width, rows int) dashboardBlock {
 			break
 		}
 	}
-	if matchErr != nil {
-		b.lines = append(b.lines, themed(cellCrop(m.tr("rules.invalid_regex"), width), errorColor, bg, false))
-	}
 	b.lines = b.lines[:min(rows, len(b.lines))]
 	visible := b.targets[:0]
 	for _, target := range b.targets {
@@ -128,8 +125,13 @@ func (m *Model) rulesBodyLeading(width int, list *rulesList) dashboardBlock {
 		body = m.rulesToolbar(width, m.filterToolbarRows(width))
 	}
 	if len(list.rows) == 0 {
+		state := m.rulesEmptyState()
 		available := max(1, dashboardGeometry(m.dashboardOptions()).height-len(body.lines))
-		body.append(m.emptyState(width, available, m.rulesEmptyState()))
+		if state.Error && state.ActionID == "rules.empty.clear" {
+			// Both the error and its action must fit in the scrollable body.
+			available = max(2, available)
+		}
+		body.append(m.emptyState(width, available, state))
 		return body
 	}
 	// Keep usable rules and their diagnostic together after a refresh failure.

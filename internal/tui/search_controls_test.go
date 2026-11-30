@@ -98,8 +98,9 @@ func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 				m.focus, m.hover = "rules.case", "rules.word"
 				bar := m.rulesToolbar(width, m.filterToolbarRows(width))
 				plain := ansi.Strip(strings.Join(bar.lines, "\n"))
-				if !strings.Contains(plain, m.tr("rules.filtered_count", 0, len(sampleRules()))) || !strings.Contains(plain, m.tr("rules.invalid_regex")) {
-					t.Fatalf("matching-option hint hid invalid expression or counts:\n%s", plain)
+				wantBorder := inputFrame(nil, fieldWidth, errorColor, bg)[0]
+				if bar.lines[0] != wantBorder || !strings.Contains(plain, m.tr("rules.filtered_count", 0, len(sampleRules()))) || strings.Contains(plain, m.tr("rules.invalid_regex")) {
+					t.Fatalf("invalid expression should color the border and retain the count, with its error in the body:\n%s", plain)
 				}
 			})
 		}
