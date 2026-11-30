@@ -67,6 +67,41 @@ func TestProxiesWideGroupClickKeepsItsHeadingInPlace(t *testing.T) {
 	}
 }
 
+func TestProxiesGroupIconsKeepTheirColumnsAcrossStates(t *testing.T) {
+	for _, terminalWidth := range []int{32, 80, sidebarMinWidth, 160} {
+		t.Run(fmt.Sprint(terminalWidth), func(t *testing.T) {
+			m, _ := proxiesModel(t, terminalWidth, 40)
+			setProxyTestGroup(&m, "")
+			m.layout()
+			width := dashboardBodyWidth(m.dashboardOptions())
+			columns := m.proxyHeaderColumns()
+			count := fmt.Sprint(len(m.snapshot.Groups[0].All))
+			iconX, countX := width-2, width-4-len(count)
+			if width < 32 {
+				iconX, countX = width-1, width-2-len(count)
+			}
+			assertHeader := func(icon string) {
+				t.Helper()
+				header := m.proxyGroupHeader(0, width, columns)
+				row := 0
+				if !m.compactProxyCards() {
+					row = 1
+				}
+				line := ansi.Strip(header.lines[row])
+				if ansi.StringWidth(line) != width || ansi.Cut(line, iconX, iconX+1) != icon ||
+					ansi.Cut(line, countX, countX+len(count)) != count {
+					t.Fatalf("group count and %s must stay at columns %d and %d: %q", icon, countX, iconX, line)
+				}
+			}
+			assertHeader(iconCollapsed)
+			m, _ = click(m, findTarget(t, m, "group.0"))
+			assertHeader(iconExpanded)
+			m, _ = click(m, findTarget(t, m, "group.0"))
+			assertHeader(iconCollapsed)
+		})
+	}
+}
+
 func TestProxiesWideGroupClickAtViewportBottomKeepsHeadingVisible(t *testing.T) {
 	for _, height := range []int{20, 40} {
 		t.Run(fmt.Sprint(height), func(t *testing.T) {
@@ -319,8 +354,8 @@ func TestProxiesExpandedHeaderEndsBeforeItsMembers(t *testing.T) {
 				t.Fatal("expanded header should have one padding row above and below its name")
 			}
 			content := ansi.Strip(header.lines[1])
-			arrow := strings.LastIndex(content, "▾")
-			if !strings.HasPrefix(content, "› PROXY") || arrow < 0 || ansi.StringWidth(content[:arrow]) < width/2 {
+			arrow := strings.LastIndex(content, iconExpanded)
+			if !strings.HasPrefix(content, iconFocus+" PROXY") || arrow < 0 || ansi.StringWidth(content[:arrow]) < width/2 {
 				t.Fatalf("header kept a left disclosure arrow: %q", content)
 			}
 			assertRegions(t, header.targets, width, len(header.lines))
@@ -412,7 +447,7 @@ func TestProxiesGroupActionFocusSurvivesLiveReordering(t *testing.T) {
 	}
 }
 
-func TestProxiesGlobalReferenceChainKeepsEarlierOpenGroups(t *testing.T) {
+func TestProxiesGlobalReferenceChainRestoresEachLevel(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 90)
 	m.snapshot.Mode.Actual = "global"
 	m.syncProxies()
@@ -424,8 +459,8 @@ func TestProxiesGlobalReferenceChainKeepsEarlierOpenGroups(t *testing.T) {
 	for _, gi := range m.visibleProxyGroups() {
 		visible = append(visible, m.snapshot.Groups[gi].Name)
 	}
-	if !reflect.DeepEqual(visible, []string{"PROXY", "AUTO", "GLOBAL"}) {
-		t.Fatalf("following another global reference hid an earlier group: %v", visible)
+	if !reflect.DeepEqual(visible, []string{"AUTO"}) {
+		t.Fatalf("following another global reference mixed in earlier groups: %v", visible)
 	}
 	if !m.proxyBack() || m.proxies.activeGroup != "PROXY" || !m.proxyGroupExpanded("GLOBAL") || !m.proxyGroupExpanded("PROXY") || m.proxyGroupExpanded("AUTO") {
 		t.Fatalf("return did not restore the previous global reference level: active=%s expanded=%+v", m.proxies.activeGroup, m.proxies.expanded)

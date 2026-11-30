@@ -880,11 +880,12 @@ def main():
             terminal.wait("Proxy providers")
             terminal.wait("PROXY")
             # Enter the page from the sidebar, then open the focused group
-            # and move to its current member regardless of disclosure state.
+            # and move from its heading to the first member.
             terminal.wait("Enter Content")
             terminal.key(b"\r")
-            terminal.wait("Enter Expand")
-            terminal.key(b"\x1b[C")
+            terminal.wait("Enter / o Expand group")
+            terminal.key(b"o")
+            terminal.key(b"\x1b[B")
             terminal.wait_selected_proxy("DIRECT")
             terminal.wait("REJECT")
             # Leave the freshly opened group untouched across the one-second
@@ -896,14 +897,14 @@ def main():
                     raise AssertionError("The TUI exited with the proxy group open")
                 if terminal.screen.synchronized or terminal.screen.state != "text":
                     continue
-                if any("PROXY" in line and line.endswith("▸") for line in terminal.screen.text().splitlines()):
+                if any("PROXY" in line and line.endswith("⌄") for line in terminal.screen.text().splitlines()):
                     raise AssertionError("Startup refresh collapsed the open proxy group\n" + terminal.screen.text())
             for name in ("DIRECT", "REJECT"):
                 unmeasured = re.compile(r"(?<!\w)" + re.escape(name) + r"[ \t]+—(?:[ \t]|$)")
                 if not any(unmeasured.search(line) for line in terminal.screen.text().splitlines()):
                     raise AssertionError("Missing unmeasured latency for " + name + "\n" + terminal.screen.text())
             terminal.key(b"\x1b[C")  # REJECT in the second column
-            terminal.wait("Enter Select")
+            terminal.wait("Enter Switch node")
             terminal.key(b"\r")
             terminal.wait_selected_proxy("REJECT")
             if "Node selected" in terminal.screen.text():
@@ -915,7 +916,7 @@ def main():
             terminal.wait_selected_proxy("DIRECT")
             check_proxy_selection("DIRECT")
             terminal.key(b"\x1b[C")
-            terminal.wait("Enter Select")
+            terminal.wait("Enter Switch node")
             terminal.key(b"\r")
             terminal.wait_selected_proxy("REJECT")
             check_proxy_selection("REJECT")

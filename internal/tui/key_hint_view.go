@@ -50,8 +50,9 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 		}
 		bindings = append(bindings, bubbleskey.NewBinding(bubbleskey.WithKeys(label), bubbleskey.WithHelp(label, description)))
 	}
+	narrowProxy := o.Page == "proxies" && o.Width < sidebarMinWidth
 	sort.SliceStable(bindings, func(i, j int) bool {
-		return keyHintPriority(bindings[i].Help().Key) < keyHintPriority(bindings[j].Help().Key)
+		return keyHintPriority(bindings[i].Help().Key, narrowProxy) < keyHintPriority(bindings[j].Help().Key, narrowProxy)
 	})
 	view := help.Model{ShortSeparator: " · "}
 	available := max(0, width-ansi.StringWidth(tail)-2)
@@ -81,15 +82,23 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 	return contextHints + themed(strings.Repeat(" ", gap), muted, shellBackground, o.Dim) + helpText(tail, shellBackground, o.Dim), searchHint
 }
 
-func keyHintPriority(label string) int {
+func keyHintPriority(label string, narrowProxy bool) int {
 	switch label {
-	case "Enter":
+	case "Enter", "o":
 		return 0
 	case "/":
 		return 1
 	case "↑↓", "↑↓←→", "←→", "→":
+		if narrowProxy {
+			return 3
+		}
 		return 2
-	case "Esc", "←":
+	case "Esc":
+		if narrowProxy {
+			return 2
+		}
+		return 3
+	case "←":
 		return 3
 	case "Tab":
 		return 4

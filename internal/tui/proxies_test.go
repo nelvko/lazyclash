@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -179,10 +180,7 @@ func TestProxiesModeChangeResetsNarrowAndReferencedLocations(t *testing.T) {
 			m.focus = "node.8.0"
 			m.browseProxyReference("PROXY")
 			groups = m.visibleProxyGroups()
-			want := []string{"PROXY", "GLOBAL"}
-			if width < sidebarMinWidth {
-				want = []string{"PROXY"}
-			}
+			want := []string{"PROXY"}
 			var names []string
 			for _, gi := range groups {
 				names = append(names, m.snapshot.Groups[gi].Name)
@@ -428,8 +426,8 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 		t.Fatalf("name and metadata lost their shared left padding: %+v", card.lines)
 	}
 	assertRegions(t, card.targets, width, 4)
-	if got := ansi.Cut(ansi.Strip(card.lines[2]), width-11, width-1); got != "  Enter → " {
-		t.Fatalf("reference button is not centered below the delay: %q", got)
+	if got := ansi.Cut(ansi.Strip(card.lines[2]), width-11, width-1); got != strings.Repeat(" ", 9)+iconEnterProxyGroup {
+		t.Fatalf("reference arrow is not right-aligned below the delay: %q", got)
 	}
 	for i, hit := range card.targets {
 		for _, other := range card.targets[i+1:] {
@@ -481,6 +479,35 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 	}
 }
 
+func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
+	for _, test := range []struct {
+		name, current, focus, hover, color string
+	}{
+		{name: "ordinary", current: "HK 01", color: muted},
+		{name: "selected", current: "AUTO", color: proxyNodeSelectedLink},
+		{name: "focused card", current: "AUTO", focus: "node.0.0", color: text},
+		{name: "focused reference", current: "AUTO", focus: "proxies.reference.0.0", color: text},
+		{name: "hovered reference", current: "HK 01", hover: "proxies.reference.0.0", color: text},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			m, _ := proxiesModel(t, 160, 40)
+			m.snapshot.Groups[0].Now, m.focus, m.hover = test.current, test.focus, test.hover
+			const width = 50
+			card := m.proxyNode(0, 0, width)
+			screen := uv.NewScreenBuffer(width, len(card.lines))
+			uv.NewStyledString(strings.Join(card.lines, "\n")).Draw(screen, screen.Bounds())
+			arrow := screen.CellAt(width-2, 2)
+			if arrow.Content != iconEnterProxyGroup || arrow.Width != 1 || screen.CellAt(width-1, 2).Content == iconEnterProxyGroup {
+				t.Fatalf("reference arrow moved or occupied more than one terminal cell: %+v", arrow)
+			}
+			expectThemeColor(t, "reference arrow color", arrow.Style.Fg, test.color)
+			if got := screen.CellAt(1, 1).Content == iconFocus; got != (test.focus != "") {
+				t.Fatalf("keyboard focus marker did not stay at the left edge: focus=%q marked=%t", test.focus, got)
+			}
+		})
+	}
+}
+
 func TestProxiesCardEdgesSelectItsNode(t *testing.T) {
 	for _, position := range []struct {
 		label string
@@ -518,7 +545,7 @@ func TestProxiesCardEdgesSelectItsNode(t *testing.T) {
 	}
 }
 
-func TestProxiesReferenceTraversalKeepsWideDirectoryAndRestoresLocation(t *testing.T) {
+func TestProxiesReferenceTraversalIsolatesMembersAndRestoresLocation(t *testing.T) {
 	for _, width := range []int{80, 160} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m, _ := proxiesModel(t, width, 20)
@@ -529,12 +556,8 @@ func TestProxiesReferenceTraversalKeepsWideDirectoryAndRestoresLocation(t *testi
 			m.browseProxyReference("AUTO")
 			m.layout()
 			groups := m.visibleProxyGroups()
-			if width < sidebarMinWidth {
-				if len(groups) != 1 || m.snapshot.Groups[groups[0]].Name != "AUTO" {
-					t.Fatalf("narrow reference view mixed in the directory: %v", groups)
-				}
-			} else if len(groups) != len(m.snapshot.Groups)-1 {
-				t.Fatalf("wide reference view hid root groups: %v", groups)
+			if len(groups) != 1 || m.snapshot.Groups[groups[0]].Name != "AUTO" {
+				t.Fatalf("reference view mixed in the directory: %v", groups)
 			}
 			if m.proxies.activeGroup != "AUTO" || !hasAction(m.targets, "group.1") {
 				t.Fatalf("reference target was not expanded and revealed: expanded=%s focus=%s scroll=%d", m.proxies.activeGroup, m.focus, m.scroll)
@@ -584,7 +607,7 @@ func TestProxiesDistantReferenceRevealsMembersAndRestoresParent(t *testing.T) {
 	}
 }
 
-func TestProxiesReferenceKeysPreferAdjacentNodeBeforeBrowsing(t *testing.T) {
+func TestProxiesArrowKeysStayInTheCurrentGroupContext(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.focus = "node.0.0"
 	m.rememberPageView()
@@ -594,11 +617,16 @@ func TestProxiesReferenceKeysPreferAdjacentNodeBeforeBrowsing(t *testing.T) {
 	}
 	columns := m.proxyGrid(dashboardBodyWidth(m.dashboardOptions())).columns
 	m.snapshot.Groups[0].All[0], m.snapshot.Groups[0].All[columns-1] = m.snapshot.Groups[0].All[columns-1], m.snapshot.Groups[0].All[0]
-	m.focus = fmt.Sprintf("node.0.%d", columns-1)
+	reference := fmt.Sprintf("node.0.%d", columns-1)
+	m.focus = reference
 	m.rememberPageView()
 	m, _ = update(m, special(tea.KeyRight))
+	if m.focus != reference || m.proxies.activeGroup != "PROXY" || len(m.proxies.history) != 0 {
+		t.Fatalf("Right at the row edge changed the current context: focus=%s group=%s history=%d", m.focus, m.proxies.activeGroup, len(m.proxies.history))
+	}
+	m, _ = update(m, key("o"))
 	if m.proxies.activeGroup != "AUTO" || len(m.proxies.history) != 1 {
-		t.Fatalf("Right at the row edge did not enter its reference: expanded=%s history=%d", m.proxies.activeGroup, len(m.proxies.history))
+		t.Fatalf("o did not enter the focused reference: group=%s history=%d", m.proxies.activeGroup, len(m.proxies.history))
 	}
 	m.focus = "node.1.1"
 	m.rememberPageView()
@@ -607,8 +635,12 @@ func TestProxiesReferenceKeysPreferAdjacentNodeBeforeBrowsing(t *testing.T) {
 		t.Fatalf("Left returned before moving to its adjacent node: focus=%s expanded=%s", m.focus, m.proxies.activeGroup)
 	}
 	m, _ = update(m, special(tea.KeyLeft))
-	if m.proxies.activeGroup != "PROXY" || m.focus != fmt.Sprintf("node.0.%d", columns-1) || len(m.proxies.history) != 0 {
-		t.Fatalf("Left at the row edge lost its parent reference: focus=%s expanded=%s", m.focus, m.proxies.activeGroup)
+	if m.focus != "node.1.0" || m.proxies.activeGroup != "AUTO" || len(m.proxies.history) != 1 {
+		t.Fatalf("Left at the row edge changed the current context: focus=%s group=%s history=%d", m.focus, m.proxies.activeGroup, len(m.proxies.history))
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.proxies.activeGroup != "PROXY" || m.focus != reference || len(m.proxies.history) != 0 {
+		t.Fatalf("Escape did not restore the source reference: focus=%s group=%s history=%d", m.focus, m.proxies.activeGroup, len(m.proxies.history))
 	}
 }
 
@@ -760,9 +792,13 @@ func TestProxiesNarrowGroupHeaderShowsTypeAndSummaryOnSecondRow(t *testing.T) {
 						t.Fatalf("%s separated type from its current node: %q", g.Name, second)
 					}
 					first := ansi.Strip(header.lines[0])
+					arrow := iconCollapsed
+					if g.Name == "PROXY" {
+						arrow = iconExpanded
+					}
 					if (terminalWidth >= 80 && !strings.Contains(first, g.Name)) ||
-						!strings.Contains(first, fmt.Sprint(len(g.All))) || !strings.ContainsAny(first, "▸▾") {
-						t.Fatalf("group, count and disclosure should share the top row: %q", first)
+						!strings.Contains(first, fmt.Sprint(len(g.All))) || !strings.HasSuffix(strings.TrimSpace(first), arrow) {
+						t.Fatalf("group, count and arrow should share the top row: %q", first)
 					}
 				}
 			})

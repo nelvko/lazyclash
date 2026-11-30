@@ -23,7 +23,6 @@
   "proxies.unknown_type": "Type unavailable",
   "proxies.back": "← Back",
   "proxies.directory": "← Proxy groups",
-  "proxies.enter": "Enter →",
   "proxies.visible_range": "%d–%d / %d",
   "proxies.range.group": "Group members %s",
   "proxies.range.expanded": "%d groups · %s",

@@ -69,6 +69,18 @@ func TestKeyHintsPreferActivationAndDropWholeSecondaryHints(t *testing.T) {
 	}
 }
 
+func TestKeyHintsKeepProxyEntryAndEscapeVisibleInNarrowView(t *testing.T) {
+	o := dashboardOptions{
+		Page:  "proxies",
+		Width: 80,
+		Help:  "Enter Select · o Open group · / Search · ↑↓ Move · ←→ Columns · s Sort · Esc Back",
+	}
+	line, _ := dashboardKeyHints(o)
+	if footer := ansi.Strip(line); !strings.HasPrefix(footer, "Enter Select · o Open group · / Search · Esc Back") {
+		t.Fatalf("secondary hints displaced the group entry or return shortcuts: %q", footer)
+	}
+}
+
 func TestEditingHintExplainsHowToToggleHints(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, page := range []string{"proxies", "profiles", "connections", "rules", "logs"} {
@@ -106,9 +118,8 @@ func TestProxiesHintsDescribeFocusedAction(t *testing.T) {
 			{"group.0", "", "expand", 160},
 			{"group.0", "PROXY", "collapse", 160},
 			{"group.0", "PROXY", "directory", 80},
-			{"node.0.1", "PROXY", "select", 160},
+			{"node.0.1", "PROXY", "selectNode", 160},
 			{"node.1.0", "AUTO", "", 160},
-			{"proxies.reference.0.0", "PROXY", "open", 160},
 			{"proxies.delay.0.1", "PROXY", "testNode", 160},
 			{"proxies.sort.0", "PROXY", "sort", 160},
 			{"proxies.test.0", "PROXY", "testGroup", 160},

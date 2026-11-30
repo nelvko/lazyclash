@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -76,6 +77,11 @@ func retainRunningVersion(runtime *app.RuntimeSnapshot, observed *app.Snapshot) 
 // A full settings/profile read can finish after a newer live ownership check.
 // Merge that newer process observation while keeping the read's profile data.
 func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
+	var searchFocus pageViewState
+	if m.page == "proxies" && m.proxies.searchReturn != nil {
+		// The temporary result list does not update the remembered page focus.
+		searchFocus = m.proxyFocusIdentity()
+	}
 	latest := m.runtime.observed[app.RuntimeStatus]
 	if !snapshot.ServiceObservedAt.IsZero() && latest.After(snapshot.ServiceObservedAt) {
 		runtime := &m.runtime.snapshot
@@ -103,6 +109,9 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 		m.clearOverviewLookups()
 	}
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
+	if searchFocus.group != "" {
+		m.focus = cmp.Or(m.restoredContentFocus(searchFocus), "content")
+	}
 	m.syncNetworkActionFocus()
 	if !m.runtime.active || !snapshot.ServiceObservedAt.IsZero() {
 		m.runtime.history.observeSnapshot(snapshot)

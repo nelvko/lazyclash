@@ -280,8 +280,9 @@ func (m *Model) openRuleProxy(ruleID string) {
 	}
 	m.browsePage("proxies")
 	m.closeProxySearch()
-	if !m.proxyGroupInMode(rule.Proxy) && len(m.proxies.history) == 0 {
-		// Use the same directory exception as a reference within Proxies.
+	m.proxies.history = nil
+	if !m.proxyGroupInMode(rule.Proxy) {
+		// The linked group can be outside the current mode's directory.
 		m.proxies.history = append(m.proxies.history, m.proxyLocation())
 	}
 	m.locateProxyGroup(index)

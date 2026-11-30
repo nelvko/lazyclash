@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/app"
@@ -62,7 +63,7 @@ func (m *Model) controlCompletion(s app.Snapshot, message string) (string, bool)
 	case strings.HasPrefix(key, "node.select:") && m.proxies.pendingGroup != "":
 		if s.Service.Active && s.APIError == "" && s.ServiceError == "" {
 			for _, group := range s.Groups {
-				if group.Name == m.proxies.pendingGroup && group.Now == m.proxies.pendingNode {
+				if group.Name == m.proxies.pendingGroup && proxyGroupSelectable(group) && group.Now == m.proxies.pendingNode && slices.Contains(group.All, group.Now) {
 					return message, false
 				}
 			}

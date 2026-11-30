@@ -223,7 +223,7 @@ def exercise_direct(preview, binary, output, args):
         PROXIES.wait_mode(terminal, words["dashboard.mode.rule"])
         terminal.wait("Hysteria2")
         terminal.settle()
-        assert PROXIES.group_header(terminal, "PROXY")[3].rstrip().endswith("▾"), "closing Direct providers lost the saved expansion"
+        assert PROXIES.group_header(terminal, "PROXY")[3].rstrip().endswith(PROXIES.DISCLOSURE_EXPANDED), "closing Direct providers lost the saved expansion"
         terminal.exit()
         result = calls(report)
         assert result["modes"] == 2 and result["service"] == 0 and result["reads"] == 1 and not result["attempts"], result

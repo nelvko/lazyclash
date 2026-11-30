@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -24,6 +25,7 @@ type proxiesState struct {
 	searchReturn              *proxySearchReturn
 	searchCollapsed           map[string]bool
 	expanded                  map[string]bool
+	rootOpenScroll            map[string]int
 	activeGroup               string
 	sortMenu                  bool
 	sorts                     map[string]string
@@ -49,10 +51,14 @@ type proxiesState struct {
 }
 
 type proxyLocation struct {
-	group, focus string
-	expanded     map[string]bool
-	identity     pageViewState
-	scroll       int
+	group, focus    string
+	expanded        map[string]bool
+	rootOpenScroll  map[string]int
+	identity        pageViewState
+	scroll          int
+	search          *proxySearchReturn
+	searchValue     string
+	searchCollapsed map[string]bool
 }
 type proxyDirectReturn struct {
 	location    proxyLocation
@@ -115,6 +121,9 @@ func (m *Model) expandProxyGroup(name string) {
 	m.proxies.activeGroup = name
 }
 func (m *Model) hasExpandedProxyGroups() bool {
+	if len(m.proxies.history) > 0 {
+		return m.proxies.activeGroup != ""
+	}
 	if m.proxiesNarrow() {
 		return m.proxies.activeGroup != ""
 	}
@@ -168,19 +177,31 @@ func (m *Model) proxyGroup(name string) (int, mihomo.Group, bool) {
 	return 0, mihomo.Group{}, false
 }
 func (m *Model) proxyLocation() proxyLocation {
-	loc := proxyLocation{group: m.proxies.activeGroup, expanded: cloneProxyExpansion(m.proxies.expanded), focus: m.focus, scroll: m.scroll}
-	if _, g, n, ok := m.proxyFocusedGroup(); ok && (strings.HasPrefix(m.focus, "node.") || strings.HasPrefix(m.focus, "group.") || strings.HasPrefix(m.focus, "proxies.reference.") || strings.HasPrefix(m.focus, "proxies.delay.") || strings.HasPrefix(m.focus, "proxies.sort.") || strings.HasPrefix(m.focus, "proxies.test.")) {
-		loc.identity = pageViewState{group: g.Name, node: n, focus: m.focus}
-		if m.proxyGroupExpanded(g.Name) {
-			loc.group = g.Name
-		}
+	loc := proxyLocation{group: m.proxies.activeGroup, expanded: cloneProxyExpansion(m.proxies.expanded), rootOpenScroll: maps.Clone(m.proxies.rootOpenScroll), focus: m.focus, scroll: m.scroll}
+	loc.identity = m.proxyFocusIdentity()
+	if m.proxyGroupExpanded(loc.identity.group) {
+		loc.group = loc.identity.group
 	}
 	return loc
 }
+
+func (m *Model) proxyFocusIdentity() pageViewState {
+	if listTarget(m.focus) || strings.HasPrefix(m.focus, "proxies.reference.") || strings.HasPrefix(m.focus, "proxies.delay.") || strings.HasPrefix(m.focus, "proxies.sort.") || strings.HasPrefix(m.focus, "proxies.test.") {
+		if _, group, node, ok := m.proxyFocusedGroup(); ok {
+			return pageViewState{group: group.Name, node: node, focus: m.focus}
+		}
+	}
+	return pageViewState{}
+}
+
 func (m *Model) restoreProxyLocation(loc proxyLocation) {
 	m.proxies.activeGroup = loc.group
 	m.proxies.expanded = cloneProxyExpansion(loc.expanded)
-	m.pruneProxyGroups()
+	m.proxies.rootOpenScroll = maps.Clone(loc.rootOpenScroll)
+	m.pruneProxyExpansion()
+	if _, _, exists := m.proxyGroup(loc.group); !exists {
+		m.proxies.activeGroup = ""
+	}
 	m.focus, m.scroll = loc.focus, loc.scroll
 	if loc.identity.group != "" {
 		if restored := m.restoredContentFocus(loc.identity); restored != "" {
@@ -201,7 +222,7 @@ func (m *Model) proxyAtFocus() (int, mihomo.Group, string, bool) {
 // Locations retain their identity while Direct temporarily hides the groups.
 func (m *Model) proxyFocusedGroup() (int, mihomo.Group, string, bool) {
 	var gi, ni int
-	nodeFocus := strings.Replace(strings.Replace(m.focus, "proxies.reference.", "node.", 1), "proxies.delay.", "node.", 1)
+	nodeFocus := proxyCardFocus(m.focus)
 	if _, err := fmt.Sscanf(nodeFocus, "node.%d.%d", &gi, &ni); err == nil && gi >= 0 && gi < len(m.snapshot.Groups) {
 		g := m.snapshot.Groups[gi]
 		if ni >= 0 && ni < len(g.All) {
@@ -220,6 +241,15 @@ func (m *Model) proxyFocusedGroup() (int, mihomo.Group, string, bool) {
 	gi, g, ok := m.proxyGroup(m.proxies.activeGroup)
 	return gi, g, "", ok
 }
+
+func proxyCardFocus(id string) string {
+	for _, prefix := range []string{"proxies.reference.", "proxies.delay."} {
+		if index, ok := strings.CutPrefix(id, prefix); ok {
+			return "node." + index
+		}
+	}
+	return id
+}
 func (m *Model) proxyMember(group, node string) (mihomo.ProxyMember, bool) {
 	return m.snapshot.ProxyMembers.Lookup(m.snapshot.Proxies, group, node)
 }
@@ -233,6 +263,15 @@ func (m *Model) proxyReference(group, node string) (mihomo.Group, bool) {
 	}
 	_, reference, exists := m.proxyGroup(node)
 	return reference, exists
+}
+
+func (m *Model) proxyReferenceInPath(group, node string) bool {
+	return group == node || slices.ContainsFunc(m.proxies.history, func(loc proxyLocation) bool { return loc.group == node })
+}
+
+func (m *Model) canBrowseProxyReference(group, node string) bool {
+	_, exists := m.proxyReference(group, node)
+	return exists && !m.proxyReferenceInPath(group, node)
 }
 
 type proxyRoute struct {
@@ -349,11 +388,11 @@ func (m *Model) proxyGroups(query string) []int {
 	}
 	var out []int
 	for i, g := range m.snapshot.Groups {
-		if m.proxiesNarrow() && m.proxies.activeGroup != "" {
+		if len(m.proxies.history) > 0 || m.proxiesNarrow() && m.proxies.activeGroup != "" {
 			if g.Name != m.proxies.activeGroup {
 				continue
 			}
-		} else if !m.proxyGroupInMode(g.Name) && !(len(m.proxies.history) > 0 && m.proxies.expanded[g.Name]) {
+		} else if !m.proxyGroupInMode(g.Name) {
 			continue
 		}
 		if query == "" || m.proxiesNarrow() && g.Name == m.proxies.activeGroup || m.proxyGroupMatches(query, g) {
@@ -494,15 +533,19 @@ func (m *Model) browseProxyReference(name string) {
 		return
 	}
 	gi, _, ok := m.proxyGroup(name)
-	if !ok {
+	loc := m.proxyLocation()
+	if !ok || m.proxyReferenceInPath(loc.group, name) {
 		return
 	}
-	for _, loc := range m.proxies.history {
-		if loc.group == name {
-			return
-		}
+	if m.proxies.searchReturn != nil {
+		loc.search = m.proxies.searchReturn
+		loc.searchValue = m.proxies.search.Value()
+		loc.searchCollapsed = m.proxies.searchCollapsed
+		m.proxies.searchReturn = nil
+		m.proxies.search.Reset()
+		m.proxies.searchCollapsed = nil
 	}
-	m.proxies.history = append(m.proxies.history, m.proxyLocation())
+	m.proxies.history = append(m.proxies.history, loc)
 	m.locateProxyGroup(gi)
 }
 
@@ -516,23 +559,53 @@ func (m *Model) proxyBack() bool {
 	if m.proxiesDirect() {
 		return false
 	}
-	if n := len(m.proxies.history); n > 0 {
+	for n := len(m.proxies.history); n > 0; n = len(m.proxies.history) {
 		loc := m.proxies.history[n-1]
 		m.proxies.history = m.proxies.history[:n-1]
+		// A provider refresh may remove a group while one of its descendants is open.
+		if _, _, exists := m.proxyGroup(loc.group); n > 1 && !exists {
+			continue
+		}
+		if loc.search != nil || m.proxies.searchReturn != nil {
+			m.proxies.searchReturn = loc.search
+			m.proxies.editing = false
+			m.proxies.search.Blur()
+			m.proxies.search.Reset()
+			m.proxies.search.SetValue(loc.searchValue)
+			m.proxies.searchCollapsed = maps.Clone(loc.searchCollapsed)
+		}
 		m.restoreProxyLocation(loc)
 		return true
 	}
-	if m.proxies.activeGroup != "" && m.proxiesNarrow() {
-		gi, _, _ := m.proxyGroup(m.proxies.activeGroup)
-		m.proxies.activeGroup = ""
-		m.focus = fmt.Sprintf("group.%d", gi)
-		m.revealContentFocus()
+	if !m.proxyEscapeClosesGroup() {
+		return false
+	}
+	gi, _, _, ok := m.proxyAtFocus()
+	if m.proxiesNarrow() {
+		gi, _, ok = m.proxyGroup(m.proxies.activeGroup)
+	}
+	if !ok {
+		return false
+	}
+	m.collapseRootProxyGroup(gi)
+	return true
+}
+
+func (m *Model) proxyEscapeClosesGroup() bool {
+	if m.proxiesDirect() {
+		return false
+	}
+	if len(m.proxies.history) > 0 || m.proxiesNarrow() && m.proxies.activeGroup != "" {
 		return true
+	}
+	if identity := m.proxyFocusIdentity(); identity.group != "" {
+		return m.proxyGroupExpanded(identity.group)
 	}
 	return false
 }
+
 func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
-	if m.page != "proxies" || strings.HasPrefix(m.focus, "nav.") || m.sidebarOpen {
+	if m.page != "proxies" || strings.HasPrefix(m.focus, "nav.") || m.focus == "menu" || m.sidebarOpen {
 		return false, nil
 	}
 	if m.proxiesDirect() {
@@ -549,25 +622,32 @@ func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, nil
 	case "t":
 		return true, m.testProxyGroup()
-	case "right", "l":
+	case "o":
 		gi, g, n, ok := m.proxyAtFocus()
-		if ok && n != "" {
-			if m.proxyHorizontal(1) {
-				return true, nil
-			}
-			if _, ref := m.proxyReference(g.Name, n); ref {
-				m.browseProxyReference(n)
-			}
-		} else if ok {
-			m.expandProxyGroup(g.Name)
-			m.focusProxyGroupMember(gi)
+		if ok && n != "" && (strings.HasPrefix(m.focus, "node.") || strings.HasPrefix(m.focus, "proxies.reference.")) && m.canBrowseProxyReference(g.Name, n) {
+			m.browseProxyReference(n)
+		} else if ok && m.focus == fmt.Sprintf("group.%d", gi) && !m.proxyGroupExpanded(g.Name) {
+			m.openRootProxyGroup(gi)
 		}
 		return true, nil
-	case "left", "h", "esc":
-		if m.proxyBack() {
+	case "right", "l":
+		m.proxyHorizontal(1)
+		return true, nil
+	case "left", "h":
+		m.proxyHorizontal(-1)
+		return true, nil
+	case "esc":
+		return m.proxyBack(), nil
+	case "enter":
+		if len(m.proxies.history) > 0 && strings.HasPrefix(m.focus, "group.") {
 			return true, nil
 		}
-		return false, nil
+		if strings.HasPrefix(m.focus, "proxies.reference.") {
+			if _, group, node, ok := m.proxyAtFocus(); ok && node != "" {
+				return true, m.selectProxyMember(group, node)
+			}
+			return true, nil
+		}
 	}
 	return m.proxyListKey(k), nil
 }
@@ -577,7 +657,7 @@ func (m *Model) proxyHorizontal(delta int) bool {
 	}
 	hits := m.proxyTargets(dashboardBodyWidth(m.dashboardOptions()), true)
 	var current hitRegion
-	currentID := strings.Replace(m.focus, "proxies.delay.", "node.", 1)
+	currentID := proxyCardFocus(m.focus)
 	for _, h := range hits {
 		if h.ID == currentID && strings.HasPrefix(h.ID, "node.") {
 			current = h
@@ -621,7 +701,7 @@ func (m *Model) proxyListKey(k tea.KeyPressMsg) bool {
 	hits := m.proxyTargets(dashboardBodyWidth(m.dashboardOptions()), true)
 	var list []hitRegion
 	index := -1
-	listFocus := strings.Replace(m.focus, "proxies.delay.", "node.", 1)
+	listFocus := proxyCardFocus(m.focus)
 	for _, prefix := range []string{"proxies.test.", "proxies.sort."} {
 		if strings.HasPrefix(listFocus, prefix) {
 			listFocus = "group." + strings.TrimPrefix(listFocus, prefix)
@@ -678,6 +758,82 @@ func (m *Model) proxyListKey(k tea.KeyPressMsg) bool {
 	m.revealBodyTarget(list[next])
 	return true
 }
+
+func (m *Model) openRootProxyGroup(gi int) {
+	if !m.proxiesReady() {
+		return
+	}
+	group := m.snapshot.Groups[gi].Name
+	if m.proxies.rootOpenScroll == nil {
+		m.proxies.rootOpenScroll = make(map[string]int)
+	}
+	m.proxies.rootOpenScroll[group] = m.scroll
+	m.expandProxyGroup(group)
+	if m.proxiesNarrow() {
+		m.focusProxyGroupMember(gi)
+		return
+	}
+	// Keep the heading in place unless the member-range footer clips its name.
+	view := dashboardGeometry(m.dashboardOptions())
+	nameOffset := 0
+	if !m.compactProxyCards() {
+		nameOffset = 1
+	}
+	for _, hit := range m.targets {
+		if hit.ID == m.focus {
+			m.scroll += max(0, hit.Y+nameOffset+1-view.y-view.height)
+			return
+		}
+	}
+	m.revealContentFocus()
+}
+
+func (m *Model) collapseRootProxyGroup(gi int) {
+	if gi < 0 || gi >= len(m.snapshot.Groups) {
+		return
+	}
+	name := m.snapshot.Groups[gi].Name
+	if !m.proxiesNarrow() {
+		if m.proxySearchQuery() != "" {
+			if m.proxies.searchCollapsed == nil {
+				m.proxies.searchCollapsed = make(map[string]bool)
+			}
+			m.proxies.searchCollapsed[name] = true
+		} else {
+			delete(m.proxies.expanded, name)
+		}
+	}
+	if m.proxies.activeGroup == name {
+		m.proxies.activeGroup = ""
+		if !m.proxiesNarrow() && m.proxySearchQuery() == "" {
+			for _, group := range m.snapshot.Groups {
+				if m.proxies.expanded[group.Name] {
+					m.proxies.activeGroup = group.Name
+					break
+				}
+			}
+		}
+	}
+	m.focus = fmt.Sprintf("group.%d", gi)
+	if scroll, saved := m.proxies.rootOpenScroll[name]; saved {
+		m.scroll = scroll
+		delete(m.proxies.rootOpenScroll, name)
+	} else {
+		m.revealContentFocus()
+	}
+}
+
+func (m *Model) selectProxyMember(group mihomo.Group, node string) tea.Cmd {
+	if !proxyGroupSelectable(group) || group.Now == node || m.busy || m.quitting || !m.proxiesReady() || !m.proxyGroupExpanded(group.Name) {
+		return nil
+	}
+	cmd := m.begin(m.tr("model.switching_node"), m.tr("model.node_selected"), func(ctx context.Context) error {
+		return m.backend.Select(ctx, group.Name, node)
+	}, notificationOperation{Key: notificationKey("node.select", group.Name+"\x00"+node), Context: clean(group.Name) + " / " + clean(node)})
+	m.proxies.pendingGroup, m.proxies.pendingNode = group.Name, node
+	return cmd
+}
+
 func (m *Model) proxyActivate(id string) tea.Cmd {
 	if id == "proxies.providers" {
 		return m.openProviders(providerProxies)
@@ -697,6 +853,10 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 		m.proxies.searchCollapsed = nil
 		return m.focusProxySearch()
 	case "proxies.collapse_all":
+		if len(m.proxies.history) > 0 {
+			return nil
+		}
+		m.proxies.rootOpenScroll = nil
 		if m.proxySearchQuery() != "" {
 			m.proxies.searchCollapsed = make(map[string]bool)
 			for _, index := range m.visibleProxyGroups() {
@@ -707,15 +867,11 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 		}
 		m.proxies.expanded = make(map[string]bool)
 		m.proxies.activeGroup = ""
-		m.proxies.history = nil
 		m.focus, m.scroll = "content", 0
 	case "proxies.back":
 		m.proxyBack()
 	case "proxies.directory":
-		m.proxies.activeGroup = ""
-		m.proxies.history = nil
-		m.focus = "content"
-		m.scroll = 0
+		m.proxyBack()
 	default:
 		previous := m.focus
 		m.focus = id
@@ -727,66 +883,29 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 		if !strings.HasPrefix(id, "group.") && m.proxyGroupExpanded(g.Name) {
 			m.proxies.activeGroup = g.Name
 		}
-		if strings.HasPrefix(id, "proxies.delay.") && node != "" {
+		switch {
+		case strings.HasPrefix(id, "proxies.delay.") && node != "":
 			return m.testProxyNode(g.Name, node)
-		} else if strings.HasPrefix(id, "proxies.sort.") {
+		case strings.HasPrefix(id, "proxies.sort."):
 			m.openProxySort()
-		} else if strings.HasPrefix(id, "proxies.test.") {
+		case strings.HasPrefix(id, "proxies.test."):
 			return m.testProxyGroup()
-		} else if strings.HasPrefix(id, "proxies.reference.") && node != "" {
-			if _, reference := m.proxyReference(g.Name, node); reference {
+		case strings.HasPrefix(id, "proxies.reference.") && node != "":
+			if m.canBrowseProxyReference(g.Name, node) {
 				m.browseProxyReference(node)
 			} else {
 				m.focus = previous
 			}
-		} else if strings.HasPrefix(id, "group.") {
-			if m.proxyGroupExpanded(g.Name) {
-				if m.proxiesNarrow() {
-					m.proxies.activeGroup = ""
-					m.revealContentFocus()
-				} else if m.proxySearchQuery() != "" {
-					if m.proxies.searchCollapsed == nil {
-						m.proxies.searchCollapsed = make(map[string]bool)
-					}
-					m.proxies.searchCollapsed[g.Name] = true
-				} else {
-					delete(m.proxies.expanded, g.Name)
-					if m.proxies.activeGroup == g.Name {
-						m.proxies.activeGroup = ""
-						for _, group := range m.snapshot.Groups {
-							if m.proxies.expanded[group.Name] {
-								m.proxies.activeGroup = group.Name
-								break
-							}
-						}
-					}
-				}
+		case strings.HasPrefix(id, "group."):
+			if len(m.proxies.history) > 0 {
+				m.proxyBack()
+			} else if m.proxyGroupExpanded(g.Name) {
+				m.collapseRootProxyGroup(gi)
 			} else {
-				m.expandProxyGroup(g.Name)
-				if m.proxiesNarrow() {
-					m.focusProxyGroupMember(gi)
-				} else {
-					// Keep the heading in place unless the member-range footer
-					// clips its name row. The first hit includes header padding.
-					view := dashboardGeometry(m.dashboardOptions())
-					nameOffset := 0
-					if !m.compactProxyCards() {
-						nameOffset = 1
-					}
-					for _, hit := range m.targets {
-						if hit.ID == id {
-							m.scroll += max(0, hit.Y+nameOffset+1-view.y-view.height)
-							return nil
-						}
-					}
-					m.revealContentFocus()
-				}
+				m.openRootProxyGroup(gi)
 			}
-		} else if strings.HasPrefix(id, "node.") && node != "" && g.Type == "Selector" && g.Now != node && !m.busy && m.proxiesReady() {
-			m.focus = fmt.Sprintf("node.%d.%d", gi, indexOf(g.All, node))
-			cmd := m.begin(m.tr("model.switching_node"), m.tr("model.node_selected"), func(ctx context.Context) error { return m.backend.Select(ctx, g.Name, node) }, notificationOperation{Key: notificationKey("node.select", g.Name+"\x00"+node), Context: clean(g.Name) + " / " + clean(node)})
-			m.proxies.pendingGroup, m.proxies.pendingNode = g.Name, node
-			return cmd
+		case strings.HasPrefix(id, "node.") && node != "":
+			return m.selectProxyMember(g, node)
 		}
 	}
 	return nil
@@ -889,6 +1008,7 @@ func (m *Model) syncProxies() tea.Cmd {
 		m.proxies.history = nil
 		m.proxies.activeGroup = ""
 		m.proxies.expanded = make(map[string]bool)
+		m.proxies.rootOpenScroll = nil
 		m.proxies.sorts = make(map[string]string)
 		m.proxies.order = make(map[string][]string)
 	}
@@ -927,9 +1047,13 @@ func (m *Model) syncProxies() tea.Cmd {
 	return m.nextProxyNodeTests()
 }
 func (m *Model) pruneProxyGroups() {
-	for name := range m.proxies.expanded {
-		if _, _, ok := m.proxyGroup(name); !ok {
-			delete(m.proxies.expanded, name)
+	m.pruneProxyExpansion()
+	if m.proxies.activeGroup != "" {
+		if _, _, ok := m.proxyGroup(m.proxies.activeGroup); !ok {
+			if m.page != "proxies" || m.sidebarOpen || strings.HasPrefix(m.focus, "nav.") || len(m.proxies.history) == 0 || !m.proxyBack() {
+				m.proxies.activeGroup = ""
+				m.proxies.history = nil
+			}
 		}
 	}
 	for name := range m.proxies.sorts {
@@ -938,10 +1062,17 @@ func (m *Model) pruneProxyGroups() {
 			delete(m.proxies.order, name)
 		}
 	}
-	if m.proxies.activeGroup != "" {
-		if _, _, ok := m.proxyGroup(m.proxies.activeGroup); !ok {
-			m.proxies.activeGroup = ""
-			m.proxies.history = nil
+}
+
+func (m *Model) pruneProxyExpansion() {
+	for name := range m.proxies.expanded {
+		if _, _, ok := m.proxyGroup(name); !ok {
+			delete(m.proxies.expanded, name)
+		}
+	}
+	for name := range m.proxies.rootOpenScroll {
+		if _, _, ok := m.proxyGroup(name); !ok {
+			delete(m.proxies.rootOpenScroll, name)
 		}
 	}
 }

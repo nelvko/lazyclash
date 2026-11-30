@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -37,7 +38,8 @@ func TestFirstRuntimeHeartbeatPreservesObservedVersionAndProxyFocus(t *testing.T
 	m, _ := proxiesModel(t, 160, 40)
 	m.snapshot.Service.StartTimestampMonotonic = 12345
 	m.syncProxies()
-	m, _ = update(m, key("l"))
+	m, _ = update(m, key("o"))
+	m, _ = update(m, special(tea.KeyDown))
 	wantFocus, wantVersion := m.focus, m.snapshot.RunningVersion
 	if !strings.HasPrefix(wantFocus, "node.") || wantVersion == "" {
 		t.Fatalf("expected an observed core and a focused proxy member, got %q and %q", wantVersion, wantFocus)
@@ -91,7 +93,7 @@ func TestRuntimeBatchDiscardsProxyExpansionWhenPIDIsReused(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.snapshot.Service.StartTimestampMonotonic = 12345
 	m.syncProxies()
-	m, _ = update(m, key("l"))
+	m, _ = update(m, key("o"))
 	if !m.proxyGroupExpanded("PROXY") {
 		t.Fatal("expected expanded members before the restart")
 	}

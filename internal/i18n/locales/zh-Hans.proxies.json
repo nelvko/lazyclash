@@ -23,7 +23,6 @@
   "proxies.unknown_type": "类型不可用",
   "proxies.back": "← 返回",
   "proxies.directory": "← 代理组目录",
-  "proxies.enter": "进入 →",
   "proxies.visible_range": "%d–%d / %d",
   "proxies.range.group": "组内成员 %s",
   "proxies.range.expanded": "跨 %d 组 · %s",

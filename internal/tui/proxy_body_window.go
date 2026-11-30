@@ -148,7 +148,7 @@ func (m *Model) proxyNodeKeyboardTargets(gi, ni int, grid proxyGridLayout) []hit
 				Y: grid.cardPadding, W: valueWidth, H: 1,
 			})
 		}
-		if _, reference := m.proxyReference(group.Name, node); reference && !m.busy && !m.quitting {
+		if m.canBrowseProxyReference(group.Name, node) && m.proxiesReady() && !m.busy && !m.quitting {
 			actions = append(actions, hitRegion{
 				ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: leftWidth,
 				Y: grid.cardPadding + 1, W: valueWidth, H: 1,

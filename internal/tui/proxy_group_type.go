@@ -1,5 +1,11 @@
 package tui
 
+import "github.com/nelvko/lazyclash/internal/mihomo"
+
+func proxyGroupSelectable(group mihomo.Group) bool {
+	return group.Type == "Selector"
+}
+
 // Mihomo's control API and YAML configuration use different names for these types.
 func proxyGroupConfigType(apiType string) string {
 	switch apiType {

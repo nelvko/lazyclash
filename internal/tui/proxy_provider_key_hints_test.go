@@ -31,7 +31,7 @@ func TestProxyHintsTrackSelectedNodesAndRunningGroup(t *testing.T) {
 			t.Fatal("selected node should have no selection command")
 		}
 		m.focus = "node.0.1"
-		if !strings.Contains(m.proxiesContextHelp(), m.tr("navigation.proxies.action.select")) {
+		if !strings.Contains(m.proxiesContextHelp(), m.tr("navigation.proxies.action.selectNode")) {
 			t.Fatal("unselected selector member lost its selection hint")
 		}
 		m.focus = "proxies.test.0"
@@ -64,7 +64,7 @@ func TestProxyHintsOmitUnavailableListActions(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.proxies.history = []proxyLocation{{group: "AUTO"}}
 	m.focus = "proxies.reference.0.0"
-	if strings.Contains(m.proxiesContextHelp(), "Enter") {
+	if hint := m.proxiesContextHelp(); strings.Contains(hint, "Enter") || proxyProviderHintHasKey(hint, "o") {
 		t.Fatal("cyclic group reference advertised an activation that is rejected")
 	}
 	m.proxies.history = nil
@@ -80,6 +80,51 @@ func TestProxyHintsOmitUnavailableListActions(t *testing.T) {
 	m.snapshot.Mode.Actual = "direct"
 	if hint := m.proxiesContextHelp(); strings.Contains(hint, "Enter") || strings.Contains(hint, "/ ") {
 		t.Fatalf("Direct content advertised an unavailable action: %s", hint)
+	}
+}
+
+func TestProxyHintsFollowGroupContextAndMemberType(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		m, _ := proxiesModel(t, 160, 40)
+		m.locale = i18n.New(language)
+		m.snapshot.Groups[1].All = append(m.snapshot.Groups[1].All, "Japan")
+		for _, tc := range []struct {
+			name, focus, group, parent, action, back string
+			open                                     bool
+		}{
+			{name: "directory", focus: "group.0", action: "expand", back: "backKey"},
+			{name: "expanded root", focus: "group.0", group: "PROXY", action: "collapse", back: "collapseKey"},
+			{name: "ordinary selector node", focus: "node.0.1", group: "PROXY", action: "selectNode", back: "collapseKey"},
+			{name: "selected reference", focus: "node.0.0", group: "PROXY", open: true, back: "collapseKey"},
+			{name: "nested heading", focus: "group.2", group: "ChatGPT", parent: "YouTube", back: "backKey"},
+			{name: "nested selector reference", focus: "node.2.0", group: "ChatGPT", parent: "YouTube", action: "select", open: true, back: "backKey"},
+			{name: "nested arrow focus", focus: "proxies.reference.2.0", group: "ChatGPT", parent: "YouTube", action: "select", open: true, back: "backKey"},
+			{name: "nested automatic node", focus: "node.1.0", group: "AUTO", parent: "PROXY", back: "backKey"},
+			{name: "nested automatic reference", focus: "node.1.4", group: "AUTO", parent: "PROXY", open: true, back: "backKey"},
+		} {
+			t.Run(language+"/"+tc.name, func(t *testing.T) {
+				setProxyTestGroup(&m, tc.group)
+				m.focus = tc.focus
+				m.proxies.history = nil
+				if tc.parent != "" {
+					m.proxies.history = []proxyLocation{{group: tc.parent}}
+				}
+				hint := m.proxiesContextHelp()
+				if action := tc.action; action == "" {
+					if proxyProviderHintHasKey(hint, "Enter") {
+						t.Fatalf("unavailable Enter action in %q", hint)
+					}
+				} else if !strings.HasPrefix(hint, m.tr("navigation.proxies.action."+action)+" · ") {
+					t.Fatalf("incorrect Enter action in %q", hint)
+				}
+				if strings.Contains(hint, m.tr("navigation.proxies.openKey")) != tc.open {
+					t.Fatalf("incorrect group entry action in %q", hint)
+				}
+				if !strings.HasSuffix(hint, m.tr("navigation.proxies."+tc.back)) {
+					t.Fatalf("incorrect Esc action in %q", hint)
+				}
+			})
+		}
 	}
 }
 

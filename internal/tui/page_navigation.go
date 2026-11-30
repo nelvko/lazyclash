@@ -36,14 +36,9 @@ func (m *Model) rememberPageView() {
 		if index, ok := profileActionIndex(m.focus, "profile.", len(m.profiles())); ok {
 			state.profile = m.profiles()[index]
 		}
-		if strings.HasPrefix(m.focus, "group.") || strings.HasPrefix(m.focus, "proxies.test.") || strings.HasPrefix(m.focus, "proxies.sort.") {
-			if _, group, _, ok := m.proxyAtFocus(); ok {
-				state.group = group.Name
-			}
-		} else if strings.HasPrefix(m.focus, "node.") || strings.HasPrefix(m.focus, "proxies.reference.") || strings.HasPrefix(m.focus, "proxies.delay.") {
-			if _, group, node, ok := m.proxyAtFocus(); ok {
-				state.group, state.node = group.Name, node
-			}
+		if m.page == "proxies" && !m.proxiesDirect() {
+			identity := m.proxyFocusIdentity()
+			state.group, state.node = identity.group, identity.node
 		}
 	}
 	m.pageViews[m.page] = state
@@ -205,7 +200,7 @@ func (m *Model) restoredContentFocus(state pageViewState) string {
 						}
 					}
 					if strings.HasPrefix(state.focus, "proxies.reference.") {
-						if _, reference := m.proxyReference(group.Name, node); reference {
+						if m.canBrowseProxyReference(group.Name, node) {
 							return fmt.Sprintf("proxies.reference.%d.%d", gi, ni)
 						}
 					}

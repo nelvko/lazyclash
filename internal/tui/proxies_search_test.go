@@ -92,7 +92,7 @@ func TestProxiesSearchPreservesOriginalMemberIDsAndUnicode(t *testing.T) {
 
 func TestProxiesEnteringGroupRevealsCurrentNodeWithoutSelecting(t *testing.T) {
 	for _, width := range []int{80, 160} {
-		for _, entry := range []string{"activate", "right", "reference"} {
+		for _, entry := range []string{"activate", "open", "reference"} {
 			t.Run(fmt.Sprintf("%d/%s", width, entry), func(t *testing.T) {
 				m, backend := proxiesModel(t, width, 24)
 				group := &m.snapshot.Groups[0]
@@ -108,16 +108,16 @@ func TestProxiesEnteringGroupRevealsCurrentNodeWithoutSelecting(t *testing.T) {
 				switch entry {
 				case "activate":
 					m, _ = update(m, special(tea.KeyEnter))
-				case "right":
-					m, _ = update(m, special(tea.KeyRight))
+				case "open":
+					m, _ = update(m, key("o"))
 				case "reference":
 					m.browseProxyReference(group.Name)
 				}
 				m.layout()
-				if width == 160 && entry == "activate" {
+				if width == 160 && entry != "reference" {
 					if m.focus != heading.ID || m.scroll != 0 || findTarget(t, m, heading.ID).Y != heading.Y ||
 						!hasAction(m.targets, "node.0.0") || backend.selections != 0 {
-						t.Fatalf("Enter moved the inline group to its selected node: focus=%s scroll=%d selections=%d", m.focus, m.scroll, backend.selections)
+						t.Fatalf("opening moved the inline group to its selected node: focus=%s scroll=%d selections=%d", m.focus, m.scroll, backend.selections)
 					}
 					return
 				}

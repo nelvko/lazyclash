@@ -1,0 +1,18 @@
+package tui
+
+import (
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestTUIIconsOccupyOneCell(t *testing.T) {
+	for _, icon := range []string{iconCollapsed, iconExpanded, iconFocus, iconEnterProxyGroup} {
+		if width := ansi.StringWidth(icon); width != 1 {
+			t.Errorf("%q occupies %d grapheme cells, want 1", icon, width)
+		}
+		if width := ansi.StringWidthWc(icon); width != 1 {
+			t.Errorf("%q occupies %d wcwidth cells, want 1", icon, width)
+		}
+	}
+}

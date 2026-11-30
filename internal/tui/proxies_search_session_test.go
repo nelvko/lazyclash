@@ -16,10 +16,9 @@ func proxySearchScrolledReferenceModel(t *testing.T, width int) Model {
 	m := proxyHoverModel(t, 120)
 	m.width, m.height = width, 24
 	m.snapshot.Groups[1].All = append([]string(nil), m.snapshot.Groups[0].All[:60]...)
-	m.snapshot.Groups[1].Now = m.snapshot.Groups[1].All[25]
+	m.snapshot.Groups[1].Now = m.snapshot.Groups[1].All[52]
 	m.focus = "node.0.0"
 	m.browseProxyReference("AUTO")
-	m.focus = "node.1.25"
 	m.revealContentFocus()
 	m.layout()
 	if m.scroll <= 0 || len(m.proxies.history) == 0 || m.proxies.activeGroup != "AUTO" {

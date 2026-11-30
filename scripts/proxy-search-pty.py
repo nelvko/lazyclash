@@ -79,7 +79,7 @@ def escape_restores(terminal, proxy, words, before, query):
 
 def collapsed_directory(terminal, proxy, preview, output, words, args):
     groups = visible_groups(terminal, proxy)
-    assert len(groups) >= 4 and all(proxy.group_header(terminal, name)[3].rstrip().endswith("▸") for name in groups), (
+    assert len(groups) >= 4 and all(proxy.group_header(terminal, name)[3].rstrip().endswith(proxy.DISCLOSURE_COLLAPSED) for name in groups), (
         "fixture must start in a collapsed directory")
     proxy.assert_proxy_header(terminal, words)
     preview.capture(terminal, output, "directory-idle", args)
@@ -127,14 +127,14 @@ def expanded_restoration(terminal, proxy, preview, output, words, args):
 
     open_search(terminal, proxy, words, "click")
     paste_query(terminal, "hk 02")
-    assert set(proxy.candidate_order(terminal, words["proxies.enter"])) == {"HK 02"}, "node-name search retained unrelated nodes"
+    assert set(proxy.candidate_order(terminal)) == {"HK 02"}, "node-name search retained unrelated nodes"
     preview.capture(terminal, output, "node-name-editing", args)
     escape_restores(terminal, proxy, words, before, "hk 02")
     preview.capture(terminal, output, "node-editing-escape-restored", args)
     terminal.key(b"\x1b[H")
     terminal.settle()
     for name in ("PROXY", "AUTO"):
-        assert proxy.group_header(terminal, name)[3].rstrip().endswith("▾"), "Esc lost the saved expansion of " + name
+        assert proxy.group_header(terminal, name)[3].rstrip().endswith(proxy.DISCLOSURE_EXPANDED), "Esc lost the saved expansion of " + name
     preview.capture(terminal, output, "expansions-restored", args)
     proxy.collapse_all(terminal, words)
 
@@ -168,9 +168,10 @@ def run_suite(args, parser, preview, proxy):
             collapsed_directory(terminal, proxy, preview, output, words, args)
             expanded_restoration(terminal, proxy, preview, output, words, args)
             proxy.open_group(terminal, "AUTO")
+            terminal.key(b"\x1b[B")
             terminal.key(b"\x1b[C")
             terminal.settle()
-            assert re.search(r"›\s*HK 02", terminal.screen.text()), "Right from the heading did not focus the group's current node"
+            assert re.search(r"›\s*HK 02", terminal.screen.text()), "direction keys did not focus the group's current node"
             for index, (width, height) in enumerate(((160, 40), (80, 24), (60, 18), (120, 18), (160, 40))):
                 terminal.resize(width, height)
                 terminal.settle()
@@ -179,7 +180,7 @@ def run_suite(args, parser, preview, proxy):
                     terminal.key(b"\x1b")
                     terminal.settle()
                     proxy.open_group(terminal, "PROXY")
-                    proxy.enter_reference(terminal, "AUTO", words["proxies.enter"])
+                    proxy.enter_reference(terminal, "AUTO")
                     terminal.wait("HK 02")
                     assert words["proxies.back"] in terminal.screen.text(), "reference fixture did not retain its return path"
                 if narrow:
@@ -198,9 +199,9 @@ def run_suite(args, parser, preview, proxy):
                 paste_query(terminal, "hk 02")
                 if narrow:
                     assert visible_groups(terminal, proxy) == ["PROXY", "AUTO", "Hong Kong"], "narrow search did not find matching groups outside the original member view"
-                    assert not proxy.candidate_order(terminal, words["proxies.enter"]), "narrow directory unexpectedly displayed node cards"
+                    assert not proxy.candidate_order(terminal), "narrow directory unexpectedly displayed node cards"
                 else:
-                    assert set(proxy.candidate_order(terminal, words["proxies.enter"])) == {"HK 02"}, "search lost its match or retained unrelated nodes"
+                    assert set(proxy.candidate_order(terminal)) == {"HK 02"}, "search lost its match or retained unrelated nodes"
                 terminal.key(b"\r")
                 terminal.settle()
                 assert "hk 02" in terminal.screen.text(), "Enter discarded node search results"
@@ -211,22 +212,22 @@ def run_suite(args, parser, preview, proxy):
                     terminal.key(b"\r")
                     terminal.wait("HK 02")
                     terminal.settle()
-                    assert set(proxy.candidate_order(terminal, words["proxies.enter"])) == {"HK 02"}, "entering a narrow matching group lost its filtered node"
+                    assert set(proxy.candidate_order(terminal)) == {"HK 02"}, "entering a narrow matching group lost its filtered node"
                     preview.capture(terminal, output, "search-entered-%dx%d" % (width, height), args)
                 escape_restores(terminal, proxy, words, before, "hk 02")
                 preview.capture(terminal, output, "results-restored-%dx%d" % (width, height), args)
                 open_search(terminal, proxy, words, "click" if index % 2 == 0 else "slash")
-                paste_query(terminal, "q1sti")
+                paste_query(terminal, "q1stio")
                 terminal.wait(words["proxies.search_no_match"])
                 assert not terminal.closed, "search text triggered a global shortcut"
                 preview.capture(terminal, output, "no-match-%dx%d" % (width, height), args)
-                escape_restores(terminal, proxy, words, before, "q1sti")
+                escape_restores(terminal, proxy, words, before, "q1stio")
                 preview.capture(terminal, output, "members-%dx%d" % (width, height), args)
                 if width == 80:
                     terminal.key(b"\x1b")
                     terminal.settle()
                     assert words["proxies.search_group"] % "PROXY" in terminal.screen.text(), "search cancellation lost the original reference history"
-                    assert "US 01" in proxy.candidate_order(terminal, words["proxies.enter"]), "reference Back did not restore the original PROXY members"
+                    assert "US 01" in proxy.candidate_order(terminal), "reference Back did not restore the original PROXY members"
                     terminal.key(b"\x1b")
                     terminal.settle()
                     proxy.open_group(terminal, "AUTO")

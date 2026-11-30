@@ -128,6 +128,13 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 
 type proxyHeaderColumns struct{ name, kind, count int }
 
+func proxyFocusMarker(focused bool) string {
+	if focused {
+		return iconFocus
+	}
+	return " "
+}
+
 func (m *Model) proxyHeaderColumns() proxyHeaderColumns {
 	var cols proxyHeaderColumns
 	for _, g := range m.snapshot.Groups {
@@ -143,13 +150,12 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	id := fmt.Sprintf("group.%d", gi)
 	testID, sortID := fmt.Sprintf("proxies.test.%d", gi), fmt.Sprintf("proxies.sort.%d", gi)
 	expanded := m.proxyGroupExpanded(g.Name)
-	marker, arrow := "  ", "▸"
-	if m.focus == id && !m.menu.dropdownOpen(id) {
-		marker = "› "
-	}
+	narrow := m.proxiesNarrow()
+	marker := proxyFocusMarker(m.focus == id && !m.menu.dropdownOpen(id)) + " "
+	arrow := disclosureIcon(expanded)
 	color := text
 	if expanded {
-		arrow, color = "▾", accent
+		color = accent
 	}
 	surface := bg
 	if m.hover == id || m.hover == testID || m.hover == sortID {
@@ -171,7 +177,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	typeWidth := min(max(cols.kind, 12), 16)
 	typeX := 2 + nameWidth + len(columnGap)
 	minTitle := typeX + typeWidth + len(columnGap) + 6 // keep some of the current node visible
-	if m.proxiesNarrow() {
+	if narrow {
 		typeX = 2
 		minTitle = min(12, 2+ansi.StringWidth(clean(g.Name)), max(4, width/5))
 	}
@@ -215,7 +221,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	typeLabel := themed(kind, muted, surface, false)
 	right := sortValue + testValue + themed(trailing, muted, surface, false)
 	var b dashboardBlock
-	if m.proxiesNarrow() {
+	if narrow {
 		meta := "  " + typeLabel
 		room := width - ansi.StringWidth(meta)
 		separator := " · "
@@ -398,10 +404,8 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 		}
 	}
 	emphasized := dark && (selected || hovered)
-	prefix := " "
-	if m.focus == id || m.focus == delayID {
-		prefix = "›"
-	}
+	focused := proxyCardFocus(m.focus) == id
+	prefix := proxyFocusMarker(focused)
 	padding := m.proxyCardPadding()
 	rail, railColor, railSurface := " ", accent, surface
 	if selected {
@@ -436,7 +440,7 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	name := lipgloss.NewStyle().Bold(true).Render(clean(node))
 	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(name, nameWidth), text, surface, false) + themed(" ", color, surface, false) + themed(value, color, delaySurface, false) + trailing
 	metaWidth := contentWidth
-	_, reference := m.proxyReference(g.Name, node)
+	reference := m.canBrowseProxyReference(g.Name, node)
 	if reference {
 		metaWidth = nameWidth
 	}
@@ -447,14 +451,15 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 		actions = append(actions, hitRegion{ID: delayID, X: actionX, Y: padding, W: valueWidth, H: 1})
 	}
 	if reference && valueWidth > 0 {
-		options := dashboardButtonOptions(referenceID, m.navigationOptions(), false, surface)
-		options.Kind, options.Compact, options.Disabled = buttonText, true, m.busy || m.quitting
+		arrowColor := muted
 		if selected {
-			options.TextColor = proxyNodeSelectedLink
+			arrowColor = proxyNodeSelectedLink
 		}
-		options.Width = max(0, valueWidth-3) // one focus cell and two face padding cells
-		button := renderButton(m.tr("proxies.enter"), options)
-		meta = cellPad(meta, actionX) + cellCrop(button, valueWidth)
+		if focused || m.hover == referenceID {
+			arrowColor = text
+		}
+		arrow := strings.Repeat(" ", max(0, valueWidth-ansi.StringWidth(iconEnterProxyGroup))) + iconEnterProxyGroup
+		meta = cellPad(meta, actionX) + themed(arrow, arrowColor, surface, false)
 		actions = append(actions, hitRegion{ID: referenceID, X: actionX, Y: padding + 1, W: valueWidth, H: 1})
 	}
 	meta += trailing
@@ -480,7 +485,7 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 			if action.X > x {
 				b.targets = append(b.targets, hitRegion{ID: id, X: x, Y: y, W: action.X - x, H: 1})
 			}
-			if action.ID == delayID && delayEnabled || action.ID == referenceID && !m.busy && !m.quitting {
+			if action.ID == delayID && delayEnabled || action.ID == referenceID && m.proxiesReady() && !m.busy && !m.quitting {
 				b.targets = append(b.targets, action)
 			}
 			x = action.X + action.W

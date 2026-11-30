@@ -10,6 +10,12 @@ func (m *Model) proxiesContextHelp() string {
 	if m.proxies.editing {
 		return tr("navigation.proxies.searching")
 	}
+	backHint := tr("navigation.proxies.backKey")
+	if m.proxySearchVisible() {
+		backHint = tr("navigation.proxies.endSearchKey")
+	} else if len(m.proxies.history) == 0 && m.proxyEscapeClosesGroup() {
+		backHint = tr("navigation.proxies.collapseKey")
+	}
 	control := ""
 	switch m.focus {
 	case "proxies.back":
@@ -25,7 +31,7 @@ func (m *Model) proxiesContextHelp() string {
 	}
 	_, group, node, ok := m.proxyAtFocus()
 	for prefix, action := range map[string]string{
-		"proxies.reference.": "open", "proxies.delay.": "testNode", "proxies.sort.": "sort", "proxies.test.": "testGroup",
+		"proxies.delay.": "testNode", "proxies.sort.": "sort", "proxies.test.": "testGroup",
 	} {
 		if strings.HasPrefix(m.focus, prefix) {
 			control = action
@@ -41,22 +47,11 @@ func (m *Model) proxiesContextHelp() string {
 	if control == "testNode" && (!ok || !m.proxyNodeHasTestAction(group.Name, node)) {
 		control = ""
 	}
-	if control == "open" {
-		if _, exists := m.proxyReference(group.Name, node); !exists {
-			control = ""
-		}
-		for _, location := range m.proxies.history {
-			if location.group == node {
-				control = ""
-				break
-			}
-		}
-	}
 	if control != "" {
-		return tr("navigation.proxies.control", tr("navigation.proxies.action."+control))
+		return tr("navigation.proxies.control", tr("navigation.proxies.action."+control), backHint)
 	}
 	var hints []string
-	if ok && strings.HasPrefix(m.focus, "group.") {
+	if ok && strings.HasPrefix(m.focus, "group.") && len(m.proxies.history) == 0 {
 		action := "expand"
 		if m.proxyGroupExpanded(group.Name) {
 			action = "collapse"
@@ -65,11 +60,21 @@ func (m *Model) proxiesContextHelp() string {
 			}
 		}
 		hints = append(hints, tr("navigation.proxies.action."+action))
-	} else if ok && node != "" && strings.HasPrefix(m.focus, "node.") && group.Type == "Selector" && group.Now != node {
-		hints = append(hints, tr("navigation.proxies.action.select"))
+	} else if ok && node != "" && (strings.HasPrefix(m.focus, "node.") || strings.HasPrefix(m.focus, "proxies.reference.")) {
+		_, reference := m.proxyReference(group.Name, node)
+		if proxyGroupSelectable(group) && group.Now != node {
+			action := "selectNode"
+			if reference {
+				action = "select"
+			}
+			hints = append(hints, tr("navigation.proxies.action."+action))
+		}
+		if reference && m.canBrowseProxyReference(group.Name, node) {
+			hints = append(hints, tr("navigation.proxies.openKey"))
+		}
 	}
 	if len(m.visibleProxyGroups()) == 0 {
-		return tr("navigation.proxies.emptyBrowse")
+		return tr("navigation.proxies.emptyBrowse", backHint)
 	}
 	hints = append(hints, tr("navigation.proxies.listBrowse"))
 	if ok && node != "" && m.proxyGrid(dashboardBodyWidth(m.dashboardOptions())).columns > 1 && len(m.proxyMembers(group)) > 1 {
@@ -85,7 +90,7 @@ func (m *Model) proxiesContextHelp() string {
 			hints = append(hints, tr("navigation.proxies.testKey"))
 		}
 	}
-	hints = append(hints, tr("navigation.proxies.backKey"))
+	hints = append(hints, backHint)
 	return strings.Join(hints, " · ")
 }
 

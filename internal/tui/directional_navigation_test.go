@@ -7,7 +7,6 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -99,15 +98,6 @@ func TestDirectionalNavigationContentBackPreservesPageState(t *testing.T) {
 	}{
 		{"overview", func(*testing.T) Model { m := pageNavigationModel(); m.enterContent(); return m }},
 		{"settings", func(*testing.T) Model { m := pageNavigationModel(); m.navigate("settings"); return m }},
-		{"proxies", func(*testing.T) Model {
-			m := pageNavigationModel()
-			m.snapshot.Installed, m.snapshot.Service.Active = true, true
-			m.snapshot.Groups = []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT", "node"}}}
-			setProxyTestGroup(&m, "PROXY")
-			m.navigate("proxies")
-			m.focus = "node.0.0"
-			return m
-		}},
 		{"connections", func(t *testing.T) Model {
 			m := connectionsModel(t, &fakeBackend{})
 			m.connections.search.SetValue("example")
@@ -142,8 +132,7 @@ func TestDirectionalNavigationContentBackPreservesPageState(t *testing.T) {
 				if m.focus != focus || m.connections.selected != selectedConnection || m.rules.selected != selectedRule {
 					t.Fatal("returning to content lost its remembered focus or list selection")
 				}
-				if fixture.name == "proxies" && m.proxies.activeGroup != "PROXY" ||
-					fixture.name == "connections" && m.connections.search.Value() != "example" ||
+				if fixture.name == "connections" && m.connections.search.Value() != "example" ||
 					fixture.name == "rules" && m.rules.search.Value() != "example" ||
 					fixture.name == "logs" && (m.logs.search.Value() != "retained" || !m.logs.paused || m.logs.anchor.row != 4) {
 					t.Fatal("directional navigation reset page-specific state")

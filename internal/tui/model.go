@@ -657,6 +657,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.busy = false
 		m.job = ""
+		if m.proxies.pendingGroup != "" && !v.hasSnapshot {
+			v.success = ""
+		}
 		if v.actionSucceeded && v.err == nil && v.hasSnapshot {
 			v.success, m.notification.warning = m.controlCompletion(v.snapshot, v.success)
 		}
@@ -973,16 +976,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.settingsPointerFocus = false
 			break
 		}
-		if key == "left" || key == "h" {
+		if (key == "left" || key == "h") && (m.page != "proxies" || m.sidebarOpen || m.focus == "menu" || strings.HasPrefix(m.focus, "nav.")) {
 			// Editors and overlays above own their keys. Let horizontal controls
 			// handle the original key before reusing the existing Escape hierarchy.
 			if m.profileGridKey(v) {
-				break
-			}
-			if m.page == "proxies" && !m.sidebarOpen && m.proxyHorizontal(-1) {
-				break
-			}
-			if m.page == "proxies" && !strings.HasPrefix(m.focus, "nav.") && !m.sidebarOpen && m.proxyBack() {
 				break
 			}
 			v = tea.KeyPressMsg{Code: tea.KeyEscape}
@@ -1090,6 +1087,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			switch key {
 			case "up", "down", "left", "right", "j", "k", "h", "l", "home", "end", "pgup", "pgdown", "esc":
+				if handled, _ := m.proxyKey(v); handled {
+					break
+				}
 				if m.contentNavigationKey(v) {
 					break
 				}
