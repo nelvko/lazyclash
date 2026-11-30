@@ -12,8 +12,11 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 	tr, s := o.Locale.T, o.Snapshot
 	inner := overviewInnerWidth(width)
 	action := overviewControlButton{id: "card.proxies", label: tr("dashboard.overview.proxiesAction"), enabled: s.Installed && !o.Busy}
+	heading := overviewLabelControl(o, inner, overviewHeading(o, tr("dashboard.overview.route")), action, buttonText)
+	bodyHeight := o.overviewPairedBodyHeight(heading)
 	panelWith := func(content dashboardBlock) dashboardBlock {
-		return overviewActionPanel(o, width, tr("dashboard.overview.route"), centerContentBlock(content, inner, len(content.lines)), action)
+		body := centerContentBlock(content, inner, len(content.lines))
+		return overviewPanel(o, width, heading, body, nil)
 	}
 	if o.StateUnavailable {
 		return panelWith(overviewTextBlock([]string{themed(tr("dashboard.overview.selectionUnavailable"), muted, panel, o.Dim)}, inner))
@@ -35,8 +38,8 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 		selectedMode = s.Mode.Actual
 	}
 	content := renderProxyModeSegments(o, proxyModeChoices(o.Locale, issue == ""), inner, buttonRoutingSegment, selectedMode)
-	add := func(value, color string) {
-		content.append(overviewTextBlock([]string{themed(value, color, panel, o.Dim)}, inner))
+	notice := func(value, color string) dashboardBlock {
+		return overviewTextBlock([]string{themed(value, color, panel, o.Dim)}, inner)
 	}
 	if !known || s.Mode.Desired != s.Mode.Actual {
 		saved, actual := tr("dashboard.status.unknown"), tr("dashboard.status.unknown")
@@ -46,38 +49,52 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 		if known {
 			actual = dashboardModeLabel(s.Mode.Actual, o.Locale)
 		}
-		add(tr("dashboard.control.savedMode", saved), muted)
-		if s.Service.Active {
-			add(tr("dashboard.control.runningMode", actual), warning)
-		}
-		if known && mihomo.ValidMode(s.Mode.Desired) {
-			add(tr("diagnostic.snapshot.modeDrift"), warning)
+		savedLine := themed(tr("dashboard.control.savedMode", saved), muted, panel, o.Dim)
+		actualLine := themed(tr("dashboard.control.runningMode", actual), warning, panel, o.Dim)
+		if bodyHeight > 0 && known {
+			// The two observed values describe the drift in a single summary line.
+			content.lines = append(content.lines, cellCrop(savedLine+" "+actualLine, inner))
+		} else {
+			content.append(overviewTextBlock([]string{savedLine}, inner))
+			if s.Service.Active {
+				content.append(overviewTextBlock([]string{actualLine}, inner))
+			}
+			if known && mihomo.ValidMode(s.Mode.Desired) {
+				content.append(notice(tr("diagnostic.snapshot.modeDrift"), warning))
+			}
 		}
 	}
 	if issue != "" {
-		add(issue, warning)
+		if bodyHeight > 0 {
+			issue = cellCrop(issue, inner)
+		}
+		content.append(notice(issue, warning))
 	}
 
-	content.blank()
+	var route dashboardBlock
 	switch {
 	case !known:
 		if s.ServiceError == "" && !s.Service.Active {
-			add(tr("dashboard.groups.startHint"), muted)
+			route = notice(tr("dashboard.groups.startHint"), muted)
 		} else {
-			add(tr("dashboard.overview.selectionUnavailable"), muted)
+			route = notice(tr("dashboard.overview.selectionUnavailable"), muted)
 		}
 	case s.Mode.Actual == "direct":
-		add(tr("dashboard.overview.modeDirect"), muted)
+		route = notice(tr("dashboard.overview.modeDirect"), muted)
 	default:
 		index, canChoose := o.overviewRouteGroup()
 		if index >= 0 {
-			content.append(overviewGroupSelection(o, s.Groups[index], canChoose && !o.Busy, inner))
+			route = overviewGroupSelection(o, s.Groups[index], canChoose && !o.Busy, inner, bodyHeight-len(content.lines))
 		} else if s.Mode.Actual == "global" {
-			add(tr("dashboard.overview.selectionUnavailable"), muted)
+			route = notice(tr("dashboard.overview.selectionUnavailable"), muted)
 		} else {
-			add(tr("dashboard.groups.empty"), muted)
+			route = notice(tr("dashboard.groups.empty"), muted)
 		}
 	}
+	if bodyHeight == 0 || len(content.lines)+len(route.lines) < bodyHeight {
+		content.blank()
+	}
+	content.append(route)
 	return panelWith(content)
 }
 
@@ -117,7 +134,7 @@ func (m *Model) openOverviewProxies() {
 
 // Wrap between hops so each arrow stays with its destination. The card centers
 // the resulting rows and their hit regions together.
-func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bool, width int) dashboardBlock {
+func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bool, width, maxRows int) dashboardBlock {
 	name := clean(group.Name)
 	row := themed(cellCrop(name, width), text, panel, o.Dim)
 	var block dashboardBlock
@@ -153,6 +170,7 @@ func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bo
 	}
 
 	members, hasEndpoint := overviewRoutePath(o.Snapshot.Groups, group, o.Locale)
+	var lastHop string
 	for i, member := range members {
 		value := member
 		color := text
@@ -164,6 +182,7 @@ func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bo
 			}
 		}
 		hop := themed("→ ", muted, panel, o.Dim) + themed(value, color, panel, o.Dim)
+		lastHop = hop
 		if ansi.StringWidth(row)+1+ansi.StringWidth(hop)+len(trailing) > width {
 			block.lines = append(block.lines, row+trailing)
 			row, trailing = cellCrop(hop, width), ""
@@ -172,5 +191,11 @@ func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bo
 		}
 	}
 	block.lines = append(block.lines, row+trailing)
+	if maxRows > 0 && len(block.lines) > maxRows {
+		// Preserve the first row (including the complete group trigger) and the
+		// observed endpoint. Only intermediate hops are omitted.
+		block.lines = block.lines[:maxRows]
+		block.lines[maxRows-1] = cellCrop(themed("… ", muted, panel, o.Dim)+lastHop, width)
+	}
 	return block
 }

@@ -22,9 +22,7 @@ func overviewWebsiteCard(o dashboardOptions, width int) dashboardBlock {
 	visible := o.websites[:min(len(o.websites), websiteCapacity(inner))]
 	heading := overviewWebsiteHeading(o, inner)
 	grid := o.websiteGrid(visible, inner, panel)
-	// Reserve two site rows. A taller paired card can give the body more room
-	// after the heading, its separator, and the two outer padding lines.
-	bodyHeight := max(5, o.overviewCardMinHeight-len(heading.lines)-3)
+	bodyHeight := max(len(grid.lines), o.overviewPairedBodyHeight(heading))
 	if len(visible) == 0 {
 		return overviewEmptyPanel(o, width, heading, grid, bodyHeight)
 	}

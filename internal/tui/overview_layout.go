@@ -6,8 +6,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
+// The four middle cards share the height of the standard two-column IP grid.
+const overviewSummaryHeight = 9
+
 // Keep card identities independent of their position and translated contents.
-// Paired cards share both edges and dimensions; each row grows independently.
 func overviewLayout(o dashboardOptions, width int) dashboardBlock {
 	if overviewSetupVisible(o) {
 		return overviewNamedCard("dashboard.control.core", overviewCoreCard(o, width), width)
@@ -36,10 +38,11 @@ func overviewLayout(o dashboardOptions, width int) dashboardBlock {
 			return overviewNamedCard(card.id, card.render(options, w), w)
 		}
 		if paired && cards[index].id != "dashboard.traffic.title" {
-			right := render(index+1, columnWidth, o)
-			leftOptions := o
-			leftOptions.overviewCardMinHeight = len(right.lines)
-			row := overviewColumns(o, render(index, columnWidth, leftOptions), right, columnWidth)
+			options := o
+			if cards[index].id == "dashboard.overview.network" || cards[index].id == "dashboard.website.title" {
+				options.overviewCardHeight = overviewSummaryHeight
+			}
+			row := overviewColumns(o, render(index, columnWidth, options), render(index+1, columnWidth, options), columnWidth)
 			// An odd spare cell stays outside the cards, preserving equal widths.
 			if 2*columnWidth+2 < width {
 				for y := range row.lines {

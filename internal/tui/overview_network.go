@@ -65,33 +65,25 @@ func overviewNetworkCard(o dashboardOptions, width int) dashboardBlock {
 			heading.blank()
 		}
 	}
-	body := overviewNetworkBody(o, settings, inner, o.overviewCardMinHeight-len(heading.lines)-3)
+	body := overviewNetworkBody(o, settings, inner, o.overviewPairedBodyHeight(heading))
 	return overviewPanel(o, width, heading, body, nil)
 }
 
-func overviewNetworkBody(o dashboardOptions, settings []overviewNetworkSetting, width, minHeight int) dashboardBlock {
+func overviewNetworkBody(o dashboardOptions, settings []overviewNetworkSetting, width, pairedHeight int) dashboardBlock {
 	// Reserve a consistent width for a compact switch in either layout.
 	const gap = 2
 	tr := o.Locale.T
 	switchWidth := ansi.StringWidth(tr("dashboard.network.tun")) + ansi.StringWidth(tr("dashboard.network.off")) + 6
 	minColumn := max(switchWidth, ansi.StringWidth(tr("terminal.title")))
-	const maxSettings = 3
-	height := max(3, minHeight)
 	stackFields := width < switchWidth+ansi.StringWidth(tr("terminal.title"))+1
-	if width < maxSettings*minColumn+(maxSettings-1)*gap {
-		// Reserve room for three rows, separators and the optional shell command.
-		height = max(7, height)
-		if stackFields {
-			height = max(10, height)
-		}
-	}
 	if len(settings) == 0 {
 		key := "dashboard.status.unavailable"
 		if o.StateUnavailable {
 			key = "dashboard.status.unknown"
 		}
 		notice := themed(o.Locale.T(key), muted, panel, o.Dim)
-		return centerContentBlock(overviewTextBlock([]string{notice}, width), width, height)
+		body := overviewTextBlock([]string{notice}, width)
+		return centerContentBlock(body, width, max(pairedHeight, len(body.lines)))
 	}
 
 	var group dashboardBlock
@@ -113,12 +105,24 @@ func overviewNetworkBody(o dashboardOptions, settings []overviewNetworkSetting, 
 		// Present a compact list with shared label and state columns on small terminals.
 		listWidth := min(34, width)
 		nameWidth := 0
+		controlRows := len(settings)
+		if stackFields {
+			controlRows += len(settings)
+		}
 		for _, setting := range settings {
 			nameWidth = max(nameWidth, ansi.StringWidth(setting.title))
+			if setting.extra.face != "" {
+				controlRows++
+			}
+		}
+		gaps := len(settings) - 1
+		if pairedHeight > 0 {
+			// The activation command can use the gap before the last switch.
+			gaps = min(gaps, pairedHeight-controlRows)
 		}
 		statusX := max(nameWidth+1, min(listWidth/2, listWidth-switchWidth))
 		for i, setting := range settings {
-			if i > 0 {
+			if i > 0 && i <= gaps {
 				group.blank()
 			}
 			if stackFields {
@@ -138,7 +142,7 @@ func overviewNetworkBody(o dashboardOptions, settings []overviewNetworkSetting, 
 			}
 		}
 	}
-	return centerContentBlock(group, width, height)
+	return centerContentBlock(group, width, max(pairedHeight, len(group.lines)))
 }
 
 // A summary face always occupies one row. Full status and diagnostics live in settings.

@@ -39,6 +39,43 @@ func TestOverviewIPCardShowsExitDetailsAndWrapsIPv6(t *testing.T) {
 	}
 }
 
+func TestPairedIPCardShowsAllFieldsInFiveBodyRows(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		o := dashboardOptions{Locale: i18n.New(language), Snapshot: app.Snapshot{
+			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
+		}}
+		info := app.IPInfo{IP: "203.0.113.10", Country: "Japan", ISP: "Example", ASN: "AS64500"}
+		o.ipInfo.info = info
+		original := strings.Join(overviewIPCard(o, 44).lines, "\n")
+		o.overviewCardHeight = overviewSummaryHeight
+		if got := strings.Join(overviewIPCard(o, 44).lines, "\n"); got != original {
+			t.Fatal("short fields changed the normal two-column grid")
+		}
+		info.IP = "2001:0db8:1020:3040:5060:7080:90ab:cdef"
+		info.Country = strings.Repeat("地", 30)
+		info.ISP = strings.Repeat("Network ", 10)
+		o.ipInfo.info = info
+		card := overviewIPCard(o, 44)
+		assertCanvas(t, strings.Join(card.lines, "\n"), 44, 9)
+		if len(card.targets) != 1 || card.targets[0].ID != "ip.refresh" {
+			t.Fatalf("unexpected actions in the fixed card: %+v", card.targets)
+		}
+		row := func(y int) string { return strings.TrimSpace(ansi.Strip(card.lines[y])) }
+		if row(3) != o.Locale.T("dashboard.ip.address") || row(4) != info.IP {
+			t.Fatalf("missing full-width address: %q / %q", row(3), row(4))
+		}
+		for i, field := range []struct{ label, value string }{
+			{"dashboard.ip.location", "地"}, {"dashboard.ip.isp", "Network"}, {"dashboard.ip.asn", info.ASN},
+		} {
+			line := row(5 + i)
+			if !strings.HasPrefix(line, o.Locale.T(field.label)) || !strings.Contains(line, field.value) ||
+				strings.HasSuffix(line, "…") != (i < 2) {
+				t.Fatalf("missing or incorrectly truncated field on row %d: %q", 5+i, line)
+			}
+		}
+	}
+}
+
 func TestOverviewIPHeaderShowsSuccessfulAgeOutsideRefreshTarget(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		o := dashboardOptions{Locale: i18n.New(lang), Now: time.Now(), Snapshot: app.Snapshot{

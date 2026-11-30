@@ -183,19 +183,25 @@ func TestWebsiteCardCentersOnlySingleRowInFinalBody(t *testing.T) {
 	}
 }
 
-func TestWebsitePreviewHeightIsIndependentOfOverflow(t *testing.T) {
+func TestStandaloneWebsitePreviewFitsVisibleRows(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 12)
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
 		for _, width := range []int{16, 24, 40, 44, 65, 66, 72} {
 			o := m.navigationOptions()
 			o.Locale = i18n.New(lang)
-			height := len(overviewWebsiteCard(o, width).lines)
+			inner := overviewInnerWidth(width)
+			columns, capacity := websiteColumns(inner), websiteCapacity(inner)
 			for n := 0; n <= len(m.websites); n++ {
 				o.websites = m.websites[:n]
 				card := overviewWebsiteCard(o, width)
-				capacity := websiteCapacity(overviewInnerWidth(width))
+				rows := (min(n, capacity) + columns - 1) / columns
+				bodyHeight := rows*3 - 1
+				if n == 0 {
+					bodyHeight = strings.Count(wrapText(o.Locale.T("dashboard.website.empty"), inner), "\n") + 1
+				}
+				height := len(overviewWebsiteHeading(o, inner).lines) + 3 + bodyHeight
 				if len(card.lines) != height || hasAction(card.targets, "website.viewAll") != (n > capacity) {
-					t.Fatalf("%s width %d count %d: changed footprint or invalid overflow action", lang, width, n)
+					t.Fatalf("%s width %d count %d: want %d lines and overflow only above %d sites", lang, width, n, height, capacity)
 				}
 				for i, site := range o.websites {
 					if hasAction(card.targets, websiteActionID(site)) != (i < capacity) {

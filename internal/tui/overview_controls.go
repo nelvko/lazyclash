@@ -114,13 +114,12 @@ func overviewInnerWidth(width int) int {
 	return max(1, width-4)
 }
 
-func overviewHeading(o dashboardOptions, title string) string {
-	return themed(lipgloss.NewStyle().Bold(true).Render(title), text, panel, o.Dim)
+func (o dashboardOptions) overviewPairedBodyHeight(heading dashboardBlock) int {
+	return max(0, o.overviewCardHeight-len(heading.lines)-3)
 }
 
-func overviewActionPanel(o dashboardOptions, width int, title string, content dashboardBlock, action overviewControlButton) dashboardBlock {
-	heading := overviewLabelControl(o, overviewInnerWidth(width), overviewHeading(o, title), action, buttonText)
-	return overviewPanel(o, width, heading, content, nil)
+func overviewHeading(o dashboardOptions, title string) string {
+	return themed(lipgloss.NewStyle().Bold(true).Render(title), text, panel, o.Dim)
 }
 
 func overviewEmptyPanel(o dashboardOptions, width int, heading, notice dashboardBlock, minBodyHeight int) dashboardBlock {

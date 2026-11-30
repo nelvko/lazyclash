@@ -150,7 +150,7 @@ func TestNarrowNetworkCardKeepsTUNSummaryReadable(t *testing.T) {
 	}
 }
 
-func TestNetworkCardKeepsHeightAndVisualFocusOrderAcrossStates(t *testing.T) {
+func TestStandaloneNetworkCardFitsContentsAndKeepsVisualFocusOrder(t *testing.T) {
 	actual := false
 	for _, locale := range []string{i18n.English, i18n.Chinese} {
 		for _, width := range []int{16, 29, 46, 76} {
@@ -159,7 +159,6 @@ func TestNetworkCardKeepsHeightAndVisualFocusOrderAcrossStates(t *testing.T) {
 			terminal := &o.Snapshot.TerminalProxy
 			terminal.State = "off"
 			o.Snapshot.TUNActual = &actual
-			base := overviewNetworkCard(o, width)
 			for _, state := range []string{"unsupported", "pending", "conflict", "error", "on", "disabling"} {
 				terminal.State, terminal.Pending, terminal.ActivationCommand = state, true, "source shell-hook"
 				for _, tun := range []bool{false, true} {
@@ -168,8 +167,8 @@ func TestNetworkCardKeepsHeightAndVisualFocusOrderAcrossStates(t *testing.T) {
 					view := ansi.Strip(strings.Join(card.lines, "\n"))
 					assertCanvas(t, view, width, len(card.lines))
 					assertRegions(t, card.targets, width, len(card.lines))
-					if len(card.lines) != len(base.lines) || strings.Contains(view, "verbose diagnostic") {
-						t.Fatalf("changing capability or diagnostics resized the card: width=%d state=%s", width, state)
+					if strings.TrimSpace(ansi.Strip(card.lines[len(card.lines)-2])) == "" || strings.Contains(view, "verbose diagnostic") {
+						t.Fatalf("unexpected padding or diagnostic in the standalone card: width=%d state=%s", width, state)
 					}
 					if hasAction(card.targets, "terminal.activation") != (state == "pending") {
 						t.Fatal("activation command availability did not follow the pending request")
@@ -193,7 +192,8 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 	for _, size := range [][2]int{{120, 32}, {40, 16}} {
 		b := hostTUNBackend()
 		b.snapshot.Service = service.Status{State: "active", Active: true}
-		b.snapshot.TerminalProxy.State = "off"
+		terminal := &b.snapshot.TerminalProxy
+		terminal.State, terminal.Pending, terminal.ActivationCommand = "pending", true, "source shell-hook"
 		b.snapshot.Capabilities.SystemProxy.Supported = true
 		b.snapshot.SystemProxy = app.SystemProxyStatus{Desktop: "GNOME", State: "off", CanEnable: true}
 		m := ready(b)
@@ -207,8 +207,8 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 			id  string
 		}{
 			{special(tea.KeyEnter), "network.configure"},
-			{tab, "system.toggle"}, {tab, "terminal.toggle"}, {tab, "tun.toggle"},
-			{back, "terminal.toggle"}, {back, "system.toggle"}, {back, "network.configure"},
+			{tab, "system.toggle"}, {tab, "terminal.toggle"}, {tab, "terminal.activation"}, {tab, "tun.toggle"},
+			{back, "terminal.activation"}, {back, "terminal.toggle"}, {back, "system.toggle"}, {back, "network.configure"},
 		} {
 			m, _ = update(m, step.key)
 			if m.focus != step.id || m.ports.open || m.form != "" || m.busy {

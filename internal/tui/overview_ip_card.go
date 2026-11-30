@@ -16,7 +16,7 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 	info := state.info
 	var updated string
 	var notice string
-	var lines []string
+	var fields []overviewField
 	switch {
 	case !available:
 		message := tr("dashboard.ip.unavailable")
@@ -33,17 +33,12 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 				location = append(location, part)
 			}
 		}
-		fields := []overviewField{
+		fields = []overviewField{
 			{label: tr("dashboard.ip.address"), value: info.IP, color: overviewAddressColor},
 			{label: tr("dashboard.ip.location"), value: cmp.Or(strings.Join(location, " · "), "—")},
 			{label: tr("dashboard.ip.isp"), value: cmp.Or(info.ISP, "—")},
 			{label: tr("dashboard.ip.asn"), value: cmp.Or(info.ASN, "—")},
 		}
-		columns := 1
-		if width >= 44 {
-			columns = 2
-		}
-		lines = overviewFieldGrid(o, fields, inner, columns)
 		if !state.failed {
 			updated = profileAge(state.checkedAt, o.Now, o.Locale)
 		}
@@ -61,6 +56,24 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 	heading := overviewIPHeading(o, inner, updated, refresh)
 	if notice != "" {
 		return overviewEmptyPanel(o, width, heading, overviewTextBlock([]string{notice}, inner), 1)
+	}
+	columns := 1
+	if width >= 44 {
+		columns = 2
+	}
+	lines := overviewFieldGrid(o, fields, inner, columns)
+	if height := o.overviewPairedBodyHeight(heading); height > 0 && len(lines) > height {
+		// A full-width address fits even unabbreviated IPv6 in the narrowest pair.
+		address := fields[0]
+		lines = []string{themed(address.label, muted, panel, o.Dim), cellCrop(address.styledValue(o), inner)}
+		labelWidth := 0
+		for _, field := range fields[1:] {
+			labelWidth = max(labelWidth, ansi.StringWidth(field.label))
+		}
+		for _, field := range fields[1:] {
+			label := themed(cellPad(field.label, labelWidth+2), muted, panel, o.Dim)
+			lines = append(lines, label+cellCrop(field.styledValue(o), inner-labelWidth-2))
+		}
 	}
 	return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
 }

@@ -10,6 +10,10 @@ import (
 
 type overviewField struct{ label, value, color string }
 
+func (f overviewField) styledValue(o dashboardOptions) string {
+	return themed(lipgloss.NewStyle().Bold(true).Render(clean(f.value)), cmp.Or(f.color, text), panel, o.Dim)
+}
+
 func overviewFieldGrid(o dashboardOptions, fields []overviewField, width, columns int) []string {
 	if len(fields) == 0 {
 		return nil
@@ -22,8 +26,7 @@ func overviewFieldGrid(o dashboardOptions, fields []overviewField, width, column
 		cells := make([][]string, columns)
 		for j, field := range fields[i:min(i+columns, len(fields))] {
 			label := themed(field.label, muted, panel, o.Dim)
-			value := themed(lipgloss.NewStyle().Bold(true).Render(clean(field.value)), cmp.Or(field.color, text), panel, o.Dim)
-			valueRows := strings.Split(wrapText(value, cellWidth), "\n")
+			valueRows := strings.Split(wrapText(field.styledValue(o), cellWidth), "\n")
 			if i > 0 {
 				cells[j] = append(cells[j], "")
 			}

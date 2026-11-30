@@ -137,3 +137,45 @@ func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 		}
 	}
 }
+
+func TestOverviewPairedRouteKeepsModesGroupAndEndpoint(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		o := dashboardOptions{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot(), overviewCardHeight: 9}
+		o.Snapshot.Service.Active, o.Snapshot.Service.State = true, "active"
+		o.Snapshot.Mode.Desired, o.Snapshot.Mode.Actual = "global", "rule"
+		o.Snapshot.Groups = nil
+		groups := []string{"Selected Policy", "Primary European Outbound", "Regional Transit Selector",
+			"Continental Distribution Pool", "Relay Preference Group", "Final outbound"}
+		for i := range len(groups) - 1 {
+			o.Snapshot.Groups = append(o.Snapshot.Groups, mihomo.Group{Name: groups[i], Now: groups[i+1], Type: "Selector"})
+		}
+		card := overviewModeCard(o, 44)
+		plain := ansi.Strip(strings.Join(card.lines, "\n"))
+		if len(card.lines) > 9 || !strings.Contains(plain, "…") || !strings.Contains(plain, "Final outbound") ||
+			!strings.Contains(plain, o.Locale.T("dashboard.control.savedMode", dashboardModeLabel("global", o.Locale))) ||
+			!strings.Contains(plain, o.Locale.T("dashboard.control.runningMode", dashboardModeLabel("rule", o.Locale))) {
+			t.Fatalf("%s: compact route lost its mode values or endpoint:\n%s", lang, plain)
+		}
+		for _, mode := range []string{"rule", "global", "direct"} {
+			if !hasAction(card.targets, "mode."+mode) {
+				t.Fatalf("%s: missing mode button %s", lang, mode)
+			}
+		}
+		group := findTarget(t, Model{targets: card.targets}, overviewRouteGroupTarget)
+		if value := ansi.Strip(ansi.Cut(card.lines[group.Y], group.X, group.X+group.W)); !strings.Contains(value, "Selected Policy ▾") {
+			t.Fatalf("%s: group selector covers %q", lang, value)
+		}
+		o.Snapshot.APIError = "management API error " + strings.Repeat("diagnostic ", 12) + "last detail"
+		card = overviewModeCard(o, 44)
+		plain = ansi.Strip(strings.Join(card.lines, "\n"))
+		if len(card.lines) > 9 || !strings.Contains(plain, "management API error") || !strings.Contains(plain, "…") ||
+			hasAction(card.targets, overviewRouteGroupTarget) {
+			t.Fatalf("%s: invalid summary for failed observation:\n%s", lang, plain)
+		}
+		o.overviewCardHeight = 0
+		plain = ansi.Strip(strings.Join(overviewModeCard(o, 44).lines, "\n"))
+		if !strings.Contains(plain, "last detail") {
+			t.Fatalf("%s: standalone card lost diagnostic detail:\n%s", lang, plain)
+		}
+	}
+}

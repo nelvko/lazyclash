@@ -55,7 +55,8 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 						}
 						cards[card.ID] = card
 						render := renders[strings.TrimPrefix(card.ID, "overview.card.")]
-						if render == nil || card.H < len(render(o, card.W).lines) {
+						fixedHeight := width >= 90 && index >= 2 && index <= 5
+						if render == nil || !fixedHeight && card.H < len(render(o, card.W).lines) {
 							t.Fatalf("card %s clipped its required contents", card.ID)
 						}
 						for _, other := range body.cards[index+1:] {
@@ -79,6 +80,9 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 							left, right := body.cards[first], body.cards[first+1]
 							wantHeight := max(len(renders[strings.TrimPrefix(left.ID, "overview.card.")](o, left.W).lines),
 								len(renders[strings.TrimPrefix(right.ID, "overview.card.")](o, right.W).lines))
+							if first == 2 || first == 4 {
+								wantHeight = 9
+							}
 							if left.X != 0 || right.X != left.W+2 || width-left.W-right.W-2 != width%2 || left.W != right.W || left.H != right.H || left.H != wantHeight || left.Y != y || right.Y != y {
 								t.Fatalf("paired cards lost equal dimensions or aligned edges: %+v / %+v at y=%d", left, right, y)
 							}
@@ -135,6 +139,97 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 			}
 		}
 	}
+}
+
+func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
+	base := dashboardOptions{Locale: i18n.New(i18n.Chinese), websites: app.DefaultWebsites(), Snapshot: app.Snapshot{
+		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
+		Mode: app.ModeStatus{Desired: "rule", Actual: "rule"},
+	}}
+	base.Snapshot.TerminalProxy.State = "on"
+	shortIP := app.IPInfo{IP: "192.0.2.1", Country: "Japan", City: "Tokyo", ISP: "Example", ASN: "AS64500"}
+	checkRows := func(t *testing.T, o dashboardOptions, width int) dashboardBlock {
+		t.Helper()
+		layout := overviewLayout(o, width)
+		if len(layout.cards) != 7 {
+			t.Fatalf("got %d overview cards", len(layout.cards))
+		}
+		for _, c := range layout.cards[2:6] {
+			if c.H != 9 {
+				t.Errorf("width %d: %s height %d, want 9", width, c.ID, c.H)
+			}
+		}
+		return layout
+	}
+	for _, width := range []int{90, 135, 180} {
+		o := base
+		checkRows(t, o, width)
+		o.ipInfo.info = shortIP
+		layout := checkRows(t, o, width)
+		if hasAction(layout.targets, "route.page") || hasAction(layout.targets, "ip.page") {
+			t.Fatal("short routing and IP details should fit on one page")
+		}
+	}
+	t.Run("network activation below stacked switches", func(t *testing.T) {
+		o := base
+		o.Snapshot.Capabilities.TUN.Supported = true
+		o.Snapshot.Capabilities.SystemProxy.Supported = true
+		o.Snapshot.TerminalProxy.State = "pending"
+		o.Snapshot.TerminalProxy.Pending = true
+		o.Snapshot.TerminalProxy.ActivationCommand = "source shell-hook"
+		layout := checkRows(t, o, 90)
+		card := layout.cards[2]
+		activation := findTarget(t, Model{targets: layout.targets}, "terminal.activation")
+		label := o.Locale.T("dashboard.network.activationCommand")
+		if activation.Y <= card.Y || activation.Y >= card.Y+card.H-1 ||
+			!strings.Contains(ansi.Strip(ansi.Cut(layout.lines[activation.Y], activation.X, activation.X+activation.W)), label) {
+			t.Fatalf("activation command left its visible target: %+v", activation)
+		}
+	})
+	t.Run("long route and IP details keep the traffic chart in place", func(t *testing.T) {
+		for _, lang := range []string{i18n.Chinese, i18n.English} {
+			o := base
+			o.Locale = i18n.New(lang)
+			trafficY := checkRows(t, o, 90).cards[6].Y
+			for i := range 8 {
+				o.Snapshot.Groups = append(o.Snapshot.Groups, mihomo.Group{
+					Name: fmt.Sprintf("Selected group %02d", i), Now: fmt.Sprintf("Selected group %02d", i+1), Type: "Selector",
+				})
+			}
+			o.Snapshot.Mode.Desired = "direct"
+			o.ipInfo.info = app.IPInfo{IP: "2001:db8:1020:3040:5060:7080:90ab:cdef",
+				Country: "United Kingdom", Region: "Northern Ireland", City: "Belfast",
+				ISP: strings.Repeat("Example Network ", 5), ASN: "AS64500"}
+			layout := checkRows(t, o, 90)
+			if layout.cards[6].Y != trafficY || !hasAction(layout.targets, overviewRouteGroupTarget) {
+				t.Fatal("long content moved the traffic chart or hid the route group selector")
+			}
+			for _, action := range layout.targets {
+				if strings.HasSuffix(action.ID, ".page") {
+					t.Fatalf("unexpected paging control %q", action.ID)
+				}
+			}
+			single := overviewLayout(o, 89)
+			if single.cards[3].H <= 9 || single.cards[5].H <= 9 {
+				t.Fatal("single-column route and IP details should retain their natural height")
+			}
+		}
+	})
+	t.Run("single column uses content height", func(t *testing.T) {
+		o := base
+		layout := overviewLayout(o, 89)
+		if network, sites, ip := layout.cards[2].H, layout.cards[4].H, layout.cards[5].H; network != 6 || sites != 6 || ip != 5 {
+			t.Fatalf("single-column heights: network %d, websites %d, waiting IP %d", network, sites, ip)
+		}
+		for len(o.websites) <= websiteCapacity(overviewInnerWidth(89)) {
+			i := len(o.websites)
+			o.websites = append(o.websites, app.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://example.test/%d", i)})
+		}
+		layout = overviewLayout(o, 89)
+		if layout.cards[4].H != 9 || !hasAction(layout.targets, "website.viewAll") || hasAction(layout.targets, websiteActionID(o.websites[len(o.websites)-1])) {
+			t.Fatal("single-column overflow failed to show a two-row preview with View all")
+		}
+	})
 }
 
 func TestOverviewRouteAndIPFocusIndependently(t *testing.T) {

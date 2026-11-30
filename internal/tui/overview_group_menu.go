@@ -42,8 +42,10 @@ func (m *Model) revealOverviewGroupSelection() {
 	o := m.navigationOptions()
 	for _, card := range overviewCardRegionsFromModel(*m) {
 		if card.ID == "overview.card.dashboard.control.routingMode" {
-			// The route ends above the bottom padding in the unpadded
-			// card. Extra rows from a taller neighbor are irrelevant here.
+			if card.W < dashboardBodyWidth(o) {
+				o.overviewCardHeight = card.H
+			}
+			// Reveal the end of the displayed path, above any row padding.
 			end := card.Y + len(overviewModeCard(o, card.W).lines) - 2
 			m.revealBodyTarget(hitRegion{Y: end, H: 1})
 			return

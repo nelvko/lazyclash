@@ -290,8 +290,10 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         terminal.wait(title)
         terminal.wait(cancel)
         terminal.key(b"\x1b")
+        terminal.wait_absent(words[modal_action[section]])
         terminal.settle()
     terminal.key(b"\x1b")
+    terminal.wait(words["dashboard.website.title"])
     terminal.settle()
     assert focused(terminal, edit), "Esc did not return to the network card shortcut"
 
@@ -358,15 +360,14 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
               words["dashboard.overview." + name] for name in names]
     initial_positions = [text_point(terminal, title) for title in titles]
     if profile != "no-color" and all(initial_positions[i] for i in (2, 3, 5)):
-        network_x, network_y = initial_positions[2]
+        network_x, _ = initial_positions[2]
         route_x, route_y = initial_positions[3]
         ip_y = initial_positions[5][1]
         backgrounds = terminal.screen.styles
         panel = backgrounds[route_y][route_x][1]
-        assert all(backgrounds[row][route_x][1] == panel for row in range(route_y, ip_y + 1)), \
-            "routing and IP panels have a break in their background"
-        assert any(backgrounds[row][network_x][1] != panel for row in range(network_y, ip_y)), \
-            "network and website panels lost their separation"
+        gutter = backgrounds[ip_y - 2]  # The IP title is one row below its top edge.
+        assert all(cell[1] != panel for cell in gutter[network_x:route_x + 1]), \
+            "the gap between card rows must continue across both columns"
     geometry = []
     for index, (name, title) in enumerate(zip(names, titles)):
         outline = assert_card_outline(terminal, profile)
@@ -374,6 +375,10 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
         assert point is not None and outline["x"] < point[0] < outline["x"] + outline["width"], "card browsing lost semantic identity: " + name
         assert outline["y"] < point[1] < outline["y"] + outline["height"], "card outline surrounds the wrong title: " + name
         geometry.append(outline)
+        if name in ("route", "ipInfo"):
+            x, y = outline["x"], outline["y"]
+            bottom = "".join(terminal.screen.cells[y + outline["height"] - 2][x:x + outline["width"]])
+            assert not re.search(r"\d+/\d+ ›", bottom), f"{name} card shows a page button: {bottom}"
         if name == "traffic" and scenario in ("running", "pending", "drift", "direct"):
             for value in ("12.0 KiB/s", "2.2 MiB/s"):
                 assert value in terminal.screen.text(), "traffic card omitted a live rate: " + value
@@ -383,14 +388,14 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
             x, y = outline["x"] + 1, outline["y"] + 1
             right, bottom = x + outline["width"] - 2, y + outline["height"] - 2
             lines = ["".join(row[x:right]).strip() for row in terminal.screen.cells[y:bottom]]
-            path = {"running": "AUTO ▾ → 新加坡 02", "pending": "PROXY → 香港 01 · 日常线路",
-                    "drift": "GLOBAL → PROXY → 香港 01 · 日常线路"}.get(scenario)
-            if path:
-                assert path in " ".join(" ".join(lines).split()), "incorrect routing path: " + repr(lines)
-                if scenario in ("running", "pending"):
-                    modes = next(i for i, line in enumerate(lines) if words["dashboard.mode.global"] in line)
-                    assert not lines[modes + 1] and path == " ".join(lines[modes + 2].split()), \
-                        "expected a blank line and the path directly beneath the modes: " + repr(lines)
+            if scenario in ("running", "pending"):
+                path = "AUTO ▾ → 新加坡 02" if scenario == "running" else "PROXY → 香港 01 · 日常线路"
+                modes = next(i for i, line in enumerate(lines) if words["dashboard.mode.global"] in line)
+                assert not lines[modes + 1] and path == " ".join(lines[modes + 2].split()), \
+                    "expected a blank line and the path directly beneath the modes: " + repr(lines)
+            elif scenario == "drift":
+                shown = " ".join(" ".join(lines).split())
+                assert re.search(r"GLOBAL\s+→.*香港 01 · 日常线路", shown), "missing route endpoints: " + shown
             else:
                 assert all("香港 01" not in line for line in lines), "unobserved member in routing card"
         if name == "websites":
@@ -415,6 +420,8 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
         left, right = initial_positions[first:first + 2]
         if left is not None and right is not None:
             assert left[1] == right[1], "paired card titles do not start on the same row"
+    assert all(card["height"] == 9 for card in geometry[2:6]), \
+        "middle cards should stay nine rows tall: " + repr(geometry[2:6])
     for first in (2, 4, 6):
         before, current = initial_positions[first - 2], initial_positions[first]
         if before is not None and current is not None:

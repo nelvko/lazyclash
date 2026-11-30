@@ -178,6 +178,7 @@ func (m *Model) overviewCardHasControls() bool {
 	width := dashboardBodyWidth(o)
 	if width >= 90 && !overviewSetupVisible(o) {
 		width = (width - 2) / 2
+		o.overviewCardHeight = overviewSummaryHeight
 	}
 	return len(render(o, width).targets) > 0
 }
