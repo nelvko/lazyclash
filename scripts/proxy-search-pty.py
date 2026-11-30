@@ -38,8 +38,8 @@ def view_context(terminal, proxy, words):
             for row in terminal.screen.cells[header_bottom + 1:-1]]
 
 
-def open_search(terminal, proxy, words, method):
-    placeholder = words["proxies.search_placeholder"]
+def open_search(terminal, proxy, words, method, *, group=None):
+    placeholder = words["proxies.search_group_placeholder" if group else "proxies.search_placeholder"]
     assert placeholder not in terminal.screen.text(), "search was already open"
     if method == "slash":
         terminal.key(b"/")
@@ -72,13 +72,13 @@ def paste_query(terminal, value):
 def escape_restores(terminal, proxy, words, before, query):
     terminal.key(b"\x1b")
     terminal.wait_absent(words["proxies.search_placeholder"])
+    terminal.wait_absent(words["proxies.search_group_placeholder"])
     proxy.wait_until(terminal, lambda: view_context(terminal, proxy, words) == before,
                      "Esc did not restore the original scroll, focus and expansions after %r" % query)
 
 
-
-def assert_no_matches(terminal, proxy, words, query):
-    title = words["proxies.search_no_match"]
+def assert_no_matches(terminal, proxy, words, query, *, group=None):
+    title = words["proxies.search_no_members_match" if group else "proxies.search_no_match"]
     terminal.wait(title)
     query_x, search_y = proxy.control_position(terminal, query)
     rows = terminal.screen.cells
@@ -86,6 +86,10 @@ def assert_no_matches(terminal, proxy, words, query):
     sidebar = proxy.sidebar_visible(columns, height)
     left, right = (22, columns - 3) if sidebar else (2, columns - 2)
     top = search_y + (2 if height > 24 else 1)
+    if group:
+        assert words["proxies.search_group"] % group in terminal.screen.text(), "search lost the group title"
+        assert visible_groups(terminal, proxy) == [group], "search left the active group"
+        top = proxy.group_header(terminal, group)[1] + 2
     bottom = height - 1
     body = [(y, row) for y, row in enumerate(rows[top:bottom], top)
             if "".join(row[left:right]).strip()]
@@ -103,7 +107,7 @@ def assert_no_matches(terminal, proxy, words, query):
     return clear_x, search_y
 
 
-def clear_no_matches(terminal, preview, output, words, args, clear, artifact):
+def clear_no_matches(terminal, preview, output, words, args, clear, artifact, *, group=None):
     x, y = clear
     terminal.key(b"\r")
     terminal.key(b"\t")
@@ -112,8 +116,8 @@ def clear_no_matches(terminal, preview, output, words, args, clear, artifact):
     terminal.wait(words["navigation.proxies.action.clear"])
     preview.capture(terminal, output, artifact, args)
     terminal.key(b"\r")
-    terminal.wait(words["proxies.search_placeholder"])
-    terminal.wait_absent(words["proxies.search_no_match"])
+    terminal.wait(words["proxies.search_group_placeholder" if group else "proxies.search_placeholder"])
+    terminal.wait_absent(words["proxies.search_no_members_match" if group else "proxies.search_no_match"])
 
 
 def collapsed_directory(terminal, proxy, preview, output, words, args):
@@ -143,6 +147,20 @@ def collapsed_directory(terminal, proxy, preview, output, words, args):
     clear_no_matches(terminal, preview, output, words, args, clear, "no-match-directory-40x16")
     proxy.group_header(terminal, "PROXY")
     escape_restores(terminal, proxy, words, before, query)
+
+    terminal.resize(80, 24)
+    terminal.settle()
+    before = view_context(terminal, proxy, words)
+    open_search(terminal, proxy, words, "slash")
+    paste_query(terminal, "US 01")
+    assert "PROXY" in visible_groups(terminal, proxy), "directory search did not find a member across groups"
+    assert not proxy.candidate_order(terminal), "directory search showed cards before entering a group"
+    terminal.key(b"\r")
+    terminal.key(b"\r")
+    terminal.wait(words["proxies.search_group"] % "PROXY")
+    terminal.settle()
+    assert set(proxy.candidate_order(terminal)) == {"US 01"}, "entering a directory result lost its matching member"
+    escape_restores(terminal, proxy, words, before, "US 01")
 
 
 def expanded_restoration(terminal, proxy, preview, output, words, args):
@@ -246,41 +264,38 @@ def run_suite(args, parser, preview, proxy):
                 terminal.settle()
                 before = view_context(terminal, proxy, words)
                 first = visible_groups(terminal, proxy)[0]
+                group = "AUTO" if narrow else None
                 if not narrow:
                     assert words["proxies.search_group"] % first not in terminal.screen.text(), "visible wide heading has a duplicate group label"
                 first_y = proxy.group_header(terminal, first)[1]
-                open_search(terminal, proxy, words, "slash" if index % 2 == 0 else "click")
+                open_search(terminal, proxy, words, "slash" if index % 2 == 0 else "click", group=group)
                 assert proxy.group_header(terminal, first)[1] == first_y + (3 if height > 24 else 1), (
                     "opening search reserved the wrong number of rows")
                 preview.capture(terminal, output, "search-empty-%dx%d" % (width, height), args)
                 paste_query(terminal, "hk 02")
-                if narrow:
-                    assert visible_groups(terminal, proxy) == ["PROXY", "AUTO", "Hong Kong"], "narrow search did not find matching groups outside the original member view"
-                    assert not proxy.candidate_order(terminal), "narrow directory unexpectedly displayed node cards"
-                else:
-                    assert set(proxy.candidate_order(terminal)) == {"HK 02"}, "search lost its match or retained unrelated nodes"
+                assert set(proxy.candidate_order(terminal)) == {"HK 02"}, "search lost its match or retained unrelated nodes"
+                if group:
+                    assert visible_groups(terminal, proxy) == [group], "search left the active group"
                 terminal.key(b"\r")
                 terminal.settle()
                 assert "hk 02" in terminal.screen.text(), "Enter discarded node search results"
-                expected_focus = "PROXY" if narrow else "HK 02"
-                assert re.search(r"›\s*" + re.escape(expected_focus) + r"\b", terminal.screen.text()), "Enter did not focus the first matching group or node"
+                assert re.search(r"›\s*HK 02\b", terminal.screen.text()), "Enter did not focus the matching node"
                 preview.capture(terminal, output, "search-%dx%d" % (width, height), args)
-                if narrow:
-                    terminal.key(b"\r")
-                    terminal.wait("HK 02")
-                    terminal.settle()
-                    assert set(proxy.candidate_order(terminal)) == {"HK 02"}, "entering a narrow matching group lost its filtered node"
-                    preview.capture(terminal, output, "search-entered-%dx%d" % (width, height), args)
                 escape_restores(terminal, proxy, words, before, "hk 02")
                 preview.capture(terminal, output, "results-restored-%dx%d" % (width, height), args)
-                open_search(terminal, proxy, words, "click" if index % 2 == 0 else "slash")
-                paste_query(terminal, "q1stio")
-                clear = assert_no_matches(terminal, proxy, words, "q1stio")
+                open_search(terminal, proxy, words, "click" if index % 2 == 0 else "slash", group=group)
+                # US 01 belongs to PROXY, not to its AUTO reference group.
+                query = "US 01" if group else "q1stio"
+                paste_query(terminal, query)
+                clear = assert_no_matches(terminal, proxy, words, query, group=group)
                 assert not terminal.closed, "search text triggered a global shortcut"
                 preview.capture(terminal, output, "no-match-%dx%d" % (width, height), args)
-                if width == 80:
-                    clear_no_matches(terminal, preview, output, words, args, clear, "no-match-from-group-80x24")
-                escape_restores(terminal, proxy, words, before, "q1stio")
+                if group:
+                    clear_no_matches(terminal, preview, output, words, args, clear,
+                                     "no-match-from-group-%dx%d" % (width, height), group=group)
+                    assert visible_groups(terminal, proxy) == [group], "clearing search left the active group"
+                    assert {"HK 01", "HK 02"} <= set(proxy.candidate_order(terminal)), "clearing search did not restore the group members"
+                escape_restores(terminal, proxy, words, before, query)
                 preview.capture(terminal, output, "members-%dx%d" % (width, height), args)
                 if width == 80:
                     terminal.key(b"\x1b")
@@ -293,7 +308,7 @@ def run_suite(args, parser, preview, proxy):
             terminal.exit()
             calls = json.loads(report.read_text())
             assert calls["selections"] == calls["modes"] == calls["tests"] == 0, calls
-            print("PASS %s: default collapsed directory, clickable footer, slash with footer hidden, three-row/one-row search, group/node filters, centered no-match and inline keyboard clearing, Enter keeps results, Esc closes search and restores scroll/focus/expansion; no backend mutations" % language, flush=True)
+            print("PASS %s: default collapsed directory, clickable footer, slash with footer hidden, three-row/one-row search, directory-wide and group-scoped filters, centered no-match and inline keyboard clearing, Enter keeps results, Esc closes search and restores scroll/focus/expansion; no backend mutations" % language, flush=True)
         except BaseException:
             preview.capture(terminal, output, "failed", args)
             raise

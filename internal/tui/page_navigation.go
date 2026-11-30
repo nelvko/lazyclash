@@ -56,7 +56,7 @@ func (m *Model) browsePage(page string) {
 	if page != m.page {
 		m.stopProxyTests()
 		if m.page == "proxies" {
-			m.closeProxySearch()
+			m.closeAllProxySearches()
 		}
 		m.rememberPageView()
 		m.blurInlineInput()

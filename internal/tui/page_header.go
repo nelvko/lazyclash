@@ -62,7 +62,7 @@ func (m *Model) pageHeader() pageHeader {
 		if m.width >= 50 {
 			h.leading = m.proxyModeActions()
 		}
-		if m.proxiesReady() && !m.proxiesDirect() && !m.proxiesNarrow() && len(m.proxies.history) == 0 && m.hasExpandedProxyGroups() {
+		if m.proxiesReady() && !m.proxiesDirect() && !m.proxiesNarrow() && m.proxyMemberGroup() == "" && m.hasExpandedProxyGroups() {
 			h.titleAction = headerAction{id: "proxies.collapse_all", label: tr("proxies.collapse_all"), enabled: !m.quitting}
 		}
 		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providerProxies)})

@@ -173,21 +173,14 @@ func TestProxiesNoMatchesUsesInlineClearInNarrowDirectoryAndGroup(t *testing.T) 
 			t.Run(language+"/"+view, func(t *testing.T) {
 				m, backend := proxiesModel(t, 40, 16)
 				m.locale = i18n.New(language)
-				setProxyTestGroup(&m, "")
-				m, _ = update(m, key("/"))
+				message := m.tr("proxies.search_no_match")
 				if view == "group" {
-					m, _ = update(m, tea.PasteMsg{Content: "HK 01"})
-					m, _ = update(m, special(tea.KeyEnter))
-					m, _ = update(m, special(tea.KeyEnter))
-					if m.proxies.activeGroup != "PROXY" {
-						t.Fatalf("entering the search result did not open the group: %q", m.proxies.activeGroup)
-					}
-					// An observed membership change can remove the last match in an open group.
-					m.snapshot.Groups[0].All = []string{"HK 02"}
-					m, _ = update(m, key("/"))
+					message = m.tr("proxies.search_no_members_match")
 				} else {
-					m, _ = update(m, tea.PasteMsg{Content: "unmatched query"})
+					setProxyTestGroup(&m, "")
 				}
+				m, _ = update(m, key("/"))
+				m, _ = update(m, tea.PasteMsg{Content: "unmatched query"})
 				g := dashboardGeometry(m.dashboardOptions())
 				body, hits := m.proxiesBody(g.width)
 				if hasAction(hits, "proxies.empty.clear") {
@@ -200,7 +193,7 @@ func TestProxiesNoMatchesUsesInlineClearInNarrowDirectoryAndGroup(t *testing.T) 
 					}
 				}
 				lines := strings.Split(body, "\n")[firstBodyRow:]
-				if got := strings.TrimSpace(ansi.Strip(strings.Join(lines, "\n"))); got != m.tr("proxies.search_no_match") {
+				if got := strings.TrimSpace(ansi.Strip(strings.Join(lines, "\n"))); got != message {
 					t.Fatalf("no-match %s should only show its message in the viewport: %q", view, got)
 				}
 				assertRulesProxyEmptyCentered(t, lines, nil, g.width, g.height-firstBodyRow)
@@ -220,7 +213,7 @@ func TestProxiesNoMatchesUsesInlineClearInNarrowDirectoryAndGroup(t *testing.T) 
 				if view == "group" {
 					result = "node.0.0"
 				}
-				if strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_match")) || !hasAction(m.contentTargets(), result) {
+				if strings.Contains(ansi.Strip(m.screen), message) || !hasAction(m.contentTargets(), result) {
 					t.Fatal("inline clear did not restore results")
 				}
 			})

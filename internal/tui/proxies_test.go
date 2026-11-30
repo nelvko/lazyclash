@@ -169,12 +169,20 @@ func TestProxiesModeChangeResetsNarrowAndReferencedLocations(t *testing.T) {
 			m, _ := proxiesModel(t, width, 40)
 			m.focus = "node.0.0"
 			m.browseProxyReference("AUTO")
+			m, _ = update(m, key("/"))
+			m, _ = update(m, tea.PasteMsg{Content: "HK 01"})
+			if m.proxies.activeGroup != "AUTO" || !m.proxySearchVisible() || m.proxySearchQuery() != "hk 01" {
+				t.Fatal("fixture did not start searching the reference group")
+			}
 			m.snapshot.Mode.Actual = "global"
 			m.syncProxies()
 			m.layout()
 			groups := m.visibleProxyGroups()
 			if len(groups) != 1 || m.snapshot.Groups[groups[0]].Name != "GLOBAL" || len(m.proxies.history) != 0 {
 				t.Fatalf("global mode retained an earlier directory: %+v history=%+v", groups, m.proxies.history)
+			}
+			if m.proxies.editing || m.proxySearchQuery() != "" || m.proxySearchVisible() || hasAction(m.targets, "proxies.search") {
+				t.Fatal("mode change left the old group's filter or editor active")
 			}
 			setProxyTestGroup(&m, "GLOBAL")
 			m.focus = "node.8.0"

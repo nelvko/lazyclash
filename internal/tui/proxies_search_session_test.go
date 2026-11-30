@@ -48,9 +48,13 @@ func TestProxiesSearchEscapeRestoresOriginalBrowsingSession(t *testing.T) {
 						t.Fatal("explicit search entry did not open its editor")
 					}
 					m, _ = update(m, tea.PasteMsg{Content: "节点 059"})
+					if m.proxies.activeGroup != activeGroup || !reflect.DeepEqual(m.proxies.history, history) ||
+						!reflect.DeepEqual(m.visibleProxyGroups(), []int{1}) || !hasAction(m.contentTargets(), "node.1.59") {
+						t.Fatalf("reference search left its group or omitted the matching member: active=%q groups=%v", m.proxies.activeGroup, m.visibleProxyGroups())
+					}
 					if exit == "results" {
 						m, _ = update(m, special(tea.KeyEnter))
-						if m.proxies.editing || m.proxySearchQuery() == "" {
+						if m.proxies.editing || m.proxySearchQuery() == "" || m.focus != "node.1.59" {
 							t.Fatal("Enter did not leave the filtered search results active")
 						}
 					}
@@ -76,6 +80,7 @@ func TestProxiesSearchEnterFocusesFirstMatchingResult(t *testing.T) {
 		{"wide node match", "US 01", "node.0.5", 160},
 		{"wide group match", "PROXY", "group.0", 160},
 		{"narrow directory", "HK 02", "group.0", 80},
+		{"another narrow directory group", "JP 02", "group.5", 80},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m, backend := proxiesModel(t, test.width, 24)
@@ -91,15 +96,80 @@ func TestProxiesSearchEnterFocusesFirstMatchingResult(t *testing.T) {
 	}
 }
 
-func TestProxiesSearchFromNarrowMembersIncludesOtherCollapsedGroups(t *testing.T) {
+func TestProxiesSearchFromNarrowMembersKeepsScopeAcrossResize(t *testing.T) {
 	m, backend := proxiesModel(t, 80, 24)
 	if m.proxies.activeGroup != "PROXY" || m.proxyGroupExpanded("Japan") {
 		t.Fatal("fixture did not start inside another group's members")
 	}
 	m, _ = update(m, key("/"))
+	if !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_group_placeholder")) {
+		t.Fatal("group search did not identify its scope in the input")
+	}
+	for _, query := range []string{"JP 02", "PROXY"} {
+		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		m, _ = update(m, tea.PasteMsg{Content: query})
+		if !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_members_match")) || hasAction(m.contentTargets(), "group.5") ||
+			len(m.proxyMembers(m.snapshot.Groups[0])) != 0 || m.proxies.activeGroup != "PROXY" {
+			t.Fatalf("group query %q searched outside its members: active=%q visible=%v", query, m.proxies.activeGroup, m.visibleProxyGroups())
+		}
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	m, _ = update(m, tea.PasteMsg{Content: "HK 02"})
+	for _, size := range []tea.WindowSizeMsg{{Width: 160, Height: 40}, {Width: 40, Height: 16}} {
+		m, _ = update(m, size)
+		if !m.proxies.editing || m.proxySearchQuery() != "hk 02" || m.proxies.activeGroup != "PROXY" ||
+			!reflect.DeepEqual(m.visibleProxyGroups(), []int{0}) || !hasAction(m.contentTargets(), "node.0.2") || hasAction(m.contentTargets(), "node.0.1") {
+			t.Fatalf("%dx%d widened group search or lost the matching member: active=%q visible=%v", size.Width, size.Height, m.proxies.activeGroup, m.visibleProxyGroups())
+		}
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.focus != "node.0.2" || m.proxies.editing || backend.selections != 0 {
+		t.Fatalf("Enter should focus the matching member without selecting it: focus=%s editing=%t selections=%d", m.focus, m.proxies.editing, backend.selections)
+	}
+}
+
+func TestProxiesGroupSearchRestoresPriorDirectoryQuery(t *testing.T) {
+	m, backend := proxiesModel(t, 80, 24)
+	setProxyTestGroup(&m, "")
+	m.layout()
+	root := m.proxyLocation()
+	m, _ = update(m, key("/"))
+	m, _ = update(m, tea.PasteMsg{Content: "HK 01"})
+	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.proxies.activeGroup != "PROXY" || m.proxySearchQuery() != "hk 01" || m.focus != "node.0.1" {
+		t.Fatalf("entering the search result lost the directory query: active=%q query=%q focus=%q", m.proxies.activeGroup, m.proxySearchQuery(), m.focus)
+	}
+	filtered := m.proxyLocation()
+	m, _ = update(m, key("/"))
+	if !m.proxies.editing || m.proxySearchQuery() != "" || m.proxies.activeGroup != "PROXY" {
+		t.Fatal("opening group search should start a fresh query in the current group")
+	}
+	m, _ = update(m, tea.PasteMsg{Content: "US 01"})
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.focus != "node.0.5" || hasAction(m.contentTargets(), "node.0.1") {
+		t.Fatalf("fresh group query was not applied to the current members: focus=%q", m.focus)
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.proxies.editing || m.proxySearchQuery() != "hk 01" || !reflect.DeepEqual(m.proxyLocation(), filtered) ||
+		!hasAction(m.contentTargets(), "node.0.1") || hasAction(m.contentTargets(), "node.0.5") {
+		t.Fatalf("first Escape did not restore the prior filtered group: query=%q location=%+v", m.proxySearchQuery(), m.proxyLocation())
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.proxySearchVisible() || !reflect.DeepEqual(m.proxyLocation(), root) || backend.selections != 0 {
+		t.Fatalf("second Escape did not restore the directory: location=%+v want=%+v", m.proxyLocation(), root)
+	}
+}
+
+func TestProxiesSearchWhileWideGroupIsExpandedStillSearchesDirectory(t *testing.T) {
+	m, _ := proxiesModel(t, 160, 40)
+	m, _ = update(m, key("/"))
+	if !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_placeholder")) {
+		t.Fatal("wide directory search did not identify its scope in the input")
+	}
 	m, _ = update(m, tea.PasteMsg{Content: "JP 02"})
-	if !hasAction(m.contentTargets(), "group.5") || hasAction(m.contentTargets(), "group.0") || backend.selections != 0 {
-		t.Fatalf("narrow search stayed confined to the current group: visible=%v targets=%+v", m.visibleProxyGroups(), m.contentTargets())
+	if !hasAction(m.contentTargets(), "node.5.1") || hasAction(m.contentTargets(), "group.0") {
+		t.Fatalf("wide directory search did not find the match in another group: visible=%v", m.visibleProxyGroups())
 	}
 }
 

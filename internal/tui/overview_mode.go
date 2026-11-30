@@ -126,7 +126,7 @@ func (m *Model) openOverviewProxies() {
 		return
 	}
 	m.browsePage("proxies")
-	m.closeProxySearch()
+	m.closeAllProxySearches()
 	// A link from Overview starts a fresh visit to this group.
 	m.proxies.history = nil
 	m.locateProxyGroup(index)

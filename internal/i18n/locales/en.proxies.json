@@ -1,5 +1,7 @@
 {
   "proxies.search_placeholder": "Search groups or nodes…",
+  "proxies.search_group_placeholder": "Search nodes in this group…",
+  "proxies.search_no_members_match": "No matching nodes.",
   "proxies.search_no_match": "No matching groups or nodes.",
   "proxies.search_group": "Group: %s",
   "proxies.collapse_all": "Collapse all",

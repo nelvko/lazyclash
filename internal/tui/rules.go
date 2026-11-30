@@ -282,7 +282,7 @@ func (m *Model) openRuleProxy(ruleID string) {
 		return
 	}
 	m.browsePage("proxies")
-	m.closeProxySearch()
+	m.closeAllProxySearches()
 	m.proxies.history = nil
 	if !m.proxyGroupInMode(rule.Proxy) {
 		// The linked group can be outside the current mode's directory.

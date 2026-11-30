@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -11,6 +12,7 @@ import (
 type proxySearchReturn struct {
 	location proxyLocation
 	history  []proxyLocation
+	group    string
 }
 
 func (m *Model) proxySearchQuery() string {
@@ -54,6 +56,27 @@ func (m *Model) proxyGroupMatches(query string, group mihomo.Group) bool {
 	return false
 }
 
+func (m *Model) proxySearchGroup() string {
+	if m.proxies.searchReturn != nil {
+		return m.proxies.searchReturn.group
+	}
+	return ""
+}
+
+func (m *Model) proxyMemberGroup() string {
+	if group := m.proxySearchGroup(); group != "" {
+		return group
+	}
+	if m.proxiesNarrow() || len(m.proxies.history) > 0 {
+		return m.proxies.activeGroup
+	}
+	return ""
+}
+
+func (m *Model) proxySearchIncludesGroup(query string, group mihomo.Group) bool {
+	return query == "" || m.proxySearchGroup() == "" && m.proxySearchMatchesGroup(query, group)
+}
+
 func (m *Model) proxySearchVisible() bool {
 	return m.proxies.searchReturn != nil && m.proxiesReady() && !m.proxiesDirect()
 }
@@ -74,14 +97,39 @@ func (m *Model) focusProxySearch() tea.Cmd {
 	if !m.canFocusProxySearch() {
 		return nil
 	}
-	if m.proxies.searchReturn == nil {
+	group := m.proxyMemberGroup()
+	if m.proxies.searchReturn == nil || group != "" && m.proxySearchGroup() == "" {
 		location := m.proxyLocation()
 		location.group = m.proxies.activeGroup
-		m.proxies.searchReturn = &proxySearchReturn{location: location, history: append([]proxyLocation(nil), m.proxies.history...)}
+		m.suspendProxySearch(&location)
+		m.proxies.searchReturn = &proxySearchReturn{location: location, history: append([]proxyLocation(nil), m.proxies.history...), group: group}
 	}
+	return m.editProxySearch()
+}
+
+func (m *Model) editProxySearch() tea.Cmd {
 	m.proxies.editing = true
 	m.focus, m.scroll = "proxies.search", 0
 	return m.proxies.search.Focus()
+}
+
+func (m *Model) suspendProxySearch(location *proxyLocation) {
+	if m.proxies.searchReturn == nil {
+		return
+	}
+	location.search = m.proxies.searchReturn
+	location.searchValue = m.proxies.search.Value()
+	location.searchCollapsed = m.proxies.searchCollapsed
+	m.restoreProxySearch(proxyLocation{})
+}
+
+func (m *Model) restoreProxySearch(location proxyLocation) {
+	m.proxies.searchReturn = location.search
+	m.proxies.editing = false
+	m.proxies.search.Blur()
+	m.proxies.search.Reset()
+	m.proxies.search.SetValue(location.searchValue)
+	m.proxies.searchCollapsed = maps.Clone(location.searchCollapsed)
 }
 
 func (m *Model) closeProxySearch() bool {
@@ -89,15 +137,20 @@ func (m *Model) closeProxySearch() bool {
 	if saved == nil {
 		return false
 	}
-	m.proxies.searchReturn = nil
-	m.proxies.editing = false
-	m.proxies.search.Blur()
-	m.proxies.search.Reset()
-	m.proxies.searchCollapsed = nil
+	m.restoreProxySearch(saved.location)
 	m.proxies.history = saved.history
 	m.hover = ""
 	m.restoreProxyLocation(saved.location)
 	return true
+}
+
+func (m *Model) closeAllProxySearches() *proxySearchReturn {
+	var saved *proxySearchReturn
+	for m.proxies.searchReturn != nil {
+		saved = m.proxies.searchReturn
+		m.closeProxySearch()
+	}
+	return saved
 }
 
 func (m *Model) proxySearchKey(key tea.KeyPressMsg) tea.Cmd {
@@ -125,7 +178,7 @@ func (m *Model) proxySearchKey(key tea.KeyPressMsg) tea.Cmd {
 		m.focus = "proxies.search"
 		var first hitRegion
 		for _, hit := range m.contentTargets() {
-			if !listTarget(hit.ID) || hit.ID == first.ID {
+			if !listTarget(hit.ID) || hit.ID == first.ID || m.proxySearchGroup() != "" && !strings.HasPrefix(hit.ID, "node.") {
 				continue
 			}
 			if first.ID != "" && strings.HasPrefix(hit.ID, "group.") {
@@ -162,9 +215,7 @@ func (m *Model) proxySearchKey(key tea.KeyPressMsg) tea.Cmd {
 func (m *Model) proxySearchChanged() {
 	m.proxies.searchCollapsed = nil
 	m.scroll = 0
-	if m.proxies.searchReturn != nil && m.proxySearchQuery() != "" {
-		// Start a new query in the directory so it can match collapsed groups,
-		// even when search was opened from a narrow member view.
+	if m.proxies.searchReturn != nil && m.proxySearchGroup() == "" && m.proxySearchQuery() != "" {
 		m.proxies.activeGroup = ""
 		m.proxies.history = nil
 	}
@@ -189,7 +240,11 @@ func (m *Model) focusProxyGroupMember(index int) {
 }
 
 func (m *Model) proxySearchBlock(width int) dashboardBlock {
-	return m.searchField("proxies.search", m.tr("proxies.search_placeholder"), m.proxies.search, width, false)
+	key := "proxies.search_placeholder"
+	if m.proxySearchGroup() != "" {
+		key = "proxies.search_group_placeholder"
+	}
+	return m.searchField("proxies.search", m.tr(key), m.proxies.search, width, false)
 }
 
 func (m *Model) proxySearchRows() int {

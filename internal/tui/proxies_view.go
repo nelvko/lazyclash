@@ -84,7 +84,7 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 	}
 	if len(m.proxies.history) > 0 {
 		button("proxies.back", m.tr("proxies.back"))
-	} else if m.proxiesNarrow() && m.proxies.activeGroup != "" {
+	} else if m.proxyMemberGroup() != "" {
 		button("proxies.directory", m.tr("proxies.directory"))
 	}
 	groups := m.visibleProxyGroups()
@@ -410,6 +410,9 @@ func (m *Model) proxyEmptyMembers(gi int) emptyStateOptions {
 	state := emptyStateOptions{Title: m.tr("proxies.empty_group")}
 	if len(m.snapshot.Groups[gi].All) > 0 && m.proxySearchQuery() != "" {
 		state.Title = m.tr("proxies.search_no_match")
+		if m.proxySearchGroup() != "" {
+			state.Title = m.tr("proxies.search_no_members_match")
+		}
 	}
 	return state
 }

@@ -59,7 +59,7 @@ func TestProxiesSearchOwnsTypingAndShowsNoMatches(t *testing.T) {
 	if m.page != "proxies" || m.quitting || m.menu.open || m.wizard.open || m.proxyTestsRunning() || backend.selections != 0 {
 		t.Fatal("search input leaked through to page or service shortcuts")
 	}
-	if m.proxies.search.Value() != "?q1stTi" || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_match")) {
+	if m.proxies.search.Value() != "?q1stTi" || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_members_match")) {
 		t.Fatalf("search text or no-match state missing: query=%q screen=%s", m.proxies.search.Value(), ansi.Strip(m.screen))
 	}
 	if cursor := m.inputCursor(); cursor == nil {

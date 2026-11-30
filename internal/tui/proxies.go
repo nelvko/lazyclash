@@ -99,6 +99,9 @@ func (m *Model) proxyGroupExpanded(name string) bool {
 	if name == "" {
 		return false
 	}
+	if group := m.proxySearchGroup(); group != "" {
+		return group == name
+	}
 	if m.proxiesNarrow() {
 		return m.proxies.activeGroup == name
 	}
@@ -122,10 +125,10 @@ func (m *Model) expandProxyGroup(name string) {
 	m.proxies.activeGroup = name
 }
 func (m *Model) hasExpandedProxyGroups() bool {
-	if len(m.proxies.history) > 0 {
-		return m.proxies.activeGroup != ""
+	if m.proxySearchGroup() != "" {
+		return true
 	}
-	if m.proxiesNarrow() {
+	if len(m.proxies.history) > 0 || m.proxiesNarrow() {
 		return m.proxies.activeGroup != ""
 	}
 	if m.proxySearchQuery() != "" {
@@ -146,7 +149,7 @@ func (m *Model) proxySort(group string) string {
 }
 func (m *Model) proxySortable(g mihomo.Group) bool {
 	query := m.proxySearchQuery()
-	if m.proxySearchMatchesGroup(query, g) {
+	if m.proxySearchIncludesGroup(query, g) {
 		return len(g.All) > 1
 	}
 	found := false
@@ -393,16 +396,15 @@ func (m *Model) proxyGroups(query string) []int {
 	if m.proxiesDirect() {
 		return nil
 	}
+	if group := m.proxyMemberGroup(); group != "" {
+		if index, _, ok := m.proxyGroup(group); ok {
+			return []int{index}
+		}
+		return nil
+	}
 	var out []int
 	for i, g := range m.snapshot.Groups {
-		if len(m.proxies.history) > 0 || m.proxiesNarrow() && m.proxies.activeGroup != "" {
-			if g.Name != m.proxies.activeGroup {
-				continue
-			}
-		} else if !m.proxyGroupInMode(g.Name) {
-			continue
-		}
-		if query == "" || m.proxiesNarrow() && g.Name == m.proxies.activeGroup || m.proxyGroupMatches(query, g) {
+		if m.proxyGroupInMode(g.Name) && m.proxyGroupMatches(query, g) {
 			out = append(out, i)
 		}
 	}
@@ -411,7 +413,7 @@ func (m *Model) proxyGroups(query string) []int {
 func (m *Model) proxyMembers(g mihomo.Group) []int {
 	indices := make([]int, 0, len(g.All))
 	query := m.proxySearchQuery()
-	all := m.proxySearchMatchesGroup(query, g)
+	all := m.proxySearchIncludesGroup(query, g)
 	for i, node := range g.All {
 		if all || m.proxySearchMatchesNode(query, g.Name, node) {
 			indices = append(indices, i)
@@ -484,14 +486,7 @@ func (m *Model) browseProxyReference(name string) {
 	if !ok || m.proxyReferenceInPath(loc.group, name) {
 		return
 	}
-	if m.proxies.searchReturn != nil {
-		loc.search = m.proxies.searchReturn
-		loc.searchValue = m.proxies.search.Value()
-		loc.searchCollapsed = m.proxies.searchCollapsed
-		m.proxies.searchReturn = nil
-		m.proxies.search.Reset()
-		m.proxies.searchCollapsed = nil
-	}
+	m.suspendProxySearch(&loc)
 	m.proxies.history = append(m.proxies.history, loc)
 	m.locateProxyGroup(gi)
 }
@@ -508,7 +503,7 @@ func (m *Model) visibleCurrentProxyMember(group mihomo.Group) int {
 		return -1
 	}
 	query := m.proxySearchQuery()
-	if !m.proxySearchMatchesGroup(query, group) && !m.proxySearchMatchesNode(query, group.Name, group.Now) {
+	if !m.proxySearchIncludesGroup(query, group) && !m.proxySearchMatchesNode(query, group.Name, group.Now) {
 		return -1
 	}
 	return indexOf(group.All, group.Now)
@@ -545,14 +540,16 @@ func (m *Model) proxyBack() bool {
 			continue
 		}
 		if loc.search != nil || m.proxies.searchReturn != nil {
-			m.proxies.searchReturn = loc.search
-			m.proxies.editing = false
-			m.proxies.search.Blur()
-			m.proxies.search.Reset()
-			m.proxies.search.SetValue(loc.searchValue)
-			m.proxies.searchCollapsed = maps.Clone(loc.searchCollapsed)
+			m.restoreProxySearch(loc)
 		}
 		m.restoreProxyLocation(loc)
+		return true
+	}
+	if group := m.proxySearchGroup(); group != "" {
+		m.closeProxySearch()
+		if index, _, found := m.proxyGroup(group); found {
+			m.collapseRootProxyGroup(index)
+		}
 		return true
 	}
 	if !m.proxyEscapeClosesGroup() {
@@ -573,7 +570,7 @@ func (m *Model) proxyEscapeClosesGroup() bool {
 	if m.proxiesDirect() {
 		return false
 	}
-	if len(m.proxies.history) > 0 || m.proxiesNarrow() && m.proxies.activeGroup != "" {
+	if m.proxyMemberGroup() != "" {
 		return true
 	}
 	if identity := m.proxyFocusIdentity(); identity.group != "" {
@@ -838,9 +835,12 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 	case "proxies.clear":
 		m.proxies.search.Reset()
 		m.proxies.searchCollapsed = nil
-		return m.focusProxySearch()
+		if m.proxies.searchReturn == nil {
+			return m.focusProxySearch()
+		}
+		return m.editProxySearch()
 	case "proxies.collapse_all":
-		if len(m.proxies.history) > 0 {
+		if m.proxyMemberGroup() != "" {
 			return nil
 		}
 		m.proxies.rootOpenScroll = nil
@@ -890,7 +890,7 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 				m.focus = previous
 			}
 		case strings.HasPrefix(id, "group."):
-			if len(m.proxies.history) > 0 {
+			if m.proxyMemberGroup() != "" {
 				m.proxyBack()
 			} else if m.proxyGroupExpanded(g.Name) {
 				m.collapseRootProxyGroup(gi)
@@ -960,8 +960,7 @@ func (m *Model) syncProxies() tea.Cmd {
 	}
 	var searchReturn *proxySearchReturn
 	if modeChanged || sourceChanged && m.proxies.source != "" {
-		searchReturn = m.proxies.searchReturn
-		m.closeProxySearch()
+		searchReturn = m.closeAllProxySearches()
 	}
 	preserve := false
 	var restore *proxyDirectReturn
@@ -1038,6 +1037,9 @@ func (m *Model) pruneProxyGroups() {
 	if m.proxies.activeGroup != "" {
 		if _, _, ok := m.proxyGroup(m.proxies.activeGroup); !ok {
 			if m.page != "proxies" || m.sidebarOpen || strings.HasPrefix(m.focus, "nav.") || len(m.proxies.history) == 0 || !m.proxyBack() {
+				if m.proxySearchGroup() == m.proxies.activeGroup {
+					m.closeProxySearch()
+				}
 				m.proxies.activeGroup = ""
 				m.proxies.history = nil
 			}
