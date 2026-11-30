@@ -143,10 +143,11 @@ func TestInstallCLILocalAndEnvironmentCredentialsAreNotLoggedOrSaved(t *testing.
 func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testing.T) {
 	a, _ := installBackend(t)
 	queries := 0
+	wantPrefix := "https://gh-proxy.org/"
 	a.Resolve = func(ctx context.Context, _ string, cfg downloadnet.Config) (mihomo.Release, error) {
 		queries++
-		if cfg.Method != downloadnet.MethodAccelerated || cfg.Prefix != "https://accelerator.example/proxy/" {
-			t.Fatalf("accelerated flags were not normalized: %+v", cfg)
+		if cfg.Method != downloadnet.MethodAccelerated || cfg.Prefix != wantPrefix {
+			t.Fatalf("download route = %+v, want accelerator %s", cfg, wantPrefix)
 		}
 		return mihomo.Release{Version: "v1.20.0"}, ctx.Err()
 	}
@@ -154,14 +155,20 @@ func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testi
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
-	cmd.SetArgs([]string{"--download-method", "accelerated", "--acceleration-prefix", "https://accelerator.example/proxy///", "--dry-run"})
+	cmd.SetArgs([]string{"--download-method", "accelerated", "--dry-run"})
 	if err := cmd.ExecuteContext(t.Context()); err != nil || queries != 1 {
+		t.Fatalf("preset accelerated dry run failed: queries=%d err=%v", queries, err)
+	}
+	wantPrefix = "https://accelerator.example/proxy/"
+	cmd.SetArgs([]string{"--download-method", "accelerated", "--acceleration-prefix", "https://accelerator.example/proxy///", "--dry-run"})
+	if err := cmd.ExecuteContext(t.Context()); err != nil || queries != 2 {
 		t.Fatalf("accelerated dry run failed: queries=%d err=%v", queries, err)
 	}
 	for _, args := range [][]string{
 		{"--download-method", "unknown"},
 		{"--acceleration-prefix", "https://accelerator.example/"},
 		{"--download-method", "direct", "--acceleration-prefix", "https://accelerator.example/"},
+		{"--download-method", "accelerated", "--acceleration-prefix", ""},
 		{"--download-method", "accelerated", "--acceleration-prefix", "https://private-user:private-pass@accelerator.example/"},
 		{"--download-method", "accelerated", "--acceleration-prefix", "https://accelerator.example/?token=private-token"},
 		{"--download-proxy", "http://proxy.example"},
@@ -180,7 +187,7 @@ func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testi
 			t.Fatalf("unsupported flags were accepted or exposed: args=%q err=%v", args, err)
 		}
 	}
-	if queries != 1 {
+	if queries != 2 {
 		t.Fatal("invalid settings triggered network activity", queries)
 	}
 }

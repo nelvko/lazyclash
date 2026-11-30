@@ -456,9 +456,7 @@ def exercise_network(terminal, output, profile):
     enter_network(terminal)
     terminal.key(b"\x1b[C")  # Direct -> GitHub acceleration
     terminal.wait("Acceleration URL")
-    terminal.key(b"\t")
-    terminal.key(PREFIX.encode("ascii"))
-    terminal.wait(PREFIX)
+    terminal.replace_default_acceleration_url(PREFIX)
     for columns, rows in SIZES:
         mark = len(terminal.text())
         terminal.resize(columns, rows)

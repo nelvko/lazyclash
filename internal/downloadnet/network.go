@@ -108,6 +108,16 @@ func (c Config) Normalized() Config {
 	return c
 }
 
+// WithMethod selects a download method, using the preset accelerator until
+// the user has supplied their own address.
+func (c Config) WithMethod(method string) Config {
+	c.Method = method
+	if method == MethodAccelerated && c.Prefix == "" {
+		c.Prefix = "https://gh-proxy.org/"
+	}
+	return c
+}
+
 // WithRoute applies the selected route and its address. Other saved addresses
 // survive switching modes, and inactive draft fields never enter preferences.
 func (c Config) WithRoute(selected Config) Config {

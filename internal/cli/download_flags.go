@@ -16,7 +16,7 @@ func addDownloadFlags(cmd *cobra.Command) *downloadnet.Config {
 
 func configuredDownload(cmd *cobra.Command, cfg, overrides downloadnet.Config) (downloadnet.Config, error) {
 	if cmd.Flags().Changed("download-method") {
-		cfg.Method = overrides.Method
+		cfg = cfg.WithMethod(overrides.Method)
 	}
 	if cmd.Flags().Changed("acceleration-prefix") {
 		cfg.Prefix = overrides.Prefix

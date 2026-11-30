@@ -321,10 +321,8 @@ def exercise_options(terminal, output, name, labels, args):
     capture(terminal, output, name + "-network-direct", args)
     terminal.key(b"\x1b[C")  # Direct -> GitHub acceleration
     terminal.wait(labels["prefix"])
-    terminal.key(b"\t")
-    prefix = "https://pty.example.invalid/"
-    terminal.key(prefix.encode("ascii"))
-    terminal.wait(prefix)
+    prefix = "https://pty.invalid/"
+    terminal.replace_default_acceleration_url(prefix)
     capture(terminal, output, name + "-network-accelerated", args)
     terminal.key(b"\t")  # Clear address
     terminal.key(b"\t")  # Preview full URL

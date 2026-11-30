@@ -146,11 +146,11 @@ Logs 通过当前 Mihomo 的认证本机控制 API 获取实时事件，默认�
 | 方式 | 连接行为 |
 | --- | --- |
 | 直连 | 请求原始 GitHub 地址，忽略代理环境变量 |
-| GitHub 加速 | 在完整 GitHub URL 前添加填写的 HTTP(S) 前缀 |
+| GitHub 加速 | 在完整 GitHub URL 前添加加速地址，预设为 `https://gh-proxy.org/`，可自定义 |
 | 指定代理 | 通过填写的 HTTP、HTTPS、SOCKS5 或 SOCKS5H 代理访问原始地址 |
 | 环境代理 | 读取 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 和 `NO_PROXY` 等环境变量。检测到代理或已保存此方式时显示 |
 
-只有 GitHub 加速显示可编辑的“加速地址”。前缀去除首尾空格、统一末尾一个 `/`，再直接拼接完整 URL，例如 `https://accelerator.example.invalid/https://github.com/MetaCubeX/mihomo/releases/download/...`；保留内层 `https://`，不整体编码 URL。前缀不接受凭据、查询参数、片段或模板占位符。界面可展开预览，未知私有路径脱敏。不会自动选择公共加速站或修改操作系统网络设置。
+首次选择 GitHub 加速时可直接使用预设地址，以后优先使用已保存的自定义地址。前缀去除首尾空格、统一末尾一个 `/`，再直接拼接完整 URL，例如 `https://gh-proxy.org/https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt`。内层 `https://` 按原样保留。前缀不接受凭据、查询参数、片段或模板占位符。界面可展开预览，未知私有路径脱敏。此设置仅用于 lazyclash 自身的下载请求。
 
 版本文本、安装包探测及下载全部遵循同一方式，没有静默直连回退。环境方式显示是否检测到代理及是否被 NO_PROXY 绕过，诊断不展示代理凭据；每个客户端重新读取环境，localhost/loopback 按规则直连。
 

@@ -65,7 +65,10 @@ func (m *Model) selectDownloadMethod(method string) {
 	w := &m.wizard
 	w.focus = "method-" + method
 	if method != w.draft.Method {
-		w.draft.Method = method
+		w.draft = w.draft.WithMethod(method)
+		if method == downloadnet.MethodAccelerated {
+			w.prefix.SetValue(w.draft.Prefix)
+		}
 		w.previewURL = false
 		m.draftChanged()
 	}

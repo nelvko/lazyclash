@@ -327,6 +327,15 @@ class Terminal:
                     return
         raise AssertionError("Current PTY screen has no clickable text: " + label)
 
+    def replace_default_acceleration_url(self, address):
+        default = "https://gh-proxy.org/"
+        self.wait(default)
+        self.key(b"\t")  # Move from the selected method to its address.
+        self.key(b"\x05x")  # Appending confirms the URL is an editable value.
+        self.wait(default + "x")
+        self.key(b"\x15" + address.encode("ascii"))
+        self.wait(address)
+
     def local_ready(self, source):
         # The initial footer may paint before the asynchronous state read ends.
         # Wait for the ready preparation view before sending its local shortcut.
@@ -426,9 +435,7 @@ def main():
                 terminal.wait(label)
             terminal.key(b"\x1b[C")  # Direct -> GitHub acceleration
             terminal.wait("Acceleration URL")
-            terminal.key(b"\t")
-            terminal.key(b"https://accelerator.example.invalid/")
-            terminal.wait("https://accelerator.example.invalid/")
+            terminal.replace_default_acceleration_url("https://accelerator.example.invalid/")
             terminal.key(b"\x1b")
             terminal.wait_absent("Acceleration URL")
 
