@@ -161,7 +161,7 @@ func (m *Model) renderWebsiteList(base string) (string, []hitRegion) {
 		allID = "website.all"
 	}
 	footer := m.profileButtons([]profileButton{{id: "website.back", label: m.tr("dashboard.website.back")}}, inner, modalBackground)
-	testAll := m.profileButtons([]profileButton{{id: allID, label: "⚡︎ " + m.tr("dashboard.website.all"), primary: true}}, inner, modalBackground)
+	testAll := m.profileButtons([]profileButton{{id: allID, label: iconTestAll + " " + m.tr("dashboard.website.all"), primary: true}}, inner, modalBackground)
 	if gap := inner - ansi.StringWidth(footer.lines[0]) - ansi.StringWidth(testAll.lines[0]); gap >= 1 {
 		footer = joinDashboardBlocks(gap, footer, testAll)
 	} else {

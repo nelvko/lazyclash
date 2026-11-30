@@ -21,6 +21,7 @@ MODES = ("rule", "global", "direct")
 DISCLOSURE_COLLAPSED = "⌄"
 DISCLOSURE_EXPANDED = "⌃"
 ENTER_PROXY_GROUP = "→"
+TEST_GROUP_ICON = "⚡︎"
 GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
 GROUP_TRAILING = re.compile(rf"(?P<count>\d+)[ \t]+(?P<icon>[{GROUP_ICONS}])[ \t]*$")
 CARD_META = re.compile(r"Shadowsocks|Trojan|VLESS|Hysteria2|VMess|(?:Selector|URLTest|Fallback|LoadBalance|Relay) · |\bDirect\b|\bReject\b")
@@ -341,9 +342,9 @@ def assert_header_hover(terminal, name, words, profile):
     assert trailing and y > 0, "header lacks right-aligned count and disclosure"
     cells = terminal.screen.cells[y]
     points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (cell_offset(cells, trailing.start("count")), y)]
-    for key in ("proxies.sort.delay", "proxies.test_group"):
-        button_offset = line.find(words[key])
-        assert button_offset >= 0, "expanded header lost its action: " + words[key]
+    for label in (words["proxies.sort.delay"], TEST_GROUP_ICON):
+        button_offset = line.find(label)
+        assert button_offset >= 0, "expanded header lost its action: " + label
         points.append((cell_offset(cells, button_offset), y))
     sort_start = line.index(words["proxies.sort.delay"])
     face_start = cell_offset(cells, sort_start) - 2
@@ -351,6 +352,9 @@ def assert_header_hover(terminal, name, words, profile):
     sort_suffix = re.match(r" +\S", line[value_end:])
     assert sort_suffix, "sort control lacks a disclosure glyph"
     face_end = cell_offset(cells, value_end + sort_suffix.end() - 1) + 3
+    icon_offset = line.index(TEST_GROUP_ICON)
+    icon_x = cell_offset(cells, icon_offset)
+    icon_end = cell_offset(cells, icon_offset + len(TEST_GROUP_ICON)) + 1
     hover_cell(terminal, 0, 0)
     normal = terminal.screen.styles[y - 1][left][1]
     first_x, first_y = min((candidate_position(terminal, member) for member in MEMBERS), key=lambda p: (p[1], p[0]))
@@ -375,11 +379,14 @@ def assert_header_hover(terminal, name, words, profile):
             continue
         hover = terminal.screen.styles[y - 1][left][1]
         assert hover != normal, "header padding did not receive hover background"
+        icon_bg = terminal.screen.styles[y][icon_x][1]
+        assert (icon_bg != hover) == ((hx, hy) == (icon_x, y)), "test icon did not highlight independently"
         for row in (y - 1, y, y + 1):
             for column in range(left, right):
                 if row == y and face_start <= column < face_end:
                     continue  # The dropdown has its own button surface.
-                assert terminal.screen.styles[row][column][1] == hover, "header hover surface has an uncolored gap at %d,%d" % (column, row)
+                expected_bg = icon_bg if row == y and icon_x - 1 <= column < icon_end else hover
+                assert terminal.screen.styles[row][column][1] == expected_bg, "header hover surface has an uncolored gap at %d,%d" % (column, row)
         assert terminal.screen.styles[y + 2][first_x][1] == normal, "card edge shares header hover"
 
 
@@ -1008,7 +1015,7 @@ def exercise_groups(preview, binary, output, args):
 
         wheel_body(terminal)
         terminal.wait(group_label)
-        assert not group_has_action(terminal, "PROXY", words["proxies.test_group"]), "sticky label appeared with the heading still visible"
+        assert not group_has_action(terminal, "PROXY", TEST_GROUP_ICON), "sticky label appeared with the heading still visible"
         assert candidate_position(terminal, "US 01")[1] > 0, "sticky label appeared without the group's nodes"
         preview.capture(terminal, output, "sticky-scrolled-120x25", args)
         wheel_body(terminal, down=False)
@@ -1057,16 +1064,16 @@ def exercise_groups(preview, binary, output, args):
         assert group_has_action(terminal, "AUTO", words["proxies.sort.name"]), "sorting PROXY replaced AUTO's name sort"
         preview.capture(terminal, output, "multiple-expanded-independent-sort", args)
 
-        group_action(terminal, "PROXY", words["proxies.test_group"])
+        group_action(terminal, "PROXY", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6), "PROXY test did not start")
-        group_action(terminal, "AUTO", words["proxies.test_group"])
+        group_action(terminal, "AUTO", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4) and not group_progress(terminal, words, "PROXY", 6), "cross-group testing did not transfer the active round")
         preview.capture(terminal, output, "cross-group-testing", args)
         wait_until(terminal, lambda: group_has_action(terminal, "AUTO", words["proxies.test.done"] % (4, 4)), "AUTO testing did not finish")
         terminal.settle()
         assert "777 ms" not in terminal.screen.text(), "old group test generation published a late result"
 
-        group_action(terminal, "PROXY", words["proxies.test_group"])
+        group_action(terminal, "PROXY", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6), "second PROXY test did not start")
         collapse_all(terminal, words)
         assert all(group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_COLLAPSED) for name in ("PROXY", "AUTO")), "collapse all left a group open"
@@ -1075,6 +1082,12 @@ def exercise_groups(preview, binary, output, args):
         terminal.settle()
         assert "777 ms" not in terminal.screen.text(), "collapse all admitted an old generation's result"
         preview.capture(terminal, output, "all-collapsed-testing-complete", args)
+        group_action(terminal, "AUTO", TEST_GROUP_ICON)
+        wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4), "collapsed group's test button did not start a round")
+        assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "testing a collapsed group expanded it"
+        group_action(terminal, "AUTO", words["proxies.cancel_test"])
+        wait_until(terminal, lambda: not group_progress(terminal, words, "AUTO", 4), "could not cancel from the collapsed header")
+        assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "canceling expanded the group"
         terminal.exit()
         calls = json.loads(report.read_text())
         assert calls["selections"] == 0 and calls["modes"] == 0, calls

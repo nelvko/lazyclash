@@ -1,6 +1,10 @@
 package tui
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/nelvko/lazyclash/internal/mihomo"
+)
 
 func (m *Model) proxiesContextHelp() string {
 	tr := m.tr
@@ -40,7 +44,7 @@ func (m *Model) proxiesContextHelp() string {
 	if control == "testGroup" {
 		if ok && m.proxies.testing && m.proxies.testGroup == group.Name {
 			control = "cancelTest"
-		} else if !ok || !m.proxyGroupHasTestAction(group.Name) {
+		} else if !ok || !m.proxyGroupHasTestAction(group) {
 			control = ""
 		}
 	}
@@ -86,7 +90,7 @@ func (m *Model) proxiesContextHelp() string {
 		}
 		if m.proxies.testing && m.proxies.testGroup == group.Name {
 			hints = append(hints, tr("navigation.proxies.cancelTestKey"))
-		} else if m.proxyGroupHasTestAction(group.Name) {
+		} else if m.proxyGroupHasTestAction(group) {
 			hints = append(hints, tr("navigation.proxies.testKey"))
 		}
 	}
@@ -94,16 +98,12 @@ func (m *Model) proxiesContextHelp() string {
 	return strings.Join(hints, " · ")
 }
 
-func (m *Model) proxyGroupHasTestAction(name string) bool {
+func (m *Model) proxyGroupHasTestAction(group mihomo.Group) bool {
 	if _, supported := m.backend.(proxyDelayBackend); !supported {
 		return false
 	}
-	_, group, ok := m.proxyGroup(name)
-	if !ok {
-		return false
-	}
 	for _, node := range group.All {
-		if m.proxyTestable(name, node) {
+		if m.proxyTestable(group.Name, node) {
 			return true
 		}
 	}

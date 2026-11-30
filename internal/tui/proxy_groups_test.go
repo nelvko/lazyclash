@@ -163,6 +163,30 @@ func TestProxiesSortButtonOnlyChangesItsOwnGroup(t *testing.T) {
 	}
 }
 
+func TestProxiesTestAndCancelFromCollapsedDirectory(t *testing.T) {
+	for _, width := range []int{160, 80} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m, _ := proxiesModel(t, width, 40)
+			setProxyTestGroup(&m, "")
+			m.layout()
+			test := findTarget(t, m, "proxies.test.1")
+			row := strings.Split(m.screen, "\n")[test.Y]
+			if face := strings.TrimSpace(ansi.Strip(ansi.Cut(row, test.X, test.X+test.W))); face != iconTestAll {
+				t.Fatalf("collapsed test action displays %q, want %q", face, iconTestAll)
+			}
+			m, cmd := click(m, test)
+			defer m.stopProxyTests()
+			if cmd == nil || !m.proxies.testing || m.proxies.testGroup != "AUTO" || m.focus != test.ID || m.hasExpandedProxyGroups() {
+				t.Fatalf("click did not test the collapsed group in place: group=%s focus=%s", m.proxies.testGroup, m.focus)
+			}
+			m, _ = update(m, special(tea.KeyEnter))
+			if m.proxies.testing || m.proxies.testStatus != "canceled" || m.hasExpandedProxyGroups() {
+				t.Fatalf("Enter did not cancel the test in place: testing=%v status=%s", m.proxies.testing, m.proxies.testStatus)
+			}
+		})
+	}
+}
+
 func TestProxiesTestButtonsBindTheOwnerAndCancelPreviousGroup(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 70)
 	m.expandProxyGroup("AUTO")

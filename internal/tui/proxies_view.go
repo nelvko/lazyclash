@@ -189,8 +189,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	testValue := ""
 	testing := m.proxies.testGroup == g.Name && m.proxies.testing
 	showResult := m.proxies.testGroup == g.Name && m.proxies.testStatusVisible
-	if testing || showResult || expanded && m.proxyGroupHasTestAction(g.Name) {
-		label := m.tr("proxies.test_group")
+	if testing || showResult || m.proxyGroupHasTestAction(g) {
+		label := iconTestAll
 		switch {
 		case testing:
 			label = fmt.Sprintf("%s %d/%d", m.tr("proxies.cancel_test"), m.proxies.completed, m.proxies.total)
@@ -199,6 +199,9 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		}
 		o := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
 		o.Kind, o.Compact, o.Disabled = buttonText, width < 52, m.busy || m.quitting
+		if !testing && !showResult {
+			o.Kind, o.Compact = buttonIcon, true
+		}
 		testValue = renderButton(label, o)
 		testBudget := actionBudget
 		if sortable {

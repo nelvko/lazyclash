@@ -129,7 +129,7 @@ func (o dashboardOptions) paintWebsiteDropArrow(card *dashboardBlock, width int,
 func overviewWebsiteHeading(o dashboardOptions, width int) dashboardBlock {
 	title := overviewHeading(o, o.Locale.T("dashboard.website.title"))
 	add := overviewControlButton{id: "website.add", label: "＋", enabled: !o.Busy}
-	all := overviewControlButton{id: "website.all", label: "⚡︎"}
+	all := overviewControlButton{id: "website.all", label: iconTestAll}
 	all.enabled = o.websiteTestsAvailable() && len(o.websites) > 0 && (o.websiteTests.canTestAll(o.websites) || o.Focus == all.id)
 	// Reserve the overflow action's space even when hidden. Crossing the
 	// two-row limit must not move the neighboring cards on compact terminals.

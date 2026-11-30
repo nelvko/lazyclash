@@ -5,6 +5,7 @@ const (
 	iconExpanded        = "⌃"
 	iconFocus           = "›"
 	iconEnterProxyGroup = "→"
+	iconTestAll         = "⚡︎"
 )
 
 func disclosureIcon(expanded bool) string {
