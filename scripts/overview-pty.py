@@ -596,7 +596,7 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     terminal.wait("203.0.113.17")
     terminal.wait(title)
     terminal.settle()
-    assert "⠿" not in terminal.screen.text(), terminal.screen.text()
+    assert "⣶" not in terminal.screen.text(), terminal.screen.text()
     for name in ("GitHub", "Google", "Cloudflare"):
         website_status_point(terminal, name, test)
     sites = [text_point(terminal, name) for name in ("GitHub", "Google", "Cloudflare")]
@@ -746,13 +746,10 @@ def website_order(terminal, names):
     return sorted(names, key=lambda name: text_point(terminal, name)[::-1])
 
 
-def website_marker(terminal, name):
-    x, y = text_point(terminal, name)
-    return "".join(terminal.screen.cells[y][x-2:x]).strip()
-
-
 def assert_website_grip(terminal, name):
-    assert website_marker(terminal, name) == "⠿" and terminal.screen.text().count("⠿") == 1, terminal.screen.text()
+    x, y = text_point(terminal, name)
+    assert terminal.screen.cells[y][x-2:x] == ["⣶", " "], terminal.screen.text()
+    assert terminal.screen.text().count("⣶") == 1, terminal.screen.text()
 
 
 def hover_website_grip(preview, terminal, name):
@@ -765,6 +762,7 @@ def hover_website_grip(preview, terminal, name):
         mouse_event(terminal, 35, (x+offset, y), "M")
         terminal.settle()
         assert_website_grip(terminal, name)
+        assert text_point(terminal, name) == (x, y), terminal.screen.text()
         assert terminal.screen.styles[y][x:x+width] == idle, (
             name, offset, "name style changed", idle, terminal.screen.styles[y][x:x+width])
         assert terminal.screen.styles[y][x-2][1] == idle[0][1], (name, offset, "grip highlighted")
@@ -789,7 +787,7 @@ def hover_website_result(preview, terminal, name, status, profile, focused):
         assert gutter_style[0] == terminal_website_color(preview, profile, "f9ae58", 215)
     mouse_event(terminal, 35, (x, y), "M")
     terminal.settle()
-    assert "⠿" not in screen.text(), screen.text()
+    assert "⣶" not in screen.text(), screen.text()
     assert screen.cells[y][gutter] == marker and screen.styles[y][gutter] == gutter_style, screen.text()
     assert screen.styles[y][x:x+width] == before, (name, status, before, screen.styles[y][x:x+width])
     assert not any(style[3] for style in before)
@@ -810,7 +808,7 @@ def hover_website_lightning(preview, terminal, name, profile, *, focused=False, 
         before = screen.styles[y][x]
         mouse_event(terminal, 35, point, "M")
         terminal.settle()
-        assert "⠿" not in screen.text(), screen.text()
+        assert "⣶" not in screen.text(), screen.text()
         assert screen.styles[y][x][1:] == before[1:], (name, point, screen.styles[y][x], before)
         if marker is not None:
             assert screen.cells[y][marker] == "›", screen.text()

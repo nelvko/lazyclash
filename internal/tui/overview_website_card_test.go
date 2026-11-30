@@ -38,7 +38,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 			if !hasAction(card.targets, "website.all") || !hasAction(card.targets, "website.add") {
 				t.Fatalf("width %d: missing card actions", width)
 			}
-			if strings.Count(view, "⚡︎") != 1 || strings.Count(view, "＋") != 1 || strings.Contains(view, "⠿") {
+			if strings.Count(view, "⚡︎") != 1 || strings.Count(view, "＋") != 1 || strings.Contains(view, "⣶") {
 				t.Fatalf("width %d: incorrect header or site-name glyphs", width)
 			}
 			var add, all hitRegion
@@ -292,7 +292,7 @@ func TestWebsiteResultIsOnlyKeyboardActionAndNeverOverlapsName(t *testing.T) {
 		o.websites, o.Focus, o.Hover = []app.Website{site}, "", overviewWebsiteDragID(site)
 		cell := o.websiteCell(site, width, panel)
 		if len(cell.targets) != 2 || cell.targets[0].ID != overviewWebsiteDragID(site) || cell.targets[1].ID != websiteActionID(site) || cell.targets[1].Y != 1 ||
-			strings.Contains(ansi.Strip(cell.lines[0]), "⠿") {
+			strings.Contains(ansi.Strip(cell.lines[0]), "⣶") {
 			t.Fatalf("width %d: a lone site name must have a separate context-menu target: %+v", width, cell)
 		}
 		o.websites = []app.Website{site, other}
@@ -301,7 +301,7 @@ func TestWebsiteResultIsOnlyKeyboardActionAndNeverOverlapsName(t *testing.T) {
 		name, result := cell.targets[0], cell.targets[1]
 		line := ansi.Strip(cell.lines[result.Y])
 		label := ansi.Strip(ansi.Cut(line, result.X, result.X+result.W))
-		if name.ID != overviewWebsiteDragID(site) || result.ID != o.Focus || regionsOverlap(name, result) || strings.Contains(cell.lines[0], "⠿") ||
+		if name.ID != overviewWebsiteDragID(site) || result.ID != o.Focus || regionsOverlap(name, result) || strings.Contains(cell.lines[0], "⣶") ||
 			!strings.Contains(ansi.Cut(line, 0, result.X), iconFocus) || label != iconTestAll || result.W != ansi.StringWidth(iconTestAll) {
 			t.Fatalf("width %d: name and focused test faces mismatch: %+v", width, cell)
 		}
@@ -451,10 +451,10 @@ func TestWebsiteNameHoverExtendsItsMouseTargetToTheGrip(t *testing.T) {
 		hit := findTarget(t, Model{targets: hovered.targets}, name.ID)
 		line := terminalTheme(hovered.lines[0], profile)
 		if hit.X != name.X-2 || hit.X+hit.W != name.X+name.W || hit.Y != name.Y || hit.H != name.H ||
-			ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W)) != "⠿ "+sites[0].Name {
+			ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W)) != "⣶ "+sites[0].Name {
 			t.Fatalf("%v: visible grip, space and name must share one mouse target: %+v", profile, hit)
 		}
-		if profile == colorprofile.TrueColor && !strings.Contains(line, themed("⠿", muted, panel, false)) {
+		if profile == colorprofile.TrueColor && !strings.Contains(line, themed("⣶", muted, panel, false)) {
 			t.Fatal("the idle hover grip should use the muted color")
 		}
 		screen := uv.NewScreenBuffer(24, 2)
@@ -473,8 +473,28 @@ func TestWebsiteNameHoverExtendsItsMouseTargetToTheGrip(t *testing.T) {
 		}
 		o.Busy = true
 		busy := o.websiteCell(sites[0], 24, panel)
-		if strings.Contains(busy.lines[0], "⠿") || hasAction(busy.targets, name.ID) {
+		if strings.Contains(busy.lines[0], "⣶") || hasAction(busy.targets, name.ID) {
 			t.Fatal("a busy card offered drag interaction")
+		}
+	}
+}
+
+func TestWebsiteGripNeedsRoomForItsSpacer(t *testing.T) {
+	sites := app.DefaultWebsites()
+	for _, width := range []int{3, 4, 5} {
+		o := dashboardOptions{websites: sites}
+		name := overviewWebsiteDragID(sites[0])
+		idle := o.websiteCell(sites[0], width, panel)
+		o.Hover = name
+		hovered := o.websiteCell(sites[0], width, panel)
+		if width < 5 {
+			if !slices.Equal(hovered.lines, idle.lines) || !slices.Equal(hovered.targets, idle.targets) {
+				t.Fatalf("width %d: showing the grip without a spacer changed the name or its target", width)
+			}
+			continue
+		}
+		if label := ansi.Strip(hovered.lines[0]); !strings.HasPrefix(label, "⣶ ") {
+			t.Fatalf("width %d: grip and spacer missing from %q", width, label)
 		}
 	}
 }
@@ -562,11 +582,11 @@ func TestWebsiteDragMarkersPointIntoTheTargetWithoutMovingControls(t *testing.T)
 			if hasAction(card.targets, overviewWebsiteDragID(source)) {
 				wantGrips = 1
 				name := findTarget(t, m, overviewWebsiteDragID(source))
-				if grip := ansi.Strip(ansi.Cut(card.lines[name.Y], name.X, name.X+2)); grip != "⠿ " {
+				if grip := ansi.Strip(ansi.Cut(card.lines[name.Y], name.X, name.X+2)); grip != "⣶ " {
 					t.Fatalf("source grip = %q", grip)
 				}
 			}
-			if strings.Count(view, "⠿") != wantGrips {
+			if strings.Count(view, "⣶") != wantGrips {
 				t.Fatal("only the visible drag source should show a grip")
 			}
 			if tc.direction == "" {

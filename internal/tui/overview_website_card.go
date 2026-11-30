@@ -157,7 +157,10 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	surface, style := background, lipgloss.NewStyle()
 	source := o.websiteDrag.source == site
 	hovered := !o.websiteDrag.active() && !o.Busy && o.Hover == dragID && len(o.websites) > 1
-	marker := dragGrip("⠿", source, hovered, background, o.Dim)
+	marker := ""
+	if inset == 2 {
+		marker = dragGrip("⣶", source, hovered, background, o.Dim)
+	}
 	switch {
 	case source:
 		surface, style = selectionBackground, style.Bold(true)
@@ -172,7 +175,7 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	b := dashboardBlock{lines: []string{cellPad(face, width)}}
 	if !o.Busy && nameWidth > 0 {
 		hit := hitRegion{ID: dragID, X: nameStart, W: nameWidth, H: 1}
-		if marker != "" && inset > 0 {
+		if marker != "" {
 			hit.X, hit.W = markerStart, inset+nameWidth
 		}
 		b.targets = append(b.targets, hit)
