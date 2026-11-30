@@ -6,9 +6,9 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// renderTooltip paints beside the visible anchor, leaving its own row exposed
-// so the pointer can stay on the icon. Notifications keep their foreground.
-func (m *Model) renderTooltip(content string, anchor hitRegion, bottom int, notifications []notificationOverlay) (string, hitRegion) {
+// renderTooltip leaves the anchor exposed so the pointer can stay on it.
+// Notifications keep their foreground.
+func (m *Model) renderTooltip(content string, anchor hitRegion, top, bottom int, notifications []notificationOverlay) (string, hitRegion) {
 	edge, background := 0, tooltipBackground
 	if m.lowColor() {
 		edge, background = 1, raised
@@ -16,15 +16,22 @@ func (m *Model) renderTooltip(content string, anchor hitRegion, bottom int, noti
 	inset := 1 + edge // Always leave one padding cell between the text and either side.
 	contentWidth := min(lipgloss.Width(content), 48, m.width-2*inset)
 	bottom = min(bottom, m.height)
-	anchor, visible := clipRegion(anchor, 0, 0, m.width, bottom)
+	alignText := !anchor.tip.textAnchor.Empty()
+	if alignText {
+		textRect := anchor.tooltipTextRect()
+		anchor = hitRegion{X: textRect.Min.X, Y: textRect.Min.Y, W: textRect.Dx(), H: textRect.Dy()}
+	}
+	anchor, visible := clipRegion(anchor, 0, top, m.width, bottom-top)
 	if !visible || contentWidth < 1 {
 		return m.screen, hitRegion{}
 	}
 
 	width := contentWidth + 2*inset
 	x := min(anchor.X, m.width-width)
+	if alignText {
+		x = min(max(0, anchor.X-inset), m.width-width)
+	}
 	anchorBottom := anchor.Y + anchor.H
-	top := 0
 	for _, card := range notifications {
 		r := card.Bounds
 		if regionsOverlap(anchor, r) {
@@ -49,7 +56,7 @@ func (m *Model) renderTooltip(content string, anchor hitRegion, bottom int, noti
 	}
 	height := bodyRows + 2*edge
 	y := anchorBottom
-	if height > below {
+	if height > below || alignText && height <= above {
 		y = anchor.Y - height
 	}
 	bounds := hitRegion{X: x, Y: y, W: width, H: height}

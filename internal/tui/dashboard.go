@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"image"
 	"strings"
 	"time"
 
@@ -310,9 +311,11 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 		bodyHit := r
 		r.X += g.x
 		r.Y += g.y - scroll
-		if r, ok := clipRegion(r, g.x, g.y+pinned, g.width, g.height-pinned); ok {
+		r, visible := clipRegion(r, g.x, g.y+pinned, g.width, g.height-pinned)
+		if visible {
 			add(r)
-		} else if tipsEnabled && bodyHit.tip.text != "" && bodyHit.tip.owner == o.Focus {
+		}
+		if tipsEnabled && (!visible || r.tip.text == "") && bodyHit.tip.text != "" && bodyHit.tip.owner == o.Focus {
 			o.tooltips.offscreen = bodyHit
 		}
 	}
@@ -442,6 +445,14 @@ func clipRegion(r hitRegion, x, y, w, h int) (hitRegion, bool) {
 	r.W, r.H = right-r.X, bottom-r.Y
 	if r.X != original.X || r.Y != original.Y || r.W != original.W || r.H != original.H {
 		r.InputWidth = 0
+		if !r.tip.textAnchor.Empty() {
+			visible := original.tooltipTextRect().Intersect(image.Rectangle{Min: image.Pt(r.X, r.Y), Max: image.Pt(right, bottom)})
+			if visible.Empty() {
+				r.tip = tooltipBinding{}
+			} else {
+				r.tip.textAnchor = visible.Sub(image.Pt(r.X, r.Y))
+			}
+		}
 	}
 	return r, r.W > 0 && r.H > 0
 }

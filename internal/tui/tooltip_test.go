@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"image"
 	"strings"
 	"testing"
 
@@ -36,35 +37,35 @@ func TestTooltipHoverDelayAndKeyboardOwnership(t *testing.T) {
 		{ID: first.id(), tip: first, W: 1, H: 1},
 		{ID: second.id(), tip: second, X: 4, W: 1, H: 1},
 	}}
-	if tip.motion(first.id()) == nil || tip.open != "" {
+	if tip.motion(first.id(), image.Pt(0, 0)) == nil || tip.open != "" {
 		t.Fatal("entering the icon should arm one timer")
 	}
 	stale := tip.generation
-	if tip.motion(first.id()) != nil || tip.generation != stale {
+	if tip.motion(first.id(), image.Pt(0, 0)) != nil || tip.generation != stale {
 		t.Fatal("repeated motion over the icon rescheduled its timer")
 	}
-	tip.motion("")
-	tip.motion(first.id())
+	tip.motion("", image.Pt(2, 0))
+	tip.motion(first.id(), image.Pt(0, 0))
 	if tip.showAfterDelay(stale) {
 		t.Fatal("re-entering an icon accepted an older timer")
 	}
 	if !tip.showAfterDelay(tip.generation) || tip.open != first.id() {
 		t.Fatal("dwelling on an icon did not open its tooltip")
 	}
-	tip.motion("")
+	tip.motion("", image.Pt(2, 0))
 	if tip.open != "" {
 		t.Fatal("leaving the icon kept a mouse tooltip open")
 	}
 	tip.key("f1", first.owner)
-	tip.motion(second.id())
+	tip.motion(second.id(), image.Pt(4, 0))
 	stale = tip.generation
-	tip.motion(first.id())
+	tip.motion(first.id(), image.Pt(0, 0))
 	tip.showAfterDelay(stale)
-	tip.motion("")
+	tip.motion("", image.Pt(2, 0))
 	if !tip.keyboard || tip.open != first.id() {
 		t.Fatal("passing another icon stole the keyboard tooltip")
 	}
-	tip.motion(second.id())
+	tip.motion(second.id(), image.Pt(4, 0))
 	tip.showAfterDelay(tip.generation)
 	if tip.keyboard || tip.open != second.id() {
 		t.Fatal("dwelling on another icon did not switch to its explanation")

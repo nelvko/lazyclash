@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"image"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestTooltipSurfacePlacement(t *testing.T) {
 			if tc.toast.W > 0 {
 				notifications = []notificationOverlay{{Bounds: tc.toast}}
 			}
-			screen, bounds := m.renderTooltip("说明", tc.anchor, m.height, notifications)
+			screen, bounds := m.renderTooltip("说明", tc.anchor, 0, m.height, notifications)
 			if bounds != tc.want {
 				t.Fatalf("expected %+v, got %+v", tc.want, bounds)
 			}
@@ -43,6 +44,35 @@ func TestTooltipSurfacePlacement(t *testing.T) {
 				if row != want {
 					t.Fatalf("row %d: got %q, want %q", y, row, want)
 				}
+			}
+		})
+	}
+}
+
+func TestTooltipSurfacePlacementAtName(t *testing.T) {
+	m := Model{width: 20, height: 10, colorProfile: colorprofile.TrueColor}
+	m.screen = strings.TrimSuffix(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height), "\n")
+	for _, tc := range []struct {
+		name  string
+		x, y  int
+		toast hitRegion
+		want  hitRegion
+	}{
+		{"above the name", 4, 5, hitRegion{}, hitRegion{X: 5, Y: 5, W: 6, H: 1}},
+		{"below at body top", 4, 1, hitRegion{}, hitRegion{X: 5, Y: 3, W: 6, H: 1}},
+		{"below an overlapping toast", 4, 5, hitRegion{X: 5, Y: 5, W: 6, H: 1}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
+		{"clamp at the right edge", 15, 5, hitRegion{}, hitRegion{X: 14, Y: 5, W: 6, H: 1}},
+		{"within the body at the bottom", 4, 7, hitRegion{}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			anchor := hitRegion{X: tc.x, Y: tc.y, W: 5, H: 4, tip: tooltipBinding{textAnchor: image.Rect(2, 1, 5, 2)}}
+			var notifications []notificationOverlay
+			if tc.toast.W > 0 {
+				notifications = []notificationOverlay{{Bounds: tc.toast}}
+			}
+			_, bounds := m.renderTooltip("说明", anchor, 2, 9, notifications)
+			if bounds != tc.want {
+				t.Fatalf("expected %+v, got %+v", tc.want, bounds)
 			}
 		})
 	}
@@ -68,7 +98,7 @@ func TestTooltipFrameMatchesTerminalPalette(t *testing.T) {
 			// One row remains below this icon before the footer.
 			anchor := hitRegion{X: 10, Y: 4, W: 1, H: 1}
 			var bounds hitRegion
-			m.screen, bounds = m.renderTooltip("说明", anchor, m.height-1, nil)
+			m.screen, bounds = m.renderTooltip("说明", anchor, 0, m.height-1, nil)
 			want := hitRegion{X: 6, Y: 5, W: 6, H: 1}
 			lines := []string{" 说明 "}
 			if tc.framed {
@@ -105,7 +135,7 @@ func TestTooltipSurfaceRewrapsStyledGraphemesOnResize(t *testing.T) {
 	anchor := hitRegion{W: 1, H: 1}
 	for _, width := range []int{24, 10} {
 		m.width = width
-		screen, bounds := m.renderTooltip(content, anchor, m.height, nil)
+		screen, bounds := m.renderTooltip(content, anchor, 0, m.height, nil)
 		assertCanvas(t, screen, m.width, m.height)
 		cells := uv.NewScreenBuffer(m.width, m.height)
 		cells.Method = ansi.GraphemeWidth
@@ -129,7 +159,7 @@ func TestTooltipSurfaceRewrapsStyledGraphemesOnResize(t *testing.T) {
 	}
 
 	m.width, m.height = 10, 2
-	screen, bounds := m.renderTooltip(content, anchor, m.height, nil)
+	screen, bounds := m.renderTooltip(content, anchor, 0, m.height, nil)
 	assertCanvas(t, screen, m.width, m.height)
 	if bounds.H != 1 || !strings.Contains(ansi.Strip(screen), "…") {
 		t.Fatalf("expected clipped text in a single row:\n%s", ansi.Strip(screen))

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image"
 	"iter"
 	"strconv"
 	"strings"
@@ -473,14 +474,15 @@ type proxyNodeLayout struct {
 	delayEnabled, referenceEnabled bool
 }
 
+const proxyNodeInset = 2 // The rail and keyboard focus marker occupy the left inset.
+
 func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
-	const inset = 2 // the left inset holds the selection rail and keyboard focus marker
 	const gap = 1
 	group := m.snapshot.Groups[gi]
 	node := group.All[ni]
-	rightPad := min(inset, max(0, width-inset))
+	rightPad := min(proxyNodeInset, max(0, width-proxyNodeInset))
 	right := width - rightPad
-	contentWidth := max(0, right-inset)
+	contentWidth := max(0, right-proxyNodeInset)
 	layout := proxyNodeLayout{
 		card:      hitRegion{ID: fmt.Sprintf("node.%d.%d", gi, ni), W: width, H: proxyCardHeight(padding)},
 		nameWidth: contentWidth, metaWidth: contentWidth,
@@ -556,7 +558,10 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	color := proxyNodeForeground(layout.color, emphasized)
 	name := clean(node)
 	if layout.nameWidth > 0 && ansi.StringWidth(name) > layout.nameWidth {
-		layout.card.tip = tooltipBinding{owner: id, text: name}
+		layout.card.tip = tooltipBinding{
+			owner: id, text: name,
+			textAnchor: image.Rect(proxyNodeInset, padding, proxyNodeInset+layout.nameWidth, padding+1),
+		}
 	}
 	nameLabel := lipgloss.NewStyle().Bold(true).Render(name)
 	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(nameLabel, layout.nameWidth), text, surface, false)

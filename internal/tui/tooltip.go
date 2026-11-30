@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"image"
 	"strings"
 	"time"
 
@@ -14,13 +15,18 @@ const (
 	tooltipPrefix = "tooltip:"
 )
 
-// The owner is the control's focus ID. The anchor can be its icon or the action itself.
+// The owner is the control's focus ID. A text anchor narrows both hover and placement.
 type tooltipBinding struct {
 	owner, text string
-	onFocus     bool // Show immediately when keyboard navigation reaches this action.
+	onFocus     bool            // Show immediately when keyboard navigation reaches this action.
+	textAnchor  image.Rectangle // Relative to the hit region.
 }
 
 func (b tooltipBinding) id() string { return tooltipPrefix + b.owner }
+
+func (r hitRegion) tooltipTextRect() image.Rectangle {
+	return r.tip.textAnchor.Add(image.Pt(r.X, r.Y))
+}
 
 func (b tooltipBinding) label(label string, o dashboardOptions, surface string, width int) dashboardBlock {
 	lines := strings.Split(lipgloss.Wrap(label+" "+tooltipIcon, max(1, width), "/"), "\n")
@@ -87,8 +93,11 @@ func (t *tooltipState) dismiss() {
 
 // A deliberate hover over a different icon can replace a keyboard tooltip.
 // Passing over it briefly leaves the keyboard tooltip open.
-func (t *tooltipState) motion(hover string) tea.Cmd {
+func (t *tooltipState) motion(hover string, point image.Point) tea.Cmd {
 	hit := tooltipAnchor(t.anchors, hover)
+	if !hit.tip.textAnchor.Empty() && !point.In(hit.tooltipTextRect()) {
+		hit = hitRegion{}
+	}
 	if t.pointer == hit {
 		return nil
 	}

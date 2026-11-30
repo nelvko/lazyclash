@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -119,6 +120,7 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 			m.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks"}
 			m.snapshot.Proxies[fits] = mihomo.Proxy{Name: fits, Type: "Shadowsocks"}
 			m.focus = "node.0.0"
+			m.colorProfile, m.noColor = colorprofile.TrueColor, false
 			m.layout()
 
 			m, _ = update(m, special(tea.KeyRight))
@@ -132,14 +134,27 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 				t.Fatalf("fixture name did not truncate in the card: %q", shown)
 			}
 			focus, selection := m.focus, m.snapshot.Groups[0].Now
-			m, cmd := update(m, nameAt)
+			metaAt := tea.MouseMotionMsg{X: nameAt.X, Y: nameAt.Y + 1}
+			m, cmd := update(m, metaAt)
+			if cmd != nil || m.tooltip.pointer.ID != "" || m.hover != card.ID {
+				t.Fatal("hovering the same card's protocol row should highlight the card without opening a name tooltip")
+			}
+			m, cmd = update(m, nameAt)
 			if cmd == nil || m.tooltip.open != "" || m.focus != focus || m.snapshot.Groups[0].Now != selection || backend.selections != 0 {
 				t.Fatal("hover did not arm a delayed tooltip without changing focus or selection")
 			}
-			m, _ = update(m, m.tooltip.generation)
+			generation, before := m.tooltip.generation, m.screen
+			m, cmd = update(m, tea.MouseMotionMsg{X: nameAt.X + 2, Y: nameAt.Y})
+			if cmd != nil || m.tooltip.generation != generation || m.screen != before {
+				t.Fatal("motion within the same name changed the view or restarted the hover timer")
+			}
+			m, _ = update(m, generation)
 			bounds := m.tooltip.bounds
 			if bounds.W == 0 || bounds.H < 2 {
 				t.Fatalf("the long name did not open a wrapped tooltip: %+v", bounds)
+			}
+			if bounds.X != min(nameAt.X-1, m.width-bounds.W) || bounds.Y+bounds.H != nameAt.Y {
+				t.Fatalf("tooltip %+v should sit immediately above name at (%d, %d)", bounds, nameAt.X, nameAt.Y)
 			}
 			var shown strings.Builder
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
@@ -150,10 +165,20 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 				t.Fatalf("tooltip displayed %q, want full name %q", shown.String(), name)
 			}
 
+			m, cmd = update(m, metaAt)
+			if cmd != nil || m.tooltip.open != "" || m.tooltip.bounds.W != 0 || m.hover != card.ID {
+				t.Fatal("leaving the name for the same card's protocol row did not close the hover tooltip")
+			}
+			m, _ = update(m, special(tea.KeyF1))
+			if !m.tooltip.keyboard || m.tooltip.bounds != bounds || m.focus != card.ID {
+				t.Fatal("F1 should open the same anchored tooltip without changing focus")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+
 			delay := findTarget(t, m, "proxies.delay.0.1")
 			m, cmd = update(m, tea.MouseMotionMsg{X: delay.X, Y: delay.Y})
 			if cmd != nil || m.tooltip.open != "" || m.hover != delay.ID {
-				t.Fatal("moving onto the delay action did not leave the name tooltip")
+				t.Fatal("hovering the delay action should only highlight that action")
 			}
 			short := findTarget(t, m, "node.0.2")
 			shortAt := tea.MouseMotionMsg{X: short.X + 2, Y: short.Y + m.proxyCardPadding()}
@@ -165,6 +190,36 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 				t.Fatal("a name that fits in its card created a tooltip")
 			}
 		})
+	}
+}
+
+func TestProxyNameTooltipRevealsNameClippedByPinnedHeader(t *testing.T) {
+	m := proxyHoverModel(t, 48)
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
+	name := strings.Repeat("香港Ab", 11) + "尾"
+	m.snapshot.Groups[0].All[13] = name
+	m.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks"}
+	m.focus = "node.0.13"
+
+	g := dashboardGeometry(m.dashboardOptions())
+	card := listSearchTarget(t, m.proxyTargets(g.width, true), m.focus)
+	headerHeight := 1 + 2*m.proxyHeaderPadding()
+	m.scroll = card.Y + m.proxyCardPadding() + 1 - headerHeight
+	m.renderLayout()
+
+	visibleCard := findTarget(t, m, m.focus)
+	if visibleCard.Y != g.y+headerHeight || visibleCard.tip.text != "" || m.tooltip.offscreen.ID != m.focus {
+		t.Fatalf("expected only the lower rows of the card to remain visible under the pinned header: %+v", visibleCard)
+	}
+	m, cmd := update(m, tea.MouseMotionMsg{X: visibleCard.X + 2, Y: visibleCard.Y})
+	if cmd != nil || m.tooltip.pointer.ID != "" {
+		t.Fatal("hovering a visible card with its name clipped triggered a tooltip")
+	}
+	m, _ = update(m, special(tea.KeyF1))
+	revealed := findTarget(t, m, m.focus)
+	tooltip := m.tooltip.bounds
+	if !m.tooltip.keyboard || revealed.tip.text != name || tooltip.W == 0 || tooltip.Y != revealed.Y+m.proxyCardPadding()+1 {
+		t.Fatalf("F1 should reveal the name and put the tooltip below it, clear of the pinned header: card=%+v, tip=%+v", revealed, tooltip)
 	}
 }
 

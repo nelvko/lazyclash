@@ -1515,6 +1515,9 @@ def exercise_node_name_tooltip(preview, binary, output, args):
             assert name not in terminal.screen.text(), "full node name was exposed before hover"
             hover_cell(terminal, x, y)
             terminal.wait(name)
+            assert "".join(terminal.screen.cells[y - 1][x:]).startswith(name), (
+                f"tooltip at {width}x{height} must begin one row above the card name in the same column")
+            assert "".join(terminal.screen.cells[y][x:]).startswith("香港电讯"), "tooltip covered the card name"
             preview.capture(terminal, output, f"truncated-node-name-tooltip-{width}x{height}", args)
             hover_cell(terminal, 0, 0)
             terminal.wait_absent(name)
@@ -1532,7 +1535,7 @@ def exercise_node_name_tooltip(preview, binary, output, args):
         calls = json.loads(report.read_text())
         assert calls["selections"] == calls["modes"] == calls["tests"] == 0, calls
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS truncated node name tooltip at 160x45 and 80x24; full name at 240x40", flush=True)
+        print("PASS tooltip aligned immediately above the truncated name at 160x45 and 80x24; full name at 240x40", flush=True)
     except Exception:
         (output / "failed.txt").write_text(terminal.screen.text() + "\n")
         (output / "failed.ansi").write_bytes(terminal.raw)

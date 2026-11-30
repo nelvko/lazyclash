@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"strings"
 	"time"
@@ -1723,7 +1724,7 @@ func (m *Model) cycleFocus(delta int) {
 }
 
 // Proxy cards and tooltips use the current frame's hit regions for hover.
-// Repaint only when the pointer crosses into a different target.
+// Repaint when the hovered target or displayed tooltip changes.
 func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
 	if m.page != "proxies" && len(m.tooltip.anchors) == 0 {
 		return false, nil
@@ -1731,10 +1732,10 @@ func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
 	if m.menu.open || (m.feedbackDialogOpen() && !m.ports.editingProxyPorts()) || m.notification.panel.open {
 		return false, nil
 	}
-	previous := m.hover
+	previous, previousTip := m.hover, m.tooltip.open
 	m.mouse(event)
-	cmd := m.tooltip.motion(m.hover)
-	if m.hover != previous {
+	cmd := m.tooltip.motion(m.hover, image.Pt(event.X, event.Y))
+	if m.hover != previous || m.tooltip.open != previousTip {
 		m.renderLayout()
 		// This frame can reveal delayed progress and move a timed card to overflow.
 		return true, tea.Batch(cmd, m.syncNotificationTimers(time.Now()))
@@ -2128,7 +2129,11 @@ func (m *Model) renderLayout() {
 		return
 	}
 	if hit := tooltipAnchor(m.tooltip.anchors, m.tooltip.open); hit.ID != "" {
-		m.screen, m.tooltip.bounds = m.renderTooltip(hit.tip.text, hit, dashboardContentBottom(o), notifications)
+		top, bottom := 0, dashboardContentBottom(o)
+		if !hit.tip.textAnchor.Empty() {
+			top, bottom = g.y+len(o.BodyPinned.lines), g.y+g.height
+		}
+		m.screen, m.tooltip.bounds = m.renderTooltip(hit.tip.text, hit, top, bottom, notifications)
 	}
 }
 func (m Model) View() tea.View {
