@@ -554,8 +554,12 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	}
 	edge := themed(rail, railColor, railSurface, false)
 	color := proxyNodeForeground(layout.color, emphasized)
-	name := lipgloss.NewStyle().Bold(true).Render(clean(node))
-	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(name, layout.nameWidth), text, surface, false)
+	name := clean(node)
+	if layout.nameWidth > 0 && ansi.StringWidth(name) > layout.nameWidth {
+		layout.card.tip = tooltipBinding{owner: id, text: name}
+	}
+	nameLabel := lipgloss.NewStyle().Bold(true).Render(name)
+	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(nameLabel, layout.nameWidth), text, surface, false)
 	if layout.delay.W > 0 {
 		line += themed(" "+layout.value, color, surface, false)
 	}

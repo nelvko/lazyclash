@@ -1494,6 +1494,55 @@ def exercise_node_delay(preview, binary, output, args):
         terminal.cleanup()
 
 
+def exercise_node_name_tooltip(preview, binary, output, args):
+    output.mkdir(parents=True, exist_ok=True)
+    name = "香港电讯 全天候优选线路 Alpha 01"
+    report = output / "calls.json"
+    terminal = fixture_terminal(preview, binary, report, "zh-Hans", "truecolor",
+        extra_environment={"LAZYCLASH_PROXIES_PTY_LONG_NODE": name})
+    try:
+        terminal.wait("PTY example")
+        terminal.key(b"2")
+        terminal.wait("PROXY")
+        open_group(terminal, "PROXY")
+
+        for width, height in ((160, 45), (80, 24)):
+            if (terminal.screen.columns, terminal.screen.rows) != (width, height):
+                terminal.resize(width, height)
+                terminal.settle()
+            x, y = candidate_position(terminal, "香港电讯")
+            assert "…" in "".join(terminal.screen.cells[y][x:]), "long node name was not truncated"
+            assert name not in terminal.screen.text(), "full node name was exposed before hover"
+            hover_cell(terminal, x, y)
+            terminal.wait(name)
+            preview.capture(terminal, output, f"truncated-node-name-tooltip-{width}x{height}", args)
+            hover_cell(terminal, 0, 0)
+            terminal.wait_absent(name)
+
+        terminal.resize(240, 40)
+        terminal.settle()
+        hover_cell(terminal, *candidate_position(terminal, name))
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            terminal.read(0.05)
+        assert terminal.screen.text().count(name) == 1, "hover duplicated a node name that already fit"
+        preview.capture(terminal, output, "complete-node-name-240x40", args)
+
+        terminal.exit()
+        calls = json.loads(report.read_text())
+        assert calls["selections"] == calls["modes"] == calls["tests"] == 0, calls
+        (output / "pty.raw").write_bytes(terminal.raw)
+        print("PASS truncated node name tooltip at 160x45 and 80x24; full name at 240x40", flush=True)
+    except Exception:
+        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
+        (output / "failed.ansi").write_bytes(terminal.raw)
+        if args.png:
+            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        raise
+    finally:
+        terminal.cleanup()
+
+
 def main():
     import test_artifacts
 
@@ -1519,6 +1568,7 @@ def run_suite(args, parser, preview):
             exercise_mode_positions(preview, args.binary, output / "mode-switches", language, profile, args)
     exercise_groups(preview, args.binary, args.output.resolve() / "multi-group", args)
     exercise_node_delay(preview, args.binary, args.output.resolve() / "node-delay", args)
+    exercise_node_name_tooltip(preview, args.binary, args.output.resolve() / "node-name-tooltip", args)
 
 
 if __name__ == "__main__":

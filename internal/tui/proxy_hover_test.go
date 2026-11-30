@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -103,6 +105,66 @@ func TestProxyHoverMatchesFullLayoutWithoutChangingSelection(t *testing.T) {
 		if m.screen != screen || cmd != nil {
 			t.Fatalf("repeated hover %q changed the view or started work", id)
 		}
+	}
+}
+
+func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
+	for _, size := range []struct{ width, height int }{{160, 40}, {80, 24}} {
+		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+			m, backend := proxiesModel(t, size.width, size.height)
+			name := strings.Repeat("香港Ab", 11) + "尾"
+			fits := strings.Repeat("e\u0301", 16)
+			m.snapshot.Groups[0].All[1] = name
+			m.snapshot.Groups[0].All[2] = fits
+			m.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks"}
+			m.snapshot.Proxies[fits] = mihomo.Proxy{Name: fits, Type: "Shadowsocks"}
+			m.focus = "node.0.0"
+			m.layout()
+
+			m, _ = update(m, special(tea.KeyRight))
+			if m.focus != "node.0.1" || m.tooltip.open != "" {
+				t.Fatalf("ordinary keyboard focus opened the name tooltip: focus=%q tooltip=%q", m.focus, m.tooltip.open)
+			}
+			card := findTarget(t, m, "node.0.1")
+			nameAt := tea.MouseMotionMsg{X: card.X + 2, Y: card.Y + m.proxyCardPadding()}
+			row := ansi.Strip(strings.Split(m.screen, "\n")[nameAt.Y])
+			if shown := ansi.Cut(row, nameAt.X, card.X+card.W); !strings.Contains(shown, "…") || strings.Contains(shown, name) {
+				t.Fatalf("fixture name did not truncate in the card: %q", shown)
+			}
+			focus, selection := m.focus, m.snapshot.Groups[0].Now
+			m, cmd := update(m, nameAt)
+			if cmd == nil || m.tooltip.open != "" || m.focus != focus || m.snapshot.Groups[0].Now != selection || backend.selections != 0 {
+				t.Fatal("hover did not arm a delayed tooltip without changing focus or selection")
+			}
+			m, _ = update(m, m.tooltip.generation)
+			bounds := m.tooltip.bounds
+			if bounds.W == 0 || bounds.H < 2 {
+				t.Fatalf("the long name did not open a wrapped tooltip: %+v", bounds)
+			}
+			var shown strings.Builder
+			rows := strings.Split(ansi.Strip(m.screen), "\n")
+			for _, row := range rows[bounds.Y : bounds.Y+bounds.H] {
+				shown.WriteString(strings.TrimSpace(ansi.Cut(row, bounds.X, bounds.X+bounds.W)))
+			}
+			if shown.String() != name {
+				t.Fatalf("tooltip displayed %q, want full name %q", shown.String(), name)
+			}
+
+			delay := findTarget(t, m, "proxies.delay.0.1")
+			m, cmd = update(m, tea.MouseMotionMsg{X: delay.X, Y: delay.Y})
+			if cmd != nil || m.tooltip.open != "" || m.hover != delay.ID {
+				t.Fatal("moving onto the delay action did not leave the name tooltip")
+			}
+			short := findTarget(t, m, "node.0.2")
+			shortAt := tea.MouseMotionMsg{X: short.X + 2, Y: short.Y + m.proxyCardPadding()}
+			if row := ansi.Strip(strings.Split(m.screen, "\n")[shortAt.Y]); !strings.Contains(row, fits) {
+				t.Fatalf("fixture name should fit without truncation: %q", row)
+			}
+			m, cmd = update(m, shortAt)
+			if cmd != nil || m.tooltip.pointer.ID != "" || m.tooltip.open != "" {
+				t.Fatal("a name that fits in its card created a tooltip")
+			}
+		})
 	}
 }
 

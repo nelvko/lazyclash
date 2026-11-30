@@ -23,6 +23,14 @@ func TestProxiesPTYFixture(t *testing.T) {
 	}
 	b := newProxiesPTYBackend()
 	b.varyDelays = os.Getenv("LAZYCLASH_PROXIES_PTY_RETEST") == "1"
+	if name := os.Getenv("LAZYCLASH_PROXIES_PTY_LONG_NODE"); name != "" {
+		group := &b.snapshot.Groups[0]
+		group.All = append(group.All, name)
+		proxy := b.snapshot.Proxies[group.Name]
+		proxy.All = group.All
+		b.snapshot.Proxies[group.Name] = proxy
+		b.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks", UDP: true}
+	}
 	language := os.Getenv("LAZYCLASH_PROXIES_PTY_LANGUAGE")
 	if language == "" {
 		language = "en"
