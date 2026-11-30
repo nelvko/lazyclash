@@ -285,7 +285,7 @@ func notificationButton(id, label string, kind buttonKind, width int, o dashboar
 }
 
 func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHeight int, compact bool) notificationOverlay {
-	return notificationCardWithControls(item, o, maxWidth, maxHeight, compact,
+	return notificationCardWithControls(item, o, maxWidth, maxHeight, compact, item.toastMessage,
 		fmt.Sprintf("notification.close.%d", item.ID), fmt.Sprintf("notification.details.%d", item.ID))
 }
 
@@ -327,9 +327,12 @@ func notificationLines(body string, firstWidth, width int) []string {
 	return lines
 }
 
-func notificationCardWithControls(item notificationItem, o dashboardOptions, maxWidth, maxHeight int, compact bool, closeID, detailsID string) notificationOverlay {
+func notificationCardWithControls(item notificationItem, o dashboardOptions, maxWidth, maxHeight int, compact bool, toastMessage, closeID, detailsID string) notificationOverlay {
 	maxWidth = min(maxNotificationWidth, maxWidth)
 	paint := notificationPaint(item.Kind)
+	if toastMessage != "" {
+		paint.marker, paint.signal = "!", noticeErrorMark
+	}
 	leading, trailing := 2, 2
 	if compact {
 		// The close button already includes one cell of trailing padding.
@@ -357,6 +360,22 @@ func notificationCardWithControls(item notificationItem, o dashboardOptions, max
 		bodyRows--
 	}
 	bodyRows = max(1, bodyRows)
+	linesFor := notificationLines
+	countsStart := -1
+	if toastMessage != "" {
+		body = notificationText(toastMessage)
+		title, counts, _ := strings.Cut(body, "\n")
+		countsStart = 1
+		if bodyRows == 1 {
+			body, countsStart = counts, 0
+		} else {
+			// Reserve the first line for the group. Even a long name leaves
+			// the following line available for the counts.
+			linesFor = func(_ string, firstWidth, width int) []string {
+				return append([]string{cellCrop(title, firstWidth)}, notificationLines(counts, width, width)...)
+			}
+		}
+	}
 	first, _, _ := strings.Cut(body, "\n")
 	desiredFirst := beforeBody + ansi.StringWidth(first) + closeWidth + trailing
 	width := min(maxWidth, max(minNotificationWidth, desiredFirst, beforeBody+lipgloss.Width(body)+trailing, leading+ansi.StringWidth(cancel)+trailing))
@@ -365,7 +384,7 @@ func notificationCardWithControls(item notificationItem, o dashboardOptions, max
 	// Decide whether to fold at the full available width, before reserving
 	// cells for Details. A shorter card already fits every explicit line.
 	maxBodyWidth := maxWidth - beforeBody - trailing
-	preview := notificationLines(body, maxBodyWidth-closeWidth, maxBodyWidth)
+	preview := linesFor(body, maxBodyWidth-closeWidth, maxBodyWidth)
 	truncated := len(preview) > bodyRows
 	details := ""
 	if truncated {
@@ -376,7 +395,7 @@ func notificationCardWithControls(item notificationItem, o dashboardOptions, max
 		width = min(maxWidth, max(width, desiredFirst+ansi.StringWidth(details)))
 		bodyWidth = width - beforeBody - trailing
 		firstWidth = bodyWidth - closeWidth - ansi.StringWidth(details)
-		preview = notificationLines(body, firstWidth, bodyWidth)
+		preview = linesFor(body, firstWidth, bodyWidth)
 		truncated = len(preview) > bodyRows
 		if truncated {
 			preview = preview[:bodyRows]
@@ -388,6 +407,11 @@ func notificationCardWithControls(item notificationItem, o dashboardOptions, max
 		} else {
 			details = ""
 			firstWidth = bodyWidth - closeWidth
+		}
+	}
+	if countsStart >= 0 {
+		for i := countsStart; i < len(preview); i++ {
+			preview[i] = themed(preview[i], noticeErrorMark, paint.background, false)
 		}
 	}
 	var lines []string

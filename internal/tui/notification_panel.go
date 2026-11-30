@@ -294,7 +294,7 @@ func (p *notificationPanel) renderList(items []notificationItem, locale i18n.Loc
 	options.Busy = true              // Retained working cards expose their own Cancel control.
 	viewportHeight := p.bounds.H - 1 // Leave the list heading visible.
 	renderCard := func(item notificationItem, height int) notificationOverlay {
-		return notificationCardWithControls(item, options, maxWidth, height, false,
+		return notificationCardWithControls(item, options, maxWidth, height, false, "",
 			fmt.Sprintf("notification.panel.dismiss.%d", item.ID), fmt.Sprintf("notification.panel.details.%d", item.ID))
 	}
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
@@ -41,6 +42,49 @@ func TestNotificationLayoutSizesAndAlignsNewestCards(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(layers[2].Content), "1") || layers[2].Targets[0].ID != "notification.expand" {
 		t.Fatal("overflow lost its count or entry point")
+	}
+}
+
+func TestProxyTestToastKeepsCountsVisibleAndStyled(t *testing.T) {
+	o := dashboardOptions{Locale: i18n.New(i18n.Chinese)}
+	name := strings.Repeat("代理组", 30)
+	counts := "1 超时 · 2 失败"
+	item := notificationItem{
+		ID: 8, Kind: "info", Message: "本轮完整统计：5 成功",
+		toastMessage: "\x1b[31m" + name + "\x1b[0m\n" + counts,
+	}
+	for _, size := range []struct{ width, height int }{{52, 5}, {29, 2}, {29, 1}} {
+		card := notificationCard(item, o, size.width, size.height, size.height < 3)
+		assertCanvas(t, card.Content, card.Bounds.W, card.Bounds.H)
+		assertRegions(t, card.Targets, card.Bounds.W, card.Bounds.H)
+		plain := ansi.Strip(card.Content)
+		if !strings.Contains(plain, counts) || strings.Contains(plain, "成功") || strings.Contains(card.Content, "\x1b[31m") || len(card.IDs) != 1 {
+			t.Fatalf("%+v: unexpected group result: %s", size, plain)
+		}
+		headingRow := card.Targets[0].Y
+		rows := strings.Split(plain, "\n")
+		screen := uv.NewScreenBuffer(card.Bounds.W, card.Bounds.H)
+		uv.NewStyledString(card.Content).Draw(screen, screen.Bounds())
+		markerX := strings.Index(rows[headingRow], "!")
+		if markerX < 0 {
+			t.Fatalf("missing issue marker: %s", plain)
+		}
+		marker := screen.CellAt(markerX, headingRow)
+		expectThemeColor(t, "issue marker", marker.Style.Fg, noticeErrorMark)
+		expectThemeColor(t, "toast surface", marker.Style.Bg, noticeSlate)
+		countsRow := headingRow
+		if size.height > 1 {
+			if !strings.Contains(rows[headingRow], "代理组") || !strings.Contains(rows[headingRow], "…") {
+				t.Fatalf("long group name did not fit on title row: %s", plain)
+			}
+			expectThemeColor(t, "group title", screen.CellAt(markerX+2, headingRow).Style.Fg, noticeText)
+			countsRow++
+		}
+		start := strings.Index(rows[countsRow], counts)
+		if start < 0 {
+			t.Fatalf("missing issue counts on row %d: %s", countsRow, plain)
+		}
+		expectThemeColor(t, "issue counts", screen.CellAt(start, countsRow).Style.Fg, noticeErrorMark)
 	}
 }
 

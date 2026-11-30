@@ -34,6 +34,7 @@ type notificationItem struct {
 	Kind                                 string
 	Critical                             bool
 	Silent                               bool
+	toastMessage                         string // Brief overlay text for a retained panel summary.
 	showAfter                            time.Time
 	generation                           uint64
 	remaining                            time.Duration
@@ -156,12 +157,17 @@ func (m *Model) syncNotification() {
 }
 
 // Keep the latest summary for each resource in the notification panel.
-func (n *notificationState) recordLatestSummary(key, page, message string) {
+func (n *notificationState) recordLatestSummary(key, page, message, toastMessage string) {
 	index := slices.IndexFunc(n.items, func(item notificationItem) bool { return item.Key == key })
 	n.nextOperation++
-	n.publish(notificationItem{
-		Operation: n.nextOperation, Key: key, Page: page, Message: message, Kind: "info", Silent: true,
-	}, index)
+	item := notificationItem{
+		Operation: n.nextOperation, Key: key, Page: page, Message: message, Kind: "info",
+		Silent: toastMessage == "", toastMessage: toastMessage,
+	}
+	if !item.Silent {
+		item.remaining = 4 * time.Second
+	}
+	n.publish(item, index)
 }
 
 // Pointer input must reconcile an open panel, toast visibility and notification timers.
@@ -265,6 +271,14 @@ func (m *Model) dismissNotificationID(id uint64) {
 	for i, item := range n.items {
 		if item.ID != id {
 			continue
+		}
+		// Expiry and the corner close button hide the preview. Closing the
+		// summary in the panel removes the record itself.
+		if item.toastMessage != "" && !n.panel.open {
+			n.items[i].Silent = true
+			n.items[i].remaining = 0
+			n.items[i].started = time.Time{}
+			break
 		}
 		n.items = append(n.items[:i:i], n.items[i+1:]...)
 		if n.panel.open {

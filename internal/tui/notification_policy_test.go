@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -14,10 +15,10 @@ func TestLatestSummariesStayInThePanelUntilDismissed(t *testing.T) {
 	m.prepareNotification("profile.refresh", "Refresh profile")
 	foreground := m.notification.operation
 	n := &m.notification
-	n.recordLatestSummary("group-a", "proxies", "First")
+	n.recordLatestSummary("group-a", "proxies", "First", "")
 	first := n.items[0]
-	n.recordLatestSummary("group-b", "proxies", "Second")
-	n.recordLatestSummary("group-a", "proxies", "Updated")
+	n.recordLatestSummary("group-b", "proxies", "Second", "")
+	n.recordLatestSummary("group-a", "proxies", "Updated", "")
 	if len(n.items) != 2 || n.items[0].Key != "group-b" {
 		t.Fatalf("expected only the latest result per group in arrival order: %+v", n.items)
 	}
@@ -43,7 +44,7 @@ func TestLatestSummariesStayInThePanelUntilDismissed(t *testing.T) {
 func TestLatestSummariesAllowOptimizedWheelUntilPanelOpens(t *testing.T) {
 	for _, m := range []Model{proxyHoverModel(t, 48), rulesMouseModel(t, 48, 160, 45)} {
 		t.Run(m.page, func(t *testing.T) {
-			m.notification.recordLatestSummary("group", "proxies", "Finished")
+			m.notification.recordLatestSummary("group", "proxies", "Finished", "")
 			g := dashboardGeometry(m.dashboardOptions())
 			wheel := tea.MouseWheelMsg{X: g.x + 8, Y: g.y + 10, Button: tea.MouseWheelDown}
 			handle := func() bool { return m.updateProxyWheel(wheel) || m.updateRulesMouse(wheel) }
@@ -55,6 +56,73 @@ func TestLatestSummariesAllowOptimizedWheelUntilPanelOpens(t *testing.T) {
 				t.Fatal("optimized scrolling bypassed the open panel")
 			}
 		})
+	}
+}
+
+func TestGroupIssueToastHidesWithoutRemovingSummary(t *testing.T) {
+	for _, action := range []string{"expiry", "close"} {
+		t.Run(action, func(t *testing.T) {
+			m := noticeModel()
+			n := &m.notification
+			n.recordLatestSummary("group", "proxies", "Full summary", "Timeout")
+			m.layout()
+			now := time.Now()
+			if len(n.overlays) != 1 || !n.needsMouseUpdate() || m.syncNotificationTimers(now) == nil {
+				t.Fatal("group issue did not show a timed toast")
+			}
+			item := n.items[0]
+			if item.Silent || item.remaining != 4*time.Second || item.toastMessage != "Timeout" {
+				t.Fatalf("unexpected issue toast: %+v", item)
+			}
+			oldTimer := notificationExpiredMsg{id: item.ID, generation: item.generation}
+			m.openNotifications(0)
+			m.syncNotificationTimers(now.Add(time.Second))
+			m.expireNotification(oldTimer)
+			if !n.panel.open || n.items[0].Silent || n.items[0].remaining != 3*time.Second {
+				t.Fatal("opening the panel did not pause the toast")
+			}
+			m.notificationAction("notification.panel.close")
+			m.layout()
+			if m.syncNotificationTimers(now.Add(time.Minute)) == nil {
+				t.Fatal("toast timer did not resume")
+			}
+			closeAction := fmt.Sprintf("notification.close.%d", item.ID)
+			m.focus = closeAction
+			if action == "close" {
+				m.notificationAction(closeAction)
+			} else {
+				m.expireNotification(notificationExpiredMsg{id: item.ID, generation: n.items[0].generation})
+			}
+			hidden := noticeByID(t, m, item.ID)
+			if !hidden.Silent || hidden.remaining != 0 || !hidden.started.IsZero() || hidden.Message != "Full summary" ||
+				n.needsMouseUpdate() || m.focus == closeAction || len(notificationLayout(m.dashboardOptions())) != 0 {
+				t.Fatalf("hiding the toast lost the summary or kept the overlay active: %+v", hidden)
+			}
+			m.openNotifications(0)
+			m.notificationAction(fmt.Sprintf("notification.panel.dismiss.%d", item.ID))
+			if len(n.items) != 0 || n.panel.open {
+				t.Fatal("dismissing the last summary in the panel did not clear it")
+			}
+		})
+	}
+}
+
+func TestGroupRetrySupersedesOldToastTimer(t *testing.T) {
+	m := noticeModel()
+	n := &m.notification
+	for _, brief := range []string{"Timeout", "Failed", ""} {
+		var old notificationExpiredMsg
+		if len(n.items) > 0 {
+			old = notificationExpiredMsg{id: n.items[0].ID, generation: n.items[0].generation}
+		}
+		n.recordLatestSummary("group", "proxies", "Current "+brief, brief)
+		m.layout()
+		m.syncNotificationTimers(time.Now())
+		m.expireNotification(old)
+		if len(n.items) != 1 || n.items[0].Message != "Current "+brief || n.items[0].Silent != (brief == "") ||
+			n.items[0].started.IsZero() != (brief == "") {
+			t.Fatalf("an earlier toast affected the latest run %q: %+v", brief, n.items)
+		}
 	}
 }
 

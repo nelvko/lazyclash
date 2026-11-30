@@ -348,6 +348,47 @@ func TestProxiesGroupIssuesCountOnlyAcceptedResultsFromThisRun(t *testing.T) {
 	}
 }
 
+func TestProxyGroupToastRequiresAnIssueForEveryTestedNode(t *testing.T) {
+	for _, tc := range []struct {
+		nodes []string
+		want  string
+	}{
+		{[]string{"timeout", "failed"}, "1 timed out · 1 failed"},
+		{[]string{"timeout", "timeout"}, "2 timed out"},
+		{[]string{"failed", "failed"}, "2 failed"},
+		{[]string{"success", "failed"}, ""},
+		{[]string{"success", "success"}, ""},
+		{[]string{"canceled", "failed"}, ""},
+	} {
+		t.Run(strings.Join(tc.nodes, "-"), func(t *testing.T) {
+			m, _ := proxiesModel(t, 160, 40)
+			group := &m.snapshot.Groups[0]
+			group.All = []string{"HK 01", "HK 02", "REJECT"}
+			m.testProxyGroup()
+			defer m.stopProxyTests()
+			for i, state := range tc.nodes {
+				msg := proxyTestMessage(m, group.Name, group.All[i], 42)
+				msg.result.State = state
+				if state == "canceled" {
+					msg.err = context.Canceled
+				}
+				m.acceptProxyDelay(msg)
+			}
+			if len(m.notification.items) != 1 {
+				t.Fatalf("expected a single summary, got %+v", m.notification.items)
+			}
+			want := tc.want
+			if want != "" {
+				want = m.tr("proxies.test.no_latency", group.Name) + "\n" + want
+			}
+			item := m.notification.items[0]
+			if item.toastMessage != want || item.Silent != (want == "") {
+				t.Fatalf("toast %q, silent=%t; expected %q", item.toastMessage, item.Silent, want)
+			}
+		})
+	}
+}
+
 func TestProxiesGroupHidesInapplicableTools(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	g := &m.snapshot.Groups[0]

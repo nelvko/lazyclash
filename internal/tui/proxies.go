@@ -1185,12 +1185,28 @@ func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
 			m.proxies.cancel()
 			m.proxies.cancel = nil
 		}
-		group := m.proxies.testGroup
-		key := notificationKey("proxy.group-test", m.snapshot.Applied+"\x00"+group)
-		summary := m.tr("proxies.test.summary", clean(group), m.proxies.passed, m.proxies.timeouts, m.proxies.failures)
-		m.notification.recordLatestSummary(key, "proxies", summary)
+		m.recordProxyTestSummary()
 	}
 	return nil
+}
+
+func (m *Model) recordProxyTestSummary() {
+	p := &m.proxies
+	group := clean(p.testGroup)
+	summary := m.tr("proxies.test.summary", group, p.passed, p.timeouts, p.failures)
+	toast := ""
+	if p.total > 0 && p.timeouts+p.failures == p.total {
+		var issues []string
+		if p.timeouts > 0 {
+			issues = append(issues, m.tr("proxies.test.timeouts", p.timeouts))
+		}
+		if p.failures > 0 {
+			issues = append(issues, m.tr("proxies.test.failures", p.failures))
+		}
+		toast = m.tr("proxies.test.no_latency", group) + "\n" + strings.Join(issues, " · ")
+	}
+	key := notificationKey("proxy.group-test", m.snapshot.Applied+"\x00"+p.testGroup)
+	m.notification.recordLatestSummary(key, "proxies", summary, toast)
 }
 
 func (m *Model) showProxyTestCanceled() tea.Cmd {

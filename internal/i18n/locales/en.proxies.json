@@ -38,5 +38,8 @@
   "proxies.test_failed": "Failed",
   "proxies.switching": "Switching",
   "proxies.test.summary": "%s latency test complete\n%d passed · %d timed out · %d failed",
+  "proxies.test.no_latency": "%s returned no latency results",
+  "proxies.test.timeouts": "%d timed out",
+  "proxies.test.failures": "%d failed",
   "proxies.test.canceled": "Canceled %d/%d"
 }

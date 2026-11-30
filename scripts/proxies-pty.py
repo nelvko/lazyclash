@@ -811,6 +811,7 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "measurement-complete", args)
         summary_title, counts = (words["proxies.test.summary"] % ("PROXY", 5, 1, 1)).splitlines()
         assert summary_title not in terminal.screen.text(), "group summary appeared before opening notifications"
+        assert words["proxies.test.no_latency"] % "PROXY" not in terminal.screen.text(), "mixed group results produced a failure notice"
         terminal.key(b"\x0e")  # Ctrl+N opens the notification list.
         title = words["notification.listTitle"]
         terminal.wait(title)
@@ -926,6 +927,28 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "direct-return-expanded", args)
         collapse_all(terminal, words)
         assert assert_compact_proxy_body(terminal, words, "PROXY") == first_group_y, "returning to Rule moved the first group row"
+
+        # All three nodes finish without a latency. The notice closes on its
+        # own, while the ordinary summary remains available in the panel.
+        group_action(terminal, "Japan", TEST_GROUP_ICON)
+        wait_until(terminal, lambda: group_progress(terminal, words, "Japan", 3), "Japan group test did not start")
+        warning = words["proxies.test.no_latency"] % "Japan"
+        terminal.wait(warning)
+        terminal.settle()
+        _, y = control_position(terminal, warning)
+        issues = " · ".join((words["proxies.test.timeouts"] % 2, words["proxies.test.failures"] % 1))
+        assert issues in "".join(terminal.screen.cells[y + 1]), "all-failed notice omitted the breakdown"
+        assert group_has_action(terminal, "Japan", TEST_GROUP_ICON), "notice displaced the group's retry action"
+        preview.capture(terminal, output, "measurement-no-latency", args)
+        terminal.wait_absent(warning)
+        terminal.key(b"\x0e")
+        summary_title, counts = (words["proxies.test.summary"] % ("Japan", 0, 2, 1)).splitlines()
+        terminal.wait(summary_title)
+        _, y = control_position(terminal, summary_title)
+        assert counts in "".join(terminal.screen.cells[y + 1]), "expired notice lost its complete summary"
+        preview.capture(terminal, output, "measurement-no-latency-history", args)
+        terminal.key(b"\x1b")
+        terminal.wait_absent(words["notification.listTitle"])
 
         # Global exposes GLOBAL and allows following its references.
         terminal.click_text(words["dashboard.mode.global"])

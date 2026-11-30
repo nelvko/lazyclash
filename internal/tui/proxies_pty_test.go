@@ -203,7 +203,12 @@ func (b *proxiesPTYBackend) TestProxyDelay(ctx context.Context, group, node stri
 	}
 	delay := map[string]int{"HK 01": 45, "HK 02": 38, "JP 01": 79, "JP 02": 92, "US 01": 211, "DIRECT": 23}[node]
 	state := "success"
-	if node == "SG 01" {
+	if group == "Japan" {
+		delay, state = 0, "timeout"
+		if node == "DIRECT" {
+			state = "failed"
+		}
+	} else if node == "SG 01" {
 		state = "timeout"
 	} else if delay == 0 {
 		state = "failed"
