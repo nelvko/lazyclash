@@ -774,6 +774,7 @@ func (m *Model) openRootProxyGroup(gi int) {
 		m.focusProxyGroupMember(gi)
 		return
 	}
+	m.focus = fmt.Sprintf("group.%d", gi)
 	// Keep the heading in place unless the member-range footer clips its name.
 	view := dashboardGeometry(m.dashboardOptions())
 	nameOffset := m.proxyHeaderPadding()
@@ -1079,7 +1080,7 @@ func (m *Model) testProxyGroup() tea.Cmd {
 		m.stopProxyTests()
 		return nil
 	}
-	_, g, _, ok := m.proxyAtFocus()
+	gi, g, _, ok := m.proxyAtFocus()
 	if !ok {
 		return nil
 	}
@@ -1104,6 +1105,9 @@ func (m *Model) testProxyGroup() tea.Cmd {
 	}
 	if len(targets) == 0 {
 		return nil
+	}
+	if !m.proxyGroupExpanded(g.Name) {
+		m.openRootProxyGroup(gi)
 	}
 	m.stopProxyGroupTests()
 	m.stopProxyNodeTests(g.Name)

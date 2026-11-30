@@ -163,12 +163,13 @@ func TestProxiesSortButtonOnlyChangesItsOwnGroup(t *testing.T) {
 	}
 }
 
-func TestProxiesTestAndCancelFromCollapsedDirectory(t *testing.T) {
+func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 	for _, width := range []int{160, 80} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			m, _ := proxiesModel(t, width, 40)
+			m, backend := proxiesModel(t, width, 40)
 			setProxyTestGroup(&m, "")
 			m.layout()
+			heading := findTarget(t, m, "group.1")
 			test := findTarget(t, m, "proxies.test.1")
 			row := strings.Split(m.screen, "\n")[test.Y]
 			if face := strings.TrimSpace(ansi.Strip(ansi.Cut(row, test.X, test.X+test.W))); face != iconTestAll {
@@ -176,14 +177,54 @@ func TestProxiesTestAndCancelFromCollapsedDirectory(t *testing.T) {
 			}
 			m, cmd := click(m, test)
 			defer m.stopProxyTests()
-			if cmd == nil || !m.proxies.testing || m.proxies.testGroup != "AUTO" || m.focus != test.ID || m.hasExpandedProxyGroups() {
-				t.Fatalf("click did not test the collapsed group in place: group=%s focus=%s", m.proxies.testGroup, m.focus)
+			if cmd == nil || !m.proxies.testing || m.proxies.testGroup != "AUTO" ||
+				!m.proxyGroupExpanded("AUTO") || !hasAction(m.targets, "node.1.0") || backend.selections != 0 {
+				t.Fatalf("starting the test did not open the owning group: group=%s focus=%s", m.proxies.testGroup, m.focus)
 			}
-			m, _ = update(m, special(tea.KeyEnter))
+			if m.proxiesNarrow() {
+				if m.focus != "node.1.1" || hasAction(m.targets, "group.0") || !hasAction(m.targets, "proxies.directory") {
+					t.Fatalf("narrow test did not enter the member page at its current node: focus=%s", m.focus)
+				}
+			} else if findTarget(t, m, heading.ID).Y != heading.Y || m.focus != heading.ID {
+				t.Fatalf("wide test moved the heading or focus: focus=%s", m.focus)
+			}
+
+			m, _ = click(m, findTarget(t, m, heading.ID))
+			m, _ = update(m, proxyTestMessage(m, "AUTO", "HK 01", 44))
+			if !m.proxies.testing || m.hasExpandedProxyGroups() || hasAction(m.targets, "node.1.0") {
+				t.Fatal("a result interrupted testing or reopened the manually collapsed group")
+			}
+			cancel := findTarget(t, m, test.ID)
+			row = strings.Split(m.screen, "\n")[cancel.Y]
+			if !strings.Contains(ansi.Strip(ansi.Cut(row, cancel.X, cancel.X+cancel.W)), "1/4") {
+				t.Fatal("collapsed test button did not show the updated progress")
+			}
+			m, _ = click(m, cancel)
 			if m.proxies.testing || m.proxies.testStatus != "canceled" || m.hasExpandedProxyGroups() {
-				t.Fatalf("Enter did not cancel the test in place: testing=%v status=%s", m.proxies.testing, m.proxies.testStatus)
+				t.Fatal("clicking cancel did not stop the test in the collapsed directory")
 			}
 		})
+	}
+}
+
+func TestProxiesTestShortcutOpensCollapsedSearchResult(t *testing.T) {
+	m, _ := proxiesModel(t, 160, 40)
+	m, _ = update(m, key("/"))
+	m, _ = update(m, tea.PasteMsg{Content: "AUTO"})
+	m, _ = update(m, special(tea.KeyEnter))
+	heading := findTarget(t, m, "group.1")
+	m, _ = click(m, heading)
+	if m.proxyGroupExpanded("AUTO") {
+		t.Fatal("fixture did not collapse the matching group")
+	}
+	m, _ = update(m, key("t"))
+	defer m.stopProxyTests()
+	if !m.proxies.testing || !m.proxyGroupExpanded("AUTO") || !hasAction(m.targets, "node.1.0") {
+		t.Fatal("test shortcut did not reveal the collapsed search result")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.proxySearchQuery() != "" || m.proxyGroupExpanded("AUTO") || !m.proxyGroupExpanded("PROXY") {
+		t.Fatal("testing a search result changed the original directory's expansion")
 	}
 }
 
@@ -285,6 +326,9 @@ func TestProxiesUntestableGroupShortcutPreservesRunningTest(t *testing.T) {
 	m, _ = update(m, key("t"))
 	if ctx.Err() != nil || !m.proxies.testing || m.proxies.testGroup != "PROXY" || m.proxies.generation != generation {
 		t.Fatal("attempting to test an ineligible group canceled the active group")
+	}
+	if m.proxyGroupExpanded("AUTO") {
+		t.Fatal("the shortcut opened an ineligible group")
 	}
 	m.focus = "group.0"
 	m, _ = update(m, key("t"))

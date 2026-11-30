@@ -214,7 +214,7 @@ Linux/arm64 上隔离的 Mihomo/systemd 实例验证了静置时秒数递增、�
 
 在 120×25 和 160×40 真彩终端中，滚动展开组后，组头各列保留原来的位置。可以在吸顶组头打开排序菜单并按 Esc 返回，搜索框保持在组头上方。Go 测试另核对了新组顶出旧组时的点击范围，以及按 ↑ 时焦点节点在组头下方完整可见。[120×25 吸顶组头](../.test-artifacts/proxy-sticky-heading/directory/multi-group/sticky-scrolled-120x25.png) · [160×40 搜索与吸顶](../.test-artifacts/proxy-sticky-heading/search/zh-Hans/search-pinned-with-sticky-group.png)
 
-使用内存后端的 PTY 通过组头的闪电按钮启动并取消测速，验证折叠组保持收起。宽窄屏 Go 测试覆盖相同操作。[160×45 折叠组测速](../.test-artifacts/proxy-sticky-heading/icon/collapsed-testing-160x45.png)
+使用内存后端的 PTY 点击收起组的闪电按钮，验证 200×50 终端在组头原位展开，80×24 终端进入成员页。手动收起后，组头继续显示进度，可就地取消。Go 测试另覆盖在搜索结果中按 `t` 展开测速，退出搜索后恢复原目录。[200×50 原地展开](../.test-artifacts/proxy-test-expand/pty/multi-group/test-expands-in-place-200x50.png) · [80×24 成员页](../.test-artifacts/proxy-test-expand/pty/multi-group/test-opens-members-80x24.png)
 
 ## 展开组头的悬停高亮（2026-11-23）
 

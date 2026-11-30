@@ -1039,14 +1039,18 @@ def exercise_groups(preview, binary, output, args):
 
         terminal.resize(80, 24)
         terminal.settle()
-        open_group(terminal, "PROXY")
+        group_action(terminal, "PROXY", TEST_GROUP_ICON)
         terminal.wait(group_label)
+        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6) and "HK 02" in candidate_order(terminal),
+                   "starting the group test did not reveal its members and progress")
         assert proxy_header_positions(terminal, words)[3] < group_header(terminal, "PROXY")[1], "narrow group heading is missing from the member view"
         assert words["proxies.collapse_all"] not in terminal.screen.text(), "narrow member view has a collapse-all action"
-        preview.capture(terminal, output, "narrow-members-80x24", args)
+        preview.capture(terminal, output, "test-opens-members-80x24", args)
         terminal.key(b"\x1b")
         terminal.settle()
         assert group_label not in terminal.screen.text() and group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "leaving the member view kept its group label or expansion"
+        completed = words["proxies.test.done"] % (6, 6)
+        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", completed), "returning to the directory interrupted the group test")
 
         terminal.resize(200, 50)
         terminal.settle()
@@ -1070,6 +1074,7 @@ def exercise_groups(preview, binary, output, args):
         assert group_has_action(terminal, "AUTO", words["proxies.sort.name"]), "sorting PROXY replaced AUTO's name sort"
         preview.capture(terminal, output, "multiple-expanded-independent-sort", args)
 
+        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", TEST_GROUP_ICON), "previous test result did not clear from PROXY")
         group_action(terminal, "PROXY", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6), "PROXY test did not start")
         group_action(terminal, "AUTO", TEST_GROUP_ICON)
@@ -1079,20 +1084,30 @@ def exercise_groups(preview, binary, output, args):
         terminal.settle()
         assert "777 ms" not in terminal.screen.text(), "old group test generation published a late result"
 
+        collapse_all(terminal, words)
+        heading_y = group_header(terminal, "PROXY")[1]
         group_action(terminal, "PROXY", TEST_GROUP_ICON)
-        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6), "second PROXY test did not start")
+        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6) and "US 01" in candidate_order(terminal),
+                   "testing the folded group did not reveal its nodes and progress")
+        _, test_y, _, test_heading = group_header(terminal, "PROXY")
+        assert test_y == heading_y and test_heading.rstrip().endswith(DISCLOSURE_EXPANDED), "testing did not expand the group in place"
+        preview.capture(terminal, output, "test-expands-in-place-200x50", args)
         collapse_all(terminal, words)
         assert all(group_header(terminal, name)[3].rstrip().endswith(DISCLOSURE_COLLAPSED) for name in ("PROXY", "AUTO")), "collapse all left a group open"
-        completed = words["proxies.test.done"] % (6, 6)
         wait_until(terminal, lambda: group_has_action(terminal, "PROXY", completed), "collapsed group lost its measurement result")
         terminal.settle()
         assert "777 ms" not in terminal.screen.text(), "collapse all admitted an old generation's result"
         preview.capture(terminal, output, "all-collapsed-testing-complete", args)
         group_action(terminal, "AUTO", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4), "collapsed group's test button did not start a round")
-        assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "testing a collapsed group expanded it"
+        x, y, _, heading = group_header(terminal, "AUTO")
+        assert heading.rstrip().endswith(DISCLOSURE_EXPANDED), "starting the test left the group collapsed"
+        click_cell(terminal, x, y)
+        wait_until(terminal, lambda: group_has_action(terminal, "AUTO", DISCLOSURE_COLLAPSED) and group_progress(terminal, words, "AUTO", 4),
+                   "manually folding the group lost its running test")
         group_action(terminal, "AUTO", words["proxies.cancel_test"])
-        wait_until(terminal, lambda: not group_progress(terminal, words, "AUTO", 4), "could not cancel from the collapsed header")
+        canceled = words["proxies.test.canceled"].split("%d", 1)[0]
+        wait_until(terminal, lambda: group_has_action(terminal, "AUTO", canceled), "could not cancel from the collapsed header")
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "canceling expanded the group"
         terminal.exit()
         calls = json.loads(report.read_text())
