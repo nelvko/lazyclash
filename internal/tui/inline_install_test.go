@@ -736,7 +736,9 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 			if !m.wizard.networkOpen {
 				t.Fatal("settings download row did not open the editor")
 			}
-			m, _ = activateWizard(m, "method-direct")
+			m, _ = activateWizard(m, "method-proxy")
+			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, tea.PasteMsg{Content: "socks5://127.0.0.1:1080"})
 			m, cmd := activateWizard(m, "save-network")
 			m, _ = update(m, actionCmd(t, cmd)())
 			if saveFails {
@@ -745,7 +747,7 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 				}
 				m, _ = update(m, special(tea.KeyEscape))
 			} else {
-				if m.wizard.networkOpen || m.busy || m.wizard.cfg.Normalized().Method != downloadnet.MethodDirect {
+				if m.wizard.networkOpen || m.busy || m.wizard.cfg.Method != downloadnet.MethodProxy {
 					t.Fatalf("saving download settings launched another job or lost the new method: %s %+v", m.job, m.wizard.cfg)
 				}
 				m, cmd = click(m, findTarget(t, m, "core.checkUpdate"))
