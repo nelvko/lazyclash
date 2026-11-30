@@ -194,7 +194,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	testValue := ""
 	sortBudget := 0
 	if sortable {
-		sortBudget = 1 // even the smallest sort trigger can show its disclosure arrow
+		sortBudget = 1 // Keep a sort trigger even when the full button cannot fit.
 	}
 	testing := m.proxies.testGroup == g.Name && m.proxies.testing
 	showCanceled := m.proxies.testGroup == g.Name && m.proxies.canceledVisible
@@ -232,8 +232,30 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	}
 	if sortable && available > 0 {
 		o := dashboardButtonOptions(sortID, m.navigationOptions(), false, surface)
-		o.Disabled = m.busy || m.quitting
-		sortValue, _ = m.proxySortDropdown(g.Name).render(sortID, o, m.menu.dropdownOpen(sortID), available)
+		o.Kind, o.Compact, o.Disabled = buttonIcon, true, m.busy || m.quitting
+		o.Width = ansi.StringWidth(iconProxySortName)
+		if m.menu.dropdownOpen(sortID) {
+			o.Focused, o.Hovered = false, false
+		}
+		icon := iconProxySortDefault
+		switch m.proxySort(g.Name) {
+		case "name":
+			icon = iconProxySortName
+		case "delay":
+			icon = iconProxySortDelay
+		}
+		sortValue = renderButton(icon, o)
+		if ansi.StringWidth(sortValue) > available {
+			width := min(o.Width, available)
+			if width < o.Width {
+				icon = ansi.Truncate(icon, 1, "")
+			}
+			color := accent
+			if o.Disabled {
+				color = disabled
+			}
+			sortValue = themed(cellPad(icon, width), color, surface, o.Dim)
+		}
 	}
 	locateWidth, sortWidth := ansi.StringWidth(locateValue), ansi.StringWidth(sortValue)
 	actionWidth := locateWidth + sortWidth + testWidth
@@ -281,7 +303,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			b.targets = append(b.targets, hit)
 		}
 		if sortWidth > 0 {
-			b.targets = append(b.targets, hitRegion{ID: sortID, X: leftWidth + locateWidth, Y: actionY, W: sortWidth, H: 1, DropdownRight: true})
+			hit := hitRegion{ID: sortID, X: leftWidth + locateWidth, Y: actionY, W: sortWidth, H: 1, DropdownRight: true}
+			b.targets = append(b.targets, hit)
 		}
 		if testWidth > 0 {
 			hit := hitRegion{ID: testID, X: leftWidth + locateWidth + sortWidth, Y: actionY, W: testWidth, H: 1}

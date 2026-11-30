@@ -13,7 +13,7 @@ import re
 import sys
 import time
 
-from tui_layout import SIDEBAR_MIN_WIDTH, sidebar_visible
+from tui_layout import SIDEBAR_MIN_WIDTH, dropdown_option, sidebar_visible
 
 
 MEMBERS = ("AUTO", "HK 01", "HK 02", "JP 01", "SG 01", "US 01", "DIRECT", "REJECT")
@@ -22,6 +22,7 @@ DISCLOSURE_COLLAPSED = "⌄"
 DISCLOSURE_EXPANDED = "⌃"
 ENTER_PROXY_GROUP = "→"
 LOCATE_CURRENT_ICON = "⌖"
+SORT_GROUP_ICONS = {"default": "≡", "delay": "◷", "name": "A-Z"}
 TEST_GROUP_ICON = "⚡︎"
 GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
 GROUP_TRAILING = re.compile(rf"(?P<count>\d+)[ \t]+(?P<icon>[{GROUP_ICONS}])[ \t]*$")
@@ -346,15 +347,21 @@ def sort_menu_item(terminal, label):
 
 def click_group_sort(terminal, words, name, order):
     label = words["proxies.sort." + order]
-    group_action(terminal, name, words["proxies.sort.default"])
+    group_action(terminal, name, SORT_GROUP_ICONS["default"])
     wait_until(terminal, lambda: sort_menu_item(terminal, label), "sort menu did not show " + label)
     click_cell(terminal, *sort_menu_item(terminal, label))
-    wait_until(terminal, lambda: group_has_action(terminal, name, label),
-               "sort menu did not apply %s to %s" % (label, name))
+    wait_until(terminal, lambda: not sort_menu_item(terminal, label), "sort menu did not close on selection")
+
+
+def assert_group_sort(terminal, words, name, order):
+    label = words["proxies.sort." + order]
+    group_action(terminal, name, SORT_GROUP_ICONS[order])
+    dropdown_option(terminal, label, checked=True)
+    terminal.key(b"\x1b")
     terminal.settle()
 
 
-def assert_header_hover(terminal, name, words, profile):
+def assert_header_hover(terminal, name, profile):
     terminal.key(b"\x1b[H")
     terminal.settle()
     x, y, arrow, line = group_header(terminal, name)
@@ -363,19 +370,13 @@ def assert_header_hover(terminal, name, words, profile):
     assert trailing and y > 0, "header lacks right-aligned count and disclosure"
     cells = terminal.screen.cells[y]
     points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (cell_offset(cells, trailing.start("count")), y)]
-    for label in (words["proxies.sort.delay"], TEST_GROUP_ICON):
-        button_offset = line.find(label)
-        assert button_offset >= 0, "expanded header lost its action: " + label
-        points.append((cell_offset(cells, button_offset), y))
-    sort_start = line.index(words["proxies.sort.delay"])
-    face_start = cell_offset(cells, sort_start) - 2
-    value_end = sort_start + len(words["proxies.sort.delay"])
-    sort_suffix = re.match(r" +\S", line[value_end:])
-    assert sort_suffix, "sort control lacks a disclosure glyph"
-    face_end = cell_offset(cells, value_end + sort_suffix.end() - 1) + 3
-    icon_offset = line.index(TEST_GROUP_ICON)
-    icon_x = cell_offset(cells, icon_offset)
-    icon_end = cell_offset(cells, icon_offset + len(TEST_GROUP_ICON)) + 1
+    faces = {}
+    for label, padding in ((LOCATE_CURRENT_ICON, 1), (SORT_GROUP_ICONS["delay"], 2), (TEST_GROUP_ICON, 1)):
+        offset = line.index(label)
+        start = cell_offset(cells, offset)
+        end = cell_offset(cells, offset + len(label))
+        faces[start] = range(start - padding, end + padding)
+    points.extend((column, y) for column in faces)
     hover_cell(terminal, 0, 0)
     normal = terminal.screen.styles[y - 1][left][1]
     first_x, first_y = min((candidate_position(terminal, member) for member in MEMBERS), key=lambda p: (p[1], p[0]))
@@ -400,13 +401,15 @@ def assert_header_hover(terminal, name, words, profile):
             continue
         hover = terminal.screen.styles[y - 1][left][1]
         assert hover != normal, "header padding did not receive hover background"
-        icon_bg = terminal.screen.styles[y][icon_x][1]
-        assert (icon_bg != hover) == ((hx, hy) == (icon_x, y)), "test icon did not highlight independently"
+        highlighted = range(0)
+        highlighted_bg = hover
+        if hy == y and hx in faces:
+            highlighted = faces[hx]
+            highlighted_bg = terminal.screen.styles[y][hx][1]
+            assert highlighted_bg != hover, "header icon did not highlight independently"
         for row in (y - 1, y, y + 1):
             for column in range(left, right):
-                if row == y and face_start <= column < face_end:
-                    continue  # The dropdown has its own button surface.
-                expected_bg = icon_bg if row == y and icon_x - 1 <= column < icon_end else hover
+                expected_bg = highlighted_bg if row == y and column in highlighted else hover
                 assert terminal.screen.styles[row][column][1] == expected_bg, "header hover surface has an uncolored gap at %d,%d" % (column, row)
         assert terminal.screen.styles[y + 2][first_x][1] == normal, "card edge shares header hover"
 
@@ -660,7 +663,7 @@ def exercise(preview, binary, output, language, profile, args):
         assert words["proxies.search_group"] % "PROXY" not in terminal.screen.text(), "visible heading has a duplicate group label"
         title, _, _, _ = proxy_header_positions(terminal, words)
         assert words["proxies.collapse_all"] in "".join(terminal.screen.cells[title[1]]), "collapse all is not on the title row"
-        assert words["proxies.sort.default"] in heading, "expanded group does not expose default sorting"
+        assert SORT_GROUP_ICONS["default"] in heading and words["proxies.sort.default"] not in heading, "expanded group does not use an icon-only sort action"
         assert group_fields(terminal, "PROXY", "Selector", "HK 02", False) == closed_fields, "expansion moved the group columns"
         ref_x, ref_y = candidate_position(terminal, "AUTO")
         _, _, ref_right = card_bounds(terminal, "AUTO")
@@ -766,18 +769,29 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait("Hysteria2")
 
         # Sort is explicit, and measurements never reorder its frozen sequence.
-        terminal.key(b"s")
+        sort_x, sort_y = group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"])
+        terminal.key(b"\t\t")  # Group heading → locate → sort.
+        terminal.settle()
+        assert terminal.screen.cells[sort_y][sort_x - 3] == "›", "Tab did not focus the sort button"
+        preview.capture(terminal, output, "group-sort-focus", args)
+        terminal.key(b"\r")
+        dropdown_option(terminal, words["proxies.sort.default"], checked=True)
         sort_label = words["proxies.sort.delay"]
         wait_until(terminal, lambda: sort_menu_item(terminal, sort_label), "sort menu did not show delay order")
         terminal.key(b"\x1b[B")
         terminal.settle()
         preview.capture(terminal, output, "group-sort-pending", args)
         terminal.key(b"\r")
-        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", sort_label),
-                   "keyboard sorting did not apply delay order to PROXY")
+        wait_until(terminal, lambda: not sort_menu_item(terminal, sort_label), "sort menu did not close on Enter")
+        assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["delay"]) == (sort_x, sort_y), "sort selection moved the icon center"
+        hover_cell(terminal, sort_x, sort_y)
+        preview.capture(terminal, output, "group-sort-hover", args)
+        terminal.key(b"\x1b[H")
+        hover_cell(terminal, 0, 0)
         terminal.settle()
         before = candidate_order(terminal)
-        assert len(before) == 8, "incomplete candidate order before measurement: " + repr(before)
+        assert before == ["HK 02", "HK 01", "JP 01", "AUTO", "SG 01", "US 01", "DIRECT", "REJECT"], (
+            "delay sorting did not reorder the measured nodes: " + repr(before))
         header_row = group_header(terminal, "PROXY")[1]
         first_card = candidate_position(terminal, before[0])
         tip = words["proxies.test.tooltip"]
@@ -838,7 +852,7 @@ def exercise(preview, binary, output, language, profile, args):
             hover_cell(terminal, *candidate_position(terminal, "SG 01"))
             assert_delay_color(terminal, "SG 01", terminal_color(preview, profile, "f8b5b8", 224))
             hover_cell(terminal, 0, 0)
-        assert_header_hover(terminal, "PROXY", words, profile)
+        assert_header_hover(terminal, "PROXY", profile)
         preview.capture(terminal, output, "group-header-hover", args)
         terminal.key(b"\x1b[<35;1;1M")
 
@@ -935,7 +949,7 @@ def exercise(preview, binary, output, language, profile, args):
         assert group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_EXPANDED), "Direct return lost the expanded group"
         assert candidate_order(terminal) == order_before_direct, "Direct return lost the candidate order"
         assert chosen(terminal, "HK 01"), "Direct return lost the selected node"
-        assert words["proxies.sort.delay"] in group_header(terminal, "PROXY")[3], "Direct return lost its explicit sort"
+        assert_group_sort(terminal, words, "PROXY", "delay")
         preview.capture(terminal, output, "direct-return-expanded", args)
         collapse_all(terminal, words)
         assert assert_compact_proxy_body(terminal, words, "PROXY") == first_group_y, "returning to Rule moved the first group row"
@@ -956,6 +970,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"\x0e")
         summary_title, counts = (words["proxies.test.summary"] % ("Japan", 0, 2, 1)).splitlines()
         terminal.wait(summary_title)
+        terminal.settle()
         _, y = control_position(terminal, summary_title)
         assert counts in "".join(terminal.screen.cells[y + 1]), "expired notice lost its complete summary"
         preview.capture(terminal, output, "measurement-no-latency-history", args)
@@ -1029,7 +1044,9 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
         assert tip not in terminal.screen.text(), "locating kept its tooltip open"
         _, heading_y, _, heading = group_header(terminal, "PROXY")
         assert heading_y == y and heading.rstrip().endswith(DISCLOSURE_EXPANDED), "locating did not open the group in place"
-        assert heading.index(LOCATE_CURRENT_ICON) < heading.index(words["proxies.sort.default"]) < heading.index(TEST_GROUP_ICON), "locate action is out of order"
+        columns = [group_action_position(terminal, "PROXY", label)[0] for label in
+                   (LOCATE_CURRENT_ICON, SORT_GROUP_ICONS["default"], TEST_GROUP_ICON)]
+        assert columns == list(range(columns[0], columns[0] + 15, 5)), "group actions are out of order or have uneven spacing"
         current_card("PROXY", "AUTO")
 
         terminal.resize(120, 25)
@@ -1185,7 +1202,7 @@ def exercise_groups(preview, binary, output, args):
         assert candidate_position(terminal, "US 01")[1] > sticky_y, "group members did not scroll below their header"
         assert group_label not in terminal.screen.text(), "the pinned header has a duplicate text label"
         preview.capture(terminal, output, "sticky-scrolled-120x25", args)
-        group_action(terminal, "PROXY", words["proxies.sort.default"])
+        group_action(terminal, "PROXY", SORT_GROUP_ICONS["default"])
         wait_until(terminal, lambda: sort_menu_item(terminal, words["proxies.sort.name"]), "the pinned sort button did not open its menu")
         terminal.key(b"\x1b")
         terminal.settle()
@@ -1236,7 +1253,12 @@ def exercise_groups(preview, binary, output, args):
         terminal.key(b"\x1b[H")
         terminal.settle()
         click_group_sort(terminal, words, "PROXY", "delay")
-        assert group_has_action(terminal, "AUTO", words["proxies.sort.name"]), "sorting PROXY replaced AUTO's name sort"
+        assert_group_sort(terminal, words, "PROXY", "delay")
+        assert_group_sort(terminal, words, "AUTO", "name")
+        hover_cell(terminal, *group_action_position(terminal, "AUTO", SORT_GROUP_ICONS["name"]))
+        terminal.settle()
+        preview.capture(terminal, output, "group-sort-name", args)
+        hover_cell(terminal, 0, 0)
         preview.capture(terminal, output, "multiple-expanded-independent-sort", args)
 
         group_action(terminal, "PROXY", TEST_GROUP_ICON)

@@ -1,12 +1,15 @@
 package tui
 
 const (
-	iconCollapsed       = "⌄"
-	iconExpanded        = "⌃"
-	iconFocus           = "›"
-	iconEnterProxyGroup = "→"
-	iconLocateProxy     = "⌖"
-	iconTestAll         = "⚡︎"
+	iconCollapsed        = "⌄"
+	iconExpanded         = "⌃"
+	iconFocus            = "›"
+	iconEnterProxyGroup  = "→"
+	iconLocateProxy      = "⌖"
+	iconProxySortDefault = "≡"
+	iconProxySortName    = "A-Z"
+	iconProxySortDelay   = "◷"
+	iconTestAll          = "⚡︎"
 )
 
 func disclosureIcon(expanded bool) string {
