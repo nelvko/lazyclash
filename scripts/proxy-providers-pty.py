@@ -81,7 +81,22 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(words["providers.no_matches"])
         terminal.key(b"\x1b")
         terminal.wait(words["providers.close"])
-        search(terminal, "")
+        terminal.resize(40, 16)
+        terminal.settle()
+        terminal.wait(words["providers.no_matches"])
+        clear = words["empty.providers.clear_search"]
+        terminal.wait(clear)
+        clear_x, clear_y = PANEL.label_position(terminal, clear)
+        terminal.key(b"\t\t")  # Inline clear, then the empty-state button.
+        RULES.wait_until(terminal, lambda: terminal.screen.cells[clear_y][clear_x - 2] == "›",
+                         "Tab did not focus the empty-state clear button")
+        preview.capture(terminal, output, "providers-no-matches-40x16", args)
+        terminal.key(b"\r")
+        terminal.wait("remote_nodes")
+        terminal.wait_absent(words["providers.no_matches"])
+        terminal.key(b"\x1b")  # Clearing returns to the search editor.
+        terminal.resize(160, 45)
+        terminal.settle()
         terminal.wait("remote_nodes")
         terminal.key(b"\x1b[H")
         terminal.key(b"u")

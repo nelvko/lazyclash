@@ -28,16 +28,20 @@ func assertAuxiliaryCentered(t *testing.T, lines []string, label string, width i
 
 func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, kind := range []string{"empty", "filtered", "stopped", "failed", "loading"} {
+		for _, kind := range []string{"empty", "empty-with-query", "filtered", "stopped", "failed", "loading"} {
 			m, _ := ruleProvidersModel(t, 1)
 			m.locale = i18n.New(language)
 			m.providers.bodyBounds.H = 12
-			m.providers.snapshot.Providers = nil
-			want, retry := "empty.providers.none", false
+			if kind != "filtered" {
+				m.providers.snapshot.Providers = nil
+			}
+			want, action := "empty.providers.none", ""
 			switch kind {
+			case "empty-with-query":
+				m.providers.search.SetValue("missing")
 			case "filtered":
 				m.providers.search.SetValue("missing")
-				want = "providers.no_matches"
+				want, action = "providers.no_matches", "providers.empty.clear"
 			case "stopped":
 				m.providers.snapshot.State = "stopped"
 				m.providers.search.SetValue("missing")
@@ -45,7 +49,7 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 			case "failed":
 				m.providers.err = errors.New("fixture provider read failed")
 				m.providers.search.SetValue("missing")
-				want, retry = "empty.providers.read_failed", true
+				want, action = "empty.providers.read_failed", "providers.reload"
 			case "loading":
 				m.providers.received = false
 				want = "providers.loading"
@@ -57,8 +61,10 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 			if row := assertAuxiliaryCentered(t, doc.lines, m.tr(want), 74); row <= 0 || row >= 10 {
 				t.Fatalf("%s/%s placed its title at row %d", language, kind, row)
 			}
-			if hasAction(doc.targets, "providers.reload") != retry {
-				t.Fatalf("%s/%s advertised the wrong recovery action", language, kind)
+			for _, id := range []string{"providers.reload", "providers.empty.clear"} {
+				if hasAction(doc.targets, id) != (action == id) {
+					t.Fatalf("%s/%s had the wrong availability for %s", language, kind, id)
+				}
 			}
 			if kind == "failed" && !strings.Contains(ansi.Strip(strings.Join(doc.lines, "\n")), "fixture provider read failed") {
 				t.Fatal("provider failure lost its diagnostic")

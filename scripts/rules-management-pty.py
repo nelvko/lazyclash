@@ -129,7 +129,14 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         terminal.wait(words["providers.close"])
         terminal.wait(words["providers.no_matches"])
-        RULES.search(terminal, "")
+        clear = words["empty.providers.clear_search"]
+        terminal.wait(clear)
+        preview.capture(terminal, output, "providers-no-matches-160x45", args)
+        click_label(terminal, clear)
+        terminal.wait("remote_rules")
+        terminal.wait_absent(words["providers.no_matches"])
+        terminal.key(b"\x1b")  # Clearing returns to the search editor.
+        terminal.settle()
         terminal.wait("remote_rules")
 
         # A long Inline-only fixture verifies independent body scrolling. The
