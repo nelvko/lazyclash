@@ -192,6 +192,41 @@ func TestProxiesSortButtonOnlyChangesItsOwnGroup(t *testing.T) {
 	}
 }
 
+func TestProxiesFoldedSortButtonCyclesInPlace(t *testing.T) {
+	for _, width := range []int{80, 160} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m, _ := proxiesModel(t, width, 40)
+			setProxyTestGroup(&m, "")
+			m.focus = "group.0"
+			m.layout()
+			const id = "proxies.sort.0"
+			before := findTarget(t, m, id)
+			m, _ = click(m, before)
+			for _, state := range []struct{ order, icon string }{
+				{"name", iconProxySortName},
+				{"delay", iconProxySortDelay},
+				{"default", iconProxySortDefault},
+			} {
+				hit := findTarget(t, m, id)
+				row := strings.Split(m.screen, "\n")[hit.Y]
+				if m.menu.open || m.proxySort("PROXY") != state.order || m.proxyGroupExpanded("PROXY") || m.focus != id ||
+					hit.X != before.X || hit.Y != before.Y || hit.W != before.W ||
+					!strings.Contains(ansi.Strip(ansi.Cut(row, hit.X, hit.X+hit.W)), state.icon) {
+					t.Fatalf("folded group did not apply %s in its sort slot: sort=%s focus=%s hit=%+v row=%q", state.order, m.proxySort("PROXY"), m.focus, hit, ansi.Strip(row))
+				}
+				if state.order != "default" {
+					m, _ = update(m, special(tea.KeyEnter))
+				}
+			}
+			m.expandProxyGroup("PROXY")
+			m.layout()
+			if hit := findTarget(t, m, id); hit.X != before.X || hit.W != before.W {
+				t.Fatalf("expanding the group shifted its sorting button: before=%+v after=%+v", before, hit)
+			}
+		})
+	}
+}
+
 func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 	for _, width := range []int{160, 80} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
@@ -438,8 +473,9 @@ func TestProxiesGroupHidesInapplicableTools(t *testing.T) {
 		}
 	}
 	m.proxies.search.SetValue("DIRECT")
-	if hasAction(m.proxyGroupHeader(0, 130, m.proxyHeaderColumns()).targets, "proxies.sort.0") {
-		t.Fatal("a single search match offered sorting")
+	header := m.proxyGroupHeader(0, 130, m.proxyHeaderColumns())
+	if hasAction(header.targets, "proxies.sort.0") || !strings.Contains(ansi.Strip(strings.Join(header.lines, "\n")), iconProxySortDefault) {
+		t.Fatal("a single search match did not keep the inactive sort symbol")
 	}
 	m, _ = update(m, key("s"))
 	if m.menu.open || m.proxySort("PROXY") != "default" {

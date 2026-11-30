@@ -635,6 +635,14 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.resize(160, 45)
         terminal.settle()
         closed_fields = group_fields(terminal, "PROXY", "Selector", "HK 02", False)
+        sort_slot = group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"])
+        cycle_group_sort(terminal, "AUTO", "default", "name")
+        assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "clicking sort expanded the folded group"
+        group_action(terminal, "EMPTY", SORT_GROUP_ICONS["default"])
+        terminal.settle()
+        empty_heading = group_header(terminal, "EMPTY")[3]
+        assert SORT_GROUP_ICONS["default"] in empty_heading and empty_heading.rstrip().endswith(DISCLOSURE_COLLAPSED), (
+            "disabled sort changed the empty group")
         open_group(terminal, "PROXY")
         terminal.wait("Shadowsocks")
         terminal.wait("Hysteria2")
@@ -646,6 +654,7 @@ def exercise(preview, binary, output, language, profile, args):
         title, _, _, _ = proxy_header_positions(terminal, words)
         assert words["proxies.collapse_all"] in "".join(terminal.screen.cells[title[1]]), "collapse all is not on the title row"
         assert SORT_GROUP_ICONS["default"] in heading and words["proxies.sort.default"] not in heading, "expanded group does not use an icon-only sort action"
+        assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"]) == sort_slot, "expanding moved the sort icon"
         assert group_fields(terminal, "PROXY", "Selector", "HK 02", False) == closed_fields, "expansion moved the group columns"
         ref_x, ref_y = candidate_position(terminal, "AUTO")
         _, _, ref_right = card_bounds(terminal, "AUTO")

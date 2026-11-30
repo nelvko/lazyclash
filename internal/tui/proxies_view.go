@@ -183,20 +183,18 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	minTitle := typeX + typeWidth + len(columnGap) + 6 // keep some of the current node visible
 	if narrow {
 		typeX = 2
-		minTitle = min(12, 2+ansi.StringWidth(clean(g.Name)), max(4, width/5))
+		// Reserve the name before giving the controls their full padding.
+		minTitle = min(12, 2+ansi.StringWidth(clean(g.Name)), max(4, min(7, width/2), width/5))
 	}
 	kind := cellCrop(m.proxyGroupTypeLabel(g.Type), min(typeWidth, width-typeX))
 	rightWidth := ansi.StringWidth(trailing)
 	actionBudget := max(0, width-rightWidth-minTitle)
-	sortable := expanded && m.proxySortable(g)
+	sortable := m.proxySortable(g)
 	sortOrder := m.proxySort(g.Name)
 	locateValue := ""
 	sortValue := ""
 	testValue := ""
-	sortBudget := 0
-	if sortable {
-		sortBudget = 1 // Keep a sort trigger even when the full button cannot fit.
-	}
+	const sortBudget = 1 // Keep the sort indicator even when the full button cannot fit.
 	testing := m.proxies.testGroup == g.Name && m.proxies.testing
 	showCanceled := m.proxies.testGroup == g.Name && m.proxies.canceledVisible
 	if testing || showCanceled || m.proxyGroupHasTestAction(g) {
@@ -231,9 +229,9 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			available -= buttonWidth
 		}
 	}
-	if sortable && available > 0 {
+	if available > 0 {
 		o := dashboardButtonOptions(sortID, m.navigationOptions(), false, surface)
-		o.Kind, o.Compact, o.Disabled = buttonIcon, true, m.busy || m.quitting
+		o.Kind, o.Compact, o.Disabled = buttonIcon, true, !sortable || m.busy || m.quitting
 		o.Width = ansi.StringWidth(iconProxySortName)
 		icon := iconProxySortDefault
 		switch sortOrder {
@@ -300,7 +298,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			hit.tip = tooltipBinding{owner: locateID, text: m.tr("proxies.locate.tooltip"), onFocus: true}
 			b.targets = append(b.targets, hit)
 		}
-		if sortWidth > 0 {
+		if sortWidth > 0 && sortable {
 			hit := hitRegion{ID: sortID, X: leftWidth + locateWidth, Y: actionY, W: sortWidth, H: 1}
 			hit.tip = tooltipBinding{owner: sortID, text: m.tr("proxies.sort.tooltip", m.tr("proxies.sort."+sortOrder)), onFocus: true}
 			b.targets = append(b.targets, hit)
