@@ -15,6 +15,7 @@ const (
 	buttonPrimary
 	buttonText
 	buttonIcon
+	buttonInlineIcon
 	buttonDanger
 	buttonDangerConfirm
 	buttonSegment
@@ -55,7 +56,7 @@ func renderButton(label string, o buttonOptions) string {
 		background = buttonSecondaryBackground
 	case buttonPrimary:
 		foreground, background, bold = primaryButtonForeground, primaryButtonBackground, true
-	case buttonText, buttonIcon:
+	case buttonText, buttonIcon, buttonInlineIcon:
 		foreground, background = cmp.Or(o.TextColor, accent), o.Surface
 	case buttonDanger:
 		foreground = buttonDangerForeground
@@ -85,6 +86,8 @@ func renderButton(label string, o buttonOptions) string {
 			underline = o.TextHoverBackground == ""
 		case o.Kind == buttonIcon:
 			foreground, background = text, buttonHoverBackground
+		case o.Kind == buttonInlineIcon:
+			foreground = text
 		case o.Kind == buttonPrimary:
 			background = buttonPrimaryHoverBackground
 		case o.Kind == buttonDanger:
@@ -95,7 +98,8 @@ func renderButton(label string, o buttonOptions) string {
 			background = buttonHoverBackground
 		}
 	}
-	flat := o.Kind == buttonText || o.Kind == buttonIcon
+	icon := o.Kind == buttonIcon || o.Kind == buttonInlineIcon
+	flat := o.Kind == buttonText || icon
 	if (o.Disabled || o.Busy) && !selected {
 		foreground, background, bold = muted, neutral, false
 		if flat {
@@ -124,14 +128,22 @@ func renderButton(label string, o buttonOptions) string {
 		}
 		return themed(left+lipgloss.NewStyle().Bold(bold).Render(label)+right, foreground, background, o.Dim)
 	}
-	face := " " + label + " "
-	if o.Plain && (!flat || o.Selectable || (o.Kind == buttonIcon && hovered)) {
-		face = "[" + label + "]"
+	left, right := " ", " "
+	if o.Plain && (!flat || o.Selectable || (icon && hovered)) {
+		left, right = "[", "]"
 		if selected {
-			face = "<" + label + ">"
+			left, right = "<", ">"
 		}
 	}
-	face = lipgloss.NewStyle().Bold(bold).Underline(underline).Render(face)
+	style := lipgloss.NewStyle().Bold(bold).Underline(underline)
+	if o.Kind == buttonInlineIcon {
+		// The left padding doubles as the focus marker.
+		if o.Focused && !o.Disabled {
+			left, right = themed(iconFocus, markerColor, background, o.Dim), " "
+		}
+		return themed(left+style.Render(label)+right, foreground, background, o.Dim)
+	}
+	face := style.Render(left + label + right)
 	marker := "  "
 	if o.Focused && !o.Disabled {
 		marker = " ›"

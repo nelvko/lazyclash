@@ -21,7 +21,7 @@ MODES = ("rule", "global", "direct")
 DISCLOSURE_COLLAPSED = "⌄"
 DISCLOSURE_EXPANDED = "⌃"
 ENTER_PROXY_GROUP = "→"
-LOCATE_CURRENT_ICON = "⌖"
+LOCATE_CURRENT_ICON = "⊙"
 SORT_GROUP_ICONS = {"default": "≡", "delay": "ms", "name": "A-Z"}
 TEST_GROUP_ICON = "⚡︎"
 GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
@@ -350,17 +350,12 @@ def assert_header_hover(terminal, name, profile):
     assert trailing and y > 0, "header lacks right-aligned count and disclosure"
     cells = terminal.screen.cells[y]
     points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (cell_offset(cells, trailing.start("count")), y)]
-    faces = {}
-    for label, left_padding, right_padding in (
-        (LOCATE_CURRENT_ICON, 1, 1), (TEST_GROUP_ICON, 1, 1), (SORT_GROUP_ICONS["delay"], 1, 2)
-    ):
-        offset = line.index(label)
-        start = cell_offset(cells, offset)
-        end = cell_offset(cells, offset + len(label))
-        faces[start] = range(start - left_padding, end + right_padding)
-    points.extend((column, y) for column in faces)
+    icon_columns = [cell_offset(cells, line.index(label)) for label in
+                    (LOCATE_CURRENT_ICON, TEST_GROUP_ICON, SORT_GROUP_ICONS["delay"])]
+    points.extend((column, y) for column in icon_columns)
     hover_cell(terminal, 0, 0)
     normal = terminal.screen.styles[y - 1][left][1]
+    idle_icon_colors = {column: terminal.screen.styles[y][column][0] for column in icon_columns}
     first_x, first_y = min((candidate_position(terminal, member) for member in MEMBERS), key=lambda p: (p[1], p[0]))
     assert first_y == y + 3, "unexpected distance from the group heading to the first node name"
     if profile == "no-color":
@@ -383,16 +378,11 @@ def assert_header_hover(terminal, name, profile):
             continue
         hover = terminal.screen.styles[y - 1][left][1]
         assert hover != normal, "header padding did not receive hover background"
-        highlighted = range(0)
-        highlighted_bg = hover
-        if hy == y and hx in faces:
-            highlighted = faces[hx]
-            highlighted_bg = terminal.screen.styles[y][hx][1]
-            assert highlighted_bg != hover, "header icon did not highlight independently"
+        for column, idle_color in idle_icon_colors.items():
+            highlighted = terminal.screen.styles[y][column][0] != idle_color
+            assert highlighted == ((column, y) == (hx, hy)), "hover did not brighten only its icon"
         for row in (y - 1, y, y + 1):
-            for column in range(left, right):
-                expected_bg = highlighted_bg if row == y and column in highlighted else hover
-                assert terminal.screen.styles[row][column][1] == expected_bg, "header hover surface has an uncolored gap at %d,%d" % (column, row)
+            assert all(style[1] == hover for style in terminal.screen.styles[row][left:right]), "header hover has an uneven background"
         assert terminal.screen.styles[y + 2][first_x][1] == normal, "card edge shares header hover"
 
 
@@ -770,7 +760,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(test_tip)
         terminal.key(b"\t")
         terminal.wait(default_tip)
-        assert terminal.screen.cells[sort_y][sort_x - 3] == "›", "Tab did not focus the sort button"
+        assert terminal.screen.cells[sort_y][sort_x - 1] == "›", "Tab did not focus the sort button"
         terminal.key(b"\x1b[Z")
         terminal.wait(test_tip)
         terminal.key(b"\x1b[Z")
@@ -794,7 +784,7 @@ def exercise(preview, binary, output, language, profile, args):
         cycle_group_sort(terminal, "PROXY", "default", "name")
         assert candidate_order(terminal) == sorted(MEMBERS), "click did not sort by name"
         cycle_group_sort(terminal, "PROXY", "name", "delay")
-        assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["delay"]) == (sort_x - 1, sort_y), "sorting moved the button"
+        assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["delay"]) == (sort_x, sort_y), "sorting moved the button"
         hover_cell(terminal, sort_x, sort_y)
         terminal.wait(words["proxies.sort.tooltip"] % words["proxies.sort.delay"])
         preview.capture(terminal, output, "group-sort-hover", args)
@@ -1058,7 +1048,7 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
         assert heading_y == y and heading.rstrip().endswith(DISCLOSURE_EXPANDED), "locating did not open the group in place"
         locate_x, test_x, sort_x = (group_action_position(terminal, "PROXY", label)[0] for label in
                                     (LOCATE_CURRENT_ICON, TEST_GROUP_ICON, SORT_GROUP_ICONS["default"]))
-        assert (test_x - locate_x, sort_x - test_x) == (4, 6), "group actions are out of order or have unexpected spacing"
+        assert (test_x - locate_x, sort_x - test_x) == (3, 4), "group actions are out of order or have unexpected spacing"
         current_card("PROXY", "AUTO")
 
         terminal.resize(120, 25)

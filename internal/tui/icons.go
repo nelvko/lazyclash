@@ -5,7 +5,7 @@ const (
 	iconExpanded         = "⌃"
 	iconFocus            = "›"
 	iconEnterProxyGroup  = "→"
-	iconLocateProxy      = "⌖"
+	iconLocateProxy      = "⊙"
 	iconProxySortDefault = "≡"
 	iconProxySortName    = "A-Z"
 	iconProxySortDelay   = "ms"

@@ -209,7 +209,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			label = m.tr("proxies.test.canceled", m.proxies.completed, m.proxies.total)
 			o.TextColor = muted
 		default:
-			o.Kind, o.Compact = buttonIcon, true
+			o.Kind = buttonInlineIcon
 		}
 		testValue = renderButton(label, o)
 		if (testing || showCanceled) && ansi.StringWidth(testValue) > testBudget {
@@ -221,8 +221,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	available := actionBudget - testWidth
 	if m.visibleCurrentProxyMember(g) >= 0 {
 		o := dashboardButtonOptions(locateID, m.navigationOptions(), false, surface)
-		o.Kind, o.Compact, o.Disabled = buttonIcon, true, m.busy || m.quitting
-		o.Bold = true
+		o.Kind, o.Disabled = buttonInlineIcon, m.busy || m.quitting
 		button := renderButton(iconLocateProxy, o)
 		if buttonWidth := ansi.StringWidth(button); available-sortBudget >= buttonWidth {
 			locateValue = button
@@ -231,7 +230,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	}
 	if available > 0 {
 		o := dashboardButtonOptions(sortID, m.navigationOptions(), false, surface)
-		o.Kind, o.Compact, o.Disabled = buttonIcon, true, !sortable || m.busy || m.quitting
+		o.Kind, o.Disabled = buttonInlineIcon, !sortable || m.busy || m.quitting
+		o.AlignLeft = true
 		o.Width = ansi.StringWidth(iconProxySortName)
 		icon := iconProxySortDefault
 		switch sortOrder {
