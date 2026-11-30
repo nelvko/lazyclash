@@ -100,9 +100,14 @@ func keyHintPriority(label string, narrowProxy bool) int {
 		return 1
 	case "↑↓", "↑↓←→", "←→", "→":
 		if narrowProxy {
-			return 3
+			return 4
 		}
 		return 2
+	case "t", "T":
+		if narrowProxy {
+			return 3
+		}
+		return 4
 	case "f":
 		if narrowProxy {
 			return 3

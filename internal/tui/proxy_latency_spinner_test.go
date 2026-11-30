@@ -72,7 +72,7 @@ func TestProxyLatencyGroupSharesSpinnerAndStopsOnCancel(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	defer func() { m.stopProxyTests() }()
 
-	m, cmd := update(m, key("t"))
+	m, cmd := update(m, key("T"))
 	if cmd == nil || !m.proxies.testing || !m.proxyTestsRunning() {
 		t.Fatal("group test did not start")
 	}
@@ -103,7 +103,7 @@ func TestProxyLatencyGroupSharesSpinnerAndStopsOnCancel(t *testing.T) {
 	expectThemeColor(t, "spinner for newly active node", after.CellAt(queuedHit.X, queuedHit.Y).Style.Fg, proxyNodeEmphasizedBlue)
 
 	oldTick := m.proxies.spinner.Tick()
-	m, _ = update(m, key("t"))
+	m, _ = update(m, key("T"))
 	if m.proxies.testing || m.proxyTestsRunning() {
 		t.Fatal("cancel did not stop group measurements")
 	}

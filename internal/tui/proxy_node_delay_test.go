@@ -60,6 +60,44 @@ func runProxyNodeDelayCommand(t *testing.T, cmd tea.Cmd) proxyNodeDelayMsg {
 	return proxyNodeDelayMsg{}
 }
 
+func TestProxiesNodeTestShortcutUsesFocusedCard(t *testing.T) {
+	for _, tc := range []struct{ focus, node string }{
+		{"node.0.1", "HK 01"},
+		{"proxies.delay.0.1", "HK 01"},
+		{"proxies.reference.0.0", "AUTO"},
+	} {
+		t.Run(tc.focus, func(t *testing.T) {
+			m, original := proxiesModel(t, 160, 50)
+			backend := &proxyNodeDelayFixture{proxiesPTYBackend: original}
+			m.backend = backend
+			m.focus = tc.focus
+			selected := m.snapshot.Groups[0].Now
+			m, cmd := update(m, key("t"))
+			defer m.stopProxyTests()
+			if cmd == nil || m.proxies.testing || len(m.proxies.nodeTests.running) != 1 || m.proxyNodeTestState("PROXY", tc.node) != "testing" {
+				t.Fatal("t did not start exactly one measurement for the focused node")
+			}
+			m, _ = update(m, runProxyNodeDelayCommand(t, cmd))
+			if len(backend.calls) != 1 || backend.calls[0].group != "PROXY" || backend.calls[0].node != tc.node ||
+				backend.selections != 0 || m.snapshot.Groups[0].Now != selected || m.focus != tc.focus {
+				t.Fatalf("t did not preserve focus and selection: calls=%+v selections=%d selected=%s focus=%s", backend.calls, backend.selections, m.snapshot.Groups[0].Now, m.focus)
+			}
+		})
+	}
+}
+
+func TestProxiesNodeTestShortcutWithoutTestableFocusDoesNothing(t *testing.T) {
+	m, _ := proxiesModel(t, 160, 50)
+	for _, focus := range []string{"group.0", fmt.Sprintf("node.0.%d", indexOf(m.snapshot.Groups[0].All, "REJECT"))} {
+		m.focus = focus
+		var cmd tea.Cmd
+		m, cmd = update(m, key("t"))
+		if cmd != nil || m.proxies.testing || len(m.proxies.nodeTests.running) != 0 {
+			t.Fatalf("t started a test at focus %s", focus)
+		}
+	}
+}
+
 func TestProxiesNodeDelayClickTestsOnlyItsNodeWithoutSelecting(t *testing.T) {
 	for _, tc := range []struct{ group, node string }{{"PROXY", "HK 01"}, {"AUTO", "HK 01"}, {"PROXY", "DIRECT"}} {
 		group, node := tc.group, tc.node

@@ -53,13 +53,13 @@ func TestProxiesSearchOwnsTypingAndShowsNoMatches(t *testing.T) {
 	if m.keyHints.hidden {
 		t.Fatal("? leaked from the editor to the global hints shortcut")
 	}
-	for _, value := range []string{"q", "1", "s", "t", "i"} {
+	for _, value := range []string{"q", "1", "s", "t", "T", "i"} {
 		m, _ = update(m, key(value))
 	}
-	if m.page != "proxies" || m.quitting || m.menu.open || m.wizard.open || m.proxies.testing || backend.selections != 0 {
+	if m.page != "proxies" || m.quitting || m.menu.open || m.wizard.open || m.proxyTestsRunning() || backend.selections != 0 {
 		t.Fatal("search input leaked through to page or service shortcuts")
 	}
-	if m.proxies.search.Value() != "?q1sti" || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_match")) {
+	if m.proxies.search.Value() != "?q1stTi" || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_match")) {
 		t.Fatalf("search text or no-match state missing: query=%q screen=%s", m.proxies.search.Value(), ansi.Strip(m.screen))
 	}
 	if cursor := m.inputCursor(); cursor == nil {

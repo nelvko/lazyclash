@@ -41,18 +41,30 @@ func (m *Model) proxiesContextHelp() string {
 			control = action
 		}
 	}
-	if control == "testGroup" {
-		if ok && m.proxies.testing && m.proxies.testGroup == group.Name {
-			control = "cancelTest"
-		} else if !ok || !m.proxyGroupHasTestAction(group) {
+	var testHints []string
+	nodeTest := ok && node != "" && m.proxyNodeHasTestAction(group.Name, node)
+	if nodeTest {
+		testHints = append(testHints, tr("navigation.proxies.testNodeKey"))
+	}
+	if ok && isProxyGroupFocus(m.focus) {
+		switch {
+		case m.proxies.testing && m.proxies.testGroup == group.Name:
+			testHints = append(testHints, tr("navigation.proxies.cancelTestKey"))
+			if control == "testGroup" {
+				control = "cancelTest"
+			}
+		case m.proxyGroupHasTestAction(group):
+			testHints = append(testHints, tr("navigation.proxies.testKey"))
+		case control == "testGroup":
 			control = ""
 		}
 	}
-	if control == "testNode" && (!ok || !m.proxyNodeHasTestAction(group.Name, node)) {
+	if control == "testNode" && !nodeTest {
 		control = ""
 	}
 	if control != "" {
-		return tr("navigation.proxies.control", tr("navigation.proxies.action."+control), backHint)
+		hint := tr("navigation.proxies.control", tr("navigation.proxies.action."+control), backHint)
+		return strings.Join(append([]string{hint}, testHints...), " · ")
 	}
 	var hints []string
 	if ok && strings.HasPrefix(m.focus, "group.") && len(m.proxies.history) == 0 {
@@ -87,15 +99,9 @@ func (m *Model) proxiesContextHelp() string {
 	if ok && node != "" && m.proxyGrid(dashboardBodyWidth(m.dashboardOptions())).columns > 1 && len(m.proxyMembers(group)) > 1 {
 		hints = append(hints, tr("navigation.proxies.columnsKey"))
 	}
-	if ok {
-		if m.proxySortable(group) {
-			hints = append(hints, tr("navigation.proxies.sortKey"))
-		}
-		if m.proxies.testing && m.proxies.testGroup == group.Name {
-			hints = append(hints, tr("navigation.proxies.cancelTestKey"))
-		} else if m.proxyGroupHasTestAction(group) {
-			hints = append(hints, tr("navigation.proxies.testKey"))
-		}
+	hints = append(hints, testHints...)
+	if ok && m.proxySortable(group) {
+		hints = append(hints, tr("navigation.proxies.sortKey"))
 	}
 	hints = append(hints, backHint)
 	return strings.Join(hints, " · ")

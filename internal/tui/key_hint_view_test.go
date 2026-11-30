@@ -79,6 +79,16 @@ func TestKeyHintsKeepProxyEntryAndEscapeVisibleInNarrowView(t *testing.T) {
 	if footer := ansi.Strip(line); !strings.HasPrefix(footer, "Enter Select · o Open group · / Search · Esc Back") {
 		t.Fatalf("secondary hints displaced the group entry or return shortcuts: %q", footer)
 	}
+	o.Help = "/ Search · ↑↓ Move · f Locate · ←→ Columns · s Sort · t Test node · T Test group · Esc Back"
+	line, _ = dashboardKeyHints(o)
+	if footer := ansi.Strip(line); !strings.HasPrefix(footer, "/ Search · Esc Back · f Locate · t Test node") {
+		t.Fatalf("secondary hints displaced the locate, node test, or return shortcuts: %q", footer)
+	}
+	o.Width = 90
+	line, _ = dashboardKeyHints(o)
+	if footer := ansi.Strip(line); !strings.HasPrefix(footer, "/ Search · Esc Back · f Locate · t Test node · T Test group") {
+		t.Fatalf("secondary hints displaced the test or return shortcuts: %q", footer)
+	}
 }
 
 func TestEditingHintExplainsHowToToggleHints(t *testing.T) {
@@ -148,5 +158,47 @@ func TestProxiesHintsDescribeFocusedAction(t *testing.T) {
 		if m.contextHelp() != m.tr("navigation.proxies.searching") {
 			t.Fatal("search editing retained node selection hints")
 		}
+	}
+}
+
+func TestProxiesFooterShowsAvailableTestShortcuts(t *testing.T) {
+	for _, tc := range []struct {
+		language, node, group, cancel string
+	}{
+		{i18n.English, "t Test node", "T Test group", "T Cancel test"},
+		{i18n.Chinese, "t 节点测速", "T 代理组测速", "T 取消测速"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			m, _ := proxiesModel(t, 160, 40)
+			defer func() { m.stopProxyTests() }()
+			m.locale = i18n.New(tc.language)
+			m.expandProxyGroup("AUTO")
+			check := func(node, group, cancel bool) {
+				t.Helper()
+				m.layout()
+				footer := ansi.Strip(strings.Split(m.screen, "\n")[m.height-1])
+				if strings.Contains(footer, tc.node) != node || strings.Contains(footer, tc.group) != group || strings.Contains(footer, tc.cancel) != cancel {
+					t.Fatalf("wrong test shortcuts at %s: %q", m.focus, footer)
+				}
+			}
+
+			m.focus = "group.0"
+			check(false, true, false)
+			m.focus = "proxies.test.0"
+			check(false, true, false)
+			m.focus = "node.0.1"
+			check(true, true, false)
+			m.focus = "proxies.delay.0.1"
+			check(true, true, false)
+			m, _ = update(m, key("t"))
+			check(false, true, false)
+			m, _ = update(m, key("T"))
+			check(false, false, true)
+			m.focus = "node.1.0"
+			check(true, true, false)
+			m.focus = "group.0"
+			m, _ = update(m, key("T"))
+			check(false, true, false)
+		})
 	}
 }

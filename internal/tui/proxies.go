@@ -590,7 +590,7 @@ func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	if m.proxiesDirect() {
 		switch k.String() {
-		case "f", "s", "t", "right", "l", "left", "h":
+		case "f", "s", "t", "T", "shift+t", "right", "l", "left", "h":
 			return true, nil
 		default:
 			return false, nil
@@ -606,7 +606,15 @@ func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		m.cycleProxySort()
 		return true, nil
 	case "t":
-		return true, m.testProxyGroup()
+		if _, group, node, ok := m.proxyAtFocus(); ok && node != "" {
+			return true, m.testProxyNode(group.Name, node)
+		}
+		return true, nil
+	case "T", "shift+t":
+		if isProxyGroupFocus(m.focus) && !k.IsRepeat {
+			return true, m.testProxyGroup()
+		}
+		return true, nil
 	case "o":
 		gi, g, n, ok := m.proxyAtFocus()
 		if ok && n != "" && (strings.HasPrefix(m.focus, "node.") || strings.HasPrefix(m.focus, "proxies.reference.")) && m.canBrowseProxyReference(g.Name, n) {

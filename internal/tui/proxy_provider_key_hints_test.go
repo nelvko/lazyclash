@@ -50,7 +50,7 @@ func TestProxyHintsTrackSelectedNodesAndRunningGroup(t *testing.T) {
 		}
 		m.focus = "node.1.0"
 		if hint := m.proxiesContextHelp(); !strings.Contains(hint, m.tr("navigation.proxies.cancelTestKey")) ||
-			proxyProviderHintHasKey(hint, "Enter") || proxyProviderHintHasKey(hint, "i") {
+			proxyProviderHintHasKey(hint, "Enter") || proxyProviderHintHasKey(hint, "t") || proxyProviderHintHasKey(hint, "i") {
 			t.Fatalf("automatic node advertised an unavailable action or lost cancellation: %s", hint)
 		}
 		m.focus = "proxies.delay.1.0"
@@ -69,12 +69,13 @@ func TestProxyHintsOmitUnavailableListActions(t *testing.T) {
 	}
 	m.proxies.history = nil
 	m.focus = "group.7" // The empty group has nothing to test.
-	if proxyProviderHintHasKey(m.proxiesContextHelp(), "t") {
+	if hint := m.proxiesContextHelp(); proxyProviderHintHasKey(hint, "t") || proxyProviderHintHasKey(hint, "T") {
 		t.Fatal("empty group advertised a test")
 	}
 	m.proxies.search.SetValue("no-such-node")
 	m.focus = "content"
-	if hint := m.proxiesContextHelp(); strings.Contains(hint, "Enter") || strings.Contains(hint, "↑↓") || proxyProviderHintHasKey(hint, "t") || proxyProviderHintHasKey(hint, "s") {
+	if hint := m.proxiesContextHelp(); strings.Contains(hint, "Enter") || strings.Contains(hint, "↑↓") ||
+		proxyProviderHintHasKey(hint, "t") || proxyProviderHintHasKey(hint, "T") || proxyProviderHintHasKey(hint, "s") {
 		t.Fatalf("empty search advertised list actions: %s", hint)
 	}
 	m.snapshot.Mode.Actual = "direct"

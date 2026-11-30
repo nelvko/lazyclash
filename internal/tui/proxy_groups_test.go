@@ -323,7 +323,7 @@ func TestProxiesTestShortcutOpensCollapsedSearchResult(t *testing.T) {
 	if m.proxyGroupExpanded("AUTO") {
 		t.Fatal("fixture did not collapse the matching group")
 	}
-	m, _ = update(m, key("t"))
+	m, _ = update(m, key("T"))
 	defer m.stopProxyTests()
 	if !m.proxies.testing || !m.proxyGroupExpanded("AUTO") || !hasAction(m.targets, "node.1.0") {
 		t.Fatal("test shortcut did not reveal the collapsed search result")
@@ -542,14 +542,22 @@ func TestProxiesGroupHidesInapplicableTools(t *testing.T) {
 
 func TestProxiesUntestableGroupShortcutPreservesRunningTest(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	if m.testProxyGroup() == nil {
-		t.Fatal("test for PROXY did not start")
+	m.focus = "node.0.1"
+	shiftT := tea.KeyPressMsg{Code: 't', Mod: tea.ModShift}
+	m, cmd := update(m, shiftT)
+	if cmd == nil || !m.proxies.testing || m.proxies.testGroup != "PROXY" {
+		t.Fatal("T did not start a group test from its focused member")
 	}
-	t.Cleanup(m.stopProxyTests)
+	defer m.stopProxyTests()
 	ctx, generation := m.proxies.testCtx, m.proxies.generation
+	shiftT.Text, shiftT.IsRepeat = "T", true
+	m, _ = update(m, shiftT)
+	if ctx.Err() != nil || !m.proxies.testing {
+		t.Fatal("repeating T canceled the just-started group test")
+	}
 	m.snapshot.Groups[1].All = []string{"REJECT"}
 	m.focus = "group.1"
-	m, _ = update(m, key("t"))
+	m, _ = update(m, key("T"))
 	if ctx.Err() != nil || !m.proxies.testing || m.proxies.testGroup != "PROXY" || m.proxies.generation != generation {
 		t.Fatal("attempting to test an ineligible group canceled the active group")
 	}
@@ -557,7 +565,7 @@ func TestProxiesUntestableGroupShortcutPreservesRunningTest(t *testing.T) {
 		t.Fatal("the shortcut opened an ineligible group")
 	}
 	m.focus = "group.0"
-	m, _ = update(m, key("t"))
+	m, _ = update(m, key("T"))
 	if ctx.Err() != context.Canceled || m.proxies.testing {
 		t.Fatal("the running group could not cancel its own test")
 	}

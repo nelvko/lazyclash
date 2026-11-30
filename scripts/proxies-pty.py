@@ -833,14 +833,15 @@ def exercise(preview, binary, output, language, profile, args):
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline group progress")
         assert tip not in terminal.screen.text(), "starting a group test kept its tooltip open"
         assert group_header(terminal, "PROXY")[1] == header_row and candidate_position(terminal, before[0]) == first_card, "starting a measurement shifted its heading or cards"
-        terminal.key(b"t")
+        terminal.key(b"T")
         wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 7), "measurement did not cancel")
         end = time.monotonic() + 0.25
         while time.monotonic() < end:
             terminal.read(0.05)
         assert not re.search(r"(?<!\S)777(?!\S)", terminal.screen.text()), "canceled result reached current view"
         preview.capture(terminal, output, "measurement-canceled", args)
-        terminal.key(b"t")
+        terminal.key(b"\x1b[H\x1b[B")  # Focus the first member before starting its group.
+        terminal.key(b"T")
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline progress after retry")
         first_frame = wait_delay_spinner(terminal, "HK 01", shared_with=("HK 02", "DIRECT"))
         frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame, shared_with=("HK 02", "DIRECT"))
@@ -959,7 +960,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(words["proxies.direct.description"])
         terminal.settle()
         assert_direct_empty(terminal, words)
-        terminal.key(b"sti")
+        terminal.key(b"stTi")
         terminal.settle()
         metrics = assert_direct_empty(terminal, words)
         (output / "direct-mode-centering.json").write_text(json.dumps(metrics, indent=2) + "\n")
@@ -1398,9 +1399,29 @@ def exercise_node_delay(preview, binary, output, args):
         terminal.settle()
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "click beside the arrow entered its group"
 
-        # Existing and new values use the same independent, repeatable action.
+        # The group header advertises group testing. The member shortcut uses
+        # keyboard focus, even though the core still selects AUTO.
+        terminal.key(b"\x1b[H")
+        terminal.settle()
+        footer = terminal.screen.text().splitlines()[-1]
+        assert words["navigation.proxies.testKey"] in footer, "group footer omitted the group test shortcut"
+        assert words["navigation.proxies.testNodeKey"] not in footer, "group footer advertised the node test shortcut"
+        terminal.key(b"t")
+        terminal.key(b"\x1b[B\x1b[C")  # AUTO, then HK 01.
+        terminal.settle()
+        focus_x, focus_y = candidate_position(terminal, "HK 01")
+        assert terminal.screen.cells[focus_y][focus_x - 1] == "›", "keyboard did not focus the node to test"
+        footer = terminal.screen.text().splitlines()[-1]
+        assert words["navigation.proxies.testNodeKey"] in footer, "node footer omitted the node test shortcut"
+        assert words["navigation.proxies.testKey"] in footer, "node footer omitted the group test shortcut"
+        preview.capture(terminal, output, "node-test-shortcuts-160x45", args)
+
+        # Keyboard and mouse share the same independent, repeatable action.
         for expected in ("45", "46"):
-            click_delay(terminal, "HK 01", values["HK 01"])
+            if expected == "45":
+                terminal.key(b"t")
+            else:
+                click_delay(terminal, "HK 01", values["HK 01"])
             first_frame = wait_delay_spinner(terminal, "HK 01")
             spinner_x, _, _ = delay_position(terminal, "HK 01", first_frame)
             if expected == "45":
