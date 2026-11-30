@@ -475,11 +475,13 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 		name, current, focus, hover, color string
 	}{
 		{name: "ordinary", current: "HK 01", color: muted},
-		{name: "selected", current: "AUTO", color: proxyNodeEmphasizedMeta},
-		{name: "hovered card", current: "HK 01", hover: "node.0.0", color: proxyNodeEmphasizedMeta},
-		{name: "focused card", current: "AUTO", focus: "node.0.0", color: text},
-		{name: "focused reference", current: "AUTO", focus: "proxies.reference.0.0", color: text},
-		{name: "hovered reference", current: "HK 01", hover: "proxies.reference.0.0", color: text},
+		{name: "selected", current: "AUTO", color: muted},
+		{name: "hovered card", current: "HK 01", hover: "node.0.0", color: muted},
+		{name: "focused card", current: "AUTO", focus: "node.0.0", color: muted},
+		{name: "focused reference", current: "AUTO", focus: "proxies.reference.0.0", color: muted},
+		{name: "hovered reference", current: "HK 01", hover: "proxies.reference.0.0", color: accent},
+		{name: "hovered selected reference", current: "AUTO", hover: "proxies.reference.0.0", color: accent},
+		{name: "hovered delay", current: "AUTO", hover: "proxies.delay.0.0", color: muted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
@@ -512,8 +514,12 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 						t.Fatalf("delay indicator is not aligned with the arrow: %q, want %q", delay.Content, expected)
 					}
 					expectThemeColor(t, "reference arrow color", arrow.Style.Fg, test.color)
-					if got := screen.CellAt(1, 1).Content == iconFocus; got != (test.focus != "") {
+					focusCell := screen.CellAt(1, 1)
+					if got := focusCell.Content == iconFocus; got != (test.focus != "") {
 						t.Fatalf("keyboard focus marker did not stay at the left edge: focus=%q marked=%t", test.focus, got)
+					}
+					if test.focus != "" {
+						expectThemeColor(t, "focus marker color", focusCell.Style.Fg, focus)
 					}
 				})
 			}

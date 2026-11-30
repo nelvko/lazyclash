@@ -125,6 +125,12 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							if surface != gridCardBackground {
 								metaColor, delayColor = proxyNodeEmphasizedMeta, state.emphasized
 							}
+							if state.name == "untested" {
+								delayColor = muted
+								if interaction == "delay-hover" {
+									delayColor = accent
+								}
+							}
 							metaRow := uv.NewScreenBuffer(width, 1)
 							uv.NewStyledString(card.lines[2]).Draw(metaRow, metaRow.Bounds())
 							first := metaRow.CellAt(2, 0)
@@ -143,6 +149,13 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							valueRow := uv.NewScreenBuffer(width, 1)
 							uv.NewStyledString(line).Draw(valueRow, valueRow.Bounds())
 							expectThemeColor(t, "outside delay padding", valueRow.CellAt(width-1, 0).Style.Bg, surface)
+							focusCell := valueRow.CellAt(1, 0)
+							if (focusCell.Content == iconFocus) != (interaction == "delay-focus") {
+								t.Fatalf("delay interaction %s painted the wrong focus marker: %q", interaction, focusCell.Content)
+							}
+							if interaction == "delay-focus" {
+								expectThemeColor(t, "delay focus marker", focusCell.Style.Fg, focus)
+							}
 						})
 					}
 				})

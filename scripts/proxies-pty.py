@@ -689,8 +689,8 @@ def exercise(preview, binary, output, language, profile, args):
         node_left, node_y, node_right = card_bounds(terminal, "HK 01")
         assert ENTER_PROXY_GROUP not in terminal.screen.cells[node_y + 1][node_left:node_right], "ordinary node has a group arrow"
         if profile != "no-color":
-            metadata_color = terminal.screen.styles[ref_y + 1][ref_x][0]
-            assert terminal.screen.styles[ref_y + 1][link_x][0] == metadata_color, "selected reference arrow does not match the metadata color"
+            summary = terminal_color(preview, profile, "a9afbc", 249)
+            assert terminal.screen.styles[ref_y + 1][link_x][0] == summary, "idle reference arrow does not use the summary color"
         assert not re.search(r"\d+–\d+ / 8", terminal.screen.text()), "all members fit, but the page shows a visible range"
         assert "0/0" not in terminal.screen.text(), "idle measurement progress is visible"
         preview.capture(terminal, output, "groups-wide", args)
@@ -1390,16 +1390,38 @@ def exercise_node_delay(preview, binary, output, args):
                   "SG 01": untested, "US 01": untested, "DIRECT": untested, "REJECT": "—"}
         for name, label in values.items():
             delay_position(terminal, name, label)
-        assert_delay_color(terminal, "SG 01", untested, terminal_color(preview, profile, "a9afbc", 249))
-        assert_delay_color(terminal, "AUTO", untested, terminal_color(preview, profile, "cfd5df", 188))
+        idle = terminal_color(preview, profile, "a9afbc", 249)
+        hovered = terminal_color(preview, profile, "85b3e0", 110)
+        assert_delay_color(terminal, "SG 01", untested, idle)
+        assert_delay_color(terminal, "AUTO", untested, idle)
         bolt_x, bolt_y = group_action_position(terminal, "PROXY", TEST_GROUP_ICON)
-        assert terminal.screen.styles[bolt_y][bolt_x][0] == terminal_color(preview, profile, "a9afbc", 249), (
-            "idle group test icon does not match the summary color")
+        assert terminal.screen.styles[bolt_y][bolt_x][0] == idle, "idle group test icon does not match the summary color"
         preview.capture(terminal, output, "edge-aligned-initial-values-statuses", args)
 
-        # Blank cells beside actions belong to the selected card.
         x, y, _ = delay_position(terminal, "AUTO", untested)
         assert terminal.screen.cells[y + 1][x] == ENTER_PROXY_GROUP, "reference arrow and node bolt start in different columns"
+        name_x, _ = candidate_position(terminal, "AUTO")
+        arrow_y = y + 1
+        terminal.key(b"\x1b[H\x1b[B")
+        terminal.settle()
+        marker = terminal_color(preview, profile, "f9ae58", 215)
+        assert terminal.screen.cells[y][name_x - 1] == "›" and terminal.screen.styles[y][name_x - 1][0] == marker, (
+            "the keyboard marker did not stay orange")
+        for point, bolt_color, arrow_color, capture in (
+            ((0, 0), idle, idle, "node-icons-keyboard-focus"),
+            ((x, y), hovered, idle, "node-lightning-hover"),
+            ((x, arrow_y), idle, hovered, "node-arrow-hover"),
+            ((x - 1, y), idle, idle, None),
+            ((x + 1, arrow_y), idle, idle, None),
+        ):
+            hover_cell(terminal, *point)
+            assert_delay_color(terminal, "AUTO", untested, bolt_color)
+            assert terminal.screen.styles[arrow_y][x][0] == arrow_color, "reference arrow has the wrong color under hover"
+            if capture:
+                preview.capture(terminal, output, capture, args)
+        hover_cell(terminal, 0, 0)
+
+        # Blank cells beside actions belong to the selected card.
         click_cell(terminal, x - 1, y)
         terminal.settle()
         delay_position(terminal, "AUTO", untested)

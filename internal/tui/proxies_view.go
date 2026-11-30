@@ -566,7 +566,16 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 		}
 	}
 	edge := themed(rail, railColor, railSurface, false)
+	actionIconColor := func(target hitRegion, enabled bool) string {
+		if enabled && m.hover == target.ID {
+			return accent
+		}
+		return muted
+	}
 	color := proxyNodeForeground(layout.color, emphasized)
+	if layout.value == iconTestAll {
+		color = actionIconColor(layout.delay, layout.delayEnabled)
+	}
 	name := clean(node)
 	if layout.nameWidth > 0 && ansi.StringWidth(name) > layout.nameWidth {
 		layout.card.tip = tooltipBinding{
@@ -582,10 +591,7 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	metaColor := proxyNodeForeground(muted, emphasized)
 	meta := edge + themed(" "+cellPad(clean(m.proxyNodeMeta(g.Name, node)), layout.metaWidth), metaColor, surface, false)
 	if layout.reference.W > 0 {
-		arrowColor := metaColor
-		if focused || m.hover == layout.reference.ID {
-			arrowColor = text
-		}
+		arrowColor := actionIconColor(layout.reference, layout.referenceEnabled)
 		meta += themed(" ", metaColor, surface, false) + themed(iconEnterProxyGroup, arrowColor, surface, false)
 	}
 	b := dashboardBlock{lines: make([]string, proxyCardHeight(padding))}

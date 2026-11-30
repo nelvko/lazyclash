@@ -102,14 +102,14 @@ func TestMarianaTrueColorAnd256Contrast(t *testing.T) {
 		{"button selected hover", text, buttonSelectedHoverBackground},
 		{"ordinary node metadata and icons", muted, gridCardBackground},
 		{"ordinary node active spinner", proxyNodeEmphasizedBlue, gridCardBackground},
-		{"selected node metadata and icons", proxyNodeEmphasizedMeta, proxyNodeSelectedBackground},
+		{"selected node metadata", proxyNodeEmphasizedMeta, proxyNodeSelectedBackground},
 		{"selected node switching and active spinner", proxyNodeEmphasizedBlue, proxyNodeSelectedBackground},
 		{"selected node error", proxyNodeEmphasizedError, proxyNodeSelectedBackground},
 		{"hovered node error", proxyNodeEmphasizedError, raised},
 		{"hovered node switching and active spinner", proxyNodeEmphasizedBlue, raised},
 		{"selected node fast delay", proxyNodeEmphasizedFast, proxyNodeSelectedBackground},
 		{"selected node slow delay", proxyNodeEmphasizedSlow, proxyNodeSelectedBackground},
-		{"hovered node metadata and icons", proxyNodeEmphasizedMeta, raised},
+		{"hovered node metadata", proxyNodeEmphasizedMeta, raised},
 		{"hovered node fast delay", proxyNodeEmphasizedFast, raised},
 		{"hovered node slow delay", proxyNodeEmphasizedSlow, raised},
 		{"hovered website slow delay", websiteSlowLatency, hoverBackground},
@@ -139,6 +139,17 @@ func TestMarianaTrueColorAnd256Contrast(t *testing.T) {
 					t.Fatalf("contrast %.2f:1 is below 4.5:1", ratio)
 				}
 			})
+		}
+	}
+}
+
+func TestProxyNodeActionIconsContrastOnSelectedCards(t *testing.T) {
+	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
+		background := terminalColor(lipgloss.Color(proxyNodeSelectedBackground), profile)
+		for _, foreground := range []string{muted, accent} {
+			if ratio := terminalContrast(terminalColor(lipgloss.Color(foreground), profile), background); ratio < 3 {
+				t.Errorf("%s selected node icon %s contrast is %.2f:1, want at least 3:1", profile, foreground, ratio)
+			}
 		}
 	}
 }
