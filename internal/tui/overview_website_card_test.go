@@ -21,6 +21,7 @@ import (
 func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		sites := app.DefaultWebsites()
+		sites[2].Name = "状态页面"
 		o := dashboardOptions{websites: sites, Locale: i18n.New(language), tooltips: &tooltipState{}, Snapshot: app.Snapshot{
 			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 		}}
@@ -76,13 +77,9 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 					label != site.Name || hasAction(card.overviewFocusRegions(), name.ID) {
 					t.Fatalf("width %d: draggable name %q at %+v, test action %+v", width, label, name, hit)
 				}
-				if i < 2 {
-					// The name starts two cells into its site block. Digits end
-					// at the first cell of the wide lightning glyph.
-					wantEnd := name.X - 2 + cellWidth - 2 - ansi.StringWidth(iconTestAll) + 1
-					if hit.X+hit.W != wantEnd {
-						t.Fatalf("width %d: %s digits end at %d, want %d", width, site.Name, hit.X+hit.W, wantEnd)
-					}
+				tileX := 2 + (i%columns)*(cellWidth+2)
+				if name.X != tileX+(cellWidth-ansi.StringWidth(site.Name))/2 || hit.X != tileX+(cellWidth-hit.W)/2 {
+					t.Fatalf("width %d: %s name and result are not centered in the %d-cell site tile: name %+v, result %+v", width, site.Name, cellWidth, name, hit)
 				}
 			}
 			a, b := buttons[0], buttons[1]
@@ -98,8 +95,8 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 					t.Fatalf("medium card should flow into two columns: %+v", buttons)
 				}
 			case 24, 16:
-				if a.Y >= b.Y || a.X+a.W != b.X+b.W {
-					t.Fatalf("narrow card should stack sites at a shared right edge: %+v", buttons)
+				if a.Y >= b.Y {
+					t.Fatalf("narrow card should stack sites around a shared center: %+v", buttons)
 				}
 			}
 			if width == 24 || width == 72 {
@@ -330,17 +327,16 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 	for _, state := range []struct {
 		name, label, color string
 		row                websiteTestRow
-		endsAtIcon         bool
 		unavailable        bool
 	}{
 		{name: "unmeasured", label: iconTestAll, color: muted},
-		{name: "fast", label: "499", color: success, endsAtIcon: true, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
-		{name: "slow threshold", label: "500", color: websiteSlowLatency, endsAtIcon: true, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
-		{name: "slow", label: "501", color: websiteSlowLatency, endsAtIcon: true, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
+		{name: "fast", label: "499", color: success, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
+		{name: "slow threshold", label: "500", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
+		{name: "slow", label: "501", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
 		{name: "timeout", label: "超时", color: errorColor, row: websiteTestRow{err: context.DeadlineExceeded}},
 		{name: "failed", label: "失败", color: errorColor, row: websiteTestRow{err: errors.New("proxy authentication required")}},
-		{name: "queued", label: spinner.MiniDot.Frames[0], color: muted, endsAtIcon: true, row: websiteTestRow{queued: true}},
-		{name: "active", label: spinner.MiniDot.Frames[0], color: proxyNodeEmphasizedBlue, endsAtIcon: true, row: websiteTestRow{cancel: func() {}}},
+		{name: "queued", label: spinner.MiniDot.Frames[0], color: muted, row: websiteTestRow{queued: true}},
+		{name: "active", label: spinner.MiniDot.Frames[0], color: proxyNodeEmphasizedBlue, row: websiteTestRow{cancel: func() {}}},
 		{name: "unavailable", label: "不可用", unavailable: true},
 	} {
 		for _, interaction := range []struct{ name, hover, focus string }{
@@ -366,8 +362,8 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 					ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W)) != state.label || hit.W != ansi.StringWidth(state.label) {
 					t.Fatalf("wrong result text, focus marker or hit area: %q %+v", plain, hit)
 				}
-				if state.endsAtIcon && hit.X+hit.W-1 != width-2-ansi.StringWidth(iconTestAll) {
-					t.Fatalf("result does not end at the lightning column: %q %+v", plain, hit)
+				if hit.X != (width-hit.W)/2 {
+					t.Fatalf("result is not centered in its tile: %q %+v", plain, hit)
 				}
 				screen := uv.NewScreenBuffer(width, 1)
 				uv.NewStyledString(line).Draw(screen, screen.Bounds())

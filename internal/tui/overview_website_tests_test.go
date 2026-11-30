@@ -108,8 +108,10 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 		result: app.WebsiteTestResult{StatusCode: 200, Duration: 73 * time.Millisecond},
 	})
 	result := findTarget(t, m, hit.ID)
-	if m.latencyTestsVisible() || visibleLatencyLabel(t, m, hit.ID) != "73" || result.X+result.W-1 != hit.X {
-		t.Fatal("website result did not replace the spinner at the same right edge")
+	centerShift := (2*result.X + result.W) - (2*hit.X + hit.W)
+	if m.latencyTestsVisible() || visibleLatencyLabel(t, m, hit.ID) != "73" || result.Y != hit.Y ||
+		centerShift < -1 || centerShift > 1 {
+		t.Fatal("website result did not replace the spinner at the site center")
 	}
 	m, cmd = update(m, m.latencySpinner.Tick())
 	if cmd != nil || visibleLatencyLabel(t, m, hit.ID) != "73" {

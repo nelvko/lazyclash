@@ -116,8 +116,7 @@ func (o dashboardOptions) paintWebsiteDropArrow(card *dashboardBlock, width int,
 	line := card.lines[drop.Y]
 	card.lines[drop.Y] = ansi.Cut(line, 0, drop.X) + themed(mark, focus, surface, o.Dim) + ansi.Cut(line, drop.X+drop.W, width)
 	if drag.direction == "↑" {
-		// The result sits at the opposite edge. Keep a path from the name
-		// through the blank cell immediately above the arrow while dragging.
+		// Keep the path from the name to the arrow active across the result row.
 		drop.Y--
 		drop.H++
 	}
@@ -219,30 +218,28 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 		marker = themed("⠿", muted, background, o.Dim)
 	}
 	name := cellCrop(clean(site.Name), max(1, width-2*inset))
-	face := cellPad(marker, inset) + themed(style.Render(name), text, surface, o.Dim)
+	nameWidth := ansi.StringWidth(name)
+	nameStart := (width - nameWidth) / 2
+	markerStart := nameStart - inset
+	face := strings.Repeat(" ", markerStart) + cellPad(marker, inset) + themed(style.Render(name), text, surface, o.Dim)
 	b := dashboardBlock{lines: []string{cellPad(face, width)}}
-	if nameWidth := ansi.StringWidth(name); !o.Busy && nameWidth > 0 {
-		hit := hitRegion{ID: dragID, X: inset, W: nameWidth, H: 1}
-		if marker != "" {
-			hit.X, hit.W = 0, inset+nameWidth
+	if !o.Busy && nameWidth > 0 {
+		hit := hitRegion{ID: dragID, X: nameStart, W: nameWidth, H: 1}
+		if marker != "" && inset > 0 {
+			hit.X, hit.W = markerStart, inset+nameWidth
 		}
 		b.targets = append(b.targets, hit)
 	}
 
 	id := websiteActionID(site)
-	status, color, alignToIcon := o.websiteTestStatus(site.URL)
+	status, color := o.websiteTestStatus(site.URL)
 	focused := o.Focus == id
 	if !focused && !o.websiteTestsAvailable() && !o.websiteTests.rows[site.URL].pending() {
 		color = disabled
 	}
-	right := width - inset
-	// One-cell indicators and the last digit start where the lightning does.
-	if alignToIcon && right-inset >= ansi.StringWidth(iconTestAll) {
-		right -= ansi.StringWidth(iconTestAll) - 1
-	}
-	value := cellCrop(status, max(0, right-inset))
+	value := cellCrop(status, width-2*inset)
 	valueWidth := ansi.StringWidth(value)
-	start := right - valueWidth
+	start := (width - valueWidth) / 2
 	focusMarker := ""
 	if focused {
 		focusMarker = themed(iconFocus, focus, background, o.Dim)
@@ -255,28 +252,28 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	return b
 }
 
-func (o dashboardOptions) websiteTestStatus(site string) (label, foreground string, alignToIcon bool) {
+func (o dashboardOptions) websiteTestStatus(site string) (label, foreground string) {
 	tr := o.Locale.T
 	row := o.websiteTests.rows[site]
 	switch {
 	case o.StateUnavailable || !overviewProxyAvailable(o.Snapshot):
-		return tr("dashboard.status.unavailable"), muted, false
+		return tr("dashboard.status.unavailable"), muted
 	case row.queued:
-		return cmp.Or(o.websiteSpinnerFrame, spinner.MiniDot.Frames[0]), muted, true
+		return cmp.Or(o.websiteSpinnerFrame, spinner.MiniDot.Frames[0]), muted
 	case row.pending():
-		return cmp.Or(o.websiteSpinnerFrame, spinner.MiniDot.Frames[0]), proxyNodeEmphasizedBlue, true
+		return cmp.Or(o.websiteSpinnerFrame, spinner.MiniDot.Frames[0]), proxyNodeEmphasizedBlue
 	case row.result.StatusCode > 0:
 		ms := max(1, row.result.Duration.Milliseconds())
 		color := success
 		if ms >= 500 {
 			color = websiteSlowLatency
 		}
-		return fmt.Sprint(ms), color, true
+		return fmt.Sprint(ms), color
 	case errors.Is(row.err, context.DeadlineExceeded):
-		return tr("dashboard.website.timeout"), errorColor, false
+		return tr("dashboard.website.timeout"), errorColor
 	case row.err != nil:
-		return tr("dashboard.status.failed"), errorColor, false
+		return tr("dashboard.status.failed"), errorColor
 	default:
-		return iconTestAll, muted, false
+		return iconTestAll, muted
 	}
 }

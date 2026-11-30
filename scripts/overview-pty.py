@@ -511,36 +511,49 @@ def exercise_ip_route(preview, terminal, output, words, report, args):
     print("PASS IP route changes: one initial lookup, deferred off Overview, latest selection displayed", flush=True)
 
 
-def website_status_bounds(terminal, name, dialog_title=None):
+def website_site_bounds(terminal, name, dialog_title=None):
     columns, rows = terminal.screen.columns, terminal.screen.rows
     if dialog_title:
         inner = min(82, columns) - 4
         heading = text_point(terminal, dialog_title)
         assert heading is not None, "All-sites heading is not visible"
-        title_x, title_y = heading
+        grid_x, title_y = heading
         names = ((x, y) for x, y in text_points(terminal, name)
-                 if title_x <= x < title_x + inner and y >= title_y + 3)
+                 if grid_x <= x < grid_x + inner and y >= title_y + 3)
         point = next(names, None)
     else:
-        body = columns - (25 if sidebar_visible(columns, rows) else 4)
+        sidebar = sidebar_visible(columns, rows)
+        body = columns - (25 if sidebar else 4)
+        grid_x = 24 if sidebar else 4
         inner = ((body - 2) // 2 if body >= 90 else body) - 4
         point = text_point(terminal, name)
     assert point is not None, f"{name} is outside the website grid\n" + terminal.screen.text()
     name_x, name_y = point
     cols = 3 if inner >= 62 else 2 if inner >= 40 else 1
     width = (inner - 2 * (cols - 1)) // cols
-    return name_x - 2, name_x - 2 + width, name_y + 1
+    left = grid_x + (name_x - grid_x) // (width + 2) * (width + 2)
+    return left, left + width, name_x, name_y
+
+
+def website_text_centered(row, label, x, left, right):
+    tail = row[x:right]
+    if not tail or "".join(tail).rstrip() != label:
+        return False
+    # Continuation cells of wide characters are empty strings, not spaces.
+    right_padding = next(i for i, cell in enumerate(reversed(tail)) if cell != " ")
+    return right_padding in (x - left, x - left + 1)
 
 
 def website_status_point(terminal, name, status, dialog_title=None):
-    left, right, y = website_status_bounds(terminal, name, dialog_title)
-    padding = 2 + (status.isdecimal() or status in WEBSITE_SPINNER_FRAMES)
+    left, right, name_x, name_y = website_site_bounds(terminal, name, dialog_title)
+    assert website_text_centered(terminal.screen.cells[name_y], name, name_x, left, right), \
+        f"{name} is not centered in its site cell\n" + terminal.screen.text()
+    y = name_y + 1
     row = terminal.screen.cells[y]
     for x, row_y in text_points(terminal, status):
-        if row_y == y and left + 2 <= x < right:
-            if "".join(row[x:right]) == status + " " * padding:
-                return x, y
-    raise AssertionError(f"{name} did not display {status!r} at its right edge\n" + terminal.screen.text())
+        if row_y == y and left <= x < right and website_text_centered(row, status, x, left, right):
+            return x, y
+    raise AssertionError(f"{name} did not display {status!r} centered below its name\n" + terminal.screen.text())
 
 
 def wait_website_status(terminal, name, status, dialog_title=None):
@@ -761,7 +774,7 @@ def hover_website_result(preview, terminal, name, status, profile, focused):
     width = preview.SMOKE.cell_width(status)
     screen = terminal.screen
     before = screen.styles[y][x:x+width]
-    gutter, _, _ = website_status_bounds(terminal, name)
+    gutter, _, _, _ = website_site_bounds(terminal, name)
     marker = "›" if focused else " "
     assert screen.cells[y][gutter] == marker, screen.text()
     gutter_style = screen.styles[y][gutter]
@@ -795,7 +808,7 @@ def website_drop_arrow(preview, terminal, source, target, direction):
             assert sx < tx
             spot = (tx-1, row)
         else:
-            assert sx == tx
+            assert website_site_bounds(terminal, source)[:2] == website_site_bounds(terminal, target)[:2]
             marks = [(x, row) for x in range(tx, tx+target_width) if terminal.screen.cells[row][x] == direction]
             assert len(marks) == 1, terminal.screen.text()
             spot = marks[0]
@@ -990,7 +1003,6 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     click_point(terminal, website_status_point(terminal, "Google", WEBSITE_TEST_ICON, title))
     wait_website_status(terminal, "Google", "212", title)
     terminal.click_text(words["dashboard.website.all"])
-    title_x, title_y = text_point(terminal, title)
 
     sites = ("GitHub", "YouTube", "Wikipedia", "Cloudflare", "GitLab", "Apple", "Mozilla", "Google", "Codeberg")
     active = terminal_website_color(preview, profile, "b8cfec", 153)
@@ -1002,8 +1014,9 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
             if not terminal.screen.synchronized and terminal.screen.state == "text":
                 cells = []
                 for name in sites:
-                    _, right, y = website_status_bounds(terminal, name, title)
-                    x = right - 4
+                    left, right, _, name_y = website_site_bounds(terminal, name, title)
+                    x = (left + right - 1) // 2
+                    y = name_y + 1
                     cells.append((terminal.screen.cells[y][x], terminal.screen.styles[y][x][0]))
                 frame = cells[0][0]
                 if frame != previous and frame in WEBSITE_SPINNER_FRAMES and all(cell[0] == frame for cell in cells):
@@ -1024,9 +1037,8 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
             error = terminal_website_color(preview, profile, "f28d92", 210)
             assert terminal.screen.styles[y][x][0] == error, (name, key)
     preview.capture(terminal, output, "website-list-160x45", args)
-    # The first row of the dialog and the dimmed card may contain the same name.
-    target = next((x, y) for x, y in text_points(terminal, "GitHub")
-                  if x == title_x+2 and y == title_y+3)
+    _, _, target_x, target_y = website_site_bounds(terminal, "GitHub", title)
+    target = (target_x, target_y)
     mouse_event(terminal, 0, source, "M")
     mouse_event(terminal, 32, target, "M")
     terminal.settle()
