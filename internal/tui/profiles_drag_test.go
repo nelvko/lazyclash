@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/configuration"
 )
 
 func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
@@ -70,6 +71,9 @@ func TestProfileGripKeepsTitleStillWithOneBlankCell(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := profilesPreview(false)
 			m.width, m.height, m.focus = size[0], size[1], "profiles.url"
+			info := &m.snapshot.ProfileDetails[1]
+			info.Description, info.Kind, info.Origin = "", "remote", "subscription.example"
+			info.Quota = &configuration.SubscriptionQuota{UsedBytes: 25, TotalBytes: 100}
 			m.layout()
 			title := findTarget(t, m, profileDragPrefix+"0")
 			assertTitle := func(prefix string) {
@@ -78,10 +82,16 @@ func TestProfileGripKeepsTitleStillWithOneBlankCell(t *testing.T) {
 				if name != title {
 					t.Fatalf("title moved: before=%+v after=%+v", title, name)
 				}
-				row := strings.Split(m.screen, "\n")[title.Y]
-				want := prefix + m.profileInfo(m.profiles()[0]).Name
-				if got := ansi.Strip(ansi.Cut(row, title.X-4, title.X+title.W)); got != want {
+				rows := strings.Split(ansi.Strip(m.screen), "\n")
+				want := prefix + info.Name
+				if got := ansi.Cut(rows[title.Y], title.X-4, title.X+title.W); got != want {
 					t.Fatalf("title with leading controls = %q, want %q", got, want)
+				}
+				for offset, text := range []string{info.Origin, "75 B / 100 B"} {
+					row := rows[title.Y+1+offset]
+					if got := ansi.Cut(row, title.X-3, title.X+len(text)); got != "   "+text {
+						t.Fatalf("card row %d does not start at the title column: %q", offset+1, got)
+					}
 				}
 			}
 			assertTitle("▌   ")

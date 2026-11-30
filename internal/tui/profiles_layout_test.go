@@ -113,17 +113,17 @@ func TestProfileCardOriginAndAgeAlignBelowTitleAndActions(t *testing.T) {
 	info := &m.snapshot.ProfileDetails[2]
 	info.Kind, info.Origin = "remote", "subscription.example"
 	info.UpdatedAt = time.Now().Add(-32 * 24 * time.Hour)
-	for _, width := range []int{55, 32, 16} {
-		row := ansi.Strip(m.profileCard(1, width).lines[2])
-		if !strings.HasSuffix(row, "32d ago  ") || !strings.HasPrefix(row, "  sub") || strings.Contains(row, "Updated") {
-			t.Fatalf("width %d misplaced origin or age: %q", width, row)
+	for _, size := range []struct{ width, inset int }{{55, 4}, {32, 4}, {16, 2}} {
+		row := ansi.Strip(m.profileCard(1, size.width).lines[2])
+		if !strings.HasSuffix(row, "32d ago  ") || !strings.HasPrefix(row, strings.Repeat(" ", size.inset)+"sub") || strings.Contains(row, "Updated") {
+			t.Fatalf("width %d misplaced origin or age: %q", size.width, row)
 		}
 	}
 	info.Description = strings.Repeat("出差备用", 12)
 	for _, width := range []int{32, 55} {
 		card := m.profileCard(1, width)
 		row := ansi.Strip(card.lines[2])
-		if ansi.StringWidth(row) != width || !strings.HasPrefix(row, "  出差备用") ||
+		if ansi.StringWidth(row) != width || !strings.HasPrefix(row, "    出差备用") ||
 			!strings.Contains(row, "…") || !strings.HasSuffix(row, "32d ago  ") || strings.Contains(row, info.Origin) {
 			t.Fatalf("description displaced the age or changed the card layout at %d: %q", width, row)
 		}
@@ -163,7 +163,7 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 			}
 			bottom := first.Y + first.H - 1
 			bar := ansi.Cut(rows[bottom], first.X, first.X+first.W)
-			if want := "▌ " + strings.Repeat("━", first.W-4) + "  "; bar != want {
+			if want := "▌   " + strings.Repeat("━", first.W-6) + "  "; bar != want {
 				t.Fatalf("quota bar missing from the last card row or misaligned with content: %q", bar)
 			}
 			nextRow := findTarget(t, m, fmt.Sprintf("profile.%d", size.columns))
@@ -196,10 +196,10 @@ func TestProfileCardShowsRemainingFractionAndOptionalExpiry(t *testing.T) {
 		want, expiry  string
 		filled, empty int
 	}{
-		{25, 100, date.Unix(), "75 B / 100 B", dateText, 39, 13},
-		{100, 100, 0, "0 B / 100 B", "", 0, 52},
-		{101, 100, 0, "0 B / 100 B", "", 0, 52},
-		{0, 100, 0, "100 B / 100 B", "", 52, 0},
+		{25, 100, date.Unix(), "75 B / 100 B", dateText, 38, 12},
+		{100, 100, 0, "0 B / 100 B", "", 0, 50},
+		{101, 100, 0, "0 B / 100 B", "", 0, 50},
+		{0, 100, 0, "100 B / 100 B", "", 50, 0},
 		{0, 0, date.Unix(), "", dateText, 0, 0},
 		{0, 0, 0, "", "", 0, 0},
 	} {

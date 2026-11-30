@@ -219,14 +219,12 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 	titleWidth := max(1, inner-controlsWidth)
 	titleInset, prefix, grip := " ", "", ""
 	focused := dragging && d.sourceFocused || !dragging && m.focus == id
+	if focused {
+		titleInset = "›"
+	}
 	if reorderable && titleWidth > 2 {
 		grip = dragGrip("⣶", dragging, draggable && !d.active() && hovered, surface, false)
 		prefix = cellPad(grip, 1) + " "
-		if focused {
-			titleInset = "›"
-		}
-	} else if focused && titleWidth > 2 {
-		prefix = "› "
 	}
 	nameStart := ansi.StringWidth(prefix)
 	label := cellCrop(clean(info.Name), max(0, titleWidth-nameStart))
@@ -242,7 +240,11 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 		title += control
 	}
 	status := profileWarning(info, &m.snapshot, m.locale)
-	lines := append([]string{title}, profileCardDetails(info, time.Now(), m.locale, inner, surface, muted, status)...)
+	detailInset := strings.Repeat(" ", nameStart)
+	lines := []string{title}
+	for _, line := range profileCardDetails(info, time.Now(), m.locale, inner-nameStart, surface, muted, status) {
+		lines = append(lines, detailInset+line)
+	}
 	picture := profileCardSurface(lines, width, surface, titleInset, selected, compact)
 	parent := hitRegion{ID: id, W: width, H: len(picture)}
 	var targets []hitRegion
