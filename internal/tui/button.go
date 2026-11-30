@@ -29,7 +29,7 @@ type buttonOptions struct {
 	Focused, Hovered     bool
 	Disabled, Busy       bool
 	Selected, Selectable bool
-	Plain, Dim           bool
+	Plain, Dim, Bold     bool
 	Compact, AlignLeft   bool
 	// Width is the minimum label width in terminal cells, excluding padding
 	// and the focus gutter. Selectable peers pass their longest label width.
@@ -49,7 +49,7 @@ func renderButton(label string, o buttonOptions) string {
 		neutral = panel
 	}
 	foreground, background := text, neutral
-	bold, underline := false, false
+	bold, underline := o.Bold, false
 	switch o.Kind {
 	case buttonSecondary:
 		background = buttonSecondaryBackground
