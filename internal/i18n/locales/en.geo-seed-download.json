@@ -5,6 +5,8 @@
   "diagnostic.geo.seedMismatch": "downloaded GEO data differs from the official checksum",
   "diagnostic.geo.seedRequest": "cannot construct GEO asset request",
   "diagnostic.geo.seedCountry": "invalid default GEO country database",
+  "diagnostic.geo.seedASN": "invalid default ASN database",
+  "diagnostic.geo.seedIP": "invalid default GeoIP database or missing CN networks",
   "diagnostic.geo.seedSite": "invalid default GeoSite database or missing CN domains",
   "diagnostic.network.operation.geoDownload": "GEO data download"
 }

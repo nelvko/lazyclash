@@ -107,7 +107,7 @@ TUI 使用稳定 ID 绑定卡片、详情和动作。改名后，卡片上会显
 | 节点/组 | 拒绝重复或保留名称，检查组、use、dialer-proxy 引用和显式循环 |
 | 规则 | 检查简单目标和 RULE-SET 引用；复杂表达式由 Mihomo 解释，不排序去重 |
 | HTTP Provider | 按类别、名称及完整定义摘要隔离缓存，URL/header 改变不会串用旧缓存 |
-| GeoData | 保留每种资源的订阅 URL，缺省项使用 MetaCubeX 默认源。省略 `geodata-mode` 时，运行配置显式选择 MMDB，使热加载和冷启动一致 |
+| GeoData | 保留每种资源的订阅 URL，缺省项使用 MetaCubeX 默认源。校验订阅时复用已准备且来源匹配的数据库，更换来源的资源按新地址获取。省略 `geodata-mode` 时，运行配置显式选择 MMDB，使热加载和冷启动一致 |
 | File Provider | 保留稳定 runtime 相对路径语义，拒绝绝对路径和上级穿越，不自动复制本地资产 |
 | 监听/API | 最后强制回环 API、密钥、mixed-port，关闭其他入站、LAN、UI、DoH listener 等 |
 | DNS | 保留 resolver，强制清空 dns.listen |

@@ -22,7 +22,12 @@ func TestDownloadDefaultGeoVerifiesBeforePublishing(t *testing.T) {
 	for _, fixture := range []struct {
 		kind, asset, local string
 		data               []byte
-	}{{"mmdb", "geoip.metadb", "geoip.metadb", testfixture.CountryMMDB()}, {"geosite", "geosite.dat", "GeoSite.dat", testfixture.GeoSite()}} {
+	}{
+		{"mmdb", "geoip.metadb", "geoip.metadb", testfixture.CountryMMDB()},
+		{"geosite", "geosite.dat", "GeoSite.dat", testfixture.GeoSite()},
+		{"geoip", "geoip.dat", "GeoIP.dat", testfixture.GeoIP()},
+		{"asn", "GeoLite2-ASN.mmdb", "ASN.mmdb", testfixture.ASNMMDB()},
+	} {
 		t.Run(fixture.kind, func(t *testing.T) {
 			var requests []string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +79,7 @@ func TestDownloadDefaultGeoFailureKeepsDestination(t *testing.T) {
 		{"wrong asset name", fmt.Sprintf("%x  geoip.dat\n", sha256.Sum256(valid)), valid, false},
 		{"hash mismatch", fmt.Sprintf("%x  geosite.dat\n", sha256.Sum256([]byte("other"))), valid, false},
 		{"invalid protobuf", fmt.Sprintf("%x  geosite.dat\n", sha256.Sum256([]byte("INVALID"))), []byte("INVALID"), false},
+		{"truncated transfer", fmt.Sprintf("%x  geosite.dat\n", sha256.Sum256(valid)), valid, false},
 		{"canceled transfer", fmt.Sprintf("%x  geosite.dat\n", sha256.Sum256(valid)), valid, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,6 +88,9 @@ func TestDownloadDefaultGeoFailureKeepsDestination(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, ".sha256sum") {
 					fmt.Fprint(w, tc.sum)
+				} else if tc.name == "truncated transfer" {
+					w.Header().Set("Content-Length", fmt.Sprint(len(valid)))
+					w.Write(valid[:1])
 				} else if tc.cancel {
 					w.Write(tc.data[:1])
 					w.(http.Flusher).Flush()
@@ -97,7 +106,11 @@ func TestDownloadDefaultGeoFailureKeepsDestination(t *testing.T) {
 			if err := os.WriteFile(dest, []byte("previous"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := DownloadDefaultGeo(ctx, "geosite", dest, downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL}, nil)
+			var last Progress
+			err := DownloadDefaultGeo(ctx, "geosite", dest, downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL}, func(p Progress) { last = p })
+			if tc.name == "truncated transfer" && (last.Downloaded != 1 || last.Total != int64(len(valid))) {
+				t.Fatalf("lost final interrupted byte count: %+v", last)
+			}
 			if err == nil || tc.cancel && !errors.Is(err, context.Canceled) {
 				t.Fatalf("expected failure, got %v", err)
 			}
@@ -113,18 +126,28 @@ func TestDownloadDefaultGeoFailureKeepsDestination(t *testing.T) {
 	}
 }
 
-func TestValidateDefaultGeoRejectsWrongDatFamilyAndTruncation(t *testing.T) {
-	for _, raw := range [][]byte{
-		[]byte("\x0a\x0e\x0a\x02CN\x12\x08\x0a\x04\x01\x02\x03\x04\x10\x20"), // GeoIPList with an IPv4 CIDR
-		append(testfixture.GeoSite(), 0x0a, 0x80),
-		bytes.ReplaceAll(testfixture.GeoSite(), []byte("CN"), []byte("US")),
+func TestValidateDefaultGeoRejectsWrongFamilyAndCorruption(t *testing.T) {
+	for _, tc := range []struct {
+		kind string
+		raw  []byte
+	}{
+		{"geosite", testfixture.GeoIP()},
+		{"geosite", append(testfixture.GeoSite(), 0x0a, 0x80)},
+		{"geosite", bytes.ReplaceAll(testfixture.GeoSite(), []byte("CN"), []byte("US"))},
+		{"geoip", testfixture.GeoSite()},
+		{"geoip", append(testfixture.GeoIP(), 0x0a, 0x80)},
+		{"geoip", bytes.ReplaceAll(testfixture.GeoIP(), []byte("CN"), []byte("US"))},
+		{"geoip", bytes.ReplaceAll(testfixture.GeoIP(), []byte{0x10, 8}, []byte{0x10, 33})},
+		{"asn", testfixture.CountryMMDB()},
+		{"asn", testfixture.GeoIP()},
+		{"mmdb", testfixture.ASNMMDB()},
 	} {
-		path := filepath.Join(t.TempDir(), "GeoSite.dat")
-		if err := os.WriteFile(path, raw, 0600); err != nil {
+		path := filepath.Join(t.TempDir(), "db")
+		if err := os.WriteFile(path, tc.raw, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := ValidateDefaultGeo(t.Context(), "geosite", path); err == nil {
-			t.Fatal("accepted wrong, truncated, or unusable database")
+		if err := ValidateDefaultGeo(t.Context(), tc.kind, path); err == nil {
+			t.Fatalf("%s accepted wrong, truncated, or unusable database", tc.kind)
 		}
 	}
 }

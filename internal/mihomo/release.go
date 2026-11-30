@@ -34,11 +34,24 @@ type Release struct {
 	Platform string `json:"platform"`
 }
 
+// FileStatus reports the outcome of a single transfer while its peers may
+// still be running. An empty status is an ordinary byte-count update.
+type FileStatus string
+
+const (
+	FileComplete  FileStatus = "complete"
+	FileFailed    FileStatus = "failed"
+	FileTimedOut  FileStatus = "timeout"
+	FileCancelled FileStatus = "cancelled"
+	FileSkipped   FileStatus = "skipped"
+)
+
 type Progress struct {
 	Stage             string
 	Downloaded, Total int64
 	BytesPerSecond    float64
 	Detail            string
+	FileStatus        FileStatus
 }
 
 // Resolver exposes HTTP and architecture seams for local fixtures. Production

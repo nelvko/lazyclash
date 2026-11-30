@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"maps"
@@ -8,8 +9,58 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/testfixture"
 )
+
+func TestSubscriptionReusesFourGeoFilesFromFirstInstall(t *testing.T) {
+	a, _ := coreFixture(t)
+	assets := map[string][]byte{
+		"geoip.metadb": testfixture.CountryMMDB(),
+		"GeoSite.dat":  testfixture.GeoSite(),
+		"GeoIP.dat":    testfixture.GeoIP(),
+		"ASN.mmdb":     testfixture.ASNMMDB(),
+	}
+	a.DownloadGeo = func(_ context.Context, _, path string, _ downloadnet.Config, _ func(mihomo.Progress)) error {
+		return os.WriteFile(path, assets[filepath.Base(path)], 0600)
+	}
+	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0", Size: 128}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.InstallCore(t.Context(), plan, downloadnet.Config{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, _, live := a.paths()
+	validations := 0
+	a.Validate = func(_ context.Context, _, _, data string) error {
+		if data == live {
+			t.Fatal("subscription validated against live files")
+		}
+		for name, want := range assets {
+			if !bytes.Equal(read(t, filepath.Join(data, name)), want) {
+				t.Errorf("wrong installed bytes for %s", name)
+			}
+		}
+		validations++
+		return nil
+	}
+	profile := filepath.Join(t.TempDir(), "routing.yaml")
+	write(t, profile, []byte("geodata-mode: true\nrules: ['GEOSITE,cn,DIRECT', 'GEOIP,cn,DIRECT', 'IP-ASN,64512,DIRECT']\n"))
+	if err := a.AddSubscription(t.Context(), "geo", profile); err != nil {
+		t.Fatal(err)
+	}
+	if validations != 1 {
+		t.Fatalf("subscription import invoked validation %d times", validations)
+	}
+	if err := a.Apply(t.Context(), "geo"); err != nil {
+		t.Fatal(err)
+	}
+	if validations != 2 {
+		t.Fatalf("expected one more validation when applying, got %d in total", validations)
+	}
+}
 
 func TestGeoCandidateIsolatesValidationAndChecksSourceByKind(t *testing.T) {
 	a, _ := installedApp(t)

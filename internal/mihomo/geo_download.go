@@ -6,9 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -27,7 +28,8 @@ const maxDefaultGeoSize = 64 << 20
 // DownloadDefaultGeo verifies an official asset in a private staging directory.
 // Publishing these bytes in a service-writable runtime is the caller's transaction.
 func DownloadDefaultGeo(ctx context.Context, kind, dest string, cfg downloadnet.Config, progress func(Progress)) error {
-	if kind != "mmdb" && kind != "geosite" {
+	asset, ok := defaultGeoAsset(kind)
+	if !ok {
 		return diagnostic.New("diagnostic.geo.seedKind", "unsupported default GEO asset")
 	}
 	if err := ctx.Err(); err != nil {
@@ -38,12 +40,8 @@ func DownloadDefaultGeo(ctx context.Context, kind, dest string, cfg downloadnet.
 		return err
 	}
 	defer client.CloseIdleConnections()
-	official := DefaultGeoURLs()[kind]
-	asset := path.Base(official)
-	label := asset
-	if kind == "geosite" {
-		label = "GeoSite.dat"
-	}
+	official := geoRelease + asset.upstream
+	label := asset.Filename
 	report := func(p Progress) {
 		if progress != nil {
 			progress(p)
@@ -61,7 +59,7 @@ func DownloadDefaultGeo(ctx context.Context, kind, dest string, cfg downloadnet.
 		return downloadnet.Failure(ctx, "GEO data download", err)
 	}
 	fields := strings.Fields(string(sum))
-	if len(sum) > maxChecksum || len(fields) != 2 || fields[1] != asset {
+	if len(sum) > maxChecksum || len(fields) != 2 || fields[1] != asset.upstream {
 		return diagnostic.New("diagnostic.geo.seedChecksum", "invalid official GEO checksum file")
 	}
 	want, err := hex.DecodeString(fields[0])
@@ -88,6 +86,7 @@ func DownloadDefaultGeo(ctx context.Context, kind, dest string, cfg downloadnet.
 	total := max(resp.ContentLength, 0)
 	writer := &downloadWriter{writer: io.MultiWriter(file, h), report: report, stage: "geodata", detail: label, total: total, started: start, last: start}
 	n, err := io.Copy(writer, io.LimitReader(resp.Body, maxDefaultGeoSize+1))
+	report(Progress{Stage: "geodata", Detail: label, Downloaded: n, Total: total, BytesPerSecond: float64(n) / time.Since(start).Seconds()})
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -113,7 +112,6 @@ func DownloadDefaultGeo(ctx context.Context, kind, dest string, cfg downloadnet.
 	if err := os.Link(file.Name(), dest); err != nil {
 		return err
 	}
-	report(Progress{Stage: "geodata", Detail: label, Downloaded: n, Total: total, BytesPerSecond: float64(n) / time.Since(start).Seconds()})
 	return nil
 }
 
@@ -144,7 +142,7 @@ func ValidateDefaultGeo(ctx context.Context, kind, filename string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if kind != "mmdb" && kind != "geosite" {
+	if _, ok := defaultGeoAsset(kind); !ok {
 		return diagnostic.New("diagnostic.geo.seedKind", "unsupported default GEO asset")
 	}
 	f, err := os.OpenFile(filename, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
@@ -170,29 +168,57 @@ func ValidateDefaultGeo(ctx context.Context, kind, filename string) error {
 	if len(raw) > maxDefaultGeoSize {
 		return diagnostic.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
 	}
-	if kind == "mmdb" {
-		db, err := maxminddb.FromBytes(raw)
-		if err != nil {
+	switch kind {
+	case "mmdb":
+		if !validDefaultMMDB(kind, raw) {
 			return diagnostic.New("diagnostic.geo.seedCountry", "invalid default GEO country database")
 		}
-		defer db.Close()
-		// The official Meta-geoip0 has optional empty description metadata,
-		// which maxminddb.Verify rejects. Read a country record as Mihomo does.
-		networks := db.Networks()
-		if !networks.Next() {
-			return diagnostic.New("diagnostic.geo.seedCountry", "invalid default GEO country database")
+	case "asn":
+		if !validDefaultMMDB(kind, raw) {
+			return diagnostic.New("diagnostic.geo.seedASN", "invalid default ASN database")
 		}
-		var record any
-		if _, err := networks.Network(&record); err != nil || !isCountryRecord(record) {
-			return diagnostic.New("diagnostic.geo.seedCountry", "invalid default GEO country database")
-		}
-	} else if !validDefaultGeoSite(ctx, raw) {
+	case "geoip", "geosite":
+		valid := validDefaultGeoDAT(ctx, kind, raw)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return diagnostic.New("diagnostic.geo.seedSite", "invalid default GeoSite database or missing CN domains")
+		if !valid {
+			if kind == "geoip" {
+				return diagnostic.New("diagnostic.geo.seedIP", "invalid default GeoIP database or missing CN networks")
+			}
+			return diagnostic.New("diagnostic.geo.seedSite", "invalid default GeoSite database or missing CN domains")
+		}
 	}
 	return ctx.Err()
+}
+
+func validDefaultMMDB(kind string, raw []byte) bool {
+	db, err := maxminddb.FromBytes(raw)
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	// The official Meta-geoip0 can have empty description metadata, which
+	// maxminddb.Verify rejects. Decode a record in the format Mihomo reads.
+	networks := db.Networks()
+	if !networks.Next() {
+		return false
+	}
+	var record any
+	if _, err := networks.Network(&record); err != nil {
+		return false
+	}
+	if kind == "mmdb" {
+		return isCountryRecord(record)
+	}
+	switch db.Metadata.DatabaseType {
+	case "GeoLite2-ASN", "DBIP-ASN-Lite (compat=GeoLite2-ASN)":
+		fields, _ := record.(map[string]any)
+		number, ok := fields["autonomous_system_number"].(uint64)
+		return ok && number <= math.MaxUint32
+	default:
+		return false
+	}
 }
 
 func isCountryRecord(record any) bool {
@@ -215,10 +241,9 @@ func isCountryRecord(record any) bool {
 	}
 }
 
-// GeoSiteList.entry = 1, GeoSite.country_code = 1, GeoSite.domain = 2,
-// Domain.value = 2. GeoIP.dat shares the outer layout but its nested CIDR
-// records have a varint prefix instead of a string Domain.value.
-func validDefaultGeoSite(ctx context.Context, raw []byte) bool {
+// The two list types have the same entry and country-code fields. Distinguish
+// them by the nested records: GeoSite stores domains and GeoIP stores CIDRs.
+func validDefaultGeoDAT(ctx context.Context, kind string, raw []byte) bool {
 	found := false
 	valid := walkGeoBytes(raw, func(tag protowire.Number, entry []byte) bool {
 		if ctx.Err() != nil {
@@ -227,25 +252,66 @@ func validDefaultGeoSite(ctx context.Context, raw []byte) bool {
 		if tag != 1 {
 			return true
 		}
-		var cn, hasDomain bool
+		var cn, hasRecord bool
 		valid := walkGeoBytes(entry, func(tag protowire.Number, value []byte) bool {
 			switch tag {
 			case 1:
 				cn = bytes.EqualFold(value, []byte("cn"))
 			case 2:
+				if kind == "geoip" {
+					if !validGeoCIDR(value) {
+						return false
+					}
+					hasRecord = true
+					return true
+				}
 				return walkGeoBytes(value, func(tag protowire.Number, domain []byte) bool {
 					if tag == 2 && len(domain) != 0 && utf8.Valid(domain) {
-						hasDomain = true
+						hasRecord = true
 					}
 					return true
 				})
 			}
 			return true
 		})
-		found = found || cn && hasDomain
+		found = found || cn && hasRecord
 		return valid
 	})
 	return valid && found
+}
+
+// CIDR.ip is 4 or 16 bytes; CIDR.prefix is a uint32, defaulting to zero.
+func validGeoCIDR(raw []byte) bool {
+	var size int
+	var prefix uint64
+	for len(raw) > 0 {
+		tag, typ, n := protowire.ConsumeTag(raw)
+		if n < 0 {
+			return false
+		}
+		raw = raw[n:]
+		switch tag {
+		case 1:
+			if typ != protowire.BytesType {
+				return false
+			}
+			var ip []byte
+			ip, n = protowire.ConsumeBytes(raw)
+			size = len(ip)
+		case 2:
+			if typ != protowire.VarintType {
+				return false
+			}
+			prefix, n = protowire.ConsumeVarint(raw)
+		default:
+			n = protowire.ConsumeFieldValue(tag, typ, raw)
+		}
+		if n < 0 {
+			return false
+		}
+		raw = raw[n:]
+	}
+	return (size == net.IPv4len || size == net.IPv6len) && prefix <= uint64(size*8)
 }
 
 // Visit length-delimited fields and verify every protobuf field boundary.

@@ -59,9 +59,16 @@ func output[T any](v T, err error) error {
 
 func run(ctx context.Context, a *app.App, args []string) error {
 	switch args[0] {
-	case "country-mmdb-fixture":
-		_, err := os.Stdout.Write(testfixture.CountryMMDB())
-		return err
+	case "geo-fixture":
+		if len(args) == 2 {
+			generate := map[string]func() []byte{
+				"mmdb": testfixture.CountryMMDB, "geoip": testfixture.GeoIP, "asn": testfixture.ASNMMDB,
+			}
+			if data := generate[args[1]]; data != nil {
+				_, err := os.Stdout.Write(data())
+				return err
+			}
+		}
 	case "nodes":
 		s, err := a.Snapshot(ctx)
 		if err != nil {

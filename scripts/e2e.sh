@@ -270,10 +270,11 @@ audit_phase pinned-remote-install
 # CONNECT counts establish the selected transport. Check actual installed
 # assets separately: TLS intentionally hides request paths from the observer.
 geo_runtime="$e2e_home/installation/runtime"
+geo_files=(geoip.metadb GeoSite.dat GeoIP.dat ASN.mmdb)
 (
   cd "$geo_runtime"
-  [[ -s geoip.metadb && -s GeoSite.dat && ! -e GeoIP.dat && ! -e ASN.mmdb ]]
-  sha256sum geoip.metadb GeoSite.dat > "$work/prepared-geo.sha256"
+  for file in "${geo_files[@]}"; do test -s "$file"; done
+  sha256sum "${geo_files[@]}" > "$work/prepared-geo.sha256"
 )
 lp status --json > "$work/status.json"
 python3 - "$work/status.json" <<'PY'

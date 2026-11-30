@@ -18,7 +18,7 @@
 
 Debian/arm64 与真实 Mihomo v1.19.33 已验证未选中订阅的校验不会写入活动目录、来源不可用时保留原进程、显式切换以及同一订阅刷新换源后的路由结果。两种 scope 都在候选配置和数据库发布后占用测试控制端口，验证就绪失败时同时恢复配置与数据库。随后在同一阶段用 SIGKILL 终止管理进程，确认下一次管理操作可在旧源离线时恢复服务及原路由。测试会核对数据库权限，并清理专用 unit、账号和文件。[双作用域验收记录](../.test-artifacts/service-scopes-geodata-e2e.log)
 
-在两种作用域下，通过真实 TUI 的「设置 → 资源与缓存」更新同一 URL 的 GeoSite 后，Mihomo 保持原 PID，并立即按新库匹配域名。测试延迟第二次下载，点击「停止等待」后才释放响应，确认内核自行完成更新。停止服务后，TUI 通过本地镜像只下载国家 MMDB、GeoSite 和各自的 SHA-256，再次执行产生零个下载请求。手动启动后的域名和 IP 请求分别命中预置的 GEOSITE 与 GEOIP 规则。[运行中 160×45](../.test-artifacts/geodata-final/pty-geo-running-160x45.png) · [停止时 80×24](../.test-artifacts/geodata-final/pty-geo-stopped-80x24.png)
+在两种作用域下，通过真实 TUI 的「设置 → 资源与缓存」更新同一 URL 的 GeoSite 后，Mihomo 保持原 PID，并立即按新库匹配域名。测试延迟第二次下载，点击「停止等待」后才释放响应，确认内核自行完成更新。停机补齐用例检查四份默认数据库及其 SHA-256，第二次补齐应产生零个下载请求。随后导入两份订阅，分别启用 MMDB 和 DAT 模式，以真实请求核对 GEOSITE、GEOIP 和 IP-ASN 规则。[运行中 160×45](../.test-artifacts/geodata-final/pty-geo-running-160x45.png) · [停止时 80×24](../.test-artifacts/geodata-final/pty-geo-stopped-80x24.png)
 
 ## 概览卡片布局与出口 IP（2026-11-27）
 

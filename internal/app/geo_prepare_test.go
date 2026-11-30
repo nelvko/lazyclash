@@ -20,6 +20,12 @@ import (
 func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.T) {
 	a, svc := coreFixture(t)
 	cfg := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://mirror.example"}
+	successful := []string{"GeoSite.dat", "GeoIP.dat", "ASN.mmdb"}
+	data := map[string][]byte{
+		"geosite": testfixture.GeoSite(),
+		"geoip":   testfixture.GeoIP(),
+		"asn":     testfixture.ASNMMDB(),
+	}
 	var calls atomic.Int32
 	started := make(chan struct{})
 	a.DownloadGeo = func(ctx context.Context, kind, target string, actual downloadnet.Config, report func(mihomo.Progress)) error {
@@ -37,47 +43,64 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 		case <-time.After(2 * time.Second):
 			return errors.New("downloads did not run in parallel")
 		}
-		report(mihomo.Progress{Stage: "geodata", Detail: kind})
+		report(mihomo.Progress{Stage: "geodata", Detail: kind, Downloaded: 15, Total: 30})
 		if kind == "mmdb" {
-			return errors.New("private fixture transport failure https://private.example/?token=secret")
+			return errors.Join(context.DeadlineExceeded, errors.New("private fixture transport failure https://private.example/?token=secret"))
 		}
-		return os.WriteFile(target, testfixture.GeoSite(), 0600)
+		return os.WriteFile(target, data[kind], 0600)
 	}
 	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0", Size: 128}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var stages []string
+	terminal := map[string]mihomo.Progress{}
 	installed, err := a.InstallCore(t.Context(), plan, cfg, func(p mihomo.Progress) {
 		stages = append(stages, p.Stage)
+		if p.FileStatus != "" {
+			terminal[p.Detail] = p
+		}
 	})
+	if file := terminal["geoip.metadb"]; file.FileStatus != mihomo.FileTimedOut || file.Downloaded != 15 || file.Total != 30 {
+		t.Fatalf("incorrect terminal transfer samples: %+v", terminal)
+	}
+	for _, name := range successful {
+		if terminal[name].FileStatus != mihomo.FileComplete {
+			t.Errorf("missing completed transfer for %s: %+v", name, terminal[name])
+		}
+	}
 	result := installed.GeoData
 	if err != nil || result == nil || result.Cancelled || result.Warning == "" || strings.Contains(result.Warning, "private") ||
-		!slices.Equal(result.Failed, []string{"geoip.metadb"}) || !slices.Equal(result.Prepared, []string{"GeoSite.dat"}) {
+		!slices.Equal(result.Failed, []string{"geoip.metadb"}) || !slices.Equal(result.Prepared, successful) {
 		t.Fatalf("installation=%+v, GEO=%+v, error=%v", installed, result, err)
 	}
 	if len(stages) == 0 || slices.Index(stages, "done") != len(stages)-1 || !slices.Contains(stages, "geodata") {
 		t.Fatalf("installation progress: %v", stages)
 	}
 	bin, _, live := a.paths()
-	if string(read(t, bin)) != "version:v1.20.0" || !bytes.Equal(read(t, filepath.Join(live, "GeoSite.dat")), testfixture.GeoSite()) {
-		t.Fatal("failed country download did not retain the core and the completed GeoSite file")
+	if string(read(t, bin)) != "version:v1.20.0" {
+		t.Fatal("failed country download did not retain the core")
+	}
+	for _, name := range successful {
+		if !bytes.Equal(read(t, filepath.Join(live, name)), data[geoFileKind(name)]) {
+			t.Errorf("completed file %s not retained", name)
+		}
 	}
 	assertMissing(t, filepath.Join(live, "geoip.metadb"))
 	calls.Store(0)
 	a.DownloadGeo = func(ctx context.Context, kind, target string, _ downloadnet.Config, _ func(mihomo.Progress)) error {
 		calls.Add(1)
 		if kind != "mmdb" {
-			return errors.New("already-installed GeoSite requested")
+			return errors.New("already-installed GEO file requested")
 		}
 		return os.WriteFile(target, testfixture.CountryMMDB(), 0600)
 	}
 	retry, err := a.PrepareDefaultGeo(t.Context(), cfg, nil)
-	if err != nil || !slices.Equal(retry.Present, []string{"GeoSite.dat"}) || !slices.Equal(retry.Prepared, []string{"geoip.metadb"}) {
+	if err != nil || !slices.Equal(retry.Present, successful) || !slices.Equal(retry.Prepared, []string{"geoip.metadb"}) {
 		t.Fatalf("retry result=%+v err=%v", retry, err)
 	}
 	again, err := a.PrepareDefaultGeo(t.Context(), cfg, nil)
-	if err != nil || !slices.Equal(again.Present, []string{"geoip.metadb", "GeoSite.dat"}) || calls.Load() != 1 || svc.active || len(svc.actions) != 0 {
+	if err != nil || !slices.Equal(again.Present, []string{"geoip.metadb", "GeoSite.dat", "GeoIP.dat", "ASN.mmdb"}) || calls.Load() != 1 || svc.active || len(svc.actions) != 0 {
 		t.Fatalf("repeat result=%+v, calls=%d, service=%+v, err=%v", again, calls.Load(), svc, err)
 	}
 }
@@ -112,7 +135,7 @@ func TestPrepareDefaultGeoCancellationKeepsCompletedAsset(t *testing.T) {
 func TestPrepareDefaultGeoRepairsAliasAndRespectsCustomSource(t *testing.T) {
 	a, svc := installedApp(t)
 	p := filepath.Join(t.TempDir(), "custom.yaml")
-	write(t, p, []byte("mode: rule\ngeox-url:\n  geosite: https://example.invalid/own.dat\nrules: ['MATCH,DIRECT']\n"))
+	write(t, p, []byte("mode: rule\ngeox-url:\n  geosite: https://example.invalid/own.dat\n  geoip: https://example.invalid/own-ip.dat\n  asn: https://example.invalid/own-asn.mmdb\nrules: ['MATCH,DIRECT']\n"))
 	if err := a.AddSubscription(t.Context(), "custom", p); err != nil {
 		t.Fatal(err)
 	}
@@ -123,18 +146,22 @@ func TestPrepareDefaultGeoRepairsAliasAndRespectsCustomSource(t *testing.T) {
 	write(t, filepath.Join(live, "Country.mmdb"), []byte("bad preferred alias"))
 	write(t, filepath.Join(live, "geoip.metadb"), testfixture.CountryMMDB())
 	write(t, filepath.Join(live, "GeoSite.dat"), []byte("custom site data"))
+	write(t, filepath.Join(live, "GeoIP.dat"), []byte("custom IP data"))
+	write(t, filepath.Join(live, "ASN.mmdb"), testfixture.ASNMMDB())
 	var calls atomic.Int32
 	a.DownloadGeo = func(context.Context, string, string, downloadnet.Config, func(mihomo.Progress)) error {
 		calls.Add(1)
 		return errors.New("unexpected download")
 	}
 	result, err := a.PrepareDefaultGeo(t.Context(), downloadnet.Config{}, nil)
-	if err != nil || !slices.Equal(result.Prepared, []string{"geoip.metadb"}) || !slices.Equal(result.Skipped, []string{"GeoSite.dat"}) || calls.Load() != 0 {
+	if err != nil || !slices.Equal(result.Prepared, []string{"geoip.metadb"}) || !slices.Equal(result.Skipped, []string{"GeoSite.dat", "GeoIP.dat", "ASN.mmdb"}) || calls.Load() != 0 {
 		t.Fatalf("alias repair = %+v, calls = %d, err = %v", result, calls.Load(), err)
 	}
 	assertMissing(t, filepath.Join(live, "Country.mmdb"))
-	if string(read(t, filepath.Join(live, "GeoSite.dat"))) != "custom site data" {
-		t.Fatal("custom GeoSite replaced")
+	if string(read(t, filepath.Join(live, "GeoSite.dat"))) != "custom site data" ||
+		string(read(t, filepath.Join(live, "GeoIP.dat"))) != "custom IP data" ||
+		!bytes.Equal(read(t, filepath.Join(live, "ASN.mmdb")), testfixture.ASNMMDB()) {
+		t.Fatal("custom GEO data replaced")
 	}
 	svc.active = true
 	result, err = a.PrepareDefaultGeo(t.Context(), downloadnet.Config{}, nil)
@@ -153,12 +180,13 @@ func TestPrepareDefaultGeoRechecksServiceAfterDownloads(t *testing.T) {
 		return os.WriteFile(target, testfixture.GeoSite(), 0600)
 	}
 	result, err := a.PrepareDefaultGeo(t.Context(), downloadnet.Config{}, nil)
-	if err == nil || len(result.Prepared) != 0 || len(result.Failed) != 2 || !svc.active || len(svc.actions) != 0 {
+	if err == nil || len(result.Prepared) != 0 || len(result.Failed) != 4 || !svc.active || len(svc.actions) != 0 {
 		t.Fatalf("service started during preparation: result=%+v, service=%+v, err=%v", result, svc, err)
 	}
 	_, _, live := a.paths()
-	assertMissing(t, filepath.Join(live, "geoip.metadb"))
-	assertMissing(t, filepath.Join(live, "GeoSite.dat"))
+	for _, name := range DefaultGeoFiles() {
+		assertMissing(t, filepath.Join(live, name))
+	}
 	assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
 }
 

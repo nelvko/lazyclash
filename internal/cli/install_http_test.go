@@ -22,15 +22,20 @@ func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) 
 	const version = "v1.20.0"
 	const official = "https://github.com/MetaCubeX/mihomo/releases/"
 	assetPath := "/" + official + "download/" + version + "/mihomo-linux-arm64-" + version + ".gz"
-	geoFiles := map[string][]byte{
-		"geoip.metadb": testfixture.CountryMMDB(),
-		"geosite.dat":  testfixture.GeoSite(),
+	geoFiles := []struct {
+		remote, local string
+		data          []byte
+	}{
+		{"geoip.metadb", "geoip.metadb", testfixture.CountryMMDB()},
+		{"geosite.dat", "GeoSite.dat", testfixture.GeoSite()},
+		{"geoip.dat", "GeoIP.dat", testfixture.GeoIP()},
+		{"GeoLite2-ASN.mmdb", "ASN.mmdb", testfixture.ASNMMDB()},
 	}
 	geoAssets := make(map[string][]byte)
-	for filename, data := range geoFiles {
-		path := "/https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/" + filename
-		geoAssets[path] = data
-		geoAssets[path+".sha256sum"] = []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(data), filename))
+	for _, file := range geoFiles {
+		path := "/https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/" + file.remote
+		geoAssets[path] = file.data
+		geoAssets[path+".sha256sum"] = []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(file.data), file.remote))
 	}
 	var archive bytes.Buffer
 	gz := gzip.NewWriter(&archive)
@@ -148,13 +153,10 @@ func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) 
 			t.Fatalf("expected one request for %s; got %d", path, counts[path])
 		}
 	}
-	for filename, want := range geoFiles {
-		if filename == "geosite.dat" {
-			filename = "GeoSite.dat"
-		}
-		got, err := os.ReadFile(filepath.Join(a.Home, "installation", "runtime", filename))
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("GeoData download %s was not published: %v", filename, err)
+	for _, file := range geoFiles {
+		got, err := os.ReadFile(filepath.Join(a.Home, "installation", "runtime", file.local))
+		if err != nil || !bytes.Equal(got, file.data) {
+			t.Fatalf("GeoData download %s was not published: %v", file.local, err)
 		}
 	}
 }

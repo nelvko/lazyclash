@@ -186,10 +186,14 @@ def stopped_preparation(svc, terminal_class, source, url, databases, uid, read, 
     svc.use_case('profile', 'deactivate')
     svc.use_case('settings', 'download-prefix', url)
     prefix = '/https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/'
-    assets = {'geoip.metadb': svc.use_case('country-mmdb-fixture').stdout,
-              'geosite.dat': databases['a']}
+    assets = [
+        ('geoip.metadb', 'geoip.metadb', svc.use_case('geo-fixture', 'mmdb').stdout),
+        ('geosite.dat', 'GeoSite.dat', databases['a']),
+        ('geoip.dat', 'GeoIP.dat', svc.use_case('geo-fixture', 'geoip').stdout),
+        ('GeoLite2-ASN.mmdb', 'ASN.mmdb', svc.use_case('geo-fixture', 'asn').stdout),
+    ]
     paths = []
-    for filename, data in assets.items():
+    for filename, _, data in assets:
         path = prefix + filename
         source.content[path] = data
         source.content[path + '.sha256sum'] = f'{hashlib.sha256(data).hexdigest()}  {filename}\n'.encode()
@@ -201,15 +205,13 @@ def stopped_preparation(svc, terminal_class, source, url, databases, uid, read, 
             capture_action(terminal, work, 'stopped', 'Prepare default GeoData')
         click_preparation(svc, terminal)
         terminal.wait('Prepared')
-        assert sorted(source.requests[offset:]) == sorted(paths), f'expected two assets and both checksums, observed {source.requests[offset:]}'
+        assert sorted(source.requests[offset:]) == sorted(paths), f'expected four assets and their checksums, observed {source.requests[offset:]}'
     runtime = svc.home / 'installation/runtime'
-    for filename, data in assets.items():
-        destination = runtime / ('GeoSite.dat' if filename == 'geosite.dat' else filename)
+    for _, name, data in assets:
+        destination = runtime / name
         assert read('cat', destination).stdout == data
         owner, mode = read('stat', '-c', '%u %a', destination).stdout.split()
         assert int(owner) == uid and int(mode, 8) == 0o600
-    for filename in ('GeoIP.dat', 'ASN.mmdb'):
-        read('test', '-e', runtime / filename, success=False)
     # A fresh TUI cannot match the previous notification and also proves that
     # provenance survives reopening and valid files need no request.
     offset = len(source.requests)
@@ -218,17 +220,22 @@ def stopped_preparation(svc, terminal_class, source, url, databases, uid, read, 
         terminal.wait('Already')
     assert source.requests[offset:] == []
     assert not svc.status()['Service']['Active']
-    # The domain can only pass through GEOSITE. The IP literal can only pass
-    # through GEOIP. Both checks use the two files prepared by the TUI.
-    source.content['/prepared-profile'] = (
-        b'hosts: {"a.fixture.invalid": 127.0.0.1}\n'
-        b'rules: ["GEOSITE,cn,DIRECT", "DOMAIN,a.fixture.invalid,REJECT", '
-        b'"GEOIP,cn,DIRECT,no-resolve", "MATCH,REJECT"]\n')
-    svc.use_case('profile', 'add', url + '/prepared-profile', '--name', 'prepared')
-    svc.use_case('profile', 'apply', 'prepared')
-    svc.cli('start')
-    assert accepted(mixed, source.server_port, 'a.fixture.invalid')
-    assert accepted(mixed, source.server_port, '127.0.0.1')
+    # The domain needs GeoSite; the literal IP must match both country and ASN.
+    # Changing geodata-mode makes Mihomo read the other country database.
+    for mode, name in (('false', 'prepared-mmdb'), ('true', 'prepared-dat')):
+        source.content['/' + name] = (
+            f'geodata-mode: {mode}\n'
+            'hosts: {"a.fixture.invalid": 127.0.0.1}\n'
+            'rules: ["GEOSITE,cn,DIRECT", "DOMAIN,a.fixture.invalid,REJECT", '
+            '"AND,((GEOIP,cn),(IP-ASN,64512)),DIRECT", "MATCH,REJECT"]\n').encode()
+        svc.use_case('profile', 'add', url + '/' + name, '--name', name)
+        svc.use_case('profile', 'apply', name)
+        if mode == 'false':
+            svc.cli('start')
+        assert accepted(mixed, source.server_port, 'a.fixture.invalid'), name
+        assert accepted(mixed, source.server_port, '127.0.0.1'), name
+    for _, name, data in assets:
+        assert read('cat', runtime / name).stdout == data, f'{name} replaced while validating or applying a default-source profile'
 
 
 def verify_geodata(instances, work, run, wait):
@@ -350,7 +357,7 @@ def verify_geodata(instances, work, run, wait):
                            lambda: read('cat', database()).stdout, work, wait)
             print(f'{scope}: real 160x45 Settings PTY updated the active GeoSite, kept the PID and continued the held update after Stop waiting', flush=True)
             stopped_preparation(svc, terminal_class, source, url, databases, uid, read, work, mixed)
-            print(f'{scope}: stopped Settings PTY prepared exactly MMDB and GeoSite and repeated with zero requests; after explicit start both databases routed traffic', flush=True)
+            print(f'{scope}: prepared four official assets and repeated with zero requests; GeoSite, both country database formats and ASN routed traffic', flush=True)
             active.append((svc, generation(), svc.process()[0]))
     for svc, expected, pid in active:
         current = (['sudo', '-n'] if svc.root else []) + ['readlink', svc.home / 'installation/current']
