@@ -27,6 +27,7 @@ TEST_GROUP_ICON = "⚡︎"
 MINI_DOT_SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
 CARD_INSET = 2
+CARD_ICON_WIDTH = 2
 GROUP_TRAILING = re.compile(rf"(?P<count>\d+)[ \t]+(?P<icon>[{GROUP_ICONS}])[ \t]*$")
 CARD_META = re.compile(r"Shadowsocks|Trojan|VLESS|Hysteria2|VMess|(?:Selector|URLTest|Fallback|LoadBalance|Relay) · |\bDirect\b|\bReject\b")
 
@@ -462,9 +463,11 @@ def delay_position(terminal, name, label):
     left, y, right = card_bounds(terminal, name)
     row = terminal.screen.cells[y]
     start, end = left + CARD_INSET, right - CARD_INSET
+    if len(label) == 1 and label in MINI_DOT_SPINNER_FRAMES:
+        end -= CARD_ICON_WIDTH - 1
     cells = row[start:end]
     line = "".join(cells)
-    assert row[end:right] == [" "] * CARD_INSET and line.endswith(" " + label), (
+    assert row[end:right] == [" "] * (right - end) and line.endswith(" " + label), (
         "delay is not right-aligned with matching side insets: %s %r, expected %r" % (name, row[left:right], label))
     # Map text back to terminal columns, retaining wide glyph continuation cells.
     x = start + cell_offset(cells, len(line) - len(label))
@@ -489,7 +492,7 @@ def wait_delay(terminal, name, expected):
 
 def delay_spinner_frame(terminal, name):
     _, y, right = card_bounds(terminal, name)
-    frame = terminal.screen.cells[y][right - CARD_INSET - 1]
+    frame = terminal.screen.cells[y][right - CARD_INSET - CARD_ICON_WIDTH]
     assert len(frame) == 1 and frame in MINI_DOT_SPINNER_FRAMES, "%s has no MiniDot spinner: %r" % (name, frame)
     delay_position(terminal, name, frame)
     return frame
@@ -670,14 +673,15 @@ def exercise(preview, binary, output, language, profile, args):
         ref_x, ref_y = candidate_position(terminal, "AUTO")
         _, _, ref_right = card_bounds(terminal, "AUTO")
         row = terminal.screen.cells[ref_y + 1]
-        link_x = ref_right - CARD_INSET - 1
+        link_x = ref_right - CARD_INSET - CARD_ICON_WIDTH
         assert "".join(row[ref_x:link_x]).rstrip() == "URLTest · HK 02", "reference metadata lost its left alignment or target group type"
-        assert row[link_x - 1:ref_right] == [" ", ENTER_PROXY_GROUP] + [" "] * CARD_INSET, (
+        assert row[link_x - 1:ref_right] == [" ", ENTER_PROXY_GROUP] + [" "] * (ref_right - link_x - 1), (
             "reference arrow is missing its separator or right inset")
         node_left, node_y, node_right = card_bounds(terminal, "HK 01")
         assert ENTER_PROXY_GROUP not in terminal.screen.cells[node_y + 1][node_left:node_right], "ordinary node has a group arrow"
         if profile != "no-color":
-            assert terminal.screen.styles[ref_y + 1][link_x][0] == terminal_color(preview, profile, "b8cfec", 153), "selected reference link lost its contrast"
+            metadata_color = terminal.screen.styles[ref_y + 1][ref_x][0]
+            assert terminal.screen.styles[ref_y + 1][link_x][0] == metadata_color, "selected reference arrow does not match the metadata color"
         assert not re.search(r"\d+–\d+ / 8", terminal.screen.text()), "all members fit, but the page shows a visible range"
         assert "0/0" not in terminal.screen.text(), "idle measurement progress is visible"
         preview.capture(terminal, output, "groups-wide", args)
@@ -844,8 +848,8 @@ def exercise(preview, binary, output, language, profile, args):
         frame = delay_spinner_frame(terminal, "HK 01")
         other_frame = delay_spinner_frame(terminal, "HK 02")
         if profile != "no-color":
-            assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
-            assert_delay_color(terminal, "HK 02", other_frame, terminal_color(preview, profile, "85b3e0", 110))
+            assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "cfd5df", 188))
+            assert_delay_color(terminal, "HK 02", other_frame, terminal_color(preview, profile, "a9afbc", 249))
             assert_delay_color(terminal, "DIRECT", queued, terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "measurement-running", args)
         wait_group_finished(terminal, words, "PROXY")
@@ -1360,16 +1364,22 @@ def exercise_node_delay(preview, binary, output, args):
                   "SG 01": untested, "US 01": untested, "DIRECT": untested, "REJECT": "—"}
         for name, label in values.items():
             delay_position(terminal, name, label)
-        assert_delay_color(terminal, "SG 01", untested, terminal_color(preview, profile, "85b3e0", 110))
+        assert_delay_color(terminal, "SG 01", untested, terminal_color(preview, profile, "a9afbc", 249))
+        assert_delay_color(terminal, "AUTO", untested, terminal_color(preview, profile, "cfd5df", 188))
+        bolt_x, bolt_y = group_action_position(terminal, "PROXY", TEST_GROUP_ICON)
+        assert terminal.screen.styles[bolt_y][bolt_x][0] == terminal_color(preview, profile, "85b3e0", 110), (
+            "group test bolt lost its accent color")
         preview.capture(terminal, output, "edge-aligned-initial-values-statuses", args)
 
         # Blank cells beside actions belong to the selected card.
-        x, y, right = delay_position(terminal, "AUTO", untested)
+        x, y, _ = delay_position(terminal, "AUTO", untested)
+        assert terminal.screen.cells[y + 1][x] == ENTER_PROXY_GROUP, "reference arrow and node bolt start in different columns"
         click_cell(terminal, x - 1, y)
         terminal.settle()
         delay_position(terminal, "AUTO", untested)
-        assert terminal.screen.cells[y + 1][right - 1] == ENTER_PROXY_GROUP
-        click_cell(terminal, right - 2, y + 1)
+        click_cell(terminal, x - 1, y + 1)
+        terminal.settle()
+        click_cell(terminal, x + 1, y + 1)
         terminal.settle()
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "click beside the arrow entered its group"
 
@@ -1378,7 +1388,9 @@ def exercise_node_delay(preview, binary, output, args):
             click_delay(terminal, "HK 01", values["HK 01"])
             first_frame = wait_delay_spinner(terminal, "HK 01")
             if expected == "45 ms":
-                wait_delay_spinner(terminal, "HK 01", previous=first_frame)
+                frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame)
+                meta_x, node_y = candidate_position(terminal, "HK 01")
+                assert_delay_color(terminal, "HK 01", frame, terminal.screen.styles[node_y + 1][meta_x][0])
                 delay_position(terminal, "AUTO", untested)
                 preview.capture(terminal, output, "individual-test-spinner", args)
             wait_delay(terminal, "HK 01", expected)
@@ -1391,7 +1403,10 @@ def exercise_node_delay(preview, binary, output, args):
         # A reference's delay retries failures without browsing or selecting it.
         for _ in range(2):
             click_delay(terminal, "AUTO", values["AUTO"])
-            wait_delay_spinner(terminal, "AUTO")
+            frame = wait_delay_spinner(terminal, "AUTO")
+            spinner_x, row, _ = delay_position(terminal, "AUTO", frame)
+            assert spinner_x == x and terminal.screen.cells[row + 1][x] == ENTER_PROXY_GROUP, (
+                "reference arrow and spinner start in different columns")
             wait_delay(terminal, "AUTO", failed)
             values["AUTO"] = failed
         click_delay(terminal, "DIRECT", untested)

@@ -142,12 +142,17 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					}
 					label := cellCrop(expected, (width-4)/2)
 					labelWidth := ansi.StringWidth(label)
-					if action.Y != 1 || action.H != 1 || action.W != labelWidth || action.X+action.W != width-2 {
+					wantX := width - 2 - labelWidth
+					if state == "untested" || state == "testing" {
+						wantX = width - 2 - ansi.StringWidth(iconTestAll)
+					}
+					if action.Y != 1 || action.H != 1 || action.W != labelWidth || action.X != wantX {
 						t.Fatalf("delay action does not match its label at width %d: label=%q action=%+v", width, label, action)
 					}
 					line := ansi.Strip(card.lines[1])
-					if got := ansi.Cut(line, action.X, width); got != label+"  " || ansi.StringWidth(line) != width {
-						t.Fatalf("delay is not right-aligned at width %d: got %q, label=%q", width, got, label)
+					trailing := strings.Repeat(" ", width-wantX-labelWidth)
+					if got := ansi.Cut(line, action.X, width); got != label+trailing || ansi.StringWidth(line) != width {
+						t.Fatalf("delay lost its position at width %d: got %q, label=%q", width, got, label)
 					}
 					if got := ansi.Cut(line, action.X-1, action.X); got != " " {
 						t.Fatalf("delay touches the name at width %d: %q", width, line)

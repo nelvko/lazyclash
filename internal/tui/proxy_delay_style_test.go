@@ -36,13 +36,14 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 		name, result string
 		delay        int
 		emphasized   string
+		icon         bool
 	}{
-		{name: "untested", emphasized: proxyNodeEmphasizedBlue},
+		{name: "untested", emphasized: proxyNodeEmphasizedMeta, icon: true},
 		{name: "fast", result: "success", delay: 149, emphasized: proxyNodeEmphasizedFast},
 		{name: "slow", result: "success", delay: 150, emphasized: proxyNodeEmphasizedSlow},
 		{name: "timeout", result: "timeout", emphasized: proxyNodeEmphasizedError},
 		{name: "failed", result: "failed", emphasized: proxyNodeEmphasizedError},
-		{name: "testing", emphasized: proxyNodeEmphasizedBlue},
+		{name: "testing", emphasized: proxyNodeEmphasizedMeta, icon: true},
 		{name: "queued", emphasized: proxyNodeEmphasizedMeta},
 	}
 	for _, language := range []string{i18n.English, i18n.Chinese} {
@@ -72,6 +73,15 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 					}
 					defer m.stopProxyTests()
 					label, foreground := m.proxyDelayLabel("PROXY", "HK 01")
+					if state.icon && foreground != muted {
+						t.Fatalf("delay icon uses foreground %s, want %s", foreground, muted)
+					}
+					const width = 50
+					labelWidth := ansi.StringWidth(label)
+					wantX := width - 2 - labelWidth
+					if state.icon {
+						wantX = width - 2 - ansi.StringWidth(iconTestAll)
+					}
 					for _, interaction := range []string{"none", "card-hover", "delay-hover", "delay-focus"} {
 						t.Run(interaction, func(t *testing.T) {
 							current := m
@@ -83,14 +93,14 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							case "delay-focus":
 								current.focus = "proxies.delay.0.1"
 							}
-							card := current.proxyNode(0, 1, 50)
+							card := current.proxyNode(0, 1, width)
 							var slot hitRegion
 							for _, target := range card.targets {
 								if target.ID == "proxies.delay.0.1" {
 									slot = target
 								}
 							}
-							if slot.X+slot.W != 48 || slot.Y != 1 || slot.W != ansi.StringWidth(label) || slot.H != 1 {
+							if slot.X != wantX || slot.Y != 1 || slot.W != labelWidth || slot.H != 1 {
 								t.Fatalf("delay styling moved its action: %+v", slot)
 							}
 							line := card.lines[1]
@@ -107,7 +117,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							if surface != gridCardBackground {
 								metaColor, delayColor = proxyNodeEmphasizedMeta, state.emphasized
 							}
-							metaRow := uv.NewScreenBuffer(50, 1)
+							metaRow := uv.NewScreenBuffer(width, 1)
 							uv.NewStyledString(card.lines[2]).Draw(metaRow, metaRow.Bounds())
 							first := metaRow.CellAt(2, 0)
 							wantMeta := uv.Style{Fg: lipgloss.Color(metaColor), Bg: lipgloss.Color(surface)}
@@ -118,10 +128,13 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 								t.Fatalf("delay lost its state color, alignment or card background: %q", line)
 							}
 							plain := ansi.Strip(line)
-							if ansi.StringWidth(plain) != 50 || ansi.Cut(plain, slot.X-1, 50) != " "+label+"  " ||
-								!strings.Contains(line, themed("  ", text, surface, false)) {
+							trailing := strings.Repeat(" ", width-wantX-labelWidth)
+							if ansi.StringWidth(plain) != width || ansi.Cut(plain, slot.X-1, width) != " "+label+trailing {
 								t.Fatalf("delay styling changed card geometry or outside padding: %q", line)
 							}
+							valueRow := uv.NewScreenBuffer(width, 1)
+							uv.NewStyledString(line).Draw(valueRow, valueRow.Bounds())
+							expectThemeColor(t, "outside delay padding", valueRow.CellAt(width-1, 0).Style.Bg, surface)
 						})
 					}
 				})

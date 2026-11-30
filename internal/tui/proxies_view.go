@@ -392,14 +392,14 @@ func (m *Model) proxyDelayLabel(group, node string) (string, string) {
 	}
 	switch m.proxyNodeTestState(group, node) {
 	case "testing":
-		return m.proxies.spinner.View(), accent
+		return m.proxies.spinner.View(), muted
 	case "queued":
 		return m.tr("proxies.queued"), muted
 	}
 	if m.proxies.testing {
 		key, path := proxyResultKey(group, node), m.proxyPathKey(group, node)
 		if m.proxies.inflight[key] && m.proxies.inflightPaths[key] == path {
-			return m.proxies.spinner.View(), accent
+			return m.proxies.spinner.View(), muted
 		}
 		for _, target := range m.proxies.queue {
 			if target.group == group && target.node == node && target.path == path {
@@ -420,7 +420,7 @@ func (m *Model) proxyDelayLabel(group, node string) (string, string) {
 	case "failed":
 		return m.tr("proxies.test_failed"), errorColor
 	default:
-		return iconTestAll, accent
+		return iconTestAll, muted
 	}
 }
 
@@ -445,7 +445,7 @@ func proxyNodeForeground(foreground string, emphasized bool) string {
 type proxyNodeLayout struct {
 	card, delay, reference         hitRegion
 	value, color                   string
-	nameWidth, metaWidth, rightPad int
+	nameWidth, metaWidth           int
 	delayEnabled, referenceEnabled bool
 }
 
@@ -459,7 +459,7 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 	contentWidth := max(0, right-inset)
 	layout := proxyNodeLayout{
 		card:      hitRegion{ID: fmt.Sprintf("node.%d.%d", gi, ni), W: width, H: proxyCardHeight(padding)},
-		nameWidth: contentWidth, metaWidth: contentWidth, rightPad: rightPad,
+		nameWidth: contentWidth, metaWidth: contentWidth,
 	}
 	if contentWidth < 2 {
 		return layout
@@ -472,10 +472,17 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 	if m.busy && m.proxies.pendingGroup == group.Name && m.proxies.pendingNode == node {
 		layout.value, layout.color = m.tr("proxies.switching"), accent
 	}
+	// Align the first painted cell of each icon with the wide lightning glyph.
+	// Only the cells occupied by the icon are interactive.
+	iconWidth := min(ansi.StringWidth(iconTestAll), contentWidth/2)
 	layout.value = cellCrop(layout.value, contentWidth/2)
 	valueWidth := ansi.StringWidth(layout.value)
-	layout.delay = hitRegion{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - valueWidth, Y: padding, W: valueWidth, H: 1}
-	layout.nameWidth = contentWidth - valueWidth - gap
+	delayWidth := valueWidth
+	if valueWidth < iconWidth && layout.value == m.proxies.spinner.View() {
+		delayWidth = iconWidth
+	}
+	layout.delay = hitRegion{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - delayWidth, Y: padding, W: valueWidth, H: 1}
+	layout.nameWidth = contentWidth - delayWidth - gap
 	layout.card.W = layout.delay.X
 
 	ready := m.proxiesReady() && !m.busy && !m.quitting
@@ -483,8 +490,9 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 	layout.delayEnabled = ready && delaySupported && testable
 	if m.canBrowseProxyReference(group.Name, node) {
 		arrowWidth := ansi.StringWidth(iconEnterProxyGroup)
-		layout.reference = hitRegion{ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: right - arrowWidth, Y: padding + 1, W: arrowWidth, H: 1}
-		layout.metaWidth = contentWidth - arrowWidth - gap
+		referenceWidth := max(arrowWidth, iconWidth)
+		layout.reference = hitRegion{ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: right - referenceWidth, Y: padding + 1, W: arrowWidth, H: 1}
+		layout.metaWidth = contentWidth - referenceWidth - gap
 		layout.referenceEnabled = ready
 		layout.card.W = min(layout.card.W, layout.reference.X)
 	}
@@ -522,25 +530,20 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	}
 	edge := themed(rail, railColor, railSurface, false)
 	color := proxyNodeForeground(layout.color, emphasized)
-	trailing := themed(strings.Repeat(" ", layout.rightPad), text, surface, false)
 	name := lipgloss.NewStyle().Bold(true).Render(clean(node))
 	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(name, layout.nameWidth), text, surface, false)
 	if layout.delay.W > 0 {
 		line += themed(" "+layout.value, color, surface, false)
 	}
-	line += trailing
-	meta := edge + themed(" "+cellPad(clean(m.proxyNodeMeta(g.Name, node)), layout.metaWidth), proxyNodeForeground(muted, emphasized), surface, false)
+	metaColor := proxyNodeForeground(muted, emphasized)
+	meta := edge + themed(" "+cellPad(clean(m.proxyNodeMeta(g.Name, node)), layout.metaWidth), metaColor, surface, false)
 	if layout.reference.W > 0 {
-		arrowColor := muted
-		if selected {
-			arrowColor = proxyNodeEmphasizedBlue
-		}
+		arrowColor := metaColor
 		if focused || m.hover == layout.reference.ID {
 			arrowColor = text
 		}
-		meta += themed(" ", muted, surface, false) + themed(iconEnterProxyGroup, arrowColor, surface, false)
+		meta += themed(" ", metaColor, surface, false) + themed(iconEnterProxyGroup, arrowColor, surface, false)
 	}
-	meta += trailing
 	b := dashboardBlock{lines: make([]string, proxyCardHeight(padding))}
 	b.lines[padding] = themed(cellPad(line, width), text, surface, false)
 	b.lines[padding+1] = themed(cellPad(meta, width), text, surface, false)

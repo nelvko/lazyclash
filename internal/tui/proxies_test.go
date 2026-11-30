@@ -428,11 +428,12 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 	}
 
 	delay := iconTestAll
+	iconX := width - inset - ansi.StringWidth(delay)
 	nameRow, metaRow := ansi.Strip(card.lines[1]), ansi.Strip(card.lines[2])
 	if !strings.HasPrefix(nameRow, "▌›AUTO") || !strings.HasSuffix(nameRow, " "+delay+"  ") {
 		t.Fatalf("name and delay lost their left and right alignment: %q", nameRow)
 	}
-	if !strings.HasPrefix(metaRow, "▌ URLTest · "+summary) || !strings.HasSuffix(metaRow, " "+iconEnterProxyGroup+"  ") {
+	if !strings.HasPrefix(metaRow, "▌ URLTest · "+summary) || ansi.Cut(metaRow, iconX-1, width) != " "+iconEnterProxyGroup+"   " {
 		t.Fatalf("reference summary should use the space up to the arrow: %q", metaRow)
 	}
 
@@ -448,14 +449,13 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 			}
 		}
 	}
-	delayStart := width - inset - ansi.StringWidth(delay)
 	for y, row := range hits {
 		for x, id := range row {
 			want := "node.0.0"
 			switch {
-			case y == 1 && x >= delayStart && x < width-inset:
+			case y == 1 && x >= iconX && x < width-inset:
 				want = "proxies.delay.0.0"
-			case y == 2 && x == width-inset-1:
+			case y == 2 && x == iconX:
 				want = "proxies.reference.0.0"
 			}
 			if id != want {
@@ -475,7 +475,8 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 		name, current, focus, hover, color string
 	}{
 		{name: "ordinary", current: "HK 01", color: muted},
-		{name: "selected", current: "AUTO", color: proxyNodeEmphasizedBlue},
+		{name: "selected", current: "AUTO", color: proxyNodeEmphasizedMeta},
+		{name: "hovered card", current: "HK 01", hover: "node.0.0", color: proxyNodeEmphasizedMeta},
 		{name: "focused card", current: "AUTO", focus: "node.0.0", color: text},
 		{name: "focused reference", current: "AUTO", focus: "proxies.reference.0.0", color: text},
 		{name: "hovered reference", current: "HK 01", hover: "proxies.reference.0.0", color: text},
@@ -484,16 +485,30 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
 			m.snapshot.Groups[0].Now, m.focus, m.hover = test.current, test.focus, test.hover
 			const width = 50
-			card := m.proxyNode(0, 0, width)
-			screen := uv.NewScreenBuffer(width, len(card.lines))
-			uv.NewStyledString(strings.Join(card.lines, "\n")).Draw(screen, screen.Bounds())
-			arrow := screen.CellAt(width-3, 2)
-			if arrow.Content != iconEnterProxyGroup || arrow.Width != 1 || screen.CellAt(width-2, 2).Content != " " || screen.CellAt(width-1, 2).Content != " " {
-				t.Fatalf("reference arrow moved or occupied more than one terminal cell: %+v", arrow)
-			}
-			expectThemeColor(t, "reference arrow color", arrow.Style.Fg, test.color)
-			if got := screen.CellAt(1, 1).Content == iconFocus; got != (test.focus != "") {
-				t.Fatalf("keyboard focus marker did not stay at the left edge: focus=%q marked=%t", test.focus, got)
+			iconX := width - 2 - ansi.StringWidth(iconTestAll)
+			for _, status := range []string{"idle", "testing"} {
+				t.Run(status, func(t *testing.T) {
+					expected := iconTestAll
+					if status == "testing" {
+						m.testProxyNode("PROXY", "AUTO")
+						t.Cleanup(m.stopProxyTests)
+						expected = m.proxies.spinner.View()
+					}
+					card := m.proxyNode(0, 0, width)
+					screen := uv.NewScreenBuffer(width, len(card.lines))
+					uv.NewStyledString(strings.Join(card.lines, "\n")).Draw(screen, screen.Bounds())
+					arrow := screen.CellAt(iconX, 2)
+					if arrow.Content != iconEnterProxyGroup || arrow.Width != 1 || screen.CellAt(iconX+1, 2).Content != " " {
+						t.Fatalf("reference arrow moved or occupied more than one terminal cell: %+v", arrow)
+					}
+					if delay := screen.CellAt(iconX, 1); delay.Content != expected {
+						t.Fatalf("delay icon is not aligned with the arrow: %q, want %q", delay.Content, expected)
+					}
+					expectThemeColor(t, "reference arrow color", arrow.Style.Fg, test.color)
+					if got := screen.CellAt(1, 1).Content == iconFocus; got != (test.focus != "") {
+						t.Fatalf("keyboard focus marker did not stay at the left edge: focus=%q marked=%t", test.focus, got)
+					}
+				})
 			}
 		})
 	}
