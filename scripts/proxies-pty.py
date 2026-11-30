@@ -845,8 +845,8 @@ def exercise(preview, binary, output, language, profile, args):
         first_frame = wait_delay_spinner(terminal, "HK 01", shared_with=("HK 02", "DIRECT"))
         frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame, shared_with=("HK 02", "DIRECT"))
         if profile != "no-color":
-            assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "d8dee9", 253))
-            assert_delay_color(terminal, "HK 02", frame, terminal_color(preview, profile, "d8dee9", 253))
+            assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
+            assert_delay_color(terminal, "HK 02", frame, terminal_color(preview, profile, "b8cfec", 153))
             assert_delay_color(terminal, "DIRECT", frame, terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "measurement-running", args)
         wait_group_finished(terminal, words, "PROXY")
@@ -1405,7 +1405,7 @@ def exercise_node_delay(preview, binary, output, args):
             spinner_x, _, _ = delay_position(terminal, "HK 01", first_frame)
             if expected == "45":
                 frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame)
-                assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "d8dee9", 253))
+                assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
                 delay_position(terminal, "AUTO", untested)
                 preview.capture(terminal, output, "individual-test-spinner", args)
             wait_delay(terminal, "HK 01", expected)
@@ -1422,7 +1422,7 @@ def exercise_node_delay(preview, binary, output, args):
             click_delay(terminal, "AUTO", values["AUTO"])
             frame = wait_delay_spinner(terminal, "AUTO")
             spinner_x, row, _ = delay_position(terminal, "AUTO", frame)
-            assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "d8dee9", 253))
+            assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "b8cfec", 153))
             assert spinner_x == x and terminal.screen.cells[row + 1][x] == ENTER_PROXY_GROUP, (
                 "reference arrow and spinner start in different columns")
             wait_delay(terminal, "AUTO", failed)
@@ -1447,7 +1447,7 @@ def exercise_node_delay(preview, binary, output, args):
             click_cell(terminal, (x + right) // 2, y)
         hover_cell(terminal, 0, 0)
         frame = wait_delay_spinner(terminal, "DIRECT", shared_with=("AUTO", "HK 01"))
-        assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "d8dee9", 253))
+        assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
         assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "cfd5df", 188))
         assert_delay_color(terminal, "DIRECT", frame, terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "individual-tests-queued", args)

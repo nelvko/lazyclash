@@ -43,7 +43,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 		{name: "slow", result: "success", delay: 150, emphasized: proxyNodeEmphasizedSlow},
 		{name: "timeout", result: "timeout", emphasized: proxyNodeEmphasizedError},
 		{name: "failed", result: "failed", emphasized: proxyNodeEmphasizedError},
-		{name: "testing", emphasized: text, icon: true},
+		{name: "testing", emphasized: proxyNodeEmphasizedBlue, icon: true},
 		{name: "queued", emphasized: proxyNodeEmphasizedMeta, icon: true},
 	}
 	for _, language := range []string{i18n.English, i18n.Chinese} {
@@ -76,7 +76,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 					if state.icon {
 						wantForeground := muted
 						if state.name == "testing" {
-							wantForeground = text
+							wantForeground = proxyNodeEmphasizedBlue
 						}
 						if foreground != wantForeground {
 							t.Fatalf("delay icon uses foreground %s, want %s", foreground, wantForeground)

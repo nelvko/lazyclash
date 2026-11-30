@@ -93,14 +93,14 @@ func TestProxyLatencyGroupSharesSpinnerAndStopsOnCancel(t *testing.T) {
 	activeHit := findTarget(t, m, "proxies.delay.0.0")
 	before := themeViewCells(m)
 	expectThemeColor(t, "queued spinner", before.CellAt(queuedHit.X, queuedHit.Y).Style.Fg, muted)
-	expectThemeColor(t, "active spinner", before.CellAt(activeHit.X, activeHit.Y).Style.Fg, text)
+	expectThemeColor(t, "active spinner", before.CellAt(activeHit.X, activeHit.Y).Style.Fg, proxyNodeEmphasizedBlue)
 	m, _ = update(m, proxyTestMessage(m, "PROXY", "AUTO", 57))
 	if !m.proxies.inflight[proxyResultKey(queued.group, queued.node)] ||
 		visibleProxyDelay(t, m, queuedID) != queuedFrame || findTarget(t, m, queuedID) != queuedHit {
 		t.Fatal("queued node changed its spinner frame or position when its test started")
 	}
 	after := themeViewCells(m)
-	expectThemeColor(t, "spinner for newly active node", after.CellAt(queuedHit.X, queuedHit.Y).Style.Fg, text)
+	expectThemeColor(t, "spinner for newly active node", after.CellAt(queuedHit.X, queuedHit.Y).Style.Fg, proxyNodeEmphasizedBlue)
 
 	oldTick := m.proxies.spinner.Tick()
 	m, _ = update(m, key("t"))
