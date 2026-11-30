@@ -15,6 +15,7 @@ const (
 	buttonPrimary
 	buttonText
 	buttonIcon
+	buttonCardIcon
 	buttonInlineIcon
 	buttonDanger
 	buttonDangerConfirm
@@ -59,6 +60,8 @@ func renderButton(label string, o buttonOptions) string {
 		foreground, background, bold = primaryButtonForeground, primaryButtonBackground, true
 	case buttonText, buttonIcon, buttonInlineIcon:
 		foreground, background = cmp.Or(o.TextColor, accent), o.Surface
+	case buttonCardIcon:
+		foreground, background = muted, o.Surface
 	case buttonDanger:
 		foreground = buttonDangerForeground
 	case buttonDangerConfirm:
@@ -87,6 +90,8 @@ func renderButton(label string, o buttonOptions) string {
 			underline = o.TextHoverBackground == ""
 		case o.Kind == buttonIcon:
 			foreground, background = text, buttonHoverBackground
+		case o.Kind == buttonCardIcon:
+			foreground = accent
 		case o.Kind == buttonInlineIcon:
 			foreground = cmp.Or(o.InlineIconHoverColor, text)
 		case o.Kind == buttonPrimary:
@@ -99,7 +104,7 @@ func renderButton(label string, o buttonOptions) string {
 			background = buttonHoverBackground
 		}
 	}
-	icon := o.Kind == buttonIcon || o.Kind == buttonInlineIcon
+	icon := o.Kind == buttonIcon || o.Kind == buttonCardIcon || o.Kind == buttonInlineIcon
 	flat := o.Kind == buttonText || icon
 	if (o.Disabled || o.Busy) && !selected {
 		foreground, background, bold = muted, neutral, false

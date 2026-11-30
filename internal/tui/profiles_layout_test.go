@@ -58,6 +58,55 @@ func TestProfileCardsKeepBoundedMetadataAndAlignedStatus(t *testing.T) {
 	}
 }
 
+func TestProfileCardActionIconsKeepIndependentHoverAndFocus(t *testing.T) {
+	for _, size := range [][2]int{{160, 40}, {80, 24}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m := profilesPreview(false)
+			m.width, m.height, m.theme = size[0], size[1], app.ThemeDark
+			m.focus = "profiles.url"
+			m.layout()
+			refresh := findTarget(t, m, "profiles.refresh.0")
+			menu := findTarget(t, m, "profiles.menu.0")
+			if refresh.W != 5 || menu.W != 5 || refresh.X+refresh.W != menu.X || refresh.Y != menu.Y {
+				t.Fatalf("card action slots moved: refresh %+v, menu %+v", refresh, menu)
+			}
+
+			check := func(background, refreshColor, menuColor string, focused hitRegion) {
+				t.Helper()
+				screen := themeViewCells(m)
+				for _, action := range []struct {
+					hit          hitRegion
+					label, color string
+				}{{refresh, "↻", refreshColor}, {menu, "⋯", menuColor}} {
+					hit := action.hit
+					cell := screen.CellAt(hit.X+3, hit.Y)
+					if cell.Content != action.label || findTarget(t, m, hit.ID) != hit {
+						t.Fatalf("symbol or hit region moved for %s: %q", hit.ID, cell.Content)
+					}
+					expectThemeColor(t, hit.ID+" foreground", cell.Style.Fg, action.color)
+					expectThemeColor(t, hit.ID+" background", cell.Style.Bg, background)
+					marker := screen.CellAt(hit.X+1, hit.Y)
+					if (marker.Content == iconFocus) != (hit == focused) {
+						t.Fatalf("wrong keyboard focus marker for %s: %q", hit.ID, marker.Content)
+					}
+					if hit == focused {
+						expectThemeColor(t, "keyboard focus", marker.Style.Fg, focus)
+					}
+				}
+			}
+			check(gridCardBackground, muted, muted, hitRegion{})
+			m.focus = menu.ID
+			m.layout()
+			m, _ = update(m, tea.MouseMotionMsg{X: refresh.X + 3, Y: refresh.Y})
+			check(raised, accent, muted, menu)
+			m.focus = refresh.ID
+			m.layout()
+			m, _ = update(m, tea.MouseMotionMsg{X: menu.X + 3, Y: menu.Y})
+			check(raised, muted, accent, refresh)
+		})
+	}
+}
+
 func TestProfileCardOriginAndAgeAlignBelowTitleAndActions(t *testing.T) {
 	m := profilesPreview(false)
 	m.width, m.height = 160, 40

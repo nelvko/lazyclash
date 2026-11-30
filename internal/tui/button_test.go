@@ -12,7 +12,7 @@ import (
 
 func TestButtonFocusAndColorFallbackPreserveGeometry(t *testing.T) {
 	for _, label := range []string{"Apply", "应用配置", "⋯", "↻"} {
-		for _, kind := range []buttonKind{buttonSecondary, buttonPrimary, buttonText, buttonIcon, buttonDanger, buttonDangerConfirm} {
+		for _, kind := range []buttonKind{buttonSecondary, buttonPrimary, buttonText, buttonIcon, buttonCardIcon, buttonDanger, buttonDangerConfirm} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 				t.Run(fmt.Sprintf("%s/%d/%s", label, kind, profile), func(t *testing.T) {
 					o := buttonOptions{Kind: kind, Surface: panel, Plain: profile <= colorprofile.ANSI}
@@ -34,7 +34,8 @@ func TestButtonFocusAndColorFallbackPreserveGeometry(t *testing.T) {
 							t.Fatal("focus marker does not own its fixed gutter")
 						}
 						if o.Plain {
-							wantBoundary := kind != buttonText && (kind != buttonIcon || state == "hover")
+							icon := kind == buttonIcon || kind == buttonCardIcon
+							wantBoundary := kind != buttonText && (!icon || state == "hover")
 							if strings.Contains(plain, "["+label+"]") != wantBoundary {
 								t.Fatalf("unexpected low-color button boundary: %q", plain)
 							}
@@ -60,6 +61,7 @@ func TestButtonRolesAndSurfacesRemainSeparate(t *testing.T) {
 		{"confirmation", "Delete", primaryButtonForeground, errorColor, buttonOptions{Kind: buttonDangerConfirm}},
 		{"text", "More", accent, panel, buttonOptions{Kind: buttonText, Surface: panel}},
 		{"icon", "↻", accent, panel, buttonOptions{Kind: buttonIcon, Surface: panel}},
+		{"card icon", "↻", muted, panel, buttonOptions{Kind: buttonCardIcon, Surface: panel}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			label := sample.label
@@ -150,6 +152,7 @@ func TestButtonHoverKeepsItsSemanticRole(t *testing.T) {
 		{buttonSecondary, true, text, buttonSelectedHoverBackground},
 		{buttonPrimary, false, primaryButtonForeground, buttonPrimaryHoverBackground},
 		{buttonIcon, false, text, buttonHoverBackground},
+		{buttonCardIcon, false, accent, panel},
 		{buttonDanger, false, buttonDangerForeground, buttonDangerHoverBackground},
 		{buttonDangerConfirm, false, primaryButtonForeground, buttonDangerForeground},
 	} {

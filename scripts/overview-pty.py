@@ -1241,6 +1241,23 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         if scenario == "running":
             refresh = "↻"
             focus_control(terminal, refresh)
+            x, y = text_point(terminal, refresh)
+            screen = terminal.screen
+            stamp_x = x - 3 if screen.cells[y][x - 3] else x - 4
+            assert screen.cells[y][stamp_x].strip(), "missing timestamp next to IP refresh"
+            idle = terminal_website_color(preview, profile, "a9afbc", 249)
+            accent = terminal_website_color(preview, profile, "85b3e0", 110)
+            orange = terminal_website_color(preview, profile, "f9ae58", 215)
+            surface = screen.styles[y][stamp_x][1]
+            for column, color in ((stamp_x, idle), (x, accent)):
+                mouse_event(terminal, 35, (column, y), "M")
+                terminal.settle()
+                assert screen.cells[y][x - 2] == "›", "IP refresh lost its keyboard marker"
+                if profile != "no-color":
+                    assert screen.styles[y][stamp_x][:2] == (idle, surface), "IP timestamp changed under hover"
+                    assert screen.styles[y][x][:2] == (color, surface), "IP refresh icon has the wrong hover style"
+                    assert screen.styles[y][x - 2][:2] == (orange, surface), "IP refresh focus marker has the wrong style"
+            preview.capture(terminal, output, "ipInfo-refresh-hover", args)
             terminal.key(b"\r")
             terminal.wait(words["dashboard.ip.failed"])
             assert focused(terminal, refresh), "failed IP lookup lost the refresh control"

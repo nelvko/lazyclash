@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -116,19 +117,20 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 	for _, tc := range []struct {
 		name, message, serviceState                   string
 		unavailable, loading, failed, focused, target bool
+		iconColor                                     string
 	}{
 		{name: "core stopped", serviceState: "inactive", message: "dashboard.ip.afterStart"},
 		{name: "snapshot unavailable", serviceState: "inactive", unavailable: true, message: "dashboard.ip.unavailable"},
 		{name: "stopping", serviceState: "deactivating", message: "dashboard.ip.unavailable"},
 		{name: "service failed", serviceState: "failed", message: "dashboard.ip.unavailable"},
-		{name: "waiting", message: "dashboard.ip.waiting", serviceState: "active", target: true},
+		{name: "waiting", message: "dashboard.ip.waiting", serviceState: "active", target: true, iconColor: accent},
 		{name: "initial request", message: "dashboard.ip.loading", serviceState: "active", loading: true},
-		{name: "focused request", message: "dashboard.ip.loading", serviceState: "active", loading: true, focused: true, target: true},
+		{name: "focused request", message: "dashboard.ip.loading", serviceState: "active", loading: true, focused: true, target: true, iconColor: muted},
 		{name: "failed", message: "dashboard.ip.failed", serviceState: "active", failed: true, target: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			active := tc.serviceState == "active"
-			o := dashboardOptions{StateUnavailable: tc.unavailable, Snapshot: app.Snapshot{
+			o := dashboardOptions{StateUnavailable: tc.unavailable, Hover: "ip.refresh", Snapshot: app.Snapshot{
 				Installed: true, MixedPort: 7890, Service: service.Status{Active: active, State: tc.serviceState},
 			}, ipInfo: overviewIPState{loading: tc.loading, failed: tc.failed}}
 			if !active || tc.failed {
@@ -145,6 +147,19 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 			}
 			if !strings.HasSuffix(strings.TrimSpace(ansi.Strip(card.lines[1])), icon) {
 				t.Fatalf("missing %s icon in header %q", icon, ansi.Strip(card.lines[1]))
+			}
+			if tc.iconColor != "" {
+				screen := uv.NewScreenBuffer(44, 1)
+				uv.NewStyledString(card.lines[1]).Draw(screen, screen.Bounds())
+				hit := card.targets[0]
+				expectThemeColor(t, "IP action foreground", screen.CellAt(hit.X+2, 0).Style.Fg, tc.iconColor)
+				if tc.focused {
+					marker := screen.CellAt(hit.X, 0)
+					if marker.Content != iconFocus {
+						t.Fatalf("missing focus marker during request: %q", marker.Content)
+					}
+					expectThemeColor(t, "IP focus marker", marker.Style.Fg, focus)
+				}
 			}
 			if !strings.Contains(view, o.Locale.T(tc.message)) || strings.Contains(view, "198.51.100.7") || hasAction(card.targets, "ip.refresh") != tc.target {
 				t.Fatalf("incorrect lookup state or action in %s", view)

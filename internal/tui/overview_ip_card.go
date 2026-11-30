@@ -52,6 +52,7 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 		refresh.label = "…"
 		// Preserve the focus of a manually refreshed card while its request finishes.
 		refresh.enabled = refresh.enabled && o.Focus == refresh.id
+		o.Hover = ""
 	}
 	heading := overviewIPHeading(o, inner, updated, refresh)
 	if notice != "" {
@@ -80,7 +81,7 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 
 func overviewIPHeading(o dashboardOptions, width int, updated string, refresh overviewControlButton) dashboardBlock {
 	title := overviewHeading(o, o.Locale.T("dashboard.overview.ipInfo"))
-	face := overviewButton(o, refresh, buttonIcon)
+	face := overviewButton(o, refresh, buttonCardIcon)
 	id := ""
 	if refresh.enabled {
 		id = refresh.id
