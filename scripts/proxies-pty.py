@@ -489,10 +489,14 @@ def click_delay(terminal, name):
     click_cell(terminal, x + width // 2, y)
 
 
-def assert_delay_right_aligned(terminal, name):
+def assert_delay_centered(terminal, name):
     x, y, width = delay_slot(terminal, name)
     cells = terminal.screen.cells[y][x:x + width]
-    assert cells[-1] != " " and "".join(cells).strip(), "delay does not reach the end of its slot: %s %r" % (name, cells)
+    # Wide glyphs occupy a second cell represented as an empty string.
+    occupied = [i for i, cell in enumerate(cells) if cell != " "]
+    assert occupied, "delay slot has no label: %s" % name
+    left, right = occupied[0], width - occupied[-1] - 1
+    assert abs(left - right) <= 1, "delay is not centered in its slot: %s %r" % (name, cells)
 
 
 def assert_four_columns(terminal):
@@ -1329,14 +1333,14 @@ def exercise_node_delay(preview, binary, output, args):
         terminal.wait("Hysteria2")
         terminal.settle()
         for name in MEMBERS:
-            assert_delay_right_aligned(terminal, name)
-        preview.capture(terminal, output, "right-aligned-initial-values-statuses", args)
+            assert_delay_centered(terminal, name)
+        preview.capture(terminal, output, "centered-initial-values-statuses", args)
 
         # Existing and new values use the same independent, repeatable action.
         for expected in ("45 ms", "46 ms"):
             click_delay(terminal, "HK 01")
             wait_delay(terminal, "HK 01", words["proxies.testing"])
-            assert_delay_right_aligned(terminal, "HK 01")
+            assert_delay_centered(terminal, "HK 01")
             wait_delay(terminal, "HK 01", expected)
         click_delay(terminal, "US 01")
         wait_delay(terminal, "US 01", words["proxies.testing"])
@@ -1358,8 +1362,8 @@ def exercise_node_delay(preview, binary, output, args):
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "reference delay click entered its group"
         assert group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_EXPANDED), "delay click left its parent group"
         for name in MEMBERS:
-            assert_delay_right_aligned(terminal, name)
-        preview.capture(terminal, output, "right-aligned-retested-values-failed-reference", args)
+            assert_delay_centered(terminal, name)
+        preview.capture(terminal, output, "centered-retested-values-failed-reference", args)
 
         # Four individual requests run concurrently. The selected reference and
         # the ordinary DIRECT card wait behind them on different surfaces.
@@ -1369,6 +1373,8 @@ def exercise_node_delay(preview, binary, output, args):
         hover_cell(terminal, 0, 0)
         wait_delay(terminal, "AUTO", words["proxies.queued"])
         assert delay_label(terminal, "DIRECT") == words["proxies.queued"]
+        assert_delay_centered(terminal, "AUTO")
+        assert_delay_centered(terminal, "DIRECT")
         assert_delay_color(terminal, "AUTO", terminal_color(preview, profile, "cfd5df", 188))
         assert_delay_color(terminal, "DIRECT", terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "individual-tests-queued", args)
@@ -1381,7 +1387,7 @@ def exercise_node_delay(preview, binary, output, args):
         assert calls["tests"] == 12 and calls["canceled"] == 0 and calls["max_tests"] == 4, calls
         assert calls["selections"] == 0 and calls["modes"] == 0 and calls["selected"]["PROXY"] == "AUTO", calls
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS independent node-delay fixture: right-aligned values/statuses, repeat test, untested/failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)
+        print("PASS independent node-delay fixture: centered values/statuses, repeat test, untested/failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)
     except Exception:
         (output / "failed.txt").write_text(terminal.screen.text() + "\n")
         (output / "failed.ansi").write_bytes(terminal.raw)

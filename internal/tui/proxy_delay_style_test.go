@@ -114,7 +114,8 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							if first == nil || first.Content != "S" || !first.Style.Equal(&wantMeta) {
 								t.Fatalf("Shadowsocks protocol label: got %+v, want style %+v", first, wantMeta)
 							}
-							padded := strings.Repeat(" ", slot.W-ansi.StringWidth(label)) + label
+							space := slot.W - ansi.StringWidth(label)
+							padded := strings.Repeat(" ", space/2) + label + strings.Repeat(" ", space-space/2)
 							if !strings.Contains(line, themed(padded, delayColor, surface, false)) {
 								t.Fatalf("delay lost its state color, alignment or card background: %q", line)
 							}

@@ -486,7 +486,9 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	delayEnabled := delaySupported && testable && m.proxiesReady() && !m.busy && !m.quitting
 	color = proxyNodeForeground(color, emphasized)
 	value = cellCrop(value, valueWidth)
-	value = strings.Repeat(" ", valueWidth-ansi.StringWidth(value)) + value
+	space := valueWidth - ansi.StringWidth(value)
+	leftPadding := space / 2
+	value = strings.Repeat(" ", leftPadding) + value + strings.Repeat(" ", space-leftPadding)
 	trailing := themed(strings.Repeat(" ", rightPadding), text, surface, false)
 	name := lipgloss.NewStyle().Bold(true).Render(clean(node))
 	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(name, nameWidth), text, surface, false) + themed(" ", color, surface, false) + themed(value, color, surface, false) + trailing

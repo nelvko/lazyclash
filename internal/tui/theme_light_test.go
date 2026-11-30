@@ -75,6 +75,9 @@ func TestLightThemeProxyCardsKeepMetadataAndDelayColors(t *testing.T) {
 		delay := findTarget(t, m, "proxies.delay."+tc.index)
 		meta := screen.CellAt(card.X+2, delay.Y+1)
 		value := screen.CellAt(delay.X+delay.W-1, delay.Y)
+		for x := delay.X + delay.W - 2; x >= delay.X && value.Content == " "; x-- {
+			value = screen.CellAt(x, delay.Y)
+		}
 		if meta.Content != tc.protocol || value.Content != "s" {
 			t.Fatalf("node %s: expected protocol and latency cells, got %q and %q", tc.index, meta.Content, value.Content)
 		}
