@@ -243,7 +243,7 @@ def cell_offset(row, text_offset):
 def group_header(terminal, name):
     for y, row in enumerate(terminal.screen.cells):
         line = "".join(row)
-        match = re.search(r"(?<!\S)" + re.escape(name) + r"(?=[ \t]{2,})", line)
+        match = re.search(r"(?<!\S)" + re.escape(name) + r"(?=[ \t]{2,}|[ \t]›)", line)
         arrow = GROUP_TRAILING.search(line)
         if match and arrow:
             return cell_offset(row, match.start()), y, cell_offset(row, arrow.start("icon")), line
@@ -787,7 +787,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(locate_tip)
         terminal.key(b"\t")
         terminal.wait(default_tip)
-        assert terminal.screen.cells[sort_y][sort_x - 1] == "›", "Tab did not focus the sort button"
+        assert terminal.screen.cells[sort_y][sort_x - 2] == "›", "Tab did not focus the sort button"
         terminal.key(b"\x1b[Z")
         terminal.wait(locate_tip)
         terminal.key(b"\x1b[Z")
@@ -799,6 +799,8 @@ def exercise(preview, binary, output, language, profile, args):
         wait_until(terminal, lambda: group_has_action(terminal, "PROXY", SORT_GROUP_ICONS["name"]), "Enter did not sort by name")
         terminal.settle()
         assert candidate_order(terminal) == sorted(MEMBERS), "name sorting did not reorder the cards"
+        assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["name"]) == (sort_x - 1, sort_y), (
+            "the name-sort label is not centered in its slot")
         terminal.key(b"\x1b[H")
         terminal.key(b"\x1b[B")
         terminal.key(b"s")
@@ -1077,7 +1079,7 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
         assert heading_y == y and heading.rstrip().endswith(DISCLOSURE_EXPANDED), "locating did not open the group in place"
         test_x, locate_x, sort_x = (group_action_position(terminal, "PROXY", label)[0] for label in
                                     (TEST_GROUP_ICON, LOCATE_CURRENT_ICON, SORT_GROUP_ICONS["default"]))
-        assert (locate_x - test_x, sort_x - locate_x) == (4, 3), "group actions are out of order or have unexpected spacing"
+        assert (locate_x - test_x, sort_x - locate_x) == (5, 5), "group actions are out of order or have uneven spacing"
         current_card("PROXY", "AUTO")
 
         terminal.resize(120, 25)

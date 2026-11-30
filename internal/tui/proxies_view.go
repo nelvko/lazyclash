@@ -195,12 +195,28 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	sortValue := ""
 	testValue := ""
 	const sortBudget = 1 // Keep the sort indicator even when the full button cannot fit.
+	const iconFaceWidth = 3
+	const iconButtonWidth = iconFaceWidth + 2
+	// Leave room for both trailing buttons and a complete count before using
+	// equal-width faces. The compact layout keeps the text and controls usable.
+	countWidth := 2*cols.count + 1
+	equalButtons := actionBudget >= 2*iconButtonWidth+max(iconButtonWidth, countWidth)
+	renderIcon := func(label string, options buttonOptions) string {
+		if equalButtons {
+			options.Width = iconFaceWidth
+			if ansi.StringWidth(label) == 2 {
+				// A two-cell label has no exact center in a three-cell face.
+				label = " " + label
+			}
+		}
+		return renderButton(label, options)
+	}
 	testing := m.proxies.testGroup == g.Name && m.proxies.testing
 	showCanceled := m.proxies.testGroup == g.Name && m.proxies.canceledVisible
 	testOptions := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
 	testOptions.Kind, testOptions.Disabled = buttonInlineIcon, m.busy || m.quitting
 	if testing || showCanceled || m.proxyGroupHasTestAction(g) {
-		testValue = cellCrop(renderButton(iconTestAll, testOptions), actionBudget-sortBudget)
+		testValue = cellCrop(renderIcon(iconTestAll, testOptions), actionBudget-sortBudget)
 	}
 
 	// Place the controls to the right using the idle test width. During a test,
@@ -210,7 +226,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		o := dashboardButtonOptions(locateID, m.navigationOptions(), false, surface)
 		o.Kind, o.Disabled = buttonInlineIcon, m.busy || m.quitting
 		o.Bold = true
-		button := renderButton(iconLocateProxy, o)
+		button := renderIcon(iconLocateProxy, o)
 		if buttonWidth := ansi.StringWidth(button); available-sortBudget >= buttonWidth {
 			locateValue = button
 			available -= buttonWidth
@@ -219,8 +235,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	if available > 0 {
 		o := dashboardButtonOptions(sortID, m.navigationOptions(), false, surface)
 		o.Kind, o.Disabled = buttonInlineIcon, !sortable || m.busy || m.quitting
-		o.AlignLeft = true
-		o.Width = ansi.StringWidth(iconProxySortName)
+		o.AlignLeft = !equalButtons
+		o.Width = iconFaceWidth
 		icon := iconProxySortDefault
 		switch sortOrder {
 		case "name":
@@ -228,7 +244,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		case "delay":
 			icon = iconProxySortDelay
 		}
-		sortValue = renderButton(icon, o)
+		sortValue = renderIcon(icon, o)
 		if ansi.StringWidth(sortValue) > available {
 			width := min(o.Width, available)
 			if width < o.Width {

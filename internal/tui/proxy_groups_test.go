@@ -231,6 +231,55 @@ func TestProxiesGroupActionsFollowVisualOrder(t *testing.T) {
 	}
 }
 
+func TestProxiesGroupActionsUseEquallySpacedCenteredFaces(t *testing.T) {
+	for _, width := range []int{80, 160} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m, _ := proxiesModel(t, width, 40)
+			bodyWidth := dashboardBodyWidth(m.dashboardOptions())
+			columns := m.proxyHeaderColumns()
+			for _, sort := range []struct{ order, face string }{
+				{"default", "  " + iconProxySortDefault + "  "},
+				{"name", " " + iconProxySortName + " "},
+				{"delay", "  " + iconProxySortDelay + " "},
+			} {
+				m.sortProxies(sort.order)
+				header := m.proxyGroupHeader(0, bodyWidth, columns)
+				var previous hitRegion
+				for _, action := range []struct{ id, face string }{
+					{"proxies.test.0", "  " + iconTestAll + " "},
+					{proxyLocatePrefix + "0", "  " + iconLocateProxy + "  "},
+					{"proxies.sort.0", sort.face},
+				} {
+					hit := listSearchTarget(t, header.targets, action.id)
+					face := ansi.Strip(ansi.Cut(header.lines[hit.Y], hit.X, hit.X+hit.W))
+					if hit.W != 5 || hit.H != 1 || face != action.face ||
+						previous.W > 0 && (hit.X != previous.X+previous.W || hit.Y != previous.Y) {
+						t.Fatalf("%s sort: %s at %+v showed %q, want %q in the next five-cell slot after %+v", sort.order, action.id, hit, face, action.face, previous)
+					}
+					previous = hit
+				}
+			}
+
+			idle := m.proxyGroupHeader(0, bodyWidth, columns)
+			m.proxies.testGroup, m.proxies.testing = "PROXY", true
+			m.proxies.completed, m.proxies.total = 123, 964
+			running := m.proxyGroupHeader(0, bodyWidth, columns)
+			for _, id := range []string{proxyLocatePrefix + "0", "proxies.sort.0"} {
+				want := listSearchTarget(t, idle.targets, id)
+				if hit := listSearchTarget(t, running.targets, id); hit != want {
+					t.Fatalf("progress moved %s: got %+v, want %+v", id, hit, want)
+				}
+			}
+			idleTest := listSearchTarget(t, idle.targets, "proxies.test.0")
+			test := listSearchTarget(t, running.targets, idleTest.ID)
+			progress := ansi.Strip(ansi.Cut(running.lines[test.Y], test.X, test.X+test.W))
+			if test.X >= idleTest.X || test.X+test.W != idleTest.X+idleTest.W || test.Y != idleTest.Y || !strings.Contains(progress, "123/964") {
+				t.Fatalf("progress did not grow left from the idle control: idle=%+v running=%+v label=%q", idleTest, test, progress)
+			}
+		})
+	}
+}
+
 func TestProxiesFoldedSortButtonCyclesInPlace(t *testing.T) {
 	for _, width := range []int{80, 160} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
