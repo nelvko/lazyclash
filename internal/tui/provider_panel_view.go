@@ -6,6 +6,25 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func (m *Model) providerSearchFieldWidth(width int) int {
+	if m.providers.received && m.providers.snapshot.State == "ready" {
+		return searchCountFieldWidth(width, len(m.providers.snapshot.Providers))
+	}
+	return min(inputFieldMaxWidth, max(1, width))
+}
+
+func (m *Model) providerCount() string {
+	p := m.providers
+	if !p.received || p.snapshot.State != "ready" {
+		return ""
+	}
+	total := len(p.snapshot.Providers)
+	if strings.TrimSpace(p.search.Value()) == "" {
+		return m.tr("providers.count", total)
+	}
+	return m.tr("providers.filtered_count", len(m.filteredProviders()), total)
+}
+
 func (m *Model) providersStatus() string {
 	p := m.providers
 	if !m.providersSupported(p.kind) {
@@ -15,14 +34,14 @@ func (m *Model) providersStatus() string {
 		return m.tr("providers.loading")
 	}
 	if p.snapshot.State == "ready" {
-		status := m.tr("providers.count", len(m.filteredProviders()), len(p.snapshot.Providers))
+		var status []string
 		if p.pending {
-			status += " · " + m.tr("providers.refreshing")
+			status = append(status, m.tr("providers.refreshing"))
 		}
-		if p.running() > 0 || len(p.queue) > 0 {
-			status += " · " + m.tr("providers.progress", p.running(), len(p.queue))
+		if running := p.running(); running > 0 || len(p.queue) > 0 {
+			status = append(status, m.tr("providers.progress", running, len(p.queue)))
 		}
-		return status
+		return strings.Join(status, " · ")
 	}
 	switch p.snapshot.State {
 	case "uninstalled", "stopped", "unsupported":
@@ -33,8 +52,16 @@ func (m *Model) providersStatus() string {
 }
 
 func (m *Model) providersToolbar(width, rows int) dashboardBlock {
-	b := m.searchField("providers.search", m.providerSearchPlaceholder(), m.providers.search, width, false)
-	b.lines = append(b.lines, themed(cellCrop(m.providersStatus(), width), muted, modalBackground, false), "")
+	fieldWidth := m.providerSearchFieldWidth(width)
+	b := m.searchField("providers.search", m.providerSearchPlaceholder(), m.providers.search, fieldWidth, false)
+	count, status := m.providerCount(), m.providersStatus()
+	if count != "" && !appendSearchCount(&b, width, fieldWidth, count, modalBackground) {
+		if status != "" {
+			count += " · " + status
+		}
+		status = count
+	}
+	b.lines = append(b.lines, themed(cellCrop(status, width), muted, modalBackground, false))
 	b.lines = b.lines[:min(rows, len(b.lines))]
 	visible := b.targets[:0]
 	for _, target := range b.targets {
@@ -304,7 +331,7 @@ func (m *Model) renderProviders(base string) (string, []hitRegion) {
 		hits = append(hits, hit)
 		p.controls = append(p.controls, hit)
 	}
-	resizeSearchInput(&p.search, searchInputWidth(inner))
+	resizeSearchInput(&p.search, searchInputWidth(m.providerSearchFieldWidth(inner)))
 	search := m.providersToolbar(inner, 4)
 	for i, line := range search.lines {
 		surface.put(modalBodyInset, 3+i, cellPad(line, inner))

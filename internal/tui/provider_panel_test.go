@@ -97,7 +97,7 @@ func proxyProviderPanelModel(t *testing.T) (Model, *panelProvidersBackend) {
 func TestProviderPanelUsesTheSameViewForRuleAndProxyMetadata(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, kind := range []providerKind{providerRules, providerProxies} {
-			for _, size := range [][2]int{{160, 45}, {80, 24}, {40, 16}, {20, 7}} {
+			for _, size := range [][2]int{{160, 45}, {80, 24}, {40, 16}, {24, 13}, {20, 7}} {
 				t.Run(fmt.Sprintf("%s/%s/%dx%d", language, kind, size[0], size[1]), func(t *testing.T) {
 					m, _ := proxyProviderPanelModel(t)
 					m.locale = i18n.New(language)
@@ -114,7 +114,7 @@ func TestProviderPanelUsesTheSameViewForRuleAndProxyMetadata(t *testing.T) {
 					if size[0] < 24 {
 						return
 					}
-					if !strings.Contains(ansi.Strip(m.screen), m.providerTitle()) {
+					if size[0] > 24 && !strings.Contains(ansi.Strip(m.screen), m.providerTitle()) {
 						t.Fatal("shared panel lost its kind-specific title")
 					}
 					row := m.providers.snapshot.Providers[0]
@@ -124,6 +124,27 @@ func TestProviderPanelUsesTheSameViewForRuleAndProxyMetadata(t *testing.T) {
 					}
 					if kind == providerProxies && (row.Behavior != "" || row.Format != "" || !strings.Contains(text, m.tr("providers.unknown_time"))) {
 						t.Fatalf("proxy metadata gained invented rule fields or time: %s", text)
+					}
+					search := findTarget(t, m, "providers.search")
+					assertCount := func(want string) {
+						t.Helper()
+						lines := strings.Split(m.screen, "\n")
+						x, y := search.X+search.W+2, search.Y+1
+						if size[0] == 24 {
+							x, y = search.X, search.Y+search.H
+						}
+						got := ansi.Strip(ansi.Cut(lines[y], x, x+ansi.StringWidth(want)))
+						if got != want {
+							t.Fatalf("count at (%d, %d) = %q, want %q", x, y, got, want)
+						}
+					}
+					total := len(m.providers.snapshot.Providers)
+					assertCount(fmt.Sprint(total))
+					m.providers.search.SetValue("missing-provider")
+					m.layout()
+					assertCount(fmt.Sprintf("0 / %d", total))
+					if findTarget(t, m, "providers.search") != search || m.providers.search.Width() != search.InputWidth {
+						t.Fatal("filtering changed search geometry or desynchronized the Bubbles input width")
 					}
 				})
 			}

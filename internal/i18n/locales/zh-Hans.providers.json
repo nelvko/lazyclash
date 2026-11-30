@@ -1,6 +1,7 @@
 {
   "providers.update_all": "更新全部",
-  "providers.count": "%d / %d 个集合",
+  "providers.count": "%d",
+  "providers.filtered_count": "%d / %d",
   "providers.empty": "尚未加载集合",
   "providers.failed": "更新失败：%s",
   "providers.loading": "正在加载集合…",

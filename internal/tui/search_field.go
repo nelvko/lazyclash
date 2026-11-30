@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strconv"
+
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -11,6 +13,23 @@ func searchInputWidth(width int) int {
 }
 
 func resizeSearchInput(input *textinput.Model, width int) { resizeInputField(input, width) }
+
+func searchCountFieldWidth(width, total int) int {
+	// Reserve the widest filtered count so typing does not move the frame.
+	countWidth := 2*len(strconv.Itoa(total)) + 3
+	if width-countWidth-2 >= 12 {
+		width -= countWidth + 2
+	}
+	return min(inputFieldMaxWidth, max(1, width))
+}
+
+func appendSearchCount(b *dashboardBlock, width, fieldWidth int, count, surface string) bool {
+	if count == "" || fieldWidth+2+ansi.StringWidth(count) > width {
+		return false
+	}
+	b.lines[1] += themed("  "+count, muted, surface, false)
+	return true
+}
 
 func searchClearID(id string) string {
 	switch id {

@@ -1,6 +1,7 @@
 {
   "providers.update_all": "Update all",
-  "providers.count": "%d / %d providers",
+  "providers.count": "%d",
+  "providers.filtered_count": "%d / %d",
   "providers.empty": "No providers loaded",
   "providers.failed": "Update failed: %s",
   "providers.loading": "Loading providers…",

@@ -19,11 +19,7 @@ func (m *Model) ruleSearchWidth(width int) int {
 
 func (m *Model) ruleSearchFieldWidth(width int) int {
 	if m.rulesReady() {
-		// Reserve the widest filtered count so typing does not move the frame.
-		countWidth := 2*len(strconv.Itoa(len(m.rules.snapshot.Rules))) + 3
-		if width-countWidth-2 >= 12 {
-			width -= countWidth + 2
-		}
+		return searchCountFieldWidth(width, len(m.rules.snapshot.Rules))
 	}
 	return min(inputFieldMaxWidth, max(1, width))
 }
@@ -44,10 +40,7 @@ func (m *Model) rulesToolbar(width, rows int) dashboardBlock {
 	fieldWidth := m.ruleSearchFieldWidth(width)
 	b := m.searchToolbar("rules.search", m.tr("rules.search_placeholder"), m.rules.search,
 		m.ruleFilterButtons(), fieldWidth, matchErr != nil)
-	count := m.ruleCount()
-	if count != "" && fieldWidth+2+ansi.StringWidth(count) <= width {
-		b.lines[1] += themed("  "+count, muted, bg, false)
-	}
+	appendSearchCount(&b, width, fieldWidth, m.ruleCount(), bg)
 	for _, item := range []struct{ id, key string }{{"rules.case", "rules.filter_case"}, {"rules.word", "rules.filter_word"}, {"rules.regex", "rules.filter_regex"}, {"rules.clear", "rules.filter_clear"}} {
 		if matchErr == nil && (m.focus == item.id || m.hover == item.id) {
 			hint := " · " + m.tr(item.key)
