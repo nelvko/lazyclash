@@ -108,7 +108,7 @@ func (m *Model) connectionControls() dashboardBlock {
 
 func (m *Model) connectionToolbarRows(width int) int {
 	_, available := m.connectionTotalCount()
-	rows := m.connectionSearchToolbar(width).rows(width, available && strings.TrimSpace(m.connections.search.Value()) != "") + 1
+	rows := m.connectionSearchToolbar(width).rows(width, available) + 1
 	if status, _ := m.connectionStatus(); status != "" {
 		rows++
 	}

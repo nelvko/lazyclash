@@ -83,7 +83,7 @@ func TestConnectionsToolbarWideQueryCountFollowsStableSearch(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.locale = i18n.New(language)
 			baseline := connectionToolbarRedesignTarget(t, m.connectionFilterBar(160), "conn.search")
-			for _, query := range []struct{ value, count string }{{"", ""}, {"one", "1 / 2"}, {"example", "2 / 2"}, {"no-match", "0 / 2"}, {"  ", ""}} {
+			for _, query := range []struct{ value, count string }{{"", "2"}, {"one", "1 / 2"}, {"example", "2 / 2"}, {"no-match", "0 / 2"}, {"  ", "2"}} {
 				m.connections.search.SetValue(query.value)
 				bar := m.connectionFilterBar(160)
 				search := connectionToolbarRedesignTarget(t, bar, "conn.search")
@@ -150,8 +150,8 @@ func TestConnectionsToolbarRedesignClearKeepsInputAndControlsFixed(t *testing.T)
 					before = append(before, findTarget(t, m, id))
 				}
 				m, _ = click(m, findTarget(t, m, "conn.clear"))
-				if !m.connections.editing || m.connections.search.Value() != "" || m.connectionCount() != "" {
-					t.Fatal("Clear must return to an empty editor with no query count")
+				if !m.connections.editing || m.connections.search.Value() != "" || m.connectionCount() != "2" {
+					t.Fatal("Clear must return to an empty editor and restore the total count")
 				}
 				for i, id := range ids {
 					if after := findTarget(t, m, id); after != before[i] {

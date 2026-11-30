@@ -14,9 +14,13 @@ func searchInputWidth(width int) int {
 
 func resizeSearchInput(input *textinput.Model, width int) { resizeInputField(input, width) }
 
+// Reserve the widest filtered count so typing does not move the frame.
+func searchCountWidth(total int) int {
+	return 2*len(strconv.Itoa(total)) + 3
+}
+
 func searchCountFieldWidth(width, total int) int {
-	// Reserve the widest filtered count so typing does not move the frame.
-	countWidth := 2*len(strconv.Itoa(total)) + 3
+	countWidth := searchCountWidth(total)
 	if width-countWidth-2 >= 12 {
 		width -= countWidth + 2
 	}
@@ -85,7 +89,7 @@ func (m *Model) filterToolbarRows(width int) int {
 	if m.page == "logs" {
 		return m.logFilterRows(width)
 	}
-	return inputFieldRows(m.ruleSearchFieldWidth(width), searchControlWidth(m.ruleFilterButtons()), true)
+	return m.ruleSearchToolbar().rows(width, m.rulesReady())
 }
 
 func (m *Model) searchMatchingButtons(prefix string, caseSensitive, wholeWord, regular bool) dashboardBlock {

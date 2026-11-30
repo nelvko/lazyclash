@@ -184,7 +184,7 @@
   "rules.filter_clear": "Clear filter",
   "logs.invalid_regex": "Invalid regular expression",
   "logs.browsing": "Capturing live events · Reading history",
-  "logs.filtered_count": "%d / %d entries",
+  "logs.filtered_count": "%d / %d",
   "logs.level_all": "All",
   "logs.level_info": "Info",
   "logs.level_warn": "Warn",

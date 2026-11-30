@@ -64,11 +64,18 @@ func TestSearchControlsKeepCompactSelectionAndFocusReadableWithoutColor(t *testi
 
 func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, width := range []int{34, 60, 120} {
+		for _, width := range []int{18, 24, 34, 60, 120} {
 			t.Run(fmt.Sprint(language, "/", width), func(t *testing.T) {
 				m := rulesModel(t, &fakeBackend{})
 				m.locale = i18n.New(language)
-				fieldWidth := m.ruleSearchFieldWidth(width)
+				layout := m.ruleSearchToolbar()
+				fieldWidth, _ := layout.searchGeometry(width)
+				fieldRows := inputFieldRows(fieldWidth, layout.matchingWidth, true)
+				wrapped := width < 34
+				wantRows := fieldRows
+				if wrapped {
+					wantRows++
+				}
 				for _, query := range []string{"", " ", "needle"} {
 					m.rules.search.SetValue(query)
 					m.rules.editing = true
@@ -80,11 +87,15 @@ func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 						if strings.TrimSpace(query) != "" {
 							want = "1 / 3"
 						}
-						if !strings.HasPrefix(ansi.Strip(ansi.Cut(bar.lines[1], fieldWidth, width)), "  "+want) {
-							t.Fatalf("editing or hint %s hid rule counts at width %d:\n%s", id, width, plain)
+						if got := ansi.StringWidth(bar.lines[0]); got != fieldWidth || len(bar.lines) != wantRows || m.filterToolbarRows(width) != wantRows {
+							t.Fatalf("query or focus moved the search frame or its count row:\n%s", plain)
 						}
-						if m.ruleSearchFieldWidth(width) != fieldWidth || len(bar.lines) != inputFieldRows(fieldWidth, searchControlWidth(m.ruleFilterButtons()), true) {
-							t.Fatalf("query or focus moved the search frame or added a count row:\n%s", plain)
+						if wrapped {
+							if got := ansi.Strip(bar.lines[fieldRows]); got != want {
+								t.Fatalf("count below the search = %q, want %q:\n%s", got, want, plain)
+							}
+						} else if !strings.HasPrefix(ansi.Strip(ansi.Cut(bar.lines[1], fieldWidth, width)), "  "+want) {
+							t.Fatalf("editing or hint %s hid rule counts at width %d:\n%s", id, width, plain)
 						}
 						for _, line := range bar.lines {
 							if ansi.StringWidth(line) > width {

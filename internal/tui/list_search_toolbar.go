@@ -2,8 +2,8 @@ package tui
 
 import "github.com/charmbracelet/x/ansi"
 
-// Pages supply their existing controls and Bubbles input. Count space stays
-// reserved on wide rows even while the count is hidden.
+// Pages supply their existing controls and Bubbles input. Reserve space for
+// the longest count so typing does not shift the toolbar.
 type listSearchToolbar struct {
 	scope, functions          dashboardBlock
 	countWidth, matchingWidth int
@@ -62,16 +62,13 @@ func (bar listSearchToolbar) rows(width int, countVisible bool) int {
 	return rows
 }
 
-func (bar listSearchToolbar) render(search dashboardBlock, width int, count, compactCount string) dashboardBlock {
+func (bar listSearchToolbar) render(search dashboardBlock, width int, count string) dashboardBlock {
 	width = max(1, width)
 	fieldWidth, offset := bar.searchGeometry(width)
 	if count != "" && offset == 0 {
 		if offset+fieldWidth+2+bar.countWidth <= width {
 			search.lines[1] += themed("  "+count, muted, bg, false)
 		} else {
-			if ansi.StringWidth(count) > width {
-				count = compactCount
-			}
 			search.lines = append(search.lines, themed(cellCrop(count, width), muted, bg, false))
 		}
 	}

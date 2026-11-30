@@ -61,24 +61,22 @@ func (m *Model) connectionTotalCount() (int, bool) {
 }
 
 func (m *Model) connectionCount() string {
-	if strings.TrimSpace(m.connections.search.Value()) == "" {
-		return ""
-	}
 	total, available := m.connectionTotalCount()
 	if !available {
 		return ""
 	}
+	if strings.TrimSpace(m.connections.search.Value()) == "" {
+		return strconv.Itoa(total)
+	}
 	return fmt.Sprintf("%d / %d", len(m.filteredConnections()), total)
 }
 
-// Keep space for the filtered ratio even while it is hidden, so typing cannot
-// resize the frame. Sorting reserves its longest label for the same reason.
 func (m *Model) connectionCountWidth() int {
 	total, available := m.connectionTotalCount()
 	if !available {
 		return 0
 	}
-	return 2*len(strconv.Itoa(total)) + 3
+	return searchCountWidth(total)
 }
 
 func (m *Model) connectionSortLabelWidth() int {
@@ -97,8 +95,7 @@ func (m *Model) connectionFilterBar(width int) dashboardBlock {
 	_, err := m.connectionMatcher()
 	search := m.searchToolbar("conn.search", m.tr("connections.search_placeholder"), m.connections.search,
 		m.connectionFilterButtons(), fieldWidth, err != nil)
-	count := m.connectionCount()
-	return bar.render(search, width, count, count)
+	return bar.render(search, width, m.connectionCount())
 }
 
 func (m *Model) connectionStatus() (string, string) {

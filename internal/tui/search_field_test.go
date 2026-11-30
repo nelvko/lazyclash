@@ -68,9 +68,10 @@ func TestSearchFieldPaddingClicksFocusInput(t *testing.T) {
 }
 
 func TestSearchFieldLogsShortWindowRetainsVisibleTargets(t *testing.T) {
-	for _, width := range []int{40, 60} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			m, id := searchFieldModel(t, "logs", width, 9)
+	for _, size := range [][2]int{{40, 9}, {60, 8}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			width, height := size[0], size[1]
+			m, id := searchFieldModel(t, "logs", width, height)
 			if m.dashboardOptions().BodyTopRows != 0 {
 				t.Fatal("fixture did not use the short-window toolbar fallback")
 			}
@@ -92,8 +93,8 @@ func TestSearchFieldLogsShortWindowRetainsVisibleTargets(t *testing.T) {
 			if m.logs.level != 1 {
 				t.Fatal("visible short-window filter control did not accept a click")
 			}
-			assertCanvas(t, m.screen, width, 9)
-			assertRegions(t, m.targets, width, 9)
+			assertCanvas(t, m.screen, width, height)
+			assertRegions(t, m.targets, width, height)
 		})
 	}
 }

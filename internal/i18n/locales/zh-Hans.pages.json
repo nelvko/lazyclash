@@ -184,7 +184,7 @@
   "rules.filter_clear": "清空筛选",
   "logs.invalid_regex": "正则表达式无效",
   "logs.browsing": "正在采集实时事件 · 阅读历史",
-  "logs.filtered_count": "%d / %d 条",
+  "logs.filtered_count": "%d / %d",
   "logs.level_all": "全部",
   "logs.level_info": "信息",
   "logs.level_warn": "警告",

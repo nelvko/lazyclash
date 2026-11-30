@@ -67,14 +67,19 @@ def assert_log_controls(terminal, words):
     assert words["header.live"] not in header, "Logs repeated its normal live status"
 
 
-def assert_log_toolbar(terminal, words):
+def assert_log_toolbar(terminal, words, total=None):
     x, y = position(terminal, words["logs.placeholder"][:5])
     row = terminal.screen.cells[y]
     left = max(i for i, cell in enumerate(row[:x + 1]) if cell == "│")
     right = next(i for i in range(x, len(row)) if row[i] == "│")
     trigger = dropdown_trigger(terminal, words["logs.level_all"])
     level_x, level_y = position(terminal, trigger)
-    assert not "".join(row[right + 1:]).strip(), "unexpected control after the unfiltered search field"
+    count = "".join(row[right + 1:]).strip()
+    if not count and terminal.screen.columns < 60:
+        count = "".join(terminal.screen.cells[y + 2]).strip()
+    assert count.isdecimal() and 0 <= int(count) <= 200, "missing or invalid retained total: %r" % count
+    if total is not None:
+        assert int(count) == total, "expected %d retained logs, found %s" % (total, count)
     if level_y == y:
         assert level_x < left, "level must precede search"
     else:
@@ -215,7 +220,6 @@ def exercise(preview, binary, output, language, profile, args):
         assert_log_controls(terminal, words)
         wait_log_footer(terminal, words, "logs.capturing")
         assert_no_log_summary(terminal)
-        assert not re.search(r"\d+ / \d+", terminal.screen.text()), "unfiltered Logs exposed a count"
         for label in ("Aa", "ab", ".*"):
             position(terminal, label)
         assert_log_toolbar(terminal, words)
@@ -291,7 +295,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait("event-054")
         terminal.wait("Case-Needle")
         assert "ERROR-MARKER" not in terminal.screen.text(), "search retained unrelated messages"
-        assert re.search(r"1 / \d+", terminal.screen.text()), "search lost its conditional count"
+        assert re.search(r"1 / \d+\s*$", terminal.screen.text(), re.M), "search lost its matched / total count"
         preview.capture(terminal, output, "case-insensitive-search", args)
         # Match controls share Rules' editor and remain local to the live cache.
         terminal.click_text("Aa")
@@ -332,9 +336,10 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.wait(expected)
             terminal.settle()
             assert all(value not in terminal.screen.text() for value in absent), "level filter retained an unrelated level"
+            assert re.search(r"\d+ / \d+\s*$", terminal.screen.text(), re.M), "level filter lost its matched / total count"
             preview.capture(terminal, output, "filter-" + expected.lower(), args)
         choose_level(terminal, words, 0)
-        assert not re.search(r"\d+ / \d+", terminal.screen.text()), "clearing filters retained a count"
+        assert_log_toolbar(terminal, words)
         terminal.settle()
 
         # Long payloads wrap by default. The shortcut clips them to one row
@@ -422,7 +427,7 @@ def exercise(preview, binary, output, language, profile, args):
         wait_until(terminal, lambda: event_numbers(terminal) and max(event_numbers(terminal)) > max(frozen) + 200, "Space did not resume the latest cached entries")
         wait_log_footer(terminal, words, "logs.capturing")
         assert_no_log_summary(terminal)
-        assert not re.search(r"\d+ / \d+", terminal.screen.text()), "unfiltered resumed cache exposed a count"
+        assert_log_toolbar(terminal, words, total=200)
         terminal.key(b"\x1b[H")
         terminal.settle()
         assert min(event_numbers(terminal)) > max(frozen), "resumed cache retained evicted old entries"

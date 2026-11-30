@@ -14,14 +14,17 @@ func (m *Model) ruleFilterButtons() dashboardBlock {
 }
 
 func (m *Model) ruleSearchWidth(width int) int {
-	return inputFieldTextWidth(m.ruleSearchFieldWidth(width), searchControlWidth(m.ruleFilterButtons()), true)
+	bar := m.ruleSearchToolbar()
+	fieldWidth, _ := bar.searchGeometry(width)
+	return inputFieldTextWidth(fieldWidth, bar.matchingWidth, true)
 }
 
-func (m *Model) ruleSearchFieldWidth(width int) int {
+func (m *Model) ruleSearchToolbar() listSearchToolbar {
+	bar := listSearchToolbar{matchingWidth: searchControlWidth(m.ruleFilterButtons())}
 	if m.rulesReady() {
-		return searchCountFieldWidth(width, len(m.rules.snapshot.Rules))
+		bar.countWidth = searchCountWidth(len(m.rules.snapshot.Rules))
 	}
-	return min(inputFieldMaxWidth, max(1, width))
+	return bar
 }
 
 func (m *Model) ruleCount() string {
@@ -37,10 +40,11 @@ func (m *Model) ruleCount() string {
 
 func (m *Model) rulesToolbar(width, rows int) dashboardBlock {
 	matchErr := m.rulesList().matchErr
-	fieldWidth := m.ruleSearchFieldWidth(width)
-	b := m.searchToolbar("rules.search", m.tr("rules.search_placeholder"), m.rules.search,
+	bar := m.ruleSearchToolbar()
+	fieldWidth, _ := bar.searchGeometry(width)
+	search := m.searchToolbar("rules.search", m.tr("rules.search_placeholder"), m.rules.search,
 		m.ruleFilterButtons(), fieldWidth, matchErr != nil)
-	appendSearchCount(&b, width, fieldWidth, m.ruleCount(), bg)
+	b := bar.render(search, width, m.ruleCount())
 	for _, item := range []struct{ id, key string }{{"rules.case", "rules.filter_case"}, {"rules.word", "rules.filter_word"}, {"rules.regex", "rules.filter_regex"}, {"rules.clear", "rules.filter_clear"}} {
 		if matchErr == nil && (m.focus == item.id || m.hover == item.id) {
 			hint := " · " + m.tr(item.key)

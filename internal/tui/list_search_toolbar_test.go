@@ -25,25 +25,26 @@ func listSearchTarget(t *testing.T, targets []hitRegion, id string) hitRegion {
 
 func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, width := range []int{160, 60, 40, 32} {
+		for _, width := range []int{160, 60, 40, 32, 26} {
 			for _, page := range []string{"connections", "logs"} {
 				t.Run(fmt.Sprint(language, "/", page, "/", width), func(t *testing.T) {
-					var bar dashboardBlock
-					var searchID, scopeID, count string
+					var baseline, bar dashboardBlock
+					var searchID, scopeID, total, count string
 					if page == "connections" {
 						m := connectionsModel(t, &fakeBackend{})
 						m.locale = i18n.New(language)
+						baseline = m.connectionFilterBar(width)
 						m.connections.search.SetValue("one")
 						bar = m.connectionFilterBar(width)
-						searchID, scopeID, count = "conn.search", "conn.closed", m.connectionCount()
+						searchID, scopeID, total, count = "conn.search", "conn.closed", "2", "1 / 2"
 					} else {
 						m := redesignedLogsModel(width, 24, 12)
 						defer m.stopRuntime()
 						m.locale = i18n.New(language)
+						baseline = m.logFilterBar(width)
 						m.logs.search.SetValue("event-001")
 						bar = m.logFilterBar(width)
-						searchID, scopeID = "logs.search", "logs.level"
-						count, _ = m.logCount()
+						searchID, scopeID, total, count = "logs.search", "logs.level", "12", "1 / 12"
 					}
 					search := listSearchTarget(t, bar.targets, searchID)
 					scope := listSearchTarget(t, bar.targets, scopeID)
@@ -59,6 +60,21 @@ func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 					}
 					if countX < 0 {
 						t.Fatalf("filtered count %q missing from toolbar: %q", count, bar.lines)
+					}
+					if listSearchTarget(t, baseline.targets, searchID) != search || len(baseline.lines) != len(bar.lines) {
+						t.Fatal("filtering changed the search geometry")
+					}
+					for _, candidate := range []struct {
+						bar   dashboardBlock
+						label string
+					}{{baseline, total}, {bar, count}} {
+						got := strings.TrimSpace(ansi.Cut(ansi.Strip(candidate.bar.lines[countY]), countX, width))
+						if got != candidate.label {
+							t.Fatalf("count = %q, want %q", got, candidate.label)
+						}
+					}
+					if width == 26 && countY < search.Y+search.H {
+						t.Fatal("count did not wrap below search at 26 cells")
 					}
 					inline := scope.Y == search.Y+1
 					if width == 160 && !inline || width <= 40 && inline {
@@ -115,8 +131,8 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 							if !strings.Contains(strings.Join(strings.Fields(face), " "), m.tr(logLevelKeys[level])+" ▾") {
 								t.Fatal("reserved level width clipped the selected label")
 							}
-							if level == 0 && strings.TrimSpace(query) == "" && len(bar.lines) != len(baseline.lines) {
-								t.Fatal("hidden count retained an extra toolbar row")
+							if len(bar.lines) != len(baseline.lines) {
+								t.Fatal("filtering or incoming logs changed the toolbar height")
 							}
 							assertRegions(t, bar.targets, width, len(bar.lines))
 						}

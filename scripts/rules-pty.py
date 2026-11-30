@@ -266,6 +266,21 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait("private_ip")
         rule_count(terminal, "60")
 
+        terminal.resize(28, 18)
+        terminal.settle()
+        frame = position(terminal, "╮")
+        controls_y = position(terminal, ".*")[1]
+        for query, expected in (("", "60"), ("private", "2 / 60"), ("", "60")):
+            search(terminal, query)
+            terminal.wait("private_ip")
+            assert position(terminal, "╮") == frame, "changing the query moved the search frame"
+            rows = terminal.screen.text().splitlines()
+            assert rows[controls_y + 1].strip() == expected, "count did not wrap below the matching controls"
+            suffix = "".join(terminal.screen.cells[frame[1] + 1][frame[0] + 1:])
+            assert not suffix.strip(), "wrapped count still appears beside the input"
+            if query:
+                preview.capture(terminal, output, "wrapped-rule-count-28x18", args)
+
         # Scroll the list while its search options stay at their fixed cells.
         for width, height in SIZES:
             terminal.resize(width, height)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/viewport"
@@ -185,30 +186,25 @@ func (m *Model) logFilterActive() bool {
 	return strings.TrimSpace(m.logs.search.Value()) != "" || m.logs.level != 0
 }
 
-func (m *Model) logCount() (full, compact string) {
-	if !m.logFilterActive() {
-		return "", ""
-	}
+func (m *Model) logCount() string {
 	entries, _ := m.logsDisplayEntries()
+	if !m.logFilterActive() {
+		return strconv.Itoa(len(entries))
+	}
 	matched := 0
-	match, err := m.logMatcher()
-	for _, entry := range entries {
-		if err == nil && match(entry) {
-			matched++
+	if match, err := m.logMatcher(); err == nil {
+		for _, entry := range entries {
+			if match(entry) {
+				matched++
+			}
 		}
 	}
-	return m.tr("logs.filtered_count", matched, len(entries)), fmt.Sprintf("%d / %d", matched, len(entries))
-}
-
-// Reserve the bounded cache's maximum ratio even while hidden. Incoming events
-// and entering or clearing a query must not resize the search frame.
-func (m *Model) logCountWidth() int {
-	return ansi.StringWidth(m.tr("logs.filtered_count", retainedLogLimit, retainedLogLimit))
+	return m.tr("logs.filtered_count", matched, len(entries))
 }
 
 func (m *Model) logSearchToolbar(width int) listSearchToolbar {
 	return listSearchToolbar{scope: m.logLevelControl(width),
-		countWidth: m.logCountWidth(), matchingWidth: searchControlWidth(m.logSearchButtons())}
+		countWidth: searchCountWidth(retainedLogLimit), matchingWidth: searchControlWidth(m.logSearchButtons())}
 }
 
 func (m *Model) logSearchWidth(width int) int {
@@ -217,7 +213,7 @@ func (m *Model) logSearchWidth(width int) int {
 }
 
 func (m *Model) logFilterRows(width int) int {
-	return m.logSearchToolbar(width).rows(width, m.logFilterActive())
+	return m.logSearchToolbar(width).rows(width, true)
 }
 
 func (m *Model) logFilterBar(width int) dashboardBlock {
@@ -226,8 +222,7 @@ func (m *Model) logFilterBar(width int) dashboardBlock {
 	_, err := m.logMatcher()
 	search := m.searchToolbar("logs.search", m.tr("logs.placeholder"), m.logs.search,
 		m.logSearchButtons(), fieldWidth, err != nil)
-	count, compactCount := m.logCount()
-	return bar.render(search, width, count, compactCount)
+	return bar.render(search, width, m.logCount())
 }
 
 func (m *Model) logsToolbar(width, rows int) dashboardBlock {
