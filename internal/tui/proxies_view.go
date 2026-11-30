@@ -151,6 +151,7 @@ func (m *Model) proxyHeaderColumns() proxyHeaderColumns {
 func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboardBlock {
 	g := m.snapshot.Groups[gi]
 	id := fmt.Sprintf("group.%d", gi)
+	locateID := fmt.Sprintf("%s%d", proxyLocatePrefix, gi)
 	testID, sortID := fmt.Sprintf("proxies.test.%d", gi), fmt.Sprintf("proxies.sort.%d", gi)
 	expanded := m.proxyGroupExpanded(g.Name)
 	narrow := m.proxiesNarrow()
@@ -161,7 +162,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		color = accent
 	}
 	surface := bg
-	if m.hover == id || m.hover == testID || m.hover == sortID {
+	if m.hover == id || m.hover == locateID || m.hover == testID || m.hover == sortID {
 		surface = hoverBackground
 		if m.effectiveTheme() == app.ThemeDark {
 			surface = raised
@@ -188,15 +189,17 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	rightWidth := ansi.StringWidth(trailing)
 	actionBudget := max(0, width-rightWidth-minTitle)
 	sortable := expanded && m.proxySortable(g)
+	locateValue := ""
 	sortValue := ""
 	testValue := ""
+	sortBudget := 0
+	if sortable {
+		sortBudget = 1 // even the smallest sort trigger can show its disclosure arrow
+	}
 	testing := m.proxies.testGroup == g.Name && m.proxies.testing
 	showCanceled := m.proxies.testGroup == g.Name && m.proxies.canceledVisible
 	if testing || showCanceled || m.proxyGroupHasTestAction(g) {
-		testBudget := actionBudget
-		if sortable {
-			testBudget-- // even the smallest sort trigger can show its disclosure arrow
-		}
+		testBudget := actionBudget - sortBudget
 		o := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
 		o.Kind, o.Compact, o.Disabled = buttonText, width < 52, m.busy || m.quitting
 		label := iconTestAll
@@ -215,17 +218,29 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		}
 		testValue = cellCrop(testValue, testBudget)
 	}
-	if available := actionBudget - ansi.StringWidth(testValue); sortable && available > 0 {
+	testWidth := ansi.StringWidth(testValue)
+	available := actionBudget - testWidth
+	if m.visibleCurrentProxyMember(g) >= 0 {
+		o := dashboardButtonOptions(locateID, m.navigationOptions(), false, surface)
+		o.Kind, o.Compact, o.Disabled = buttonIcon, true, m.busy || m.quitting
+		button := renderButton(iconLocateProxy, o)
+		if buttonWidth := ansi.StringWidth(button); available-sortBudget >= buttonWidth {
+			locateValue = button
+			available -= buttonWidth
+		}
+	}
+	if sortable && available > 0 {
 		o := dashboardButtonOptions(sortID, m.navigationOptions(), false, surface)
 		o.Disabled = m.busy || m.quitting
 		sortValue, _ = m.proxySortDropdown(g.Name).render(sortID, o, m.menu.dropdownOpen(sortID), available)
 	}
-	sortWidth, testWidth := ansi.StringWidth(sortValue), ansi.StringWidth(testValue)
-	leftWidth := max(0, width-rightWidth-sortWidth-testWidth)
+	locateWidth, sortWidth := ansi.StringWidth(locateValue), ansi.StringWidth(sortValue)
+	actionWidth := locateWidth + sortWidth + testWidth
+	leftWidth := max(0, width-rightWidth-actionWidth)
 	name := themed(lipgloss.NewStyle().Bold(true).Render(clean(g.Name)), color, surface, false)
 	prefix := themed(marker, focus, surface, false)
 	typeLabel := themed(kind, muted, surface, false)
-	right := sortValue + testValue + themed(trailing, muted, surface, false)
+	right := locateValue + sortValue + testValue + themed(trailing, muted, surface, false)
 	var b dashboardBlock
 	if narrow {
 		meta := "  " + typeLabel
@@ -254,17 +269,21 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		b.lines[i] = themed(cellPad(line, width), text, surface, false)
 	}
 
-	actionWidth := sortWidth + testWidth
 	if actionWidth == 0 {
 		b.targets = []hitRegion{{ID: id, W: width, H: len(b.lines)}}
 		return b
 	}
 	if !m.busy && !m.quitting {
+		if locateWidth > 0 {
+			hit := hitRegion{ID: locateID, X: leftWidth, Y: actionY, W: locateWidth, H: 1}
+			hit.tip = tooltipBinding{owner: locateID, text: m.tr("proxies.locate.tooltip"), onFocus: true}
+			b.targets = append(b.targets, hit)
+		}
 		if sortWidth > 0 {
-			b.targets = append(b.targets, hitRegion{ID: sortID, X: leftWidth, Y: actionY, W: sortWidth, H: 1, DropdownRight: true})
+			b.targets = append(b.targets, hitRegion{ID: sortID, X: leftWidth + locateWidth, Y: actionY, W: sortWidth, H: 1, DropdownRight: true})
 		}
 		if testWidth > 0 {
-			hit := hitRegion{ID: testID, X: leftWidth + sortWidth, Y: actionY, W: testWidth, H: 1}
+			hit := hitRegion{ID: testID, X: leftWidth + locateWidth + sortWidth, Y: actionY, W: testWidth, H: 1}
 			if !testing && !showCanceled {
 				hit.tip = tooltipBinding{owner: testID, text: m.tr("proxies.test.tooltip"), onFocus: true}
 			}

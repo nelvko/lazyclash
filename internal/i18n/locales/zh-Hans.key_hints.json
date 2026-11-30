@@ -15,6 +15,7 @@
   "navigation.proxies.action.selectNode": "Enter 切换节点",
   "navigation.proxies.action.testNode": "Enter 节点测速",
   "navigation.proxies.action.testGroup": "Enter 代理组测速",
+  "navigation.proxies.action.locate": "Enter 定位当前节点",
   "navigation.proxies.action.cancelTest": "Enter 取消测速",
   "navigation.proxies.action.sort": "Enter 排序",
   "navigation.proxies.action.back": "Enter 返回",

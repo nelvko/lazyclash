@@ -35,7 +35,7 @@ func (m *Model) proxiesContextHelp() string {
 	}
 	_, group, node, ok := m.proxyAtFocus()
 	for prefix, action := range map[string]string{
-		"proxies.delay.": "testNode", "proxies.sort.": "sort", "proxies.test.": "testGroup",
+		"proxies.delay.": "testNode", "proxies.sort.": "sort", "proxies.test.": "testGroup", proxyLocatePrefix: "locate",
 	} {
 		if strings.HasPrefix(m.focus, prefix) {
 			control = action
@@ -81,6 +81,9 @@ func (m *Model) proxiesContextHelp() string {
 		return tr("navigation.proxies.emptyBrowse", backHint)
 	}
 	hints = append(hints, tr("navigation.proxies.listBrowse"))
+	if ok && isProxyGroupFocus(m.focus) && m.visibleCurrentProxyMember(group) >= 0 {
+		hints = append(hints, tr("navigation.proxies.locateKey"))
+	}
 	if ok && node != "" && m.proxyGrid(dashboardBodyWidth(m.dashboardOptions())).columns > 1 && len(m.proxyMembers(group)) > 1 {
 		hints = append(hints, tr("navigation.proxies.columnsKey"))
 	}

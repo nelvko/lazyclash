@@ -21,6 +21,7 @@ MODES = ("rule", "global", "direct")
 DISCLOSURE_COLLAPSED = "⌄"
 DISCLOSURE_EXPANDED = "⌃"
 ENTER_PROXY_GROUP = "→"
+LOCATE_CURRENT_ICON = "⌖"
 TEST_GROUP_ICON = "⚡︎"
 GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
 GROUP_TRAILING = re.compile(rf"(?P<count>\d+)[ \t]+(?P<icon>[{GROUP_ICONS}])[ \t]*$")
@@ -289,12 +290,16 @@ def browse_group(terminal, words, name):
     raise AssertionError("Group could not be reached: " + name + "\n" + terminal.screen.text())
 
 
-def group_action(terminal, name, label):
+def group_action_position(terminal, name, label):
     terminal.settle()
     _, y, _, line = group_header(terminal, name)
     offset = line.find(label)
     assert offset >= 0, "group action is absent: " + name + "/" + label
-    click_cell(terminal, cell_offset(terminal.screen.cells[y], offset), y)
+    return cell_offset(terminal.screen.cells[y], offset), y
+
+
+def group_action(terminal, name, label):
+    click_cell(terminal, *group_action_position(terminal, name, label))
 
 
 def group_has_action(terminal, name, label):
@@ -995,6 +1000,101 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.cleanup()
 
 
+def exercise_locate_current(preview, binary, output, language, profile, args):
+    output.mkdir(parents=True, exist_ok=True)
+    report = output / "calls.json"
+    words = labels(language)
+    tip = words["proxies.locate.tooltip"]
+    terminal = fixture_terminal(preview, binary, report, language, profile)
+
+    def current_card(group, member):
+        group_y = group_header(terminal, group)[1]
+        x, y = candidate_position(terminal, member, group_y + 1)
+        assert terminal.screen.cells[y][x - 2:x] == ["▌", "›"], "locate did not focus the current card: " + member
+
+    try:
+        terminal.wait("PTY example")
+        terminal.key(b"2")
+        terminal.wait("PROXY")
+        terminal.settle()
+        for group in ("BALANCE", "EMPTY"):
+            assert LOCATE_CURRENT_ICON not in group_header(terminal, group)[3], "group without a current member can locate: " + group
+
+        x, y = group_action_position(terminal, "PROXY", LOCATE_CURRENT_ICON)
+        hover_cell(terminal, x, y)
+        terminal.wait(tip)
+        preview.capture(terminal, output, "locate-tooltip-160x45", args)
+        click_cell(terminal, x, y)
+        terminal.settle()
+        assert tip not in terminal.screen.text(), "locating kept its tooltip open"
+        _, heading_y, _, heading = group_header(terminal, "PROXY")
+        assert heading_y == y and heading.rstrip().endswith(DISCLOSURE_EXPANDED), "locating did not open the group in place"
+        assert heading.index(LOCATE_CURRENT_ICON) < heading.index(words["proxies.sort.default"]) < heading.index(TEST_GROUP_ICON), "locate action is out of order"
+        current_card("PROXY", "AUTO")
+
+        terminal.resize(120, 25)
+        terminal.settle()
+        heading_y = group_header(terminal, "PROXY")[1]
+        for _ in range(3):
+            if "AUTO" not in candidate_order(terminal):
+                break
+            wheel_body(terminal)
+        assert "AUTO" not in candidate_order(terminal) and group_header(terminal, "PROXY")[1] == heading_y, "fixture did not scroll under its pinned heading"
+        group_action(terminal, "PROXY", LOCATE_CURRENT_ICON)
+        terminal.settle()
+        current_card("PROXY", "AUTO")
+        preview.capture(terminal, output, "located-from-pinned-heading-120x25", args)
+
+        collapse_all(terminal, words)
+        terminal.resize(80, 24)
+        terminal.key(b"\x1b[H")
+        terminal.settle()
+        terminal.key(b"\t")
+        terminal.wait(tip)
+        preview.capture(terminal, output, "locate-tab-focus-80x24", args)
+        terminal.key(b"\r")
+        terminal.wait(words["proxies.search_group"] % "PROXY")
+        terminal.settle()
+        current_card("PROXY", "AUTO")
+        terminal.key(b"\x1b")
+        terminal.key(b"\x1b[B")
+        terminal.key(b"f")
+        terminal.wait(words["proxies.search_group"] % "AUTO")
+        terminal.settle()
+        current_card("AUTO", "HK 02")
+        terminal.key(b"\x1b[D")  # Move from HK 02 to HK 01 within the automatic group.
+        terminal.settle()
+        x, y = candidate_position(terminal, "HK 01", group_header(terminal, "AUTO")[1] + 1)
+        assert terminal.screen.cells[y][x - 1] == "›", "fixture did not focus a different member"
+        terminal.key(b"f")
+        terminal.settle()
+        current_card("AUTO", "HK 02")
+        assert words["navigation.proxies.locateKey"] in terminal.screen.text().splitlines()[-1], "narrow footer omitted the locate shortcut"
+        preview.capture(terminal, output, "located-automatic-member-80x24", args)
+
+        terminal.key(b"\x1b")
+        terminal.resize(160, 45)
+        terminal.key(b"\x1b[H")
+        terminal.key(b"/US 01\r")
+        terminal.settle()
+        assert LOCATE_CURRENT_ICON not in group_header(terminal, "PROXY")[3], "locate is visible with its current member filtered out"
+        assert "US 01" in candidate_order(terminal) and "AUTO" not in candidate_order(terminal), "fixture did not filter the current member"
+        terminal.key(b"f")
+        terminal.settle()
+        assert LOCATE_CURRENT_ICON not in group_header(terminal, "PROXY")[3] and "AUTO" not in candidate_order(terminal), "locate cleared the active search"
+
+        terminal.exit()
+        calls = json.loads(report.read_text())
+        assert calls["selections"] == calls["modes"] == calls["tests"] == 0, calls
+        assert calls["selected"]["PROXY"] == "AUTO", calls
+        print("PASS %s/%s: locate via mouse, pinned heading, Tab and shortcut; narrow hint, hidden when filtered, zero backend writes" % (language, profile), flush=True)
+    except Exception:
+        preview.capture(terminal, output, "failed", args)
+        raise
+    finally:
+        terminal.cleanup()
+
+
 def exercise_mode_positions(preview, binary, output, language, profile, args):
     output.mkdir(parents=True, exist_ok=True)
     words = labels(language)
@@ -1291,6 +1391,7 @@ def run_suite(args, parser, preview):
     for language in args.lang or ("en", "zh-Hans"):
         for profile in args.profile or ("truecolor", "256", "no-color"):
             output = args.output.resolve() / language / profile
+            exercise_locate_current(preview, args.binary, output / "locate-current", language, profile, args)
             exercise(preview, args.binary, output, language, profile, args)
             exercise_mode_positions(preview, args.binary, output / "mode-switches", language, profile, args)
     exercise_groups(preview, args.binary, args.output.resolve() / "multi-group", args)

@@ -185,10 +185,8 @@ func (m *Model) restoredContentFocus(state pageViewState) string {
 				continue
 			}
 			if state.node == "" {
-				for _, prefix := range []string{"proxies.test.", "proxies.sort."} {
-					if strings.HasPrefix(state.focus, prefix) {
-						return prefix + strconv.Itoa(gi)
-					}
+				if prefix := proxyGroupActionPrefix(state.focus); prefix != "" {
+					return prefix + strconv.Itoa(gi)
 				}
 				return fmt.Sprintf("group.%d", gi)
 			}

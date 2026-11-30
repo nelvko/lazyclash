@@ -15,6 +15,7 @@
   "navigation.proxies.action.selectNode": "Enter Switch node",
   "navigation.proxies.action.testNode": "Enter Test node",
   "navigation.proxies.action.testGroup": "Enter Test group",
+  "navigation.proxies.action.locate": "Enter Locate current node",
   "navigation.proxies.action.cancelTest": "Enter Cancel test",
   "navigation.proxies.action.sort": "Enter Sort",
   "navigation.proxies.action.back": "Enter Back",

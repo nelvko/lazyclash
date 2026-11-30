@@ -103,6 +103,11 @@ func keyHintPriority(label string, narrowProxy bool) int {
 			return 3
 		}
 		return 2
+	case "f":
+		if narrowProxy {
+			return 3
+		}
+		return 5
 	case "Esc":
 		if narrowProxy {
 			return 2

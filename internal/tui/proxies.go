@@ -17,6 +17,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
+const proxyLocatePrefix = "proxies.locate."
+
 // The adaptive grouped list uses the shell's scrolling and hit regions rather
 // than a second viewport.
 type proxiesState struct {
@@ -187,7 +189,7 @@ func (m *Model) proxyLocation() proxyLocation {
 }
 
 func (m *Model) proxyFocusIdentity() pageViewState {
-	if listTarget(m.focus) || strings.HasPrefix(m.focus, "proxies.reference.") || strings.HasPrefix(m.focus, "proxies.delay.") || strings.HasPrefix(m.focus, "proxies.sort.") || strings.HasPrefix(m.focus, "proxies.test.") {
+	if isProxyGroupFocus(m.focus) {
 		if _, group, node, ok := m.proxyFocusedGroup(); ok {
 			return pageViewState{group: group.Name, node: node, focus: m.focus}
 		}
@@ -230,17 +232,27 @@ func (m *Model) proxyFocusedGroup() (int, mihomo.Group, string, bool) {
 			return gi, g, g.All[ni], true
 		}
 	}
-	for _, prefix := range []string{"group.", "proxies.test.", "proxies.sort."} {
-		if !strings.HasPrefix(m.focus, prefix) {
-			continue
-		}
-		gi, err := strconv.Atoi(strings.TrimPrefix(m.focus, prefix))
+	if index, ok := strings.CutPrefix(m.focus, cmp.Or(proxyGroupActionPrefix(m.focus), "group.")); ok {
+		gi, err := strconv.Atoi(index)
 		if err == nil && gi >= 0 && gi < len(m.snapshot.Groups) {
 			return gi, m.snapshot.Groups[gi], "", true
 		}
 	}
 	gi, g, ok := m.proxyGroup(m.proxies.activeGroup)
 	return gi, g, "", ok
+}
+
+func proxyGroupActionPrefix(id string) string {
+	for _, prefix := range []string{proxyLocatePrefix, "proxies.sort.", "proxies.test."} {
+		if strings.HasPrefix(id, prefix) {
+			return prefix
+		}
+	}
+	return ""
+}
+
+func isProxyGroupFocus(id string) bool {
+	return strings.HasPrefix(id, "group.") || strings.HasPrefix(id, "node.") || proxyCardFocus(id) != id || proxyGroupActionPrefix(id) != ""
 }
 
 func proxyCardFocus(id string) string {
@@ -552,6 +564,37 @@ func (m *Model) locateProxyGroup(index int) {
 	m.focusProxyGroupMember(index)
 	m.rememberPageView()
 }
+
+func (m *Model) visibleCurrentProxyMember(group mihomo.Group) int {
+	if group.Now == "" || group.Type == "LoadBalance" || group.Type == "Relay" {
+		return -1
+	}
+	query := m.proxySearchQuery()
+	if !m.proxySearchMatchesGroup(query, group) && !m.proxySearchMatchesNode(query, group.Name, group.Now) {
+		return -1
+	}
+	return indexOf(group.All, group.Now)
+}
+
+func (m *Model) locateCurrentProxyMember(index int, group mihomo.Group) bool {
+	if !m.proxiesReady() || m.busy || m.quitting {
+		return false
+	}
+	member := m.visibleCurrentProxyMember(group)
+	if member < 0 {
+		return false
+	}
+	if !m.proxyGroupExpanded(group.Name) {
+		m.openRootProxyGroup(index)
+	}
+	m.proxies.activeGroup = group.Name
+	m.focus = fmt.Sprintf("node.%d.%d", index, member)
+	m.hover = ""
+	m.revealContentFocus()
+	m.rememberPageView()
+	return true
+}
+
 func (m *Model) proxyBack() bool {
 	if m.proxiesDirect() {
 		return false
@@ -607,13 +650,18 @@ func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	if m.proxiesDirect() {
 		switch k.String() {
-		case "s", "t", "right", "l", "left", "h":
+		case "f", "s", "t", "right", "l", "left", "h":
 			return true, nil
 		default:
 			return false, nil
 		}
 	}
 	switch k.String() {
+	case "f":
+		if gi, group, _, ok := m.proxyAtFocus(); ok && isProxyGroupFocus(m.focus) {
+			m.locateCurrentProxyMember(gi, group)
+		}
+		return true, nil
 	case "s":
 		m.openProxySort()
 		return true, nil
@@ -699,11 +747,8 @@ func (m *Model) proxyListKey(k tea.KeyPressMsg) bool {
 	var list []hitRegion
 	index := -1
 	listFocus := proxyCardFocus(m.focus)
-	for _, prefix := range []string{"proxies.test.", "proxies.sort."} {
-		if strings.HasPrefix(listFocus, prefix) {
-			listFocus = "group." + strings.TrimPrefix(listFocus, prefix)
-			break
-		}
+	if prefix := proxyGroupActionPrefix(listFocus); prefix != "" {
+		listFocus = "group." + strings.TrimPrefix(listFocus, prefix)
 	}
 	seen := make(map[string]bool)
 	for _, hit := range hits {
@@ -874,6 +919,12 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 		gi, g, node, ok := m.proxyAtFocus()
 		if !ok {
 			m.focus = previous
+			return nil
+		}
+		if strings.HasPrefix(id, proxyLocatePrefix) {
+			if !m.locateCurrentProxyMember(gi, g) {
+				m.focus = previous
+			}
 			return nil
 		}
 		if !strings.HasPrefix(id, "group.") && m.proxyGroupExpanded(g.Name) {

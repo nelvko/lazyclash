@@ -5,6 +5,7 @@
   "navigation.proxies.listBrowse": "/ 搜索 · ↑↓ 移动",
   "navigation.proxies.columnsKey": "←→ 邻列",
   "navigation.proxies.openKey": "o 进入组",
+  "navigation.proxies.locateKey": "f 定位",
   "navigation.proxies.sortKey": "s 排序",
   "navigation.proxies.testKey": "t 代理组测速",
   "navigation.proxies.cancelTestKey": "t 取消测速",

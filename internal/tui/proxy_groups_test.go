@@ -37,6 +37,39 @@ func TestProxiesWideGroupsExpandAndCollapseIndependently(t *testing.T) {
 	}
 }
 
+func TestProxiesLocateUsesLatestCurrentMemberInSortedGroup(t *testing.T) {
+	m, backend := proxiesModel(t, 160, 40)
+	m.focus = "group.1"
+	m.sortProxies("name")
+	backend.snapshot.Groups[1].Now = "SG 01"
+	backend.snapshot.Groups[1].All = []string{"SG 01", "HK 01", "HK 02", "JP 01"}
+	m.rememberPageView()
+	m, _ = update(m, m.snapshotCmd(m.id, t.Context(), false)())
+
+	m, cmd := update(m, key("f"))
+	if cmd != nil || m.focus != "node.1.0" || !m.proxyGroupExpanded("AUTO") || !m.proxyGroupExpanded("PROXY") ||
+		m.proxySort("AUTO") != "name" || backend.selections != 0 {
+		t.Fatalf("locating the updated automatic choice changed browsing or selected a node: focus=%s sort=%s selections=%d", m.focus, m.proxySort("AUTO"), backend.selections)
+	}
+	findTarget(t, m, "node.1.0")
+
+	backend.snapshot.Groups[1].Now = "removed member"
+	m, _ = update(m, m.snapshotCmd(m.id, t.Context(), false)())
+	before := m.proxyLocation()
+	m, cmd = update(m, key("f"))
+	if cmd != nil || !reflect.DeepEqual(m.proxyLocation(), before) || hasAction(m.contentTargets(), "proxies.locate.1") {
+		t.Fatal("locating a current choice absent from the group should keep the current location")
+	}
+
+	m.proxies.activeGroup = "PROXY"
+	m.focus = "mode.rule"
+	m.rememberPageView()
+	m, cmd = update(m, key("f"))
+	if cmd != nil || m.focus != "mode.rule" {
+		t.Fatalf("locate shortcut left an unrelated control: focus=%s", m.focus)
+	}
+}
+
 func TestProxiesWideGroupClickKeepsItsHeadingInPlace(t *testing.T) {
 	for _, height := range []int{20, 40} {
 		t.Run(fmt.Sprint(height), func(t *testing.T) {

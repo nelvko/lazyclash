@@ -5,6 +5,7 @@
   "navigation.proxies.listBrowse": "/ Search · ↑↓ Move",
   "navigation.proxies.columnsKey": "←→ Columns",
   "navigation.proxies.openKey": "o Open group",
+  "navigation.proxies.locateKey": "f Locate",
   "navigation.proxies.sortKey": "s Sort",
   "navigation.proxies.testKey": "t Test group",
   "navigation.proxies.cancelTestKey": "t Cancel test",

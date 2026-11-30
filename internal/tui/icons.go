@@ -5,6 +5,7 @@ const (
 	iconExpanded        = "⌃"
 	iconFocus           = "›"
 	iconEnterProxyGroup = "→"
+	iconLocateProxy     = "⌖"
 	iconTestAll         = "⚡︎"
 )
 
