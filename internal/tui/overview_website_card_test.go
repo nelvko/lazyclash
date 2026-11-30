@@ -302,7 +302,7 @@ func TestWebsiteResultIsOnlyKeyboardActionAndNeverOverlapsName(t *testing.T) {
 		line := ansi.Strip(cell.lines[result.Y])
 		label := ansi.Strip(ansi.Cut(line, result.X, result.X+result.W))
 		if name.ID != overviewWebsiteDragID(site) || result.ID != o.Focus || regionsOverlap(name, result) || strings.Contains(cell.lines[0], "⠿") ||
-			!strings.HasPrefix(line, "›") || label != iconTestAll || result.W != ansi.StringWidth(iconTestAll) {
+			!strings.Contains(ansi.Cut(line, 0, result.X), iconFocus) || label != iconTestAll || result.W != ansi.StringWidth(iconTestAll) {
 			t.Fatalf("width %d: name and focused test faces mismatch: %+v", width, cell)
 		}
 		if stops := cell.overviewFocusRegions(); len(stops) != 1 || stops[0].ID != o.Focus {
@@ -334,6 +334,7 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 		{name: "fast", label: "499", color: success, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
 		{name: "slow threshold", label: "500", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
 		{name: "slow", label: "501", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
+		{name: "four digits", label: "1123", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 1123 * time.Millisecond}}},
 		{name: "timeout", label: "超时", color: errorColor, row: websiteTestRow{err: context.DeadlineExceeded}},
 		{name: "failed", label: "失败", color: errorColor, row: websiteTestRow{err: errors.New("proxy authentication required")}},
 		{name: "queued", label: spinner.MiniDot.Frames[0], color: muted, row: websiteTestRow{queued: true}},
@@ -359,7 +360,7 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 					}
 				}
 				plain := ansi.Strip(line)
-				if strings.HasPrefix(plain, "›") != (interaction.focus == id) ||
+				if wantFocus := interaction.focus == id; strings.Contains(plain, iconFocus) != wantFocus ||
 					ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W)) != state.label || hit.W != ansi.StringWidth(state.label) {
 					t.Fatalf("wrong result text, focus marker or hit area: %q %+v", plain, hit)
 				}
@@ -369,7 +370,12 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 				screen := uv.NewScreenBuffer(width, 1)
 				uv.NewStyledString(line).Draw(screen, screen.Bounds())
 				if interaction.focus == id {
-					expectThemeColor(t, "focus marker", screen.CellAt(0, 0).Style.Fg, focus)
+					const focusX = 8
+					marker := screen.CellAt(focusX, 0)
+					if marker.Content != iconFocus || focusX >= hit.X {
+						t.Fatalf("focus marker must stay at column %d, to the left of the status: %q", focusX, plain)
+					}
+					expectThemeColor(t, "focus marker", marker.Style.Fg, focus)
 				}
 				wantColor := state.color
 				switch {

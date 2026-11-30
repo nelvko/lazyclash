@@ -182,7 +182,8 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	status, color := o.websiteTestStatus(site.URL)
 	focused := o.Focus == id
 	available := o.websiteTestsAvailable()
-	value := cellCrop(status, width-2*inset)
+	statusBudget := width - 2*inset
+	value := cellCrop(status, statusBudget)
 	if available && o.Hover == id && value == iconTestAll {
 		color = accent
 	} else if !available && !focused && !o.websiteTests.rows[site.URL].pending() {
@@ -191,8 +192,15 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	valueWidth := ansi.StringWidth(value)
 	start := (width - valueWidth) / 2
 	focusMarker := ""
-	if focused {
-		focusMarker = themed(iconFocus, focus, background, o.Dim)
+	if focused && start > 0 {
+		// Reserve room for the localized statuses and four-digit probe times.
+		tr := o.Locale.T
+		statusWidth := min(statusBudget, max(4,
+			ansi.StringWidth(tr("dashboard.website.timeout")),
+			ansi.StringWidth(tr("dashboard.status.failed")),
+			ansi.StringWidth(tr("dashboard.status.unavailable"))))
+		focusX := max(0, min(start, (width-statusWidth)/2)-1)
+		focusMarker = strings.Repeat(" ", focusX) + themed(iconFocus, focus, background, o.Dim)
 	}
 	line := cellPad(focusMarker, start) + themed(value, color, background, o.Dim)
 	b.lines = append(b.lines, themed(cellPad(line, width), text, background, o.Dim))

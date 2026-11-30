@@ -776,10 +776,17 @@ def hover_website_result(preview, terminal, name, status, profile, focused):
     width = preview.SMOKE.cell_width(status)
     screen = terminal.screen
     before = screen.styles[y][x:x+width]
-    gutter, _, _, _ = website_site_bounds(terminal, name)
+    left, _, _, _ = website_site_bounds(terminal, name)
     marker = "›" if focused else " "
-    assert screen.cells[y][gutter] == marker, screen.text()
+    markers = [col for col in range(left, x) if screen.cells[y][col] == "›"]
+    if focused:
+        assert len(markers) == 1 and 0 < x - markers[0] <= 6, screen.text()
+    else:
+        assert not markers, screen.text()
+    gutter = markers[0] if focused else left
     gutter_style = screen.styles[y][gutter]
+    if focused and profile != "no-color":
+        assert gutter_style[0] == terminal_website_color(preview, profile, "f9ae58", 215)
     mouse_event(terminal, 35, (x, y), "M")
     terminal.settle()
     assert "⠿" not in screen.text(), screen.text()
