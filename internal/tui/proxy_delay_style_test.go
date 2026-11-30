@@ -90,7 +90,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 									slot = target
 								}
 							}
-							if slot.X != 39 || slot.Y != 1 || slot.W != 10 || slot.H != 1 {
+							if slot.X+slot.W != 48 || slot.Y != 1 || slot.W != ansi.StringWidth(label) || slot.H != 1 {
 								t.Fatalf("delay styling moved its action: %+v", slot)
 							}
 							line := card.lines[1]
@@ -114,15 +114,12 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							if first == nil || first.Content != "S" || !first.Style.Equal(&wantMeta) {
 								t.Fatalf("Shadowsocks protocol label: got %+v, want style %+v", first, wantMeta)
 							}
-							space := slot.W - ansi.StringWidth(label)
-							padded := strings.Repeat(" ", space/2) + label + strings.Repeat(" ", space-space/2)
-							if !strings.Contains(line, themed(padded, delayColor, surface, false)) {
+							if !strings.Contains(line, themed(" "+label, delayColor, surface, false)) {
 								t.Fatalf("delay lost its state color, alignment or card background: %q", line)
 							}
 							plain := ansi.Strip(line)
-							if ansi.StringWidth(plain) != 50 || ansi.Cut(plain, slot.X, slot.X+slot.W) != padded ||
-								!strings.Contains(line, themed(" ", text, surface, false)) ||
-								!strings.Contains(line, themed(" ", delayColor, surface, false)) {
+							if ansi.StringWidth(plain) != 50 || ansi.Cut(plain, slot.X-1, 50) != " "+label+"  " ||
+								!strings.Contains(line, themed("  ", text, surface, false)) {
 								t.Fatalf("delay styling changed card geometry or outside padding: %q", line)
 							}
 						})

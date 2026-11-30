@@ -25,6 +25,7 @@ LOCATE_CURRENT_ICON = "⌖"
 SORT_GROUP_ICONS = {"default": "≡", "delay": "ms", "name": "A-Z"}
 TEST_GROUP_ICON = "⚡︎"
 GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
+CARD_INSET = 2
 GROUP_TRAILING = re.compile(rf"(?P<count>\d+)[ \t]+(?P<icon>[{GROUP_ICONS}])[ \t]*$")
 CARD_META = re.compile(r"Shadowsocks|Trojan|VLESS|Hysteria2|VMess|(?:Selector|URLTest|Fallback|LoadBalance|Relay) · |\bDirect\b|\bReject\b")
 
@@ -441,7 +442,7 @@ def click_candidate(terminal, name):
 
 def card_bounds(terminal, name):
     x, y = candidate_position(terminal, name)
-    left = x - 2
+    left = x - CARD_INSET
     columns = set()
     for member in MEMBERS:
         try:
@@ -456,47 +457,39 @@ def card_bounds(terminal, name):
     return left, y, left + width
 
 
-def delay_slot(terminal, name):
+def delay_position(terminal, name, label):
     left, y, right = card_bounds(terminal, name)
-    width = min(10, (right - left - 3) // 2)
-    return right - 1 - width, y, width
+    row = terminal.screen.cells[y]
+    start, end = left + CARD_INSET, right - CARD_INSET
+    cells = row[start:end]
+    line = "".join(cells)
+    assert row[end:right] == [" "] * CARD_INSET and line.endswith(" " + label), (
+        "delay is not right-aligned with matching side insets: %s %r, expected %r" % (name, row[left:right], label))
+    # Map text back to terminal columns, retaining wide glyph continuation cells.
+    x = start + cell_offset(cells, len(line) - len(label))
+    return x, y, end
 
 
-def delay_label(terminal, name):
-    x, y, width = delay_slot(terminal, name)
-    return "".join(terminal.screen.cells[y][x:x + width]).strip()
-
-
-def assert_delay_color(terminal, name, expected):
-    x, y, width = delay_slot(terminal, name)
-    labels = terminal.screen.cells[y][x:x + width]
-    foregrounds = {terminal.screen.styles[y][x + i][0] for i, cell in enumerate(labels) if cell.strip()}
-    assert foregrounds == {expected}, "%s delay %r has colors %r, expected %r" % (name, "".join(labels).strip(), foregrounds, expected)
+def assert_delay_color(terminal, name, label, expected):
+    left, y, right = delay_position(terminal, name, label)
+    foregrounds = {terminal.screen.styles[y][x][0] for x in range(left, right) if terminal.screen.cells[y][x].strip()}
+    assert foregrounds == {expected}, "%s delay %r has colors %r, expected %r" % (name, label, foregrounds, expected)
 
 
 def wait_delay(terminal, name, expected):
     def ready():
         try:
-            return delay_label(terminal, name) == expected
+            delay_position(terminal, name, expected)
         except AssertionError:
             return False  # Incremental redraw can briefly clear a card row.
+        return True
     wait_until(terminal, ready, "delay did not become %r for %s" % (expected, name))
 
 
-def click_delay(terminal, name):
+def click_delay(terminal, name, label):
     terminal.settle()
-    x, y, width = delay_slot(terminal, name)
-    click_cell(terminal, x + width // 2, y)
-
-
-def assert_delay_centered(terminal, name):
-    x, y, width = delay_slot(terminal, name)
-    cells = terminal.screen.cells[y][x:x + width]
-    # Wide glyphs occupy a second cell represented as an empty string.
-    occupied = [i for i, cell in enumerate(cells) if cell != " "]
-    assert occupied, "delay slot has no label: %s" % name
-    left, right = occupied[0], width - occupied[-1] - 1
-    assert abs(left - right) <= 1, "delay is not centered in its slot: %s %r" % (name, cells)
+    x, y, right = delay_position(terminal, name, label)
+    click_cell(terminal, (x + right) // 2, y)
 
 
 def assert_four_columns(terminal):
@@ -653,12 +646,13 @@ def exercise(preview, binary, output, language, profile, args):
         ref_x, ref_y = candidate_position(terminal, "AUTO")
         _, _, ref_right = card_bounds(terminal, "AUTO")
         row = terminal.screen.cells[ref_y + 1]
-        assert "".join(row[ref_x:ref_right-2]).strip() == "URLTest · HK 02", "reference metadata lost the target group type"
-        assert row[ref_right-2:ref_right] == [ENTER_PROXY_GROUP, " "], "reference arrow is not at the right edge"
+        link_x = ref_right - CARD_INSET - 1
+        assert "".join(row[ref_x:link_x]).rstrip() == "URLTest · HK 02", "reference metadata lost its left alignment or target group type"
+        assert row[link_x - 1:ref_right] == [" ", ENTER_PROXY_GROUP] + [" "] * CARD_INSET, (
+            "reference arrow is missing its separator or right inset")
         node_left, node_y, node_right = card_bounds(terminal, "HK 01")
         assert ENTER_PROXY_GROUP not in terminal.screen.cells[node_y + 1][node_left:node_right], "ordinary node has a group arrow"
         if profile != "no-color":
-            link_x = ref_right - 2
             assert terminal.screen.styles[ref_y + 1][link_x][0] == terminal_color(preview, profile, "b8cfec", 153), "selected reference link lost its contrast"
         assert not re.search(r"\d+–\d+ / 8", terminal.screen.text()), "all members fit, but the page shows a visible range"
         assert "0/0" not in terminal.screen.text(), "idle measurement progress is visible"
@@ -819,12 +813,14 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "measurement-canceled", args)
         terminal.key(b"t")
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline progress after retry")
-        assert delay_label(terminal, "HK 01") == delay_label(terminal, "HK 02") == words["proxies.testing"]
-        assert delay_label(terminal, "DIRECT") == words["proxies.queued"]
+        testing, queued = words["proxies.testing"], words["proxies.queued"]
+        delay_position(terminal, "HK 01", testing)
+        delay_position(terminal, "HK 02", testing)
+        delay_position(terminal, "DIRECT", queued)
         if profile != "no-color":
-            assert_delay_color(terminal, "HK 01", terminal_color(preview, profile, "b8cfec", 153))
-            assert_delay_color(terminal, "HK 02", terminal_color(preview, profile, "85b3e0", 110))
-            assert_delay_color(terminal, "DIRECT", terminal_color(preview, profile, "a9afbc", 249))
+            assert_delay_color(terminal, "HK 01", testing, terminal_color(preview, profile, "b8cfec", 153))
+            assert_delay_color(terminal, "HK 02", testing, terminal_color(preview, profile, "85b3e0", 110))
+            assert_delay_color(terminal, "DIRECT", queued, terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "measurement-running", args)
         wait_group_finished(terminal, words, "PROXY")
         terminal.wait("211 ms")
@@ -836,10 +832,10 @@ def exercise(preview, binary, output, language, profile, args):
         assert "777 ms" not in terminal.screen.text(), "late canceled value leaked into completed result"
         if profile != "no-color":
             soft_red = terminal_color(preview, profile, "f28d92", 210)
-            assert_delay_color(terminal, "HK 01", terminal_color(preview, profile, "b8dfb3", 157))
-            assert_delay_color(terminal, "US 01", terminal_color(preview, profile, "f9ae58", 215))
-            assert_delay_color(terminal, "SG 01", soft_red)
-            assert_delay_color(terminal, "AUTO", soft_red)
+            assert_delay_color(terminal, "HK 01", "45 ms", terminal_color(preview, profile, "b8dfb3", 157))
+            assert_delay_color(terminal, "US 01", "211 ms", terminal_color(preview, profile, "f9ae58", 215))
+            assert_delay_color(terminal, "SG 01", words["proxies.timeout"], soft_red)
+            assert_delay_color(terminal, "AUTO", words["proxies.test_failed"], soft_red)
         preview.capture(terminal, output, "measurement-complete", args)
         summary_title, counts = (words["proxies.test.summary"] % ("PROXY", 5, 1, 1)).splitlines()
         assert summary_title not in terminal.screen.text(), "group summary appeared before opening notifications"
@@ -856,7 +852,7 @@ def exercise(preview, binary, output, language, profile, args):
         assert group_has_action(terminal, "PROXY", TEST_GROUP_ICON) and candidate_order(terminal) == before, "closing notifications lost the tested group or its order"
         if profile != "no-color":
             hover_cell(terminal, *candidate_position(terminal, "SG 01"))
-            assert_delay_color(terminal, "SG 01", terminal_color(preview, profile, "f8b5b8", 224))
+            assert_delay_color(terminal, "SG 01", words["proxies.timeout"], terminal_color(preview, profile, "f8b5b8", 224))
             hover_cell(terminal, 0, 0)
         assert_header_hover(terminal, "PROXY", profile)
         preview.capture(terminal, output, "group-header-hover", args)
@@ -1332,62 +1328,74 @@ def exercise_node_delay(preview, binary, output, args):
         open_group(terminal, "PROXY")
         terminal.wait("Hysteria2")
         terminal.settle()
-        for name in MEMBERS:
-            assert_delay_centered(terminal, name)
-        preview.capture(terminal, output, "centered-initial-values-statuses", args)
+        untested, testing = words["proxies.not_tested"], words["proxies.testing"]
+        failed, queued = words["proxies.test_failed"], words["proxies.queued"]
+        values = {"AUTO": untested, "HK 01": "42 ms", "HK 02": "36 ms", "JP 01": "81 ms",
+                  "SG 01": untested, "US 01": untested, "DIRECT": untested, "REJECT": "—"}
+        for name, label in values.items():
+            delay_position(terminal, name, label)
+        preview.capture(terminal, output, "edge-aligned-initial-values-statuses", args)
+
+        # Blank cells beside actions belong to the selected card.
+        x, y, right = delay_position(terminal, "AUTO", untested)
+        click_cell(terminal, x - 1, y)
+        terminal.settle()
+        delay_position(terminal, "AUTO", untested)
+        assert terminal.screen.cells[y + 1][right - 1] == ENTER_PROXY_GROUP
+        click_cell(terminal, right - 2, y + 1)
+        terminal.settle()
+        assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "click beside the arrow entered its group"
 
         # Existing and new values use the same independent, repeatable action.
         for expected in ("45 ms", "46 ms"):
-            click_delay(terminal, "HK 01")
-            wait_delay(terminal, "HK 01", words["proxies.testing"])
-            assert_delay_centered(terminal, "HK 01")
+            click_delay(terminal, "HK 01", values["HK 01"])
+            wait_delay(terminal, "HK 01", testing)
             wait_delay(terminal, "HK 01", expected)
-        click_delay(terminal, "US 01")
-        wait_delay(terminal, "US 01", words["proxies.testing"])
+            values["HK 01"] = expected
+        click_delay(terminal, "US 01", untested)
+        wait_delay(terminal, "US 01", testing)
         wait_delay(terminal, "US 01", "211 ms")
+        values["US 01"] = "211 ms"
 
         # A reference's delay retries failures without browsing or selecting it.
         for _ in range(2):
-            click_delay(terminal, "AUTO")
-            wait_delay(terminal, "AUTO", words["proxies.testing"])
-            wait_delay(terminal, "AUTO", words["proxies.test_failed"])
-        wait_delay(terminal, "DIRECT", words["proxies.not_tested"])
-        click_delay(terminal, "DIRECT")
-        wait_delay(terminal, "DIRECT", words["proxies.testing"])
+            click_delay(terminal, "AUTO", values["AUTO"])
+            wait_delay(terminal, "AUTO", testing)
+            wait_delay(terminal, "AUTO", failed)
+            values["AUTO"] = failed
+        click_delay(terminal, "DIRECT", untested)
+        wait_delay(terminal, "DIRECT", testing)
         wait_delay(terminal, "DIRECT", "23 ms")
-        assert delay_label(terminal, "REJECT") == "—", "REJECT has a testable delay"
-        click_delay(terminal, "REJECT")
+        values["DIRECT"] = "23 ms"
+        click_delay(terminal, "REJECT", values["REJECT"])
         terminal.settle()
         assert chosen(terminal, "AUTO"), "delay click changed the selected proxy"
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "reference delay click entered its group"
         assert group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_EXPANDED), "delay click left its parent group"
-        for name in MEMBERS:
-            assert_delay_centered(terminal, name)
-        preview.capture(terminal, output, "centered-retested-values-failed-reference", args)
+        for name, label in values.items():
+            delay_position(terminal, name, label)
+        preview.capture(terminal, output, "edge-aligned-retested-values-failed-reference", args)
 
         # Four individual requests run concurrently. The selected reference and
         # the ordinary DIRECT card wait behind them on different surfaces.
         for name in ("HK 01", "HK 02", "JP 01", "US 01", "AUTO", "DIRECT"):
-            x, y, width = delay_slot(terminal, name)
-            click_cell(terminal, x + width // 2, y)
+            x, y, right = delay_position(terminal, name, values[name])
+            click_cell(terminal, (x + right) // 2, y)
         hover_cell(terminal, 0, 0)
-        wait_delay(terminal, "AUTO", words["proxies.queued"])
-        assert delay_label(terminal, "DIRECT") == words["proxies.queued"]
-        assert_delay_centered(terminal, "AUTO")
-        assert_delay_centered(terminal, "DIRECT")
-        assert_delay_color(terminal, "AUTO", terminal_color(preview, profile, "cfd5df", 188))
-        assert_delay_color(terminal, "DIRECT", terminal_color(preview, profile, "a9afbc", 249))
+        wait_delay(terminal, "AUTO", queued)
+        assert_delay_color(terminal, "AUTO", queued, terminal_color(preview, profile, "cfd5df", 188))
+        assert_delay_color(terminal, "DIRECT", queued, terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "individual-tests-queued", args)
         wait_delay(terminal, "DIRECT", "24 ms")
-        wait_delay(terminal, "AUTO", words["proxies.test_failed"])
-        assert_delay_color(terminal, "AUTO", terminal_color(preview, profile, "f8b5b8", 224))
+        wait_delay(terminal, "AUTO", failed)
+        assert_delay_color(terminal, "AUTO", failed, terminal_color(preview, profile, "f8b5b8", 224))
         terminal.exit()
         calls = json.loads(report.read_text())
         assert calls["requests"] == {"PROXY/HK 01": 3, "PROXY/HK 02": 1, "PROXY/JP 01": 1, "PROXY/US 01": 2, "PROXY/AUTO": 3, "PROXY/DIRECT": 2}, calls
         assert calls["tests"] == 12 and calls["canceled"] == 0 and calls["max_tests"] == 4, calls
         assert calls["selections"] == 0 and calls["modes"] == 0 and calls["selected"]["PROXY"] == "AUTO", calls
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS independent node-delay fixture: centered values/statuses, repeat test, untested/failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)
+        print("PASS independent node-delay fixture: edge-aligned values/statuses, repeat test, untested/failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)
     except Exception:
         (output / "failed.txt").write_text(terminal.screen.text() + "\n")
         (output / "failed.ansi").write_bytes(terminal.raw)

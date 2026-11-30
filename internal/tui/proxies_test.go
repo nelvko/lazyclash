@@ -411,66 +411,57 @@ func TestProxiesColumnsStopAtFourOnWideScreens(t *testing.T) {
 func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.focus = "node.0.0"
-	const width = 50
+	const summary = "Hong Kong 02 · Dedicated route"
+	m.snapshot.Groups[1].Now = summary
+	m.snapshot.Groups[1].All = []string{summary}
+	m.snapshot.Proxies[summary] = mihomo.Proxy{Name: summary, Type: "Trojan"}
+	const width, inset = 50, 2
 	card := m.proxyNode(0, 0, width)
 	if len(card.lines) != 4 {
 		t.Fatalf("card has %d rows, want two content rows with edges", len(card.lines))
 	}
 	for y, line := range card.lines[1:3] {
 		line = ansi.Strip(line)
-		if ansi.StringWidth(line) != width || !strings.HasPrefix(line, "▌") || !strings.HasSuffix(line, " ") {
+		if ansi.StringWidth(line) != width || !strings.HasPrefix(line, "▌") || !strings.HasSuffix(line, "  ") {
 			t.Fatalf("card row %d lost its rail or padding: %q", y, line)
 		}
 	}
-	if !strings.HasPrefix(ansi.Strip(card.lines[1]), "▌›AUTO") || !strings.HasPrefix(ansi.Strip(card.lines[2]), "▌ URLTest") {
-		t.Fatalf("name and metadata lost their shared left padding: %+v", card.lines)
+
+	delay := m.tr("proxies.not_tested")
+	nameRow, metaRow := ansi.Strip(card.lines[1]), ansi.Strip(card.lines[2])
+	if !strings.HasPrefix(nameRow, "▌›AUTO") || !strings.HasSuffix(nameRow, " "+delay+"  ") {
+		t.Fatalf("name and delay lost their left and right alignment: %q", nameRow)
 	}
+	if !strings.HasPrefix(metaRow, "▌ URLTest · "+summary) || !strings.HasSuffix(metaRow, " "+iconEnterProxyGroup+"  ") {
+		t.Fatalf("reference summary should use the space up to the arrow: %q", metaRow)
+	}
+
 	assertRegions(t, card.targets, width, 4)
-	if got := ansi.Cut(ansi.Strip(card.lines[2]), width-11, width-1); got != strings.Repeat(" ", 9)+iconEnterProxyGroup {
-		t.Fatalf("reference arrow is not right-aligned below the delay: %q", got)
-	}
-	for i, hit := range card.targets {
-		for _, other := range card.targets[i+1:] {
-			if regionsOverlap(hit, other) {
-				t.Fatalf("card selection and reference actions overlap: %+v / %+v", hit, other)
+	var hits [4][width]string
+	for _, hit := range card.targets {
+		for y := hit.Y; y < hit.Y+hit.H; y++ {
+			for x := hit.X; x < hit.X+hit.W; x++ {
+				if hits[y][x] != "" {
+					t.Fatalf("card actions overlap at (%d,%d): %q and %q", x, y, hits[y][x], hit.ID)
+				}
+				hits[y][x] = hit.ID
 			}
 		}
 	}
-	for y := range card.lines {
-		for x := 0; x < width; x++ {
-			var hitID string
-			for _, hit := range card.targets {
-				if x >= hit.X && x < hit.X+hit.W && y >= hit.Y && y < hit.Y+hit.H {
-					hitID = hit.ID
-				}
-			}
+	delayStart := width - inset - ansi.StringWidth(delay)
+	for y, row := range hits {
+		for x, id := range row {
 			want := "node.0.0"
-			for _, hit := range card.targets {
-				switch hit.ID {
-				case "node.0.0":
-					continue
-				case "proxies.reference.0.0":
-					if hit.Y != 2 || hit.W != 10 || hit.X+hit.W != width-1 {
-						t.Fatalf("reference action lost its metadata row or right padding: %+v", hit)
-					}
-				case "proxies.delay.0.0":
-					if hit.Y != 1 || hit.H != 1 || hit.W != 10 || hit.X+hit.W != width-1 {
-						t.Fatalf("delay action lost its fixed name-row slot or right padding: %+v", hit)
-					}
-				default:
-					t.Fatalf("unexpected card action: %+v", hit)
-				}
-				if y == hit.Y && x >= hit.X && x < hit.X+hit.W {
-					want = hit.ID
-				}
+			switch {
+			case y == 1 && x >= delayStart && x < width-inset:
+				want = "proxies.delay.0.0"
+			case y == 2 && x == width-inset-1:
+				want = "proxies.reference.0.0"
 			}
-			if hitID != want {
-				t.Fatalf("card cell (%d,%d) routes to %q, want %q", x, y, hitID, want)
+			if id != want {
+				t.Fatalf("card cell (%d,%d) routes to %q, want %q", x, y, id, want)
 			}
 		}
-	}
-	if !hasAction(card.targets, "proxies.reference.0.0") || !hasAction(card.targets, "proxies.delay.0.0") {
-		t.Fatal("reference card lost its independent entrance or delay action")
 	}
 	for scroll := range card.lines {
 		if got := proxyVisibleRange(m.locale, card.targets, scroll, 1, width); got != "" {
@@ -496,8 +487,8 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 			card := m.proxyNode(0, 0, width)
 			screen := uv.NewScreenBuffer(width, len(card.lines))
 			uv.NewStyledString(strings.Join(card.lines, "\n")).Draw(screen, screen.Bounds())
-			arrow := screen.CellAt(width-2, 2)
-			if arrow.Content != iconEnterProxyGroup || arrow.Width != 1 || screen.CellAt(width-1, 2).Content == iconEnterProxyGroup {
+			arrow := screen.CellAt(width-3, 2)
+			if arrow.Content != iconEnterProxyGroup || arrow.Width != 1 || screen.CellAt(width-2, 2).Content != " " || screen.CellAt(width-1, 2).Content != " " {
 				t.Fatalf("reference arrow moved or occupied more than one terminal cell: %+v", arrow)
 			}
 			expectThemeColor(t, "reference arrow color", arrow.Style.Fg, test.color)

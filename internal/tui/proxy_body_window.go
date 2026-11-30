@@ -154,38 +154,18 @@ func (m *Model) proxyBodyRange(layout proxyBodyLayout, start, end int) string {
 	return proxyMemberRange(m.locale, first, last, total, groups, layout.width)
 }
 
-func proxyNodeWidths(width int) (rightPadding, contentWidth, valueWidth int) {
-	const prefixWidth = 2 // selection rail and keyboard focus marker
-	rightPadding = min(1, max(0, width-prefixWidth))
-	contentWidth = max(0, width-prefixWidth-rightPadding)
-	valueWidth = min(10, contentWidth/2)
-	return rightPadding, contentWidth, valueWidth
-}
-
 // The primary card region and inline actions are the only distinct keyboard
 // targets. Mouse rendering adds the other rectangles around those actions.
 func (m *Model) proxyNodeKeyboardTargets(gi, ni int, grid proxyGridLayout) []hitRegion {
-	rightPadding, _, valueWidth := proxyNodeWidths(grid.cardWidth)
-	leftWidth := grid.cardWidth
-	var actions []hitRegion
-	group := m.snapshot.Groups[gi]
-	node := group.All[ni]
-	if valueWidth > 0 {
-		leftWidth = grid.cardWidth - rightPadding - valueWidth
-		if _, delaySupported := m.backend.(proxyDelayBackend); delaySupported && !m.busy && !m.quitting && m.proxiesReady() && m.proxyTestable(group.Name, node) {
-			actions = append(actions, hitRegion{
-				ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: leftWidth,
-				Y: grid.cardPadding, W: valueWidth, H: 1,
-			})
-		}
-		if m.canBrowseProxyReference(group.Name, node) && m.proxiesReady() && !m.busy && !m.quitting {
-			actions = append(actions, hitRegion{
-				ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: leftWidth,
-				Y: grid.cardPadding + 1, W: valueWidth, H: 1,
-			})
-		}
+	layout := m.layoutProxyNode(gi, ni, grid.cardWidth, grid.cardPadding)
+	targets := []hitRegion{layout.card}
+	if layout.delayEnabled {
+		targets = append(targets, layout.delay)
 	}
-	return append([]hitRegion{{ID: fmt.Sprintf("node.%d.%d", gi, ni), W: leftWidth, H: proxyCardHeight(grid.cardPadding)}}, actions...)
+	if layout.referenceEnabled {
+		targets = append(targets, layout.reference)
+	}
+	return targets
 }
 
 func (m *Model) proxyListFocusValid() bool {

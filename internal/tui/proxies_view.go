@@ -388,7 +388,7 @@ func (m *Model) proxyGroupsForMode() int {
 
 func (m *Model) proxyDelayLabel(group, node string) (string, string) {
 	if !m.proxyTestable(group, node) {
-		return m.tr("proxies.not_applicable"), muted
+		return "—", muted
 	}
 	switch m.proxyNodeTestState(group, node) {
 	case "testing":
@@ -442,14 +442,66 @@ func proxyNodeForeground(foreground string, emphasized bool) string {
 	return foreground
 }
 
+type proxyNodeLayout struct {
+	card, delay, reference         hitRegion
+	value, color                   string
+	nameWidth, metaWidth, rightPad int
+	delayEnabled, referenceEnabled bool
+}
+
+func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
+	const inset = 2 // the left inset holds the selection rail and keyboard focus marker
+	const gap = 1
+	group := m.snapshot.Groups[gi]
+	node := group.All[ni]
+	rightPad := min(inset, max(0, width-inset))
+	right := width - rightPad
+	contentWidth := max(0, right-inset)
+	layout := proxyNodeLayout{
+		card:      hitRegion{ID: fmt.Sprintf("node.%d.%d", gi, ni), W: width, H: proxyCardHeight(padding)},
+		nameWidth: contentWidth, metaWidth: contentWidth, rightPad: rightPad,
+	}
+	if contentWidth < 2 {
+		return layout
+	}
+
+	// Keep room for the name on narrow screens. The actual value takes only
+	// the cells it displays, and the summary has its own width budget.
+	testable := m.proxyTestable(group.Name, node)
+	layout.value, layout.color = m.proxyDelayLabel(group.Name, node)
+	if !testable {
+		layout.value = "—"
+	}
+	if m.busy && m.proxies.pendingGroup == group.Name && m.proxies.pendingNode == node {
+		layout.value, layout.color = m.tr("proxies.switching"), accent
+	}
+	layout.value = cellCrop(layout.value, contentWidth/2)
+	valueWidth := ansi.StringWidth(layout.value)
+	layout.delay = hitRegion{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - valueWidth, Y: padding, W: valueWidth, H: 1}
+	layout.nameWidth = contentWidth - valueWidth - gap
+	layout.card.W = layout.delay.X
+
+	ready := m.proxiesReady() && !m.busy && !m.quitting
+	_, delaySupported := m.backend.(proxyDelayBackend)
+	layout.delayEnabled = ready && delaySupported && testable
+	if m.canBrowseProxyReference(group.Name, node) {
+		arrowWidth := ansi.StringWidth(iconEnterProxyGroup)
+		layout.reference = hitRegion{ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: right - arrowWidth, Y: padding + 1, W: arrowWidth, H: 1}
+		layout.metaWidth = contentWidth - arrowWidth - gap
+		layout.referenceEnabled = ready
+		layout.card.W = min(layout.card.W, layout.reference.X)
+	}
+	return layout
+}
+
 func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	g := m.snapshot.Groups[gi]
 	node := g.All[ni]
-	id := fmt.Sprintf("node.%d.%d", gi, ni)
-	referenceID := fmt.Sprintf("proxies.reference.%d.%d", gi, ni)
-	delayID := fmt.Sprintf("proxies.delay.%d.%d", gi, ni)
+	padding := m.proxyCardPadding()
+	layout := m.layoutProxyNode(gi, ni, width, padding)
+	id := layout.card.ID
 	selected := g.Now == node && g.Type != "LoadBalance" && g.Type != "Relay"
-	hovered := m.hover == id || m.hover == referenceID || m.hover == delayID
+	hovered := m.hover != "" && (m.hover == id || m.hover == layout.reference.ID || m.hover == layout.delay.ID)
 	dark := m.effectiveTheme() == app.ThemeDark
 	surface := gridCardBackground
 	if selected {
@@ -463,7 +515,6 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	emphasized := dark && (selected || hovered)
 	focused := proxyCardFocus(m.focus) == id
 	prefix := proxyFocusMarker(focused)
-	padding := m.proxyCardPadding()
 	rail, railColor, railSurface := " ", accent, surface
 	if selected {
 		rail = "▌"
@@ -473,48 +524,24 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 		}
 	}
 	edge := themed(rail, railColor, railSurface, false)
-	value, color := m.proxyDelayLabel(g.Name, node)
-	testable := m.proxyTestable(g.Name, node)
-	if !testable {
-		value = "—"
-	}
-	if m.busy && m.proxies.pendingGroup == g.Name && m.proxies.pendingNode == node {
-		value, color = m.tr("proxies.switching"), accent
-	}
-	rightPadding, contentWidth, valueWidth := proxyNodeWidths(width)
-	nameWidth := max(0, contentWidth-valueWidth-1)
-	_, delaySupported := m.backend.(proxyDelayBackend)
-	delayEnabled := delaySupported && testable && m.proxiesReady() && !m.busy && !m.quitting
-	color = proxyNodeForeground(color, emphasized)
-	value = cellCrop(value, valueWidth)
-	space := valueWidth - ansi.StringWidth(value)
-	leftPadding := space / 2
-	value = strings.Repeat(" ", leftPadding) + value + strings.Repeat(" ", space-leftPadding)
-	trailing := themed(strings.Repeat(" ", rightPadding), text, surface, false)
+	color := proxyNodeForeground(layout.color, emphasized)
+	trailing := themed(strings.Repeat(" ", layout.rightPad), text, surface, false)
 	name := lipgloss.NewStyle().Bold(true).Render(clean(node))
-	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(name, nameWidth), text, surface, false) + themed(" ", color, surface, false) + themed(value, color, surface, false) + trailing
-	metaWidth := contentWidth
-	reference := m.canBrowseProxyReference(g.Name, node)
-	if reference {
-		metaWidth = nameWidth
+	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(name, layout.nameWidth), text, surface, false)
+	if layout.delay.W > 0 {
+		line += themed(" "+layout.value, color, surface, false)
 	}
-	meta := edge + themed(" "+cellPad(clean(m.proxyNodeMeta(g.Name, node)), metaWidth), proxyNodeForeground(muted, emphasized), surface, false)
-	var actions []hitRegion
-	actionX := width - rightPadding - valueWidth
-	if valueWidth > 0 {
-		actions = append(actions, hitRegion{ID: delayID, X: actionX, Y: padding, W: valueWidth, H: 1})
-	}
-	if reference && valueWidth > 0 {
+	line += trailing
+	meta := edge + themed(" "+cellPad(clean(m.proxyNodeMeta(g.Name, node)), layout.metaWidth), proxyNodeForeground(muted, emphasized), surface, false)
+	if layout.reference.W > 0 {
 		arrowColor := muted
 		if selected {
 			arrowColor = proxyNodeEmphasizedBlue
 		}
-		if focused || m.hover == referenceID {
+		if focused || m.hover == layout.reference.ID {
 			arrowColor = text
 		}
-		arrow := strings.Repeat(" ", max(0, valueWidth-ansi.StringWidth(iconEnterProxyGroup))) + iconEnterProxyGroup
-		meta = cellPad(meta, actionX) + themed(arrow, arrowColor, surface, false)
-		actions = append(actions, hitRegion{ID: referenceID, X: actionX, Y: padding + 1, W: valueWidth, H: 1})
+		meta += themed(" ", muted, surface, false) + themed(iconEnterProxyGroup, arrowColor, surface, false)
 	}
 	meta += trailing
 	b := dashboardBlock{lines: make([]string, proxyCardHeight(padding))}
@@ -523,23 +550,23 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	if padding > 0 {
 		b.lines[0], b.lines[len(b.lines)-1] = proxyCardEdges(width, surface, selected, m.dashboardDimmed())
 	}
-	// Keep one full-height left region for navigation, then fill each row around
-	// its independent actions. Disabled delay slots remain inert.
-	leftWidth := width
-	for _, action := range actions {
-		leftWidth = min(leftWidth, action.X)
-	}
-	b.targets = append(b.targets, hitRegion{ID: id, W: leftWidth, H: len(b.lines)})
+	// Keep the primary region first for keyboard navigation. The remaining
+	// cells select the card, except for the two inline actions.
+	b.targets = append(b.targets, layout.card)
 	for y := range b.lines {
-		x := leftWidth
-		for _, action := range actions {
-			if action.Y != y {
-				continue
-			}
+		x := layout.card.W
+		action, enabled := hitRegion{}, false
+		switch y {
+		case padding:
+			action, enabled = layout.delay, layout.delayEnabled
+		case padding + 1:
+			action, enabled = layout.reference, layout.referenceEnabled
+		}
+		if action.W > 0 {
 			if action.X > x {
 				b.targets = append(b.targets, hitRegion{ID: id, X: x, Y: y, W: action.X - x, H: 1})
 			}
-			if action.ID == delayID && delayEnabled || action.ID == referenceID && m.proxiesReady() && !m.busy && !m.quitting {
+			if enabled {
 				b.targets = append(b.targets, action)
 			}
 			x = action.X + action.W

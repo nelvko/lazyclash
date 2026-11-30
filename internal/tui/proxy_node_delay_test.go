@@ -102,7 +102,7 @@ func TestProxiesNodeDelayClickTestsOnlyItsNodeWithoutSelecting(t *testing.T) {
 	}
 }
 
-func TestProxiesNodeDelaySlotCentersValuesWithoutMovingTheHitRegion(t *testing.T) {
+func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, state := range []string{"untested", "success", "timeout", "failed", "testing", "queued"} {
 			t.Run(language+"/"+state, func(t *testing.T) {
@@ -132,25 +132,25 @@ func TestProxiesNodeDelaySlotCentersValuesWithoutMovingTheHitRegion(t *testing.T
 					expected = m.tr("proxies.queued")
 				}
 				defer m.stopProxyTests()
-				for _, size := range []struct{ cardWidth, slotWidth int }{{14, 5}, {29, 10}, {50, 10}, {72, 10}} {
-					width := size.cardWidth
+				for _, width := range []int{14, 29, 50, 72} {
 					card := m.proxyNode(0, 1, width)
-					var slot hitRegion
+					var action hitRegion
 					for _, hit := range card.targets {
 						if hit.ID == "proxies.delay.0.1" {
-							slot = hit
+							action = hit
 						}
 					}
-					if slot.Y != 1 || slot.H != 1 || slot.W != size.slotWidth || slot.X+slot.W != width-1 {
-						t.Fatalf("delay slot moved with its value: width=%d slot=%+v", width, slot)
+					label := cellCrop(expected, (width-4)/2)
+					labelWidth := ansi.StringWidth(label)
+					if action.Y != 1 || action.H != 1 || action.W != labelWidth || action.X+action.W != width-2 {
+						t.Fatalf("delay action does not match its label at width %d: label=%q action=%+v", width, label, action)
 					}
 					line := ansi.Strip(card.lines[1])
-					value := ansi.Cut(line, slot.X, slot.X+slot.W)
-					want := cellCrop(expected, size.slotWidth)
-					left := len(value) - len(strings.TrimLeft(value, " "))
-					right := len(value) - len(strings.TrimRight(value, " "))
-					if strings.Trim(value, " ") != want || left > right || right-left > 1 {
-						t.Fatalf("delay value is not centered at width %d: value=%q label=%q", width, value, want)
+					if got := ansi.Cut(line, action.X, width); got != label+"  " || ansi.StringWidth(line) != width {
+						t.Fatalf("delay is not right-aligned at width %d: got %q, label=%q", width, got, label)
+					}
+					if got := ansi.Cut(line, action.X-1, action.X); got != " " {
+						t.Fatalf("delay touches the name at width %d: %q", width, line)
 					}
 				}
 			})
@@ -189,7 +189,7 @@ func TestProxiesNodeDelayTimeoutDoesNotUnderlineOnHoverOrFocus(t *testing.T) {
 	}
 }
 
-func TestProxiesNodeDelayDisabledSlotsAreInertAndKeepOuterPadding(t *testing.T) {
+func TestProxiesNodeDelayDisabledTextIsInertAndItsSurroundingsSelectTheCard(t *testing.T) {
 	for _, state := range []string{"reject", "unsupported", "busy", "quitting", "unavailable"} {
 		t.Run(state, func(t *testing.T) {
 			m, backend := proxiesModel(t, 160, 40)
@@ -208,15 +208,24 @@ func TestProxiesNodeDelayDisabledSlotsAreInertAndKeepOuterPadding(t *testing.T) 
 			}
 			const width = 50
 			card := m.proxyNode(0, ni, width)
-			for x := width - 11; x < width; x++ {
+			label, _ := m.proxyDelayLabel("PROXY", m.snapshot.Groups[0].All[ni])
+			if state == "reject" {
+				label = "—"
+			}
+			labelX := width - 2 - ansi.StringWidth(label)
+			for x := labelX - 1; x < width; x++ {
 				hitID := ""
 				for _, hit := range card.targets {
-					if hit.Y == 1 && hit.X <= x && hit.X+hit.W > x {
+					if hit.Y <= 1 && hit.Y+hit.H > 1 && hit.X <= x && hit.X+hit.W > x {
 						hitID = hit.ID
 					}
 				}
-				if x < width-1 && hitID != "" || x >= width-1 && hitID != fmt.Sprintf("node.0.%d", ni) {
-					t.Fatalf("disabled slot captures selection or swallows outer padding: state=%s x=%d id=%s", state, x, hitID)
+				want := ""
+				if x < labelX || x >= width-2 {
+					want = fmt.Sprintf("node.0.%d", ni)
+				}
+				if hitID != want {
+					t.Fatalf("disabled delay cell %d routed to %q, want %q", x, hitID, want)
 				}
 			}
 			if cmd := m.testProxyNode("PROXY", m.snapshot.Groups[0].All[ni]); cmd != nil || len(m.proxies.nodeTests.running) != 0 {

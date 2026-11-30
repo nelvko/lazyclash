@@ -102,27 +102,39 @@ func TestProxyKeyboardTargetsMatchMouseGeometry(t *testing.T) {
 	for _, width := range []int{40, 80, 120, 200} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m, _ := proxiesModel(t, width, 30)
+			defer m.stopProxyTests()
 			g := dashboardGeometry(m.dashboardOptions())
-			_, all := m.proxiesBody(g.width)
-			seen := make(map[string]bool)
-			var want []hitRegion
-			for _, target := range all {
-				if !seen[target.ID] {
-					seen[target.ID] = true
-					want = append(want, target)
-				}
+			assertGeometry := func(phase string) {
+				t.Run(phase, func(t *testing.T) {
+					_, all := m.proxiesBody(g.width)
+					seen := make(map[string]bool)
+					var want []hitRegion
+					for _, target := range all {
+						if !seen[target.ID] {
+							seen[target.ID] = true
+							want = append(want, target)
+						}
+					}
+					var got []hitRegion
+					clear(seen)
+					for _, target := range m.proxyTargets(g.width, false) {
+						if !seen[target.ID] {
+							seen[target.ID] = true
+							got = append(got, target)
+						}
+					}
+					if !reflect.DeepEqual(got, want) {
+						t.Fatalf("keyboard target geometry differs from first mouse rectangles:\ngot %#v\nwant %#v", got, want)
+					}
+				})
 			}
-			var got []hitRegion
-			clear(seen)
-			for _, target := range m.proxyTargets(g.width, false) {
-				if !seen[target.ID] {
-					seen[target.ID] = true
-					got = append(got, target)
-				}
+			assertGeometry("untested")
+			if cmd := m.testProxyNode("PROXY", "AUTO"); cmd == nil {
+				t.Fatal("reference delay test did not start")
 			}
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("keyboard target geometry differs from first mouse rectangles:\ngot %#v\nwant %#v", got, want)
-			}
+			assertGeometry("testing")
+			m.acceptProxyNodeDelay(proxyNodeTestMessage(t, m, "PROXY", "AUTO", 123))
+			assertGeometry("result")
 		})
 	}
 }
