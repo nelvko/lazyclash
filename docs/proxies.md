@@ -55,7 +55,7 @@ DIRECT、REJECT 是普通有效候选项，REJECT 不作为界面操作错误标
 
 ## 延迟测试
 
-测速使用受管的本机认证控制 API，让 Mihomo 通过指定候选项访问固定测试目标。默认目标为 `https://www.gstatic.com/generate_204`，单次超时为 5 秒。每轮仅测试当前组，最多同时发起 4 项；不是整份配置的全量测试。DIRECT、REJECT、LoadBalance、Relay 以及无法确定单一出站的引用路径不生成虚构延迟。
+测速使用受管的本机认证控制 API，让 Mihomo 通过指定候选项访问固定测试目标。默认目标为 `https://www.gstatic.com/generate_204`，单次超时为 5 秒。每轮仅测试当前组，最多同时发起 4 项；不是整份配置的全量测试。内置 `DIRECT`、自定义 `type: direct` 节点，以及当前选中直连节点的引用组，都支持单项重测，也计入组测速。数值表示从运行 Mihomo 的机器直连测试目标的耗时。`REJECT`、`REJECT-DROP` 及无法确定单一出站的引用（例如 LoadBalance、Relay）显示 `—`。
 
 代理集合节点从 `GET /providers/proxies` 读取协议、UDP 支持和延迟历史。单节点重测和组测速都通过 `GET /providers/proxies/{集合}/{节点}/healthcheck` 测试集合成员。普通节点和可测速的引用组继续使用 `/proxies/{名称}/delay`。策略组只返回成员名称。多个来源有同名节点且无法确认归属时，卡片显示「类型不可用」，测速入口保持隐藏。
 

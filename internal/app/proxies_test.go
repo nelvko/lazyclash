@@ -16,10 +16,11 @@ import (
 )
 
 const delayProxyFixture = `{"proxies":{
-	"MAIN":{"type":"Selector","now":"AUTO","all":["AUTO","HK","DIRECT","REJECT","BALANCE","CYCLE"]},
+	"MAIN":{"type":"Selector","now":"AUTO","all":["AUTO","HK","DIRECT","LAN","LAN choice","REJECT","DROP","BALANCE","CYCLE"]},
 	"AUTO":{"type":"URLTest","now":"HK","all":["HK"]},
 	"HK":{"type":"Shadowsocks","udp":true},
-	"DIRECT":{"type":"Direct"},"REJECT":{"type":"Reject"},
+	"DIRECT":{"type":"Direct"},"LAN":{"type":"Direct"},"LAN choice":{"type":"Selector","now":"DIRECT","all":["DIRECT"]},
+	"REJECT":{"type":"Reject"},"DROP":{"type":"RejectDrop"},
 	"BALANCE":{"type":"LoadBalance","all":["HK"]},
 	"CYCLE":{"type":"Selector","now":"CYCLE","all":["CYCLE"]}
 }}`
@@ -44,7 +45,7 @@ const providerDelayDirectory = `{"providers":{
 func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
 	a, s := installedApp(t)
 	s.active = true
-	delayCalls := 0
+	var delayPath string
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path == "/proxies" {
 			return proxyTestResponse(r, delayProxyFixture), nil
@@ -52,8 +53,8 @@ func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
 		if r.URL.Path == "/providers/proxies" {
 			return proxyTestResponse(r, `{"providers":{}}`), nil
 		}
-		delayCalls++
-		if r.Method != http.MethodGet || (r.URL.Path != "/proxies/HK/delay" && r.URL.Path != "/proxies/AUTO/delay") {
+		delayPath = r.URL.Path
+		if r.Method != http.MethodGet {
 			t.Errorf("unexpected mutation or request: %s %s", r.Method, r.URL)
 		}
 		return proxyTestResponse(r, `{"delay":32}`), nil
@@ -64,10 +65,11 @@ func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
 	}{
 		{"MAIN", "HK", true}, {"MAIN", "AUTO", true}, {"AUTO", "HK", true},
 		{"missing", "HK", false}, {"AUTO", "DIRECT", false}, {"MAIN", "missing", false},
-		{"MAIN", "DIRECT", false}, {"MAIN", "REJECT", false}, {"MAIN", "BALANCE", false}, {"MAIN", "CYCLE", false},
+		{"MAIN", "DIRECT", true}, {"MAIN", "LAN", true}, {"MAIN", "LAN choice", true},
+		{"MAIN", "REJECT", false}, {"MAIN", "DROP", false}, {"MAIN", "BALANCE", false}, {"MAIN", "CYCLE", false},
 	} {
 		t.Run(tt.group+"/"+tt.node, func(t *testing.T) {
-			before := delayCalls
+			delayPath = ""
 			result, err := a.TestProxyDelay(t.Context(), tt.group, tt.node)
 			if (err == nil) != tt.ok {
 				t.Fatalf("result=%+v err=%v", result, err)
@@ -75,8 +77,12 @@ func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
 			if tt.ok && (result.State != "success" || result.Delay != 32) {
 				t.Fatalf("result=%+v", result)
 			}
-			if !tt.ok && delayCalls != before {
-				t.Fatal("invalid or untestable proxy reached delay endpoint")
+			wantPath := ""
+			if tt.ok {
+				wantPath = "/proxies/" + tt.node + "/delay"
+			}
+			if delayPath != wantPath {
+				t.Fatalf("delay endpoint = %q, want %q", delayPath, wantPath)
 			}
 		})
 	}
@@ -275,7 +281,7 @@ func TestSnapshotGroupsAndMetadataShareOneObservation(t *testing.T) {
 	if err != nil || snapshot.APIError != "" || proxyCalls != 1 {
 		t.Fatalf("snapshot=%+v calls=%d err=%v", snapshot, proxyCalls, err)
 	}
-	if len(snapshot.Groups) != 4 || len(snapshot.Proxies) != 7 || snapshot.Proxies["HK"].Type != "Shadowsocks" || !snapshot.Proxies["HK"].UDP {
+	if len(snapshot.Groups) != 5 || len(snapshot.Proxies) != 10 || snapshot.Proxies["HK"].Type != "Shadowsocks" || !snapshot.Proxies["HK"].UDP {
 		t.Fatalf("groups=%+v proxies=%+v", snapshot.Groups, snapshot.Proxies)
 	}
 	if groups := mihomo.ProxyGroups(snapshot.Proxies); len(groups) != len(snapshot.Groups) {

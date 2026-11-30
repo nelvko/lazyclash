@@ -201,7 +201,7 @@ func (b *proxiesPTYBackend) TestProxyDelay(ctx context.Context, group, node stri
 		return mihomo.ProxyDelay{State: "success", Delay: 777, Time: time.Now(), URL: "https://www.gstatic.com/generate_204"}, nil
 	case <-time.After(900 * time.Millisecond):
 	}
-	delay := map[string]int{"HK 01": 45, "HK 02": 38, "JP 01": 79, "JP 02": 92, "US 01": 211}[node]
+	delay := map[string]int{"HK 01": 45, "HK 02": 38, "JP 01": 79, "JP 02": 92, "US 01": 211, "DIRECT": 23}[node]
 	state := "success"
 	if node == "SG 01" {
 		state = "timeout"

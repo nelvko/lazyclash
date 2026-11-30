@@ -41,6 +41,16 @@ func (p Proxy) IsGroup() bool {
 	return false
 }
 
+// ProxyTypeSupportsDelay reports whether this type can have a single outbound
+// to test. For a group, callers must also resolve its selected member.
+func ProxyTypeSupportsDelay(kind string) bool {
+	switch strings.ToLower(kind) {
+	case "reject", "rejectdrop", "loadbalance", "relay":
+		return false
+	}
+	return true
+}
+
 func (c Client) Proxies(ctx context.Context) (map[string]Proxy, error) {
 	raw, err := c.request(ctx, http.MethodGet, "/proxies", nil)
 	if err != nil {

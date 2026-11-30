@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -110,8 +109,7 @@ func testableProxy(proxies map[string]mihomo.Proxy, members mihomo.ProxyMembers,
 	member := target
 	for {
 		p := member.Proxy
-		switch strings.ToLower(p.Type) {
-		case "direct", "reject", "rejectdrop", "loadbalance", "relay":
+		if !mihomo.ProxyTypeSupportsDelay(p.Type) {
 			return mihomo.ProxyMember{}, diagnostic.New("diagnostic.api.delayUnsupported", "this proxy does not have a single testable outbound route")
 		}
 		if !p.IsGroup() {

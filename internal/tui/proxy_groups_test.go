@@ -297,10 +297,10 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 func TestProxiesGroupHidesInapplicableTools(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	g := &m.snapshot.Groups[0]
-	for _, members := range [][]string{nil, {"DIRECT"}, {"DIRECT", "REJECT"}} {
+	for _, members := range [][]string{nil, {"REJECT"}, {"DIRECT"}, {"DIRECT", "REJECT"}} {
 		g.All = members
 		header := m.proxyGroupHeader(0, 130, m.proxyHeaderColumns())
-		if hasAction(header.targets, "proxies.test.0") || hasAction(header.targets, "proxies.sort.0") != (len(members) > 1) {
+		if hasAction(header.targets, "proxies.test.0") != (indexOf(members, "DIRECT") >= 0) || hasAction(header.targets, "proxies.sort.0") != (len(members) > 1) {
 			t.Fatalf("wrong group actions for %v: %+v", members, header.targets)
 		}
 	}
@@ -321,7 +321,7 @@ func TestProxiesUntestableGroupShortcutPreservesRunningTest(t *testing.T) {
 	}
 	t.Cleanup(m.stopProxyTests)
 	ctx, generation := m.proxies.testCtx, m.proxies.generation
-	m.snapshot.Groups[1].All = []string{"DIRECT", "REJECT"}
+	m.snapshot.Groups[1].All = []string{"REJECT"}
 	m.focus = "group.1"
 	m, _ = update(m, key("t"))
 	if ctx.Err() != nil || !m.proxies.testing || m.proxies.testGroup != "PROXY" || m.proxies.generation != generation {

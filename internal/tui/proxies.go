@@ -294,11 +294,7 @@ func (m *Model) proxyRoute(group, node string) proxyRoute {
 		if !reference {
 			member, exists := m.proxyMember(group, node)
 			route.provider = member.Provider
-			route.testable = valid && exists && !member.Proxy.IsGroup()
-			switch strings.ToLower(member.Proxy.Type) {
-			case "direct", "reject", "rejectdrop", "loadbalance", "relay":
-				route.testable = false
-			}
+			route.testable = valid && exists && !member.Proxy.IsGroup() && mihomo.ProxyTypeSupportsDelay(member.Proxy.Type)
 			break
 		}
 		if seen[node] {
@@ -306,7 +302,7 @@ func (m *Model) proxyRoute(group, node string) proxyRoute {
 			break
 		}
 		seen[node] = true
-		if g.Type == "LoadBalance" || g.Type == "Relay" {
+		if !mihomo.ProxyTypeSupportsDelay(g.Type) {
 			break
 		}
 		valid = valid && slices.Contains(g.All, g.Now)

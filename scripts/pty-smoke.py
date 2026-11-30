@@ -899,10 +899,10 @@ def main():
                     continue
                 if any("PROXY" in line and line.endswith("⌄") for line in terminal.screen.text().splitlines()):
                     raise AssertionError("Startup refresh collapsed the open proxy group\n" + terminal.screen.text())
-            for name in ("DIRECT", "REJECT"):
-                unmeasured = re.compile(r"(?<!\w)" + re.escape(name) + r"[ \t]+—(?:[ \t]|$)")
-                if not any(unmeasured.search(line) for line in terminal.screen.text().splitlines()):
-                    raise AssertionError("Missing unmeasured latency for " + name + "\n" + terminal.screen.text())
+            for name, delay in (("DIRECT", "Not tested"), ("REJECT", "—")):
+                label = re.compile(r"(?<!\w)" + name + r"[ \t]+" + re.escape(delay) + r"(?:[ \t]|$)")
+                if not any(label.search(line) for line in terminal.screen.text().splitlines()):
+                    raise AssertionError("Missing delay label for " + name + "\n" + terminal.screen.text())
             terminal.key(b"\x1b[C")  # REJECT in the second column
             terminal.wait("Enter Switch node")
             terminal.key(b"\r")

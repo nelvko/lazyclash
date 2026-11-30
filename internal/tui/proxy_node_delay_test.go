@@ -61,33 +61,37 @@ func runProxyNodeDelayCommand(t *testing.T, cmd tea.Cmd) proxyNodeDelayMsg {
 }
 
 func TestProxiesNodeDelayClickTestsOnlyItsNodeWithoutSelecting(t *testing.T) {
-	for _, group := range []string{"PROXY", "AUTO"} {
-		t.Run(group, func(t *testing.T) {
+	for _, tc := range []struct{ group, node string }{{"PROXY", "HK 01"}, {"AUTO", "HK 01"}, {"PROXY", "DIRECT"}} {
+		group, node := tc.group, tc.node
+		t.Run(group+"/"+node, func(t *testing.T) {
 			m, original := proxiesModel(t, 160, 50)
 			backend := &proxyNodeDelayFixture{proxiesPTYBackend: original}
 			m.backend = backend
 			setProxyTestGroup(&m, group)
 			gi, selected, _ := m.proxyGroup(group)
-			ni := indexOf(selected.All, "HK 01")
+			ni := indexOf(selected.All, node)
 			m.focus = fmt.Sprintf("group.%d", gi)
 			m.sortProxies("delay")
 			beforeOrder := m.proxyMembers(selected)
 			m.layout()
 			beforeExpansion := cloneProxyExpansion(m.proxies.expanded)
 			id := fmt.Sprintf("proxies.delay.%d.%d", gi, ni)
+			if !hasAction(m.contentTargets(), id) {
+				t.Fatalf("keyboard navigation omits delay action %s for %s", id, node)
+			}
 			m, cmd := click(m, findTarget(t, m, id))
 			if cmd == nil || m.busy || m.proxies.testing || m.proxies.pendingNode != "" || backend.selections != 0 || m.focus != id || !reflect.DeepEqual(m.proxies.expanded, beforeExpansion) {
 				t.Fatalf("delay click selected a node or changed the group: focus=%s pending=%s expanded=%+v", m.focus, m.proxies.pendingNode, m.proxies.expanded)
 			}
 			defer m.stopProxyTests()
-			if len(m.proxies.nodeTests.running) != 1 || m.proxyNodeTestState(group, "HK 01") != "testing" {
+			if len(m.proxies.nodeTests.running) != 1 || m.proxyNodeTestState(group, node) != "testing" {
 				t.Fatal("delay click did not start exactly one node measurement")
 			}
 			m, _ = update(m, runProxyNodeDelayCommand(t, cmd))
-			if len(backend.calls) != 1 || backend.calls[0].group != group || backend.calls[0].node != "HK 01" || backend.selections != 0 {
+			if len(backend.calls) != 1 || backend.calls[0].group != group || backend.calls[0].node != node || backend.selections != 0 {
 				t.Fatalf("delay click called another backend operation: calls=%+v selections=%d", backend.calls, backend.selections)
 			}
-			if result := m.proxyDelay(group, "HK 01").result; result.State != "success" || result.Delay != 57 || m.proxyNodeTestState(group, "HK 01") != "" {
+			if result := m.proxyDelay(group, node).result; result.State != "success" || result.Delay != 57 || m.proxyNodeTestState(group, node) != "" {
 				t.Fatalf("single-node completion did not update its result: %+v", result)
 			}
 			_, observed, _ := m.proxyGroup(group)
@@ -182,13 +186,11 @@ func TestProxiesNodeDelayTimeoutDoesNotUnderlineOnHoverOrFocus(t *testing.T) {
 }
 
 func TestProxiesNodeDelayDisabledSlotsAreInertAndKeepOuterPadding(t *testing.T) {
-	for _, state := range []string{"direct", "reject", "unsupported", "busy", "quitting", "unavailable"} {
+	for _, state := range []string{"reject", "unsupported", "busy", "quitting", "unavailable"} {
 		t.Run(state, func(t *testing.T) {
 			m, backend := proxiesModel(t, 160, 40)
 			ni := 1
 			switch state {
-			case "direct":
-				ni = indexOf(m.snapshot.Groups[0].All, "DIRECT")
 			case "reject":
 				ni = indexOf(m.snapshot.Groups[0].All, "REJECT")
 			case "unsupported":
@@ -277,7 +279,7 @@ func TestProxiesNodeDelayReusesGroupWorkAndPrioritizesQueuedNode(t *testing.T) {
 	groupGeneration := m.proxies.generation
 	m.testProxyNode("PROXY", "HK 01")
 	m.testProxyNode("PROXY", "US 01")
-	if m.proxies.generation != groupGeneration || len(m.proxies.nodeTests.running) != 0 || len(m.proxies.nodeTests.queue) != 0 || len(m.proxies.queue) != 2 || m.proxies.queue[0].node != "US 01" {
+	if m.proxies.generation != groupGeneration || len(m.proxies.nodeTests.running) != 0 || len(m.proxies.nodeTests.queue) != 0 || len(m.proxies.queue) != 3 || m.proxies.queue[0].node != "US 01" {
 		t.Fatalf("node click duplicated existing group work or ignored queue priority: groupQueue=%+v nodeQueue=%+v", m.proxies.queue, m.proxies.nodeTests.queue)
 	}
 }
@@ -352,7 +354,7 @@ func TestProxiesNodeDelayOldQueuedPathDoesNotHideNewMeasurement(t *testing.T) {
 	defer m.stopProxyTests()
 	m.snapshot.Groups[1].Now = "HK 01"
 	m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 57}, path: m.proxyPathKey("PROXY", "AUTO")}
-	if label, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57 ms" || len(m.proxies.queue) != 2 {
+	if label, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57 ms" || len(m.proxies.queue) != 3 {
 		t.Fatalf("an old queued path concealed the current path's measurement: label=%q queue=%+v", label, m.proxies.queue)
 	}
 }

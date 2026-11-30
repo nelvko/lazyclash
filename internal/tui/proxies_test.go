@@ -1189,7 +1189,7 @@ func TestProxiesDelaySchedulerIsBoundedAndKeepsFocus(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.focus = "node.0.1"
 	cmd := m.testProxyGroup()
-	if cmd == nil || !m.proxies.testing || len(m.proxies.inflight) != 4 || len(m.proxies.queue) != 2 || m.proxies.total != 6 {
+	if cmd == nil || !m.proxies.testing || len(m.proxies.inflight) != 4 || len(m.proxies.queue) != 3 || m.proxies.total != 7 {
 		t.Fatalf("unexpected bounded test queue: inflight=%d queue=%d total=%d", len(m.proxies.inflight), len(m.proxies.queue), m.proxies.total)
 	}
 	for m.proxies.testing {
@@ -1206,8 +1206,11 @@ func TestProxiesDelaySchedulerIsBoundedAndKeepsFocus(t *testing.T) {
 			t.Fatal("delay completion exceeded concurrency or changed focus/selection")
 		}
 	}
-	if m.proxies.completed != 6 || m.proxies.testStatus != "done" || m.proxies.cancel != nil || len(m.proxies.results) != 6 {
+	if m.proxies.completed != 7 || m.proxies.testStatus != "done" || m.proxies.cancel != nil || len(m.proxies.results) != 7 {
 		t.Fatalf("batch did not finish cleanly: %+v", m.proxies)
+	}
+	if label, _ := m.proxyDelayLabel("PROXY", "DIRECT"); label != "44 ms" {
+		t.Fatalf("group test left DIRECT with delay %q", label)
 	}
 }
 
@@ -1250,14 +1253,15 @@ func TestProxiesCanceledOrChangedTestsCannotPublishLateResults(t *testing.T) {
 
 func TestProxiesUntestableRoutesAndHistoricalFailuresStayHonest(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	for _, node := range []string{"DIRECT", "REJECT", "BALANCE", "EMPTY", "missing"} {
+	for _, node := range []string{"REJECT", "BALANCE", "CHAIN", "EMPTY", "missing"} {
 		if m.proxyTestable("PROXY", node) {
 			t.Fatalf("untestable route %q was enabled", node)
 		}
 	}
+	m.snapshot.Groups[1].All = append(m.snapshot.Groups[1].All, "DIRECT")
 	m.snapshot.Groups[1].Now = "DIRECT"
-	if m.proxyTestable("PROXY", "AUTO") {
-		t.Fatal("a selector pointing to DIRECT was testable")
+	if !m.proxyTestable("PROXY", "AUTO") {
+		t.Fatal("a group pointing to its DIRECT member was not testable")
 	}
 	m.snapshot.Groups[1].Now = "AUTO"
 	if m.proxyTestable("PROXY", "AUTO") {

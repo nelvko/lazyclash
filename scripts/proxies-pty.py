@@ -753,21 +753,22 @@ def exercise(preview, binary, output, language, profile, args):
         header_row = group_header(terminal, "PROXY")[1]
         first_card = candidate_position(terminal, before[0])
         terminal.key(b"t")
-        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6), "missing inline group progress")
+        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline group progress")
         assert group_header(terminal, "PROXY")[1] == header_row and candidate_position(terminal, before[0]) == first_card, "starting a measurement shifted its heading or cards"
         terminal.key(b"t")
-        wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 6), "measurement did not cancel")
+        wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 7), "measurement did not cancel")
         end = time.monotonic() + 0.25
         while time.monotonic() < end:
             terminal.read(0.05)
         assert "777 ms" not in terminal.screen.text(), "canceled result reached current view"
         preview.capture(terminal, output, "measurement-canceled", args)
         terminal.key(b"t")
-        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6), "missing inline progress after retry")
-        wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 6), "measurement did not finish")
+        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline progress after retry")
+        wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 7), "measurement did not finish")
         terminal.wait("211 ms")
         terminal.wait(words["proxies.timeout"])
-        completed_label = words["proxies.test.done"] % (6, 6)
+        wait_delay(terminal, "DIRECT", "23 ms")
+        completed_label = words["proxies.test.done"] % (7, 7)
         wait_until(terminal, lambda: group_has_action(terminal, "PROXY", completed_label), "completed measurement count left the group header")
         terminal.settle()
         after = candidate_order(terminal)
@@ -1041,7 +1042,7 @@ def exercise_groups(preview, binary, output, args):
         terminal.settle()
         group_action(terminal, "PROXY", TEST_GROUP_ICON)
         terminal.wait(group_label)
-        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6) and "HK 02" in candidate_order(terminal),
+        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7) and "HK 02" in candidate_order(terminal),
                    "starting the group test did not reveal its members and progress")
         assert proxy_header_positions(terminal, words)[3] < group_header(terminal, "PROXY")[1], "narrow group heading is missing from the member view"
         assert words["proxies.collapse_all"] not in terminal.screen.text(), "narrow member view has a collapse-all action"
@@ -1049,7 +1050,7 @@ def exercise_groups(preview, binary, output, args):
         terminal.key(b"\x1b")
         terminal.settle()
         assert group_label not in terminal.screen.text() and group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "leaving the member view kept its group label or expansion"
-        completed = words["proxies.test.done"] % (6, 6)
+        completed = words["proxies.test.done"] % (7, 7)
         wait_until(terminal, lambda: group_has_action(terminal, "PROXY", completed), "returning to the directory interrupted the group test")
 
         terminal.resize(200, 50)
@@ -1076,9 +1077,9 @@ def exercise_groups(preview, binary, output, args):
 
         wait_until(terminal, lambda: group_has_action(terminal, "PROXY", TEST_GROUP_ICON), "previous test result did not clear from PROXY")
         group_action(terminal, "PROXY", TEST_GROUP_ICON)
-        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6), "PROXY test did not start")
+        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "PROXY test did not start")
         group_action(terminal, "AUTO", TEST_GROUP_ICON)
-        wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4) and not group_progress(terminal, words, "PROXY", 6), "cross-group testing did not transfer the active round")
+        wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4) and not group_progress(terminal, words, "PROXY", 7), "cross-group testing did not transfer the active round")
         preview.capture(terminal, output, "cross-group-testing", args)
         wait_until(terminal, lambda: group_has_action(terminal, "AUTO", words["proxies.test.done"] % (4, 4)), "AUTO testing did not finish")
         terminal.settle()
@@ -1087,7 +1088,7 @@ def exercise_groups(preview, binary, output, args):
         collapse_all(terminal, words)
         heading_y = group_header(terminal, "PROXY")[1]
         group_action(terminal, "PROXY", TEST_GROUP_ICON)
-        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 6) and "US 01" in candidate_order(terminal),
+        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7) and "US 01" in candidate_order(terminal),
                    "testing the folded group did not reveal its nodes and progress")
         _, test_y, _, test_heading = group_header(terminal, "PROXY")
         assert test_y == heading_y and test_heading.rstrip().endswith(DISCLOSURE_EXPANDED), "testing did not expand the group in place"
@@ -1162,9 +1163,12 @@ def exercise_node_delay(preview, binary, output, args):
             click_delay(terminal, "AUTO")
             wait_delay(terminal, "AUTO", words["proxies.testing"])
             wait_delay(terminal, "AUTO", words["proxies.test_failed"])
-        for name in ("DIRECT", "REJECT"):
-            assert delay_label(terminal, name) == "—", "built-in has a testable delay"
-            click_delay(terminal, name)
+        wait_delay(terminal, "DIRECT", words["proxies.not_tested"])
+        click_delay(terminal, "DIRECT")
+        wait_delay(terminal, "DIRECT", words["proxies.testing"])
+        wait_delay(terminal, "DIRECT", "23 ms")
+        assert delay_label(terminal, "REJECT") == "—", "REJECT has a testable delay"
+        click_delay(terminal, "REJECT")
         terminal.settle()
         assert chosen(terminal, "AUTO"), "delay click changed the selected proxy"
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "reference delay click entered its group"
@@ -1174,11 +1178,11 @@ def exercise_node_delay(preview, binary, output, args):
         preview.capture(terminal, output, "right-aligned-retested-values-failed-reference", args)
         terminal.exit()
         calls = json.loads(report.read_text())
-        assert calls["requests"] == {"PROXY/HK 01": 2, "PROXY/US 01": 1, "PROXY/AUTO": 2}, calls
-        assert calls["tests"] == 5 and calls["canceled"] == 0 and calls["max_tests"] == 1, calls
+        assert calls["requests"] == {"PROXY/HK 01": 2, "PROXY/US 01": 1, "PROXY/AUTO": 2, "PROXY/DIRECT": 1}, calls
+        assert calls["tests"] == 6 and calls["canceled"] == 0 and calls["max_tests"] == 1, calls
         assert calls["selections"] == 0 and calls["modes"] == 0 and calls["selected"]["PROXY"] == "AUTO", calls
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS independent node-delay fixture: right-aligned values/statuses, repeat test, untested/failed actions, reference isolation, inert built-ins; " + json.dumps(calls, ensure_ascii=False), flush=True)
+        print("PASS independent node-delay fixture: right-aligned values/statuses, repeat test, untested/failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)
     except Exception:
         (output / "failed.txt").write_text(terminal.screen.text() + "\n")
         (output / "failed.ansi").write_bytes(terminal.raw)

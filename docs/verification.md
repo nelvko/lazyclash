@@ -210,6 +210,12 @@ Linux/arm64 上隔离的 Mihomo/systemd 实例验证了静置时秒数递增、�
 
 专用 Linux/arm64 虚拟机中，真实 Mihomo/systemd 实例从「刚刚启动」跨过第一分钟，外部重启后 PID 变化，概览重新显示「刚刚启动」。真实启停、启动失败回读、终端缩放与临时服务清理均通过。Go 回归另覆盖整小时和整天的边界、过期观测、未知 PID、缺失或未来的启动时间。记录位于 `.test-artifacts/core-quiet-overview/`。
 
+## 直连节点延迟测试（2026-11-30）
+
+Debian/arm64 上使用 Mihomo v1.19.33 验证了内置 `DIRECT`、自定义直连节点、选中 `DIRECT` 的 Selector 和 Inline 集合中的直连节点。通过 `App.TestProxyDelay` 发起请求，在测试环境将目标替换为本地 HTTP 204 服务。四种路径均返回了延迟，当前节点选择保持原值，`REJECT` 未向目标发起请求。
+
+160×45 中文真彩 PTY 使用内存测试后端。点击 `DIRECT` 的「未测试」后显示「测试中」，再显示夹具返回的 23 ms。整组测速包含 `DIRECT`，8 个成员中有 7 项参与测试，`REJECT` 显示 `—`。[整组测速截图](../.test-artifacts/proxy-direct-latency/pty/zh-Hans/truecolor/measurement-complete.png)
+
 ## 代理组吸顶与折叠组测速（2026-11-30）
 
 在 120×25 和 160×40 真彩终端中，滚动展开组后，组头各列保留原来的位置。可以在吸顶组头打开排序菜单并按 Esc 返回，搜索框保持在组头上方。Go 测试另核对了新组顶出旧组时的点击范围，以及按 ↑ 时焦点节点在组头下方完整可见。[120×25 吸顶组头](../.test-artifacts/proxy-sticky-heading/directory/multi-group/sticky-scrolled-120x25.png) · [160×40 搜索与吸顶](../.test-artifacts/proxy-sticky-heading/search/zh-Hans/search-pinned-with-sticky-group.png)
