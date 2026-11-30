@@ -392,14 +392,14 @@ func (m *Model) proxyDelayLabel(group, node string) (string, string) {
 	}
 	switch m.proxyNodeTestState(group, node) {
 	case "testing":
-		return m.tr("proxies.testing"), accent
+		return m.proxies.spinner.View(), accent
 	case "queued":
 		return m.tr("proxies.queued"), muted
 	}
 	if m.proxies.testing {
 		key, path := proxyResultKey(group, node), m.proxyPathKey(group, node)
 		if m.proxies.inflight[key] && m.proxies.inflightPaths[key] == path {
-			return m.tr("proxies.testing"), accent
+			return m.proxies.spinner.View(), accent
 		}
 		for _, target := range m.proxies.queue {
 			if target.group == group && target.node == node && target.path == path {
@@ -420,7 +420,7 @@ func (m *Model) proxyDelayLabel(group, node string) (string, string) {
 	case "failed":
 		return m.tr("proxies.test_failed"), errorColor
 	default:
-		return m.tr("proxies.not_tested"), muted
+		return iconTestAll, accent
 	}
 }
 
@@ -469,9 +469,6 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 	// the cells it displays, and the summary has its own width budget.
 	testable := m.proxyTestable(group.Name, node)
 	layout.value, layout.color = m.proxyDelayLabel(group.Name, node)
-	if !testable {
-		layout.value = "—"
-	}
 	if m.busy && m.proxies.pendingGroup == group.Name && m.proxies.pendingNode == node {
 		layout.value, layout.color = m.tr("proxies.switching"), accent
 	}

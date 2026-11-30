@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -44,6 +45,7 @@ type proxiesState struct {
 	inflight                   map[string]bool
 	inflightPaths              map[string]string
 	nodeTests                  proxyNodeTests
+	spinner                    spinner.Model
 	completed, total           int
 	passed, timeouts, failures int
 	testGroup                  string
@@ -86,7 +88,7 @@ func newProxiesState() proxiesState {
 	search.CharLimit = 512
 	search.SetVirtualCursor(false)
 	styleInput(&search, inputBackground, false)
-	return proxiesState{search: search, expanded: make(map[string]bool), sorts: make(map[string]string), order: make(map[string][]string), results: make(map[string]proxyMeasurement)}
+	return proxiesState{search: search, spinner: spinner.New(spinner.WithSpinner(spinner.MiniDot)), expanded: make(map[string]bool), sorts: make(map[string]string), order: make(map[string][]string), results: make(map[string]proxyMeasurement)}
 }
 
 func (m *Model) proxiesReady() bool {
@@ -902,6 +904,11 @@ func indexOf(values []string, value string) int {
 		}
 	}
 	return -1
+}
+
+func (m *Model) proxyTestsRunning() bool {
+	return m.page == "proxies" && !m.busy && !m.quitting &&
+		(len(m.proxies.inflight) > 0 || len(m.proxies.nodeTests.running) > 0)
 }
 
 func (m *Model) stopProxyTests() {

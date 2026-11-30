@@ -37,7 +37,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 		delay        int
 		emphasized   string
 	}{
-		{name: "untested", emphasized: proxyNodeEmphasizedMeta},
+		{name: "untested", emphasized: proxyNodeEmphasizedBlue},
 		{name: "fast", result: "success", delay: 149, emphasized: proxyNodeEmphasizedFast},
 		{name: "slow", result: "success", delay: 150, emphasized: proxyNodeEmphasizedSlow},
 		{name: "timeout", result: "timeout", emphasized: proxyNodeEmphasizedError},

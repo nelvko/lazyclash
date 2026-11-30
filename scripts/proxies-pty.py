@@ -24,6 +24,7 @@ ENTER_PROXY_GROUP = "→"
 LOCATE_CURRENT_ICON = "⌖"
 SORT_GROUP_ICONS = {"default": "≡", "delay": "ms", "name": "A-Z"}
 TEST_GROUP_ICON = "⚡︎"
+MINI_DOT_SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
 CARD_INSET = 2
 GROUP_TRAILING = re.compile(rf"(?P<count>\d+)[ \t]+(?P<icon>[{GROUP_ICONS}])[ \t]*$")
@@ -486,6 +487,29 @@ def wait_delay(terminal, name, expected):
     wait_until(terminal, ready, "delay did not become %r for %s" % (expected, name))
 
 
+def delay_spinner_frame(terminal, name):
+    _, y, right = card_bounds(terminal, name)
+    frame = terminal.screen.cells[y][right - CARD_INSET - 1]
+    assert len(frame) == 1 and frame in MINI_DOT_SPINNER_FRAMES, "%s has no MiniDot spinner: %r" % (name, frame)
+    delay_position(terminal, name, frame)
+    return frame
+
+
+def wait_delay_spinner(terminal, name, previous=None):
+    frame = None
+
+    def ready():
+        nonlocal frame
+        try:
+            frame = delay_spinner_frame(terminal, name)
+        except AssertionError:
+            return False
+        return frame != previous
+
+    wait_until(terminal, ready, "%s did not display a new MiniDot spinner frame" % name, timeout=3)
+    return frame
+
+
 def click_delay(terminal, name, label):
     terminal.settle()
     x, y, right = delay_position(terminal, name, label)
@@ -813,13 +837,15 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "measurement-canceled", args)
         terminal.key(b"t")
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline progress after retry")
-        testing, queued = words["proxies.testing"], words["proxies.queued"]
-        delay_position(terminal, "HK 01", testing)
-        delay_position(terminal, "HK 02", testing)
-        delay_position(terminal, "DIRECT", queued)
+        queued = words["proxies.queued"]
+        first_frame = wait_delay_spinner(terminal, "HK 01")
+        wait_delay_spinner(terminal, "HK 01", previous=first_frame)
+        wait_delay(terminal, "DIRECT", queued)
+        frame = delay_spinner_frame(terminal, "HK 01")
+        other_frame = delay_spinner_frame(terminal, "HK 02")
         if profile != "no-color":
-            assert_delay_color(terminal, "HK 01", testing, terminal_color(preview, profile, "b8cfec", 153))
-            assert_delay_color(terminal, "HK 02", testing, terminal_color(preview, profile, "85b3e0", 110))
+            assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
+            assert_delay_color(terminal, "HK 02", other_frame, terminal_color(preview, profile, "85b3e0", 110))
             assert_delay_color(terminal, "DIRECT", queued, terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "measurement-running", args)
         wait_group_finished(terminal, words, "PROXY")
@@ -1328,12 +1354,13 @@ def exercise_node_delay(preview, binary, output, args):
         open_group(terminal, "PROXY")
         terminal.wait("Hysteria2")
         terminal.settle()
-        untested, testing = words["proxies.not_tested"], words["proxies.testing"]
+        untested = TEST_GROUP_ICON
         failed, queued = words["proxies.test_failed"], words["proxies.queued"]
         values = {"AUTO": untested, "HK 01": "42 ms", "HK 02": "36 ms", "JP 01": "81 ms",
                   "SG 01": untested, "US 01": untested, "DIRECT": untested, "REJECT": "—"}
         for name, label in values.items():
             delay_position(terminal, name, label)
+        assert_delay_color(terminal, "SG 01", untested, terminal_color(preview, profile, "85b3e0", 110))
         preview.capture(terminal, output, "edge-aligned-initial-values-statuses", args)
 
         # Blank cells beside actions belong to the selected card.
@@ -1349,22 +1376,26 @@ def exercise_node_delay(preview, binary, output, args):
         # Existing and new values use the same independent, repeatable action.
         for expected in ("45 ms", "46 ms"):
             click_delay(terminal, "HK 01", values["HK 01"])
-            wait_delay(terminal, "HK 01", testing)
+            first_frame = wait_delay_spinner(terminal, "HK 01")
+            if expected == "45 ms":
+                wait_delay_spinner(terminal, "HK 01", previous=first_frame)
+                delay_position(terminal, "AUTO", untested)
+                preview.capture(terminal, output, "individual-test-spinner", args)
             wait_delay(terminal, "HK 01", expected)
             values["HK 01"] = expected
         click_delay(terminal, "US 01", untested)
-        wait_delay(terminal, "US 01", testing)
+        wait_delay_spinner(terminal, "US 01")
         wait_delay(terminal, "US 01", "211 ms")
         values["US 01"] = "211 ms"
 
         # A reference's delay retries failures without browsing or selecting it.
         for _ in range(2):
             click_delay(terminal, "AUTO", values["AUTO"])
-            wait_delay(terminal, "AUTO", testing)
+            wait_delay_spinner(terminal, "AUTO")
             wait_delay(terminal, "AUTO", failed)
             values["AUTO"] = failed
         click_delay(terminal, "DIRECT", untested)
-        wait_delay(terminal, "DIRECT", testing)
+        wait_delay_spinner(terminal, "DIRECT")
         wait_delay(terminal, "DIRECT", "23 ms")
         values["DIRECT"] = "23 ms"
         click_delay(terminal, "REJECT", values["REJECT"])
@@ -1382,7 +1413,7 @@ def exercise_node_delay(preview, binary, output, args):
             x, y, right = delay_position(terminal, name, values[name])
             click_cell(terminal, (x + right) // 2, y)
         hover_cell(terminal, 0, 0)
-        wait_delay(terminal, "AUTO", queued)
+        wait_delay(terminal, "DIRECT", queued)
         assert_delay_color(terminal, "AUTO", queued, terminal_color(preview, profile, "cfd5df", 188))
         assert_delay_color(terminal, "DIRECT", queued, terminal_color(preview, profile, "a9afbc", 249))
         preview.capture(terminal, output, "individual-tests-queued", args)
@@ -1395,7 +1426,7 @@ def exercise_node_delay(preview, binary, output, args):
         assert calls["tests"] == 12 and calls["canceled"] == 0 and calls["max_tests"] == 4, calls
         assert calls["selections"] == 0 and calls["modes"] == 0 and calls["selected"]["PROXY"] == "AUTO", calls
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS independent node-delay fixture: edge-aligned values/statuses, repeat test, untested/failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)
+        print("PASS independent node-delay fixture: edge-aligned values/statuses, lightning and animated spinner, repeat test, failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)
     except Exception:
         (output / "failed.txt").write_text(terminal.screen.text() + "\n")
         (output / "failed.ansi").write_bytes(terminal.raw)

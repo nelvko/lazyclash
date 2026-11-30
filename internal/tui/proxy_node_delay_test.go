@@ -111,7 +111,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 				proxy := m.snapshot.Proxies["HK 01"]
 				proxy.History = nil
 				m.snapshot.Proxies["HK 01"] = proxy
-				expected := m.tr("proxies.not_tested")
+				expected := iconTestAll
 				switch state {
 				case "success", "timeout", "failed":
 					m.proxies.results[proxyResultKey("PROXY", "HK 01")] = proxyMeasurement{result: mihomo.ProxyDelay{State: state, Delay: 57}, path: m.proxyPathKey("PROXY", "HK 01")}
@@ -124,7 +124,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					}
 				case "testing":
 					m.testProxyNode("PROXY", "HK 01")
-					expected = m.tr("proxies.testing")
+					expected = m.proxies.spinner.View()
 				case "queued":
 					for _, node := range []string{"AUTO", "HK 02", "JP 01", "US 01", "HK 01"} {
 						m.testProxyNode("PROXY", node)

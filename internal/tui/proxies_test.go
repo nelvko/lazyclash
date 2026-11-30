@@ -427,7 +427,7 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 		}
 	}
 
-	delay := m.tr("proxies.not_tested")
+	delay := iconTestAll
 	nameRow, metaRow := ansi.Strip(card.lines[1]), ansi.Strip(card.lines[2])
 	if !strings.HasPrefix(nameRow, "▌›AUTO") || !strings.HasSuffix(nameRow, " "+delay+"  ") {
 		t.Fatalf("name and delay lost their left and right alignment: %q", nameRow)
@@ -1063,7 +1063,7 @@ func TestProxiesReferencedGroupHistoryDoesNotSurviveRouteChanges(t *testing.T) {
 	if result := m.proxyDelay("PROXY", "AUTO").result; result.State != "" {
 		t.Fatalf("old core group history described a newly selected route: %+v", result)
 	}
-	if label, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != m.tr("proxies.not_tested") {
+	if label, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != iconTestAll {
 		t.Fatalf("changed group route did not become untested: %q", label)
 	}
 	if leaf := m.proxyDelay("PROXY", "HK 01").result; leaf.State != "success" || leaf.Delay != 42 {

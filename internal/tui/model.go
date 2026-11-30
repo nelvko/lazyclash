@@ -427,6 +427,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	previousPage, initialFocus := m.page, m.focus
+	wasProxyTesting := m.proxyTestsRunning()
 	switch v := msg.(type) {
 	case tooltipDelayMsg:
 		if !m.tooltip.showAfterDelay(v) {
@@ -780,6 +781,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = waitProgress(v.ctx, v.updates)
 		}
 	case spinner.TickMsg:
+		if v.ID == m.proxies.spinner.ID() {
+			if m.proxyTestsRunning() {
+				m.proxies.spinner, cmd = m.proxies.spinner.Update(v)
+				if cmd != nil {
+					m.renderLayout()
+				}
+			}
+			return m, cmd
+		}
 		if m.busy {
 			m.spinner, cmd = m.spinner.Update(v)
 		}
@@ -1296,6 +1306,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if _, keyboard := msg.(tea.KeyPressMsg); keyboard && m.focus != initialFocus {
 		m.tooltip.focusRequest = m.focus
+	}
+	if !wasProxyTesting && m.proxyTestsRunning() {
+		// A fresh spinner ignores ticks left over from an earlier run.
+		m.proxies.spinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
+		cmd = tea.Batch(cmd, m.proxies.spinner.Tick)
 	}
 	m.layout()
 	intro := m.syncLogoIntro()
