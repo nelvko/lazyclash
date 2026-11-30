@@ -88,7 +88,10 @@ def assert_proxy_header(terminal, words, direct=False):
     rows = terminal.screen.text().splitlines()
     _, modes, provider, bottom = proxy_header_positions(terminal, words)
     header = "\n".join(rows[:bottom + 1])
-    assert words["dashboard.page.proxies"] in header, "proxy header lost its page title"
+    title = words["dashboard.page.proxies"]
+    assert title in header, "proxy header lost its page title"
+    if terminal.screen.columns == 80:
+        assert f"lazyClash ▎ {title}" in header, "compact proxy title lost the marker or retained the slash"
     assert words["header.refresh"] not in header and "↻" not in header, "proxy header retained a manual refresh action"
     assert not re.search(r"\b\d+\s+groups\b|\d+\s*个代理组", header), "proxy header retained the group total"
     assert words["proxies.search_placeholder"] not in terminal.screen.text(), "browsing the directory opened search"

@@ -270,7 +270,7 @@ def verify(binary, output, size, profile, png):
     with tempfile.TemporaryDirectory(prefix="lazyclash-logo-intro-") as temporary:
         terminal = spawn(binary, size, Path(temporary) / "home", profile)
         try:
-            ready(terminal, size)
+            ready(terminal, size, "Profiles")
             baseline = observe(terminal, size, 1.9, "entrance", records)
             entrance = [record for record in records if record["phase"] == "entrance"]
             vectors = [tuple(tuple(color) if color is not None else None for color in record["foreground"])
@@ -359,15 +359,15 @@ def verify_compact_start(binary, output, baseline, profile):
     with tempfile.TemporaryDirectory(prefix="lazyclash-logo-intro-compact-") as temporary:
         terminal = spawn(binary, (80, 24), Path(temporary) / "home", profile)
         try:
-            terminal.wait("Overview")
-            # Compact layouts retain a static wordmark in the page title.
-            # Its suffix is " / Overview", so sidebar-only tail checks do not apply.
+            terminal.wait(f"{LOGO} ▎ Profiles")
+            # The marker and page title share the static wordmark's row.
+            # Sidebar-only tail checks do not apply.
             origin = next((x, y) for y, row in enumerate(terminal.screen.cells[:2])
                           for x in range(terminal.screen.columns - len(LOGO) + 1)
                           if "".join(row[x:x + len(LOGO)]) == LOGO)
             observe(terminal, (80, 24), 1.3, "compact-start", records, baseline, origin, False)
             terminal.resize(160, 45)
-            ready(terminal, (160, 45))
+            ready(terminal, (160, 45), "Profiles")
             observe(terminal, (160, 45), 1.4, "compact-start-then-expand", records, baseline)
             (output / "expanded.txt").write_text(terminal.screen.text() + "\n")
             terminal.exit()

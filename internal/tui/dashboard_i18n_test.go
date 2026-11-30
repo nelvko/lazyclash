@@ -49,6 +49,23 @@ func TestLocalizedDashboardPreservesCanvasAndActions(t *testing.T) {
 	}
 }
 
+func TestCompactDashboardJoinsBrandAndLocalizedPageTitle(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		locale := i18n.New(language)
+		for _, height := range []int{24, 6} {
+			for _, page := range navPages() {
+				o := dashboardOptions{Locale: locale, Width: 100, Height: height, Page: page}
+				screen, _, _ := renderDashboard(o)
+				header := ansi.Strip(strings.Split(screen, "\n")[dashboardGeometry(o).headerY])
+				want := "lazyClash ▎ " + pageTitle(page, locale)
+				if !strings.Contains(header, want) {
+					t.Errorf("%s/%s at height %d: expected %q in header, got %q", language, page, height, want, header)
+				}
+			}
+		}
+	}
+}
+
 func TestLanguageDropdownUsesCurrentNativeNameAndDisplayCellHit(t *testing.T) {
 	for language, label := range map[string]string{i18n.English: "English ▾", i18n.Chinese: "简体中文 ▾"} {
 		for _, width := range []int{20, 30, 56, 80} {

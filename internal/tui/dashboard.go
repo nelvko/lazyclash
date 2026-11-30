@@ -169,7 +169,7 @@ func dashboardHeaderTitle(o dashboardOptions, g dashboardLayout, page string) (i
 		return g.headerX, page
 	}
 	if o.Width >= 50 {
-		page = logoText(bg, o.Dim) + " / " + page
+		page = logoText(bg, o.Dim) + " " + page
 	}
 	return max(12, g.headerX), page
 }
@@ -210,7 +210,7 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 		themed(lipgloss.NewStyle().Bold(true).Render(pageTitle(o.Page, o.Locale)), pageTitleForeground, bg, o.Dim)
 	if o.Height < 7 || o.Width < 20 {
 		o.tooltips.dismiss()
-		put(0, 0, dashboardTitle(o, logoText(bg, o.Dim)+" / "+pageText, pageText, o.Width))
+		put(0, 0, dashboardTitle(o, logoText(bg, o.Dim)+" "+pageText, pageText, o.Width))
 		if o.Height > 1 {
 			put(0, o.Height-1, themed(cellPad(tr("dashboard.menuCompact"), o.Width), muted, shellBackground, o.Dim))
 			add(hitRegion{ID: "menu", X: 0, Y: o.Height - 1, W: min(ansi.StringWidth(tr("dashboard.menu")), o.Width), H: 1})
