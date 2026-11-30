@@ -61,9 +61,11 @@ func (m *Model) focusTargets() []hitRegion {
 			controls = append(controls, target)
 		}
 	}
-	// The install form and the empty profile library already have actionable
-	// controls. A synthetic list stop would interrupt their field tab order.
-	controlsOnly := m.page == "overview" && m.inlineInstallVisible() || m.page == "profiles" && m.snapshotReady
+	// The install form, empty profile library and proxy search already have
+	// actionable controls. Skip the synthetic list stop when no rows remain.
+	controlsOnly := m.page == "overview" && m.inlineInstallVisible() ||
+		m.page == "profiles" && m.snapshotReady ||
+		m.page == "proxies" && m.proxySearchVisible()
 	if len(list) == 0 && !controlsOnly || m.focus == "content" {
 		list = append([]hitRegion{{ID: "content", X: g.x, Y: g.y, W: g.width, H: 1}}, list...)
 	}

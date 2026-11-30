@@ -181,7 +181,7 @@
   "rules.filter_case": "Aa · 区分大小写 (Alt+C)",
   "rules.filter_word": "ab · 整词匹配 (Alt+W)",
   "rules.filter_regex": ".* · 正则表达式 (Alt+R)",
-  "rules.filter_clear": "清空筛选",
+  "rules.filter_clear": "清除搜索",
   "logs.invalid_regex": "正则表达式无效",
   "logs.browsing": "正在采集实时事件 · 阅读历史",
   "logs.filtered_count": "%d / %d",

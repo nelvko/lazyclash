@@ -181,7 +181,7 @@
   "rules.filter_case": "Aa · Match case (Alt+C)",
   "rules.filter_word": "ab · Whole word (Alt+W)",
   "rules.filter_regex": ".* · Regular expression (Alt+R)",
-  "rules.filter_clear": "Clear filter",
+  "rules.filter_clear": "Clear search",
   "logs.invalid_regex": "Invalid regular expression",
   "logs.browsing": "Capturing live events · Reading history",
   "logs.filtered_count": "%d / %d",

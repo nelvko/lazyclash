@@ -71,10 +71,49 @@ def paste_query(terminal, value):
 
 def escape_restores(terminal, proxy, words, before, query):
     terminal.key(b"\x1b")
+    terminal.wait_absent(words["proxies.search_placeholder"])
+    proxy.wait_until(terminal, lambda: view_context(terminal, proxy, words) == before,
+                     "Esc did not restore the original scroll, focus and expansions after %r" % query)
+
+
+
+def assert_no_matches(terminal, proxy, words, query):
+    title = words["proxies.search_no_match"]
+    terminal.wait(title)
+    query_x, search_y = proxy.control_position(terminal, query)
+    rows = terminal.screen.cells
+    columns, height = terminal.screen.columns, terminal.screen.rows
+    sidebar = proxy.sidebar_visible(columns, height)
+    left, right = (22, columns - 3) if sidebar else (2, columns - 2)
+    top = search_y + (2 if height > 24 else 1)
+    bottom = height - 1
+    body = [(y, row) for y, row in enumerate(rows[top:bottom], top)
+            if "".join(row[left:right]).strip()]
+    assert ["".join(row[left:right]).strip() for _, row in body] == [title], (
+        "proxy search body should contain just the no-match message\n" + terminal.screen.text())
+    title_y, row = body[0]
+    title_x = next(x for x in range(left, right) if row[x].strip())
+    title_width = proxy.cell_offset(row[title_x:], len(title))
+    assert abs(2 * title_x + title_width - left - right) <= 2, "no-match message is not horizontally centered"
+    assert abs(2 * title_y + 1 - top - bottom) <= 2, "no-match message is not vertically centered"
+
+    search_row = rows[search_y]
+    frame_right = search_row.index("│", query_x)
+    clear_x = search_row.index("x", query_x + len(query), frame_right)
+    return clear_x, search_y
+
+
+def clear_no_matches(terminal, preview, output, words, args, clear, artifact):
+    x, y = clear
+    terminal.key(b"\r")
+    terminal.key(b"\t")
     terminal.settle()
-    assert words["proxies.search_placeholder"] not in terminal.screen.text(), "Esc left an idle search field"
-    after = view_context(terminal, proxy, words)
-    assert after == before, "Esc did not restore the original scroll, focus and expansions after %r\n%s" % (query, terminal.screen.text())
+    assert terminal.screen.cells[y][x - 1:x + 1] == ["›", "x"], "Tab did not focus the inline clear control"
+    terminal.wait(words["navigation.proxies.action.clear"])
+    preview.capture(terminal, output, artifact, args)
+    terminal.key(b"\r")
+    terminal.wait(words["proxies.search_placeholder"])
+    terminal.wait_absent(words["proxies.search_no_match"])
 
 
 def collapsed_directory(terminal, proxy, preview, output, words, args):
@@ -93,6 +132,17 @@ def collapsed_directory(terminal, proxy, preview, output, words, args):
     escape_restores(terminal, proxy, words, before, "YouTube without footer")
     terminal.key(b"?")
     terminal.wait(words["dashboard.footer.hideHints"])
+
+    terminal.resize(40, 16)
+    terminal.settle()
+    before = view_context(terminal, proxy, words)
+    open_search(terminal, proxy, words, "slash")
+    query = "q1stio"
+    paste_query(terminal, query)
+    clear = assert_no_matches(terminal, proxy, words, query)
+    clear_no_matches(terminal, preview, output, words, args, clear, "no-match-directory-40x16")
+    proxy.group_header(terminal, "PROXY")
+    escape_restores(terminal, proxy, words, before, query)
 
 
 def expanded_restoration(terminal, proxy, preview, output, words, args):
@@ -225,9 +275,11 @@ def run_suite(args, parser, preview, proxy):
                 preview.capture(terminal, output, "results-restored-%dx%d" % (width, height), args)
                 open_search(terminal, proxy, words, "click" if index % 2 == 0 else "slash")
                 paste_query(terminal, "q1stio")
-                terminal.wait(words["proxies.search_no_match"])
+                clear = assert_no_matches(terminal, proxy, words, "q1stio")
                 assert not terminal.closed, "search text triggered a global shortcut"
                 preview.capture(terminal, output, "no-match-%dx%d" % (width, height), args)
+                if width == 80:
+                    clear_no_matches(terminal, preview, output, words, args, clear, "no-match-from-group-80x24")
                 escape_restores(terminal, proxy, words, before, "q1stio")
                 preview.capture(terminal, output, "members-%dx%d" % (width, height), args)
                 if width == 80:
@@ -241,7 +293,7 @@ def run_suite(args, parser, preview, proxy):
             terminal.exit()
             calls = json.loads(report.read_text())
             assert calls["selections"] == calls["modes"] == calls["tests"] == 0, calls
-            print("PASS %s: default collapsed directory, clickable footer, slash with footer hidden, three-row/one-row search, group/node filters, Enter keeps results, Esc closes search and restores scroll/focus/expansion; no backend mutations" % language, flush=True)
+            print("PASS %s: default collapsed directory, clickable footer, slash with footer hidden, three-row/one-row search, group/node filters, centered no-match and inline keyboard clearing, Enter keeps results, Esc closes search and restores scroll/focus/expansion; no backend mutations" % language, flush=True)
         except BaseException:
             preview.capture(terminal, output, "failed", args)
             raise

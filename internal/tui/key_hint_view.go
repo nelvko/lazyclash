@@ -24,7 +24,11 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 	} else if o.EditingInput {
 		tail = "Esc → " + tail
 	} else if width >= 36 {
-		tail += " · " + o.Locale.T("dashboard.footer.quit")
+		quit := " · " + o.Locale.T("dashboard.footer.quit")
+		clearWidth := ansi.StringWidth(o.Locale.T("navigation.proxies.action.clear"))
+		if o.Focus != "proxies.clear" || clearWidth+ansi.StringWidth(tail+quit)+2 <= width {
+			tail += quit
+		}
 	}
 	if ansi.StringWidth(tail) > width {
 		fallback := "?"

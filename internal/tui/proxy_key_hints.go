@@ -30,7 +30,7 @@ func (m *Model) proxiesContextHelp() string {
 		control = "collapseAll"
 	case "proxies.search":
 		control = "search"
-	case "proxies.clear", "proxies.empty.clear":
+	case "proxies.clear":
 		control = "clear"
 	}
 	_, group, node, ok := m.proxyAtFocus()

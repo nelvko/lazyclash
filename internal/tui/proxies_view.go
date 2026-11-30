@@ -92,7 +92,6 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 		state := emptyStateOptions{Title: m.tr("proxies.no_groups")}
 		if m.proxySearchQuery() != "" && m.proxyGroupsForMode() > 0 {
 			state.Title = m.tr("proxies.search_no_match")
-			state.ActionID, state.ActionLabel = "proxies.empty.clear", m.tr("empty.proxies.clear_search")
 		}
 		return finishEmpty(state)
 	}
@@ -411,7 +410,6 @@ func (m *Model) proxyEmptyMembers(gi int) emptyStateOptions {
 	state := emptyStateOptions{Title: m.tr("proxies.empty_group")}
 	if len(m.snapshot.Groups[gi].All) > 0 && m.proxySearchQuery() != "" {
 		state.Title = m.tr("proxies.search_no_match")
-		state.ActionID, state.ActionLabel = "proxies.empty.clear", m.tr("empty.proxies.clear_search")
 	}
 	return state
 }

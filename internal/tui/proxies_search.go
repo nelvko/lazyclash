@@ -122,7 +122,7 @@ func (m *Model) proxySearchKey(key tea.KeyPressMsg) tea.Cmd {
 		}
 		m.proxies.editing = false
 		m.proxies.search.Blur()
-		m.focus = "content"
+		m.focus = "proxies.search"
 		var first hitRegion
 		for _, hit := range m.contentTargets() {
 			if !listTarget(hit.ID) || hit.ID == first.ID {

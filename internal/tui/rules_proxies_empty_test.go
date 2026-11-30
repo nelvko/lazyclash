@@ -78,14 +78,14 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 					m.locale = i18n.New(language)
 					m.proxies.activeGroup, m.proxies.history = "", nil
 					m.proxies.expanded = map[string]bool{}
-					want, action := "proxies.no_groups", ""
+					want := "proxies.no_groups"
 					switch state {
 					case "empty":
 						m.snapshot.Groups = nil
 						m.proxies.search.SetValue("unmatched query")
 					case "no matches":
 						m.proxies.search.SetValue("unmatched query")
-						want, action = "proxies.search_no_match", "proxies.empty.clear"
+						want = "proxies.search_no_match"
 					case "uninstalled", "stopped":
 						m.snapshot.Installed = state == "stopped"
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
@@ -108,8 +108,8 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 					if !strings.Contains(plain, m.tr(want)) {
 						t.Fatalf("wrong empty-state category: %s", plain)
 					}
-					if action != "" && !hasAction(hits, action) {
-						t.Fatalf("missing recovery action %s: %+v", action, hits)
+					if state == "no matches" && (strings.TrimSpace(plain) != m.tr(want) || len(hits) != 0) {
+						t.Fatalf("no-match directory should only show its message: body=%q targets=%+v", plain, hits)
 					}
 					if hasAction(hits, "card.install") || hasAction(hits, "core.start") {
 						t.Fatalf("unexpected core action in proxy directory: %+v", hits)
@@ -151,13 +151,13 @@ func TestIdleRulesListImmediatelyDropsRowsFromThePreviousProcess(t *testing.T) {
 	}
 }
 
-func TestRulesAndProxyEmptySearchRecoveryKeepsPage(t *testing.T) {
+func TestRulesInvalidSearchRecoveryKeepsPage(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
 	m.rules.search.SetValue("[")
 	m.rules.regex = true
 	m.focus, m.scroll = "rules.empty.clear", 1000
 	m.layout()
-	assertEmptySearchTabStop(t, m, "rules.empty.clear")
+	assertSearchTabStop(t, m, "rules.empty.clear")
 	if m.contextHelp() != m.tr("empty.rules.clear_hint") {
 		t.Fatal("rule empty-state recovery did not advertise its Enter action")
 	}
@@ -165,21 +165,70 @@ func TestRulesAndProxyEmptySearchRecoveryKeepsPage(t *testing.T) {
 	if m.page != "rules" || m.scroll != 0 || m.rules.search.Value() != "" || len(m.filteredRules()) != len(sampleRules()) || !m.rules.editing {
 		t.Fatal("rule empty-state recovery did not restore the rule search")
 	}
-	proxy, backend := proxiesModel(t, 80, 24)
-	proxy.proxies.search.SetValue("unmatched query")
-	proxy.focus, proxy.scroll = "proxies.empty.clear", 1000
-	proxy.layout()
-	assertEmptySearchTabStop(t, proxy, "proxies.empty.clear")
-	if !strings.HasPrefix(proxy.contextHelp(), "Enter") {
-		t.Fatal("proxy empty-state recovery did not advertise its Enter action")
-	}
-	proxy, _ = update(proxy, special(tea.KeyEnter))
-	if proxy.page != "proxies" || proxy.scroll != 0 || proxy.proxies.search.Value() != "" || len(proxy.visibleProxyGroups()) == 0 || !proxy.proxies.editing || backend.selections != 0 {
-		t.Fatal("proxy empty-state recovery did not restore search without selecting")
+}
+
+func TestProxiesNoMatchesUsesInlineClearInNarrowDirectoryAndGroup(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, view := range []string{"directory", "group"} {
+			t.Run(language+"/"+view, func(t *testing.T) {
+				m, backend := proxiesModel(t, 40, 16)
+				m.locale = i18n.New(language)
+				setProxyTestGroup(&m, "")
+				m, _ = update(m, key("/"))
+				if view == "group" {
+					m, _ = update(m, tea.PasteMsg{Content: "HK 01"})
+					m, _ = update(m, special(tea.KeyEnter))
+					m, _ = update(m, special(tea.KeyEnter))
+					if m.proxies.activeGroup != "PROXY" {
+						t.Fatalf("entering the search result did not open the group: %q", m.proxies.activeGroup)
+					}
+					// An observed membership change can remove the last match in an open group.
+					m.snapshot.Groups[0].All = []string{"HK 02"}
+					m, _ = update(m, key("/"))
+				} else {
+					m, _ = update(m, tea.PasteMsg{Content: "unmatched query"})
+				}
+				g := dashboardGeometry(m.dashboardOptions())
+				body, hits := m.proxiesBody(g.width)
+				if hasAction(hits, "proxies.empty.clear") {
+					t.Fatalf("no-match %s presented a second clear action: %+v", view, hits)
+				}
+				firstBodyRow := 0
+				for _, hit := range hits {
+					if hit.ID == "proxies.directory" || hit.ID == "group.0" {
+						firstBodyRow = max(firstBodyRow, hit.Y+hit.H)
+					}
+				}
+				lines := strings.Split(body, "\n")[firstBodyRow:]
+				if got := strings.TrimSpace(ansi.Strip(strings.Join(lines, "\n"))); got != m.tr("proxies.search_no_match") {
+					t.Fatalf("no-match %s should only show its message in the viewport: %q", view, got)
+				}
+				assertRulesProxyEmptyCentered(t, lines, nil, g.width, g.height-firstBodyRow)
+				m.scroll = 1000
+				m.layout()
+				assertSearchTabStop(t, m, "proxies.clear")
+				m, _ = update(m, special(tea.KeyTab))
+				if m.focus != "proxies.clear" || m.proxies.editing {
+					t.Fatalf("Tab from search should focus inline clear: focus=%q editing=%t", m.focus, m.proxies.editing)
+				}
+				group := m.proxies.activeGroup
+				m, _ = update(m, special(tea.KeyEnter))
+				if m.page != "proxies" || m.proxies.activeGroup != group || m.scroll != 0 || m.proxies.search.Value() != "" || m.focus != "proxies.search" || !m.proxies.editing || backend.selections != 0 {
+					t.Fatal("inline clear did not restore the editable search in place")
+				}
+				result := "group.0"
+				if view == "group" {
+					result = "node.0.0"
+				}
+				if strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_match")) || !hasAction(m.contentTargets(), result) {
+					t.Fatal("inline clear did not restore results")
+				}
+			})
+		}
 	}
 }
 
-func assertEmptySearchTabStop(t *testing.T, m Model, id string) {
+func assertSearchTabStop(t *testing.T, m Model, id string) {
 	t.Helper()
 	count := 0
 	for _, target := range m.focusTargets() {
@@ -188,10 +237,10 @@ func assertEmptySearchTabStop(t *testing.T, m Model, id string) {
 		}
 	}
 	if count != 1 {
-		t.Fatalf("empty-state action %s has %d Tab stops", id, count)
+		t.Fatalf("search action %s has %d Tab stops", id, count)
 	}
 	if !hasAction(m.targets, id) || m.scroll != 0 {
-		t.Fatalf("empty-state action %s is hidden by stale scrolling", id)
+		t.Fatalf("search action %s is hidden by stale scrolling", id)
 	}
 }
 
