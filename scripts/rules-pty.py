@@ -258,12 +258,21 @@ def exercise(preview, binary, output, language, profile, args):
         search(terminal, "no-such-rule-pty")
         terminal.wait(words["rules.no_matches"])
         rule_count(terminal, "0 / 60")
+        assert words["empty.rules.clear_search"] not in terminal.screen.text(), "no-match state has a second clear action"
         preview.capture(terminal, output, "no-matches", args)
+        terminal.resize(28, 18)
+        terminal.settle()
+        terminal.wait(words["rules.no_matches"])
+        assert words["empty.rules.clear_search"] not in terminal.screen.text(), "narrow no-match state has a second clear action"
         clear_x, clear_y = position(terminal, " x │")
-        click_cell(terminal, clear_x + 1, clear_y)
-        terminal.key(b"\r")  # Clear returns focus to the search input.
+        terminal.key(b"\t")
+        wait_until(terminal, lambda: terminal.screen.cells[clear_y][clear_x] == "›", "Tab did not focus the inline clear action")
+        preview.capture(terminal, output, "no-matches-28x18", args)
+        terminal.key(b"\r\r")  # Clear, then finish editing.
         terminal.settle()
         terminal.wait("private_ip")
+        terminal.resize(160, 45)
+        terminal.settle()
         rule_count(terminal, "60")
 
         terminal.resize(28, 18)

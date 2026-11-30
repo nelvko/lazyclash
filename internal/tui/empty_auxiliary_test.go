@@ -41,7 +41,7 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 				m.providers.search.SetValue("missing")
 			case "filtered":
 				m.providers.search.SetValue("missing")
-				want, action = "providers.no_matches", "providers.empty.clear"
+				want = "providers.no_matches"
 			case "stopped":
 				m.providers.snapshot.State = "stopped"
 				m.providers.search.SetValue("missing")
@@ -61,10 +61,11 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 			if row := assertAuxiliaryCentered(t, doc.lines, m.tr(want), 74); row <= 0 || row >= 10 {
 				t.Fatalf("%s/%s placed its title at row %d", language, kind, row)
 			}
-			for _, id := range []string{"providers.reload", "providers.empty.clear"} {
-				if hasAction(doc.targets, id) != (action == id) {
-					t.Fatalf("%s/%s had the wrong availability for %s", language, kind, id)
-				}
+			if action == "" && len(doc.targets) != 0 || action != "" && (len(doc.targets) != 1 || doc.targets[0].ID != action) {
+				t.Fatalf("%s/%s showed the wrong body actions: %+v", language, kind, doc.targets)
+			}
+			if kind == "filtered" && strings.TrimSpace(ansi.Strip(strings.Join(doc.lines, "\n"))) != m.tr(want) {
+				t.Fatal("filtered providers should only show the centered message in the body")
 			}
 			if kind == "failed" && !strings.Contains(ansi.Strip(strings.Join(doc.lines, "\n")), "fixture provider read failed") {
 				t.Fatal("provider failure lost its diagnostic")

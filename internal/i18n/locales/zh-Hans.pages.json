@@ -159,7 +159,7 @@
   "logs.opening": "正在开启实时日志采集…",
   "logs.retention": "仅限当前会话；在内存中最多保留 200 条脱敏记录。",
   "logs.empty": "等待新日志。此处仅显示当前会话收到的实时事件。",
-  "logs.no_matches": "保留的记录中没有符合筛选条件的日志。",
+  "logs.no_matches": "没有匹配的日志",
   "logs.rows": "行 %d–%d / %d · ↑↓ 浏览 · End 跟随",
   "profiles.overrides_title": "导入覆写 · %s",
   "profiles.delete_title": "删除配置 · %s",

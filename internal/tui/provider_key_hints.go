@@ -17,8 +17,6 @@ func (m *Model) providersContextHelp() string {
 		label = m.tr("navigation.providers.searchAction")
 	case "providers.clear":
 		label = m.tr("navigation.providers.clearAction")
-	case "providers.empty.clear":
-		label = m.tr("empty.providers.clear_search")
 	case "providers.back":
 		label = m.tr("providers.close")
 	case "providers.reload":

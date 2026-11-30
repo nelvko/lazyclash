@@ -344,9 +344,6 @@ func (m *Model) providerByName(name string) (providerRow, bool) {
 func (m *Model) reconcileProviders() {
 	p := &m.providers
 	list := m.filteredProviders()
-	if m.focus == "providers.empty.clear" && (len(list) > 0 || len(p.snapshot.Providers) == 0) {
-		m.focus = "providers.search"
-	}
 	for index, provider := range list {
 		if provider.Name == p.selected {
 			previous := p.selectedIndex
@@ -629,7 +626,7 @@ func (m *Model) providersActivate(id string) tea.Cmd {
 	switch {
 	case id == "providers.search":
 		return m.focusProvidersSearch()
-	case id == "providers.clear" || id == "providers.empty.clear":
+	case id == "providers.clear":
 		m.providers.search.Reset()
 		m.reconcileProviders()
 		return m.focusProvidersSearch()

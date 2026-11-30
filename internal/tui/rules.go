@@ -215,6 +215,9 @@ func (m *Model) ruleSearchKey(k tea.KeyPressMsg) tea.Cmd {
 		m.rules.search.Blur()
 		m.focus = "rule."
 		m.reconcileRules()
+		if m.rules.selected == "" {
+			m.focus = "rules.search"
+		}
 		return nil
 	}
 	var cmd tea.Cmd

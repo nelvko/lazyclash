@@ -159,7 +159,7 @@
   "logs.opening": "Opening live log capture…",
   "logs.retention": "Only this session; at most 200 redacted entries retained in memory.",
   "logs.empty": "Waiting for new logs. Only events received during this session appear here.",
-  "logs.no_matches": "No retained entries match these filters.",
+  "logs.no_matches": "No logs match these filters",
   "logs.rows": "Rows %d–%d / %d · ↑↓ Browse · End Follow",
   "profiles.overrides_title": "Import overrides · %s",
   "profiles.delete_title": "Delete profile · %s",

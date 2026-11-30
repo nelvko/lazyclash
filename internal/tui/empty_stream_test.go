@@ -82,7 +82,7 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 				if state.Title != m.tr(test.title) || state.ActionID != test.action {
 					t.Fatalf("wrong state: %+v", state)
 				}
-				for _, size := range [][2]int{{80, 24}, {60, 18}} {
+				for _, size := range [][2]int{{160, 45}, {80, 24}, {60, 18}, {40, 16}} {
 					m.width, m.height = size[0], size[1]
 					body, targets := m.connectionsBody(dashboardBodyWidth(m.dashboardOptions()))
 					assertStreamEmptyCentered(t, body, dashboardBodyWidth(m.dashboardOptions()), 0)
@@ -125,7 +125,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 				if state.Title != m.tr(test.title) || state.ActionID != test.action {
 					t.Fatalf("wrong state: %+v", state)
 				}
-				for _, size := range [][2]int{{80, 24}, {60, 18}} {
+				for _, size := range [][2]int{{160, 45}, {80, 24}, {60, 18}, {40, 16}} {
 					m.width, m.height = size[0], size[1]
 					body, targets := m.logsBody(dashboardBodyWidth(m.dashboardOptions()))
 					footerRows := 0
@@ -177,7 +177,7 @@ func TestEmptyStreamRecoveryControlsPerformTheirAdvertisedActions(t *testing.T) 
 		t.Fatal("clear filters did not restore retained log entries")
 	}
 	m.focus = "logs.reset-filters"
-	if !strings.HasPrefix(m.logsContextHelp(), m.tr("empty.logs.reset_hint")) {
+	if !strings.HasPrefix(m.logsContextHelp(), m.tr("empty.clear_filters_hint")) {
 		t.Fatal("clear filters advertised a different action")
 	}
 	m = emptyStreamModel(t, i18n.English, "connections")
@@ -194,6 +194,10 @@ func TestEmptyStreamRecoveryControlsPerformTheirAdvertisedActions(t *testing.T) 
 	}
 	m.busy = false
 	m.connections.search.SetValue("missing")
+	m.focus = "conn.reset-filter"
+	if !strings.HasPrefix(m.connectionsContextHelp(), m.tr("empty.clear_filters_hint")) {
+		t.Fatal("clear connection filters advertised a different action")
+	}
 	m.connectionActivate("conn.reset-filter")
 	if m.connections.search.Value() != "" || !m.connections.editing {
 		t.Fatal("clear connection search did not restore the list input")

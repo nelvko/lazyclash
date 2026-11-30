@@ -66,6 +66,28 @@ def click_label(terminal, label, header=False):
     RULES.click_cell(terminal, *label_position(terminal, label, header))
 
 
+def no_matches_clear_position(terminal, message):
+    terminal.wait(message)
+    cells = terminal.screen.cells
+    message_x, message_y = RULES.position(terminal, message)
+    dividers = [y for y, row in enumerate(cells) if row[message_x] == "─"]
+    top = max(y for y in dividers if y < message_y)
+    bottom = min(y for y in dividers if y > message_y)
+    left = message_x
+    while left > 0 and cells[top][left - 1] == "─":
+        left -= 1
+    right = message_x + 1
+    while right < len(cells[top]) and cells[top][right] == "─":
+        right += 1
+    body = ["".join(row[left:right]).strip() for row in cells[top + 1:bottom]]
+    assert [line for line in body if line] == [message], "provider body has content beyond its no-matches message"
+    assert message_y == top + (bottom - top) // 2, "provider no-matches message is not vertically centered"
+    search_y = top - 3
+    search_row = cells[search_y]
+    clear_x = next(x for x in range(left, right - 2) if search_row[x:x + 3] == ["x", " ", "│"])
+    return clear_x, search_y
+
+
 def wheel(terminal, x, y, down=True, count=1):
     code = 65 if down else 64
     terminal.key(("\x1b[<%d;%d;%dM" % (code, x + 1, y + 1)).encode() * count)
@@ -128,11 +150,9 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"\x1b")  # Finish input, retaining the modal.
         terminal.settle()
         terminal.wait(words["providers.close"])
-        terminal.wait(words["providers.no_matches"])
-        clear = words["empty.providers.clear_search"]
-        terminal.wait(clear)
+        clear = no_matches_clear_position(terminal, words["providers.no_matches"])
         preview.capture(terminal, output, "providers-no-matches-160x45", args)
-        click_label(terminal, clear)
+        RULES.click_cell(terminal, *clear)
         terminal.wait("remote_rules")
         terminal.wait_absent(words["providers.no_matches"])
         terminal.key(b"\x1b")  # Clearing returns to the search editor.

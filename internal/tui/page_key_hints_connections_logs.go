@@ -40,7 +40,7 @@ func (m *Model) connectionsContextHelp() string {
 	case "conn.clear":
 		action = "clear"
 	case "conn.reset-filter":
-		action = "reset"
+		parts = append(parts, tr("empty.clear_filters_hint"))
 	case "conn.case", "conn.word", "conn.regex":
 		action = strings.TrimPrefix(m.focus, "conn.")
 	case "conn.active":
@@ -130,7 +130,7 @@ func (m *Model) logsContextHelp() string {
 	case "logs.reset-search":
 		action = "reset"
 	case "logs.reset-filters":
-		parts = append(parts, tr("empty.logs.reset_hint"))
+		parts = append(parts, tr("empty.clear_filters_hint"))
 	case "logs.follow":
 		action = state
 	case "logs.clear":

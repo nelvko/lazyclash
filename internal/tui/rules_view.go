@@ -246,8 +246,7 @@ func (m *Model) rulesEmptyState() emptyStateOptions {
 			ActionID: "rules.empty.clear", ActionLabel: m.tr("empty.rules.clear_search")}
 	}
 	if len(m.rules.snapshot.Rules) > 0 && strings.TrimSpace(m.rules.search.Value()) != "" {
-		return emptyStateOptions{Title: m.tr("rules.no_matches"),
-			ActionID: "rules.empty.clear", ActionLabel: m.tr("empty.rules.clear_search")}
+		return emptyStateOptions{Title: m.tr("rules.no_matches")}
 	}
 	return emptyStateOptions{Title: m.tr("rules.empty")}
 }

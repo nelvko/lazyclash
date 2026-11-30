@@ -28,7 +28,7 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 						m.rules.search.SetValue("unmatched query")
 					case "no matches":
 						m.rules.search.SetValue("unmatched query")
-						want, action = "rules.no_matches", "rules.empty.clear"
+						want = "rules.no_matches"
 					case "uninstalled", "stopped":
 						m.snapshot.Installed = state == "stopped"
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
@@ -153,7 +153,8 @@ func TestIdleRulesListImmediatelyDropsRowsFromThePreviousProcess(t *testing.T) {
 
 func TestRulesAndProxyEmptySearchRecoveryKeepsPage(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
-	m.rules.search.SetValue("unmatched query")
+	m.rules.search.SetValue("[")
+	m.rules.regex = true
 	m.focus, m.scroll = "rules.empty.clear", 1000
 	m.layout()
 	assertEmptySearchTabStop(t, m, "rules.empty.clear")

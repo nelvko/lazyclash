@@ -198,7 +198,6 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 			o.Disabled = p.pending || !p.active
 		case len(p.snapshot.Providers) > 0:
 			o.Title = m.tr("providers.no_matches")
-			o.ActionID, o.ActionLabel = "providers.empty.clear", m.tr("empty.providers.clear_search")
 		}
 		if height < 0 {
 			height = p.bodyBounds.H
