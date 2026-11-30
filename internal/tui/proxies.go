@@ -29,11 +29,9 @@ type proxiesState struct {
 	expanded                   map[string]bool
 	rootOpenScroll             map[string]int
 	activeGroup                string
-	sortMenu                   bool
 	sorts                      map[string]string
 	order                      map[string][]string
 	history                    []proxyLocation
-	sortReturn                 proxyLocation
 	directReturn               *proxyDirectReturn
 	source                     string
 	mode                       string
@@ -460,82 +458,22 @@ func (m *Model) sortProxies(order string) {
 	}
 	m.revealContentFocus()
 }
-func (m *Model) openProxySort() {
+func (m *Model) cycleProxySort() {
 	if !m.proxiesReady() || m.menu.open || m.busy || m.quitting {
 		return
 	}
-	gi, g, _, ok := m.proxyAtFocus()
+	_, g, _, ok := m.proxyAtFocus()
 	if !ok || !m.proxySortable(g) {
 		return
 	}
-	m.proxies.sortReturn = m.proxyLocation()
-	m.focus = fmt.Sprintf("group.%d", gi)
-	if m.proxyGroupExpanded(g.Name) {
-		m.focus = fmt.Sprintf("proxies.sort.%d", gi)
+	switch m.proxySort(g.Name) {
+	case "name":
+		m.sortProxies("delay")
+	case "delay":
+		m.sortProxies("default")
+	default:
+		m.sortProxies("name")
 	}
-	m.hover = ""
-	m.revealContentFocus()
-	m.layout()
-	if anchor, ok := m.proxySortMenuAnchor(m.targets); ok {
-		m.proxies.sortMenu = true
-		m.proxySortDropdown(g.Name).show(&m.menu, anchor)
-	} else {
-		m.restoreProxyLocation(m.proxies.sortReturn)
-		m.proxies.sortReturn = proxyLocation{}
-	}
-}
-
-func (m *Model) proxySortDropdown(group string) dropdown {
-	return dropdown{Value: m.proxySort(group), Items: []menuItem{
-		{ID: "default", Label: m.tr("proxies.sort.default")},
-		{ID: "delay", Label: m.tr("proxies.sort.delay")},
-		{ID: "name", Label: m.tr("proxies.sort.name")},
-	}}
-}
-
-func (m *Model) proxySortMenuAnchor(targets []hitRegion) (hitRegion, bool) {
-	location := m.proxies.sortReturn
-	index, group, ok := m.proxyGroup(cmp.Or(location.identity.group, location.group))
-	if !ok || !m.proxySortable(group) {
-		return hitRegion{}, false
-	}
-	expanded := m.proxyGroupExpanded(group.Name)
-	id := fmt.Sprintf("group.%d", index)
-	if expanded {
-		id = fmt.Sprintf("proxies.sort.%d", index)
-	}
-	for _, hit := range targets {
-		if hit.ID == id {
-			if !expanded {
-				// The keyboard shortcut also works on a folded group heading.
-				// Anchor at its name, even when its folding target fills the row.
-				hit.W = min(hit.W, dropdownGutter+m.proxySortDropdown(group.Name).width())
-			}
-			return hit, true
-		}
-	}
-	return hitRegion{}, false
-}
-func (m *Model) proxyMenuResult(result menuResult) tea.Cmd {
-	if !result.Closed || !m.proxies.sortMenu {
-		return nil
-	}
-	m.menu.dismiss()
-	m.proxies.sortMenu = false
-	if m.proxiesDirect() {
-		m.proxies.sortReturn = proxyLocation{}
-		return nil
-	}
-	location := m.proxies.sortReturn
-	m.proxies.sortReturn = proxyLocation{}
-	m.restoreProxyLocation(location)
-	if result.Action != "" && m.page == "proxies" {
-		if _, group, _, ok := m.proxyAtFocus(); ok && group.Name == cmp.Or(location.identity.group, location.group) {
-			m.sortProxies(result.Action)
-		}
-	}
-	m.revealContentFocus()
-	return nil
 }
 func (m *Model) browseProxyReference(name string) {
 	if m.proxiesDirect() {
@@ -663,7 +601,7 @@ func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case "s":
-		m.openProxySort()
+		m.cycleProxySort()
 		return true, nil
 	case "t":
 		return true, m.testProxyGroup()
@@ -934,7 +872,7 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 		case strings.HasPrefix(id, "proxies.delay.") && node != "":
 			return m.testProxyNode(g.Name, node)
 		case strings.HasPrefix(id, "proxies.sort."):
-			m.openProxySort()
+			m.cycleProxySort()
 		case strings.HasPrefix(id, "proxies.test."):
 			return m.testProxyGroup()
 		case strings.HasPrefix(id, "proxies.reference.") && node != "":
@@ -1012,14 +950,6 @@ func (m *Model) syncProxies() tea.Cmd {
 		searchReturn = m.proxies.searchReturn
 		m.closeProxySearch()
 	}
-	var menuReturn *proxyLocation
-	if m.proxies.sortMenu && (modeChanged || sourceChanged) {
-		location := m.proxies.sortReturn
-		menuReturn = &location
-		m.menu.dismiss()
-		m.proxies.sortMenu = false
-		m.proxies.sortReturn = proxyLocation{}
-	}
 	preserve := false
 	var restore *proxyDirectReturn
 	if modeChanged {
@@ -1031,8 +961,6 @@ func (m *Model) syncProxies() tea.Cmd {
 			location := m.proxyLocation()
 			if searchReturn != nil && !strings.HasPrefix(m.focus, "nav.") && m.focus != "menu" {
 				location = searchReturn.location
-			} else if menuReturn != nil && searchReturn == nil {
-				location = *menuReturn
 			} else if m.page != "proxies" || strings.HasPrefix(m.focus, "nav.") || m.focus == "menu" {
 				state := m.pageViews["proxies"]
 				location.focus, location.scroll, location.identity = state.focus, state.scroll, state

@@ -7,7 +7,7 @@ import (
 )
 
 func TestTUIIconsOccupyOneCell(t *testing.T) {
-	for _, icon := range []string{iconCollapsed, iconExpanded, iconFocus, iconEnterProxyGroup, iconLocateProxy, iconProxySortDefault, iconProxySortDelay} {
+	for _, icon := range []string{iconCollapsed, iconExpanded, iconFocus, iconEnterProxyGroup, iconLocateProxy, iconProxySortDefault} {
 		if width := ansi.StringWidth(icon); width != 1 {
 			t.Errorf("%q occupies %d grapheme cells, want 1", icon, width)
 		}

@@ -215,12 +215,10 @@ func TestProxiesStickyGroupActionsUsePinnedPosition(t *testing.T) {
 	sort := findTarget(t, m, "proxies.sort.0")
 	offset := m.scroll
 	m, _ = click(m, sort)
-	if !m.menu.dropdownOpen(sort.ID) || m.menu.anchor.X != sort.X || m.menu.anchor.Y != sort.Y || m.scroll != offset {
-		t.Fatalf("sort did not open at its pinned button: anchor=%+v want=%+v offset=%d want=%d", m.menu.anchor, sort, m.scroll, offset)
-	}
-	m, _ = update(m, special(tea.KeyEscape))
-	if m.menu.open || m.scroll != offset {
-		t.Fatalf("dismissing the menu lost the pinned position: offset=%d want=%d", m.scroll, offset)
+	current := findTarget(t, m, sort.ID)
+	if m.menu.open || m.proxySort("PROXY") != "name" || m.focus != sort.ID || m.scroll != offset ||
+		current.X != sort.X || current.Y != sort.Y || current.W != sort.W {
+		t.Fatalf("sorting changed the pinned position: button=%+v want=%+v offset=%d want=%d", current, sort, m.scroll, offset)
 	}
 	m, _ = click(m, findTarget(t, m, "group.0"))
 	if m.proxyGroupExpanded("PROXY") || hasAction(m.targets, "node.0.0") || !hasAction(m.targets, "group.0") {

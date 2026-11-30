@@ -115,20 +115,6 @@ func TestProxyWheelRespectsNotifications(t *testing.T) {
 	}
 }
 
-func TestProxyWheelKeepsSortingMenuOwnership(t *testing.T) {
-	m := proxyHoverModel(t, 48)
-	m.openProxySort()
-	m.layout()
-	if !m.menu.open || m.menu.selected != 0 {
-		t.Fatal("fixture did not open the default sorting option")
-	}
-	bounds := m.menu.bounds
-	m, _ = update(m, tea.MouseWheelMsg{X: bounds.X + 1, Y: bounds.Y + 1, Button: tea.MouseWheelDown})
-	if !m.menu.open || m.menu.selected != 1 || m.scroll != 0 {
-		t.Fatal("wheel did not remain inside the sorting menu")
-	}
-}
-
 func BenchmarkProxyWheel(b *testing.B) {
 	for _, count := range []int{48, 300} {
 		b.Run(fmt.Sprint(count), func(b *testing.B) {

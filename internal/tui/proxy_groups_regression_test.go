@@ -7,15 +7,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-func TestProxiesSourceAndModeChangesInvalidateOpenSortMenu(t *testing.T) {
+func TestProxiesSourceAndModeChangesResetCycleSort(t *testing.T) {
 	for _, change := range []string{"source", "mode"} {
 		t.Run(change, func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 70)
 			m.expandProxyGroup("AUTO")
 			m.focus = "group.1"
-			m.openProxySort()
-			if !m.proxies.sortMenu || !m.menu.open || len(m.proxies.sortReturn.expanded) != 2 {
-				t.Fatal("fixture did not capture an open sorting menu and expanded groups")
+			m, _ = update(m, key("s"))
+			if m.proxySort("AUTO") != "name" || len(m.proxies.expanded) != 2 {
+				t.Fatal("fixture did not cycle the second expanded group to name order")
 			}
 			if change == "source" {
 				m.snapshot.Service.PID++
@@ -23,12 +23,8 @@ func TestProxiesSourceAndModeChangesInvalidateOpenSortMenu(t *testing.T) {
 				m.snapshot.Mode.Actual = "global"
 			}
 			m.syncProxies()
-			if m.menu.open || m.proxies.sortMenu || m.proxies.sortReturn.expanded != nil || m.proxies.sortReturn.focus != "" {
-				t.Fatal("a changed proxy context retained its sorting menu or return location")
-			}
-			m.proxyMenuResult(menuResult{Action: "name", Closed: true})
 			if m.hasExpandedProxyGroups() || m.proxies.activeGroup != "" || m.proxySort("AUTO") != "default" {
-				t.Fatalf("a stale sorting result restored the previous context: expanded=%v active=%s sorts=%v", m.proxies.expanded, m.proxies.activeGroup, m.proxies.sorts)
+				t.Fatalf("proxy context change retained the previous context: expanded=%v active=%s sorts=%v", m.proxies.expanded, m.proxies.activeGroup, m.proxies.sorts)
 			}
 		})
 	}
@@ -45,7 +41,7 @@ func TestProxiesContextResetPreservesOtherActionMenus(t *testing.T) {
 				m.snapshot.Mode.Actual = "global"
 			}
 			m.syncProxies()
-			if !m.menu.open || m.proxies.sortMenu {
+			if !m.menu.open {
 				t.Fatal("proxy state cleanup dismissed an unrelated action menu")
 			}
 		})

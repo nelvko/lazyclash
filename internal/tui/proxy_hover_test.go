@@ -106,17 +106,6 @@ func TestProxyHoverMatchesFullLayoutWithoutChangingSelection(t *testing.T) {
 	}
 }
 
-func TestProxyHoverDefersToOpenMenu(t *testing.T) {
-	m, _ := proxiesModel(t, 160, 40)
-	m.openProxySort()
-	m.layout()
-	move := menuMouse(m.menu, 1, tea.MouseNone)
-	m, _ = update(m, tea.MouseMotionMsg(move))
-	if !m.menu.open || m.menu.selected != 1 {
-		t.Fatal("proxy hover intercepted the sorting menu's mouse motion")
-	}
-}
-
 func TestProxyResizeKeepsFocusedExpandedGroup(t *testing.T) {
 	m, _ := proxiesModel(t, 200, 40)
 	m.expandProxyGroup("AUTO")

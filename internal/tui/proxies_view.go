@@ -189,6 +189,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	rightWidth := ansi.StringWidth(trailing)
 	actionBudget := max(0, width-rightWidth-minTitle)
 	sortable := expanded && m.proxySortable(g)
+	sortOrder := m.proxySort(g.Name)
 	locateValue := ""
 	sortValue := ""
 	testValue := ""
@@ -234,11 +235,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		o := dashboardButtonOptions(sortID, m.navigationOptions(), false, surface)
 		o.Kind, o.Compact, o.Disabled = buttonIcon, true, m.busy || m.quitting
 		o.Width = ansi.StringWidth(iconProxySortName)
-		if m.menu.dropdownOpen(sortID) {
-			o.Focused, o.Hovered = false, false
-		}
 		icon := iconProxySortDefault
-		switch m.proxySort(g.Name) {
+		switch sortOrder {
 		case "name":
 			icon = iconProxySortName
 		case "delay":
@@ -303,8 +301,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			b.targets = append(b.targets, hit)
 		}
 		if sortWidth > 0 {
-			hit := hitRegion{ID: sortID, X: leftWidth + locateWidth, Y: actionY, W: sortWidth, H: 1, DropdownRight: true}
-			hit.tip = tooltipBinding{owner: sortID, text: m.tr("proxies.sort.tooltip", m.proxySortDropdown(g.Name).label()), onFocus: true}
+			hit := hitRegion{ID: sortID, X: leftWidth + locateWidth, Y: actionY, W: sortWidth, H: 1}
+			hit.tip = tooltipBinding{owner: sortID, text: m.tr("proxies.sort.tooltip", m.tr("proxies.sort."+sortOrder)), onFocus: true}
 			b.targets = append(b.targets, hit)
 		}
 		if testWidth > 0 {

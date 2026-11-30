@@ -357,26 +357,23 @@ func TestProxiesDirectModeCancelsPendingTestsAndRejectsTheirResults(t *testing.T
 	}
 }
 
-func TestProxiesDirectReturnRestoresLocationBeforeInterruptedSortMenu(t *testing.T) {
+func TestProxiesDirectReturnRestoresLocationAfterSortCycle(t *testing.T) {
 	m, _ := proxyDirectModel(t, 160)
 	m.focus = "node.0.2"
 	m.layout()
+	m, _ = update(m, key("s"))
 	location := m.proxyLocation()
-	m.openProxySort()
-	if !m.menu.open || !m.proxies.sortMenu || m.proxies.sortReturn.focus != location.focus || m.focus == location.focus {
-		t.Fatal("fixture did not move focus from a node into its sort menu")
+	if m.proxySort("PROXY") != "name" || m.menu.open || m.focus != "node.0.2" {
+		t.Fatal("fixture did not cycle sorting from a node")
 	}
 	m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "direct", "direct"
 	m.syncProxies()
 	m.layout()
-	if m.menu.open || m.proxies.sortMenu || m.proxies.sortReturn.focus != "" {
-		t.Fatal("Direct mode retained the interrupted sort menu")
-	}
 	m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "rule", "rule"
 	m.syncProxies()
 	m.layout()
-	if !reflect.DeepEqual(m.proxyLocation(), location) {
-		t.Fatalf("Direct return restored the temporary menu anchor instead of its originating node: got=%+v want=%+v", m.proxyLocation(), location)
+	if m.proxySort("PROXY") != "name" || !reflect.DeepEqual(m.proxyLocation(), location) {
+		t.Fatalf("Direct return did not restore the sorted group and node: sort=%s got=%+v want=%+v", m.proxySort("PROXY"), m.proxyLocation(), location)
 	}
 }
 

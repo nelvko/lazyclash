@@ -8,7 +8,7 @@ const (
 	iconLocateProxy      = "⌖"
 	iconProxySortDefault = "≡"
 	iconProxySortName    = "A-Z"
-	iconProxySortDelay   = "◷"
+	iconProxySortDelay   = "ms"
 	iconTestAll          = "⚡︎"
 )
 

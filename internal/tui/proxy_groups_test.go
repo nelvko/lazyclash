@@ -178,17 +178,13 @@ func TestProxiesSortButtonOnlyChangesItsOwnGroup(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 70)
 	m.expandProxyGroup("AUTO")
 	m.focus = "group.1"
-	m.sortProxies("delay")
+	m.sortProxies("name")
 	m.focus = "group.0"
 	m.rememberPageView()
 	m.layout()
 	before := cloneProxyExpansion(m.proxies.expanded)
 	m, _ = click(m, findTarget(t, m, "proxies.sort.1"))
-	if !m.menu.open || !m.proxies.sortMenu {
-		t.Fatal("another group's sorting button did not open its menu")
-	}
-	m, _ = update(m, menuMouse(m.menu, 2, tea.MouseLeft))
-	if m.proxySort("AUTO") != "name" || m.proxySort("PROXY") != "default" || !reflect.DeepEqual(m.proxies.expanded, before) {
+	if m.menu.open || m.proxySort("AUTO") != "delay" || m.proxySort("PROXY") != "default" || !reflect.DeepEqual(m.proxies.expanded, before) {
 		t.Fatalf("sorting changed another group's order or expansion: sorts=%+v expanded=%+v", m.proxies.sorts, m.proxies.expanded)
 	}
 	if m.focus != "proxies.sort.1" || !hasAction(m.targets, m.focus) {
@@ -445,9 +441,9 @@ func TestProxiesGroupHidesInapplicableTools(t *testing.T) {
 	if hasAction(m.proxyGroupHeader(0, 130, m.proxyHeaderColumns()).targets, "proxies.sort.0") {
 		t.Fatal("a single search match offered sorting")
 	}
-	m.openProxySort()
-	if m.menu.open {
-		t.Fatal("keyboard shortcut opened sorting for a single match")
+	m, _ = update(m, key("s"))
+	if m.menu.open || m.proxySort("PROXY") != "default" {
+		t.Fatal("keyboard shortcut applied sorting for a single match")
 	}
 }
 

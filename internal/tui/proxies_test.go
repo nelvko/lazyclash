@@ -892,8 +892,8 @@ func TestProxiesExpandedGroupKeepsSortingInHeader(t *testing.T) {
 			}
 			m.layout()
 			m, _ = click(m, findTarget(t, m, "proxies.sort.0"))
-			if !m.menu.open || !m.proxies.sortMenu || m.proxies.activeGroup != "PROXY" {
-				t.Fatal("header sorting control folded the group or failed to open the menu")
+			if m.menu.open || m.proxySort("PROXY") != "default" || m.proxies.activeGroup != "PROXY" {
+				t.Fatal("header sorting control did not cycle directly to default order in the expanded group")
 			}
 		})
 	}
@@ -1084,31 +1084,20 @@ func TestProxiesReferencedGroupHistoryDoesNotSurviveRouteChanges(t *testing.T) {
 	}
 }
 
-func TestProxiesSortingMenuReturnsToFocusedMember(t *testing.T) {
+func TestProxiesSortShortcutCyclesAndKeepsFocusedMember(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.focus = "node.0.1"
 	m.rememberPageView()
-	m, _ = update(m, key("s"))
-	if !m.menu.open || !m.proxies.sortMenu {
-		t.Fatal("sort menu did not open")
-	}
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEnter))
-	if m.menu.open || m.proxySort("PROXY") != "delay" || m.focus != "node.0.1" || !hasAction(m.targets, m.focus) {
-		t.Fatalf("sort lost focused member: sort=%s focus=%s", m.proxySort("PROXY"), m.focus)
-	}
-	m, _ = update(m, key("s"))
-	if !m.menu.dropdownOpen("proxies.sort.0") || m.menu.items[m.menu.selected].ID != "delay" || !m.menu.items[m.menu.selected].Checked {
-		t.Fatal("reopening did not mark and focus the applied sort")
-	}
-	m, _ = update(m, special(tea.KeyDown))
-	m, _ = update(m, special(tea.KeyEscape))
-	if m.focus != "node.0.1" || m.proxySort("PROXY") != "delay" {
-		t.Fatal("canceling sorting lost the original focus or sort")
+	for _, order := range []string{"name", "delay", "default"} {
+		m, _ = update(m, key("s"))
+		_, _, node, ok := m.proxyAtFocus()
+		if m.menu.open || m.proxySort("PROXY") != order || !ok || node != "HK 01" || !hasAction(m.targets, m.focus) {
+			t.Fatalf("shortcut did not apply %s and keep HK 01 focused: sort=%s focus=%s node=%s", order, m.proxySort("PROXY"), m.focus, node)
+		}
 	}
 }
 
-func TestProxiesSortingMenuTracksFoldedHeadingAcrossResize(t *testing.T) {
+func TestProxiesSortShortcutKeepsFoldedGroupAcrossResize(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	setProxyTestGroup(&m, "")
 	m.focus = "group.1"
@@ -1116,20 +1105,14 @@ func TestProxiesSortingMenuTracksFoldedHeadingAcrossResize(t *testing.T) {
 	m, _ = update(m, key("s"))
 	for _, width := range []int{160, 80, 40, 160} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 32})
-		group := findTarget(t, m, "group.1")
-		if !m.menu.dropdownOpen(group.ID) || m.menu.anchor.X != group.X || m.menu.anchor.Y != group.Y ||
-			m.menu.anchor.W > m.proxySortDropdown("AUTO").width()+dropdownGutter || m.proxyGroupExpanded("AUTO") {
-			t.Fatalf("sorting a folded group at %d lost its anchor: %+v, heading %+v", width, m.menu.anchor, group)
+		if m.menu.open || m.proxySort("AUTO") != "name" || m.proxySort("PROXY") != "default" ||
+			m.focus != "group.1" || m.proxyGroupExpanded("AUTO") || !hasAction(m.targets, m.focus) {
+			t.Fatalf("sorting a folded group at %d changed its context: sorts=%+v focus=%s", width, m.proxies.sorts, m.focus)
 		}
-	}
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, special(tea.KeyEnter))
-	if m.proxySort("AUTO") != "name" || m.proxySort("PROXY") != "default" || m.focus != "group.1" || m.proxyGroupExpanded("AUTO") {
-		t.Fatalf("committing from a folded group misplaced sort or focus: %+v %s", m.proxies.sorts, m.focus)
 	}
 }
 
-func TestProxiesDefaultSortReturnsToItsButtonAfterHeaderClick(t *testing.T) {
+func TestProxiesCyclingSortKeepsItsButtonAndScroll(t *testing.T) {
 	for _, width := range []int{160, 80} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m, _ := proxiesModel(t, width, 24)
@@ -1156,15 +1139,13 @@ func TestProxiesDefaultSortReturnsToItsButtonAfterHeaderClick(t *testing.T) {
 				t.Fatal("fixture did not retain a scrolled group heading")
 			}
 			m, _ = click(m, findTarget(t, m, "proxies.sort.1"))
-			if !m.menu.open || !m.proxies.sortMenu {
-				t.Fatal("header click did not open the sorting menu")
-			}
-			m, _ = update(m, menuMouse(m.menu, 0, tea.MouseLeft))
 			if m.menu.open || m.proxySort("AUTO") != "default" || m.proxies.activeGroup != "AUTO" || m.focus != "proxies.sort.1" || m.scroll != before {
 				t.Fatalf("default sorting lost its group control: sort=%s expanded=%s focus=%s scroll=%d want=%d", m.proxySort("AUTO"), m.proxies.activeGroup, m.focus, m.scroll, before)
 			}
-			if !hasAction(m.targets, m.focus) || !hasAction(m.targets, "group.1") {
-				t.Fatal("default sorting lost its control or group heading")
+			m, _ = update(m, special(tea.KeyEnter))
+			if m.menu.open || m.proxySort("AUTO") != "name" || m.focus != "proxies.sort.1" || m.scroll != before ||
+				!hasAction(m.targets, m.focus) || !hasAction(m.targets, "group.1") {
+				t.Fatalf("Enter did not keep the sorting control in place: sort=%s focus=%s scroll=%d want=%d", m.proxySort("AUTO"), m.focus, m.scroll, before)
 			}
 		})
 	}

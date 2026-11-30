@@ -13,7 +13,7 @@ import re
 import sys
 import time
 
-from tui_layout import SIDEBAR_MIN_WIDTH, dropdown_option, sidebar_visible
+from tui_layout import SIDEBAR_MIN_WIDTH, sidebar_visible
 
 
 MEMBERS = ("AUTO", "HK 01", "HK 02", "JP 01", "SG 01", "US 01", "DIRECT", "REJECT")
@@ -22,7 +22,7 @@ DISCLOSURE_COLLAPSED = "⌄"
 DISCLOSURE_EXPANDED = "⌃"
 ENTER_PROXY_GROUP = "→"
 LOCATE_CURRENT_ICON = "⌖"
-SORT_GROUP_ICONS = {"default": "≡", "delay": "◷", "name": "A-Z"}
+SORT_GROUP_ICONS = {"default": "≡", "delay": "ms", "name": "A-Z"}
 TEST_GROUP_ICON = "⚡︎"
 GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
 GROUP_TRAILING = re.compile(rf"(?P<count>\d+)[ \t]+(?P<icon>[{GROUP_ICONS}])[ \t]*$")
@@ -334,30 +334,10 @@ def wait_group_finished(terminal, words, name):
     wait_until(terminal, finished, "group test did not finish: " + name)
 
 
-def sort_menu_item(terminal, label):
-    # A short localized label can also occur in a hint or in the body behind
-    # the popup. Only use its framed menu row as the click target.
-    item = re.compile(r"│[ ›]*(" + re.escape(label) + r") +(?:✓ )?│")
-    for y, row in enumerate(terminal.screen.cells):
-        match = item.search("".join(row))
-        if match:
-            return cell_offset(row, match.start(1)), y
-    return None
-
-
-def click_group_sort(terminal, words, name, order):
-    label = words["proxies.sort." + order]
-    group_action(terminal, name, SORT_GROUP_ICONS["default"])
-    wait_until(terminal, lambda: sort_menu_item(terminal, label), "sort menu did not show " + label)
-    click_cell(terminal, *sort_menu_item(terminal, label))
-    wait_until(terminal, lambda: not sort_menu_item(terminal, label), "sort menu did not close on selection")
-
-
-def assert_group_sort(terminal, words, name, order):
-    label = words["proxies.sort." + order]
-    group_action(terminal, name, SORT_GROUP_ICONS[order])
-    dropdown_option(terminal, label, checked=True)
-    terminal.key(b"\x1b")
+def cycle_group_sort(terminal, name, current, next_order):
+    group_action(terminal, name, SORT_GROUP_ICONS[current])
+    wait_until(terminal, lambda: group_has_action(terminal, name, SORT_GROUP_ICONS[next_order]),
+               "%s sort did not advance from %s to %s" % (name, current, next_order))
     terminal.settle()
 
 
@@ -371,11 +351,13 @@ def assert_header_hover(terminal, name, profile):
     cells = terminal.screen.cells[y]
     points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (cell_offset(cells, trailing.start("count")), y)]
     faces = {}
-    for label, padding in ((LOCATE_CURRENT_ICON, 1), (SORT_GROUP_ICONS["delay"], 2), (TEST_GROUP_ICON, 1)):
+    for label, left_padding, right_padding in (
+        (LOCATE_CURRENT_ICON, 1, 1), (SORT_GROUP_ICONS["delay"], 1, 2), (TEST_GROUP_ICON, 1, 1)
+    ):
         offset = line.index(label)
         start = cell_offset(cells, offset)
         end = cell_offset(cells, offset + len(label))
-        faces[start] = range(start - padding, end + padding)
+        faces[start] = range(start - left_padding, end + right_padding)
     points.extend((column, y) for column in faces)
     hover_cell(terminal, 0, 0)
     normal = terminal.screen.styles[y - 1][left][1]
@@ -768,7 +750,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"o")
         terminal.wait("Hysteria2")
 
-        # Sort is explicit, and measurements never reorder its frozen sequence.
+        # Each input cycles immediately, and measurements keep the resulting order.
         sort_x, sort_y = group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"])
         default_tip = words["proxies.sort.tooltip"] % words["proxies.sort.default"]
         terminal.key(b"\t\t")  # Group heading → locate → sort.
@@ -776,18 +758,24 @@ def exercise(preview, binary, output, language, profile, args):
         assert terminal.screen.cells[sort_y][sort_x - 3] == "›", "Tab did not focus the sort button"
         preview.capture(terminal, output, "group-sort-focus", args)
         terminal.key(b"\r")
-        dropdown_option(terminal, words["proxies.sort.default"], checked=True)
-        assert default_tip not in terminal.screen.text(), "opening the sort menu kept its tooltip visible"
-        sort_label = words["proxies.sort.delay"]
-        wait_until(terminal, lambda: sort_menu_item(terminal, sort_label), "sort menu did not show delay order")
-        terminal.key(b"\x1b[B")
+        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", SORT_GROUP_ICONS["name"]), "Enter did not sort by name")
         terminal.settle()
-        preview.capture(terminal, output, "group-sort-pending", args)
-        terminal.key(b"\r")
-        wait_until(terminal, lambda: not sort_menu_item(terminal, sort_label), "sort menu did not close on Enter")
-        assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["delay"]) == (sort_x, sort_y), "sort selection moved the icon center"
+        assert candidate_order(terminal) == sorted(MEMBERS), "name sorting did not reorder the cards"
+        terminal.key(b"\x1b[H")
+        terminal.key(b"\x1b[B")
+        terminal.key(b"s")
+        wait_until(terminal, lambda: group_has_action(terminal, "PROXY", SORT_GROUP_ICONS["delay"]), "s did not sort by delay")
+        terminal.settle()
+        focus_x, focus_y = candidate_position(terminal, "AUTO")
+        assert terminal.screen.cells[focus_y][focus_x - 1] == "›", "s moved focus off the member"
+        cycle_group_sort(terminal, "PROXY", "delay", "default")
+        assert candidate_order(terminal) == list(MEMBERS), "cycling past delay did not restore the core order"
+        cycle_group_sort(terminal, "PROXY", "default", "name")
+        assert candidate_order(terminal) == sorted(MEMBERS), "click did not sort by name"
+        cycle_group_sort(terminal, "PROXY", "name", "delay")
+        assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["delay"]) == (sort_x - 1, sort_y), "sorting moved the button"
         hover_cell(terminal, sort_x, sort_y)
-        terminal.wait(words["proxies.sort.tooltip"] % sort_label)
+        terminal.wait(words["proxies.sort.tooltip"] % words["proxies.sort.delay"])
         preview.capture(terminal, output, "group-sort-hover", args)
         terminal.key(b"\x1b[H")
         hover_cell(terminal, 0, 0)
@@ -952,7 +940,7 @@ def exercise(preview, binary, output, language, profile, args):
         assert group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_EXPANDED), "Direct return lost the expanded group"
         assert candidate_order(terminal) == order_before_direct, "Direct return lost the candidate order"
         assert chosen(terminal, "HK 01"), "Direct return lost the selected node"
-        assert_group_sort(terminal, words, "PROXY", "delay")
+        assert group_has_action(terminal, "PROXY", SORT_GROUP_ICONS["delay"]), "Direct return lost the delay sort"
         preview.capture(terminal, output, "direct-return-expanded", args)
         collapse_all(terminal, words)
         assert assert_compact_proxy_body(terminal, words, "PROXY") == first_group_y, "returning to Rule moved the first group row"
@@ -1205,10 +1193,8 @@ def exercise_groups(preview, binary, output, args):
         assert candidate_position(terminal, "US 01")[1] > sticky_y, "group members did not scroll below their header"
         assert group_label not in terminal.screen.text(), "the pinned header has a duplicate text label"
         preview.capture(terminal, output, "sticky-scrolled-120x25", args)
-        group_action(terminal, "PROXY", SORT_GROUP_ICONS["default"])
-        wait_until(terminal, lambda: sort_menu_item(terminal, words["proxies.sort.name"]), "the pinned sort button did not open its menu")
-        terminal.key(b"\x1b")
-        terminal.settle()
+        cycle_group_sort(terminal, "PROXY", "default", "name")
+        assert group_header(terminal, "PROXY")[1] == sticky_y, "cycling from the pinned sort button moved its heading"
         wheel_body(terminal, down=False)
         assert group_header(terminal, "PROXY")[1] == first_y, "scrolling back did not restore the heading"
         assert group_label not in terminal.screen.text(), "sticky group label remained when the heading returned"
@@ -1252,12 +1238,11 @@ def exercise_groups(preview, binary, output, args):
         preview.capture(terminal, output, "two-group-member-range", args)
         terminal.resize(200, 50)
         terminal.settle()
-        click_group_sort(terminal, words, "AUTO", "name")
+        cycle_group_sort(terminal, "AUTO", "default", "name")
         terminal.key(b"\x1b[H")
         terminal.settle()
-        click_group_sort(terminal, words, "PROXY", "delay")
-        assert_group_sort(terminal, words, "PROXY", "delay")
-        assert_group_sort(terminal, words, "AUTO", "name")
+        cycle_group_sort(terminal, "PROXY", "name", "delay")
+        assert group_has_action(terminal, "AUTO", SORT_GROUP_ICONS["name"]), "sorting PROXY changed the order of AUTO"
         hover_cell(terminal, *group_action_position(terminal, "AUTO", SORT_GROUP_ICONS["name"]))
         terminal.wait(words["proxies.sort.tooltip"] % words["proxies.sort.name"])
         preview.capture(terminal, output, "group-sort-name", args)

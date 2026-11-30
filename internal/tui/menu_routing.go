@@ -49,8 +49,6 @@ func (m *Model) applyMenuResult(result menuResult) tea.Cmd {
 			}
 		}
 		return nil
-	case m.proxies.sortMenu:
-		return m.proxyMenuResult(result)
 	default:
 		return m.profileMenuResult(result)
 	}
@@ -84,11 +82,6 @@ func (m *Model) reconcileMenu() {
 				m.navigationOptions().settingsDropdown(m.menu.anchor.ID).sync(&m.menu)
 			}
 		}
-	case m.proxies.sortMenu:
-		if m.page != "proxies" || m.busy {
-			m.menu.dismiss()
-			m.proxies.sortMenu = false
-		}
 	default:
 		m.reconcileProfileMenu()
 	}
@@ -103,7 +96,7 @@ func (m *Model) dismissMenu() {
 		m.menu.dismiss()
 		return
 	}
-	if m.logs.levelMenu || m.proxies.sortMenu {
+	if m.logs.levelMenu {
 		m.applyMenuResult(menuResult{Closed: true})
 		return
 	}
@@ -135,14 +128,6 @@ func (m *Model) openPageSelectionMenu(page, trigger string, control dropdown) bo
 
 func (m *Model) anchorPageSelectionMenu(targets []hitRegion) {
 	if m.menu.dropdown == nil {
-		return
-	}
-	if m.proxies.sortMenu {
-		if hit, ok := m.proxySortMenuAnchor(targets); ok {
-			m.menu.setAnchor(hit)
-		} else {
-			m.dismissMenu()
-		}
 		return
 	}
 	for _, target := range targets {
