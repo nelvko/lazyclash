@@ -157,7 +157,7 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	surface, style := background, lipgloss.NewStyle()
 	source := o.websiteDrag.source == site
 	hovered := !o.websiteDrag.active() && !o.Busy && o.Hover == dragID && len(o.websites) > 1
-	marker := dragGrip(source, hovered, background, o.Dim)
+	marker := dragGrip("⠿", source, hovered, background, o.Dim)
 	switch {
 	case source:
 		surface, style = selectionBackground, style.Bold(true)

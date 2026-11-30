@@ -109,7 +109,7 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 			}
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
 			title := ansi.Cut(rows[first.Y+size.topPadding], first.X, first.X+first.W)
-			if !strings.HasPrefix(title, "▌ "+info.Name) {
+			if !strings.HasPrefix(title, "▌   "+info.Name) {
 				t.Fatalf("misplaced title: %q", title)
 			}
 			bottom := first.Y + first.H - 1

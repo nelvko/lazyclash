@@ -97,15 +97,17 @@ def exercise_profile_drag(terminal, names, capture):
     left, right, next_row = (points[name] for name in order[:3])
     assert left[0] < right[0] and left[1] == right[1] < next_row[1], points
     mouse_event(terminal, 35, right)
-    terminal.wait("⠿")
+    handle = "⣶"
+    terminal.wait(handle)
     x, y = right
-    grip = (terminal.screen.cells[y].index("⠿", 0, x), y)
+    assert terminal.screen.cells[y][x-2:x] == [handle, " "], "drag grip must leave one cell before the title"
+    grip = (x-2, y)
     capture("profiles-drag-hover-160x40")
     mouse_event(terminal, 35, (x, y+1))
-    terminal.wait_absent("⠿")
+    terminal.wait_absent(handle)
 
     mouse_event(terminal, 35, right)
-    terminal.wait("⠿")
+    terminal.wait(handle)
     mouse_event(terminal, 35, grip)
     mouse_event(terminal, 0, grip)
     drag_to(terminal, next_row, "↙")

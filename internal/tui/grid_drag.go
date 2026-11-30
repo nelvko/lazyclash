@@ -29,12 +29,12 @@ func (m *Model) dragHit(x, y int) hitRegion {
 	return hitRegion{}
 }
 
-func dragGrip(active, hovered bool, background string, dim bool) string {
+func dragGrip(glyph string, active, hovered bool, background string, dim bool) string {
 	switch {
 	case active:
-		return themed("⠿", accent, background, dim)
+		return themed(glyph, accent, background, dim)
 	case hovered:
-		return themed("⠿", muted, background, dim)
+		return themed(glyph, muted, background, dim)
 	default:
 		return ""
 	}

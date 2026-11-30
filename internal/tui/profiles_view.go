@@ -207,12 +207,6 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 	}
 	inner := max(1, width-4)
 	draggable := reorderable && m.profileDragAvailable()
-	grip := dragGrip(dragging, draggable && !d.active() && hovered, surface, false)
-	titleInset := cellPad(grip, 1)
-	prefix := ""
-	if (dragging && d.sourceFocused || !dragging && m.focus == id) && inner > 2 {
-		prefix, titleInset = "›"+cellPad(grip, 1), " "
-	}
 	controls := profileCardControls(refreshID, menuID, width)
 	controlViews := make([]string, len(controls))
 	controlsWidth := 0
@@ -223,6 +217,17 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 		controlsWidth += widths[control.label]
 	}
 	titleWidth := max(1, inner-controlsWidth)
+	titleInset, prefix, grip := " ", "", ""
+	focused := dragging && d.sourceFocused || !dragging && m.focus == id
+	if reorderable && titleWidth > 2 {
+		grip = dragGrip("⣶", dragging, draggable && !d.active() && hovered, surface, false)
+		prefix = cellPad(grip, 1) + " "
+		if focused {
+			titleInset = "›"
+		}
+	} else if focused && titleWidth > 2 {
+		prefix = "› "
+	}
 	nameStart := ansi.StringWidth(prefix)
 	label := cellCrop(clean(info.Name), max(0, titleWidth-nameStart))
 	style, titleSurface := lipgloss.NewStyle().Bold(true), surface
@@ -245,7 +250,8 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 		row, x := profileCardTitleRow(compact), 2+nameStart
 		targets = append(targets, hitRegion{ID: dragID, X: x, Y: row, W: ansi.StringWidth(label), H: 1})
 		if grip != "" {
-			targets = append(targets, hitRegion{ID: gripID, X: x - 1, Y: row, W: 1, H: 1})
+			// Include the blank cell so crossing it from the title keeps the grip visible.
+			targets = append(targets, hitRegion{ID: gripID, X: x - 2, Y: row, W: 2, H: 1})
 		}
 	}
 	return dashboardBlock{lines: picture, targets: append(targets, m.profileCardTargets(parent, controls, widths, compact)...)}

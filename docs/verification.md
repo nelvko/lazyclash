@@ -8,7 +8,9 @@
 
 ## 订阅卡片拖拽排序
 
-将 `lazyclash-fixture` 构建到产品二进制同目录，用 `python3 scripts/profiles-pty.py --drag-only --binary /absolute/path/to/lazyclash` 在隔离数据目录复验。macOS 真彩 PTY 在 160×40 核对六点、斜向箭头、Esc 取消和横向释放，在 80×24 核对单列纵向排序。横向测试在目标卡片的更新按钮上松开，检查保存只修改卡片顺序。关闭并重开后检查顺序仍与保存结果一致。[斜向拖拽](../.test-artifacts/profile-drag-pty/profiles-drag-diagonal-160x40.png) · [单列拖拽](../.test-artifacts/profile-drag-pty/profiles-drag-vertical-80x24.png)
+将 `lazyclash-fixture` 构建到产品二进制同目录，用 `python3 scripts/profiles-pty.py --drag-only --binary /absolute/path/to/lazyclash` 在隔离数据目录复验。macOS 真彩 PTY 在 160×40 核对六点与名称之间的一格间距、斜向箭头、Esc 取消和横向释放，在 80×24 核对单列纵向排序。横向测试在目标卡片的更新按钮上松开，检查保存只修改卡片顺序。关闭并重开后检查顺序仍与保存结果一致。[六点把手](../.test-artifacts/profile-grip-spaced/profiles-drag-hover-160x40.png) · [单列拖拽](../.test-artifacts/profile-grip-spaced/profiles-drag-vertical-80x24.png)
+
+去掉 `--drag-only` 可跑完整订阅流程。重复导入用例从设置页直接进入订阅页，等来源输入框获得焦点后提交。macOS 全流程通过，检查同名订阅获得独立 ID 与 `(1)` 后缀，且只请求一次对应来源。整轮共发送 15 次本地 HTTP 请求。
 
 ## 设置页和安装向导的下载设置
 

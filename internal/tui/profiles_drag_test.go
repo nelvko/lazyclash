@@ -1,10 +1,13 @@
 package tui
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
@@ -20,7 +23,7 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 			if action == "grip click" {
 				m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
 				grip := findTarget(t, m, profileGripPrefix+"0")
-				if grip.X+1 != title.X || grip.Y != title.Y {
+				if grip.X+2 != title.X || grip.Y != title.Y {
 					t.Fatalf("grip moved the title or missed its left edge: title=%+v grip=%+v", title, grip)
 				}
 				point.X = grip.X
@@ -58,6 +61,45 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 			if !slices.Equal(backend.calls, []string{"p-stable-profile-id"}) {
 				t.Fatalf("title click should apply once by stable profile ID: %v", backend.calls)
 			}
+		})
+	}
+}
+
+func TestProfileGripKeepsTitleStillWithOneBlankCell(t *testing.T) {
+	for _, size := range [][2]int{{160, 40}, {80, 24}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m := profilesPreview(false)
+			m.width, m.height, m.focus = size[0], size[1], "profiles.url"
+			m.layout()
+			title := findTarget(t, m, profileDragPrefix+"0")
+			assertTitle := func(prefix string) {
+				t.Helper()
+				name := findTarget(t, m, title.ID)
+				if name != title {
+					t.Fatalf("title moved: before=%+v after=%+v", title, name)
+				}
+				row := strings.Split(m.screen, "\n")[title.Y]
+				want := prefix + m.profileInfo(m.profiles()[0]).Name
+				if got := ansi.Strip(ansi.Cut(row, title.X-4, title.X+title.W)); got != want {
+					t.Fatalf("title with leading controls = %q, want %q", got, want)
+				}
+			}
+			assertTitle("▌   ")
+			m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
+			assertTitle("▌ ⣶ ")
+			grip := findTarget(t, m, profileGripPrefix+"0")
+			if grip.X != title.X-2 || grip.Y != title.Y || grip.W != 2 {
+				t.Fatalf("grip hit must cover its glyph and spacer: %+v", grip)
+			}
+			m, _ = update(m, tea.MouseMotionMsg{X: title.X - 1, Y: title.Y})
+			assertTitle("▌ ⣶ ")
+			m, _ = update(m, tea.MouseMotionMsg{X: grip.X, Y: grip.Y})
+			assertTitle("▌ ⣶ ")
+			m.focus = "profile.0"
+			m.layout()
+			assertTitle("▌›⣶ ")
+			m, _ = update(m, tea.MouseClickMsg{X: grip.X, Y: grip.Y, Button: tea.MouseLeft})
+			assertTitle("▌›⣶ ")
 		})
 	}
 }
