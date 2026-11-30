@@ -354,7 +354,7 @@ def assert_header_hover(terminal, name, profile):
     cells = terminal.screen.cells[y]
     points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (cell_offset(cells, trailing.start("count")), y)]
     icon_columns = [cell_offset(cells, line.index(label)) for label in
-                    (LOCATE_CURRENT_ICON, TEST_GROUP_ICON, SORT_GROUP_ICONS["delay"])]
+                    (TEST_GROUP_ICON, LOCATE_CURRENT_ICON, SORT_GROUP_ICONS["delay"])]
     points.extend((column, y) for column in icon_columns)
     hover_cell(terminal, 0, 0)
     normal = terminal.screen.styles[y - 1][left][1]
@@ -782,16 +782,16 @@ def exercise(preview, binary, output, language, profile, args):
         locate_tip = words["proxies.locate.tooltip"]
         test_tip = words["proxies.test.tooltip"]
         terminal.key(b"\t")
-        terminal.wait(locate_tip)
-        terminal.key(b"\t")
         terminal.wait(test_tip)
+        terminal.key(b"\t")
+        terminal.wait(locate_tip)
         terminal.key(b"\t")
         terminal.wait(default_tip)
         assert terminal.screen.cells[sort_y][sort_x - 1] == "›", "Tab did not focus the sort button"
         terminal.key(b"\x1b[Z")
-        terminal.wait(test_tip)
-        terminal.key(b"\x1b[Z")
         terminal.wait(locate_tip)
+        terminal.key(b"\x1b[Z")
+        terminal.wait(test_tip)
         terminal.key(b"\t\t")
         terminal.wait(default_tip)
         preview.capture(terminal, output, "group-sort-focus", args)
@@ -1074,9 +1074,9 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
         assert tip not in terminal.screen.text(), "locating kept its tooltip open"
         _, heading_y, _, heading = group_header(terminal, "PROXY")
         assert heading_y == y and heading.rstrip().endswith(DISCLOSURE_EXPANDED), "locating did not open the group in place"
-        locate_x, test_x, sort_x = (group_action_position(terminal, "PROXY", label)[0] for label in
-                                    (LOCATE_CURRENT_ICON, TEST_GROUP_ICON, SORT_GROUP_ICONS["default"]))
-        assert (test_x - locate_x, sort_x - test_x) == (3, 4), "group actions are out of order or have unexpected spacing"
+        test_x, locate_x, sort_x = (group_action_position(terminal, "PROXY", label)[0] for label in
+                                    (TEST_GROUP_ICON, LOCATE_CURRENT_ICON, SORT_GROUP_ICONS["default"]))
+        assert (locate_x - test_x, sort_x - locate_x) == (4, 3), "group actions are out of order or have unexpected spacing"
         current_card("PROXY", "AUTO")
 
         terminal.resize(120, 25)
@@ -1096,6 +1096,8 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
         terminal.resize(80, 24)
         terminal.key(b"\x1b[H")
         terminal.settle()
+        terminal.key(b"\t")
+        terminal.wait(words["proxies.test.tooltip"])
         terminal.key(b"\t")
         terminal.wait(tip)
         preview.capture(terminal, output, "locate-tab-focus-80x24", args)
@@ -1261,6 +1263,21 @@ def exercise_groups(preview, binary, output, args):
         assert group_label not in terminal.screen.text() and group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "leaving the member view kept its group label or expansion"
         wait_group_finished(terminal, words, "PROXY")
         preview.capture(terminal, output, "test-complete-80x24", args)
+
+        terminal.resize(40, 16)
+        terminal.settle()
+        open_group(terminal, "PROXY")
+        terminal.wait(group_label)
+        locate_position = group_action_position(terminal, "PROXY", LOCATE_CURRENT_ICON)
+        group_action(terminal, "PROXY", TEST_GROUP_ICON)
+        wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7),
+                   "narrow group did not show its measurement progress")
+        assert group_action_position(terminal, "PROXY", LOCATE_CURRENT_ICON) == locate_position, (
+            "narrow group measurement moved the locate action")
+        preview.capture(terminal, output, "test-keeps-locate-position-40x16", args)
+        wait_group_finished(terminal, words, "PROXY")
+        terminal.key(b"\x1b")
+        terminal.wait_absent(group_label)
 
         terminal.resize(200, 50)
         terminal.settle()

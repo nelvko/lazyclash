@@ -197,28 +197,15 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	const sortBudget = 1 // Keep the sort indicator even when the full button cannot fit.
 	testing := m.proxies.testGroup == g.Name && m.proxies.testing
 	showCanceled := m.proxies.testGroup == g.Name && m.proxies.canceledVisible
+	testOptions := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
+	testOptions.Kind, testOptions.Disabled = buttonInlineIcon, m.busy || m.quitting
 	if testing || showCanceled || m.proxyGroupHasTestAction(g) {
-		testBudget := actionBudget - sortBudget
-		o := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
-		o.Kind, o.Compact, o.Disabled = buttonText, width < 52, m.busy || m.quitting
-		label := iconTestAll
-		switch {
-		case testing:
-			label = fmt.Sprintf("%s %d/%d", m.tr("proxies.cancel_test"), m.proxies.completed, m.proxies.total)
-		case showCanceled:
-			label = m.tr("proxies.test.canceled", m.proxies.completed, m.proxies.total)
-			o.TextColor = muted
-		default:
-			o.Kind = buttonInlineIcon
-		}
-		testValue = renderButton(label, o)
-		if (testing || showCanceled) && ansi.StringWidth(testValue) > testBudget {
-			testValue = renderButton(fmt.Sprintf("%d/%d", m.proxies.completed, m.proxies.total), o)
-		}
-		testValue = cellCrop(testValue, testBudget)
+		testValue = cellCrop(renderButton(iconTestAll, testOptions), actionBudget-sortBudget)
 	}
-	testWidth := ansi.StringWidth(testValue)
-	available := actionBudget - testWidth
+
+	// Place the controls to the right using the idle test width. During a test,
+	// its label can use extra space to their left without displacing them.
+	available := actionBudget - ansi.StringWidth(testValue)
 	if m.visibleCurrentProxyMember(g) >= 0 {
 		o := dashboardButtonOptions(locateID, m.navigationOptions(), false, surface)
 		o.Kind, o.Disabled = buttonInlineIcon, m.busy || m.quitting
@@ -255,12 +242,33 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		}
 	}
 	locateWidth, sortWidth := ansi.StringWidth(locateValue), ansi.StringWidth(sortValue)
+	if testing || showCanceled {
+		testBudget := actionBudget - locateWidth - sortWidth
+		testOptions.Kind, testOptions.Compact = buttonText, width < 52
+		label := fmt.Sprintf("%s %d/%d", m.tr("proxies.cancel_test"), m.proxies.completed, m.proxies.total)
+		if showCanceled {
+			label = m.tr("proxies.test.canceled", m.proxies.completed, m.proxies.total)
+			testOptions.TextColor = muted
+		}
+		testValue = renderButton(label, testOptions)
+		if ansi.StringWidth(testValue) > testBudget {
+			count := fmt.Sprintf("%d/%d", m.proxies.completed, m.proxies.total)
+			testValue = renderButton(count, testOptions)
+			if buttonWidth := ansi.StringWidth(testValue); buttonWidth > testBudget {
+				// Trim the button padding before clipping any of the progress count.
+				end := buttonWidth - 1
+				testValue = ansi.Cut(testValue, end-max(testBudget, ansi.StringWidth(count)), end)
+			}
+		}
+		testValue = cellCrop(testValue, testBudget)
+	}
+	testWidth := ansi.StringWidth(testValue)
 	actionWidth := locateWidth + sortWidth + testWidth
 	leftWidth := max(0, width-rightWidth-actionWidth)
 	name := themed(lipgloss.NewStyle().Bold(true).Render(clean(g.Name)), color, surface, false)
 	prefix := themed(marker, focus, surface, false)
 	typeLabel := themed(kind, muted, surface, false)
-	right := locateValue + testValue + sortValue + themed(trailing, muted, surface, false)
+	right := testValue + locateValue + sortValue + themed(trailing, muted, surface, false)
 	var b dashboardBlock
 	if narrow {
 		meta := "  " + typeLabel
@@ -294,16 +302,16 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		return b
 	}
 	if !m.busy && !m.quitting {
-		if locateWidth > 0 {
-			hit := hitRegion{ID: locateID, X: leftWidth, Y: actionY, W: locateWidth, H: 1}
-			hit.tip = tooltipBinding{owner: locateID, text: m.tr("proxies.locate.tooltip"), onFocus: true}
-			b.targets = append(b.targets, hit)
-		}
 		if testWidth > 0 {
-			hit := hitRegion{ID: testID, X: leftWidth + locateWidth, Y: actionY, W: testWidth, H: 1}
+			hit := hitRegion{ID: testID, X: leftWidth, Y: actionY, W: testWidth, H: 1}
 			if !testing && !showCanceled {
 				hit.tip = tooltipBinding{owner: testID, text: m.tr("proxies.test.tooltip"), onFocus: true}
 			}
+			b.targets = append(b.targets, hit)
+		}
+		if locateWidth > 0 {
+			hit := hitRegion{ID: locateID, X: leftWidth + testWidth, Y: actionY, W: locateWidth, H: 1}
+			hit.tip = tooltipBinding{owner: locateID, text: m.tr("proxies.locate.tooltip"), onFocus: true}
 			b.targets = append(b.targets, hit)
 		}
 		if sortWidth > 0 && sortable {

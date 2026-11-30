@@ -202,8 +202,8 @@ func TestProxiesGroupActionsFollowVisualOrder(t *testing.T) {
 					m.layout()
 				}
 				actions := []struct{ id, icon string }{
-					{proxyLocatePrefix + "0", iconLocateProxy},
 					{"proxies.test.0", iconTestAll},
+					{proxyLocatePrefix + "0", iconLocateProxy},
 					{"proxies.sort.0", iconProxySortDefault},
 				}
 				var preceding hitRegion
@@ -374,12 +374,25 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 				initial, initialHits := m.proxiesBody(bodyWidth)
 				rows := strings.Count(initial, "\n")
 				first := listSearchTarget(t, initialHits, "node.0.0")
+				var fixedActions []hitRegion
+				for _, hit := range initialHits {
+					if hit.ID == proxyLocatePrefix+"0" || hit.ID == "proxies.sort.0" {
+						fixedActions = append(fixedActions, hit)
+					}
+				}
 				for _, state := range []struct {
-					status string
-					done   int
-				}{{"testing", 9}, {"testing", 10}, {"canceled", 10}, {"done", 47}} {
+					status      string
+					done, total int
+				}{
+					{"testing", 9, 47},
+					{"testing", 10, 47},
+					{"testing", 123, 964},
+					{"canceled", 10, 47},
+					{"canceled", 123, 964},
+					{"done", 964, 964},
+				} {
 					m.proxies.testGroup = "PROXY"
-					m.proxies.completed, m.proxies.total = state.done, 47
+					m.proxies.completed, m.proxies.total = state.done, state.total
 					m.proxies.testing = state.status == "testing"
 					m.proxies.canceledVisible = state.status == "canceled"
 					body, hits := m.proxiesBody(bodyWidth)
@@ -387,9 +400,14 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 					firstNow := listSearchTarget(t, hits, first.ID)
 					test := listSearchTarget(t, hits, "proxies.test.0")
 					if firstNow != first || strings.Count(body, "\n") != rows || test.Y >= first.Y {
-						t.Fatalf("%s %d/47 moved grid or progress outside header", state.status, state.done)
+						t.Fatalf("%s %d/%d moved grid or progress outside header", state.status, state.done, state.total)
 					}
-					count := fmt.Sprintf("%d/47", state.done)
+					for _, want := range fixedActions {
+						if got := listSearchTarget(t, hits, want.ID); got != want || test.X+test.W > got.X {
+							t.Fatalf("%s %d/%d moved or covered %s: got %+v, want %+v; test=%+v", state.status, state.done, state.total, want.ID, got, want, test)
+						}
+					}
+					count := fmt.Sprintf("%d/%d", state.done, state.total)
 					line := strings.Split(body, "\n")[test.Y]
 					action := ansi.Strip(ansi.Cut(line, test.X, test.X+test.W))
 					if state.status == "done" {
