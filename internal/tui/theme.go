@@ -60,6 +60,7 @@ const (
 	routingFocus                   = "#ffcc83"
 
 	proxyNodeSelectedBackground = "#3d546b"
+	proxyCurrentMember          = "#c0c7d2"
 	proxyNodeEmphasizedBlue     = "#b8cfec"
 	proxyNodeEmphasizedMeta     = "#cfd5df"
 	proxyNodeEmphasizedFast     = "#b8dfb3"

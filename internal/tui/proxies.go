@@ -292,6 +292,7 @@ type proxyRoute struct {
 	names    []string
 	provider string
 	testable bool
+	cycle    bool
 }
 
 func (r proxyRoute) key() string {
@@ -312,7 +313,7 @@ func (m *Model) proxyRoute(group, node string) proxyRoute {
 			break
 		}
 		if seen[node] {
-			route.names = append(route.names, m.tr("proxies.cycle"))
+			route.cycle = true
 			break
 		}
 		seen[node] = true
@@ -327,37 +328,45 @@ func (m *Model) proxyRoute(group, node string) proxyRoute {
 func (m *Model) proxyPathKey(group, node string) string {
 	return m.proxyRoute(group, node).key()
 }
-func (m *Model) proxyGroupSummary(g mihomo.Group) string {
+func (m *Model) proxyGroupSummary(g mihomo.Group) (summary string, isMember bool) {
 	if g.Type == "LoadBalance" || g.Type == "Relay" {
-		return m.tr("proxies.distributed")
+		return m.tr("proxies.distributed"), false
 	}
-	path := m.proxyRoute(g.Name, g.Now).names
-	if len(path) == 0 {
-		return m.tr("proxies.no_selection")
+	route := m.proxyRoute(g.Name, g.Now)
+	if route.cycle {
+		return m.tr("proxies.cycle"), false
 	}
-	return path[len(path)-1]
+	if len(route.names) == 0 {
+		return m.tr("proxies.no_selection"), false
+	}
+	return route.names[len(route.names)-1], true
 }
-func (m *Model) proxyNodeMeta(group, node string) string {
+func (m *Model) proxyNodeMeta(group, node string) (metadata, currentMember string) {
 	if g, ok := m.proxyReference(group, node); ok {
-		return m.proxyGroupTypeLabel(g.Type) + " · " + m.proxyGroupSummary(g)
+		prefix := m.proxyGroupTypeLabel(g.Type) + " · "
+		summary, isMember := m.proxyGroupSummary(g)
+		if isMember {
+			return prefix, summary
+		}
+		return prefix + summary, ""
 	}
 	member, ok := m.proxyMember(group, node)
 	if !ok {
 		if _, overriding := m.snapshot.ProxyMembers[group][node]; !overriding {
 			switch node {
 			case "DIRECT":
-				return "Direct"
+				return "Direct", ""
 			case "REJECT", "REJECT-DROP":
-				return "Reject"
+				return "Reject", ""
 			}
 		}
-		return m.tr("proxies.unknown_type")
+		return m.tr("proxies.unknown_type"), ""
 	}
 	meta := member.Proxy.Type
 	if member.Proxy.UDP {
 		meta += " · UDP"
 	}
-	return meta
+	return meta, ""
 }
 func (m *Model) proxyTestable(group, node string) bool {
 	return m.proxyRoute(group, node).testable

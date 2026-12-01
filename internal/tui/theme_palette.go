@@ -105,6 +105,7 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(routingSelectedHoverBackground, 25, 4, "#bfd6e6", 152, 7)
 	add(routingFocus, 222, 11, mistBlue, 24, 4)
 	add(proxyNodeSelectedBackground, 24, 4, mistSelection, 153, 7)
+	add(proxyCurrentMember, 251, 15, "#465766", 239, 0)
 	add(proxyNodeEmphasizedBlue, 153, 14, mistBlue, 24, 4)
 	add(proxyNodeEmphasizedMeta, 188, 7, mistMuted, 240, 8)
 	add(proxyNodeEmphasizedFast, 157, 10, mistGreen, 22, 2)

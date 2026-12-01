@@ -176,7 +176,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			surface = raised
 		}
 	}
-	summary := clean(m.proxyGroupSummary(g))
+	summary, _ := m.proxyGroupSummary(g)
+	summary = clean(summary)
 	count := fmt.Sprintf("%*d", cols.count, len(g.All))
 	trailing := "  " + count + "  " + arrow + " "
 	if width < 32 {
@@ -474,6 +475,8 @@ func proxyNodeForeground(foreground string, emphasized bool) string {
 		switch foreground {
 		case muted:
 			return proxyNodeEmphasizedMeta
+		case proxyCurrentMember:
+			return text
 		case accent:
 			return proxyNodeEmphasizedBlue
 		case errorColor:
@@ -598,7 +601,12 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 		line += themed(" "+layout.value, color, surface, false)
 	}
 	metaColor := proxyNodeForeground(muted, emphasized)
-	meta := edge + themed(" "+cellPad(clean(m.proxyNodeMeta(g.Name, node)), layout.metaWidth), metaColor, surface, false)
+	metadata, currentMember := m.proxyNodeMeta(g.Name, node)
+	label := clean(metadata)
+	if currentMember != "" {
+		label += themed(clean(currentMember), proxyNodeForeground(proxyCurrentMember, emphasized), surface, false)
+	}
+	meta := edge + themed(" "+cellPad(label, layout.metaWidth), metaColor, surface, false)
 	if layout.reference.W > 0 {
 		arrowColor := actionIconColor(layout.reference, layout.referenceEnabled)
 		meta += themed(" ", metaColor, surface, false) + themed(iconEnterProxyGroup, arrowColor, surface, false)
