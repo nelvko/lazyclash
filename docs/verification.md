@@ -1,5 +1,19 @@
 # 验证入口
 
+## 中文滚动黑块与 SSH 终端能力（2026-12-01）
+
+macOS 原生窗口运行中文 TUI。每个终端在 80×24 的隔离设置页和实际窗口尺寸的规则页分别接收 120 次滚轮输入。规则页使用 300 条内存测试规则。下表计数来自窗口像素采样。规则页回到同一位置时保留相同的鼠标悬停，逐像素比较前后画面。
+
+| 客户端 | 规则页尺寸 | 设置页 / 规则页采样数 | 滚动时露出默认底色的采样 | 规则页滚回后的差异像素 |
+| --- | --- | --- | --- | --- |
+| Termius 10.3.0 | 189×48 | 282 / 284 | 0 | 0 |
+| Ghostty 1.4.0 | 106×36 | 278 / 281 | 0 | 0 |
+| Otty 1.6.5 | 168×54 | 279 / 280 | 0 | 0 |
+
+Termius 对同步输出查询报告不支持，Ghostty 和 Otty 报告支持。另用 Termius 安装包内的 Canvas 渲染器，在 80×24 与 120×24 的实际 ANSI 输出中逐条停在擦除或滚动指令后。旧版分别最多露出 320 和 240 个默认背景格，修复版的 376 个停点均为零。77 个终态对照包含缩放、宽字变短、清空和靠右缘的宽字，可见字符、样式和像素均与参考画面一致。[原生窗口结果](../.test-artifacts/scroll-fix-20261201/native/summary.json) · [分包与终态结果](../.test-artifacts/scroll-fix-20261201/oracle/summary.json)
+
+macOS 本地以及系统 OpenSSH 连接专用 Debian/arm64 测试 VM 各跑了 10 组中文设置页。匿名 `TERM=xterm-256color` 裸启动时画布为 `#2e3842`，显式 `COLORTERM=256color` 时为 `#303030`。已知的 Ghostty、tmux、普通 xterm 与 `NO_COLOR` 也分别检查了输出。SSH 网关默认省略 `SSH_TTY`，测试用实际远端 PTY 的路径设置该变量，并由夹具模拟支持或无应答。收到支持应答的六次滚动均使用同步帧，无应答时也能完成滚动。Windows 客户端及用户服务器未作实机验证。[本地与 SSH 配色结果](../.test-artifacts/scroll-fix-20261201/ssh/summary.json)
+
 ## 测试记录与空间占用
 
 `make test`、`make check`、`make race`、Linux 验证和 PTY 测试在 `.test-artifacts/managed/summaries/` 为每个测试入口保留最近一次的摘要。`make check` 分别记录测试和 vet 结果。通过后回收本次运行的日志、录制和截图。失败记录集中存放在 `.test-artifacts/managed/failures/`，总预算为 2 GB，优先保留最近结束的运行。运行中的测试可暂时使用更多空间。
