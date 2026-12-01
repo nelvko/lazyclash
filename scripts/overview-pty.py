@@ -65,37 +65,19 @@ def assert_core_affordance(terminal, words, scenario, profile, expect_focus=Fals
     else:
         status = "● " + words["dashboard.status.running"]
 
-    assert "".join(cells[y + 2][x:right]).strip() == "Mihomo", "missing core identity below heading"
     expected = "[" + status + "]" if profile == "no-color" and scenario != "unavailable" else status
-    status_y = next((r for r in range(y + 3, len(cells)) if "".join(cells[r][x:right]).strip() == expected), None)
-    assert status_y is not None, "missing standalone core switch: " + expected
-
-    size = (terminal.screen.columns, terminal.screen.rows)
-    # With key hints shown the sidebar needs eleven rows for its menu and clock.
-    spacious = sidebar_visible(*size) and terminal.screen.rows >= 11
-    if spacious:
-        assert all(cell == " " for cell in cells[status_y - 1][x:right]), "expected a blank row above the core state"
-    else:
-        assert status_y == y + 3, "compact state did not follow the core identity"
-    if scenario in ("drift", "unavailable") and spacious:
-        diagnostic = words["dashboard.core.restartVersion"] if scenario == "drift" else words["dashboard.core.doctorHint"]
-        assert any(diagnostic in "".join(row[x:right]) for row in cells[y + 3:status_y - 1]), \
-            "missing diagnostic above the state row: " + diagnostic
-
-    uptime = words["dashboard.core.uptimeHoursMinutes"]
-    clock_visible = sidebar_visible(*size) and any(
-        re.fullmatch(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9]", "".join(row[:20]).strip()) for row in cells)
+    body = ["".join(row[x:right]).strip() for row in cells[y + 2:]]
+    assert body and body[0].startswith(expected), "missing state below the core heading: " + repr(body[:3])
+    clock = r"\b[0-9]{2,}:[0-5][0-9]:[0-5][0-9]\b"
     running = scenario not in ("stopped", "unavailable")
-    assert clock_visible == (running and spacious), "unexpected sidebar clock for %s at %s" % (scenario, size)
-    body = ["".join(row[x:right]).strip() for row in cells[y + 1:status_y + 2]]
-    if not running or clock_visible:
-        prefix = uptime.split("%d", 1)[0].rstrip()
-        assert all(prefix not in line for line in body), "core card displayed an unavailable or duplicate uptime"
-    else:
-        # The fixture starts at 2:18:34 and can cross a minute during resizing.
-        assert body[-1] in (uptime % (2, 18), uptime % (2, 19)), "incorrect fallback uptime: " + repr(body)
-    if scenario != "drift":
-        assert all("v1.19.33" not in line for line in body), "core card exposed a version without a mismatch"
+    assert any(re.search(clock, row) for row in body[:2]) == running, "incorrect core uptime: " + repr(body[:2])
+    if sidebar_visible(terminal.screen.columns, terminal.screen.rows):
+        assert not any(re.search(clock, "".join(row[:20])) for row in cells), "sidebar duplicated the core uptime"
+    if terminal.screen.rows >= 16:
+        assert any("Mihomo" in row for row in body), "missing core identity below the state"
+    if scenario in ("drift", "unavailable") and terminal.screen.rows >= 24:
+        key = "dashboard.core.restartVersion" if scenario == "drift" else "dashboard.core.doctorHint"
+        assert any(words[key] in row for row in body), "missing core diagnostic: " + words[key]
     return status
 
 
@@ -173,14 +155,14 @@ def return_navigation(terminal, words):
     terminal.settle()
     wide = sidebar_visible(terminal.screen.columns, terminal.screen.rows)
     prefix = words["navigation.sidebar" if wide else "navigation.menu"].split(" · ")[0]
-    if terminal.screen.text().splitlines()[-1].lstrip().startswith(prefix):
+    if prefix in terminal.screen.text().splitlines()[-1]:
         return
     terminal.key(b"\x1b")
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         terminal.read(0.05)
         if (not terminal.screen.synchronized and terminal.screen.state == "text"
-                and terminal.screen.text().splitlines()[-1].lstrip().startswith(prefix)):
+                and prefix in terminal.screen.text().splitlines()[-1]):
             return
     raise AssertionError("Esc did not restore navigation focus\n" + terminal.screen.text())
 

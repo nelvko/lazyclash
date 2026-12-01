@@ -2,12 +2,15 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
+
+const sidebarFooterInset = 2
 
 type sidebarState struct {
 	viewport    viewport.Model
@@ -30,7 +33,7 @@ func sidebarGeometry(o dashboardOptions, popup bool) sidebarLayout {
 	}
 	available := max(0, s.end-s.menuY)
 	if !popup {
-		// Preserve a complete compact menu before reserving the clock row.
+		// Preserve a complete compact menu and leave room for the footer.
 		footerRows := 1
 		if available >= len(navPages())+2 {
 			footerRows++
@@ -54,8 +57,6 @@ func sidebarGeometry(o dashboardOptions, popup bool) sidebarLayout {
 	}
 	return s
 }
-
-func (g sidebarLayout) hasClockRow() bool { return g.footerHeight >= 2 }
 
 func (s *sidebarState) prepare(o dashboardOptions, g sidebarLayout, popup bool, lines []string) {
 	bounds := hitRegion{Y: g.menuY, W: g.width, H: g.height}
@@ -211,28 +212,52 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []hitRegion {
 		footer := g.footer(o)
 		footerY := g.end - len(footer)
 		for row, line := range footer {
-			putRows(rows, (g.width-ansi.StringWidth(line))/2, footerY+row, line, o.Width)
+			putRows(rows, sidebarFooterInset, footerY+row, cellCrop(line, g.width-sidebarFooterInset), o.Width)
 		}
 	}
 	return visible
 }
 
 func (g sidebarLayout) footer(o dashboardOptions) []string {
-	full, _, color := headerCoreState(o)
+	control, state := o.coreStatus()
+	full, color := control.statusFace()
 	symbol, label, _ := strings.Cut(full, " ")
 	status := themed(symbol, color, sidebarBackground, o.Dim) + themed(" "+label, text, sidebarBackground, o.Dim)
-	var footer []string
-	if g.hasClockRow() {
-		if elapsed, ok := o.coreUptime(); ok {
-			clock := lipgloss.NewStyle().Bold(true).Render(formatCoreUptime(elapsed))
-			footer = append(footer, themed(clock, text, sidebarBackground, o.Dim))
+	footer := []string{status}
+	if state == "ON" && g.footerHeight >= 3 {
+		up, down := sidebarRates(o)
+		width := g.width - 2*sidebarFooterInset
+		row := func(arrow, value, color string) string {
+			pad := strings.Repeat(" ", max(1, width-1-ansi.StringWidth(value)))
+			return themed(arrow, color, sidebarBackground, o.Dim) + themed(pad+value, text, sidebarBackground, o.Dim)
 		}
+		footer = append(footer, row("↑", up, trafficUploadColor), row("↓", down, trafficDownloadColor))
 	}
-	footer = append(footer, status)
-	if g.footerHeight >= 4 {
+	if g.footerHeight > len(footer) {
 		footer = append(footer, "")
 	}
 	return footer
+}
+
+func sidebarRates(o dashboardOptions) (up, down string) {
+	r := o.Runtime
+	if !o.RuntimeReceived || r.State != "ready" || r.Error != "" || r.TrafficError != "" || r.Traffic == nil || len(o.TrafficHistory) == 0 {
+		return "—", "—"
+	}
+	// A foreground refresh can identify a new service before the stream does.
+	s := o.Snapshot.Service
+	if r.Service.PID != s.PID || r.Service.StartTimestampMonotonic != s.StartTimestampMonotonic {
+		return "—", "—"
+	}
+	now := o.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	last := o.TrafficHistory[len(o.TrafficHistory)-1]
+	if !last.Valid || last.At.After(now) || now.Sub(last.At) > trafficHistoryMaxGap {
+		return "—", "—"
+	}
+	return connectionSpeed(last.Up), connectionSpeed(last.Down)
 }
 
 func (m *Model) sidebarWheel(msg tea.MouseWheelMsg) bool {

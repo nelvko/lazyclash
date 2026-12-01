@@ -36,13 +36,7 @@ def status_positions(terminal, label):
 CLOCK = re.compile(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9]")
 
 
-def assert_centered(row):
-    left = len(row) - len(row.lstrip())
-    right = len(row) - len(row.rstrip())
-    assert abs(left - right) <= 1, "sidebar line is not centered: " + repr(row)
-
-
-def assert_status(terminal, words, known_start=True, state="running", drawer=False):
+def assert_status(terminal, words, state="running", drawer=False):
     width, height = terminal.screen.columns, terminal.screen.rows
     header_y = 1 if height >= 24 else 0
     symbol = {"running": "●", "stopped": "○", "unknown": "!"}[state]
@@ -55,19 +49,19 @@ def assert_status(terminal, words, known_start=True, state="running", drawer=Fal
         assert len(matches) == 1, "missing or repeated sidebar state: " + repr(matches)
         y = matches[0]
         assert y >= height - 7, "core state is outside the fixed sidebar footer"
-        assert_centered(sidebar_rows[y])
+        assert sidebar_rows[y].startswith("  " + label), "global status lost its left inset"
         assert label not in header, "wide page title repeated global state"
+        assert not any(CLOCK.fullmatch(row.strip()) for row in sidebar_rows), "sidebar repeated uptime"
 
-        clocks = [index for index, row in enumerate(sidebar_rows) if CLOCK.fullmatch(row.strip())]
-        if not known_start or height <= 10:
-            assert not clocks, "sidebar displayed an unavailable or unallocated clock"
-        elif clocks or height >= 32:
-            assert clocks == [y - 1], "elapsed time is missing or not directly above the state"
-            assert_centered(sidebar_rows[y - 1])
-            assert sidebar_rows[y - 1].strip().startswith("02:"), "elapsed time does not match this process"
-        for row in sidebar_rows:
-            fields = row.split()
-            assert not (len(fields) >= 2 and fields[0] in ("↑", "↓")), "sidebar displayed a traffic rate"
+        rates = [row for row in sidebar_rows if row.strip().startswith(("↑ ", "↓ "))]
+        if state == "running" and (rates or height >= 32):
+            assert height >= 12, "short terminal did not give the menu priority"
+            assert len(rates) == 2 and rates == sidebar_rows[y + 1:y + 3], repr(sidebar_rows)
+            for row, arrow in zip(rates, "↑↓"):
+                assert row.startswith("  " + arrow) and row.endswith("  "), repr(row)
+                assert re.fullmatch(r"(?:—|[0-9.]+ [A-Z]i?B/s|[0-9]+ B/s)", row.split(arrow)[1].strip()), repr(row)
+        else:
+            assert not rates, "short terminals and inactive cores only need the status"
     else:
         y = None
         assert label in header and not CLOCK.search(header), "compact header must show only core state"
@@ -91,7 +85,7 @@ def exercise_overview(preview, overview, binary, output, language, profile, args
     report = output / "calls.json"
     terminal = overview.fixture_terminal(preview, binary, report, language, profile, "running")
     try:
-        terminal.wait("subscription.example")
+        terminal.wait("日常订阅 · 工作与生活.yaml")
         baseline = None
         for number, page in enumerate(PAGES, 1):
             overview.return_navigation(terminal, words)
@@ -102,13 +96,9 @@ def exercise_overview(preview, overview, binary, output, language, profile, args
             if baseline is None:
                 baseline = status_y
             assert status_y == baseline, "changing pages moved the sidebar core status"
-            if page == "rules":
-                before = "".join(terminal.screen.cells[status_y - 1][:20]).strip()
-                terminal.wait_absent(before, timeout=5)
-                terminal.settle()
-                assert_status(terminal, words)
-                after = "".join(terminal.screen.cells[status_y - 1][:20]).strip()
-                assert after > before, "the running clock did not advance while browsing Rules"
+            for offset, speed in ((1, "12.0 KiB/s"), (2, "2.2 MiB/s")):
+                row = "".join(terminal.screen.cells[status_y + offset][:20])
+                assert row.endswith(speed + "  "), f"{page} missing the live rate: {row!r}"
             preview.capture(terminal, output, "page-" + page, args)
 
         overview.return_navigation(terminal, words)
@@ -181,7 +171,7 @@ def exercise_logs(preview, overview, logs, binary, output, language, profile, ar
         for width, height in ((160, 45), (80, 24)):
             terminal.resize(width, height)
             terminal.settle()
-            assert_status(terminal, words, known_start=False)
+            assert_status(terminal, words)
             terminal.wait(words["logs.capturing"])
             preview.capture(terminal, output, "live-%dx%d" % (width, height), args)
             terminal.click_text(words["logs.pause_display"])
@@ -189,7 +179,7 @@ def exercise_logs(preview, overview, logs, binary, output, language, profile, ar
             terminal.wait(words["logs.display_paused"])
             if sidebar_visible(width, height):
                 terminal.wait(words["header.paused"])
-            assert_status(terminal, words, known_start=False)
+            assert_status(terminal, words)
             preview.capture(terminal, output, "paused-%dx%d" % (width, height), args)
             terminal.click_text(words["logs.resume_display"])
             terminal.wait(words["logs.capturing"])
@@ -214,18 +204,18 @@ def exercise_inactive(preview, overview, binary, output, language, profile, args
         directory.mkdir(parents=True)
         terminal = overview.fixture_terminal(preview, binary, directory / "calls.json", language, profile, scenario)
         try:
-            terminal.wait("subscription.example")
+            terminal.wait("日常订阅 · 工作与生活.yaml")
             terminal.settle()
-            assert_status(terminal, words, known_start=False, state=state)
+            assert_status(terminal, words, state=state)
             preview.capture(terminal, directory, "wide", args)
             terminal.resize(80, 24)
             terminal.settle()
-            assert_status(terminal, words, known_start=False, state=state)
+            assert_status(terminal, words, state=state)
             preview.capture(terminal, directory, "compact", args)
             terminal.exit()
         finally:
             terminal.cleanup()
-    print("PASS %s/%s: stopped and unknown states with no clock" % (language, profile), flush=True)
+    print("PASS %s/%s: stopped and unknown states with no rates" % (language, profile), flush=True)
 
 
 def main():
