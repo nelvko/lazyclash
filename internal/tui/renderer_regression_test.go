@@ -83,12 +83,38 @@ func TestRendererStillRepaintsChangedWideRows(t *testing.T) {
 			output.Reset()
 			draw(change.after)
 			got := output.String()
-			if strings.Count(got, ansi.EraseLineRight) != 1 || !strings.Contains(got, ansi.Strip(change.after)) {
-				t.Fatalf("changed wide row was not fully repainted: %q", got)
+			beforeErase, _, erased := strings.Cut(got, ansi.EraseLineRight)
+			if !erased || !strings.Contains(ansi.Strip(beforeErase), ansi.Strip(change.after)) {
+				t.Fatalf("short replacement must be written before erasing its tail: %q", got)
 			}
 			if !strings.Contains(got, ansi.ResetModeAutoWrap) || !strings.Contains(got, ansi.SetModeAutoWrap) {
 				t.Fatalf("changed wide row lost autowrap protection: %q", got)
 			}
 		})
+	}
+}
+
+func TestRendererKeepsWideGlyphAtRightMargin(t *testing.T) {
+	const width = 8
+	var output bytes.Buffer
+	renderer := uv.NewTerminalRenderer(&output, []string{"TERM=xterm-256color"})
+	renderer.SetFullscreen(true)
+	renderer.Resize(width, 2)
+	screen := uv.NewScreenBuffer(width, 2)
+	draw := func(content string) {
+		t.Helper()
+		screen.Clear()
+		uv.NewStyledString(content).Draw(screen, screen.Bounds())
+		renderer.Render(screen.RenderBuffer)
+		if err := renderer.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draw("ABCDEFGH")
+	output.Reset()
+	draw("代理路径")
+	before, after, ok := strings.Cut(output.String(), ansi.EraseLineRight)
+	if !ok || !strings.Contains(before, "代理路") || !strings.Contains(after, "径") {
+		t.Fatalf("the rightmost glyph must survive tail erasure: %q", output.String())
 	}
 }
