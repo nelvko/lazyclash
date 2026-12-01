@@ -53,8 +53,8 @@ func TestOverviewGroupSelectionKeepsBothNamesOnNarrowCards(t *testing.T) {
 			value := strings.TrimSpace(line)
 			if strings.Contains(value, "策略组组") || strings.Contains(value, "节点选") {
 				before, _, _ := strings.Cut(line, value)
-				if ansi.StringWidth(before) != 2 {
-					t.Fatalf("summary at width %d did not start at the card inset: %q", width, line)
+				if balance := 2*ansi.StringWidth(before) + ansi.StringWidth(value) - width; balance < -1 || balance > 1 {
+					t.Fatalf("summary at width %d is off-center: %q", width, line)
 				}
 			}
 			if strings.Contains(value, "策略组组") || strings.Contains(value, "节点选") {
@@ -71,7 +71,7 @@ func TestOverviewGroupSelectionKeepsBothNamesOnNarrowCards(t *testing.T) {
 	}
 }
 
-func TestOverviewGroupTriggerAndWrappedPathStartAtCardInset(t *testing.T) {
+func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Snapshot: settingsTestSnapshot(), SelectedGroup: "工作"}
 	o.Snapshot.Mode.Actual, o.Snapshot.Service.Active = "rule", true
 	o.Snapshot.Groups = []mihomo.Group{
@@ -90,19 +90,15 @@ func TestOverviewGroupTriggerAndWrappedPathStartAtCardInset(t *testing.T) {
 		if trigger.W == 0 {
 			t.Fatalf("missing group picker at width %d", width)
 		}
-		for row, line := range card.lines[trigger.Y:] {
+		for _, line := range card.lines[trigger.Y:] {
 			line = ansi.Strip(line)
 			value := strings.TrimSpace(line)
 			if value == "" {
 				continue
 			}
 			before, _, _ := strings.Cut(line, value)
-			wantX := 2
-			if row == 0 {
-				wantX += dropdownGutter
-			}
-			if ansi.StringWidth(before) != wantX {
-				t.Fatalf("width %d: misplaced path row %q", width, line)
+			if delta := 2*ansi.StringWidth(before) + ansi.StringWidth(value) - width; delta < -1 || delta > 1 {
+				t.Fatalf("width %d: off-center path row %q", width, line)
 			}
 		}
 		for _, state := range []string{"focus", "hover"} {
@@ -131,8 +127,8 @@ func TestOverviewGroupTriggerAndWrappedPathStartAtCardInset(t *testing.T) {
 		}
 		for _, hit := range open.targets {
 			if hit.ID == overviewRouteGroupTarget {
-				if hit.X != 2 {
-					t.Fatalf("width %d: expanded trigger moved from the card inset: %+v", width, hit)
+				if delta := 2*hit.X + hit.W - width; delta < -1 || delta > 1 {
+					t.Fatalf("width %d: expanded trigger off-center: %+v", width, hit)
 				}
 				if got := strings.TrimSpace(ansi.Strip(ansi.Cut(open.lines[hit.Y], hit.X, hit.X+hit.W))); got != "› 工作 ▴" {
 					t.Fatalf("width %d: expanded trigger covers %q", width, got)

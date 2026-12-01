@@ -23,7 +23,7 @@ func trafficScaleRuntimeModel(t *testing.T) (Model, time.Time) {
 	sample.Traffic = &mihomo.Traffic{}
 	m = acceptRuntimeFixture(m, sample)
 	// The old peak has expired, but its range is still in the low-peak hold.
-	m.runtime.chartScales.download = trafficScaleState{
+	m.runtime.chartScale = trafficScaleState{
 		current: makeTrafficChartScale(100000), lastAt: base,
 		lowSince: base.Add(-8 * time.Second),
 	}
@@ -32,7 +32,7 @@ func trafficScaleRuntimeModel(t *testing.T) (Model, time.Time) {
 
 func TestTrafficScaleRuntimeOnlyTrafficFramesAdvanceTheRange(t *testing.T) {
 	m, base := trafficScaleRuntimeModel(t)
-	before, history := m.runtime.chartScales.download, slices.Clone(m.runtime.history.points)
+	before, history := m.runtime.chartScale, slices.Clone(m.runtime.history.points)
 	memory := uint64(100)
 	for _, event := range []app.RuntimeEvent{
 		{Source: app.RuntimeMemory, Memory: &memory},
@@ -42,20 +42,20 @@ func TestTrafficScaleRuntimeOnlyTrafficFramesAdvanceTheRange(t *testing.T) {
 	} {
 		event.Instance, event.ObservedAt = 1, base.Add(time.Second)
 		m.acceptRuntimeEvent(event)
-		if m.runtime.chartScales.download != before || !slices.Equal(history, m.runtime.history.points) {
+		if m.runtime.chartScale != before || !slices.Equal(history, m.runtime.history.points) {
 			t.Fatalf("source %s advanced traffic presentation state", event.Source)
 		}
 	}
 	for _, size := range [][2]int{{160, 45}, {80, 24}, {40, 16}, {120, 32}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		_ = m.View()
-		if m.runtime.chartScales.download != before || !slices.Equal(history, m.runtime.history.points) {
+		if m.runtime.chartScale != before || !slices.Equal(history, m.runtime.history.points) {
 			t.Fatal("rendering or resizing advanced traffic presentation state")
 		}
 	}
 	at := base.Add(2 * time.Second)
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at, Traffic: &mihomo.Traffic{}})
-	if m.runtime.chartScales.download.current.maximum != trafficScaleMinimum || m.runtime.chartScales.download.lastAt != at || !m.runtime.chartScales.download.lowSince.IsZero() {
+	if m.runtime.chartScale.current.maximum != trafficScaleMinimum || m.runtime.chartScale.lastAt != at || !m.runtime.chartScale.lowSince.IsZero() {
 		t.Fatal("a real valid traffic frame did not complete the ten-second hold")
 	}
 }
@@ -64,7 +64,7 @@ func TestTrafficScaleRuntimeMissingSourcesInterruptTheLowPeakHold(t *testing.T) 
 	for _, source := range []string{"traffic", "status", "session"} {
 		t.Run(source, func(t *testing.T) {
 			m, base := trafficScaleRuntimeModel(t)
-			before := m.runtime.chartScales.download
+			before := m.runtime.chartScale
 			failure := errors.New("temporary observation failure")
 			switch source {
 			case "traffic":
@@ -80,7 +80,7 @@ func TestTrafficScaleRuntimeMissingSourcesInterruptTheLowPeakHold(t *testing.T) 
 					t.Fatal("unexpected session end did not schedule recovery")
 				}
 			}
-			if m.runtime.chartScales.download.current != before.current || m.runtime.chartScales.download.lastAt != before.lastAt || !m.runtime.chartScales.download.lowSince.IsZero() {
+			if m.runtime.chartScale.current != before.current || m.runtime.chartScale.lastAt != before.lastAt || !m.runtime.chartScale.lowSince.IsZero() {
 				t.Fatal("missing observation changed range or retained the low-peak deadline")
 			}
 			if source == "session" {
@@ -89,7 +89,7 @@ func TestTrafficScaleRuntimeMissingSourcesInterruptTheLowPeakHold(t *testing.T) 
 			at := base.Add(2 * time.Second)
 			m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: at, Snapshot: app.RuntimeSnapshot{State: "ready", Service: m.snapshot.Service}})
 			m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at, Traffic: &mihomo.Traffic{}})
-			if m.runtime.chartScales.download.current != before.current || m.runtime.chartScales.download.lowSince != at {
+			if m.runtime.chartScale.current != before.current || m.runtime.chartScale.lowSince != at {
 				t.Fatal("brief missing interval counted toward contraction after recovery")
 			}
 		})
@@ -104,7 +104,7 @@ func TestTrafficScaleRuntimeNewCoreNeverInheritsThePreviousRange(t *testing.T) {
 				State: "ready", Service: service.Status{Active: true, State: "active", PID: 43},
 			}})
 			options := m.dashboardOptions()
-			if len(options.TrafficHistory) != 0 || options.DownloadScale.maximum != 0 {
+			if len(options.TrafficHistory) != 0 || options.TrafficScale.maximum != 0 {
 				t.Fatal("a new core's empty chart retained the previous scale")
 			}
 			chart := ansi.Strip(strings.Join(overviewTrafficChart(options, 80, 6), "\n"))
@@ -120,7 +120,7 @@ func TestTrafficScaleRuntimeNewCoreNeverInheritsThePreviousRange(t *testing.T) {
 				at = at.Add(time.Second)
 			}
 			m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 2, ObservedAt: at, Traffic: &mihomo.Traffic{}})
-			if m.runtime.chartScales.download.current.maximum != trafficScaleMinimum || m.runtime.chartScales.download.lastAt != at || !m.runtime.chartScales.download.lowSince.IsZero() {
+			if m.runtime.chartScale.current.maximum != trafficScaleMinimum || m.runtime.chartScale.lastAt != at || !m.runtime.chartScale.lowSince.IsZero() {
 				t.Fatal("new core's first valid observation inherited the old peak range")
 			}
 		})
@@ -141,7 +141,7 @@ func TestStoppedTrafficHistoryExpiresAndANewRunStartsFresh(t *testing.T) {
 	m.acceptRuntimeEvent(stop)
 	before := slices.Clone(m.runtime.history.points)
 	options := m.dashboardOptions()
-	if len(options.TrafficHistory) != 2 || options.TrafficHistory[1].Down != 1024 || options.DownloadScale.maximum == 0 || !m.runtime.chartScales.download.lowSince.IsZero() {
+	if len(options.TrafficHistory) != 2 || options.TrafficHistory[1].Down != 1024 || options.TrafficScale.maximum == 0 || !m.runtime.chartScale.lowSince.IsZero() {
 		t.Fatal("stop lost recent history, its scale, or retained the shrink deadline")
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: stop.ObservedAt.Add(time.Second), Traffic: &mihomo.Traffic{Down: 999}})
@@ -163,7 +163,7 @@ func TestStoppedTrafficHistoryExpiresAndANewRunStartsFresh(t *testing.T) {
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 3, ObservedAt: time.Now(), Snapshot: app.RuntimeSnapshot{
 		State: "ready", Service: service.Status{Active: true, State: "active", PID: 42}}})
 	options = m.dashboardOptions()
-	if len(options.TrafficHistory) != 0 || options.DownloadScale.maximum != 0 {
+	if len(options.TrafficHistory) != 0 || options.TrafficScale.maximum != 0 {
 		t.Fatal("reused PID inherited history across a confirmed stop")
 	}
 }

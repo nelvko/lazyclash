@@ -37,28 +37,25 @@ def capture(terminal, output, label):
         (output/'terminal.ansi').write_bytes(terminal.raw)
 
 
-def core_seconds(terminal, label):
-    point = core_switch(terminal, label)
-    if point is None:
-        return None
-    x, y = point
-    line = ''.join(terminal.screen.cells[y][x:])
-    match = re.search(r'\b(\d{2,}):([0-5]\d):([0-5]\d)\b', line)
-    if match:
-        hours, minutes, seconds = map(int, match.groups())
-        return hours * 3600 + minutes * 60 + seconds
+def sidebar_seconds(terminal):
+    for row in terminal.screen.cells:
+        match = re.fullmatch(r'(\d{2,}):([0-5]\d):([0-5]\d)', ''.join(row[:20]).strip())
+        if match:
+            hours, minutes, seconds = map(int, match.groups())
+            return hours * 3600 + minutes * 60 + seconds
     return None
 
 
-def wait_core_clock(terminal, lower, upper):
+def wait_sidebar_clock(terminal, lower, upper):
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         terminal.read()
-        seconds = core_seconds(terminal, '● Running')
+        seconds = sidebar_seconds(terminal)
         if (not terminal.screen.synchronized and terminal.screen.state == 'text'
                 and seconds is not None and lower <= seconds < upper):
+            assert 'Up for ' not in terminal.screen.text(), 'wide core card repeated the sidebar clock'
             return seconds
-    raise AssertionError('core card clock did not reach the expected process age\n' + terminal.screen.text())
+    raise AssertionError('sidebar clock did not reach the expected process age\n' + terminal.screen.text())
 
 
 def core_switch(terminal, label):
@@ -119,7 +116,8 @@ def run_suite(args, parser):
             terminal.wait('○ Stopped');terminal.settle()
             assert not status()['Active']
             assert core_switch(terminal, '○ Stopped') is not None
-            assert core_seconds(terminal, '○ Stopped') is None
+            assert 'Up for ' not in terminal.screen.text()
+            assert sidebar_seconds(terminal) is None
             capture(terminal,output,'stopped')
             results['stopped_observation']=True
 
@@ -127,7 +125,7 @@ def run_suite(args, parser):
             # pending. Their state changes must not create a second operation.
             x, y = core_switch(terminal, '○ Stopped')
             terminal.send(f'\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m'.encode()+b'\r \r')
-            terminal.wait('● Running');wait_core_clock(terminal, 0, 60);terminal.settle()
+            terminal.wait('● Running');wait_sidebar_clock(terminal, 0, 60);terminal.settle()
             active=status();assert active['Active'] and active['PID']>0,active
             first_pid=active['PID']
             assert core_switch(terminal, '● Running') is not None
@@ -137,7 +135,8 @@ def run_suite(args, parser):
             terminal.send(b' \r \r')
             terminal.wait('○ Stopped');terminal.settle()
             stopped=status();assert not stopped['Active'] and stopped['PID']==0,stopped
-            assert core_seconds(terminal, '○ Stopped') is None
+            assert 'Up for ' not in terminal.screen.text()
+            assert sidebar_seconds(terminal) is None
             capture(terminal,output,'toggle-stopped')
             results['toggle_stop_and_pending_dedup']=True
 
@@ -162,23 +161,24 @@ def run_suite(args, parser):
             results['start_failure_rereads_off']=True
 
             run(argv+['start'])
-            terminal.wait('● Running');initial = wait_core_clock(terminal, 0, 60);terminal.settle()
+            terminal.wait('● Running');initial = wait_sidebar_clock(terminal, 0, 60);terminal.settle()
             external=status();assert external['Active'],external
             capture(terminal,output,'external-start')
             results['external_start_sync']=True
-            next_second = wait_core_clock(terminal, initial + 1, 60)
-            results['core_clock_advances']=True
+            wait_sidebar_clock(terminal, initial + 1, 60)
+            results['sidebar_seconds_advance']=True
             terminal.resize(80, 24)
-            narrow = wait_core_clock(terminal, next_second, 60)
-            wait_core_clock(terminal, narrow + 1, 60)
+            terminal.wait('Up for <1m')
+            assert sidebar_seconds(terminal) is None
+            terminal.wait('Up for 1m', timeout=85)
             capture(terminal,output,'uptime-advanced')
             terminal.resize(120, 40)
-            wait_core_clock(terminal, narrow + 1, 60)
+            wait_sidebar_clock(terminal, 60, 120)
             results['uptime_updates']=True
             old_pid=external['PID']
             run(argv+['restart'])
             restarted=status();assert restarted['Active'] and restarted['PID']!=old_pid,restarted
-            wait_core_clock(terminal, 0, narrow + 1)
+            wait_sidebar_clock(terminal, 0, 60)
             capture(terminal,output,'external-restart')
             results['external_restart_and_uptime_reset']=True
             terminal.send(b'r');terminal.settle()

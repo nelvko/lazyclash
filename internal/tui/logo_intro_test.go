@@ -261,7 +261,7 @@ func TestSidebarLogoIntroBrieflyReplacesZWithSleepEmoji(t *testing.T) {
 			if frame >= 7 && frame <= 14 {
 				want = "la💤yClash"
 			}
-			assertAlignedSidebarLogo(t, rows[headerY], want)
+			assertCenteredSidebarLogo(t, rows[headerY], want)
 			if ansi.Cut(rows[headerY], sidebarWidth, o.Width) != ansi.Cut(basePlain[headerY], sidebarWidth, o.Width) {
 				t.Fatalf("frame %d changed the page header", frame)
 			}

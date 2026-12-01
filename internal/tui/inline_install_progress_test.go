@@ -47,11 +47,7 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 				p := tc.progress
 				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, time.Now())}})
 				screen := ansi.Strip(m.View().Content)
-				badge := tc.badge
-				if sidebarVisible(m.width, m.height) && badge == "○ Stopped" {
-					badge = "○ Core stopped"
-				}
-				if !strings.Contains(screen, badge) || !strings.Contains(screen, "Core Status  "+tc.card) ||
+				if !strings.Contains(screen, tc.badge) || !strings.Contains(screen, "Core Status  "+tc.card) ||
 					!strings.Contains(screen, "GeoData  "+tc.group) || strings.Contains(screen, "Not installed") {
 					t.Fatalf("wrong sidebar or job status at %+v:\n%s", p, screen)
 				}

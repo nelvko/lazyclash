@@ -1,11 +1,5 @@
 # 验证入口
 
-## 概览与侧栏（2026-12-01）
-
-真实 PTY 在 160×45、120×32、80×24、60×20 和 40×16 验证了双列与单列布局、键盘焦点、鼠标点击、无色终端以及缩放后的恢复。内存观测数据覆盖运行、停止、状态未知、版本不一致、终端代理待同步、流量断采和零流量。[宽屏概览](../.test-artifacts/overview-implementation/overview-wide.png) · [窄屏概览](../.test-artifacts/overview-implementation/overview-narrow.png)
-
-在专用 Debian arm64 VM 上，鼠标点击内核状态启动真实 Mihomo，按空格停止。快速重复激活、启动失败、外部重启后时钟归零均通过，测试结束后已移除临时 systemd 服务。[启停记录](../.test-artifacts/overview-implementation/real-core/result.json)
-
 ## 中文滚动黑块与 SSH 终端能力（2026-12-01）
 
 macOS 原生窗口运行中文 TUI。每个终端在 80×24 的隔离设置页和实际窗口尺寸的规则页分别接收 120 次滚轮输入。规则页使用 300 条内存测试规则。下表计数来自窗口像素采样。规则页回到同一位置时保留相同的鼠标悬停，逐像素比较前后画面。

@@ -96,14 +96,7 @@ func overviewWebsiteHeading(o dashboardOptions, width int) dashboardBlock {
 		options.TextColor, options.InlineIconHoverColor = muted, accent
 		return renderButton(" "+button.label, options)
 	}
-	addFace := iconFace(add)
-	// Use the full action name whenever the title and overflow controls also fit.
-	named := all
-	named.label = o.Locale.T("dashboard.website.all")
-	allFace := iconFace(named)
-	if ansi.StringWidth(title+moreFace+addFace+allFace)+2 > width {
-		allFace = iconFace(all)
-	}
+	addFace, allFace := iconFace(add), iconFace(all)
 	counted := more
 	counted.label = fmt.Sprintf("%s %d", more.label, len(o.websites))
 	if face := overviewButton(o, counted, buttonIcon); ansi.StringWidth(title+face+addFace+allFace)+2 <= width {
@@ -205,7 +198,7 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	if focused && start > 0 {
 		// Reserve room for the localized statuses and four-digit probe times.
 		tr := o.Locale.T
-		statusWidth := min(statusBudget, max(7,
+		statusWidth := min(statusBudget, max(4,
 			ansi.StringWidth(tr("dashboard.website.timeout")),
 			ansi.StringWidth(tr("dashboard.status.failed")),
 			ansi.StringWidth(tr("dashboard.status.unavailable"))))
@@ -236,7 +229,7 @@ func (o dashboardOptions) websiteTestStatus(site string) (label, foreground stri
 		if ms >= 500 {
 			color = websiteSlowLatency
 		}
-		return fmt.Sprintf("%d ms", ms), color
+		return fmt.Sprint(ms), color
 	case errors.Is(row.err, context.DeadlineExceeded):
 		return tr("dashboard.website.timeout"), errorColor
 	case row.err != nil:

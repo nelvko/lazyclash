@@ -79,7 +79,7 @@ type dashboardOptions struct {
 	RuntimeReceived, RuntimePending bool
 	TrafficHistory                  []trafficPoint
 	TrafficNow                      time.Time
-	UploadScale, DownloadScale      trafficChartScale
+	TrafficScale                    trafficChartScale
 	overviewCardHeight              int // Zero for content-sized cards.
 	ipInfo                          overviewIPState
 	websiteTests                    websiteTestState

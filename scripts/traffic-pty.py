@@ -18,8 +18,8 @@ from tui_layout import sidebar_visible
 
 
 SIZES = ((160, 45), (125, 32), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
-DIRECTION_KEYS = ("dashboard.overview.upload", "dashboard.overview.download")
-SUMMARY_KEYS = ("dashboard.overview.totalUpload", "dashboard.overview.totalDownload", "dashboard.field.connections", "dashboard.field.coreMemory")
+LIVE_KEYS = ("dashboard.overview.upload", "dashboard.overview.download", "dashboard.field.connections")
+SUMMARY_KEYS = ("dashboard.overview.totalUpload", "dashboard.overview.totalDownload", "dashboard.field.coreMemory")
 
 
 def labels(language):
@@ -91,39 +91,81 @@ def show_traffic(terminal, words):
     return title
 
 
+def braille_cells(terminal):
+    result = []
+    for y, row in enumerate(terminal.screen.cells):
+        for x, value in enumerate(row):
+            if value and 0x2800 < ord(value[0]) <= 0x28ff:
+                result.append((x, y, value, terminal.screen.styles[y][x][0]))
+    return result
+
+
+def rgb(value):
+    if isinstance(value, str):
+        return tuple(int(value[index:index + 2], 16) for index in (1, 3, 5))
+    return tuple(value)
+
+
+def locate(screen, label):
+    for y, row in enumerate(screen.cells):
+        for x, char in enumerate(row):
+            if char == label[0] and "".join(row[x:]).startswith(label):
+                return x, y
+    raise AssertionError("missing label: " + label + "\n" + screen.text())
+
+
 def reading_pattern(words, key, scenario):
     if scenario == "waiting":
         value = "--"
+    elif key in LIVE_KEYS[:2]:
+        value = "0 B/s" if scenario == "zero" else r"[\d.]+ (?:[KMGTPE]i)?B/s"
     elif key == "dashboard.field.connections":
         value = r"\d+"
     else:
         value = r"[\d.]+ (?:[KMGTPE]i)?B"
-    return re.escape(words[key]) + r"\s+" + value + r"(?:\s|$)"
+    return re.escape(words[key]) + " +" + value + r"(?:\s|$)"
 
 
-def assert_plot(terminal, words, profile, scenario):
+def assert_plot(terminal, words, profile, scenario, colors=True):
     geometry = assert_fullwidth(terminal)
-    rows = terminal.screen.text().splitlines()
-    labels = [words[key] for key in DIRECTION_KEYS]
-    start = next(i for i,row in enumerate(rows) if words["dashboard.overview.traffic"] in row)
-    end = next(i for i,row in enumerate(rows[start:],start) if words["dashboard.overview.trafficNow"] in row)
-    assert end > start + 2, "missing directional rows before the time axis"
-    plot = "\n".join(rows[start + 1:end])
-    for label in labels:
-        assert label in plot, "missing traffic direction: " + label
-    assert words["dashboard.overview.trafficWindowStart"] in rows[end], "missing time origin"
-    sampled = scenario != "waiting"
-    assert plot.count("0–") == (2 if sampled else 0), "unexpected scale labels: " + plot
-    assert any(ch in plot for ch in "▁▂▃▄▅▆▇█") == (sampled and scenario != "zero"), "unexpected data levels: " + plot
-    if scenario == "gap" and terminal.screen.columns >= 100:
-        assert "┄" in plot, "missing samples were drawn as observed traffic"
-    text = "\n".join(rows[start:])
-    if scenario in ("zero","waiting"):
-        key = "dashboard.overview.trafficIdle" if scenario == "zero" else "dashboard.overview.trafficWaiting"
-        assert words[key] in text, "missing traffic observation status: " + key
-    if terminal.screen.rows >= 32 and scenario != "waiting":
-        for key in SUMMARY_KEYS:
-            assert re.search(reading_pattern(words, key, scenario), text), "missing secondary reading: " + words[key]
+    cells = braille_cells(terminal)
+    assert cells, "plot omitted its Braille reference grid"
+    text = terminal.screen.text()
+    rows = text.splitlines()
+    plot_top = min(cell[1] for cell in cells)
+    plot_bottom = max(cell[1] for cell in cells)
+    screen = terminal.screen
+    now_label = words["dashboard.overview.trafficNow"]
+    _, axis_y = locate(screen, now_label)
+    axis = "".join(screen.cells[axis_y][:geometry["right"] - 1])
+    assert axis.endswith(now_label) and axis_y > plot_bottom, "the chart does not span the full card"
+    before_axis = "\n".join(rows[:axis_y + 1])
+    assert all(words[key] not in before_axis for key in LIVE_KEYS), "live readings appeared above or beside the chart"
+    if screen.columns >= 120 and screen.rows >= 32:
+        positions = [locate(screen, words[key]) for key in LIVE_KEYS]
+        for i, (x, y) in enumerate(positions):
+            label = words[LIVE_KEYS[i]]
+            assert re.match(reading_pattern(words, LIVE_KEYS[i], scenario), "".join(screen.cells[y][x:])), "missing reading: " + label
+            detail_x, detail_y = locate(screen, words[SUMMARY_KEYS[i]])
+            assert axis_y < y < detail_y and detail_x == x, "grouped fields misaligned below plot: " + label
+        if geometry["width"] >= 100:
+            assert len({y for _, y in positions}) == 1 and positions == sorted(positions), "wide readings are not in three columns"
+    for state, key in (("waiting", "dashboard.overview.trafficWaiting"), ("zero", "dashboard.overview.trafficIdle")):
+        present = words[key] in "\n".join(rows[plot_top:plot_bottom + 1])
+        assert present == (scenario == state), "unexpected plot status for " + scenario + ": " + words[key]
+    assert "60" in text, "plot omitted its 60-second time window"
+    if scenario in ("zero", "waiting"):
+        # The three reference lines occupy their actual subdot rows: top/half
+        # at subrow 0, bottom at subrow 3 for both four- and six-row plots.
+        assert all(cell[2] in ("⠉", "⣀") for cell in cells), "zero samples drew a data curve"
+        if profile != "no-color":
+            assert all(max(rgb(cell[3])) < 128 for cell in cells), "zero samples drew bright data-colored dots"
+    elif profile == "no-color" or not colors:
+        assert any(cell[2] not in ("⠉", "⣀") for cell in cells), "reference grid was mistaken for data history"
+    elif colors:
+        hues = [rgb(cell[3]) for cell in cells]
+        assert any(r > 190 and r >= g > b and g >= 110 for r, g, b in hues), "upload curve lost its orange dots"
+        assert any(b > 190 and r < 180 and b > r + 40 and g > 120 for r, g, b in hues), "download curve lost its blue dots"
     return geometry
 
 
@@ -154,20 +196,18 @@ def exercise(preview, binary, output, language, profile, scenario, args):
     report = output / "calls.json"
     terminal = fixture_terminal(preview, binary, report, language, profile, scenario)
     try:
-        terminal.wait(words["dashboard.profile.title"])
+        terminal.wait("subscription.example")
         show_traffic(terminal, words)
         if scenario == "gap":
             wait_until(terminal, lambda: progress(report).get("phase") == "gap", "fixture did not omit its traffic sample")
             preview.capture(terminal, output, "traffic-missing-samples", args)
-            wait_until(terminal, lambda: progress(report).get("phase") == "recovered" and
-                       re.search(reading_pattern(words, SUMMARY_KEYS[0], scenario), terminal.screen.text()),
-                       "traffic readings did not recover after missing samples")
+            wait_until(terminal, lambda: progress(report).get("phase") == "recovered", "traffic did not recover after its missing samples")
         elif scenario == "waiting":
             terminal.wait(words["dashboard.overview.trafficWaiting"])
         else:
             wait_until(terminal, lambda: progress(report).get("runtime_queries", 0) >= args.samples,
                        "fixture did not collect enough real-time traffic samples", timeout=max(20, args.samples * 2))
-        terminal.wait(words["dashboard.overview.trafficNow"])
+        wait_until(terminal, lambda: bool(braille_cells(terminal)), "Braille traffic history was not visible")
         geometry = {"initial": assert_plot(terminal, words, profile, scenario)}
         preview.capture(terminal, output, "traffic-wide-focus", args)
         return_navigation(terminal, words)
@@ -176,22 +216,22 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         if scenario == "restart":
             wait_until(terminal, lambda: progress(report).get("phase") == "restarted", "fixture did not observe its replacement process")
             show_traffic(terminal, words)
-            wait_until(terminal, lambda: "0–" in terminal.screen.text() and "MiB/s" not in terminal.screen.text(),
+            wait_until(terminal, lambda: bool(braille_cells(terminal)) and "MiB/s" not in terminal.screen.text(),
                        "restarted process retained the previous traffic peak")
             preview.capture(terminal, output, "traffic-after-restart", args)
         for width, height in SIZES:
             terminal.resize(width, height)
             terminal.settle()
             show_traffic(terminal, words)
-            terminal.wait(words["dashboard.overview.trafficNow"])
-            geometry["%dx%d" % (width, height)] = assert_plot(terminal, words, profile, scenario)
+            wait_until(terminal, lambda: bool(braille_cells(terminal)), "resize hid all collected traffic history")
+            geometry["%dx%d" % (width, height)] = assert_plot(terminal, words, profile, scenario, colors=width >= 60)
             preview.capture(terminal, output, "traffic-focus-%dx%d" % (width, height), args)
             return_navigation(terminal, words)
             assert not any(value in terminal.screen.text() for value in "┌┐└┘"), "card outline persisted after focus changed"
             preview.capture(terminal, output, "traffic-%dx%d" % (width, height), args)
             assert words["dashboard.footer.quit"] in terminal.screen.text().splitlines()[-1], "Quit hint left the footer"
             if (width, height) == (40, 16):
-                needed = set(SUMMARY_KEYS) if scenario != "waiting" else set()
+                needed = set(LIVE_KEYS + SUMMARY_KEYS)
                 for _ in range(10):
                     visible = terminal.screen.text()
                     needed = {key for key in needed if not re.search(reading_pattern(words, key, scenario), visible)}
@@ -217,7 +257,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         check_profile(preview, terminal, profile)
         (output / "geometry.json").write_text(json.dumps(geometry, indent=2) + "\n")
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS %s/%s/%s: independent timestamped traffic histories and summary readings, resize and restore; %s" %
+        print("PASS %s/%s/%s: actual-time Braille history, grouped bottom readouts, resize and restore; %s" %
               (language, profile, scenario, json.dumps(calls)), flush=True)
     except Exception:
         (output / "failed.txt").write_text(terminal.screen.text() + "\n")

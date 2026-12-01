@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,7 +44,7 @@ func overviewNetworkCard(o dashboardOptions, width int) dashboardBlock {
 	var settings []overviewNetworkSetting
 	if o.hasSystemNetworkSetting() {
 		settings = append(settings, overviewNetworkSetting{
-			title: themed(o.Locale.T("dashboard.field.systemProxy"), text, panel, o.Dim), status: o.switchControl("system.toggle", o.systemProxySwitch()),
+			title: overviewHeading(o, o.Locale.T("dashboard.field.systemProxy")), status: o.switchControl("system.toggle", o.systemProxySwitch()),
 		})
 	}
 	if o.hasTerminalNetworkSetting() {
@@ -64,34 +65,94 @@ func overviewNetworkCard(o dashboardOptions, width int) dashboardBlock {
 			heading.blank()
 		}
 	}
-	body := overviewNetworkBody(o, settings, inner)
+	body := overviewNetworkBody(o, settings, inner, o.overviewPairedBodyHeight(heading))
 	return overviewPanel(o, width, heading, body, nil)
 }
 
-func overviewNetworkBody(o dashboardOptions, settings []overviewNetworkSetting, width int) dashboardBlock {
+func overviewNetworkBody(o dashboardOptions, settings []overviewNetworkSetting, width, pairedHeight int) dashboardBlock {
+	// Reserve a consistent width for a compact switch in either layout.
+	const gap = 2
+	tr := o.Locale.T
+	switchWidth := ansi.StringWidth(tr("dashboard.network.tun")) + ansi.StringWidth(tr("dashboard.network.off")) + 6
+	minColumn := max(switchWidth, ansi.StringWidth(tr("terminal.title")))
+	stackFields := width < switchWidth+ansi.StringWidth(tr("terminal.title"))+1
 	if len(settings) == 0 {
 		key := "dashboard.status.unavailable"
 		if o.StateUnavailable {
 			key = "dashboard.status.unknown"
 		}
-		return overviewTextBlock([]string{themed(o.Locale.T(key), muted, panel, o.Dim)}, width)
+		notice := themed(o.Locale.T(key), muted, panel, o.Dim)
+		body := overviewTextBlock([]string{notice}, width)
+		return centerContentBlock(body, width, max(pairedHeight, len(body.lines)))
 	}
 
-	var body dashboardBlock
-	for _, setting := range settings {
-		row := overviewTextBlock([]string{setting.title}, width)
-		x := max(0, width-ansi.StringWidth(setting.status.face))
-		y := len(row.lines)
-		if ansi.StringWidth(setting.title)+1 <= x {
-			y = 0
+	var group dashboardBlock
+	cellWidth := (width - (len(settings)-1)*gap) / len(settings)
+	if len(settings) == 1 || cellWidth >= minColumn {
+		var columns []dashboardBlock
+		for _, setting := range settings {
+			cell := dashboardBlock{lines: []string{cellCrop(setting.title, cellWidth)}}
+			cell.append(networkControlRow(setting.status, cellWidth))
+			if setting.extra.face != "" {
+				cell.append(networkControlRow(setting.extra, cellWidth))
+			}
+			columns = append(columns, centerContentBlock(cell, cellWidth, len(cell.lines)))
 		}
-		setting.status.place(&row, x, y, width)
-		if setting.extra.face != "" {
-			setting.extra.place(&row, max(0, width-ansi.StringWidth(setting.extra.face)), len(row.lines), width)
+		group = joinDashboardBlocks(gap, columns...)
+		// In columns all switches are on the same row, above the optional command.
+		slices.SortStableFunc(group.targets, func(a, b hitRegion) int { return cmp.Compare(a.Y, b.Y) })
+	} else {
+		// Present a compact list with shared label and state columns on small terminals.
+		listWidth := min(34, width)
+		nameWidth := 0
+		controlRows := len(settings)
+		if stackFields {
+			controlRows += len(settings)
 		}
-		body.append(row)
+		for _, setting := range settings {
+			nameWidth = max(nameWidth, ansi.StringWidth(setting.title))
+			if setting.extra.face != "" {
+				controlRows++
+			}
+		}
+		gaps := len(settings) - 1
+		if pairedHeight > 0 {
+			// The activation command can use the gap before the last switch.
+			gaps = min(gaps, pairedHeight-controlRows)
+		}
+		statusX := max(nameWidth+1, min(listWidth/2, listWidth-switchWidth))
+		for i, setting := range settings {
+			if i > 0 && i <= gaps {
+				group.blank()
+			}
+			if stackFields {
+				group.lines = append(group.lines, cellCrop(setting.title, listWidth))
+				group.append(networkControlRow(setting.status, listWidth))
+			} else {
+				row := networkControlRow(setting.status, listWidth-statusX)
+				row.lines[0] = cellPad(cellPad(setting.title, statusX)+row.lines[0], listWidth)
+				for j := range row.targets {
+					row.targets[j].X += statusX
+				}
+				group.append(row)
+			}
+			if setting.extra.face != "" {
+				extra := networkControlRow(setting.extra, listWidth)
+				group.append(centerContentBlock(extra, listWidth, 1))
+			}
+		}
 	}
-	return body
+	return centerContentBlock(group, width, max(pairedHeight, len(group.lines)))
+}
+
+// A summary face always occupies one row. Full status and diagnostics live in settings.
+func networkControlRow(control overviewControl, width int) dashboardBlock {
+	face := cellCrop(control.face, width)
+	b := dashboardBlock{lines: []string{face}}
+	if w := ansi.StringWidth(face); control.id != "" && w > 0 {
+		b.targets = []hitRegion{{ID: control.id, W: w, H: 1}}
+	}
+	return b
 }
 
 func (o dashboardOptions) networkSwitch() Switch {
@@ -145,7 +206,7 @@ func (o dashboardOptions) terminalSwitch() Switch {
 func overviewTerminalSetting(o dashboardOptions) overviewNetworkSetting {
 	t := o.Snapshot.TerminalProxy
 	setting := overviewNetworkSetting{
-		title: themed(o.Locale.T("terminal.title"), text, panel, o.Dim), status: o.switchControl("terminal.toggle", o.terminalSwitch()),
+		title: overviewHeading(o, o.Locale.T("terminal.title")), status: o.switchControl("terminal.toggle", o.terminalSwitch()),
 	}
 	if !o.StateUnavailable && pendingActivationCommand(t) != "" {
 		action := overviewControlButton{id: "terminal.activation", label: o.Locale.T("dashboard.network.activationCommand"), enabled: !o.Busy}
@@ -185,7 +246,7 @@ func (o dashboardOptions) tunSwitch() Switch {
 
 func overviewTUNSetting(o dashboardOptions) overviewNetworkSetting {
 	return overviewNetworkSetting{
-		title: themed(o.Locale.T("dashboard.network.tun"), text, panel, o.Dim), status: o.switchControl("tun.toggle", o.tunSwitch()),
+		title: overviewHeading(o, o.Locale.T("dashboard.network.tun")), status: o.switchControl("tun.toggle", o.tunSwitch()),
 	}
 }
 

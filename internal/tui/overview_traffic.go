@@ -4,56 +4,62 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
 func overviewTrafficCard(o dashboardOptions, width int) dashboardBlock {
 	tr := o.Locale.T
-	inner := overviewInnerWidth(width)
-	control, state := o.coreStatus()
-	title := overviewHeading(o, tr("dashboard.overview.traffic"))
-	notice := func(value string) string { return themed(value, muted, panel, o.Dim) }
-	if state != "ON" {
-		message := control.Message
-		switch {
-		case state == "?" || o.Snapshot.ServiceError != "":
-			message = tr("dashboard.core.unknownHint")
-		case state == "OFF" || !o.Snapshot.Installed || o.Snapshot.Service.State == "failed":
-			message = tr("dashboard.traffic.startHint")
-		}
-		return overviewPanel(o, width, overviewTrafficHeading(o, inner, title, false), overviewTextBlock([]string{notice(message)}, inner), nil)
-	}
-	lines, gap, idle := overviewTrafficSeries(o, inner)
 	s := o.Runtime
+	inner := overviewInnerWidth(width)
 	ready := o.RuntimeReceived && s.State == "ready" && s.Error == ""
-	switch {
-	case ready && s.TrafficError == "" && s.Traffic != nil && idle:
-		lines = append(lines, notice(tr("dashboard.overview.trafficIdle")))
-	case (!o.RuntimeReceived || ready && s.Traffic == nil) && s.TrafficError == "" && o.Snapshot.APIError == "" && !gap:
-		lines = append(lines, notice(tr("dashboard.overview.trafficWaiting")))
+	showMetrics := ready || o.Snapshot.Installed && o.Snapshot.Service.Active && s.State != "stopped" && s.State != "uninstalled"
+	plotHeight := 6
+	if width < 76 || o.Height < 24 {
+		plotHeight = 4
 	}
-	var diagnostic string
+	title := overviewHeading(o, tr("dashboard.overview.traffic"))
+	_, coreState := o.coreStatus()
+	stopped := coreState == "OFF"
+	if stopped {
+		title += themed("  "+tr("dashboard.status.stopped"), muted, panel, o.Dim)
+	}
+	chart := overviewTrafficChart(o, inner, plotHeight)
+	heading := overviewTrafficHeading(o, inner, title, strings.Contains(chart[plotHeight], trafficChartGapMark))
+	if stopped {
+		// Keep the plot and legend in place when the live readings disappear.
+		lines := append([]string{""}, chart...)
+		lines = append(lines, "", overviewTrafficLegend(o), "")
+		return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
+	}
+
+	var lines []string
+	starting := !o.RuntimeReceived && showMetrics && o.Snapshot.ServiceError == "" && o.Snapshot.APIError == ""
+	partial := (s.Traffic != nil || s.Connections != nil || s.Memory != nil) && (s.Traffic == nil || s.Connections == nil || s.Memory == nil)
+	if !ready && !starting || ready && partial {
+		status := runtimeStatus(s, o.RuntimeReceived, o.RuntimePending, o.Snapshot.Installed, o.Locale)
+		lines = append(lines, themed(status, muted, panel, o.Dim))
+	}
+	lines = append(lines, chart...)
+	lines = append(lines, "")
+	if showMetrics {
+		lines = append(lines, overviewTrafficReadings(o, ready, inner)...)
+	} else {
+		lines = append(lines, overviewTrafficLegend(o))
+	}
+	if !showMetrics && (!o.Snapshot.Installed || s.State == "stopped" || s.State == "uninstalled") {
+		lines = append(lines, themed(tr("dashboard.traffic.startHint"), muted, panel, o.Dim))
+	}
 	for _, issue := range []struct {
-		message string
-		cause   error
-	}{{s.Error, s.Diagnostic}, {s.TrafficError, s.TrafficDiagnostic}, {s.ConnectionsError, s.ConnectionsDiagnostic}, {s.MemoryError, s.MemoryDiagnostic}} {
-		if issue.message != "" {
-			diagnostic = clean(o.Locale.Diagnostic(issue.message, issue.cause))
+		text  string
+		cause error
+	}{{s.Error, s.Diagnostic}, {s.ConnectionsError, s.ConnectionsDiagnostic}, {s.TrafficError, s.TrafficDiagnostic}, {s.MemoryError, s.MemoryDiagnostic}} {
+		if issue.text != "" {
+			lines = append(lines, themed(clean(o.Locale.Diagnostic(issue.text, issue.cause)), errorColor, panel, o.Dim))
 			break
 		}
 	}
-	if diagnostic == "" && !o.RuntimeReceived && o.Snapshot.APIError != "" {
-		diagnostic = clean(o.Locale.Diagnostic(o.Snapshot.APIError, o.Snapshot.APIDiagnostic))
-	} else if diagnostic == "" && o.RuntimeReceived && !ready {
-		diagnostic = runtimeStatus(s, o.RuntimeReceived, o.RuntimePending, o.Snapshot.Installed, o.Locale)
-	}
-	if diagnostic != "" {
-		lines = append(lines, themed(diagnostic, warning, panel, o.Dim))
-	}
-	if o.RuntimeReceived {
-		lines = append(lines, overviewTrafficReadings(o, ready, inner)...)
-	}
-	return overviewPanel(o, width, overviewTrafficHeading(o, inner, title, gap), overviewTextBlock(lines, inner), nil)
+	return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
 }
 
 func overviewTrafficHeading(o dashboardOptions, inner int, title string, hasGap bool) dashboardBlock {
@@ -71,46 +77,70 @@ func overviewTrafficHeading(o dashboardOptions, inner int, title string, hasGap 
 	return overviewLabelSlot(o, inner, title, stamp, "", true)
 }
 
-// Keep a label with its value whenever it fits. On small screens each value,
-// including its unit, stays together even when the label needs a separate row.
+func overviewTrafficLegend(o dashboardOptions) string {
+	return themed(o.Locale.T("dashboard.overview.upload"), trafficUploadColor, panel, o.Dim) + "   " +
+		themed(o.Locale.T("dashboard.overview.download"), trafficDownloadColor, panel, o.Dim)
+}
+
 func overviewTrafficReadings(o dashboardOptions, ready bool, width int) []string {
+	tr := o.Locale.T
 	s := o.Runtime
-	up, down, connections, memory := "--", "--", "--", "--"
-	if ready && s.TrafficError == "" && s.Traffic != nil {
-		up, down = formatBytes(s.Traffic.UpTotal), formatBytes(s.Traffic.DownTotal)
+	up, down, connections, totalUp, totalDown, memory := "--", "--", "--", "--", "--", "--"
+	if ready && s.Traffic != nil && s.TrafficError == "" {
+		up, down = connectionSpeed(s.Traffic.Up), connectionSpeed(s.Traffic.Down)
+		totalUp, totalDown = formatBytes(s.Traffic.UpTotal), formatBytes(s.Traffic.DownTotal)
 	}
-	if ready && s.ConnectionsError == "" && s.Connections != nil {
+	if ready && s.Connections != nil && s.ConnectionsError == "" {
 		connections = fmt.Sprint(len(s.Connections.Connections))
 	}
-	if ready && s.MemoryError == "" && s.Memory != nil {
+	if ready && s.Memory != nil && s.MemoryError == "" {
 		memory = formatBytes(*s.Memory)
 	}
+	groups := []struct {
+		label, value, color, detail, detailValue string
+		reservedValueWidth                       int
+	}{
+		{tr("dashboard.overview.upload"), up, trafficUploadColor, tr("dashboard.overview.totalUpload"), totalUp, len("1024.0 KiB/s")},
+		{tr("dashboard.overview.download"), down, trafficDownloadColor, tr("dashboard.overview.totalDownload"), totalDown, len("1024.0 KiB/s")},
+		{tr("dashboard.field.connections"), connections, muted, tr("dashboard.field.coreMemory"), memory, len("1024.0 MiB")},
+	}
+
+	// Reserve space for typical rate and total units so a new sample does not
+	// move a group to another row as its readout grows or shrinks.
+	minWidth := 0
+	for _, g := range groups {
+		labelWidth := max(ansi.StringWidth(g.label), ansi.StringWidth(g.detail))
+		valueWidth := max(g.reservedValueWidth, len(g.value), len(g.detailValue))
+		minWidth = max(minWidth, labelWidth+2+valueWidth)
+	}
+	columns := min(len(groups), max(1, (width+2)/(minWidth+2)))
+	cellWidth := (width - 2*(columns-1)) / columns
+	pair := func(label, value string, labelWidth int) []string {
+		if ansi.StringWidth(label)+2+ansi.StringWidth(value) <= cellWidth {
+			return []string{cellPad(label, min(labelWidth, cellWidth-2-ansi.StringWidth(value))) + "  " + value}
+		}
+		return append(strings.Split(wrapText(label, cellWidth), "\n"), strings.Split(wrapText(value, cellWidth), "\n")...)
+	}
 	var rows []string
-	row := ""
-	for _, field := range []struct{ key, value string }{
-		{"dashboard.overview.totalUpload", up}, {"dashboard.overview.totalDownload", down},
-		{"dashboard.field.connections", connections}, {"dashboard.field.coreMemory", memory},
-	} {
-		label := o.Locale.T(field.key)
-		item := label + " " + field.value
-		if row != "" && ansi.StringWidth(row+"   "+item) > width {
-			rows = append(rows, row)
-			row = ""
+	for start := 0; start < len(groups); start += columns {
+		var cells [][]string
+		for _, g := range groups[start:min(start+columns, len(groups))] {
+			current := themed(lipgloss.NewStyle().Bold(true).Render(g.value), text, panel, o.Dim)
+			labelWidth := max(ansi.StringWidth(g.label), ansi.StringWidth(g.detail))
+			cell := pair(themed(g.label, g.color, panel, o.Dim), current, labelWidth)
+			if columns == len(groups) && o.Height >= 24 {
+				cell = append(cell, "")
+			}
+			cell = append(cell, pair(themed(g.detail, muted, panel, o.Dim), themed(g.detailValue, muted, panel, o.Dim), labelWidth)...)
+			cells = append(cells, cell)
 		}
-		switch {
-		case ansi.StringWidth(item) > width:
-			rows = append(rows, label, field.value)
-		case row == "":
-			row = item
-		default:
-			row += "   " + item
+		if start > 0 {
+			rows = append(rows, "")
+			if o.Height >= 24 {
+				rows = append(rows, "")
+			}
 		}
-	}
-	if row != "" {
-		rows = append(rows, row)
-	}
-	for i, row := range rows {
-		rows[i] = themed(strings.TrimSpace(row), muted, panel, o.Dim)
+		rows = append(rows, overviewFieldRow(cells, cellWidth, themed("  ", text, panel, o.Dim))...)
 	}
 	return rows
 }

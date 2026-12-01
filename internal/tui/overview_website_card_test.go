@@ -38,7 +38,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 			if !hasAction(card.targets, "website.all") || !hasAction(card.targets, "website.add") {
 				t.Fatalf("width %d: missing card actions", width)
 			}
-			if (strings.Count(view, iconTestAll)+strings.Count(view, o.Locale.T("dashboard.website.all"))) != 1 || strings.Count(view, "＋") != 1 || strings.Contains(view, "⣶") {
+			if strings.Count(view, "⚡︎") != 1 || strings.Count(view, "＋") != 1 || strings.Contains(view, "⣶") {
 				t.Fatalf("width %d: incorrect header or site-name glyphs", width)
 			}
 			var add, all hitRegion
@@ -53,7 +53,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 			if all.tip.owner != all.ID || !all.tip.onFocus || all.tip.text != o.Locale.T("dashboard.website.allTooltip") {
 				t.Fatalf("width %d: missing test-all tooltip on the action: %+v", width, all)
 			}
-			if width >= 24 && (add.Y != all.Y || add.X+add.W != all.X || all.X+all.W != width-2 || add.W != 5 || all.W < 5) {
+			if width >= 24 && (add.Y != all.Y || add.X+add.W != all.X || all.X+all.W != width-2 || add.W != 5 || all.W != 5) {
 				t.Fatalf("width %d: add and test all do not share equal slots at the right edge: add %+v, test all %+v", width, add, all)
 			}
 			var buttons []hitRegion
@@ -100,7 +100,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 				}
 			}
 			if width == 24 || width == 72 {
-				for i, want := range []string{"123 ms", "37 ms", o.Locale.T("dashboard.website.timeout")}[:visible] {
+				for i, want := range []string{"123", "37", o.Locale.T("dashboard.website.timeout")}[:visible] {
 					hit := buttons[i]
 					got := ansi.Strip(ansi.Cut(card.lines[hit.Y], hit.X, hit.X+hit.W))
 					if got != want {
@@ -115,7 +115,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 		delete(o.websiteTests.rows, sites[2].URL)
 		card := overviewWebsiteCard(o, 70)
 		view := ansi.Strip(strings.Join(card.lines, "\n"))
-		for i, want := range []string{o.Locale.T("dashboard.status.failed"), "1 ms", iconTestAll} {
+		for i, want := range []string{o.Locale.T("dashboard.status.failed"), "1", iconTestAll} {
 			hit := findTarget(t, Model{targets: card.targets}, websiteActionID(sites[i]))
 			if got := ansi.Strip(ansi.Cut(card.lines[hit.Y], hit.X, hit.X+hit.W)); got != want {
 				t.Fatalf("site %s displays %q, want %q", sites[i].Name, got, want)
@@ -127,7 +127,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 		o.websiteTests.rows[sites[0].URL] = websiteTestRow{result: app.WebsiteTestResult{StatusCode: 302, Duration: 8 * time.Millisecond}}
 		card = overviewWebsiteCard(o, 70)
 		redirect := findTarget(t, Model{targets: card.targets}, websiteActionID(sites[0]))
-		if got := ansi.Strip(ansi.Cut(card.lines[redirect.Y], redirect.X, redirect.X+redirect.W)); got != "8 ms" {
+		if got := ansi.Strip(ansi.Cut(card.lines[redirect.Y], redirect.X, redirect.X+redirect.W)); got != "8" {
 			t.Fatalf("redirect displayed %q", got)
 		}
 		o.Snapshot.Service.Active = false
@@ -153,7 +153,7 @@ func TestWebsiteHeaderIconsKeepIndependentHoverAndKeyboardStyles(t *testing.T) {
 	header := overviewWebsiteHeading(o, width)
 	add := findTarget(t, Model{targets: header.targets}, "website.add")
 	all := findTarget(t, Model{targets: header.targets}, "website.all")
-	if add.W != 5 || all.W != ansi.StringWidth(o.Locale.T("dashboard.website.all"))+3 || add.X+add.W != all.X || add.Y != all.Y {
+	if add.W != 5 || all.W != 5 || add.X+add.W != all.X || add.Y != all.Y {
 		t.Fatalf("unaligned website header controls: add %+v, test all %+v", add, all)
 	}
 	screen := uv.NewScreenBuffer(width, len(header.lines))
@@ -162,7 +162,7 @@ func TestWebsiteHeaderIconsKeepIndependentHoverAndKeyboardStyles(t *testing.T) {
 		hit          hitRegion
 		label, color string
 	}{
-		{add, "＋", muted}, {all, "T", accent},
+		{add, "＋", muted}, {all, iconTestAll, accent},
 	} {
 		glyph := screen.CellAt(action.hit.X+2, action.hit.Y)
 		if glyph.Content != action.label {
@@ -331,10 +331,10 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 		unavailable        bool
 	}{
 		{name: "unmeasured", label: iconTestAll, color: muted},
-		{name: "fast", label: "499 ms", color: success, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
-		{name: "slow threshold", label: "500 ms", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
-		{name: "slow", label: "501 ms", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
-		{name: "four digits", label: "1123 ms", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 1123 * time.Millisecond}}},
+		{name: "fast", label: "499", color: success, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
+		{name: "slow threshold", label: "500", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
+		{name: "slow", label: "501", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
+		{name: "four digits", label: "1123", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 1123 * time.Millisecond}}},
 		{name: "timeout", label: "超时", color: errorColor, row: websiteTestRow{err: context.DeadlineExceeded}},
 		{name: "failed", label: "失败", color: errorColor, row: websiteTestRow{err: errors.New("proxy authentication required")}},
 		{name: "queued", label: spinner.MiniDot.Frames[0], color: muted, row: websiteTestRow{queued: true}},
@@ -370,7 +370,7 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 				screen := uv.NewScreenBuffer(width, 1)
 				uv.NewStyledString(line).Draw(screen, screen.Bounds())
 				if interaction.focus == id {
-					const focusX = 7
+					const focusX = 8
 					marker := screen.CellAt(focusX, 0)
 					if marker.Content != iconFocus || focusX >= hit.X {
 						t.Fatalf("focus marker must stay at column %d, to the left of the status: %q", focusX, plain)

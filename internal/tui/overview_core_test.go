@@ -12,38 +12,91 @@ import (
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
-func TestCoreCardShowsObservedClockWithStatusAtEverySize(t *testing.T) {
+func TestCoreCardShowsElapsedUptimeWithoutSeconds(t *testing.T) {
 	now := time.Now()
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, size := range [][2]int{{160, 45}, {80, 24}, {40, 12}, {20, 10}} {
-			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
-				o := dashboardOptions{Locale: i18n.New(language), Width: size[0], Height: size[1], Now: now, Snapshot: app.Snapshot{
-					Installed: true, Version: "v1.19.33", RunningVersion: "v1.19.33", Capabilities: app.Capabilities{Scope: "system", Runtime: app.Capability{Supported: true}},
-					Service: service.Status{Active: true, State: "active", PID: 4242, StartedAt: now.Add(-time.Hour - 2*time.Minute - 11*time.Second)},
-				}}
-				width := size[0]
-				if width >= 90 {
-					width = (width - 2) / 2
+		t.Run(language, func(t *testing.T) {
+			locale := i18n.New(language)
+			o := dashboardOptions{Locale: locale, Now: now, Snapshot: app.Snapshot{
+				Installed: true, Version: "v1.19.33", RunningVersion: "v1.19.33",
+				Service: service.Status{Active: true, State: "active", PID: 4242, StartedAt: now},
+			}}
+			render := func() string {
+				return ansi.Strip(strings.Join(overviewCoreCard(o, 72).lines, "\n"))
+			}
+			for _, tc := range []struct {
+				elapsed time.Duration
+				want    string
+			}{
+				{0, locale.T("dashboard.core.uptimeUnderMinute")},
+				{time.Minute - time.Nanosecond, locale.T("dashboard.core.uptimeUnderMinute")},
+				{time.Minute, locale.T("dashboard.core.uptimeMinutes", 1)},
+				{time.Hour - time.Nanosecond, locale.T("dashboard.core.uptimeMinutes", 59)},
+				{time.Hour, locale.T("dashboard.core.uptimeHours", 1)},
+				{time.Hour + time.Minute - time.Nanosecond, locale.T("dashboard.core.uptimeHours", 1)},
+				{time.Hour + time.Minute, locale.T("dashboard.core.uptimeHoursMinutes", 1, 1)},
+				{24*time.Hour - time.Nanosecond, locale.T("dashboard.core.uptimeHoursMinutes", 23, 59)},
+				{24 * time.Hour, locale.T("dashboard.core.uptimeDays", 1)},
+				{25*time.Hour - time.Nanosecond, locale.T("dashboard.core.uptimeDays", 1)},
+				{25 * time.Hour, locale.T("dashboard.core.uptimeDaysHours", 1, 1)},
+				{3*24*time.Hour + time.Minute, locale.T("dashboard.core.uptimeDays", 3)},
+				{3*24*time.Hour + 21*time.Hour + 59*time.Minute, locale.T("dashboard.core.uptimeDaysHours", 3, 21)},
+			} {
+				if got := coreUptimeLabel(tc.elapsed, locale); got != tc.want {
+					t.Fatalf("%v: uptime = %q, want %q", tc.elapsed, got, tc.want)
 				}
-				card := overviewCoreCard(o, width)
-				hit, face := coreCardTarget(t, card, "core.toggle")
-				plain := ansi.Strip(strings.Join(card.lines, "\n"))
-				clock := "01:02:11"
-				if !strings.Contains(face, o.Locale.T("dashboard.status.running")) || !strings.Contains(plain, clock) ||
-					strings.Contains(plain, "v1.19.33") || strings.Contains(plain, "4242") {
-					t.Fatalf("incorrect core status or clock:\n%s", plain)
+			}
+			o.Now = now.Add(time.Hour + 2*time.Minute + 11*time.Second)
+			plain := render()
+			title, uptime := "Core Status", "Up for 1h 2m"
+			if language == i18n.Chinese {
+				title, uptime = "内核状态", "已运行 1 小时 2 分钟"
+			}
+			status := "● " + locale.T("dashboard.status.running")
+			if !strings.Contains(plain, title) || strings.Count(plain, "Mihomo") != 1 || strings.Count(plain, status) != 1 || !strings.Contains(plain, uptime) {
+				t.Fatalf("core identity, state or uptime incorrect:\n%s", plain)
+			}
+			if strings.Contains(plain, "v1.19.33") || strings.Contains(plain, "01:02:11") || strings.Contains(plain, "4242") {
+				t.Fatalf("healthy card displayed detailed diagnostics:\n%s", plain)
+			}
+			o.Now = o.Now.Add(time.Second)
+			if next := render(); next != plain {
+				t.Fatalf("core card changed within the same minute:\n%s", next)
+			}
+			o.Snapshot.Service = service.Status{Active: true, State: "active", PID: 4243, StartedAt: o.Now.Add(-time.Second)}
+			if next := render(); !strings.Contains(next, locale.T("dashboard.core.uptimeUnderMinute")) || strings.Contains(next, uptime) {
+				t.Fatalf("new process inherited the previous process's uptime:\n%s", next)
+			}
+		})
+	}
+}
+
+func TestCoreCardShowsUptimeOnlyWhenSidebarClockIsHidden(t *testing.T) {
+	now := time.Now()
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, tc := range []struct {
+			width, height           int
+			hideHints, clockVisible bool
+		}{
+			{160, 45, false, true},
+			{sidebarMinWidth, 24, false, true},
+			{sidebarMinWidth - 1, 24, false, false},
+			{80, 24, false, false},
+			{120, 11, false, true},
+			{120, 10, false, false},
+			{120, 10, true, true},
+		} {
+			t.Run(fmt.Sprintf("%s/%dx%d/hideHints=%t", language, tc.width, tc.height, tc.hideHints), func(t *testing.T) {
+				o := dashboardOptions{Locale: i18n.New(language), Width: tc.width, Height: tc.height, Page: "overview", HideKeyHints: tc.hideHints, Now: now,
+					Snapshot: app.Snapshot{Installed: true, Service: service.Status{State: "active", Active: true, PID: 42, StartedAt: now.Add(-time.Hour - 2*time.Minute - 11*time.Second)}}}
+				screen, _, _ := renderDashboard(o)
+				plain := ansi.Strip(screen)
+				if strings.Contains(plain, "01:02:11") != tc.clockVisible {
+					t.Fatalf("unexpected sidebar clock visibility:\n%s", plain)
 				}
-				if width >= 40 && (!strings.HasSuffix(strings.TrimSpace(ansi.Strip(card.lines[hit.Y])), clock) ||
-					!strings.Contains(plain, "Mihomo · "+o.Locale.T("settings.systemService"))) {
-					t.Fatalf("wide geometry lost the clock or service identity:\n%s", plain)
-				}
-				o.Now = o.Now.Add(time.Second)
-				if !strings.Contains(ansi.Strip(strings.Join(overviewCoreCard(o, width).lines, "\n")), "01:02:12") {
-					t.Fatal("clock did not advance")
-				}
-				o.Snapshot.Service.StartedAt = o.Now
-				if !strings.Contains(ansi.Strip(strings.Join(overviewCoreCard(o, width).lines, "\n")), "00:00:00") {
-					t.Fatal("new process inherited the old uptime")
+				minutes := o.Locale.T("dashboard.core.uptimeHoursMinutes", 1, 2)
+				if strings.Contains(plain, minutes) == tc.clockVisible {
+					t.Fatalf("overview must show %q exactly when the sidebar clock is absent:\n%s", minutes, plain)
 				}
 			})
 		}
@@ -106,12 +159,16 @@ func TestCoreStatusKeepsFailuresTransitionsAndMissingTimingExplicit(t *testing.T
 				block := overviewCoreCard(o, 72)
 				plain := ansi.Strip(strings.Join(block.lines, "\n"))
 				face, _, _ := headerCoreState(o)
-				_, afterStatus, found := strings.Cut(plain, face)
-				if !found || !strings.Contains(afterStatus, "Mihomo") || hasAction(block.targets, "core.toggle") != (tc.toggle == "on" || tc.toggle == "off") {
-					t.Fatalf("%s: status switch did not show the observation above the identity:\n%s", tc.name, plain)
+				beforeFooter, _, found := strings.Cut(plain, face)
+				if !found || !strings.Contains(beforeFooter, "Mihomo") || hasAction(block.targets, "core.toggle") != (tc.toggle == "on" || tc.toggle == "off") {
+					t.Fatalf("%s: status switch did not show the observation below the identity:\n%s", tc.name, plain)
 				}
-				if strings.Contains(plain, "01:00:00") != tc.uptime {
-					t.Fatalf("%s displayed an incorrect process clock:\n%s", tc.name, plain)
+				prefix := "Up for "
+				if language == i18n.Chinese {
+					prefix = "已运行"
+				}
+				if strings.Contains(plain, prefix) != tc.uptime || (tc.uptime && !strings.Contains(plain, o.Locale.T("dashboard.core.uptimeHours", 1))) {
+					t.Fatalf("core reported incorrect uptime for %s:\n%s", tc.name, plain)
 				}
 				if strings.Contains(plain, o.Snapshot.Version) {
 					t.Fatalf("matching installed and running versions repeated in overview:\n%s", plain)
@@ -154,10 +211,13 @@ func TestOverviewTitlesKeepSpacingAndNavigationActionsStayInHeading(t *testing.T
 			t.Fatalf("card title lost spacing: %s", card.ID)
 		}
 	}
+	if core.H <= len(overviewCoreCard(o, core.W).lines) {
+		t.Fatal("fixture must stretch the core card to match its taller neighbor")
+	}
 	manage, _ := coreCardTarget(t, body, "core.manage")
 	action, _ := coreCardTarget(t, body, "core.toggle")
 	aboveStatus := ansi.Strip(ansi.Cut(body.lines[action.Y-1], core.X, core.X+core.W))
-	if manage.Y != core.Y+1 || action.Y != core.Y+3 || action.X != core.X+2 ||
+	if manage.Y != core.Y+1 || action.Y != core.Y+core.H-2 || action.X != core.X+2 ||
 		strings.TrimSpace(aboveStatus) != "" {
 		t.Fatalf("unexpected status row layout: management=%+v action=%+v card=%+v row above status=%q", manage, action, core, aboveStatus)
 	}
@@ -168,7 +228,7 @@ func TestOverviewTitlesKeepSpacingAndNavigationActionsStayInHeading(t *testing.T
 	}
 }
 
-func TestCoreCardKeepsFailureBelowStatusAndAboveIdentity(t *testing.T) {
+func TestCoreCardKeepsFailureBeforeWideFooterAndAfterCompactAction(t *testing.T) {
 	for _, width := range []int{80, 160} {
 		o := dashboardOptions{Width: width, Height: 45, Snapshot: app.Snapshot{
 			Installed: true, Service: service.Status{State: "failed", Result: "exit-code", ExitCode: 7},
@@ -181,9 +241,12 @@ func TestCoreCardKeepsFailureBelowStatusAndAboveIdentity(t *testing.T) {
 		before := ansi.Strip(strings.Join(card.lines[:hit.Y], "\n"))
 		after := ansi.Strip(strings.Join(card.lines[hit.Y+1:], "\n"))
 		for _, detail := range []string{o.Locale.T("dashboard.core.serviceResult", "exit-code", 7), "lazyclash doctor"} {
-			if strings.Contains(before, detail) || !strings.Contains(after, detail) || strings.Index(after, detail) >= strings.Index(after, "Mihomo") {
+			if strings.Contains(before, detail) != (width == 160) || strings.Contains(after, detail) != (width == 80) {
 				t.Fatalf("%d columns: %q not in expected position relative to lifecycle action:\n%s", width, detail, ansi.Strip(strings.Join(card.lines, "\n")))
 			}
+		}
+		if width == 160 && strings.TrimSpace(ansi.Strip(card.lines[hit.Y-1])) != "" {
+			t.Fatal("expected a blank row between diagnostics and status")
 		}
 	}
 }

@@ -21,6 +21,13 @@ func TestSelectionGroupsKeepEqualWidthsAndAdjacentFocusGutters(t *testing.T) {
 						body := strings.Join(block.lines, "\n")
 						assertRegions(t, block.targets, width, len(block.lines))
 						var previous hitRegion
+						var rowStart int
+						checkMargin := func(end int) {
+							t.Helper()
+							if right := width - end; max(rowStart-right, right-rowStart) > 1 {
+								t.Fatalf("mode row has uneven left/right margins: %d/%d", rowStart, right)
+							}
+						}
 						for i, id := range modeIDs {
 							var current hitRegion
 							for _, hit := range block.targets {
@@ -51,11 +58,15 @@ func TestSelectionGroupsKeepEqualWidthsAndAdjacentFocusGutters(t *testing.T) {
 									t.Fatalf("extra space was added before the fixed focus gutter: %+v / %+v", previous, current)
 								}
 							}
-							if (i == 0 || current.Y != previous.Y) && current.X != 2 {
-								t.Fatalf("mode row did not begin at the card inset: %+v", current)
+							if i == 0 || current.Y != previous.Y {
+								if i > 0 {
+									checkMargin(previous.X + previous.W)
+								}
+								rowStart = current.X
 							}
 							previous = current
 						}
+						checkMargin(previous.X + previous.W)
 						assertCanvas(t, body, width, len(block.lines))
 					}
 					check(overviewModeCard(o, width))

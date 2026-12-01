@@ -355,7 +355,7 @@ func TestOverviewCoreToggleUnknownUnavailableAndTransitionsStayInert(t *testing.
 func TestOverviewCoreUptimeKeepsActionInPlace(t *testing.T) {
 	now := time.Date(2026, time.November, 15, 12, 0, 0, 0, time.UTC)
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		// Include narrow cards where translated headings or the clock wrap.
+		// Include narrow cards where translated headings and uptimes wrap.
 		for _, width := range []int{5, 8, 10, 20, 22, 23, 24, 25, 30, 33, 34, 40} {
 			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
 				o := dashboardOptions{Locale: i18n.New(language), Now: now, Snapshot: app.Snapshot{
@@ -364,9 +364,19 @@ func TestOverviewCoreUptimeKeepsActionInPlace(t *testing.T) {
 				}}
 				height, row := -1, -1
 				longest := time.Duration(1<<63 - 1)
-				for _, elapsed := range []time.Duration{time.Second, 3 * time.Minute, 7 * time.Hour, 23*time.Hour + 59*time.Minute, 365 * 24 * time.Hour, longest} {
+				for _, sample := range []struct {
+					elapsed time.Duration
+					want    string
+				}{
+					{time.Second, o.Locale.T("dashboard.core.uptimeUnderMinute")},
+					{3 * time.Minute, o.Locale.T("dashboard.core.uptimeMinutes", 3)},
+					{7 * time.Hour, o.Locale.T("dashboard.core.uptimeHours", 7)},
+					{23*time.Hour + 59*time.Minute, o.Locale.T("dashboard.core.uptimeHoursMinutes", 23, 59)},
+					{365 * 24 * time.Hour, o.Locale.T("dashboard.core.uptimeDays", 365)},
+					{longest, o.Locale.T("dashboard.core.uptimeDaysHours", int(longest/(24*time.Hour)), int(longest/time.Hour%24))},
+				} {
 					for _, phase := range []string{"on", "pending", "off"} {
-						o.Snapshot.Service.StartedAt = now.Add(-elapsed)
+						o.Snapshot.Service.StartedAt = now.Add(-sample.elapsed)
 						o.Snapshot.Service.State, o.Snapshot.Service.Active = "active", true
 						o.CoreAction, o.Busy = "", false
 						switch phase {
@@ -382,7 +392,7 @@ func TestOverviewCoreUptimeKeepsActionInPlace(t *testing.T) {
 							height = len(card.lines)
 						}
 						if width >= 30 && len(card.lines) != height {
-							t.Fatalf("%s/%s changed the card height: %d, want %d", elapsed, phase, len(card.lines), height)
+							t.Fatalf("%s/%s changed the card height: %d, want %d", sample.elapsed, phase, len(card.lines), height)
 						}
 						if phase != "pending" {
 							if !hasAction(card.targets, "core.toggle") {
@@ -396,8 +406,8 @@ func TestOverviewCoreUptimeKeepsActionInPlace(t *testing.T) {
 								t.Fatalf("uptime moved the status switch: %+v, want x=2 y=%d", hit, row)
 							}
 						}
-						if phase == "on" && width >= 30 && !strings.Contains(strings.Join(card.lines, "\n"), formatCoreUptime(elapsed)) {
-							t.Fatalf("uptime was dropped or truncated: %s", elapsed)
+						if phase == "on" && width >= 30 && !strings.Contains(strings.Join(card.lines, "\n"), sample.want) {
+							t.Fatalf("uptime was dropped or truncated: %s", sample.elapsed)
 						}
 					}
 				}

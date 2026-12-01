@@ -22,7 +22,7 @@ func TestTrafficChartCompactAxisShowsRateUnitOnce(t *testing.T) {
 		if g.axis != test.axis || g.columns != test.width-test.axis {
 			t.Fatalf("width %d: got axis %d, plot %d", test.width, g.axis, g.columns)
 		}
-		rows := overviewTrafficChart(dashboardOptions{DownloadScale: scale}, test.width, g.height)
+		rows := overviewTrafficChart(dashboardOptions{TrafficScale: scale}, test.width, g.height)
 		for rate, label := range map[float64]string{scale.maximum: test.top, scale.maximum / 2: test.mid, 0: "0"} {
 			row := ansi.Strip(rows[g.rateY(rate)/4])
 			if got := strings.TrimSpace(ansi.Cut(row, 0, g.axis)); got != label {

@@ -72,20 +72,18 @@ func TestTrafficChartMonochromeThinsOnlyEmptyGridCells(t *testing.T) {
 func TestTrafficChartGapLegendUsesOnlyAvailableSpace(t *testing.T) {
 	now := trafficChartTestNow()
 	for _, lang := range []string{"en", "zh-Hans"} {
-		o := dashboardOptions{Locale: i18n.New(lang), Height: 45, TrafficNow: now, Snapshot: settingsTestSnapshot()}
-		o.Snapshot.Service.State, o.Snapshot.Service.Active = "active", true
+		o := dashboardOptions{Locale: i18n.New(lang), Height: 45, TrafficNow: now}
 		key := trafficChartGapMark + " " + o.Locale.T("dashboard.overview.trafficGap")
 		render := func(width int) string {
 			return ansi.Strip(strings.Join(overviewTrafficCard(o, width).lines, "\n"))
 		}
-		for _, offset := range []time.Duration{-2 * time.Second, -time.Second} {
+		for _, offset := range []time.Duration{-40 * time.Second, -39 * time.Second} {
 			o.TrafficHistory = append(o.TrafficHistory, trafficPoint{At: now.Add(offset), Valid: true})
 		}
 		if strings.Contains(render(100), key) {
 			t.Fatal("legend marked continuous zero or startup whitespace as missing")
 		}
-		o.TrafficNow = now.Add(8 * time.Second)
-		o.TrafficHistory = append(o.TrafficHistory, trafficPoint{At: o.TrafficNow, Valid: true})
+		o.TrafficHistory = append(o.TrafficHistory, trafficPoint{At: now.Add(-5 * time.Second), Valid: true})
 		if !strings.Contains(render(100), key) || strings.Contains(render(20), key) {
 			t.Fatalf("%s: missing data key should appear only when it fits", lang)
 		}

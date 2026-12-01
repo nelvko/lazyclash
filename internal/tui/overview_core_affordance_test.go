@@ -51,9 +51,9 @@ func TestCoreCardKeepsManagementAndStatusAsSeparateTargets(t *testing.T) {
 						hit.X != 2 || manage.X+manage.W != width-2 || hit.Y <= manage.Y {
 						t.Fatalf("missing left-aligned status under the management heading: %+v", block.targets)
 					}
-					body := ansi.Strip(strings.Join(block.lines[hit.Y+1:], "\n"))
+					body := ansi.Strip(strings.Join(block.lines[manage.Y+1:hit.Y], "\n"))
 					if !strings.Contains(body, "Mihomo") {
-						t.Fatal("Mihomo identity missing below status")
+						t.Fatal("Mihomo identity missing above status")
 					}
 					if width >= 36 {
 						_, face := coreCardTarget(t, block, "core.toggle")
@@ -61,8 +61,8 @@ func TestCoreCardKeepsManagementAndStatusAsSeparateTargets(t *testing.T) {
 						if plain {
 							want = "[" + want + "]"
 						}
-						if strings.TrimSpace(face) != want || !strings.Contains(block.lines[hit.Y], "01:00:00") {
-							t.Fatalf("expected actionable state beside uptime: %q", face)
+						if strings.TrimSpace(face) != want || !strings.Contains(block.lines[hit.Y+1], o.Locale.T("dashboard.core.uptimeHours", 1)) {
+							t.Fatalf("expected actionable state above uptime: %q", face)
 						}
 					}
 				})
@@ -124,7 +124,7 @@ func TestCoreCardMouseOnlyActivatesTheStatusSwitch(t *testing.T) {
 
 				fields := []string{"Mihomo"}
 				if active {
-					fields = append(fields, "01:00:00")
+					fields = append(fields, m.tr("dashboard.core.uptimeHours", 1))
 				}
 				g := dashboardGeometry(m.navigationOptions())
 				for _, field := range fields {

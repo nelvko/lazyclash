@@ -17,7 +17,7 @@ import (
 type runtimeState struct {
 	snapshot                  app.RuntimeSnapshot
 	history                   trafficHistory
-	chartScales               trafficScales
+	chartScale                trafficScaleState
 	generation, instance      uint64
 	installation              string
 	processPID                int
@@ -175,7 +175,7 @@ func (m *Model) acceptRuntimeEnded(msg runtimeEndedMsg) tea.Cmd {
 	}
 	m.runtime.received = true
 	m.runtime.history.observe(m.runtime.snapshot, now)
-	m.runtime.chartScales.interrupt()
+	m.runtime.chartScale.lowSince = time.Time{}
 	m.observeConnections(now)
 	m.snapshot.APIError, m.snapshot.APIDiagnostic = err.Error(), err
 	m.logs.startReconnect(err)
@@ -337,7 +337,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 			m.logs.startReconnect(nil)
 		}
 		if current.State != "ready" {
-			m.runtime.chartScales.interrupt()
+			m.runtime.chartScale.lowSince = time.Time{}
 		}
 		if current.State == "stopped" {
 			// These heartbeats continue after the traffic reader closes.
@@ -371,7 +371,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		sample := *s
 		sample.ObservedAt = at
 		if m.runtime.history.observe(sample, now) {
-			m.runtime.chartScales.observe(m.runtime.history.points, at)
+			m.runtime.chartScale.observe(m.runtime.history.points, at)
 		}
 	case app.RuntimeMemory:
 		if s.State != "ready" {

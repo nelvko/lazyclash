@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -77,28 +78,47 @@ func TestOverviewNetworkHostTUNGuardsSwitchIntent(t *testing.T) {
 	}
 }
 
-func TestNetworkBodyAlignsLabelsAndClickableStates(t *testing.T) {
-	o := dashboardOptions{Locale: i18n.New(i18n.English)}
-	settings := []overviewNetworkSetting{
-		{title: "First", status: overviewControl{id: "first", face: "  ● On"}},
-		{title: "Second", status: overviewControl{id: "second", face: "  ○ Off"}},
-	}
-	for _, width := range []int{8, 16, 36, 76} {
-		body := overviewNetworkBody(o, settings, width)
-		assertRegions(t, body.targets, width, len(body.lines))
-		if len(body.targets) != len(settings) {
-			t.Fatalf("width %d: missing network switches: %+v", width, body.targets)
-		}
-		for i, setting := range settings {
-			hit := body.targets[i]
-			labelY := hit.Y
-			if width == 8 {
-				labelY--
-			}
-			if !strings.HasPrefix(body.lines[labelY], setting.title) || hit.X+hit.W != width ||
-				ansi.Cut(body.lines[hit.Y], hit.X, hit.X+hit.W) != setting.status.face ||
-				i > 0 && labelY <= body.targets[i-1].Y {
-				t.Fatalf("width %d: labels and status targets disagree: %+v\n%s", width, hit, strings.Join(body.lines, "\n"))
+func TestNetworkBodyCentersSingleAndAdaptsTwoAndThreeSettings(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		o := dashboardOptions{Locale: i18n.New(language)}
+		for _, count := range []int{1, 2, 3} {
+			for _, width := range []int{16, 36, 76} {
+				t.Run(fmt.Sprintf("%s/%d/%d", language, count, width), func(t *testing.T) {
+					var settings []overviewNetworkSetting
+					for _, name := range []string{"First", "Two", "Third"}[:count] {
+						settings = append(settings, overviewNetworkSetting{title: name, status: overviewControl{id: name, face: "○ Off"}})
+					}
+					body := overviewNetworkBody(o, settings, width, 0)
+					assertCanvas(t, strings.Join(body.lines, "\n"), width, len(body.lines))
+					assertRegions(t, body.targets, width, len(body.lines))
+					if len(body.targets) != count {
+						t.Fatalf("missing network switches: %+v", body.targets)
+					}
+					horizontal := count == 1 || width == 76 || width == 36 && count == 2 && language == i18n.English
+					for i, hit := range body.targets {
+						var x, y int
+						for line, row := range body.lines {
+							prefix, _, found := strings.Cut(ansi.Strip(row), settings[i].title)
+							if found {
+								x, y = ansi.StringWidth(prefix), line
+								break
+							}
+						}
+						if horizontal {
+							// The label and switch share a column center, to the nearest terminal cell.
+							delta := 2*(hit.X-x) + hit.W - ansi.StringWidth(settings[i].title)
+							if hit.Y != y+1 || delta < -1 || delta > 1 || hit.Y != body.targets[0].Y {
+								t.Fatalf("uncentered column %q:\n%s", hit.ID, strings.Join(body.lines, "\n"))
+							}
+						} else if width == 16 {
+							if hit.Y != y+1 {
+								t.Fatalf("narrow control was clipped beside its label: %+v", hit)
+							}
+						} else if hit.Y != y || hit.X != body.targets[0].X || i > 0 && hit.Y != body.targets[i-1].Y+2 {
+							t.Fatalf("narrow list lost its aligned rows:\n%s", strings.Join(body.lines, "\n"))
+						}
+					}
+				})
 			}
 		}
 	}

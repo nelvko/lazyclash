@@ -1,5 +1,7 @@
 package tui
 
+const trafficChartGapMark = "┄"
+
 // Gap marks occupy the time axis only between observed frames or at an
 // explicitly failed frame. Nothing before the first or after the last frame
 // tells us whether collection was running there.

@@ -112,14 +112,7 @@ func TestCoreStateRemainsVisibleWhenHintsAreHidden(t *testing.T) {
 						g := dashboardGeometry(o)
 						head := ansi.Strip(strings.Split(m.screen, "\n")[g.headerY])
 						if g.sidebar {
-							label := full
-							switch state.service {
-							case "active":
-								label = "● " + m.tr("sidebar.core.running")
-							case "inactive":
-								label = "○ " + m.tr("sidebar.core.stopped")
-							}
-							if !strings.Contains(sidebarText(m.screen), label) {
+							if !strings.Contains(sidebarText(m.screen), full) {
 								t.Fatalf("%s %s %d plain=%v hides core %s in the sidebar", language, page, width, plain, state.service)
 							}
 							if strings.Contains(head, full) {

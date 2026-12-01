@@ -65,19 +65,37 @@ def assert_core_affordance(terminal, words, scenario, profile, expect_focus=Fals
     else:
         status = "● " + words["dashboard.status.running"]
 
+    assert "".join(cells[y + 2][x:right]).strip() == "Mihomo", "missing core identity below heading"
     expected = "[" + status + "]" if profile == "no-color" and scenario != "unavailable" else status
-    body = ["".join(row[x:right]).strip() for row in cells[y + 2:]]
-    assert body and body[0].startswith(expected), "missing state below the core heading: " + repr(body[:3])
-    clock = r"\b[0-9]{2,}:[0-5][0-9]:[0-5][0-9]\b"
+    status_y = next((r for r in range(y + 3, len(cells)) if "".join(cells[r][x:right]).strip() == expected), None)
+    assert status_y is not None, "missing standalone core switch: " + expected
+
+    size = (terminal.screen.columns, terminal.screen.rows)
+    # With key hints shown the sidebar needs eleven rows for its menu and clock.
+    spacious = sidebar_visible(*size) and terminal.screen.rows >= 11
+    if spacious:
+        assert all(cell == " " for cell in cells[status_y - 1][x:right]), "expected a blank row above the core state"
+    else:
+        assert status_y == y + 3, "compact state did not follow the core identity"
+    if scenario in ("drift", "unavailable") and spacious:
+        diagnostic = words["dashboard.core.restartVersion"] if scenario == "drift" else words["dashboard.core.doctorHint"]
+        assert any(diagnostic in "".join(row[x:right]) for row in cells[y + 3:status_y - 1]), \
+            "missing diagnostic above the state row: " + diagnostic
+
+    uptime = words["dashboard.core.uptimeHoursMinutes"]
+    clock_visible = sidebar_visible(*size) and any(
+        re.fullmatch(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9]", "".join(row[:20]).strip()) for row in cells)
     running = scenario not in ("stopped", "unavailable")
-    assert any(re.search(clock, row) for row in body[:2]) == running, "incorrect core uptime: " + repr(body[:2])
-    if sidebar_visible(terminal.screen.columns, terminal.screen.rows):
-        assert not any(re.search(clock, "".join(row[:20])) for row in cells), "sidebar duplicated the core uptime"
-    if terminal.screen.rows >= 16:
-        assert any("Mihomo" in row for row in body), "missing core identity below the state"
-    if scenario in ("drift", "unavailable") and terminal.screen.rows >= 24:
-        key = "dashboard.core.restartVersion" if scenario == "drift" else "dashboard.core.doctorHint"
-        assert any(words[key] in row for row in body), "missing core diagnostic: " + words[key]
+    assert clock_visible == (running and spacious), "unexpected sidebar clock for %s at %s" % (scenario, size)
+    body = ["".join(row[x:right]).strip() for row in cells[y + 1:status_y + 2]]
+    if not running or clock_visible:
+        prefix = uptime.split("%d", 1)[0].rstrip()
+        assert all(prefix not in line for line in body), "core card displayed an unavailable or duplicate uptime"
+    else:
+        # The fixture starts at 2:18:34 and can cross a minute during resizing.
+        assert body[-1] in (uptime % (2, 18), uptime % (2, 19)), "incorrect fallback uptime: " + repr(body)
+    if scenario != "drift":
+        assert all("v1.19.33" not in line for line in body), "core card exposed a version without a mismatch"
     return status
 
 
@@ -155,14 +173,14 @@ def return_navigation(terminal, words):
     terminal.settle()
     wide = sidebar_visible(terminal.screen.columns, terminal.screen.rows)
     prefix = words["navigation.sidebar" if wide else "navigation.menu"].split(" · ")[0]
-    if prefix in terminal.screen.text().splitlines()[-1]:
+    if terminal.screen.text().splitlines()[-1].lstrip().startswith(prefix):
         return
     terminal.key(b"\x1b")
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         terminal.read(0.05)
         if (not terminal.screen.synchronized and terminal.screen.state == "text"
-                and prefix in terminal.screen.text().splitlines()[-1]):
+                and terminal.screen.text().splitlines()[-1].lstrip().startswith(prefix)):
             return
     raise AssertionError("Esc did not restore navigation focus\n" + terminal.screen.text())
 
@@ -282,19 +300,16 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
     assert focused(terminal, edit), "Esc did not return to the network card shortcut"
 
 
-def subscription_allowance(terminal, overview=False):
+def subscription_allowance(terminal):
     balance = "7.0 GiB / 10.0 GiB"
     point = text_point(terminal, balance)
     assert point is not None, "subscription card omitted its remaining and total quota"
     x, y = point
     row = "".join(terminal.screen.cells[y][x:])
-    if overview:
-        assert "━" in "".join(terminal.screen.cells[y + 1]), "overview omitted the remaining quota bar"
-        return balance
     expiry = re.search(r"\d{4}-\d{2}-\d{2}", row)
     assert expiry, "subscription balance row omitted the expiry: " + row
     assert terminal.screen.cells[y + 1][x] == "━", "subscription card omitted the remaining quota bar"
-    return balance
+    return expiry.group()
 
 
 def assert_card_outline(terminal, profile, complete=True):
@@ -367,8 +382,8 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
             bottom = "".join(terminal.screen.cells[y + outline["height"] - 2][x:x + outline["width"]])
             assert not re.search(r"\d+/\d+ ›", bottom), f"{name} card shows a page button: {bottom}"
         if name == "traffic" and scenario in ("running", "pending", "drift", "direct"):
-            for key in ("upload", "download", "trafficWindowStart", "trafficNow"):
-                assert words["dashboard.overview." + key] in terminal.screen.text(), "missing traffic series or axis: " + key
+            for value in ("12.0 KiB/s", "2.2 MiB/s"):
+                assert value in terminal.screen.text(), "traffic card omitted a live rate: " + value
         if name == "network":
             inspect_network_card(terminal, outline, words, scenario)
         if name == "route":
@@ -378,8 +393,8 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
             if scenario in ("running", "pending"):
                 path = "AUTO ▾ → 新加坡 02" if scenario == "running" else "PROXY → 香港 01 · 日常线路"
                 modes = next(i for i, line in enumerate(lines) if words["dashboard.mode.global"] in line)
-                assert path == " ".join(lines[modes + 1].split()), \
-                    "expected the path directly beneath the modes: " + repr(lines)
+                assert not lines[modes + 1] and path == " ".join(lines[modes + 2].split()), \
+                    "expected a blank line and the path directly beneath the modes: " + repr(lines)
             elif scenario == "drift":
                 shown = " ".join(" ".join(lines).split())
                 assert re.search(r"GLOBAL\s+→.*香港 01 · 日常线路", shown), "missing route endpoints: " + shown
@@ -389,8 +404,7 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
             x, y = outline["x"], outline["y"]
             right, bottom = x + outline["width"], y + outline["height"]
             card_text = "\n".join("".join(row[x:right]) for row in terminal.screen.cells[y:bottom])
-            assert words["dashboard.website.all"] in card_text or WEBSITE_TEST_ICON in card_text
-            for label in ("GitHub", "Google", "Cloudflare"):
+            for label in ("GitHub", "Google", "Cloudflare", "⚡︎"):
                 assert label in card_text, "website card omitted " + label
         if name == "ipInfo":
             if scenario in ("stopped", "unavailable"):
@@ -408,6 +422,8 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
         left, right = initial_positions[first:first + 2]
         if left is not None and right is not None:
             assert left[1] == right[1], "paired card titles do not start on the same row"
+    assert all(card["height"] == 9 for card in geometry[2:6]), \
+        "middle cards should stay nine rows tall: " + repr(geometry[2:6])
     for first in (2, 4, 6):
         before, current = initial_positions[first - 2], initial_positions[first]
         if before is not None and current is not None:
@@ -563,16 +579,10 @@ def terminal_website_color(preview, profile, rgb, ansi256):
     return preview.PREVIEW.palette(ansi256) if profile == "256" else tuple(bytes.fromhex(rgb))
 
 
-def website_all_point(terminal, words):
-    title = words["dashboard.website.title"]
-    return (website_header_control(terminal, title, words["dashboard.website.all"])
-            or website_header_control(terminal, title, WEBSITE_TEST_ICON))
-
-
-def focus_website_all(terminal, words):
+def focus_website_all(terminal, title):
     for _ in range(30):
         terminal.settle()
-        if point := website_all_point(terminal, words):
+        if point := website_header_control(terminal, title, WEBSITE_TEST_ICON):
             x, y = point
             if terminal.screen.cells[y][x - 2] == "›":
                 return
@@ -591,8 +601,8 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
         website_status_point(terminal, name, test)
     sites = [text_point(terminal, name) for name in ("GitHub", "Google", "Cloudflare")]
     assert sites[0][1] == sites[1][1] == sites[2][1] and sites[0][0] < sites[1][0] < sites[2][0], sites
-    heading, icon = text_point(terminal, title), website_all_point(terminal, words)
-    assert icon[0] > sites[1][0] and icon[1] == heading[1]
+    heading, icon = text_point(terminal, title), website_header_control(terminal, title, test)
+    assert icon[0] > sites[-1][0] and icon[1] == heading[1]
     add = website_header_control(terminal, title, "＋")
     assert add[1] == icon[1] and icon[0] - add[0] == 5, (add, icon)
     if profile != "no-color":
@@ -620,7 +630,7 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     assert focused(terminal, "＋"), terminal.screen.text()
     terminal.key(b"\t")
     terminal.settle()
-    x, y = website_all_point(terminal, words)
+    x, y = website_header_control(terminal, title, test)
     assert terminal.screen.cells[y][x - 2] == "›", terminal.screen.text()
     tip = words["dashboard.website.allTooltip"]
 
@@ -634,7 +644,7 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
             if not terminal.screen.synchronized and tip_visible():
                 return
             terminal.read(0.05)
-        raise AssertionError("missing tooltip below the batch test control\n" + terminal.screen.text())
+        raise AssertionError("missing tooltip below the lightning button\n" + terminal.screen.text())
 
     wait_for_tip()
     preview.capture(terminal, output, "website-test-tooltip", args)
@@ -649,23 +659,23 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     hover_website_lightning(preview, terminal, "GitHub", profile, focused=True)
     preview.capture(terminal, output, "website-lightning-hover-160x45", args)
     terminal.key(b"\r")
-    wait_website_status(terminal, "GitHub", "173 ms")
+    wait_website_status(terminal, "GitHub", "173")
     website_status_point(terminal, "Google", test)
     website_status_point(terminal, "Cloudflare", test)
     hover_website_grip(preview, terminal, "GitHub")
-    hover_website_result(preview, terminal, "GitHub", "173 ms", profile, focused=True)
+    hover_website_result(preview, terminal, "GitHub", "173", profile, focused=True)
     assert words["dashboard.website.clickTest"] % "GitHub" in terminal.screen.text().splitlines()[-1]
-    click_point(terminal, website_status_point(terminal, "GitHub", "173 ms"))
+    click_point(terminal, website_status_point(terminal, "GitHub", "173"))
     terminal.settle()
     website_status_point(terminal, "Google", test)
     website_status_point(terminal, "Cloudflare", test)
 
-    mouse_event(terminal, 35, website_all_point(terminal, words), "M")
+    mouse_event(terminal, 35, website_header_control(terminal, title, test), "M")
     wait_for_tip()
-    click_point(terminal, website_all_point(terminal, words))
-    wait_website_status(terminal, "Google", "212 ms")  # HTTP 403 still has a measured response time.
+    click_point(terminal, website_header_control(terminal, title, test))
+    wait_website_status(terminal, "Google", "212")  # HTTP 403 still has a measured response time.
     assert not tip_visible(), "starting the website tests kept the tooltip open"
-    website_status_point(terminal, "Google", "212 ms")
+    website_status_point(terminal, "Google", "212")
     terminal.wait(words["dashboard.website.timeout"])
     hover_website_grip(preview, terminal, "Cloudflare")
     hover_website_result(preview, terminal, "Cloudflare", words["dashboard.website.timeout"], profile, focused=False)
@@ -678,7 +688,7 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     preview.capture(terminal, output, "website-tests-160x45", args)
     terminal.resize(80, 24)
     terminal.settle()
-    focus_website_all(terminal, words)
+    focus_website_all(terminal, title)
     terminal.key(b"\r")
     terminal.wait("Cloudflare")
     terminal.wait(words["dashboard.website.timeout"])
@@ -847,13 +857,13 @@ def exercise_overview_drag(preview, terminal, output, words, names, args):
     for name in names:
         website_status_point(terminal, name, test)
     click_point(terminal, website_status_point(terminal, "Status API", test))
-    wait_website_status(terminal, "Status API", "91 ms")
+    wait_website_status(terminal, "Status API", "91")
 
     # On the last drag GitHub starts immediately to the right of Cloudflare.
     for source, target, direction in (("GitHub", "Status API", "↓"), ("Google", "Status API", "→"),
                                       ("GitHub", "Status API", "↗"), ("GitHub", "Cloudflare", "←")):
         start = text_point(terminal, source)
-        end = website_status_point(terminal, target, "91 ms") if direction == "↗" else text_point(terminal, target)
+        end = website_status_point(terminal, target, "91") if direction == "↗" else text_point(terminal, target)
         if direction == "←":
             start = hover_website_grip(preview, terminal, source)
             preview.capture(terminal, output, "website-overview-hover-160x45", args)
@@ -873,7 +883,7 @@ def exercise_overview_drag(preview, terminal, output, words, names, args):
         assert website_order(terminal, names) == names, terminal.screen.text()
         assert terminal.screen.cells[arrow[1]][arrow[0]] != direction, terminal.screen.text()
         for name in names:
-            website_status_point(terminal, name, "91 ms" if name == "Status API" else test)
+            website_status_point(terminal, name, "91" if name == "Status API" else test)
 
 
 def exercise_website_diagonal(preview, terminal, output, names, words, profile, args):
@@ -964,11 +974,11 @@ def verify_custom_website(preview, terminal, output, words, report, args):
     assert "tail.example" not in terminal.screen.text(), terminal.screen.text()
     test = WEBSITE_TEST_ICON
     click_point(terminal, website_status_point(terminal, "Status API", test))
-    wait_website_status(terminal, "Status API", "91 ms")  # Only the saved URL returns this value.
+    wait_website_status(terminal, "Status API", "91")  # Only the saved URL returns this value.
     for name in ("GitHub", "Cloudflare", "Google"):
         website_status_point(terminal, name, test)
-    click_point(terminal, website_all_point(terminal, words))
-    wait_website_status(terminal, "GitHub", "173 ms")
+    click_point(terminal, website_header_control(terminal, words["dashboard.website.title"], test))
+    wait_website_status(terminal, "GitHub", "173")
     terminal.wait(words["dashboard.website.timeout"])
     preview.capture(terminal, output, "website-custom-grid-160x45", args)
 
@@ -979,7 +989,7 @@ def verify_custom_website(preview, terminal, output, words, report, args):
     terminal.wait(words["dashboard.website.listTitle"])
     terminal.key(b"\x1b[F")  # End reveals the last site in the compact dialog.
     terminal.wait("Google")
-    wait_website_status(terminal, "Google", "212 ms", words["dashboard.website.listTitle"])
+    wait_website_status(terminal, "Google", "212", words["dashboard.website.listTitle"])
     preview.capture(terminal, output, "website-custom-full-list", args)
     open_website_menu(terminal, words, "Google")
     preview.capture(terminal, output, "website-menu-40x16", args)
@@ -1024,7 +1034,7 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     preview.capture(terminal, output, "website-list-lightning-hover-160x45", args)
     source = text_point(terminal, "Google")
     click_point(terminal, website_status_point(terminal, "Google", WEBSITE_TEST_ICON, title))
-    wait_website_status(terminal, "Google", "212 ms", title)
+    wait_website_status(terminal, "Google", "212", title)
     terminal.click_text(words["dashboard.website.all"])
 
     sites = ("GitHub", "YouTube", "Wikipedia", "Cloudflare", "GitLab", "Apple", "Mozilla", "Google", "Codeberg")
@@ -1051,8 +1061,8 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     frame = shared_frame()
     shared_frame(frame)
     preview.capture(terminal, output, "website-list-testing-160x45", args)
-    wait_website_status(terminal, "GitHub", "173 ms", title)
-    wait_website_status(terminal, "Google", "212 ms", title)
+    wait_website_status(terminal, "GitHub", "173", title)
+    wait_website_status(terminal, "Google", "212", title)
     wait_website_status(terminal, "Codeberg", words["dashboard.status.failed"], title)
     for name, key in (("Cloudflare", "dashboard.website.timeout"), ("Codeberg", "dashboard.status.failed")):
         x, y = website_status_point(terminal, name, words[key], title)
@@ -1114,7 +1124,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         if scenario == "websites":
             exercise_websites(preview, terminal, output, words, report, profile, args)
             return
-        terminal.wait("7.0 GiB / 10.0 GiB")
+        terminal.wait("subscription.example")
         terminal.settle()
         preview.capture(terminal, output, "overview-initial", args)
         screen = terminal.screen.text()
@@ -1133,8 +1143,11 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         else:
             assert "12.0 KiB/s" not in screen, "unavailable observation retained live metrics"
         profile_name = text_point(terminal, "日常订阅 · 工作与生活.yaml")
-        assert profile_name, "profile card omitted the applied name"
-        balance = subscription_allowance(terminal, overview=True)
+        source = text_point(terminal, "subscription.example")
+        assert profile_name and source, "profile card omitted the applied name or its source"
+        assert source[1] == profile_name[1] + (2 if scenario in ("pending", "unavailable") else 1), \
+            "unexpected status rows between the applied name and source"
+        expiry = subscription_allowance(terminal)
         assert "17897" not in screen, "the saved mixed port belongs in its editor"
         assert "127.0.0.1:" not in screen, "overview retained addresses intended for network details"
         if scenario == "pending":
@@ -1259,7 +1272,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         terminal.wait(words["dashboard.page.profiles"])
         terminal.wait_absent(words["dashboard.action.restart"])
         preview.capture(terminal, output, "profiles-from-overview", args)
-        assert subscription_allowance(terminal) == balance, "subscription balance differs between pages"
+        assert subscription_allowance(terminal) == expiry, "subscription expiry differs between pages"
         terminal.key(b"1")
         terminal.settle()
         if scenario not in ("stopped", "unavailable"):

@@ -70,10 +70,10 @@ func TestSidebarLogoPulseAdvancesAndIgnoresStaleTicks(t *testing.T) {
 
 // The extra cell in the resting frame belongs on the left. This keeps yClash
 // at the same screen position when the animation replaces z with two cells.
-func assertAlignedSidebarLogo(t *testing.T, row, wordmark string) int {
+func assertCenteredSidebarLogo(t *testing.T, row, wordmark string) int {
 	t.Helper()
 	space := sidebarWidth - ansi.StringWidth(wordmark)
-	left := sidebarInset + len(logo) - ansi.StringWidth(wordmark)
+	left := (space + 1) / 2
 	want := strings.Repeat(" ", left) + wordmark + strings.Repeat(" ", space-left)
 	if got := ansi.Cut(row, 0, sidebarWidth); got != want {
 		t.Fatalf("sidebar logo row = %q, want %q", got, want)
@@ -81,7 +81,7 @@ func assertAlignedSidebarLogo(t *testing.T, row, wordmark string) int {
 	return left
 }
 
-func TestSidebarLogoFramesStayAlignedAboveNavigation(t *testing.T) {
+func TestSidebarLogoFramesStayCenteredAboveNavigation(t *testing.T) {
 	centers := []string{"z", "!!", "..", "z ", " Z", "💤", "💤", "💤", "💤", "💤", "💤", "💤", "💤"}
 	bubbles := []string{"", "", "", "", "", "", "z", "Z", "Z", "", "z", "Z", ""}
 	offsets := []int{0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 1, 0}
@@ -97,7 +97,7 @@ func TestSidebarLogoFramesStayAlignedAboveNavigation(t *testing.T) {
 				assertCanvas(t, screen, o.Width, o.Height)
 				assertRegions(t, hits, o.Width, o.Height)
 				rows := strings.Split(ansi.Strip(screen), "\n")
-				logoX := assertAlignedSidebarLogo(t, rows[headerY], "la"+center+"yClash")
+				logoX := assertCenteredSidebarLogo(t, rows[headerY], "la"+center+"yClash")
 				for row := range rows {
 					if row == headerY {
 						if ansi.Cut(rows[row], sidebarWidth, o.Width) != ansi.Cut(baseRows[row], sidebarWidth, o.Width) {

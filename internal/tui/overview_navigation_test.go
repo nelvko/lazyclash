@@ -71,7 +71,7 @@ func TestOverviewModeArrowsBrowseAndActivationAppliesOnce(t *testing.T) {
 }
 
 func TestOverviewPagingKeepsFocusVisibleAndEnterDoesNotToggleCore(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {120, 28}, {120, 18}, {60, 18}} {
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {120, 18}, {60, 18}} {
 		for _, initial := range []string{"overview.card.dashboard.control.core", "core.toggle"} {
 			t.Run(fmt.Sprintf("%dx%d/%s", size[0], size[1], initial), func(t *testing.T) {
 				m := themeSample("overview-running")

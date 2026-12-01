@@ -37,7 +37,7 @@ func assertSidebarFocusVisible(t *testing.T, m Model, id string, height int) {
 }
 
 func TestSidebarCompactsPaddingBeforeScrollingNavigation(t *testing.T) {
-	for _, size := range [][2]int{{120, 28}, {120, 27}, {120, 26}, {120, 25}, {120, 24}, {100, 20}, {80, 24}, {80, 12}, {60, 10}, {80, 7}} {
+	for _, size := range [][2]int{{120, 27}, {120, 26}, {120, 25}, {120, 24}, {100, 20}, {80, 24}, {80, 12}, {60, 10}, {80, 7}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			o := dashboardOptions{Width: size[0], Height: size[1], Page: "overview", SidebarOpen: true}
 			screen, targets, _ := renderDashboard(o)
@@ -47,7 +47,7 @@ func TestSidebarCompactsPaddingBeforeScrollingNavigation(t *testing.T) {
 			}
 			geometry := sidebarGeometry(o, !sidebarVisible(o.Width, o.Height))
 			itemHeight := 1
-			if size[1] >= 28 {
+			if size[1] >= 27 {
 				itemHeight = 3
 			}
 			for i, target := range visible {
@@ -192,7 +192,7 @@ func TestSidebarTabReturnsToLogicalNavigationAfterMouseScrolling(t *testing.T) {
 	m.returnToNavigation()
 	m.layout()
 	assertSidebarFocusVisible(t, m, "nav.settings", 1)
-	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 28})
+	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 27})
 	assertSidebarFocusVisible(t, m, "nav.settings", 3)
 }
 
@@ -243,7 +243,7 @@ func TestSidebarTinyPopupFallsBackWithoutEscapingCanvas(t *testing.T) {
 	}
 }
 
-func TestSidebarLabelsStayAlignedAcrossStatesAndColorProfiles(t *testing.T) {
+func TestSidebarLabelsStayCenteredAcrossStatesAndColorProfiles(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, size := range []struct {
 			width int
@@ -276,19 +276,16 @@ func TestSidebarLabelsStayAlignedAcrossStatesAndColorProfiles(t *testing.T) {
 							assertRegions(t, targets, o.Width, o.Height)
 							width := min(sidebarWidth, o.Width)
 							label := cellCrop(pageTitle(page, o.Locale), max(1, width-6))
-							left := sidebarInset
-							if size.popup {
-								left = (width - ansi.StringWidth(label)) / 2
-							}
+							left := (width - ansi.StringWidth(label)) / 2
 							for _, hit := range targets {
 								if hit.ID != "nav."+page {
 									continue
 								}
 								row := ansi.Strip(strings.Split(screen, "\n")[hit.Y+hit.H/2])
 								if actual := strings.Index(row, label); actual < 0 || ansi.StringWidth(row[:actual]) != left {
-									t.Fatalf("state %+v moved or clipped the aligned label: %q", state, row)
+									t.Fatalf("state %+v moved or clipped the centered label: %q", state, row)
 								}
-								if state.focused && left >= 2 && (!size.popup || left >= 3) && ansi.Cut(row, left-2, left) != "› " {
+								if state.focused && left >= 3 && ansi.Cut(row, left-2, left) != "› " {
 									t.Fatalf("focus is not in the two cells before the label: %q", row)
 								}
 								if size.popup && ansi.Cut(row, width-1, width) != "│" {
