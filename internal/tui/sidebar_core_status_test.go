@@ -48,8 +48,9 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 					screen, targets, _ := renderDashboard(o)
 					rows := strings.Split(screen, "\n")
 					y := sidebarRowContaining(t, screen, status)
-					if x := strings.Index(ansi.Strip(rows[y]), status); x != sidebarFooterInset {
-						t.Fatalf("%s: sidebar status at x=%d", page, x)
+					wantX := (sidebarWidth - ansi.StringWidth(status) + 1) / 2
+					if x := strings.Index(ansi.Strip(rows[y]), status); x != wantX {
+						t.Fatalf("%s: sidebar status at x=%d, want %d", page, x, wantX)
 					}
 					for i, want := range []string{"↑", "↓"} {
 						row := ansi.Strip(ansi.Cut(rows[y+1+i], 0, sidebarWidth))

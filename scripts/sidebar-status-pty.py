@@ -49,7 +49,10 @@ def assert_status(terminal, words, state="running", drawer=False):
         assert len(matches) == 1, "missing or repeated sidebar state: " + repr(matches)
         y = matches[0]
         assert y >= height - 7, "core state is outside the fixed sidebar footer"
-        assert sidebar_rows[y].startswith("  " + label), "global status lost its left inset"
+        row = cells[y][:20]
+        left = next(x for x, cell in enumerate(row) if cell != " ")
+        right = next(x for x, cell in enumerate(reversed(row)) if cell != " ")
+        assert abs(left - right) <= 1, "sidebar state is not centered"
         assert label not in header, "wide page title repeated global state"
         assert not any(CLOCK.fullmatch(row.strip()) for row in sidebar_rows), "sidebar repeated uptime"
 

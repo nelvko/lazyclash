@@ -212,7 +212,12 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []hitRegion {
 		footer := g.footer(o)
 		footerY := g.end - len(footer)
 		for row, line := range footer {
-			putRows(rows, sidebarFooterInset, footerY+row, cellCrop(line, g.width-sidebarFooterInset), o.Width)
+			x := sidebarFooterInset
+			if row == 0 {
+				line = cellCrop(line, g.width)
+				x = (g.width - ansi.StringWidth(line) + 1) / 2
+			}
+			putRows(rows, x, footerY+row, cellCrop(line, g.width-x), o.Width)
 		}
 	}
 	return visible
