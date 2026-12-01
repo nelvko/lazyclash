@@ -58,7 +58,7 @@ class Terminal(HOOKS.Shell):
 
     def toggle(self, command, label, initial_state=None):
         os.write(self.fd, (command+'\n').encode())
-        state = initial_state or ('● On' if label == 'Disable' else '○ Off')
+        state = initial_state or ('● Applied' if label == 'Disable' else '○ Off')
         column, row = self.wait_terminal_state(state)
         (self.output/('network-'+label.lower()+'.txt')).write_text(self.screen.text())
         os.write(self.fd, f'\x1b[<0;{column+1};{row+1}M\x1b[<0;{column+1};{row+1}m'.encode())
