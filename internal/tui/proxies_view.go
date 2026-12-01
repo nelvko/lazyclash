@@ -21,11 +21,17 @@ func (m *Model) proxyButton(id, label string, surface string, enabled bool) stri
 	return renderButton(clean(label), o)
 }
 func (m *Model) proxyModeTabs() TextTabs {
-	tabs := TextTabs{Selected: "mode." + m.snapshot.Mode.Desired, Focused: m.focus,
-		Dim: m.dashboardDimmed(), Plain: m.monochrome(), Compact: m.height < textTabMinBarHeight, OnSelect: m.activateMode}
 	enabled := m.proxiesReady() && m.snapshot.Mode.Error == "" && !m.busy && !m.quitting
-	for _, action := range proxyModeChoices(m.locale, enabled) {
-		tabs.Items = append(tabs.Items, TextTab{ID: action.id, Label: action.label, Disabled: !action.enabled})
+	return TextTabs{
+		Items: routingModeTabItems(m.locale, enabled), Selected: "mode." + m.snapshot.Mode.Desired, Focused: m.focus,
+		Dim: m.dashboardDimmed(), Plain: m.monochrome(), Compact: m.height < textTabMinBarHeight, OnSelect: m.activateMode,
+	}
+}
+
+func routingModeTabItems(locale i18n.Localizer, enabled bool) []TextTab {
+	tabs := make([]TextTab, 0, 3)
+	for _, mode := range []string{"rule", "global", "direct"} {
+		tabs = append(tabs, TextTab{ID: "mode." + mode, Label: locale.T("dashboard.mode." + mode), Disabled: !enabled})
 	}
 	return tabs
 }

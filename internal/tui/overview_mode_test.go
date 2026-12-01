@@ -140,7 +140,7 @@ func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 
 func TestOverviewPairedRouteKeepsModesGroupAndEndpoint(t *testing.T) {
 	for _, lang := range []string{i18n.Chinese, i18n.English} {
-		o := dashboardOptions{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot(), overviewCardHeight: 9}
+		o := dashboardOptions{Locale: i18n.New(lang), Snapshot: settingsTestSnapshot(), Height: 32, overviewCardHeight: 9}
 		o.Snapshot.Service.Active, o.Snapshot.Service.State = true, "active"
 		o.Snapshot.Mode.Desired, o.Snapshot.Mode.Actual = "global", "rule"
 		o.Snapshot.Groups = nil
@@ -157,8 +157,8 @@ func TestOverviewPairedRouteKeepsModesGroupAndEndpoint(t *testing.T) {
 			t.Fatalf("%s: compact route lost its mode values or endpoint:\n%s", lang, plain)
 		}
 		for _, mode := range []string{"rule", "global", "direct"} {
-			if !hasAction(card.targets, "mode."+mode) {
-				t.Fatalf("%s: missing mode button %s", lang, mode)
+			if hit := findTarget(t, Model{targets: card.targets}, "mode."+mode); hit.H != 2 {
+				t.Fatalf("%s: expected a two-row mode tab: %+v", lang, hit)
 			}
 		}
 		group := findTarget(t, Model{targets: card.targets}, overviewRouteGroupTarget)

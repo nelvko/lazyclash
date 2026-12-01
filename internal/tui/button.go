@@ -19,7 +19,6 @@ const (
 	buttonInlineIcon
 	buttonDanger
 	buttonDangerConfirm
-	buttonRoutingSegment
 )
 
 type buttonOptions struct {
@@ -67,21 +66,15 @@ func renderButton(label string, o buttonOptions) string {
 		foreground, background, bold = primaryButtonForeground, errorColor, true
 	}
 	selected := o.Selectable && o.Selected
-	selectedText, selectedBG, selectedHover := text, buttonSelectedBackground, buttonSelectedHoverBackground
 	markerColor := focus
-	if o.Kind == buttonRoutingSegment {
-		foreground, background = routingIdleText, routingIdleBackground
-		selectedText, selectedBG, selectedHover = routingSelectedText, routingSelectedBackground, routingSelectedHoverBackground
-		markerColor = routingFocus
-	}
 	if selected {
-		foreground, background, bold = selectedText, selectedBG, true
+		foreground, background, bold = text, buttonSelectedBackground, true
 	}
 	hovered := o.Hovered && !o.Disabled && !o.Busy
 	if hovered {
 		switch {
 		case selected:
-			background = selectedHover
+			background = buttonSelectedHoverBackground
 		case o.Kind == buttonSecondary:
 			background = buttonSecondaryHoverBackground
 		case o.Kind == buttonText:
@@ -121,18 +114,6 @@ func renderButton(label string, o buttonOptions) string {
 		leftPadding = 0
 	}
 	label = strings.Repeat(" ", leftPadding) + label + strings.Repeat(" ", padding-leftPadding)
-	if o.Kind == buttonRoutingSegment {
-		// Keep both cues inside the face so adjacent modes share a continuous
-		// surface. The right cell distinguishes selection from keyboard focus.
-		left, right := " ", " "
-		if o.Focused && !o.Disabled {
-			left = themed("›", markerColor, background, o.Dim)
-		}
-		if o.Plain && selected {
-			right = "●"
-		}
-		return themed(left+lipgloss.NewStyle().Bold(bold).Render(label)+right, foreground, background, o.Dim)
-	}
 	left, right := " ", " "
 	if o.Plain && (!flat || o.Selectable || (icon && hovered)) {
 		left, right = "[", "]"

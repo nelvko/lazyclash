@@ -37,7 +37,12 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 	if known {
 		selectedMode = s.Mode.Actual
 	}
-	content := renderOverviewModeSegments(o, proxyModeChoices(o.Locale, issue == ""), inner, selectedMode)
+	tabs := TextTabs{
+		Items:    routingModeTabItems(o.Locale, issue == "" && !o.Busy),
+		Selected: "mode." + selectedMode, Focused: o.Focus, Surface: panel,
+		Dim: o.Dim, Plain: o.Monochrome, Compact: o.Height < textTabMinBarHeight,
+	}
+	var details dashboardBlock
 	notice := func(value, color string) dashboardBlock {
 		return overviewTextBlock([]string{themed(value, color, panel, o.Dim)}, inner)
 	}
@@ -53,14 +58,14 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 		actualLine := themed(tr("dashboard.control.runningMode", actual), warning, panel, o.Dim)
 		if bodyHeight > 0 && known {
 			// The two observed values describe the drift in a single summary line.
-			content.lines = append(content.lines, cellCrop(savedLine+" "+actualLine, inner))
+			details.lines = append(details.lines, cellCrop(savedLine+" "+actualLine, inner))
 		} else {
-			content.append(overviewTextBlock([]string{savedLine}, inner))
+			details.append(overviewTextBlock([]string{savedLine}, inner))
 			if s.Service.Active {
-				content.append(overviewTextBlock([]string{actualLine}, inner))
+				details.append(overviewTextBlock([]string{actualLine}, inner))
 			}
 			if known && mihomo.ValidMode(s.Mode.Desired) {
-				content.append(notice(tr("diagnostic.snapshot.modeDrift"), warning))
+				details.append(notice(tr("diagnostic.snapshot.modeDrift"), warning))
 			}
 		}
 	}
@@ -68,8 +73,20 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 		if bodyHeight > 0 {
 			issue = cellCrop(issue, inner)
 		}
-		content.append(notice(issue, warning))
+		details.append(notice(issue, warning))
 	}
+
+	// Leave room for the group and final hop in a paired card, including
+	// when a mode or runtime diagnostic is visible.
+	if bodyHeight > 0 && bodyHeight-len(details.lines) < tabs.rowHeight()+2 {
+		tabs.Compact = true
+	}
+	content := tabs.layout(inner)
+	for y := 0; tabs.rowHeight() == 2 && y+1 < len(content.lines); y += 2 {
+		// Center the indicator and its labels at the same horizontal offset.
+		content.lines[y+1] = cellPad(content.lines[y+1], ansi.StringWidth(content.lines[y]))
+	}
+	content.append(details)
 
 	var route dashboardBlock
 	switch {
@@ -91,7 +108,8 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 			route = notice(tr("dashboard.groups.empty"), muted)
 		}
 	}
-	if bodyHeight == 0 || len(content.lines)+len(route.lines) < bodyHeight {
+	if (tabs.rowHeight() == 1 || len(details.lines) > 0) &&
+		(bodyHeight == 0 || len(content.lines)+len(route.lines) < bodyHeight) {
 		content.blank()
 	}
 	content.append(route)

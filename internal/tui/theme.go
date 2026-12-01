@@ -52,19 +52,12 @@ const (
 	buttonDangerForeground         = "#f5a3a8"
 	buttonDangerHoverBackground    = "#493940"
 
-	routingIdleText                = "#c7cdd5"
-	routingIdleBackground          = "#373f48"
-	routingSelectedText            = "#ffffff"
-	routingSelectedBackground      = "#536d88"
-	routingSelectedHoverBackground = "#57738f"
-	routingFocus                   = "#ffcc83"
-
 	proxyNodeSelectedBackground = "#3d546b"
 	proxyCurrentMember          = "#c0c7d2"
 	proxyNodeEmphasizedBlue     = "#b8cfec"
 	proxyNodeEmphasizedMeta     = "#cfd5df"
 	proxyNodeEmphasizedFast     = "#b8dfb3"
-	proxyNodeEmphasizedSlow     = routingFocus
+	proxyNodeEmphasizedSlow     = "#ffcc83"
 	proxyNodeEmphasizedError    = "#f8b5b8"
 
 	switchOnThumb = "#a8cff2"

@@ -43,7 +43,7 @@ def fixture_terminal(preview, binary, report, language, profile, scenario):
 
 
 def focused(terminal, label):
-    pattern = r"›\s*(?:[<\[]\s*)?" + re.escape(label) + r"(?:\s|[>\]●]|$)"
+    pattern = r"(?:›\s*(?:[<\[]\s*)?|\+)" + re.escape(label) + r"(?:\s|[>\]]|$)"
     return any(re.search(pattern, row) for row in terminal.screen.text().splitlines())
 
 
@@ -372,11 +372,28 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
             x, y = outline["x"] + 1, outline["y"] + 1
             right, bottom = x + outline["width"] - 2, y + outline["height"] - 2
             lines = ["".join(row[x:right]).strip() for row in terminal.screen.cells[y:bottom]]
+            if scenario != "unavailable":
+                selected = {"direct": "direct", "drift": "global"}.get(scenario, "rule")
+                mode_points = []
+                for mode in ("rule", "global", "direct"):
+                    label = words["dashboard.mode." + mode]
+                    tx, ty = next((tx, ty) for tx, ty in text_points(terminal, label)
+                                  if x <= tx < right and y <= ty < bottom)
+                    mode_points.append((tx, ty))
+                    end = tx + preview.SMOKE.cell_width(label)
+                    cells, styles = terminal.screen.cells, terminal.screen.styles
+                    if profile == "no-color":
+                        assert (cells[ty][tx - 1] in ("*", "+")) == (mode == selected), "wrong selected mode"
+                    else:
+                        assert all(style[2] == (mode == selected) for style in styles[ty][tx:end]), "wrong mode emphasis"
+                        assert all(style[1] == styles[ty][x][1] for style in styles[ty][tx:end]), "mode drew a separate background"
+                        indicator = cells[ty + 1][tx:end]
+                        assert indicator == ["━" if mode == selected else " "] * (end - tx), "mode indicator is misaligned"
+                modes = mode_points[0][1] - y
             if scenario in ("running", "pending"):
                 path = "AUTO ▾ → 新加坡 02" if scenario == "running" else "PROXY → 香港 01 · 日常线路"
-                modes = next(i for i, line in enumerate(lines) if words["dashboard.mode.global"] in line)
-                assert not lines[modes + 1] and path == " ".join(lines[modes + 2].split()), \
-                    "expected a blank line and the path directly beneath the modes: " + repr(lines)
+                assert path == " ".join(lines[modes + 2].split()), \
+                    "expected the path directly beneath the mode strip: " + repr(lines)
             elif scenario == "drift":
                 shown = " ".join(" ".join(lines).split())
                 assert re.search(r"GLOBAL\s+→.*香港 01 · 日常线路", shown), "missing route endpoints: " + shown
@@ -469,7 +486,7 @@ def inspect_route_picker(preview, terminal, output, words, args):
     terminal.settle()
 
 
-def exercise_ip_route(preview, terminal, output, words, report, args):
+def exercise_ip_route(preview, terminal, output, words, profile, report, args):
     terminal.wait("203.0.113.17")
     terminal.key(b"2")
     terminal.wait(words["providers.title.proxies"])
@@ -482,7 +499,8 @@ def exercise_ip_route(preview, terminal, output, words, report, args):
     # mode again while that response is held back by the fixture.
     terminal.key(b"1")
     terminal.wait(words["dashboard.ip.loading"])
-    terminal.click_text(words["dashboard.mode.direct"])
+    x, y = text_point(terminal, words["dashboard.mode.direct"])
+    click_point(terminal, (x, y + (profile != "no-color")))
     terminal.wait("203.0.113.18")
     terminal.settle()
     assert "203.0.113.18" in terminal.screen.text() and "203.0.113.99" not in terminal.screen.text(), terminal.screen.text()
@@ -1101,7 +1119,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             verify_custom_website(preview, terminal, output, words, report, args)
             return
         if scenario == "ip-route":
-            exercise_ip_route(preview, terminal, output, words, report, args)
+            exercise_ip_route(preview, terminal, output, words, profile, report, args)
             return
         if scenario == "websites":
             exercise_websites(preview, terminal, output, words, report, profile, args)

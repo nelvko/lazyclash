@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 type headerAction struct {
@@ -203,50 +202,6 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 		}
 	}
 	return value, max(left, right-ansi.StringWidth(value)), y, hits
-}
-
-func proxyModeChoices(locale i18n.Localizer, enabled bool) []headerAction {
-	var actions []headerAction
-	for _, mode := range []string{"rule", "global", "direct"} {
-		actions = append(actions, headerAction{id: "mode." + mode, label: locale.T("dashboard.mode." + mode), enabled: enabled})
-	}
-	return actions
-}
-
-func proxyModeSegmentWidth(actions []headerAction) int {
-	labelWidth := 0
-	for _, action := range actions {
-		labelWidth = max(labelWidth, ansi.StringWidth(action.label))
-	}
-	return labelWidth + 2 // One cell for focus and one for the selection mark.
-}
-
-// The same three selectable faces wrap on the smallest screens.
-func renderOverviewModeSegments(o dashboardOptions, actions []headerAction, width int, selectedMode string) dashboardBlock {
-	block := dashboardBlock{lines: []string{""}}
-	segmentWidth := proxyModeSegmentWidth(actions)
-	// Give each card segment eight cells when possible. Reclaim extra
-	// padding before wrapping a row that still fits all three labels.
-	segmentWidth = max(segmentWidth, min(8, width/max(1, len(actions))))
-	w := min(width, segmentWidth)
-	x := 0
-	for _, action := range actions {
-		options := dashboardButtonOptions(action.id, o, false, panel)
-		options.Kind = buttonRoutingSegment
-		options.Selectable, options.Selected = true, action.id == "mode."+selectedMode
-		options.Width, options.Disabled = segmentWidth-2, !action.enabled || o.Busy
-		if x > 0 && x+w > width {
-			block.blank()
-			x = 0
-		}
-		y := len(block.lines) - 1
-		block.lines[y] += cellCrop(renderButton(action.label, options), w)
-		if !options.Disabled {
-			block.targets = append(block.targets, hitRegion{ID: action.id, X: x, Y: y, W: w, H: 1})
-		}
-		x += w
-	}
-	return block
 }
 
 // Align the mode choices and provider action at the right, with a fixed gap

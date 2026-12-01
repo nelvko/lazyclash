@@ -9,12 +9,12 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
-func TestSelectionGroupsKeepEqualWidthsAndAdjacentFocusGutters(t *testing.T) {
+func TestOverviewModeTabsCenterLabelsAndAlignIndicators(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, plain := range []bool{false, true} {
 			for _, width := range []int{20, 40, 60, 160} {
 				t.Run(fmt.Sprintf("%s/plain=%t/width=%d", language, plain, width), func(t *testing.T) {
-					o := dashboardOptions{Locale: i18n.New(language), Snapshot: settingsTestSnapshot(), PlainButtons: plain, Focus: "mode.global"}
+					o := dashboardOptions{Locale: i18n.New(language), Snapshot: settingsTestSnapshot(), Height: 32, Monochrome: plain, Focus: "mode.global"}
 					modeIDs := []string{"mode.rule", "mode.global", "mode.direct"}
 					check := func(block dashboardBlock) {
 						t.Helper()
@@ -39,24 +39,33 @@ func TestSelectionGroupsKeepEqualWidthsAndAdjacentFocusGutters(t *testing.T) {
 							if current.ID == "" {
 								t.Fatalf("choice %s has no hit region", id)
 							}
-							if width >= 40 && current.W != 8 {
-								t.Fatalf("overview segment %s is %d cells wide, want 8", id, current.W)
-							}
 							painted := settingsPaintedTarget(t, body, block.targets, id)
 							label := o.Locale.T("dashboard." + id)
-							if !strings.Contains(painted, label) || ansi.StringWidth(painted) != current.W {
+							selected := id == "mode.rule"
+							marker := " "
+							if id == o.Focus {
+								marker = "›"
+							} else if plain && selected {
+								marker = "*"
+							}
+							if painted != marker+label || current.W != 1+ansi.StringWidth(label) {
 								t.Fatalf("choice face does not match its hit region: %q / %+v", painted, current)
 							}
-							if plain && (strings.HasPrefix(painted, "›") != (id == o.Focus) || strings.HasSuffix(painted, "●") != (id == "mode.rule")) {
-								t.Fatalf("focus and saved selection should be visible on their respective segments: %s %q", id, painted)
+							if plain && current.H != 1 || !plain && current.H != 2 {
+								t.Fatalf("unexpected target height for %s: %+v", id, current)
 							}
-							if previous.ID != "" {
-								if current.W != previous.W {
-									t.Fatalf("choice widths differ: %+v / %+v", previous, current)
+							if !plain {
+								indicator := ansi.Strip(ansi.Cut(block.lines[current.Y+1], current.X, current.X+current.W))
+								want := strings.Repeat(" ", current.W)
+								if selected {
+									want = " " + strings.Repeat(textTabUnderline, current.W-1)
 								}
-								if current.Y == previous.Y && current.X != previous.X+previous.W {
-									t.Fatalf("extra space was added before the fixed focus gutter: %+v / %+v", previous, current)
+								if indicator != want {
+									t.Fatalf("indicator for %s must align to label: got %q want %q", id, indicator, want)
 								}
+							}
+							if previous.ID != "" && current.Y == previous.Y && current.X != previous.X+previous.W+textTabGap {
+								t.Fatalf("tabs should use the shared gap: %+v / %+v", previous, current)
 							}
 							if i == 0 || current.Y != previous.Y {
 								if i > 0 {
@@ -76,8 +85,8 @@ func TestSelectionGroupsKeepEqualWidthsAndAdjacentFocusGutters(t *testing.T) {
 	}
 }
 
-func TestOverviewSegmentsDistinguishRunningModeFromFocus(t *testing.T) {
-	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), PlainButtons: true, Focus: "mode.direct"}
+func TestOverviewModeTabsDistinguishRunningModeFromFocus(t *testing.T) {
+	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Monochrome: true, Focus: "mode.direct"}
 	o.Snapshot.Mode.Desired, o.Snapshot.Mode.Actual = "rule", "global"
 	for _, tc := range []struct {
 		active bool
@@ -88,7 +97,7 @@ func TestOverviewSegmentsDistinguishRunningModeFromFocus(t *testing.T) {
 		body := strings.Join(card.lines, "\n")
 		for _, id := range []string{"mode.rule", "mode.global", "mode.direct"} {
 			face := settingsPaintedTarget(t, body, card.targets, id)
-			if strings.HasSuffix(face, "●") != (id == tc.want) || strings.HasPrefix(face, "›") != (id == o.Focus) {
+			if strings.HasPrefix(face, "*") != (id == tc.want) || strings.HasPrefix(face, "›") != (id == o.Focus) {
 				t.Fatalf("service active=%t: incorrect mode selection or focus on %s: %q", tc.active, id, face)
 			}
 		}
@@ -125,9 +134,9 @@ func TestProxyModeSelectionShowsSavedPreferenceAndObservedMismatch(t *testing.T)
 }
 
 func TestBusyModeControlsKeepSelectionWithoutHitRegions(t *testing.T) {
-	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Busy: true, PlainButtons: true}
+	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Busy: true, Monochrome: true}
 	overview := overviewModeCard(o, 80)
-	if len(overview.targets) != 0 || strings.Count(ansi.Strip(strings.Join(overview.lines, "\n")), "●") != 1 {
+	if len(overview.targets) != 0 || strings.Count(ansi.Strip(strings.Join(overview.lines, "\n")), "*") != 1 {
 		t.Fatal("busy overview mode controls lost their saved selection or retained actionable targets")
 	}
 	m, _ := proxiesModel(t, 160, 40)
