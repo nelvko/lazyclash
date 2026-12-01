@@ -281,6 +281,28 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(m.snapshotCmd(m.id, m.opCtx, true), background, m.spinner.Tick, func() tea.Msg { <-ctx.Done(); return parentCanceledMsg{} })
 }
 
+// Bubble Tea 2.1.2 probes named terminals and Windows Terminal over SSH, but
+// skips generic TERM values such as xterm-256color. Query the remote PTY once
+// at startup so Bubble Tea can enable synchronized output on a positive reply.
+func querySSHSynchronizedOutput(env tea.EnvMsg) tea.Cmd {
+	if env.Getenv("SSH_TTY") == "" {
+		return nil
+	}
+	termType := env.Getenv("TERM")
+	if termType == "" || termType == "dumb" {
+		return nil
+	}
+	if _, ok := env.LookupEnv("WT_SESSION"); ok {
+		return nil
+	}
+	for _, name := range []string{"ghostty", "wezterm", "alacritty", "kitty", "rio"} {
+		if strings.Contains(termType, name) {
+			return nil
+		}
+	}
+	return tea.Raw(ansi.RequestModeSynchronizedOutput)
+}
+
 func (m *Model) snapshotCmd(id uint64, ctx context.Context, initial bool) tea.Cmd {
 	backend := m.backend
 	var preferencesErr error
@@ -569,6 +591,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.ColorProfileMsg:
 		m.colorProfile = v.Profile
 		m.logoIntro.colored = true
+	case tea.EnvMsg:
+		return m, querySSHSynchronizedOutput(v)
 	case tea.BackgroundColorMsg:
 		if v.Color != nil && m.theme == app.ThemeAuto {
 			m.terminalLight = !v.IsDark()
