@@ -53,7 +53,7 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 					if x := strings.Index(ansi.Strip(rows[y]), status); x != wantX {
 						t.Fatalf("%s: sidebar status at x=%d, want %d", page, x, wantX)
 					}
-					for i, want := range []string{"    ↑ 128.0 KiB/s   ", "    ↓   4.0 KiB/s   "} {
+					for i, want := range []string{"   ↑  128.0 KiB/s   ", "   ↓    4.0 KiB/s   "} {
 						row := ansi.Strip(ansi.Cut(rows[y+1+i], 0, sidebarWidth))
 						if row != want {
 							t.Fatalf("%s: sidebar rate %q, want %q", page, row, want)
@@ -81,6 +81,10 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 		change     func(*dashboardOptions)
 	}{
 		{"measured idle", "0 B/s", func(*dashboardOptions) {}},
+		{"rounded unit boundary", "1024.0 KiB/s", func(o *dashboardOptions) {
+			const rate = (1 << 20) - 1
+			o.TrafficHistory = []trafficPoint{{At: now, Up: rate, Down: rate, Valid: true}}
+		}},
 		{"no sample", "—", func(o *dashboardOptions) { o.TrafficHistory = nil }},
 		{"stale sample", "—", func(o *dashboardOptions) { o.Now = now.Add(trafficHistoryMaxGap + time.Second) }},
 		{"new process", "—", func(o *dashboardOptions) { o.Snapshot.Service.PID++ }},
@@ -99,9 +103,10 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 			uv.NewStyledString(screen).Draw(view, view.Bounds())
 			for i, arrow := range []string{"↑", "↓"} {
 				r := y + 1 + i
-				row := strings.TrimSpace(ansi.Strip(ansi.Cut(rows[r], 0, sidebarWidth)))
-				if row != arrow+" "+tc.want {
-					t.Fatalf("unexpected rate row %q", row)
+				row := ansi.Strip(ansi.Cut(rows[r], 0, sidebarWidth))
+				want := fmt.Sprintf("   %s %12s   ", arrow, tc.want)
+				if row != want {
+					t.Fatalf("rate row %q, want %q", row, want)
 				}
 				rateX := strings.Index(ansi.Strip(rows[r]), tc.want)
 				color := text

@@ -226,10 +226,11 @@ func (g sidebarLayout) footer(o dashboardOptions) []string {
 	footer := []string{status}
 	if state == "ON" && g.footerHeight >= 3 {
 		up, down := sidebarRates(o)
-		// Both rows share a compact value column, so centering keeps their arrows aligned.
-		valueWidth := max(ansi.StringWidth(up), ansi.StringWidth(down))
+		// A rounded rate such as 1024.0 KiB/s needs 12 cells.
+		const valueWidth = 12
 		idleRate := connectionSpeed(0)
 		row := func(arrow, value, color string) string {
+			value = cellCrop(value, valueWidth)
 			pad := strings.Repeat(" ", 1+valueWidth-ansi.StringWidth(value))
 			valueColor := text
 			if value == idleRate {

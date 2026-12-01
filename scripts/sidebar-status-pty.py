@@ -62,7 +62,7 @@ def assert_status(terminal, words, state="running", drawer=False):
             assert len(rates) == 2 and rates == sidebar_rows[y + 1:y + 3], repr(sidebar_rows)
             left = rates[0].index("↑")
             right = len(rates[0]) - len(rates[0].rstrip())
-            assert abs(left - right) <= 1, repr(rates)
+            assert left == right == 3, repr(rates)
             for row, arrow in zip(rates, "↑↓"):
                 assert row.index(arrow) == left and len(row) - len(row.rstrip()) == right, repr(row)
                 assert re.fullmatch(r"(?:—|[0-9.]+ [A-Z]i?B/s|[0-9]+ B/s)", row.split(arrow)[1].strip()), repr(row)
