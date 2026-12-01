@@ -48,7 +48,7 @@ SGR = re.compile(rb"\x1b\[([0-9;:]*)m")
 RGB = re.compile(rb"\x1b\[[0-9;:]*[34]8[;:]2[;:]")
 INDEXED = re.compile(rb"\x1b\[[0-9;:]*[34]8[;:]5[;:]")
 OSC_SET = re.compile(rb"\x1b\](?:10|11);(?!\?)")
-DEFAULT_STYLE = ("#d8dee9", "#303841", False, False)
+DEFAULT_STYLE = ("#d8dee9", "#303841", False, 0)
 
 
 class StyledScreen(SMOKE.Screen):
@@ -80,34 +80,38 @@ class StyledScreen(SMOKE.Screen):
 
     def csi(self, final, sequence):
         if final == "m":
-            values = [int(value) if value.isdigit() else 0 for value in sequence.replace(":", ";").split(";")]
+            params = [[int(value) if value.isdigit() else 0 for value in group.split(":")]
+                      for group in sequence.split(";")]
             fg, bg, bold, underline = self.style
             index = 0
-            while index < len(values):
-                code = values[index]
+            while index < len(params):
+                code, *subparams = params[index]
                 if code == 0:
                     fg, bg, bold, underline = DEFAULT_STYLE
                 elif code in (1, 22):
                     bold = code == 1
-                elif code in (4, 24):
-                    underline = code == 4
+                elif code == 4:
+                    underline = subparams[0] if subparams else 1
+                elif code == 24:
+                    underline = 0
                 elif code == 39:
                     fg = DEFAULT_STYLE[0]
                 elif code == 49:
                     bg = DEFAULT_STYLE[1]
-                elif code in (38, 48, 58) and index + 1 < len(values):
-                    mode = values[index + 1]
+                elif code in (38, 48, 58):
+                    color_params = subparams or [group[0] for group in params[index + 1:index + 5]]
+                    mode = color_params[0] if color_params else 0
                     length = 3 if mode == 2 else (1 if mode == 5 else 0)
-                    start = index + 2
-                    if mode == 2 and ":" in sequence and index + 5 < len(values):
-                        start += 1
-                    if length and start + length <= len(values):
-                        color = tuple(values[start:start + length]) if mode == 2 else PREVIEW.palette(values[start])
+                    if length and len(color_params) > length:
+                        start = 2 if subparams and mode == 2 and len(color_params) >= 5 else 1
+                        channels = color_params[start:start + length]
+                        color = tuple(channels) if mode == 2 else PREVIEW.palette(channels[0])
                         if code == 38:
                             fg = color
                         elif code == 48:
                             bg = color
-                        index = start + length - 1
+                        if not subparams:
+                            index += length + 1
                 elif 30 <= code <= 37 or 90 <= code <= 97:
                     fg = PREVIEW.palette(code - 30 if code < 90 else code - 90 + 8)
                 elif 40 <= code <= 47 or 100 <= code <= 107:
@@ -186,7 +190,9 @@ def png(screen, path, font_path, cjk_path, size):
                 break
     cell_w = round(font.getlength("M"))
     ascent, descent = font.getmetrics()
-    cell_h = ascent + descent + 3
+    underline_y = ascent + descent + 1
+    double_underline = any(style[3] == 2 for row in screen.styles for style in row)
+    cell_h = underline_y + (3 if double_underline else 2)
     # Terminals fall back to a symbol font for the one-cell information icon.
     # Menlo has no circled i; its CJK fallback contains the glyph at full width.
     info_font = cjk.font_variant(size=cell_w)
@@ -242,8 +248,12 @@ def png(screen, path, font_path, cjk_path, size):
                 # The selected font already paints the text glyph. Some Pillow
                 # backends otherwise draw VS15 itself as a missing glyph.
                 draw.text((left, top + 1), text.replace("\ufe0e", ""), font=chosen, fill=fg)
-            if underline and text != " ":
-                draw.line((left, top + ascent + 2, left + cells * cell_w - 1, top + ascent + 2), fill=fg)
+            if underline:
+                # Leave room for CJK fallback glyphs below the Latin baseline.
+                line_y = top + underline_y
+                draw.line((left, line_y, left + cells * cell_w - 1, line_y), fill=fg)
+                if underline == 2:
+                    draw.line((left, line_y + 2, left + cells * cell_w - 1, line_y + 2), fill=fg)
     image.save(path)
 
 
