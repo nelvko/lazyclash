@@ -87,7 +87,7 @@ BYTE_VALUE = r"([0-9.]+ (?:B|KiB|MiB|GiB|TiB))"
 
 
 def tab_label(words, view, count):
-    return words["connections.tab_" + view] % str(count)
+    return f'{words["connections.tab_" + view]} {count}'
 
 
 def check_tabs(terminal, words, active, closed):
@@ -95,9 +95,46 @@ def check_tabs(terminal, words, active, closed):
     terminal.wait(tab_label(words, "closed", closed))
 
 
+def check_tab_selection(terminal, words, active, closed, selected_view, profile):
+    active_label = tab_label(words, "active", active)
+    closed_label = tab_label(words, "closed", closed)
+    active_x, y = position(terminal, active_label)
+    closed_x, closed_y = position(terminal, closed_label)
+    assert y == closed_y and active_x < closed_x, "view buttons are out of order"
+    if profile == "no-color":
+        cells = terminal.screen.cells[y]
+        for view, start in (("active", active_x), ("closed", closed_x)):
+            assert (cells[start - 1] in ("*", "+")) == (view == selected_view), "wrong plain-text view selection cue"
+        return
+    styles = terminal.screen.styles[y]
+    assert styles[active_x][0] != styles[closed_x][0], "view selection has no accent foreground"
+    search_x, search_top, _, _ = search_frame(terminal)
+    surface = terminal.screen.styles[search_top + 1][search_x][1]
+    for view, label, start, count in (("active", active_label, active_x, active), ("closed", closed_label, closed_x, closed)):
+        end = start + sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in label)
+        count_start = end - len(str(count))
+        selected = view == selected_view
+        title, count_cells = styles[start:count_start - 1], styles[count_start:end]
+        assert all(style[1] == surface for style in styles[start:end]), "view tab has a separate background"
+        compact = terminal.screen.rows < 12
+        assert all(style[3] == (1 if selected and compact else 0) for style in title), "unexpected native underline"
+        assert not any(style[3] for style in styles[count_start - 1:end]), "tab count is underlined"
+        if not compact:
+            row = terminal.screen.cells[y + 1]
+            line = [x for x in range(start - 1, end) if row[x] == "━"]
+            assert line == (list(range(start, count_start - 1)) if selected else []), "indicator must span only the active title"
+            assert all(terminal.screen.styles[y + 1][x][0] == styles[start][0] for x in line), "indicator must use the title color"
+        idle_x = closed_x if selected_view == "active" else active_x
+        assert all(style[0] == styles[start][0] for style in title), "tab title changes ink mid-label"
+        assert all(style[0] == styles[idle_x][0] for style in count_cells), "tab count competes with the selected title"
+        assert all(style[2] == selected for style in title), "only the selected title should be bold"
+        assert not any(style[2] for style in count_cells), "tab count should keep normal weight"
+        assert not styles[start - 1][3] and not styles[end][3], "view tab underline extends into padding"
+
+
 def header_totals(terminal, words, required=True):
     rows = terminal.screen.text().splitlines()
-    tab_prefix = words["connections.tab_active"].split("%", 1)[0]
+    tab_prefix = words["connections.tab_active"]
     header_end = next((i for i, row in enumerate(rows) if tab_prefix in row), len(rows))
     header = "\n".join(rows[:header_end])
     values, points = {}, {}
@@ -211,7 +248,7 @@ def wait_count(terminal, total, matched=None):
 
 
 def header_pause(terminal, words, paused=False, required=True):
-    tab_prefix = words["connections.tab_active"].split("%", 1)[0]
+    tab_prefix = words["connections.tab_active"]
     rows = terminal.screen.text().splitlines()
     header_end = next((i for i, row in enumerate(rows) if tab_prefix in row), len(rows))
     header = "\n".join(rows[:header_end])
@@ -499,12 +536,22 @@ def exercise(preview, binary, output, language, profile, args):
         header_totals(terminal, words)
         wait_count(terminal, 48)
         check_filter_layout(terminal, words, 48, 0)
+        check_tab_selection(terminal, words, 48, 0, "active", profile)
         preview.capture(terminal, output, "connections-wide", args)
 
-        # View buttons and Clear retain independent mouse hit regions.
-        click_cell(terminal, *position(terminal, tab_label(words, "closed", 0)))
+        closed_label = tab_label(words, "closed", 0)
+        closed_x, tab_y = position(terminal, closed_label)
+        click_cell(terminal, closed_x + preview.SMOKE.cell_width(closed_label) - 1, tab_y)
         terminal.wait(words["connections.closed_empty"])
-        click_cell(terminal, *position(terminal, tab_label(words, "active", 48)))
+        check_tab_selection(terminal, words, 48, 0, "closed", profile)
+        preview.capture(terminal, output, "closed-empty-wide", args)
+
+        active_label = tab_label(words, "active", 48)
+        active_x, tab_y = position(terminal, active_label)
+        click_cell(terminal, active_x + preview.SMOKE.cell_width(active_label), tab_y)
+        check_tab_selection(terminal, words, 48, 0, "closed", profile)
+        assert words["connections.closed_empty"] in terminal.screen.text(), "blank digit reserve switched tabs"
+        click_cell(terminal, active_x, tab_y + (profile != "no-color"))
         terminal.wait("api.github.com")
         exercise_search_modes(preview, terminal, words, output, args)
 
@@ -622,6 +669,7 @@ def exercise(preview, binary, output, language, profile, args):
             positions = header_totals(terminal, words)[1]
             wait_count(terminal, 48)
             filter_geometry = check_filter_layout(terminal, words, 48, 0)
+            check_tab_selection(terminal, words, 48, 0, "active", profile)
             if width >= 120:
                 close_x, close_y = position(terminal, words["connections.close_all"])
                 assert positions["download"][1] == positions["upload"][1] == close_y, "traffic totals left the header row"
@@ -816,6 +864,7 @@ def exercise(preview, binary, output, language, profile, args):
             wait_count(terminal, 47)
             header_totals(terminal, words)
             check_filter_layout(terminal, words, 0, 47, closed_view=True)
+            check_tab_selection(terminal, words, 0, 47, "closed", profile)
             if width >= 160:
                 terminal.wait(words["navigation.connections.action.details"])
                 terminal.settle()

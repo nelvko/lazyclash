@@ -380,6 +380,21 @@ func (m *Model) openSelectedConnection() {
 		}
 	}
 }
+func (m *Model) selectConnectionView(id string) tea.Cmd {
+	if m.connections.confirming {
+		return nil
+	}
+	m.connections.closedView = id == "conn.closed"
+	if !m.connectionSortAllowed(m.connections.sort) {
+		m.connections.sort, m.connections.sortReversed = connectionSortNewest, false
+	}
+	m.connections.detail = nil
+	m.connections.selected, m.connections.selectedIndex = "", 0
+	m.scroll, m.focus = 0, id
+	m.reconcileConnections()
+	return nil
+}
+
 func (m *Model) connectionActivate(id string) tea.Cmd {
 	if id != "conn.search" {
 		m.connections.editing = false
@@ -387,17 +402,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 	}
 	switch {
 	case id == "conn.active" || id == "conn.closed":
-		if m.connections.confirming || m.busy {
-			return nil
-		}
-		m.connections.closedView = id == "conn.closed"
-		if !m.connectionSortAllowed(m.connections.sort) {
-			m.connections.sort, m.connections.sortReversed = connectionSortNewest, false
-		}
-		m.connections.detail = nil
-		m.connections.selected, m.connections.selectedIndex = "", 0
-		m.scroll, m.focus = 0, id
-		m.reconcileConnections()
+		return m.connectionTextTabs().selectTab(id)
 	case strings.HasPrefix(id, "connection."):
 		m.connections.selected = strings.TrimPrefix(id, "connection.")
 		m.openSelectedConnection()

@@ -7,6 +7,7 @@ import "github.com/charmbracelet/x/ansi"
 type listSearchToolbar struct {
 	scope, functions          dashboardBlock
 	countWidth, matchingWidth int
+	scopeRowHeight            int
 	stacked                   bool
 }
 
@@ -21,7 +22,7 @@ func (bar listSearchToolbar) searchGeometry(width int) (fieldWidth, offset int) 
 		suffix += bar.countWidth + 2
 	}
 	fieldWidth = min(inputFieldMaxWidth, width-offset-suffix)
-	if !bar.stacked && len(bar.scope.lines) == 1 && fieldWidth >= 24 &&
+	if !bar.stacked && len(bar.scope.lines) == max(1, bar.scopeRowHeight) && fieldWidth >= 24 &&
 		(bar.matchingWidth == 0 || inputFieldInlineTrailing(fieldWidth, bar.matchingWidth, true)) {
 		return fieldWidth, offset
 	}
@@ -36,7 +37,7 @@ func (bar listSearchToolbar) searchGeometry(width int) (fieldWidth, offset int) 
 }
 
 func (bar listSearchToolbar) stackedFunctionPosition(width int) (x, y int) {
-	y = max(0, len(bar.scope.lines)-1)
+	y = max(0, len(bar.scope.lines)-max(1, bar.scopeRowHeight))
 	if len(bar.scope.lines) > 0 {
 		x = ansi.StringWidth(bar.scope.lines[y]) + 2
 	}

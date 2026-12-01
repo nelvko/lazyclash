@@ -52,7 +52,7 @@ func TestConnectionsInactiveListKeepsSearchAndArchiveWithoutLiveSample(t *testin
 		m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 		m.layout()
 		toolbar := ansi.Strip(strings.Join(m.connectionsToolbar(130, m.connectionToolbarRows(130)).lines, "\n"))
-		if !strings.Contains(toolbar, m.tr("connections.tab_active", "--")) || !strings.Contains(toolbar, m.tr("connections.tab_closed", "1")) ||
+		if !strings.Contains(toolbar, m.tr("connections.tab_active")+" --") || !strings.Contains(toolbar, m.tr("connections.tab_closed")+" 1") ||
 			!hasAction(m.targets, "conn.search") || !hasAction(m.targets, "conn.closed") || len(m.filteredConnections()) != 0 {
 			t.Fatalf("inactive list showed a stale sample or lost its controls: %s", toolbar)
 		}
@@ -301,7 +301,7 @@ func TestConnectionsArchiveTabCountsIgnoreQueryAndRepresentUnavailableLiveData(t
 		}
 		bar := m.connectionsToolbar(160, m.connectionToolbarRows(160))
 		plain := ansi.Strip(strings.Join(bar.lines, "\n"))
-		if !strings.Contains(plain, m.tr("connections.tab_active", active)) || !strings.Contains(plain, m.tr("connections.tab_closed", "1")) {
+		if !strings.Contains(plain, m.tr("connections.tab_active")+" "+active) || !strings.Contains(plain, m.tr("connections.tab_closed")+" 1") {
 			t.Fatalf("tabs used filtered counts or confused unavailable data with zero: %q", plain)
 		}
 	}

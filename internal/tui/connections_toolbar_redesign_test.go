@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 func connectionToolbarRedesignTarget(t *testing.T, bar dashboardBlock, id string) hitRegion {
@@ -104,27 +108,108 @@ func TestConnectionsToolbarWideQueryCountFollowsStableSearch(t *testing.T) {
 	}
 }
 
-func TestConnectionsToolbarRedesignCompactTabFacesHaveOneCellGap(t *testing.T) {
+func TestConnectionsToolbarKeepsClosedTabAndSearchInPlaceWhenActiveCountGainsADigit(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, width := range []int{160, 96} {
+			t.Run(fmt.Sprint(language, "/", width), func(t *testing.T) {
+				m, _ := archiveFixture(t, &fakeBackend{})
+				m.locale = i18n.New(language)
+				m.noColor, m.colorProfile = false, colorprofile.TrueColor
+				m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 45})
+
+				rows := append([]mihomo.Connection(nil), m.runtime.snapshot.Connections.Connections...)
+				for len(rows) < 10 {
+					id := fmt.Sprintf("count-%d", len(rows))
+					rows = append(rows, fixtureConnection(id, id+".example.invalid", 0))
+				}
+				at := m.runtime.snapshot.ObservedAt.Add(time.Second)
+				archiveObserve(&m, rows[:9], at)
+				closed := findTarget(t, m, "conn.closed")
+				search := findTarget(t, m, "conn.search")
+				active := findTarget(t, m, "conn.active")
+				archiveObserve(&m, rows, at.Add(time.Second))
+				if got := findTarget(t, m, "conn.closed"); got != closed {
+					t.Fatalf("a new digit moved the closed tab: %+v -> %+v", closed, got)
+				}
+				if got := findTarget(t, m, "conn.search"); got.X != search.X || got.Y != search.Y {
+					t.Fatalf("a new digit moved the search start: %+v -> %+v", search, got)
+				}
+				if got := findTarget(t, m, "conn.active"); got.W != active.W+1 {
+					t.Fatalf("live hit width did not track the visible digits: %+v -> %+v", active, got)
+				}
+				if !strings.Contains(ansi.Strip(m.screen), m.tr("connections.tab_active")+" 10") {
+					t.Fatal("updated connection count was not painted")
+				}
+
+				// These labels occupy 21 cells with the gap. The reserved
+				// widths exceed 22, so both tabs should stay on one row only
+				// by releasing their unused digit space.
+				compact := m.connectionTabs(22)
+				active = connectionToolbarRedesignTarget(t, compact, "conn.active")
+				narrowClosed := connectionToolbarRedesignTarget(t, compact, "conn.closed")
+				if active.Y != narrowClosed.Y || narrowClosed.X != active.X+active.W+textTabGap {
+					t.Fatalf("narrow tabs kept their empty digit spaces: %+v %+v", active, narrowClosed)
+				}
+			})
+		}
+	}
+}
+
+func TestConnectionsToolbarStylesOnlyTheSelectedTextTab(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		t.Run(language, func(t *testing.T) {
-			m := connectionsModel(t, &fakeBackend{})
-			m.locale, m.noColor = i18n.New(language), true
-			bar := m.connectionFilterBar(160)
-			active := connectionToolbarRedesignTarget(t, bar, "conn.active")
-			closed := connectionToolbarRedesignTarget(t, bar, "conn.closed")
-			if active.Y != closed.Y || active.W != closed.W {
-				t.Fatalf("compact tab peers must retain equal hit widths: active=%+v closed=%+v", active, closed)
-			}
-			plain := ansi.Strip(bar.lines[active.Y])
-			activeFace := strings.TrimSpace(ansi.Cut(plain, active.X, active.X+active.W))
-			closedFace := strings.TrimSpace(ansi.Cut(plain, closed.X, closed.X+closed.W))
-			activeStart, closedStart := strings.Index(plain, activeFace), strings.Index(plain, closedFace)
-			if activeFace == "" || closedFace == "" || activeStart < 0 || closedStart < 0 {
-				t.Fatalf("compact tab faces are missing: %q", plain)
-			}
-			gap := ansi.StringWidth(plain[:closedStart]) - ansi.StringWidth(plain[:activeStart]) - ansi.StringWidth(activeFace)
-			if gap != 1 {
-				t.Fatalf("compact tab faces must be separated by one cell, got %d: %q", gap, plain)
+			m, _ := archiveFixture(t, &fakeBackend{})
+			m.locale = i18n.New(language)
+			m.noColor, m.colorProfile = false, colorprofile.TrueColor
+			for _, selected := range []string{"conn.active", "conn.closed"} {
+				m.connectionActivate(selected)
+				bar := m.connectionFilterBar(160)
+				active := connectionToolbarRedesignTarget(t, bar, "conn.active")
+				closed := connectionToolbarRedesignTarget(t, bar, "conn.closed")
+				if active.Y != closed.Y || active.H != 2 || closed.H != 2 || closed.X != active.X+active.W+textTabGap+3 {
+					t.Fatalf("tabs must share a row with a gap: active=%+v closed=%+v", active, closed)
+				}
+				screen := uv.NewScreenBuffer(160, len(bar.lines))
+				uv.NewStyledString(strings.Join(bar.lines, "\n")).Draw(screen, screen.Bounds())
+				for _, tab := range []struct {
+					hit   hitRegion
+					title string
+				}{{active, m.tr("connections.tab_active")}, {closed, m.tr("connections.tab_closed")}} {
+					label := tab.title + " 1"
+					start, end := tab.hit.X+1, tab.hit.X+tab.hit.W
+					titleEnd := start + ansi.StringWidth(tab.title)
+					if got := ansi.Cut(ansi.Strip(bar.lines[tab.hit.Y]), start, end); got != label {
+						t.Fatalf("%s rendered %q, want %q", tab.hit.ID, got, label)
+					}
+					chosen := tab.hit.ID == selected
+					ink := muted
+					if chosen {
+						ink = accent
+					}
+					for x := start; x < end; {
+						cell := screen.CellAt(x, tab.hit.Y)
+						if cell.Style.Underline != uv.UnderlineStyleNone || (cell.Style.Attrs&uv.AttrBold != 0) != (chosen && x < titleEnd) {
+							t.Fatalf("%s at column %d has incorrect text style: %+v", tab.hit.ID, x, cell.Style)
+						}
+						wantInk := ink
+						if x >= titleEnd {
+							wantInk = muted
+						}
+						expectThemeColor(t, tab.hit.ID+" ink", cell.Style.Fg, wantInk)
+						expectThemeColor(t, tab.hit.ID+" surface", cell.Style.Bg, bg)
+						x += max(1, cell.Width)
+					}
+					for x := start - 1; x < end; x++ {
+						cell := screen.CellAt(x, tab.hit.Y+1)
+						wantLine := chosen && x >= start && x < titleEnd
+						if (cell.Content == textTabUnderline) != wantLine {
+							t.Fatalf("%s indicator at column %d: %q", tab.hit.ID, x, cell.Content)
+						}
+						if wantLine {
+							expectThemeColor(t, tab.hit.ID+" indicator", cell.Style.Fg, ink)
+						}
+					}
+				}
 			}
 		})
 	}

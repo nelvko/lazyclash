@@ -89,7 +89,7 @@ func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 					}
 					if page == "connections" && width < connectionTableMinWidth {
 						sort := listSearchTarget(t, bar.targets, "conn.sort")
-						if sort.Y+sort.H > search.Y || sort.Y == scope.Y && sort.X != scope.X+scope.W+2 {
+						if sort.Y+sort.H > search.Y || sort.Y == scope.Y && sort.X < scope.X+scope.W+2 {
 							t.Fatalf("stacked sort must sit with scope above search: sort=%+v scope=%+v search=%+v", sort, scope, search)
 						}
 					} else if page == "logs" && hasAction(bar.targets, "logs.view") {

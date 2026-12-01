@@ -9,36 +9,34 @@ import (
 )
 
 func (m *Model) connectionTabs(width int) dashboardBlock {
+	return m.connectionTextTabs().layout(width)
+}
+
+func (m *Model) connectionTextTabs() TextTabs {
 	active := "--"
 	if snapshot := m.connectionSnapshot(); snapshot != nil {
 		active = fmt.Sprint(len(snapshot.Connections))
 	}
-	labels := []string{m.tr("connections.tab_active", active), m.tr("connections.tab_closed", fmt.Sprint(len(m.connectionClosedEntries())))}
-	minimum := max(ansi.StringWidth(labels[0]), ansi.StringWidth(labels[1]),
-		ansi.StringWidth(m.tr("connections.tab_active", "9999")), ansi.StringWidth(m.tr("connections.tab_closed", "500")))
-	var b dashboardBlock
-	line := ""
-	for i, id := range []string{"conn.active", "conn.closed"} {
-		o := m.searchControlOptions(id)
-		o.Selectable, o.Selected, o.Width = true, m.connections.closedView == (i == 1), minimum
-		o.Compact = true
-		o.Disabled = m.busy || m.quitting
-		value := renderButton(labels[i], o)
-		if line != "" && ansi.StringWidth(line)+ansi.StringWidth(value) > width {
-			b.lines = append(b.lines, cellCrop(line, width))
-			line = ""
-		}
-		if !o.Disabled {
-			b.targets = append(b.targets, hitRegion{ID: id, X: ansi.StringWidth(line), Y: len(b.lines), W: ansi.StringWidth(value), H: 1})
-		}
-		line += value
+	closed := strconv.Itoa(len(m.connectionClosedEntries()))
+	disabled := m.busy || m.quitting
+	tabs := TextTabs{
+		Items: []TextTab{
+			{ID: "conn.active", Label: m.tr("connections.tab_active"), Count: active, CountWidth: 4, Disabled: disabled},
+			{ID: "conn.closed", Label: m.tr("connections.tab_closed"), Count: closed,
+				CountWidth: len(strconv.Itoa(connectionHistoryLimit)), Disabled: disabled},
+		},
+		Selected: "conn.active", Focused: m.focus, Dim: m.dashboardDimmed(), Plain: m.monochrome(),
+		Compact: m.height < textTabMinBarHeight, OnSelect: m.selectConnectionView,
 	}
-	b.lines = append(b.lines, cellCrop(line, width))
-	return b
+	if m.connections.closedView {
+		tabs.Selected = "conn.closed"
+	}
+	return tabs
 }
 
 func (m *Model) connectionSearchToolbar(width int) listSearchToolbar {
-	bar := listSearchToolbar{scope: m.connectionTabs(width),
+	tabs := m.connectionTextTabs()
+	bar := listSearchToolbar{scope: tabs.layout(width), scopeRowHeight: tabs.rowHeight(),
 		countWidth: m.connectionCountWidth(), matchingWidth: searchControlWidth(m.connectionFilterButtons())}
 	if width < connectionTableMinWidth {
 		bar.functions, bar.stacked = m.connectionControls(), true
