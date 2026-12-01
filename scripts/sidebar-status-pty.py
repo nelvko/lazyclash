@@ -60,8 +60,11 @@ def assert_status(terminal, words, state="running", drawer=False):
         if state == "running" and (rates or height >= 32):
             assert height >= 12, "short terminal did not give the menu priority"
             assert len(rates) == 2 and rates == sidebar_rows[y + 1:y + 3], repr(sidebar_rows)
+            left = rates[0].index("↑")
+            right = len(rates[0]) - len(rates[0].rstrip())
+            assert abs(left - right) <= 1, repr(rates)
             for row, arrow in zip(rates, "↑↓"):
-                assert row.startswith("  " + arrow) and row.endswith("  "), repr(row)
+                assert row.index(arrow) == left and len(row) - len(row.rstrip()) == right, repr(row)
                 assert re.fullmatch(r"(?:—|[0-9.]+ [A-Z]i?B/s|[0-9]+ B/s)", row.split(arrow)[1].strip()), repr(row)
         else:
             assert not rates, "short terminals and inactive cores only need the status"
@@ -101,7 +104,7 @@ def exercise_overview(preview, overview, binary, output, language, profile, args
             assert status_y == baseline, "changing pages moved the sidebar core status"
             for offset, speed in ((1, "12.0 KiB/s"), (2, "2.2 MiB/s")):
                 row = "".join(terminal.screen.cells[status_y + offset][:20])
-                assert row.endswith(speed + "  "), f"{page} missing the live rate: {row!r}"
+                assert row.rstrip().endswith(speed), f"{page} missing the live rate: {row!r}"
             preview.capture(terminal, output, "page-" + page, args)
 
         overview.return_navigation(terminal, words)

@@ -10,8 +10,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const sidebarFooterInset = 2
-
 type sidebarState struct {
 	viewport    viewport.Model
 	initialized bool
@@ -212,12 +210,9 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []hitRegion {
 		footer := g.footer(o)
 		footerY := g.end - len(footer)
 		for row, line := range footer {
-			x := sidebarFooterInset
-			if row == 0 {
-				line = cellCrop(line, g.width)
-				x = (g.width - ansi.StringWidth(line) + 1) / 2
-			}
-			putRows(rows, x, footerY+row, cellCrop(line, g.width-x), o.Width)
+			line = cellCrop(line, g.width)
+			x := (g.width - ansi.StringWidth(line) + 1) / 2
+			putRows(rows, x, footerY+row, line, o.Width)
 		}
 	}
 	return visible
@@ -231,10 +226,16 @@ func (g sidebarLayout) footer(o dashboardOptions) []string {
 	footer := []string{status}
 	if state == "ON" && g.footerHeight >= 3 {
 		up, down := sidebarRates(o)
-		width := g.width - 2*sidebarFooterInset
+		// Both rows share a compact value column, so centering keeps their arrows aligned.
+		valueWidth := max(ansi.StringWidth(up), ansi.StringWidth(down))
+		idleRate := connectionSpeed(0)
 		row := func(arrow, value, color string) string {
-			pad := strings.Repeat(" ", max(1, width-1-ansi.StringWidth(value)))
-			return themed(arrow, color, sidebarBackground, o.Dim) + themed(pad+value, text, sidebarBackground, o.Dim)
+			pad := strings.Repeat(" ", 1+valueWidth-ansi.StringWidth(value))
+			valueColor := text
+			if value == idleRate {
+				valueColor = muted
+			}
+			return themed(arrow, color, sidebarBackground, o.Dim) + themed(pad+value, valueColor, sidebarBackground, o.Dim)
 		}
 		footer = append(footer, row("↑", up, trafficUploadColor), row("↓", down, trafficDownloadColor))
 	}

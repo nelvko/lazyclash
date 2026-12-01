@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -35,7 +36,7 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 				m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: now.Add(-time.Second),
 					Snapshot: app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active", PID: 42}}})
 				m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: now,
-					Traffic: &mihomo.Traffic{Up: 2048, Down: 4096}})
+					Traffic: &mihomo.Traffic{Up: 128 << 10, Down: 4096}})
 				m.layout()
 				if head := headerText(m); strings.Contains(head, "●") || !strings.Contains(head, m.tr("header.paused")) {
 					t.Fatalf("log header lost its own state or repeated global status: %q", head)
@@ -52,11 +53,10 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 					if x := strings.Index(ansi.Strip(rows[y]), status); x != wantX {
 						t.Fatalf("%s: sidebar status at x=%d, want %d", page, x, wantX)
 					}
-					for i, want := range []string{"↑", "↓"} {
+					for i, want := range []string{"    ↑ 128.0 KiB/s   ", "    ↓   4.0 KiB/s   "} {
 						row := ansi.Strip(ansi.Cut(rows[y+1+i], 0, sidebarWidth))
-						speed := connectionSpeed(int64(2048 * (i + 1)))
-						if !strings.HasPrefix(row, "  "+want) || !strings.HasSuffix(row, speed+"  ") {
-							t.Fatalf("%s: unaligned sidebar rate %q", page, row)
+						if row != want {
+							t.Fatalf("%s: sidebar rate %q, want %q", page, row, want)
 						}
 					}
 					for _, hit := range targets {
@@ -95,10 +95,20 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 			screen, _, _ := renderDashboard(opt)
 			rows := strings.Split(screen, "\n")
 			y := sidebarRowContaining(t, screen, "● Running")
-			for _, r := range rows[y+1 : y+3] {
-				if !strings.HasSuffix(ansi.Strip(ansi.Cut(r, 0, sidebarWidth)), tc.want+"  ") {
-					t.Fatalf("unexpected rate row %q", r)
+			view := uv.NewScreenBuffer(opt.Width, opt.Height)
+			uv.NewStyledString(screen).Draw(view, view.Bounds())
+			for i, arrow := range []string{"↑", "↓"} {
+				r := y + 1 + i
+				row := strings.TrimSpace(ansi.Strip(ansi.Cut(rows[r], 0, sidebarWidth)))
+				if row != arrow+" "+tc.want {
+					t.Fatalf("unexpected rate row %q", row)
 				}
+				rateX := strings.Index(ansi.Strip(rows[r]), tc.want)
+				color := text
+				if tc.want == "0 B/s" {
+					color = muted
+				}
+				expectThemeColor(t, "rate value", view.CellAt(rateX, r).Style.Fg, color)
 			}
 		})
 	}
