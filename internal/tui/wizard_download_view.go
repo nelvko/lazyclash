@@ -9,11 +9,14 @@ import (
 func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButton, string) {
 	w := &m.wizard
 	method := w.draft.Normalized().Method
-	tabs := tabStrip{active: "method-" + method, focused: w.focus, hover: d.hover, surface: modalBackground, allTargets: true, focusMarker: true}
-	for _, method := range m.downloadMethods() {
-		tabs.items = append(tabs.items, tabLabel{"method-" + method, m.tr("wizard.method." + method)})
+	tabs := TextTabs{
+		Variant: textTabsLine, Surface: modalBackground, Inset: min(1, d.width/3), Gap: 4,
+		Selected: "method-" + method, Focused: w.focus, Hovered: d.hover, Plain: m.monochrome(),
 	}
-	strip := tabs.layout(d.width, min(1, d.width/3), 4)
+	for _, method := range m.downloadMethods() {
+		tabs.Items = append(tabs.Items, TextTab{ID: "method-" + method, Label: m.tr("wizard.method." + method)})
+	}
+	strip := tabs.layout(d.width)
 	d.lines, d.targets = strip.lines, strip.targets
 	d.space()
 	panelStart := len(d.lines)

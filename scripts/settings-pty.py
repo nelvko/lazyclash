@@ -231,7 +231,7 @@ def check_tab_hover(preview, terminal, names, starts, left, right, profile, outp
     x, y = position(terminal, names[0])
     selected = starts[2]
     widths = [preview.SMOKE.cell_width(name) for name in names]
-    rail = ["─"] * (selected-x) + ["━"] * widths[2] + ["─"] * (right-2-selected-widths[2])
+    rail = ["─"] * (selected - x) + ["━"] * widths[2] + ["─"] * (right - 2 - selected - widths[2])
     hover(terminal, left, y)
     panel = screen.styles[y][left][1]
     labels = screen.cells[y][left:right]
@@ -240,7 +240,12 @@ def check_tab_hover(preview, terminal, names, starts, left, right, profile, outp
     accent = screen.styles[y][selected][0]
     if profile != "no-color":
         assert all(style[1] == panel for style in idle + rule), "pointer-away left a highlighted cell"
-        assert accent == screen.styles[y+1][selected][0] and accent[2] > accent[0]
+        assert accent[2] > accent[0] and all(
+            style[0] == accent for style in screen.styles[y+1][selected:selected+widths[2]]
+        ), "the selected segment does not share the title accent"
+        assert all(style[0] != accent for style in
+                   screen.styles[y+1][x:selected] + screen.styles[y+1][selected+widths[2]:right-2]
+                   ), "the selected segment exceeds the title"
         assert screen.styles[y][selected][2] and not screen.styles[y][x][2]
 
     for tab, state in ((0, "access-hover"), (2, "current-hover"), (None, "pointer-away")):
@@ -285,7 +290,10 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
             assert found, name
             starts.append(x + preview.SMOKE.cell_width(prefix))
         gaps = [b - a - preview.SMOKE.cell_width(name) for a, b, name in zip(starts, starts[1:], names)]
-        assert gaps[0] == gaps[1] and min(gaps) >= (4 if width == 200 else 1), gaps
+        if width == 200:
+            assert gaps == [4, 4], gaps
+        else:
+            assert gaps[0] == gaps[1] and min(gaps) >= 1, gaps
         items = ["proxyInbound", "proxyPorts", "allowLAN", "bindAddress", "accessRules",
                  "proxyAuth", "proxyAddress", "controlAPI", "externalControl"]
         points = [position(terminal, words["settings." + item]) for item in items]
@@ -1137,10 +1145,13 @@ def exercise(preview, binary, output, language, profile, args):
             assert title_x == left + 2
             headings = "".join(terminal.screen.cells[title_y][left:right+1])
             assert (words["settings.mihomo"] in headings) == (columns == 2)
-            for row in terminal.screen.cells[title_y:-1]:
+            tab_names = [words["settings.tab.access"], words["settings.tab.access.compact"]]
+            for y, row in enumerate(terminal.screen.cells[title_y:-1], title_y):
                 cells = row[left:right+1]
                 assert "┌" not in cells and "┐" not in cells, "card decorations in settings body"
-                assert "─" not in cells or "━" in cells, "unexpected separator outside the tab strip"
+                if "─" in cells or "━" in cells:
+                    labels_row = "".join(terminal.screen.cells[y-1][left:right+1])
+                    assert any(name in labels_row for name in tab_names), "unexpected separator outside the tab strip"
             preview.capture(terminal, output, "settings-%dx%d" % (width, height), args)
 
             # Scroll down and up in the body. The short view must reveal lower

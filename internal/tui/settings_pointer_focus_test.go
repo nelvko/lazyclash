@@ -93,7 +93,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 	t.Run("tab strip", func(t *testing.T) {
 		m := newSettings(t)
 		m, _ = click(m, findTarget(t, m, coreSettingsTabs[networkTab]))
-		checkTab := func(tab coreSettingsTab, bold bool) {
+		checkTab := func(tab coreSettingsTab, keyboard bool) {
 			t.Helper()
 			id := coreSettingsTabs[tab]
 			if m.settingsTab != tab || m.focus != id {
@@ -104,8 +104,27 @@ func TestSettingsPointerFocus(t *testing.T) {
 			uv.NewStyledString(m.screen).Draw(screen, screen.Bounds())
 			label := screen.CellAt(hit.X+1, hit.Y)
 			underline := screen.CellAt(hit.X+1, hit.Y+1)
-			if underline.Content != "━" || (label.Style.Attrs&uv.AttrBold != 0) != bold {
-				t.Errorf("%s underline = %q, label attrs = %d, want selected tab with bold = %t", id, underline.Content, label.Style.Attrs, bold)
+			focusMarker := screen.CellAt(hit.X, hit.Y).Content
+			if underline.Content != textTabUnderline || underline.Style.Fg != lipgloss.Color(accent) || label.Style.Attrs&uv.AttrBold == 0 {
+				t.Errorf("%s did not retain its accent rail and bold title", id)
+			}
+			if (focusMarker == "›") != keyboard {
+				t.Errorf("%s focus marker = %q, want keyboard focus = %t", id, focusMarker, keyboard)
+			}
+			stops := m.contentTargets()
+			for _, other := range coreSettingsTabs {
+				if hasAction(stops, other) != (other == id) {
+					t.Errorf("%s: expected only the open pane to participate in Tab navigation", other)
+				}
+				if other == id {
+					continue
+				}
+				hit := findTarget(t, m, other)
+				label := screen.CellAt(hit.X+1, hit.Y)
+				rail := screen.CellAt(hit.X+1, hit.Y+1)
+				if label.Style.Attrs&uv.AttrBold != 0 || rail.Content != "─" || rail.Style.Fg != lipgloss.Color(textTabDivider) {
+					t.Errorf("%s has active styling while %s is selected", other, id)
+				}
 			}
 		}
 		checkTab(networkTab, false)

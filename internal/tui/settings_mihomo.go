@@ -63,25 +63,29 @@ func (m *Model) settingsTabNavigation(key string) bool {
 // Lay tabs out from the left at their label widths. The underline identifies
 // the open pane independently of the pointer and keyboard focus.
 func settingsTabs(o dashboardOptions, width, inset int) dashboardBlock {
-	const minGap, maxGap = 2, 6
+	const minGap, maxGap = 2, 4
 	inner := width - 2*inset
-	tabs := tabStrip{active: coreSettingsTabs[o.settingsTab], focused: o.Focus, surface: panel, dim: o.Dim, allTargets: o.settingsMouseTabs}
+	tabs := TextTabs{
+		Variant: textTabsLine, Inset: inset,
+		Selected: coreSettingsTabs[o.settingsTab], Focused: o.Focus, Plain: o.Monochrome, Dim: o.Dim,
+	}
 	total := 0
 	for _, id := range coreSettingsTabs {
 		label := o.Locale.T(id)
 		total += ansi.StringWidth(label)
-		tabs.items = append(tabs.items, tabLabel{id, label})
+		tabs.Items = append(tabs.Items, TextTab{ID: id, Label: label})
 	}
-	gaps := len(tabs.items) - 1
+	gaps := len(tabs.Items) - 1
 	gap := minGap
 	if total+minGap*gaps <= inner {
 		gap = min(maxGap, (inner-total)/gaps)
 	} else {
-		for i := range tabs.items {
-			tabs.items[i].label = o.Locale.T(tabs.items[i].id + ".compact")
+		for i := range tabs.Items {
+			tabs.Items[i].Label = o.Locale.T(tabs.Items[i].ID + ".compact")
 		}
 	}
-	return tabs.layout(width, inset, gap)
+	tabs.Gap = gap
+	return tabs.layout(width)
 }
 
 func settingsMihomo(o dashboardOptions, width int) dashboardBlock {

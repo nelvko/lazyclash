@@ -162,10 +162,15 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 					t.Fatalf("%s/card=%d,terminalHeight=%d: tab %s changed height from %d to %d", language, width, size.terminalHeight, id, height, len(card.lines))
 				}
 				height = len(card.lines)
-				if len(card.targets) != 1+len(want[tab]) || card.targets[0].ID != id {
+				if len(card.targets) != len(coreSettingsTabs)+len(want[tab]) {
 					t.Fatalf("%s: unexpected controls %+v", id, card.targets)
 				}
-				for i, target := range card.targets[1:] {
+				for i, name := range coreSettingsTabs {
+					if card.targets[i].ID != name {
+						t.Fatalf("%s: clickable tab %d = %s, want %s", id, i, card.targets[i].ID, name)
+					}
+				}
+				for i, target := range card.targets[len(coreSettingsTabs):] {
 					if target.ID != want[tab][i] {
 						t.Fatalf("%s: target %d = %s", id, i, target.ID)
 					}
@@ -522,7 +527,7 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 160, Height: 45}
 	body, hits := settingsContent(o, 120)
-	actions := []string{"install", "network", "settings.language", "settings.startPage", "key-hints.toggle", "settings.theme", "editor.configure", coreSettingsTabs[accessTab]}
+	actions := append([]string{"install", "network", "settings.language", "settings.startPage", "key-hints.toggle", "settings.theme", "editor.configure"}, coreSettingsTabs[:]...)
 	for _, id := range actions {
 		if !hasAction(hits, id) {
 			t.Fatalf("uninstalled settings lost %s", id)

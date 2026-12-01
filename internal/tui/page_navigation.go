@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -129,7 +130,7 @@ func (m *Model) contentTargets() []hitRegion {
 		return body.overviewFocusRegions()
 	case "settings":
 		_, targets := settingsContent(o, width)
-		return targets
+		return o.settingsKeyboardTargets(targets)
 	case "rules":
 		return m.rulesTargets(width)
 	case "profiles":
@@ -425,6 +426,13 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 	return false
 }
 
+// Keyboard navigation visits the open pane once. Left and Right switch panes from that stop.
+func (o dashboardOptions) settingsKeyboardTargets(targets []hitRegion) []hitRegion {
+	return slices.DeleteFunc(targets, func(hit hitRegion) bool {
+		return strings.HasPrefix(hit.ID, "settings.tab.") && hit.ID != coreSettingsTabs[o.settingsTab]
+	})
+}
+
 func (m *Model) settingsDirectionKey(key string) bool {
 	if m.page != "settings" || m.sidebarOpen || m.focus == "menu" || m.focus == "nav.settings" {
 		return false
@@ -448,14 +456,14 @@ func (m *Model) settingsDirectionKey(key string) bool {
 	if dx != 0 && leftWidth == width {
 		return false
 	}
-	columns := [...][]hitRegion{left.targets, right.targets}
+	columns := [...][]hitRegion{o.settingsKeyboardTargets(left.targets), o.settingsKeyboardTargets(right.targets)}
 	origins := columns
 	if dx != 0 && o.Busy {
 		// A save can temporarily disable the focused control. Locate its row
 		// in the idle layout, while keeping destinations limited to enabled controls.
 		o.Busy = false
 		left, right, _ := settingsColumns(o, width)
-		origins = [2][]hitRegion{left.targets, right.targets}
+		origins = [2][]hitRegion{o.settingsKeyboardTargets(left.targets), o.settingsKeyboardTargets(right.targets)}
 	}
 	for c, column := range origins {
 		for i, target := range column {
