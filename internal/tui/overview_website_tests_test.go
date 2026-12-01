@@ -109,12 +109,12 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 	})
 	result := findTarget(t, m, hit.ID)
 	centerShift := (2*result.X + result.W) - (2*hit.X + hit.W)
-	if m.latencyTestsVisible() || visibleLatencyLabel(t, m, hit.ID) != "73" || result.Y != hit.Y ||
+	if m.latencyTestsVisible() || visibleLatencyLabel(t, m, hit.ID) != "73 ms" || result.Y != hit.Y ||
 		centerShift < -1 || centerShift > 1 {
 		t.Fatal("website result did not replace the spinner at the site center")
 	}
 	m, cmd = update(m, m.latencySpinner.Tick())
-	if cmd != nil || visibleLatencyLabel(t, m, hit.ID) != "73" {
+	if cmd != nil || visibleLatencyLabel(t, m, hit.ID) != "73 ms" {
 		t.Fatal("spinner kept scheduling frames after the final result")
 	}
 }

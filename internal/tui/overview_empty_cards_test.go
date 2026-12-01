@@ -19,9 +19,13 @@ func TestOverviewEmptyMessagesCenterWithinTheirFinalCardBodies(t *testing.T) {
 					Installed: true, Service: service.Status{State: "inactive"},
 				}}
 				layout := overviewLayout(o, width)
+				batch := o.Locale.T("dashboard.website.all")
+				if width == 24 {
+					batch = iconTestAll
+				}
 				for _, tc := range []struct{ title, headerAction, message string }{
 					{"dashboard.profile.title", "›", "profiles.none_selected"},
-					{"dashboard.website.title", "⚡", "dashboard.website.empty"},
+					{"dashboard.website.title", batch, "dashboard.website.empty"},
 					{"dashboard.overview.ipInfo", "↻", "dashboard.ip.afterStart"},
 				} {
 					card := findTarget(t, Model{targets: layout.cards}, "overview.card."+tc.title)
