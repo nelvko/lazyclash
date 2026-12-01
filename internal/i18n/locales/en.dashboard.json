@@ -278,6 +278,7 @@
   "dashboard.overview.controller": "Control API: %s",
   "dashboard.overview.source": "Source: %s",
   "dashboard.overview.overrides": "Includes overrides",
+  "dashboard.overview.trafficWindowStart": "60s ago",
   "dashboard.overview.trafficNow": "Now",
   "dashboard.overview.trafficGap": "Missing data",
   "dashboard.overview.trafficWaiting": "Waiting for samples",

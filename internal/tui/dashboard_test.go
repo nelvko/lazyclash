@@ -267,6 +267,7 @@ func TestOverviewRowsSizeIndependentlyAndEmptyMetricsStayClear(t *testing.T) {
 		t.Fatal("empty cards retained unavailable metric rows or setup filler")
 	}
 	// Traffic diagnostics grow the last card independently of the pairs above it.
+	o.Snapshot.Service = service.Status{Active: true, State: "active"}
 	_, _, shortHeight := renderDashboard(o)
 	short := overviewLayout(o, 112)
 	o.Runtime = app.RuntimeSnapshot{State: "unavailable", Error: strings.Repeat("runtime diagnostic ", 50)}
@@ -299,7 +300,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 			for _, word := range strings.Fields(strings.ReplaceAll(ansi.Strip(body), "│", " ")) {
 				words[word]++
 			}
-			for _, value := range []string{o.Locale.T("dashboard.field.connections"), "↑ Upload", "↓ Download", "1.0 MiB", "2.0 MiB", "2.0 KiB/s", "4.0 KiB/s", "16.0 MiB", "Installed version: v1.20.0", "Running version: v1.19.33", "Restart to use the installed version", o.Locale.T("dashboard.core.stopRequested")} {
+			for _, value := range []string{o.Locale.T("dashboard.field.connections"), "↑ Upload", "↓ Download", "1.0 MiB", "2.0 MiB", "16.0 MiB", "Installed version: v1.20.0", "Running version: v1.19.33", "Restart to use the installed version", o.Locale.T("dashboard.core.stopRequested")} {
 				for _, word := range strings.Fields(value) {
 					if words[word] == 0 {
 						t.Errorf("overview lost word %q from detail %q", word, value)

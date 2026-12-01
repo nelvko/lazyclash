@@ -449,7 +449,7 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		}
 	}
 	if len(o.TrafficHistory) > 0 {
-		o.TrafficScale = m.runtime.chartScale.current
+		o.UploadScale, o.DownloadScale = m.runtime.chartScales.upload.current, m.runtime.chartScales.download.current
 	}
 	if m.page == "rules" || m.page == "logs" {
 		g := dashboardGeometry(o)

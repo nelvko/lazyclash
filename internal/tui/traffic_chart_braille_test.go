@@ -70,7 +70,7 @@ func overviewTrafficChart(o dashboardOptions, width, height int) []string {
 			}
 		}
 	}
-	scale := o.TrafficScale
+	scale := o.DownloadScale
 	if scale.maximum <= 0 {
 		maximum, _ := trafficWindowMaximum(o.TrafficHistory, now)
 		scale = makeTrafficChartScale(maximum)

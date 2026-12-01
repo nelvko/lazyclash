@@ -12,6 +12,17 @@ func trafficScaleTestTime() time.Time {
 	return time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
 }
 
+// The original overlaid chart uses the larger of the two directional peaks.
+func trafficWindowMaximum(history []trafficPoint, now time.Time) (int64, bool) {
+	up, down, found := trafficWindowPeaks(history, now)
+	return max(up, down), found
+}
+
+func (s *trafficScaleState) observe(history []trafficPoint, at time.Time) {
+	peak, _ := trafficWindowMaximum(history, at)
+	s.observePeak(history, at, peak)
+}
+
 func appendTrafficScaleObservation(state *trafficScaleState, history *[]trafficPoint, at time.Time, up, down int64, valid bool) {
 	*history = append(*history, trafficPoint{At: at, Up: up, Down: down, Valid: valid})
 	state.observe(*history, at)
@@ -259,7 +270,7 @@ func TestTrafficScaleRepaintDoesNotAdvanceStateOrMutateHistory(t *testing.T) {
 	beforeState, beforeHistory := state, slices.Clone(history)
 	for _, width := range []int{1, 8, 20, 40, 80, 160} {
 		for _, height := range []int{1, 4, 6, 9} {
-			_ = overviewTrafficChart(dashboardOptions{TrafficNow: base.Add(time.Hour), TrafficHistory: history, TrafficScale: state.current}, width, height)
+			_ = overviewTrafficChart(dashboardOptions{TrafficNow: base.Add(time.Hour), TrafficHistory: history, DownloadScale: state.current}, width, height)
 		}
 	}
 	if state != beforeState || !slices.Equal(history, beforeHistory) {

@@ -25,20 +25,32 @@ type trafficScaleState struct {
 	lowSince, lastAt time.Time
 }
 
-func trafficWindowMaximum(history []trafficPoint, now time.Time) (int64, bool) {
-	var maximum int64
-	found := false
+type trafficScales struct {
+	upload, download trafficScaleState
+}
+
+func trafficWindowPeaks(history []trafficPoint, now time.Time) (upload, download int64, found bool) {
 	start := now.Add(-trafficHistoryWindow)
 	for _, point := range history {
 		if point.Valid && point.Up >= 0 && point.Down >= 0 && !point.At.IsZero() && !point.At.Before(start) && !point.At.After(now) {
-			maximum = max(maximum, point.Up, point.Down)
+			upload, download = max(upload, point.Up), max(download, point.Down)
 			found = true
 		}
 	}
-	return maximum, found
+	return
 }
 
-func (s *trafficScaleState) observe(history []trafficPoint, at time.Time) {
+func (s *trafficScales) interrupt() {
+	s.upload.lowSince, s.download.lowSince = time.Time{}, time.Time{}
+}
+
+func (s *trafficScales) observe(history []trafficPoint, at time.Time) {
+	upload, download, _ := trafficWindowPeaks(history, at)
+	s.upload.observePeak(history, at, upload)
+	s.download.observePeak(history, at, download)
+}
+
+func (s *trafficScaleState) observePeak(history []trafficPoint, at time.Time, maximum int64) {
 	if len(history) == 0 || at.IsZero() || !s.lastAt.IsZero() && !at.After(s.lastAt) {
 		return
 	}
@@ -54,10 +66,6 @@ func (s *trafficScaleState) observe(history []trafficPoint, at time.Time) {
 	}
 	if !s.lastAt.IsZero() && at.Sub(s.lastAt) > trafficHistoryMaxGap {
 		s.lowSince = time.Time{}
-	}
-	maximum, found := trafficWindowMaximum(history, at)
-	if !found {
-		return
 	}
 	target := makeTrafficChartScale(maximum)
 	fresh := s.current.maximum <= 0
