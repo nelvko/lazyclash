@@ -26,6 +26,7 @@ const (
 	disabled                = "#7b8896"
 	border                  = "#647382"
 	divider                 = "#444c54"
+	textTabDivider          = "#353d46"
 	accent                  = "#85b3e0"
 	overviewAddressColor    = "#ed96c5"
 	websiteSlowLatency      = "#e9cf76"

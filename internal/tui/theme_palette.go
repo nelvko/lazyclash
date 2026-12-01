@@ -80,6 +80,7 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(disabled, 245, 8, "#697885", 241, 8)
 	add(border, 244, 8, "#889aa8", 246, 8)
 	add(divider, 238, 8, mistLine, 252, 8)
+	add(textTabDivider, 237, 8, "#d3dbe2", 253, 8)
 	add(accent, 110, 14, mistBlue, 24, 4)
 	add(overviewAddressColor, 211, 13, "#883965", 89, 5)
 	add(websiteSlowLatency, 222, 11, "#756019", 58, 3)
