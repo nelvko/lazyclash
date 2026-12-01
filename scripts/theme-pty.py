@@ -40,6 +40,8 @@ for name in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRA
 os.environ['TERM'] = 'xterm-256color'
 if profile == 'truecolor':
     os.environ['COLORTERM'] = 'truecolor'
+elif profile == '256':
+    os.environ['COLORTERM'] = '256color'
 elif profile == 'termius':
     os.environ['TERM_PROGRAM'] = 'Termius'
 elif profile == 'no-color':

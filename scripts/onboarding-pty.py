@@ -40,6 +40,7 @@ for key in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRAM
     os.environ.pop(key, None)
 os.environ.update(TERM='xterm-256color', LAZYCLASH_LANG=sys.argv[4])
 if sys.argv[3] == 'truecolor': os.environ['COLORTERM'] = 'truecolor'
+if sys.argv[3] == '256': os.environ['COLORTERM'] = '256color'
 if sys.argv[3] == 'no-color': os.environ['NO_COLOR'] = '1'
 fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', int(sys.argv[2]), int(sys.argv[1]), 0, 0))
 os.execv(sys.argv[5], sys.argv[5:])

@@ -11,12 +11,16 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Termius can identify itself while advertising only xterm-256color. Supply
-// the missing hint to the TUI, leaving multiplexers to advertise their own capabilities.
+// SSH often forwards only TERM, including for RGB clients that cannot report
+// their color depth on request. Use RGB for an otherwise unidentified XTerm
+// session. An explicit color hint or a multiplexer selects its own profile.
 func terminalColorEnvironment(env uv.Environ) uv.Environ {
-	if env.Getenv("TERM") == "xterm-256color" && strings.EqualFold(env.Getenv("TERM_PROGRAM"), "Termius") &&
-		env.Getenv("COLORTERM") == "" && env.Getenv("NO_COLOR") == "" &&
-		env.Getenv("TMUX") == "" && env.Getenv("STY") == "" {
+	if env.Getenv("TERM") != "xterm-256color" || env.Getenv("COLORTERM") != "" ||
+		env.Getenv("NO_COLOR") != "" || env.Getenv("TMUX") != "" || env.Getenv("STY") != "" {
+		return env
+	}
+	switch strings.ToLower(env.Getenv("TERM_PROGRAM")) {
+	case "", "termius", "ghostty", "otty", "windows_terminal":
 		return append(env, "COLORTERM=truecolor")
 	}
 	return env

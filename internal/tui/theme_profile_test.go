@@ -48,7 +48,7 @@ func TestMarianaTerminalProfilePreservesSubparametersAndUnderlineColor(t *testin
 	}
 }
 
-func TestTermiusColorHint(t *testing.T) {
+func TestXtermColorHint(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		env  []string
@@ -56,7 +56,14 @@ func TestTermiusColorHint(t *testing.T) {
 	}{
 		{"Termius", []string{"TERM=xterm-256color", "TERM_PROGRAM=Termius"}, "truecolor"},
 		{"empty hint", []string{"TERM=xterm-256color", "TERM_PROGRAM=Termius", "COLORTERM="}, "truecolor"},
-		{"anonymous xterm", []string{"TERM=xterm-256color"}, ""},
+		{"anonymous xterm", []string{"TERM=xterm-256color"}, "truecolor"},
+		{"anonymous SSH", []string{"TERM=xterm-256color", "SSH_TTY=/dev/pts/2"}, "truecolor"},
+		{"Otty without hint", []string{"TERM=xterm-256color", "TERM_PROGRAM=Otty"}, "truecolor"},
+		{"Ghostty with generic TERM", []string{"TERM=xterm-256color", "TERM_PROGRAM=ghostty"}, "truecolor"},
+		{"anonymous explicit indexed", []string{"TERM=xterm-256color", "COLORTERM=256color"}, "256color"},
+		{"other terminal", []string{"TERM=xterm-256color", "TERM_PROGRAM=Apple_Terminal"}, ""},
+		{"ANSI terminal", []string{"TERM=xterm-color"}, ""},
+		{"tmux TERM over SSH", []string{"TERM=tmux-256color", "SSH_TTY=/dev/pts/2"}, ""},
 		{"existing hint", []string{"TERM=xterm-256color", "TERM_PROGRAM=Termius", "COLORTERM=256color"}, "256color"},
 		{"no color", []string{"TERM=xterm-256color", "TERM_PROGRAM=Termius", "NO_COLOR=1"}, ""},
 		{"dumb", []string{"TERM=dumb", "TERM_PROGRAM=Termius"}, ""},
