@@ -2,8 +2,8 @@ module github.com/nelvko/lazyclash
 
 go 1.26.0
 
-// Keep the CJK repaint fix reproducible until Ultraviolet includes it upstream.
-replace github.com/charmbracelet/ultraviolet => ./third_party/ultraviolet
+// Keep Bubble Tea and the TUI on the same patched renderer.
+replace github.com/charmbracelet/ultraviolet => github.com/nelvko/ultraviolet v0.0.0-20261201093829-9e1ad5955d41
 
 require (
 	github.com/charmbracelet/x/ansi v0.11.10

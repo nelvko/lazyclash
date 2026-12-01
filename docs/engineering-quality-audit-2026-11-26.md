@@ -129,7 +129,7 @@
 | 并发和资源 | `internal/app/runtime_stream.go:299` 等待读取者退出；`internal/tui/runtime.go:129、:144、:216` 处理前代结束、取消和旧消息。连续 40 次 REST 请求服务端观测到打开和关闭各 40 条连接；40 次 WebSocket 完成握手后取消静默读取，服务端最终活动数为零，重复三轮。按次克隆并关闭 HTTP transport 会付出重新建连的成本，单凭连接计数不足以列作瓶颈。已确认的磁盘累积见 F15。 |
 | 日志与诊断 | `internal/mihomo/logs.go:17、:38、:73` 限制帧和正文、清理终端控制符并脱敏；`internal/service/systemd.go:397` 为受管单元禁用原始标准输出和标准错误落盘。CLI 对条数和观察时间设限，能区分静默成功和未连接。TUI 保留最近 200 条，暂停副本也有界。实时日志和持久化事务日志各有明确用途。F12 是显示成本，F19 是协议说明，两者可独立修复。 |
 | UI 组件复用 | 当前已经使用 Bubbles 的 textinput、textarea、spinner、table、viewport、progress、help 和 key。连接表见 `internal/tui/connections_view.go:192`，日志 viewport 见 `logs_view.go:138`，订阅进度条见 `profile_card.go:38`。多行规则和命中范围共用窗口坐标，理由见 `rules_view.go:158、:270`。保留这些组件；F11–F13 的成本来自送入组件的数据和派发频率。 |
-| 可维护性 | `internal/tui/model.go` 有 1,901 行。F11–F13 的基准指明了应迁移到具体页面或数据变更处的工作。模式、监听和 TUN 三处重复清理则已造成相同错误，适合提取一个共享实现。Ultraviolet 的本地补丁有固定来源、独立回归和移除条件，仓库的 check/race 也包含其测试。[补丁说明](../third_party/ultraviolet/LAZYCLASH.md) |
+| 可维护性 | `internal/tui/model.go` 有 1,901 行。F11–F13 的基准指明了应迁移到具体页面或数据变更处的工作。模式、监听和 TUN 三处重复清理则已造成相同错误，适合提取一个共享实现。Ultraviolet 的本地补丁有固定来源、独立回归和移除条件，仓库的 check/race 也包含其测试。[当时的补丁说明](https://github.com/nelvko/lazyclash/blob/95cb5f58c422622cbf4ceaebdf6b0d153e16cb72/third_party/ultraviolet/LAZYCLASH.md) |
 
 ## 同类开源项目源码对照
 

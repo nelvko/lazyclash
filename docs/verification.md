@@ -16,6 +16,8 @@ macOS 本地以及系统 OpenSSH 连接专用 Debian/arm64 测试 VM 各跑了 1
 
 TX 的 Linux/amd64 服务器部署修复版后，用户分别用 Windows Terminal 和 Windows 版 Termius 执行 `ssh tx`，直接运行 `lazyclash`。两端的主题配色均正常，无需手动设置 `COLORTERM=truecolor`。用户在两个客户端滚动中文页面，均未再观察到黑块闪烁或残影。
 
+移除仓库内的 Ultraviolet 副本后，从独立 Go 模块缓存构建的二进制引用 fork 提交 `9e1ad5955d41`。macOS 的 `make check`、`make build` 和 Debian/arm64 虚拟机的全包测试通过。用 Termius 10.3.0 的 Canvas 渲染器重放新版二进制的中文设置页输出，80×24 和 120×24 共 376 个擦除或滚屏停点均未露出默认底色。26 个完整画面与参考画面逐像素相同，滚回起点时差异为零。[fork 版本滚动复测](../.test-artifacts/scroll-fix-20261201/fork/summary.json)
+
 ## 测试记录与空间占用
 
 `make test`、`make check`、`make race`、Linux 验证和 PTY 测试在 `.test-artifacts/managed/summaries/` 为每个测试入口保留最近一次的摘要。`make check` 分别记录测试和 vet 结果。通过后回收本次运行的日志、录制和截图。失败记录集中存放在 `.test-artifacts/managed/failures/`，总预算为 2 GB，优先保留最近结束的运行。运行中的测试可暂时使用更多空间。
