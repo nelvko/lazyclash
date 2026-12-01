@@ -1662,24 +1662,36 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case id == "start" || id == "stop" || id == "restart":
 		return m.serviceAction(id)
 	case strings.HasPrefix(id, "mode."):
-		if m.busy || m.quitting {
-			return nil
+		if m.page == "proxies" {
+			tabs := m.proxyModeTabs()
+			if _, ok := tabs.item(id); ok {
+				return tabs.selectTab(id)
+			}
 		}
-		mode := strings.TrimPrefix(id, "mode.")
-		if !mihomo.ValidMode(mode) {
-			m.prepareNotification("mode."+mode, m.tr("dashboard.control.routingMode")+" · "+mode)
-			m.failure = m.tr("model.invalid_mode")
-			return nil
-		}
-		if issue := runtimeControlIssue(m.snapshot, m.locale); issue != "" {
-			m.prepareNotification("mode."+mode, m.tr("dashboard.control.routingMode")+" · "+mode)
-			m.failure = issue
-			return nil
-		}
-		return m.begin(m.tr("model.applying_mode"), m.tr("model.mode_saved"), func(ctx context.Context) error { return m.backend.SetMode(ctx, mode) }, notificationOperation{Key: "mode." + mode, Context: m.tr("dashboard.control.routingMode") + " · " + mode})
+		return m.activateMode(id)
 	}
 	return nil
 }
+
+func (m *Model) activateMode(id string) tea.Cmd {
+	if m.busy || m.quitting {
+		return nil
+	}
+	mode := strings.TrimPrefix(id, "mode.")
+	label := m.tr("dashboard.control.routingMode") + " · " + mode
+	if !mihomo.ValidMode(mode) {
+		m.prepareNotification(id, label)
+		m.failure = m.tr("model.invalid_mode")
+		return nil
+	}
+	if issue := runtimeControlIssue(m.snapshot, m.locale); issue != "" {
+		m.prepareNotification(id, label)
+		m.failure = issue
+		return nil
+	}
+	return m.begin(m.tr("model.applying_mode"), m.tr("model.mode_saved"), func(ctx context.Context) error { return m.backend.SetMode(ctx, mode) }, notificationOperation{Key: id, Context: label})
+}
+
 func (m *Model) cycleFocus(delta int) {
 	if m.providers.open {
 		m.cycleProvidersFocus(delta)

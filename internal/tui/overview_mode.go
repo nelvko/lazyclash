@@ -37,7 +37,7 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 	if known {
 		selectedMode = s.Mode.Actual
 	}
-	content := renderProxyModeSegments(o, proxyModeChoices(o.Locale, issue == ""), inner, buttonRoutingSegment, selectedMode)
+	content := renderOverviewModeSegments(o, proxyModeChoices(o.Locale, issue == ""), inner, selectedMode)
 	notice := func(value, color string) dashboardBlock {
 		return overviewTextBlock([]string{themed(value, color, panel, o.Dim)}, inner)
 	}

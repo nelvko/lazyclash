@@ -16,7 +16,7 @@ func TestSelectionGroupsKeepEqualWidthsAndAdjacentFocusGutters(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/plain=%t/width=%d", language, plain, width), func(t *testing.T) {
 					o := dashboardOptions{Locale: i18n.New(language), Snapshot: settingsTestSnapshot(), PlainButtons: plain, Focus: "mode.global"}
 					modeIDs := []string{"mode.rule", "mode.global", "mode.direct"}
-					check := func(block dashboardBlock, centered bool) {
+					check := func(block dashboardBlock) {
 						t.Helper()
 						body := strings.Join(block.lines, "\n")
 						assertRegions(t, block.targets, width, len(block.lines))
@@ -24,7 +24,7 @@ func TestSelectionGroupsKeepEqualWidthsAndAdjacentFocusGutters(t *testing.T) {
 						var rowStart int
 						checkMargin := func(end int) {
 							t.Helper()
-							if right := width - end; centered && max(rowStart-right, right-rowStart) > 1 {
+							if right := width - end; max(rowStart-right, right-rowStart) > 1 {
 								t.Fatalf("mode row has uneven left/right margins: %d/%d", rowStart, right)
 							}
 						}
@@ -39,7 +39,7 @@ func TestSelectionGroupsKeepEqualWidthsAndAdjacentFocusGutters(t *testing.T) {
 							if current.ID == "" {
 								t.Fatalf("choice %s has no hit region", id)
 							}
-							if centered && width >= 40 && current.W != 8 {
+							if width >= 40 && current.W != 8 {
 								t.Fatalf("overview segment %s is %d cells wide, want 8", id, current.W)
 							}
 							painted := settingsPaintedTarget(t, body, block.targets, id)
@@ -69,10 +69,7 @@ func TestSelectionGroupsKeepEqualWidthsAndAdjacentFocusGutters(t *testing.T) {
 						checkMargin(previous.X + previous.W)
 						assertCanvas(t, body, width, len(block.lines))
 					}
-					check(overviewModeCard(o, width), true)
-					m, _ := proxiesModel(t, 160, 40)
-					m.locale, m.noColor, m.focus = o.Locale, plain, o.Focus
-					check(m.proxyModes(width), false)
+					check(overviewModeCard(o, width))
 				})
 			}
 		}
@@ -104,11 +101,11 @@ func TestProxyModeSelectionShowsSavedPreferenceAndObservedMismatch(t *testing.T)
 		m.locale, m.noColor = i18n.New(language), true
 		m.snapshot.Mode.Desired, m.snapshot.Mode.Actual = "rule", "global"
 		m.focus = "mode.global"
-		block := m.proxyModes(80)
+		block := m.proxyModeTabs().layout(80)
 		body := strings.Join(block.lines, "\n")
 		for _, mode := range []string{"rule", "global", "direct"} {
 			painted := settingsPaintedTarget(t, body, block.targets, "mode."+mode)
-			if strings.HasSuffix(painted, "●") != (mode == "rule") {
+			if strings.HasPrefix(painted, "*") != (mode == "rule") {
 				t.Fatalf("%s: mode selection did not reflect the saved preference: %q", language, painted)
 			}
 			if strings.HasPrefix(painted, "›") != (mode == "global") {
@@ -135,8 +132,8 @@ func TestBusyModeControlsKeepSelectionWithoutHitRegions(t *testing.T) {
 	}
 	m, _ := proxiesModel(t, 160, 40)
 	m.noColor, m.busy = true, true
-	block := m.proxyModes(80)
-	if len(block.targets) != 0 || strings.Count(ansi.Strip(strings.Join(block.lines, "\n")), "●") != 1 {
+	block := m.proxyModeTabs().layout(80)
+	if len(block.targets) != 0 || strings.Count(ansi.Strip(strings.Join(block.lines, "\n")), "*") != 1 {
 		t.Fatal("busy proxy mode controls lost their saved selection or retained actionable targets")
 	}
 }

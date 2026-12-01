@@ -255,12 +255,11 @@ func (m *Model) proxySearchRows() int {
 }
 
 func (m *Model) proxyModeRows(width int) int {
-	if m.width >= 50 {
+	if m.width >= proxyModeHeaderMinWidth {
 		return 0
 	}
-	actions := m.proxyModeActions()
-	perRow := max(1, width/proxyModeSegmentWidth(actions))
-	return (len(actions) + perRow - 1) / perRow
+	tabs := m.proxyModeTabs()
+	return len(tabs.measure(width).rows) * tabs.rowHeight()
 }
 
 func (m *Model) proxyFixedRows(o dashboardOptions) int {

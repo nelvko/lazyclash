@@ -141,17 +141,14 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 					t.Fatal("provider button escaped the fixed header")
 				}
 				previous := hitRegion{}
-				wantWidth := 8 // six cells for Global and Direct, plus two for selection and focus.
-				if lang == i18n.Chinese {
-					wantWidth = 6
-				}
 				for _, mode := range []string{"rule", "global", "direct"} {
 					target := findTarget(t, m, "mode."+mode)
+					wantWidth := ansi.StringWidth(m.tr("dashboard.mode."+mode)) + 1
 					if target.W != wantWidth {
-						t.Fatalf("segment should use %d cells: %+v", wantWidth, target)
+						t.Fatalf("tab should use %d cells: %+v", wantWidth, target)
 					}
-					if previous.ID != "" && (target.Y < previous.Y || target.Y == previous.Y && target.X != previous.X+previous.W) {
-						t.Fatalf("mode segments should be adjacent and in reading order: %+v %+v", previous, target)
+					if previous.ID != "" && (target.Y < previous.Y || target.Y == previous.Y && target.X != previous.X+previous.W+textTabGap) {
+						t.Fatalf("mode tabs should have a consistent gap and reading order: %+v %+v", previous, target)
 					}
 					if size[0] >= 50 && (target.Y != provider.Y || target.X+target.W > provider.X) {
 						t.Fatalf("mode should precede providers in the same header row: mode=%+v providers=%+v", target, provider)

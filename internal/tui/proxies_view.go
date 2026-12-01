@@ -13,18 +13,26 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
+const proxyModeHeaderMinWidth = 50
+
 func (m *Model) proxyButton(id, label string, surface string, enabled bool) string {
 	o := dashboardButtonOptions(id, m.navigationOptions(), false, surface)
 	o.Kind, o.Disabled = buttonText, !enabled || m.busy || m.quitting
 	return renderButton(clean(label), o)
 }
-func (m *Model) proxyModes(width int) dashboardBlock {
-	return renderProxyModeSegments(m.navigationOptions(), m.proxyModeActions(), width, buttonSegment, m.snapshot.Mode.Desired)
+func (m *Model) proxyModeTabs() TextTabs {
+	tabs := TextTabs{Selected: "mode." + m.snapshot.Mode.Desired, Focused: m.focus,
+		Dim: m.dashboardDimmed(), Plain: m.monochrome(), Compact: m.height < textTabMinBarHeight, OnSelect: m.activateMode}
+	enabled := m.proxiesReady() && m.snapshot.Mode.Error == "" && !m.busy && !m.quitting
+	for _, action := range proxyModeChoices(m.locale, enabled) {
+		tabs.Items = append(tabs.Items, TextTab{ID: action.id, Label: action.label, Disabled: !action.enabled})
+	}
+	return tabs
 }
 
 func (m *Model) proxiesToolbar(width int) dashboardBlock {
-	if m.width < 50 {
-		return m.proxyModes(width)
+	if m.width < proxyModeHeaderMinWidth {
+		return m.proxyModeTabs().layout(width)
 	}
 	return dashboardBlock{}
 }

@@ -19,7 +19,6 @@ const (
 	buttonInlineIcon
 	buttonDanger
 	buttonDangerConfirm
-	buttonSegment
 	buttonRoutingSegment
 )
 
@@ -122,7 +121,7 @@ func renderButton(label string, o buttonOptions) string {
 		leftPadding = 0
 	}
 	label = strings.Repeat(" ", leftPadding) + label + strings.Repeat(" ", padding-leftPadding)
-	if o.Kind == buttonSegment || o.Kind == buttonRoutingSegment {
+	if o.Kind == buttonRoutingSegment {
 		// Keep both cues inside the face so adjacent modes share a continuous
 		// surface. The right cell distinguishes selection from keyboard focus.
 		left, right := " ", " "
