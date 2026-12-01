@@ -2,11 +2,9 @@ package tui
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -16,7 +14,6 @@ func overviewCoreCard(o dashboardOptions, width int) dashboardBlock {
 	style := func(value, color string) string { return themed(clean(value), color, panel, o.Dim) }
 	control, compact := o.coreStatus()
 	inner := overviewInnerWidth(width)
-	name := overviewHeading(o, "Mihomo")
 	var diagnostics []string
 	transition := control.Pending
 	if !o.StateUnavailable && !transition {
@@ -33,7 +30,7 @@ func overviewCoreCard(o dashboardOptions, width int) dashboardBlock {
 	}
 	if !s.Installed && !o.StateUnavailable {
 		state, color := control.statusFace()
-		lines := append([]string{name, style(state, color)}, diagnostics...)
+		lines := append([]string{overviewHeading(o, "Mihomo"), style(state, color)}, diagnostics...)
 		return overviewControlPanel(o, width, tr("dashboard.overview.service"), lines, []overviewControlButton{
 			{id: "core.install", label: tr("dashboard.action.install"), enabled: !o.Busy},
 		})
@@ -64,28 +61,24 @@ func overviewCoreCard(o dashboardOptions, width int) dashboardBlock {
 	if issue := runtimeStopIssue(s, o.Locale); !o.StateUnavailable && issue != "" {
 		diagnostics = append(diagnostics, style(issue, muted))
 	}
-	content := overviewTextBlock([]string{name}, inner)
-	var statusRow dashboardBlock
-	o.switchControl("core.toggle", control).place(&statusRow, 0, 0, inner)
-	details := overviewTextBlock(diagnostics, inner)
-	if sidebarGeometry(o, false).hasClockRow() {
-		content.append(details)
-		// Keep the status row at the bottom when the neighboring card is taller.
-		content.blank()
-		content.footerY = len(content.lines)
-		content.append(statusRow)
-	} else {
-		content.append(statusRow)
-		longestUptime := coreUptimeLabel(time.Duration(1<<63-1), o.Locale)
-		minRows := len(content.lines) + 1 + strings.Count(wrapText(longestUptime, inner), "\n")
-		if elapsed, ok := o.coreUptime(); ok {
-			content.append(overviewTextBlock([]string{style(coreUptimeLabel(elapsed, o.Locale), muted)}, inner))
-		}
-		content.append(details)
-		for len(content.lines) < minRows {
-			content.blank()
-		}
+	var content dashboardBlock
+	o.switchControl("core.toggle", control).place(&content, 0, 0, inner)
+	if elapsed, ok := o.coreUptime(); ok {
+		overviewTrailingDetail(&content, style(formatCoreUptime(elapsed), muted), inner)
 	}
+	content.append(overviewTextBlock(diagnostics, inner))
+	if len(content.lines) == 1 || len(diagnostics) > 0 {
+		content.blank()
+	}
+	content.footerY = len(content.lines)
+	identity := "Mihomo"
+	switch s.Capabilities.Scope {
+	case "user":
+		identity += " · " + tr("settings.userService")
+	case "system":
+		identity += " · " + tr("settings.systemService")
+	}
+	content.append(overviewTextBlock([]string{style(identity, muted)}, inner))
 
 	return overviewPanel(o, width, coreManagementHeading(o, inner), content, nil)
 }
@@ -119,26 +112,6 @@ func observedCoreUptime(status service.Status, now time.Time) (time.Duration, bo
 	}
 	elapsed := now.Sub(status.StartedAt)
 	return elapsed, elapsed >= 0
-}
-
-func coreUptimeLabel(elapsed time.Duration, locale i18n.Localizer) string {
-	minutes := int(elapsed / time.Minute)
-	hours := minutes / 60
-	switch {
-	case minutes < 1:
-		return locale.T("dashboard.core.uptimeUnderMinute")
-	case hours == 0:
-		return locale.T("dashboard.core.uptimeMinutes", minutes)
-	case hours < 24:
-		if minutes%60 == 0 {
-			return locale.T("dashboard.core.uptimeHours", hours)
-		}
-		return locale.T("dashboard.core.uptimeHoursMinutes", hours, minutes%60)
-	case hours%24 == 0:
-		return locale.T("dashboard.core.uptimeDays", hours/24)
-	default:
-		return locale.T("dashboard.core.uptimeDaysHours", hours/24, hours%24)
-	}
 }
 
 func formatCoreUptime(elapsed time.Duration) string {

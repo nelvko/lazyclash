@@ -64,11 +64,11 @@ def wait_until(terminal, predicate, label, timeout=10):
 
 
 def locate_logo(terminal, height):
-    """The odd-width resting logo rounds right so yClash stays put during the animation."""
+    """The resting logo follows the two-cell navigation inset."""
     y = 1 if height >= 24 else 0
-    x = (SIDEBAR_WIDTH - len(LOGO) + 1) // 2
+    x = 2
     if "".join(terminal.screen.cells[y][x:x + len(LOGO)]) != LOGO:
-        raise AssertionError("complete static logo is missing or off-center in the sidebar")
+        raise AssertionError("complete static logo is missing or misaligned in the sidebar")
     return x, y
 
 
@@ -84,7 +84,7 @@ def logo_state(terminal, origin):
     else:
         return None  # A partial repaint must never pass an animation assertion.
     if any(cell.strip() for cell in row[:left] + row[x + len(LOGO):SIDEBAR_WIDTH]):
-        raise AssertionError("extra content flanks the centered logo")
+        raise AssertionError("extra content flanks the logo")
     if not y:
         return center, "", 0
     top = terminal.screen.cells[y - 1]

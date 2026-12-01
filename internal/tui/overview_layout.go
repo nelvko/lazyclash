@@ -6,7 +6,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
-// The four middle cards share the height of the standard two-column IP grid.
+// Paired cards use this budget for long route and IP summaries.
+// Each row is as tall as its taller card.
 const overviewSummaryHeight = 9
 
 // Keep card identities independent of their position and translated contents.

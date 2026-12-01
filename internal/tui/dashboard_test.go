@@ -197,7 +197,7 @@ func TestSidebarExtendsToContentBottomAndShieldsMouseTargets(t *testing.T) {
 	}
 }
 
-func TestDashboardSidebarHasSevenCenteredContiguousItems(t *testing.T) {
+func TestDashboardSidebarHasSevenAlignedContiguousItems(t *testing.T) {
 	o := dashboardOptions{Width: 160, Height: 45, Page: "profiles", Focus: "nav.connections"}
 	screen, targets, _ := renderDashboard(o)
 	rows := strings.Split(screen, "\n")
@@ -222,9 +222,8 @@ func TestDashboardSidebarHasSevenCenteredContiguousItems(t *testing.T) {
 		}
 		nameX := strings.Index(value, pageTitle(page))
 		left := ansi.StringWidth(value[:nameX])
-		right := hit.W - left - ansi.StringWidth(pageTitle(page))
-		if left-right > 1 || right-left > 1 {
-			t.Fatalf("page name is not centered independently of its markers: %q", value)
+		if left != sidebarInset {
+			t.Fatalf("page name lost its common inset: %q", value)
 		}
 		if i > 0 && (hit.Y != previousY+previousHeight || hit.H != previousHeight) {
 			t.Fatal("sidebar items are not contiguous and equal in height")

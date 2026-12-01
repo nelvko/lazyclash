@@ -11,8 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
-// The subscription grid reserves all three detail rows. The overview uses the
-// same rows when populated and places its status directly below the name.
+// The subscription grid reserves all three detail rows.
 func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localizer, inner int, surface, originColor, status string) []string {
 	age := profileAge(info.UpdatedAt, now, locale)
 	subtitle := strings.TrimSpace(clean(info.Description))
@@ -32,24 +31,28 @@ func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localiz
 	}
 	allowance := profileCardPair(quota, expiry, inner)
 	footer := themed(cellCrop(status, inner), warning, surface, false)
-	if info.Quota != nil && info.Quota.TotalBytes > 0 {
-		barWidth := inner
+	barWidth := inner
+	if status != "" {
+		barWidth -= ansi.StringWidth(status) + 2
+	}
+	if bar := profileQuotaBar(info, barWidth); bar != "" {
 		if status != "" {
-			barWidth -= ansi.StringWidth(status) + 2
+			bar += "  " + footer
 		}
-		if barWidth >= 4 {
-			bar := progress.New(progress.WithWidth(barWidth), progress.WithoutPercentage(), progress.WithFillCharacters('━', '─'))
-			bar.FullColor, bar.EmptyColor = lipgloss.Color(success), lipgloss.Color(border)
-			total := info.Quota.TotalBytes
-			left := total - min(total, info.Quota.UsedBytes)
-			graph := bar.ViewAs(float64(left) / float64(total))
-			if status != "" {
-				graph += "  " + footer
-			}
-			footer = graph
-		}
+		footer = bar
 	}
 	return []string{themed(metadata, muted, surface, false), themed(allowance, text, surface, false), footer}
+}
+
+func profileQuotaBar(info app.ProfileInfo, width int) string {
+	if width < 4 || info.Quota == nil || info.Quota.TotalBytes <= 0 {
+		return ""
+	}
+	bar := progress.New(progress.WithWidth(width), progress.WithoutPercentage(), progress.WithFillCharacters('━', '─'))
+	bar.FullColor, bar.EmptyColor = lipgloss.Color(success), lipgloss.Color(border)
+	total := info.Quota.TotalBytes
+	left := total - min(total, info.Quota.UsedBytes)
+	return bar.ViewAs(float64(left) / float64(total))
 }
 
 // The right-hand value shares the card controls' right margin.

@@ -78,11 +78,12 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 						y := 0
 						for first := 0; first < 6; first += 2 {
 							left, right := body.cards[first], body.cards[first+1]
-							wantHeight := max(len(renders[strings.TrimPrefix(left.ID, "overview.card.")](o, left.W).lines),
-								len(renders[strings.TrimPrefix(right.ID, "overview.card.")](o, right.W).lines))
+							options := o
 							if first == 2 || first == 4 {
-								wantHeight = 9
+								options.overviewCardHeight = overviewSummaryHeight
 							}
+							wantHeight := max(len(renders[strings.TrimPrefix(left.ID, "overview.card.")](options, left.W).lines),
+								len(renders[strings.TrimPrefix(right.ID, "overview.card.")](options, right.W).lines))
 							if left.X != 0 || right.X != left.W+2 || width-left.W-right.W-2 != width%2 || left.W != right.W || left.H != right.H || left.H != wantHeight || left.Y != y || right.Y != y {
 								t.Fatalf("paired cards lost equal dimensions or aligned edges: %+v / %+v at y=%d", left, right, y)
 							}
@@ -141,7 +142,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 	}
 }
 
-func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
+func TestOverviewMiddleRowsMatchTheirTallerCard(t *testing.T) {
 	base := dashboardOptions{Locale: i18n.New(i18n.Chinese), websites: app.DefaultWebsites(), Snapshot: app.Snapshot{
 		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 		Mode: app.ModeStatus{Desired: "rule", Actual: "rule"},
@@ -154,9 +155,10 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 		if len(layout.cards) != 7 {
 			t.Fatalf("got %d overview cards", len(layout.cards))
 		}
-		for _, c := range layout.cards[2:6] {
-			if c.H != 9 {
-				t.Errorf("width %d: %s height %d, want 9", width, c.ID, c.H)
+		for _, i := range []int{2, 4} {
+			left, right := layout.cards[i], layout.cards[i+1]
+			if left.H != right.H || left.Y != right.Y || left.H > overviewSummaryHeight {
+				t.Errorf("width %d: uneven or oversized row: %+v, %+v", width, left, right)
 			}
 		}
 		return layout
@@ -186,11 +188,10 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 			t.Fatalf("activation command left its visible target: %+v", activation)
 		}
 	})
-	t.Run("long route and IP details keep the traffic chart in place", func(t *testing.T) {
+	t.Run("long route and IP details keep endpoints in the grid", func(t *testing.T) {
 		for _, lang := range []string{i18n.Chinese, i18n.English} {
 			o := base
 			o.Locale = i18n.New(lang)
-			trafficY := checkRows(t, o, 90).cards[6].Y
 			for i := range 8 {
 				o.Snapshot.Groups = append(o.Snapshot.Groups, mihomo.Group{
 					Name: fmt.Sprintf("Selected group %02d", i), Now: fmt.Sprintf("Selected group %02d", i+1), Type: "Selector",
@@ -201,8 +202,8 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 				Country: "United Kingdom", Region: "Northern Ireland", City: "Belfast",
 				ISP: strings.Repeat("Example Network ", 5), ASN: "AS64500"}
 			layout := checkRows(t, o, 90)
-			if layout.cards[6].Y != trafficY || !hasAction(layout.targets, overviewRouteGroupTarget) {
-				t.Fatal("long content moved the traffic chart or hid the route group selector")
+			if !hasAction(layout.targets, overviewRouteGroupTarget) {
+				t.Fatal("long content hid the route group selector")
 			}
 			for _, action := range layout.targets {
 				if strings.HasSuffix(action.ID, ".page") {
@@ -218,7 +219,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 	t.Run("single column uses content height", func(t *testing.T) {
 		o := base
 		layout := overviewLayout(o, 89)
-		if network, sites, ip := layout.cards[2].H, layout.cards[4].H, layout.cards[5].H; network != 6 || sites != 6 || ip != 5 {
+		if network, sites, ip := layout.cards[2].H, layout.cards[4].H, layout.cards[5].H; network != 5 || sites != 6 || ip != 5 {
 			t.Fatalf("single-column heights: network %d, websites %d, waiting IP %d", network, sites, ip)
 		}
 		for len(o.websites) <= websiteCapacity(overviewInnerWidth(89)) {
@@ -401,10 +402,24 @@ func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
 				card := ansi.Strip(strings.Join(block.lines, "\n"))
 				profile := ansi.Strip(strings.Join(m.profileCard(2, width).lines, "\n"))
 				want := []string{info.Name, m.tr("profiles.updated_days", 40), "75 B / 100 B", "━", "─"}
+				if width == 56 && (!strings.Contains(profile, info.Description) || !strings.Contains(profile, expiry.Format(time.DateOnly))) {
+					t.Errorf("subscription detail card missing source or expiry:\n%s", profile)
+				}
+				if strings.Contains(card, info.Description) || strings.Contains(card, expiry.Format(time.DateOnly)) {
+					t.Errorf("overview unexpectedly displayed source description or future expiry:\n%s", card)
+				}
 				if width == 56 {
-					want = append(want, info.Description, expiry.Format(time.DateOnly))
-				} else if strings.Contains(card, expiry.Format(time.DateOnly)) {
-					t.Errorf("width %d: date displaced the remaining allowance:\n%s", width, card)
+					nameRow := ""
+					for _, row := range block.lines {
+						if strings.Contains(ansi.Strip(row), info.Name) {
+							nameRow = ansi.Strip(row)
+							break
+						}
+					}
+					if !strings.Contains(nameRow, m.tr("dashboard.profile.updatedAgo", m.tr("profiles.updated_days", 40))) ||
+						!strings.Contains(card, m.tr("dashboard.profile.remaining", "75 B / 100 B")) {
+						t.Errorf("missing summary labels or misplaced update age:\n%s", card)
+					}
 				}
 				for _, field := range want {
 					if !strings.Contains(card, field) || !strings.Contains(profile, field) {
@@ -562,8 +577,8 @@ func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
 					}
 				}
 				label := o.Locale.T(tc.label)
-				if len(rows) != 3 || rows[1] != o.Locale.T("dashboard.network.tun") ||
-					!strings.HasSuffix(rows[2], label) || tc.indicator != "" && rows[2] != tc.indicator+" "+label {
+				if len(rows) != 2 || !strings.HasPrefix(rows[1], o.Locale.T("dashboard.network.tun")) ||
+					!strings.HasSuffix(rows[1], label) || tc.indicator != "" && !strings.HasSuffix(rows[1], tc.indicator+" "+label) {
 					t.Fatalf("want one TUN status %q and indicator %q, got %q", label, tc.indicator, rows)
 				}
 

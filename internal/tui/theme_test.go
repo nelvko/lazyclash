@@ -188,8 +188,7 @@ func TestMarianaSidebarCurrentHoverAndFocusAreIndependent(t *testing.T) {
 		t.Fatal("current page lost its sidebar highlight or bold label")
 	}
 	labelTail := func(label string) string {
-		left := (sidebarWidth - ansi.StringWidth(label)) / 2
-		return cellPad(label, sidebarWidth-1-left)
+		return cellPad(label, sidebarWidth-2-sidebarInset)
 	}
 	if !strings.Contains(screen, themed(labelTail("Rules"), text, sidebarBackground, false)) {
 		t.Fatal("persistent hover lost its text emphasis or changed the sidebar background")
@@ -207,7 +206,8 @@ func TestMarianaSidebarCurrentHoverAndFocusAreIndependent(t *testing.T) {
 	}
 	o.Width, o.Height, o.SidebarOpen, o.PlainButtons = 80, 24, true, false
 	popup, _, _ := renderDashboard(o)
-	if !strings.Contains(popup, themed(labelTail("Rules"), text, hoverBackground, false)) {
+	drawerLabelX := (sidebarWidth - ansi.StringWidth("Rules")) / 2
+	if !strings.Contains(popup, themed(cellPad("Rules", sidebarWidth-1-drawerLabelX), text, hoverBackground, false)) {
 		t.Fatal("compact menu lost its hover surface")
 	}
 }

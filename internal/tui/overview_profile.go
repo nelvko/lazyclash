@@ -11,33 +11,57 @@ func overviewProfileCard(o dashboardOptions, width int) dashboardBlock {
 	s := &o.Snapshot
 	inner := overviewInnerWidth(width)
 	name := snapshotProfileName(*s, s.Applied, o.Locale)
-	lines := []string{overviewHeading(o, clean(name))}
+	content := overviewTextBlock([]string{overviewHeading(o, cellCrop(clean(name), inner))}, inner)
 	heading := overviewLabelControl(o, inner, overviewHeading(o, tr("dashboard.profile.title")), overviewControlButton{
 		id: "card.profiles", label: tr("dashboard.overview.profilesAction"), enabled: !o.Busy,
 	}, buttonText)
 	if s.Applied == "" {
-		return overviewEmptyPanel(o, width, heading, overviewTextBlock(lines, inner), 1)
+		return overviewEmptyPanel(o, width, heading, content, 1)
 	}
 	info := snapshotProfileDetails(s, s.Applied)
+	now := o.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if info != nil {
+		if age := profileAge(info.UpdatedAt, now, o.Locale); age != "" {
+			overviewTrailingDetail(&content, themed(tr("dashboard.profile.updatedAgo", age), muted, panel, o.Dim), inner)
+		}
+	}
+	var details []string
 	switch {
 	case !s.ConfigReady:
-		lines = append(lines, themed(tr("dashboard.profile.notApplied"), muted, panel, o.Dim))
+		details = append(details, themed(tr("dashboard.profile.notApplied"), muted, panel, o.Dim))
 	case info != nil:
 		if status := profileWarning(*info, s, o.Locale); status != "" {
-			lines = append(lines, themed(status, warning, panel, o.Dim))
+			details = append(details, themed(status, warning, panel, o.Dim))
 		}
 	}
-	content := overviewTextBlock(lines, inner)
 	if info != nil {
-		now := o.Now
-		if now.IsZero() {
-			now = time.Now()
-		}
-		for _, row := range profileCardDetails(*info, now, o.Locale, inner, panel, overviewAddressColor, "") {
-			if ansi.StringWidth(row) > 0 {
-				content.lines = append(content.lines, row)
+		quota, expiresAt := profileAllowance(*info)
+		if quota != "" {
+			details = append(details, themed(tr("dashboard.profile.remaining", quota), text, panel, o.Dim))
+			if bar := profileQuotaBar(*info, inner); bar != "" {
+				details = append(details, bar)
 			}
+		} else if source := profileOrigin(*info, o.Locale); source != "" {
+			details = append(details, themed(cellCrop(source, inner), muted, panel, o.Dim))
+		}
+		if expiresAt > 0 && now.Unix() >= expiresAt {
+			details = append(details, themed(tr("profiles.expired"), warning, panel, o.Dim))
 		}
 	}
+	content.append(overviewTextBlock(details, inner))
 	return overviewPanel(o, width, heading, content, nil)
+}
+
+// Add non-interactive metadata without extending the leading control’s hit target.
+func overviewTrailingDetail(body *dashboardBlock, detail string, width int) {
+	if len(body.lines) == 1 {
+		if right := width - ansi.StringWidth(detail); right >= ansi.StringWidth(body.lines[0])+2 {
+			body.lines[0] = cellPad(body.lines[0], right) + detail
+			return
+		}
+	}
+	body.append(overviewTextBlock([]string{detail}, width))
 }

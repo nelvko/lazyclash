@@ -15,8 +15,7 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 	heading := overviewLabelControl(o, inner, overviewHeading(o, tr("dashboard.overview.route")), action, buttonText)
 	bodyHeight := o.overviewPairedBodyHeight(heading)
 	panelWith := func(content dashboardBlock) dashboardBlock {
-		body := centerContentBlock(content, inner, len(content.lines))
-		return overviewPanel(o, width, heading, body, nil)
+		return overviewPanel(o, width, heading, content, nil)
 	}
 	if o.StateUnavailable {
 		return panelWith(overviewTextBlock([]string{themed(tr("dashboard.overview.selectionUnavailable"), muted, panel, o.Dim)}, inner))
@@ -91,9 +90,6 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 			route = notice(tr("dashboard.groups.empty"), muted)
 		}
 	}
-	if bodyHeight == 0 || len(content.lines)+len(route.lines) < bodyHeight {
-		content.blank()
-	}
 	content.append(route)
 	return panelWith(content)
 }
@@ -132,18 +128,14 @@ func (m *Model) openOverviewProxies() {
 	m.locateProxyGroup(index)
 }
 
-// Wrap between hops so each arrow stays with its destination. The card centers
-// the resulting rows and their hit regions together.
+// Wrap between hops so each arrow stays with its destination.
 func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bool, width, maxRows int) dashboardBlock {
 	name := clean(group.Name)
 	row := themed(cellCrop(name, width), text, panel, o.Dim)
 	var block dashboardBlock
-	trailing := ""
 	if canChoose {
-		// Balance the popup's keyboard-focus gutter on the right of this row.
 		gutter := min(dropdownGutter, max(0, width-1))
 		marker := strings.Repeat(" ", gutter)
-		trailing = strings.Repeat(" ", min(gutter, max(0, width-gutter-3)))
 		expanded := o.OpenDropdown == overviewRouteGroupTarget
 		focused := o.Focus == overviewRouteGroupTarget || expanded
 		if focused && gutter > 0 {
@@ -153,7 +145,7 @@ func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bo
 		if expanded {
 			arrow = "▴"
 		}
-		labelWidth := width - gutter - len(trailing) - 2
+		labelWidth := width - gutter - 2
 		row = themed(marker, focus, panel, o.Dim)
 		if labelWidth > 0 {
 			label := lipgloss.NewStyle().Underline(focused || o.Hover == overviewRouteGroupTarget).Render(cellCrop(name, labelWidth))
@@ -162,9 +154,7 @@ func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bo
 		row += themed(arrow, accent, panel, o.Dim)
 		block.targets = []hitRegion{{ID: overviewRouteGroupTarget, W: ansi.StringWidth(row), H: 1}}
 		if expanded {
-			row += trailing
 			block.lines = []string{row}
-			block.targets[0].W = ansi.StringWidth(row)
 			return block
 		}
 	}
@@ -183,14 +173,14 @@ func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bo
 		}
 		hop := themed("→ ", muted, panel, o.Dim) + themed(value, color, panel, o.Dim)
 		lastHop = hop
-		if ansi.StringWidth(row)+1+ansi.StringWidth(hop)+len(trailing) > width {
-			block.lines = append(block.lines, row+trailing)
-			row, trailing = cellCrop(hop, width), ""
+		if ansi.StringWidth(row)+1+ansi.StringWidth(hop) > width {
+			block.lines = append(block.lines, row)
+			row = cellCrop(hop, width)
 		} else {
 			row += " " + hop
 		}
 	}
-	block.lines = append(block.lines, row+trailing)
+	block.lines = append(block.lines, row)
 	if maxRows > 0 && len(block.lines) > maxRows {
 		// Preserve the first row (including the complete group trigger) and the
 		// observed endpoint. Only intermediate hops are omitted.
