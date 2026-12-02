@@ -110,6 +110,7 @@ func testApp(t *testing.T) (*App, *fakeService) {
 	a.CheckPorts = func(string, int) error { return nil }
 	a.ProbeProxy = func(context.Context, int) error { return nil }
 	a.ProbeUDP = func(int, []int) bool { return true }
+	a.controlClient = fixtureControlClient(a)
 	a.Download = func(ctx context.Context, dest string, progress func(string)) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -129,6 +130,19 @@ func testApp(t *testing.T) (*App, *fakeService) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header), Request: r}, nil
 	})}
 	return a, s
+}
+
+func fixtureControlClient(a *App) func(manifest) mihomo.Client {
+	return func(m manifest) mihomo.Client {
+		return mihomo.Client{BaseURL: "http://" + fixtureControllerAddress(m), Secret: m.Secret, HTTP: a.HTTP}
+	}
+}
+
+func fixtureControllerAddress(m manifest) string {
+	if m.Controller != "" {
+		return m.Controller
+	}
+	return "127.0.0.1:9097"
 }
 func installedApp(t *testing.T) (*App, *fakeService) {
 	t.Helper()

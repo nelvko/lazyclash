@@ -63,6 +63,9 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 			api = tr("cli.status.available")
 		}
 		row("cli.status.api", api)
+		if s.ControlSocket != "" {
+			row("access.controlSocket", s.ControlSocket)
+		}
 		if s.AppliedName != "" {
 			row("cli.status.profile", s.AppliedName)
 		}
@@ -99,7 +102,7 @@ func diagnose(w io.Writer, locale i18n.Localizer, s app.Snapshot) error {
 		return diagnostic.New("diagnostic.cli.service_failed", "Mihomo service failed: %s (exit %d); inspect the systemd journal", safe(s.Service.Result), s.Service.ExitCode)
 	}
 	if s.Service.Active && s.APIError != "" {
-		return diagnostic.New("diagnostic.cli.api_unavailable", "Mihomo is running but the control API is unavailable: %s. Check the controller address and port in Settings.", safe(locale.Diagnostic(s.APIError, s.APIDiagnostic)))
+		return diagnostic.New("diagnostic.cli.api_unavailable", "Mihomo is running but the local control API is unavailable: %s", safe(locale.Diagnostic(s.APIError, s.APIDiagnostic)))
 	}
 	if s.Capabilities.Scope == "user" && s.Installed {
 		switch {

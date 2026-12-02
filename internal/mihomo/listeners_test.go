@@ -109,7 +109,7 @@ func TestMihomoAdditionalListenerIntegration(t *testing.T) {
 		return l.Addr().(*net.TCPAddr).Port
 	}
 	controller := fmt.Sprintf("127.0.0.1:%d", reserve())
-	opts := ListenerOptions{HTTPSAddress: fmt.Sprintf("127.0.0.1:%d", reserve()), HTTPPort: reserve(), SOCKSPort: reserve(), CertificatePath: "api.crt", PrivateKeyPath: "api.key", UnixSocket: "control.sock", AllowedOrigins: "https://panel.example", DoHPath: "/dns-query"}
+	opts := ListenerOptions{HTTPSAddress: fmt.Sprintf("127.0.0.1:%d", reserve()), HTTPPort: reserve(), SOCKSPort: reserve(), CertificatePath: "api.crt", PrivateKeyPath: "api.key", AllowedOrigins: "https://panel.example", DoHPath: "/dns-query"}
 	const secret = "synthetic-access-fixture"
 	config, err := Build(BuildOptions{Base: []byte(DefaultProfile), Controller: controller, Secret: secret, Listeners: opts})
 	if err != nil {

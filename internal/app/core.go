@@ -123,10 +123,11 @@ func (a *App) prepareInstallLocked(ctx context.Context, release mihomo.Release, 
 	final := filepath.Join(a.Home, "installation")
 	if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
 		p.guard = "absent"
+		block(a.checkControlSocketLength())
 		if a.Service != nil {
 			block(a.Service.Available(ctx))
 		}
-		if err := a.checkPorts(manifest{Controller: "127.0.0.1:9097", Port: 7897}); err != nil {
+		if err := a.checkPorts(manifest{Port: 7897}); err != nil {
 			p.Warnings = append(p.Warnings, "Default runtime ports are unavailable. Installation keeps the service stopped; change ports in Settings before starting it.")
 		}
 	} else if err != nil {
@@ -152,7 +153,7 @@ func (a *App) prepareInstallLocked(ctx context.Context, release mihomo.Release, 
 				state = status.State
 				p.ServiceActive = status.Active
 				if err == nil && status.Active && p.BlockedReason == "" {
-					p.RunningVersion, err = a.client(m).Version(ctx)
+					p.RunningVersion, err = a.client(m, status.PID).Version(ctx)
 					if err != nil {
 						p.Warnings = append(p.Warnings, "Running service version is unavailable; the running process will be left untouched")
 					}
@@ -454,7 +455,7 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 		if err := a.restartReady(ctx, m); err != nil {
 			return diagnostic.New("diagnostic.upgrade.restart", "new Mihomo failed to restart; attempting rollback: %w", err)
 		}
-		running, err := a.client(m).Version(ctx)
+		running, err := a.client(m, 0).Version(ctx)
 		if err != nil {
 			return err
 		}
@@ -603,7 +604,7 @@ func (a *App) recoverCore(ctx context.Context) error {
 			if err := a.restartReady(ctx, old); err != nil {
 				return diagnostic.New("diagnostic.upgrade.rollbackRestart", "previous Mihomo files restored, but service recovery failed; rollback journal retained: %w", err)
 			}
-			running, err := a.client(old).Version(ctx)
+			running, err := a.client(old, 0).Version(ctx)
 			if err != nil {
 				return err
 			}

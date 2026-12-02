@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -19,6 +19,12 @@ type Client struct {
 	BaseURL string
 	Secret  string
 	HTTP    *http.Client
+	// UnixSocket selects a Unix connection for local HTTP requests and streams.
+	UnixSocket  string
+	readSession *http.Client
+	// VerifyUnixPeer can check the identity of each connected Unix peer before
+	// sending a request or WebSocket handshake.
+	VerifyUnixPeer func(context.Context, *net.UnixConn) error
 	// StreamReady runs once after a WebSocket handshake succeeds, including
 	// quiet log streams. The callback must return promptly and is separate
 	// from data delivery; connecting never invents a metric or log event.
@@ -32,64 +38,43 @@ type Group struct {
 	All  []string `json:"all"`
 }
 
-// open keeps buffered requests and streaming samples on the same authenticated,
-// local-only transport. The returned body owns the private transport cleanup.
 func (c Client) open(ctx context.Context, method, path string, body []byte) (io.ReadCloser, error) {
-	base, err := url.Parse(c.BaseURL)
-	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") {
-		return nil, diagnostic.New("diagnostic.api.controllerURL", "invalid local controller URL")
+	if c.readSession != nil && method == http.MethodGet {
+		return c.openHTTP(ctx, c.readSession, method, unixControllerURL+path, body)
 	}
-	base.Host, err = ControllerTarget(base.Host)
+	base, client, err := c.controllerHTTP(false)
 	if err != nil {
 		return nil, err
 	}
-	cl := &http.Client{Timeout: 5 * time.Second}
-	if c.HTTP != nil {
-		*cl = *c.HTTP
-	}
-	if cl.Timeout <= 0 {
-		cl.Timeout = 5 * time.Second
-	}
-	transport := cl.Transport
-	if transport == nil {
-		transport = http.DefaultTransport
-	}
-	closeIdle := func() {}
-	if tr, ok := transport.(*http.Transport); ok {
-		tr = tr.Clone()
-		tr.Proxy = nil
-		transport = tr
-		closeIdle = tr.CloseIdleConnections
-	}
-	cl.Transport = transport
-	// Never follow redirects: the bearer token belongs to this local listener.
-	cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(base.String(), "/")+path, bytes.NewReader(body))
+	response, err := c.openHTTP(ctx, client, method, base+path, body)
 	if err != nil {
-		closeIdle()
+		client.CloseIdleConnections()
+		return nil, err
+	}
+	return apiBody{ReadCloser: response, closeIdle: client.CloseIdleConnections}, nil
+}
+
+func (c Client) openHTTP(ctx context.Context, client *http.Client, method, url string, body []byte) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
+	if err != nil {
 		return nil, diagnostic.New("diagnostic.api.request", "cannot construct local controller request")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Secret)
+	c.authorize(req.Header)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := cl.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
-		closeIdle()
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, diagnostic.New("diagnostic.api.unreachable", "cannot reach local Mihomo API; check the service and controller port")
+		return nil, c.controllerError(ctx, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		_ = resp.Body.Close()
-		closeIdle()
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 			return nil, &apiHTTPError{status: resp.StatusCode, err: diagnostic.New("diagnostic.api.httpCredentials", "Mihomo API returned HTTP %d; verify the managed listener and credentials", resp.StatusCode)}
 		}
 		return nil, &apiHTTPError{status: resp.StatusCode, err: diagnostic.New("diagnostic.api.http", "Mihomo API returned HTTP %d", resp.StatusCode)}
 	}
-	return apiBody{ReadCloser: resp.Body, closeIdle: closeIdle}, nil
+	return resp.Body, nil
 }
 
 // apiHTTPError preserves the response status without exposing its untrusted body.

@@ -47,7 +47,7 @@ TUI 默认打开概览。在「设置 → 常规 → 启动页面」可选择任
 
 查询期间显示「正在查询 Mihomo 版本…」。查询失败后，可选择「更改下载方式」「填写内核路径」或「重试」。更改并保存下载方式后会重新查询版本。选择「填写内核路径」会直接聚焦「绝对路径」输入框，可填写本地 Mihomo 可执行文件的位置。
 
-内核安装结果保留在原卡内。左侧的 **查看概览** 直接显示常规概览，内核保持停止。右侧的 **启动内核** 启动服务，确认运行后进入概览。启动失败时，结果卡显示原因，可再次尝试。尚未选用订阅时，概览显示「未使用订阅」。代理端口、控制端口、已选择的代理模式和已授权的 TUN 设置属于本机实例，切换订阅后继续生效。
+内核安装结果保留在原卡内。左侧的 **查看概览** 直接显示常规概览，内核保持停止。右侧的 **启动内核** 启动服务，确认运行后进入概览。启动失败时，结果卡显示原因，可再次尝试。尚未选用订阅时，概览显示「未使用订阅」。代理监听、外部控制、已选择的代理模式和已授权的 TUN 设置属于本机实例，切换订阅后继续生效。
 
 - `i` 或首页 **下载并安装 / Download and install**：未安装时聚焦概览安装区，共用版本检查功能查询最新稳定版；点击 **下载并安装** 后执行预检和安装，无需再选择唯一支持的内核或重复确认首次安装。已安装时进入管理页。
 - `b`：直接打开本地可执行文件安装选项，点击安装后检查版本并执行预检。
@@ -220,7 +220,7 @@ eval "$(lazyclash shell env)"
 eval "$(lazyclash shell env --unset)" # 手动清理；配置损坏时仍可输出
 ```
 
-默认服务名为 `lazyclash-mihomo.service`，user/system manager 各自管理，不共享配置或安装记录。API 默认 `127.0.0.1:9097`、mixed 默认 `127.0.0.1:7897`；并存实例须调整端口，冲突时不会停止其他服务腾位置。API 密钥自动生成和注入，状态不输出密钥。服务 stdout/stderr 丢弃，避免 provider URL 凭据进入 journal；退出原因通过 systemd Result、退出状态和重启计数查询。
+默认服务名为 `lazyclash-mihomo.service`，user/system manager 各自管理。CLI 和 TUI 通过各实例的私有 Unix socket `installation/runtime/control.sock` 控制 Mihomo。外部 HTTP(S) 控制默认关闭，可在设置中按需启用并使用实例的 API 密钥。mixed 默认 `127.0.0.1:7897`，并存实例需分别配置代理端口，发生冲突时会保留其他服务。服务丢弃 stdout/stderr，避免 provider URL 凭据进入 journal。退出原因通过 systemd Result、退出状态和重启计数查询。
 
 普通用户默认数据目录为 `$XDG_DATA_HOME/lazyclash`（或 `~/.local/share/lazyclash`），可用 `LAZYCLASH_HOME` 和 `LAZYCLASH_SERVICE` 隔离实例。root 使用独立的 `/var/lib/lazyclash/lazyclash-mihomo`，忽略这两个用户环境变量及 XDG 数据目录。系统数据及祖先必须受 root 保护，且不能位于 unit 沙箱隐藏的 `/tmp`、`/var/tmp`、`/home`、`/root`、`/run/user` 下；仅运行缓存由专用服务账号写入。配置、原始订阅、偏好与恢复记录按必要权限私密保存。进程锁等待可取消，锁文件不删除；检测到外来文件、unit/drop-in 或归属变化时保留现场并报错。
 

@@ -39,6 +39,7 @@ type App struct {
 	Version         func(context.Context, string) (string, error)
 	Validate        func(context.Context, string, string, string) error
 	HTTP            *http.Client
+	controlClient   func(manifest) mihomo.Client
 	CheckPorts      func(controller string, mixedPort int) error
 	ProbeProxy      func(context.Context, int) error
 	ProbeUDP        func(int, []int) bool

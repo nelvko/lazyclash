@@ -251,6 +251,10 @@ func existingDir(path string) error {
 // installationTree identifies the exact files produced before publishing an
 // install. Recovery preserves the whole tree when later user changes appear.
 func installationTree(base string) (map[string]string, error) {
+	return installationTreeWithSocket(base, nil)
+}
+
+func installationTreeWithSocket(base string, staleSocket fs.FileInfo) (map[string]string, error) {
 	tree := make(map[string]string)
 	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -288,6 +292,12 @@ func installationTree(base string) (map[string]string, error) {
 				return err
 			}
 			tree[rel] = "file:" + hash
+		case staleSocket != nil && rel == filepath.Join("runtime", mihomo.ControlSocketName) && entry.Type()&os.ModeSocket != 0:
+			info, err := entry.Info()
+			if err != nil || !os.SameFile(info, staleSocket) {
+				return diagnostic.New("diagnostic.settings.socketOccupied", "the Unix socket path already exists and does not belong to this listener")
+			}
+			tree[rel] = "control socket"
 		default:
 			return diagnostic.New("diagnostic.installation.regularFiles", "installation contains a non-regular file")
 		}

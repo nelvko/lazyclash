@@ -31,7 +31,7 @@ func TestRunningLoopbackPortUsesLiveBindingAndFilters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cfg, err := a.client(m).Configuration(t.Context())
+			cfg, err := a.client(m, 0).Configuration(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}

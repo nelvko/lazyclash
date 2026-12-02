@@ -27,7 +27,7 @@ func observeActiveRefresh(t *testing.T, a *App, svc *fakeService, server *httpte
 	a.Service = &proxyPIDService{fakeService: svc, pid: 100}
 	reloads := 0
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != m.Controller {
+		if r.URL.Host != fixtureControllerAddress(m) {
 			if server == nil || "http://"+r.URL.Host != server.URL || r.Header.Get("Authorization") != "" {
 				t.Fatal("unexpected subscription request")
 			}

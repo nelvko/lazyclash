@@ -23,6 +23,7 @@ func TestRuntimeIntentSurvivesNewControllerAndShowsDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened.Service, reopened.HTTP = s, a.HTTP
+	reopened.controlClient = fixtureControlClient(reopened)
 	snap, err := reopened.Snapshot(t.Context())
 	if err != nil || !snap.Desired.Known || !snap.Desired.Running || snap.Operation.State != "complete" || !snap.Service.Active {
 		t.Fatalf("reopen: %+v %v", snap, err)

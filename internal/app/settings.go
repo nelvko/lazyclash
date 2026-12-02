@@ -71,6 +71,9 @@ func (a *App) GetRuntimeSettings(ctx context.Context) (RuntimeSettings, error) {
 }
 
 func (s RuntimeSettings) controller() string {
+	if s.ControllerPort == 0 {
+		return ""
+	}
 	host := s.ControllerHost
 	if host == "" {
 		host = "127.0.0.1"
@@ -185,11 +188,14 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	if status.State == "activating" || status.State == "deactivating" || status.State == "reloading" {
 		return plan, m, target, nil, diagnostic.New("diagnostic.settings.serviceChanging", "service is changing state; wait and review the port settings again")
 	}
-	controller, err := mihomo.ResolveController(ctx, proposed.controller())
-	if err != nil {
-		return plan, m, target, nil, err
+	controller, host := "", ""
+	if address := proposed.controller(); address != "" {
+		controller, err = mihomo.ResolveController(ctx, address)
+		if err != nil {
+			return plan, m, target, nil, err
+		}
+		host, _, _ = net.SplitHostPort(controller)
 	}
-	host, _, _ := net.SplitHostPort(controller)
 	proposed.ControllerHost = host
 	if host == "127.0.0.1" {
 		proposed.ControllerHost = ""
@@ -232,7 +238,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 		plan.Proposed.ProxyUserCount = len(users)
 	}
 	if plan.Changed {
-		if err := a.checkListenerFiles(ctx, m, proposed); err != nil {
+		if err := a.checkListenerFiles(ctx, proposed); err != nil {
 			return plan, m, target, nil, err
 		}
 		if err := checkRuntimePorts(ctx, m, proposed, status.Active); err != nil {
@@ -323,7 +329,7 @@ func (a *App) ApplyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 		if fresh.guard != plan.guard {
 			return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 		}
-		controller := net.JoinHostPort(fresh.ControllerHost, strconv.Itoa(fresh.Proposed.ControllerPort))
+		controller := fresh.Proposed.controller()
 		if !fresh.Changed {
 			result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controller}
 			return nil
@@ -390,7 +396,7 @@ func (a *App) ApplyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 				return rollback(errors.Join(diagnostic.New("diagnostic.settings.stopRequired", "managed service did not stop before changing ports"), err))
 			}
 		}
-		if err := a.checkListenerFiles(ctx, oldManifest, fresh.Proposed); err != nil {
+		if err := a.checkListenerFiles(ctx, fresh.Proposed); err != nil {
 			return rollback(err)
 		}
 		if err := checkRuntimePorts(ctx, m, fresh.Proposed, false); err != nil {
@@ -403,7 +409,7 @@ func (a *App) ApplyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 			if err := a.restartReady(ctx, m); err != nil {
 				return rollback(err)
 			}
-			if err := a.client(m).ConfirmProxyPorts(ctx, changedProxyPorts(oldManifest, m)); err != nil {
+			if err := a.client(m, 0).ConfirmProxyPorts(ctx, changedProxyPorts(oldManifest, m)); err != nil {
 				return rollback(err)
 			}
 		}

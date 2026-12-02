@@ -20,7 +20,7 @@ func (a *App) StreamLogs(ctx context.Context, emit func(mihomo.LogEntry)) error 
 	}
 	var before RuntimeSnapshot
 	var client mihomo.Client
-	var identity string
+	var identity runtimeIdentity
 	err := a.locked(ctx, func() error {
 		var err error
 		before, client, identity, err = a.inspectRuntimeLocked(ctx)
@@ -55,7 +55,7 @@ func (a *App) StreamLogs(ctx context.Context, emit func(mihomo.LogEntry)) error 
 			if err != nil || current.State != "ready" {
 				return diagnostic.New("diagnostic.logs.stopped", "Core stopped or service ownership became unavailable; reconnect logs")
 			}
-			if identity != currentID || before.Service.PID != current.Service.PID {
+			if identity != currentID {
 				return diagnostic.New("diagnostic.logs.changed", "Core changed while observing logs; reconnect to the current core")
 			}
 			return nil

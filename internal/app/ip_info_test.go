@@ -96,7 +96,7 @@ func TestRuntimeProxyURLSelectsEnabledListener(t *testing.T) {
 			AllowLAN: true, BindAddress: "[::]", HTTPPort: tc.http, SOCKSPort: tc.socks,
 		}}
 		serveConfigReadback(a, fmt.Sprintf(`{"mixed-port":%d,"port":%d,"socks-port":%d}`, tc.mixed, tc.http, tc.socks))
-		proxy, err := runtimeProxyURL(t.Context(), m, a.client(m))
+		proxy, err := runtimeProxyURL(t.Context(), m, a.client(m, 0))
 		if tc.want == "" {
 			if err == nil || proxy != nil {
 				t.Fatal("lookup accepted disabled proxy listeners")

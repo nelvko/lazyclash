@@ -17,7 +17,7 @@ lazyclash 在 Linux/systemd 上提供两个独立作用域：普通用户管理�
 | 注销后运行 | 需要明确启用 linger | 不依赖登录会话和 linger |
 | 自启动 | 显式 enable 当前 user unit | 显式 enable 当前 system unit |
 
-默认服务名均为 `lazyclash-mihomo`。同名 user/system unit 属于不同 manager，配置、密钥和安装记录互不共享。普通代理可并存，但监听端口必须不同；发现端口占用时报告，不停止其他实例。loopback TCP 监听本身没有用户隔离语义。
+默认服务名均为 `lazyclash-mihomo`。同名 user/system unit 属于不同 manager，各用自己的配置、密钥、安装记录和 `installation/runtime/control.sock`。运行目录由内核账户持有，权限为 `0700`。root 可进入系统实例的运行目录，同一 UID 的进程可进入对应的用户实例目录。CLI 和 TUI 会通过 Unix 对端凭据核对连接来自本实例的内核主进程。并存实例仍需为代理和显式启用的外部控制分配各自的监听端口。发现端口占用时会报告并保留其他实例。
 
 管理器预检只确认当前 scope 的 systemd 可访问，`SystemState=degraded` 不会阻止安装。属性查询读取带名称的输出，不依赖 `--value`；服务名必须明确返回 `LoadState=not-found` 才视为空闲。系统管理器连接失败不会提示用户会话或 `XDG_RUNTIME_DIR`。这些查询已修正旧版工具的选项问题，但 systemd 219 的完整安装、unit 与生命周期尚未实测，版本范围及实际验证见 [验证说明](verification.md)。
 

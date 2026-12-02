@@ -142,7 +142,7 @@ cleanup_linux() {
 import json, socket, sys
 from pathlib import Path
 extra = Path(sys.argv[1])
-ports = {9097, 7897}
+ports = {7897}
 if extra.exists():
     ports.update(json.loads(extra.read_text()))
 if sys.argv[2]:
@@ -173,17 +173,15 @@ PY
 [[ $(systemctl --user show "$service_name.service" --property=LoadState --value) == not-found ]]
 python3 - <<'PY'
 import socket
-for port in (9097, 7897):
-    for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
-        s = socket.socket(socket.AF_INET, kind)
+port = 7897
+for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+    with socket.socket(socket.AF_INET, kind) as sock:
         if kind == socket.SOCK_STREAM:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            s.bind(("127.0.0.1", port))
+            sock.bind(("127.0.0.1", port))
         except OSError:
             raise SystemExit("Test port conflict: %d; no process was stopped" % port)
-        finally:
-            s.close()
 print("Port and unit conflict preflight passed")
 PY
 trap cleanup_linux EXIT
@@ -301,7 +299,7 @@ python3 - "$work/default-ports-blocked" <<'PY' &
 from pathlib import Path
 import signal, socket, sys
 held = []
-for port, kind in ((7897, socket.SOCK_STREAM), (9097, socket.SOCK_STREAM), (7897, socket.SOCK_DGRAM)):
+for port, kind in ((7897, socket.SOCK_STREAM), (7897, socket.SOCK_DGRAM)):
     sock = socket.socket(socket.AF_INET, kind)
     if kind == socket.SOCK_STREAM:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

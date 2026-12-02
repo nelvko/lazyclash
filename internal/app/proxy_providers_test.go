@@ -239,20 +239,23 @@ func TestProxyProviderReadAndUpdateCancellationReleaseRequests(t *testing.T) {
 
 func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *testing.T) {
 	for _, phase := range []string{"read", "discovery", "update"} {
-		for _, change := range []string{"process", "installation", "generation", "ownership", "stop"} {
+		for _, change := range []string{"process", "reused PID", "installation", "generation", "ownership", "stop"} {
 			t.Run(phase+"/"+change, func(t *testing.T) {
 				a, svc := installedApp(t)
 				svc.active = true
 				var changed atomic.Bool
 				if change == "ownership" {
 					a.Service = rulesOwnerService{Services: svc, changed: &changed}
-				} else if change == "process" {
+				} else if change == "process" || change == "reused PID" {
 					a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) {
-						pid := 101
+						status := service.Status{Active: true, State: "active", PID: 101, StartTimestampMonotonic: 10}
 						if changed.Load() {
-							pid = 202
+							status.StartTimestampMonotonic = 20
+							if change == "process" {
+								status.PID = 202
+							}
 						}
-						return service.Status{Active: true, State: "active", PID: pid}, ctx.Err()
+						return status, ctx.Err()
 					}}
 				}
 				started, release := make(chan struct{}), make(chan struct{})
@@ -302,7 +305,7 @@ func TestProxyProviderOperationsRejectChangedCoreWithoutHoldingServiceLock(t *te
 					changeErr = a.Control(ctx, "stop")
 				} else {
 					changeErr = a.locked(ctx, func() error {
-						if change == "process" || change == "ownership" {
+						if change == "process" || change == "reused PID" || change == "ownership" {
 							changed.Store(true)
 							return nil
 						}

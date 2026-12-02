@@ -35,7 +35,7 @@ func (a *App) buildContext() (manifest, bool, error) {
 func (a *App) buildTarget() (manifest, string, error) {
 	m, target, err := a.load()
 	if errors.Is(err, os.ErrNotExist) {
-		return manifest{Controller: "127.0.0.1:9097", Secret: "structure-validation-only", Port: 7897}, "", nil
+		return manifest{Secret: "structure-validation-only", Port: 7897}, "", nil
 	}
 	return m, target, err
 }

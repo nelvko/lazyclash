@@ -3,6 +3,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -164,5 +166,50 @@ func TestUDPReadinessRequiresTheManagedProcessSocket(t *testing.T) {
 	_ = udp.Close()
 	if processHasUDPListeners(os.Getpid(), ports) {
 		t.Fatal("closed UDP listener reported ready")
+	}
+}
+
+func TestExternalTCPReadinessRequiresTheManagedProcessSocket(t *testing.T) {
+	for _, address := range []string{"127.0.0.1:0", "[::1]:0", "0.0.0.0:0", "[::]:0"} {
+		t.Run(address, func(t *testing.T) {
+			listener, err := net.Listen("tcp", address)
+			if err != nil {
+				t.Skipf("address unavailable: %v", err)
+			}
+			defer listener.Close()
+			host, _, _ := net.SplitHostPort(address)
+			_, port, _ := net.SplitHostPort(listener.Addr().String())
+			bind := net.JoinHostPort(host, port)
+			if !processOwnsTCPListener(os.Getpid(), bind) || processOwnsTCPListener(os.Getppid(), bind) {
+				t.Fatal("readiness did not distinguish TCP socket owners")
+			}
+		})
+	}
+}
+
+func TestControlSocketWhileServiceIsActivating(t *testing.T) {
+	a := &App{Home: t.TempDir()}
+	socket := a.controlSocket()
+	if err := os.MkdirAll(filepath.Dir(socket), 0700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	svc := &profileLifecycleService{status: service.Status{State: "activating", PID: os.Getpid()}}
+	a.Service = svc
+	if err := a.checkControlSocket(t.Context()); err != nil {
+		t.Fatalf("managed socket during systemd start-post: %v", err)
+	}
+	svc.status.PID = os.Getppid()
+	if err := a.checkControlSocket(t.Context()); err == nil {
+		t.Fatal("accepted a socket owned by a different process")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := a.checkControlSocket(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("socket check after cancellation: %v", err)
 	}
 }

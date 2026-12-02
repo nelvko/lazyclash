@@ -186,6 +186,10 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 	}
 	m.accessSection(d, m.tr("access.baseSection"), "")
 	pair("ports.address", "ports.secret")
+	if m.snapshot.ControlSocket != "" {
+		d.line(themed(m.tr("access.controlSocket"), muted, modalBackground, false))
+		d.line(themed(clean(m.snapshot.ControlSocket), text, modalBackground, false))
+	}
 	if section("ports.tlsSection") {
 		appendAccessFields(d, 0, field("ports.https", d.width))
 		appendAccessFields(d, 0, field("ports.cert", d.width))
@@ -201,8 +205,6 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 		d.control("ports.private", check+m.tr("access.private"), p.focus)
 	}
 	if section("ports.advancedSection") {
-		appendAccessFields(d, 0, field("ports.unix", d.width))
-		d.pair(m.tr("access.pipe"), m.tr("access.windowsOnly"))
 		pair("ports.mark", "ports.doh")
 		d.line(themed(m.tr("access.localHint"), muted, modalBackground, false))
 	}

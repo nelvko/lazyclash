@@ -87,7 +87,7 @@ func (a *App) SetTUN(ctx context.Context, enabled bool) error {
 		}
 		if m.TUN == enabled {
 			if status.Active {
-				cfg, err := a.client(m).Configuration(ctx)
+				cfg, err := a.client(m, status.PID).Configuration(ctx)
 				if err != nil {
 					return fmt.Errorf("cannot confirm the running TUN state: %w", err)
 				}
@@ -134,7 +134,7 @@ func (a *App) SetTUN(ctx context.Context, enabled bool) error {
 		if err != nil {
 			return err
 		}
-		if observed.Active != status.Active || observed.State != status.State || observed.PID != status.PID {
+		if observed.Active != status.Active || observed.State != status.State || profileProcess(observed) != profileProcess(status) {
 			return fmt.Errorf("service changed while validating TUN; retry")
 		}
 		p := pending{Old: old, New: next, Active: status.Active, OldGuard: oldGuard, NewGuard: newGuard, TUNChange: &tunTransition{Old: m.TUN, New: enabled}}
@@ -229,6 +229,9 @@ func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 	lifecycle := service.TUNLifecycle{Home: a.Home, Name: a.Name, InstanceID: m.ID, Enabled: m.TUN}
 	switch action {
 	case "prepare":
+		if err := a.checkControlSocket(ctx); err != nil {
+			return err
+		}
 		return lifecycle.Prepare(ctx)
 	case "ready":
 		if err := lifecycle.Ready(ctx); err != nil {
@@ -257,7 +260,7 @@ func (a *App) waitTUNAPI(ctx context.Context, m manifest) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	for {
-		cfg, err := a.client(m).Configuration(ctx)
+		cfg, err := a.client(m, 0).Configuration(ctx)
 		if err == nil && cfg.TUN {
 			return nil
 		}

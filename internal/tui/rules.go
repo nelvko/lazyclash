@@ -16,16 +16,16 @@ import (
 // The wall-clock StartedAt anchor is intentionally excluded: the runtime owner
 // recalibrates it without changing the process.
 type rulesSource struct {
-	generation, profile, controller string
-	installed, configured, running  bool
-	serviceUnavailable              bool
-	pid                             int
-	started                         uint64
+	generation, profile, controlSocket string
+	installed, configured, running     bool
+	serviceUnavailable                 bool
+	pid                                int
+	started                            uint64
 }
 
 func (m *Model) currentRulesSource() rulesSource {
 	return rulesSource{
-		generation: m.snapshot.Generation, profile: m.snapshot.Applied, controller: m.snapshot.Controller,
+		generation: m.snapshot.Generation, profile: m.snapshot.Applied, controlSocket: m.snapshot.ControlSocket,
 		installed: m.snapshot.Installed, configured: m.snapshot.ConfigReady, running: m.snapshot.Service.Active,
 		pid: m.snapshot.Service.PID, started: m.snapshot.Service.StartTimestampMonotonic,
 		serviceUnavailable: m.snapshot.ServiceError != "",

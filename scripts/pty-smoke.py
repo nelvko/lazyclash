@@ -520,9 +520,8 @@ def main():
         elif args.mode in ("install-local", "install-local-start"):
             if not args.mihomo_bin:
                 parser.error("--mihomo-bin is required for a local installation")
-            if args.mode == "install-local-start" and (args.mixed_port == args.controller_port or
-                    not all(p and 1024 <= p <= 65535 for p in (args.mixed_port, args.controller_port))):
-                parser.error("install-local-start requires distinct dedicated --mixed-port and --controller-port")
+            if args.mode == "install-local-start" and not (args.mixed_port and 1024 <= args.mixed_port <= 65535):
+                parser.error("install-local-start requires a dedicated --mixed-port")
             terminal.local_ready(args.mihomo_bin)
             mark = len(terminal.text())
             terminal.key(b"\r")
@@ -533,8 +532,7 @@ def main():
             terminal.wait_absent("View overview")
             terminal.key(b"1")
             if args.mode == "install-local-start":
-                subprocess.run(instance.fixture("settings", "ports", "--mixed-port", str(args.mixed_port),
-                                                "--controller-port", str(args.controller_port)), check=True,
+                subprocess.run(instance.fixture("settings", "ports", "--mixed-port", str(args.mixed_port)), check=True,
                                capture_output=True, timeout=30)
 
                 def service_status():
@@ -627,14 +625,18 @@ def main():
             if json.loads(cli("settings", "show")) != proxy_applied:
                 raise AssertionError("Applying proxy ports also changed the controller")
 
-            open_editor("External control", "Edit external control", "HTTP listen address", f"127.0.0.1:{initial['controller_port']}")
+            http_value = f"127.0.0.1:{initial['controller_port']}" if initial["controller_port"] else "Disabled"
+            open_editor("External control", "Edit external control", "HTTP listen address", http_value)
+            terminal.wait("Local control socket")
             replace_input("127.0.0.1:%d" % args.controller_port)
             review_then_apply(proxy_applied)
             expected = dict(proxy_applied, controller_port=args.controller_port)
             if json.loads(cli("settings", "show")) != expected:
                 raise AssertionError("External control did not commit the reviewed address")
 
-            # Every major API consumer must use the new authenticated endpoint.
+            # The managed endpoint stays fixed when the optional HTTP listener moves.
+            if json.loads(cli("status", "--json"))["ControlSocket"] != initial_status["ControlSocket"]:
+                raise AssertionError("Changing optional HTTP moved the managed control socket")
             terminal.key(b"2")
             terminal.wait("Proxy providers")
             terminal.wait("PROXY")
@@ -899,8 +901,8 @@ def main():
                     continue
                 if any("PROXY" in line and line.endswith("⌄") for line in terminal.screen.text().splitlines()):
                     raise AssertionError("Startup refresh collapsed the open proxy group\n" + terminal.screen.text())
-            for name, delay in (("DIRECT", "Not tested"), ("REJECT", "—")):
-                label = re.compile(r"(?<!\w)" + name + r"[ \t]+" + re.escape(delay) + r"(?:[ \t]|$)")
+            for name, delay in (("DIRECT", r"⚡[\ufe0e\ufe0f]?"), ("REJECT", "—")):
+                label = re.compile(r"(?<!\w)" + name + r"[ \t]+" + delay + r"(?:[ \t]|$)")
                 if not any(label.search(line) for line in terminal.screen.text().splitlines()):
                     raise AssertionError("Missing delay label for " + name + "\n" + terminal.screen.text())
             terminal.key(b"\x1b[C")  # REJECT in the second column

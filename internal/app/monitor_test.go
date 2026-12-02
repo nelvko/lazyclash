@@ -279,22 +279,35 @@ func (s monitorService) Inspect(ctx context.Context) (service.Status, error) {
 }
 
 func TestRuntimeRejectsSamplesSpanningDifferentCoreProcesses(t *testing.T) {
-	a, svc := installedApp(t)
-	svc.active = true
-	var inspections atomic.Int32
-	a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) {
-		pid := 101
-		if inspections.Add(1) > 1 {
-			pid = 202
-		}
-		return service.Status{Active: true, State: "active", PID: pid}, ctx.Err()
-	}}
-	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
-		monitorResponse(w, r, mihomo.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000, Connections: []mihomo.Connection{monitorConnection(monitorConnectionID)}})
-	})
-	got, err := a.Runtime(t.Context())
-	if err == nil && (got.State == "ready" || got.Traffic != nil || got.Connections != nil || got.Memory != nil) {
-		t.Fatalf("samples from different core processes were published as live: %+v", got)
+	for _, tc := range []struct {
+		name string
+		pid  int
+	}{
+		{"new PID", 202},
+		{"reused PID", 101},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, svc := installedApp(t)
+			var inspections atomic.Int32
+			a.Service = monitorService{Services: svc, inspect: func(ctx context.Context) (service.Status, error) {
+				status := service.Status{Active: true, State: "active", PID: 101, StartTimestampMonotonic: 10}
+				if inspections.Add(1) > 1 {
+					status.PID, status.StartTimestampMonotonic = tc.pid, 20
+				}
+				return status, ctx.Err()
+			}}
+			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
+				monitorResponse(w, r, mihomo.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000})
+			})
+			got, err := a.Runtime(t.Context())
+			if err != nil || got.State != "unavailable" || got.RunningVersion != "" || got.Traffic != nil || got.Connections != nil || got.Memory != nil {
+				t.Fatalf("stale runtime sample: %+v, err=%v", got, err)
+			}
+			prefs, err := a.LoadPreferences(t.Context())
+			if err != nil || prefs.HasRun {
+				t.Fatalf("recorded a start using a stale observation: HasRun=%v, err=%v", prefs.HasRun, err)
+			}
+		})
 	}
 }
 

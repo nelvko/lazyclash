@@ -1422,6 +1422,41 @@ E2E 脚本已新增旧版实际运行时只读检查保持 PID、确认升级改
 
 `scripts/i18n-pty.py` 同时通过实际语言切换、退出重开后的偏好持久化、中文鼠标命中、帮助、网络表单和缩放检查，记录在 `.test-artifacts/commit-i18n-20261102/`；Python 屏幕解析单元测试、全部 Python 脚本语法及 E2E Shell 语法检查通过。
 
+## Mihomo 本机 Unix 控制（2026-12-02）
+
+在 Debian/arm64 上对照 Mihomo v1.19.33。传输测试对同一个内核交替请求 `GET /version`，每种方式预热 300 次并记录 4,000 个样本。产品测试使用同一版本内核与独立 systemd 用户实例，交替运行改前 `f5f63ad` 及改后的 `lazyclash status --json`，每版预热 12 次并记录 120 个样本。
+
+| 测量 | p50 改前 → 改后 | p95 改前 → 改后 |
+| --- | ---: | ---: |
+| 新建连接请求 `/version` | 50.92 → 41.63 µs，下降 18.2% | 83.08 → 69.21 µs，下降 16.7% |
+| 复用连接请求 `/version` | 29.75 → 28.25 µs，下降 5.0% | 36.08 → 34.00 µs，下降 5.8% |
+| CLI `status --json` | 39.672 → 38.504 ms，下降 2.9% | 49.340 → 46.616 ms，下降 5.5% |
+
+默认每实例占用的 TCP 控制监听从 1 个降为 0 个，Unix socket 父目录为 `0700`。在相同主机的另一 UID 下，旧 TCP 监听可达并返回 HTTP 401，新 socket 在连接阶段返回 `EACCES`。独立 Mihomo 的流量、内存、连接和日志 WebSocket 各维持一次握手。表中为本机控制调用延迟。[传输测试数据](../.test-artifacts/control-socket-comparison/benchmark.json) · [CLI 测试数据](../.test-artifacts/control-socket-comparison/product-benchmark.json)
+
+Debian/arm64 上的打包版双作用域验收覆盖两个实例同时运行和卸载、外部 TCP 端口占用后的配置与 GeoData 回滚、SIGKILL 后的事务恢复，以及 root TUI 授权、启用、关闭实际 TUN 并清理网络资源。TUI 外部控制弹窗在中英文真实 PTY 的 160×45 和 40×24 下验证了只读路径、停用和重新启用 HTTP。[双作用域验收](../.test-artifacts/control-socket-comparison/scope/service-scopes-e2e.log) · [回滚与恢复](../.test-artifacts/control-socket-comparison/geodata/service-scopes-e2e.log) · [TUN 验收](../.test-artifacts/control-socket-comparison/tun/service-scopes-e2e.log) · [宽屏](../.test-artifacts/ipc-settings-pty/targeted/zh-Hans/external-control-160x45.png) · [窄屏](../.test-artifacts/ipc-settings-pty/targeted/zh-Hans/external-control-40x24.png)
+
+真实 systemd 用户服务验收通过配置热重载、代理切换、规则、连接和日志页面重连、TCP/UDP 冲突检查、外部 HTTP 密钥校验和关停，以及显式重启与内核意外退出后的连接恢复。运行期间换用或关闭外部端口后，CLI/TUI 继续使用同一个 Unix 路径。[用户服务验收](../.test-artifacts/control-socket-comparison/user-local/e2e.log)
+
+### Unix 连接复用与进程重启复核
+
+Clash Verge Rev 在 Unix 上配置 `external-controller-unix`，流量视图使用 Mihomo 的 WebSocket 订阅。FlClash 的桌面端实现了自己的 JSON RPC 客户端和配套 Go 服务端。lazyclash 通过 systemd 直接启动官方 Mihomo，采用它公开的 Unix 控制接口即可同时支持命令和订阅。[Clash Verge Rev 控制配置](https://github.com/clash-verge-rev/clash-verge-rev/blob/c83f7ad529c7c9cb3d2d54a0955ef8c1b22a411b/src-tauri/src/config/clash.rs#L84-L88) · [流量订阅](https://github.com/clash-verge-rev/clash-verge-rev/blob/c83f7ad529c7c9cb3d2d54a0955ef8c1b22a411b/src/hooks/use-traffic-data.ts#L35-L39) · [FlClash RPC 客户端](https://github.com/chen08209/FlClash/blob/7fd417fb9a9a277c6a9339a8ac87f907df7c25f7/lib/core/desktop/rpc_client.dart#L81-L103) · [Go 服务端](https://github.com/chen08209/FlClash/blob/7fd417fb9a9a277c6a9339a8ac87f907df7c25f7/core/server.go#L171-L214)
+
+以已使用 Unix socket 的 `72ada46` 为基线。状态快照现在按操作复用 HTTP 连接。下表第一、二行使用 Apple M4 Pro 上的本机 HTTP fixture，顺序执行四次轻量 GET。耗时取五轮 Go benchmark 各自平均值的中位数，计入建连和关闭，无 systemd 查询及对端 PID 校验。完整 CLI 对照在 Debian/arm64 的同一个 systemd 用户服务、同一个 Mihomo v1.19.33 进程上交替运行，两版各预热 20 次、记录 400 次。[传输基准](../.test-artifacts/astra-ipc-comparison/unix-read-benchmark.txt) · [CLI 对照](../.test-artifacts/astra-ipc-comparison/status-benchmark.json)
+
+| 测量 | 每次重新拨号 | 操作内复用 | 变化 |
+| --- | ---: | ---: | ---: |
+| 四次连续 GET 的 Unix 拨号数 | 4 | 1 | 减少 75% |
+| 四次连续 GET 总耗时 | 218.853 µs | 122.521 µs | 减少 44.0% |
+| 完整 `status --json` p50 | 39.918 ms | 39.947 ms | 增加 0.029 ms |
+| 完整 `status --json` p95 | 44.830 ms | 44.922 ms | 增加 0.092 ms |
+
+同一对运行中新版减旧版的耗时差中位数为 +0.157 ms。以连续十对为一块重采样，95% 区间为 −0.201 至 +0.446 ms。此次观察能确认拨号次数和轻量读取成本下降，完整 CLI 耗时变化未超出测量波动。
+
+进程重启回归覆盖 PID 复用后丢弃旧指标，以及 provider 发现期间重启后取消发送更新。Linux socket 预检覆盖 systemd 处于 `activating` 且主进程已经监听、对端 PID 不匹配及调用取消三种情况。断线重拨会重新核对对端，快照结束时关闭空闲连接。打包版在独立用户及系统实例上通过私有 socket、外部 UID 拒绝、显式启用与关闭真实 TUN 及资源清理验收。[双作用域](../.test-artifacts/astra-ipc-comparison/scopes-proxy/service-scopes-e2e.log) · [TUN](../.test-artifacts/astra-ipc-comparison/scopes-tun/service-scopes-e2e.log)
+
+`make check build`、Debian/arm64 全包测试以及连接复用、PID 复用与 provider 异步操作的定向竞态测试通过。最终版在普通用户的真实 systemd 服务上验证了配置热重载、规则和日志页面、实时指标、端口切换、显式重启及内核异常退出后的恢复。使用 VM 中已有的 Mihomo v1.19.33 进行离线安装。[Linux 测试](../.test-artifacts/astra-ipc-comparison/verify-linux-summary.json) · [普通用户 PTY 验收](../.test-artifacts/astra-ipc-comparison/user-local/e2e.log) · [清理记录](../.test-artifacts/astra-ipc-comparison/user-local/cleanup.txt)
+
 ## 1. 单元、HTTP fixture、模型与静态检查（macOS 或 Linux）
 
 ```sh
@@ -1467,11 +1502,11 @@ python3 scripts/pty-smoke.py --help
 此脚本显式修改所选 Linux VM 中的**临时资源**：
 
 - 动态检测 CPU 架构、普通用户与用户 systemd，不硬编码用户名或工程目录。
-- `mktemp` 数据目录、随机 `lazyclash-e2e-*` unit；运行前检查同名 unit 与 `9097`/`7897` 端口，冲突即失败，不停止已有资源。
+- 使用 `mktemp` 数据目录和随机 `lazyclash-e2e-*` unit。运行前检查同名 unit 与默认 `7897` 代理端口，冲突即失败并保留已有资源。
 - 显式 environment 模式将已有 HTTP(S) `HTTPS_PROXY` 作为上游，为本轮进程设置临时本地 CONNECT observer；不解密 TLS，只记录目标类别与隧道计数，并拒绝 `api.github.com`。每个远程阶段断言经过该路线且 API 尝试为零。此验证工具不支持 SOCKS 上游；产品本身的环境代理支持范围不变。direct 模式不产生同等的 observer 审计证据。
 - 由产品按明确标签与设备规则下载官方 Mihomo **v1.19.32** 和 **v1.19.33**，验证 HTTP 响应、大小限制、gzip 完整性与精确可执行版本；不查询 GitHub Release API 或校验上游预期摘要。另建独立 unit，经 TUI 本地安装和 CLI `--bin` 验证。
 - 未安装时真实执行 TUI 连接测试、`install check` 和指定版本 dry-run，检查无安装或 unit；旧版运行时的只读检查保持 PID，确认升级后核对新 PID、已安装与运行版本、配置不变及 journal 清理。
-- 验证真实默认配置、API 认证和组、PTY 显示与节点切换、本地 HTTP YAML 保存/校验/应用，以及 start/stop/restart 生命周期；运行旧版时安装新版、同版本复用和显式重装均检查 PID、旧运行版本和配置字节保持不变。
+- 验证真实默认配置、Unix 控制 API 和组、PTY 显示与节点切换、本地 HTTP YAML 保存与应用，以及 start/stop/restart 生命周期。运行旧版时安装新版、同版本复用和显式重装均检查 PID、旧运行版本和配置字节保持一致。
 - `trap` 仅清理本次确认所属的 unit、进程和文件，失败也执行；不读取旧代理配置，不修改 macOS 代理、DNS 或路由。
 
 日志保存在忽略的 `.test-artifacts/`，只包含脱敏场景输出、PTY 文本、测试结果与清理状态，不保存 secret、原始配置或未过滤 journal。失败时先查看这些诊断，不直接贴出原始配置。

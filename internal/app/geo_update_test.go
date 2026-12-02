@@ -34,7 +34,7 @@ func TestUpdateActiveGeoChecksOwnedRunningService(t *testing.T) {
 			calls := 0
 			a.HTTP.Transport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
 				calls++
-				if r.Method != http.MethodPost || r.URL.Path != "/configs/geo" || r.URL.Host != m.Controller || r.Header.Get("Authorization") != "Bearer "+m.Secret {
+				if r.Method != http.MethodPost || r.URL.Path != "/configs/geo" || r.URL.Host != fixtureControllerAddress(m) || r.Header.Get("Authorization") != "Bearer "+m.Secret {
 					t.Fatal("request did not target the managed listener")
 				}
 				if tc.changedPID {

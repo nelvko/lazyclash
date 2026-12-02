@@ -1,0 +1,245 @@
+package mihomo
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
+)
+
+func serveUnixController(t testing.TB, handler http.HandlerFunc) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "lc-controller-") // Keep the pathname short on macOS as well as Linux.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	path := filepath.Join(dir, "control.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: handler}
+	t.Cleanup(func() { _ = server.Close() })
+	go func() { _ = server.Serve(listener) }()
+	return path
+}
+
+func TestUnixReadSessionReusesOnePeerAndClosesIt(t *testing.T) {
+	path := serveUnixController(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"version":"v1.19.33"}`)
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	verified := make(chan *net.UnixConn, 6)
+	client := Client{UnixSocket: path, VerifyUnixPeer: func(_ context.Context, conn *net.UnixConn) error {
+		verified <- conn
+		return nil
+	}}
+	for range 2 {
+		reads, closeReads := client.ReadSession()
+		if err := reads.Ping(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var readPeer *net.UnixConn
+		select {
+		case readPeer = <-verified:
+		default:
+			t.Fatal("GET used an unverified connection")
+		}
+		if _, err := reads.request(t.Context(), http.MethodPatch, "/configs", []byte(`{"mode":"rule"}`)); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-verified: // The mutation dialed a separate, verified connection.
+		default:
+			t.Fatal("PATCH reused the read session")
+		}
+		if err := reads.Ping(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(verified) != 0 {
+			t.Fatal("second GET opened a new connection")
+		}
+		closeReads()
+		if err := readPeer.SetDeadline(time.Now()); !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("session left a connection open: %v", err)
+		}
+	}
+}
+
+func TestUnixReadSessionRechecksPeerAfterDisconnect(t *testing.T) {
+	var calls atomic.Int32
+	path := serveUnixController(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Connection", "close")
+		_, _ = io.WriteString(w, `{"version":"v1.19.33"}`)
+	})
+	var verified atomic.Int32
+	client := Client{UnixSocket: path, VerifyUnixPeer: func(context.Context, *net.UnixConn) error {
+		if verified.Add(1) == 1 {
+			return nil
+		}
+		return errors.New("peer changed")
+	}}
+	reads, closeReads := client.ReadSession()
+	defer closeReads()
+	if err := reads.Ping(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var d *diagnostic.Error
+	if err := reads.Ping(t.Context()); !errors.As(err, &d) || d.Code != "diagnostic.api.socketPeer" {
+		t.Fatalf("replacement peer accepted: %v", err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("replacement peer received a request: calls=%d", calls.Load())
+	}
+}
+
+func BenchmarkUnixSnapshotReads(b *testing.B) {
+	path := serveUnixController(b, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"version":"v1.19.33"}`)
+	})
+	base := Client{UnixSocket: path}
+	for _, name := range []string{"separate", "session"} {
+		b.Run(name, func(b *testing.B) {
+			for b.Loop() {
+				client, closeReads := base, func() {}
+				if name == "session" {
+					client, closeReads = base.ReadSession()
+				}
+				// Isolate the transport cost of four lightweight reads in a
+				// single snapshot, including connecting and releasing its peer.
+				for range 4 {
+					if err := client.Ping(b.Context()); err != nil {
+						b.Fatal(err)
+					}
+				}
+				closeReads()
+			}
+		})
+	}
+}
+
+func TestUnixControllerRESTAndWebSocket(t *testing.T) {
+	finished := make(chan struct{})
+	path := serveUnixController(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "mihomo" || r.Header.Get("Authorization") != "" {
+			t.Errorf("unexpected host or authorization on %s", r.URL.Path)
+		}
+		switch r.URL.Path {
+		case "/version":
+			_, _ = io.WriteString(w, `{"version":"v1.19.33"}`)
+		case "/configs":
+			if r.Method == http.MethodGet {
+				_, _ = io.WriteString(w, `{"mode":"global","tun":{"enable":false}}`)
+				return
+			}
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.Method != http.MethodPatch ||
+				r.Header.Get("Content-Type") != "application/json" || body["mode"] != "global" {
+				t.Errorf("expected a JSON settings change: %v %v", body, err)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case "/traffic":
+			defer close(finished)
+			conn := acceptTestWebSocket(t, w, r)
+			if conn == nil {
+				return
+			}
+			defer conn.CloseNow()
+			if err := conn.Write(t.Context(), websocket.MessageText, []byte(`{"up":12,"down":23,"upTotal":34,"downTotal":45}`)); err != nil {
+				t.Errorf("write fixture frame: %v", err)
+				return
+			}
+			_, _, _ = conn.Read(t.Context())
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	var peers atomic.Int64
+	client := Client{
+		BaseURL:    "http://unexpected.invalid",
+		Secret:     "private-http-secret",
+		UnixSocket: path,
+		VerifyUnixPeer: func(_ context.Context, conn *net.UnixConn) error {
+			if conn.RemoteAddr().String() != path {
+				return errors.New("incorrect socket")
+			}
+			peers.Add(1)
+			return nil
+		},
+	}
+	if version, err := client.Version(t.Context()); err != nil || version != "v1.19.33" {
+		t.Fatalf("version=%q error=%v", version, err)
+	}
+	if err := client.SetMode(t.Context(), "global"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	var traffic Traffic
+	err := client.StreamTraffic(ctx, func(sample Traffic) {
+		traffic = sample
+		cancel()
+	})
+	if !errors.Is(err, context.Canceled) || traffic.Up != 12 || traffic.Down != 23 || peers.Load() != 4 {
+		t.Fatalf("traffic=%+v verified connections=%d error=%v", traffic, peers.Load(), err)
+	}
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("cancellation left the WebSocket open")
+	}
+}
+
+func TestUnixControllerFailsClosed(t *testing.T) {
+	var requests atomic.Int64
+	var redirects atomic.Int64
+	tcp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirects.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer tcp.Close()
+	path := serveUnixController(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.Redirect(w, r, tcp.URL, http.StatusFound)
+	})
+	client := Client{BaseURL: tcp.URL, UnixSocket: path}
+	if err := client.Ping(t.Context()); err == nil {
+		t.Fatal("accepted a redirect")
+	}
+	client.VerifyUnixPeer = func(context.Context, *net.UnixConn) error { return errors.New("private-peer-detail") }
+	for _, call := range []func() error{
+		func() error { return client.Ping(t.Context()) },
+		func() error { return client.StreamTraffic(t.Context(), func(Traffic) {}) },
+	} {
+		var d *diagnostic.Error
+		err := call()
+		if !errors.As(err, &d) || d.Code != "diagnostic.api.socketPeer" || strings.Contains(err.Error(), "private-peer-detail") {
+			t.Fatalf("unexpected peer error: %v", err)
+		}
+	}
+	client.UnixSocket = filepath.Join(filepath.Dir(path), "missing.sock")
+	if err := client.Ping(t.Context()); err == nil || strings.Contains(err.Error(), client.UnixSocket) {
+		t.Fatalf("unexpected missing socket error: %v", err)
+	}
+	if requests.Load() != 1 || redirects.Load() != 0 {
+		t.Fatalf("socket got %d requests, TCP got %d", requests.Load(), redirects.Load())
+	}
+}

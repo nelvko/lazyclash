@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net"
 	"strconv"
@@ -38,14 +39,31 @@ func (a *App) registerService(ctx context.Context) error {
 	return a.Service.Install(ctx, bin, config, data)
 }
 
-func (a *App) client(m manifest) mihomo.Client {
-	return mihomo.Client{BaseURL: "http://" + m.Controller, Secret: m.Secret, HTTP: a.HTTP}
+func (a *App) client(m manifest, pid int) mihomo.Client {
+	if a.controlClient != nil {
+		return a.controlClient(m)
+	}
+	return mihomo.Client{
+		UnixSocket: a.controlSocket(),
+		Secret:     m.Secret,
+		VerifyUnixPeer: func(ctx context.Context, conn *net.UnixConn) error {
+			expected := pid
+			if expected == 0 {
+				status, err := a.Service.Inspect(ctx)
+				if err != nil {
+					return err
+				}
+				expected = status.PID
+			}
+			if expected <= 0 || socketPeerPID(conn) != expected {
+				return diagnostic.New("diagnostic.api.socketPeer", "the Mihomo control socket is not served by the managed process")
+			}
+			return nil
+		},
+	}
 }
 
 func (a *App) checkPorts(m manifest) error {
-	if err := a.checkListenerFiles(context.Background(), m, manifestSettings(m)); err != nil {
-		return err
-	}
 	if a.CheckPorts != nil {
 		return a.CheckPorts(m.Controller, m.Port)
 	}
@@ -74,9 +92,13 @@ func (a *App) waitReady(ctx context.Context, m manifest) error {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	waitingForListeners := false
+	var lastAPIError error
 	timeout := func(err error) error {
 		if waitingForListeners {
 			return diagnostic.New("diagnostic.runtime.listenersNotReady", "Mihomo did not open all configured listeners; check ports, TLS files and service permissions: %w", err)
+		}
+		if errors.Is(err, context.DeadlineExceeded) && !errors.Is(lastAPIError, context.DeadlineExceeded) {
+			err = errors.Join(lastAPIError, err)
 		}
 		return diagnostic.New("diagnostic.runtime.apiNotReady", "Mihomo API did not become ready: %w", err)
 	}
@@ -91,13 +113,18 @@ func (a *App) waitReady(ctx context.Context, m manifest) error {
 		if status.State == "failed" {
 			return diagnostic.New("diagnostic.runtime.serviceFailed", "Mihomo service failed (result=%s, exit=%d); inspect status before retrying", status.Result, status.ExitCode)
 		}
-		apiReady := status.Active && a.client(m).Ping(ctx) == nil
+		client := a.client(m, status.PID)
+		apiReady := false
+		if status.Active {
+			lastAPIError = client.Ping(ctx)
+			apiReady = lastAPIError == nil
+		}
 		waitingForListeners = apiReady && !a.listenersReady(ctx, m, status.PID)
 		if apiReady && !waitingForListeners {
 			if !m.TUN {
 				return nil
 			}
-			cfg, err := a.client(m).Configuration(ctx)
+			cfg, err := client.Configuration(ctx)
 			if err == nil && cfg.TUN {
 				return nil
 			}
@@ -110,7 +137,7 @@ func (a *App) waitReady(ctx context.Context, m manifest) error {
 	}
 }
 func (a *App) restartReady(ctx context.Context, m manifest) error {
-	if err := a.checkListenerFiles(ctx, m, manifestSettings(m)); err != nil {
+	if err := a.checkListenerFiles(ctx, manifestSettings(m)); err != nil {
 		return err
 	}
 	bin, config, data := a.paths()
@@ -192,12 +219,13 @@ func (a *App) Control(ctx context.Context, action string) error {
 	if status.State == "deactivating" || status.State == "reloading" {
 		return diagnostic.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
 	}
+	if err := a.checkListenerFiles(ctx, manifestSettings(m)); err != nil {
+		return err
+	}
 	if !status.Active && status.State != "activating" {
 		if err := a.checkPorts(m); err != nil {
 			return err
 		}
-	} else if err := a.checkListenerFiles(ctx, m, manifestSettings(m)); err != nil {
-		return err
 	}
 	r, old, err := a.loadRuntimeRecord(m)
 	if err != nil {
@@ -258,7 +286,7 @@ func (a *App) Select(ctx context.Context, group, node string) error {
 		if !status.Active {
 			return diagnostic.New("diagnostic.runtime.selectStopped", "start the managed service before selecting a node")
 		}
-		return a.client(m).Select(ctx, group, node)
+		return a.client(m, status.PID).Select(ctx, group, node)
 	})
 }
 func (a *App) Port(ctx context.Context) (int, error) {

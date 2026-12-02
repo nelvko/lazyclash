@@ -111,9 +111,8 @@ def run_suite(args, parser):
         try:
             run(argv+['install','--bin',str(args.mihomo.resolve())])
             unit_bytes=unit.read_bytes()
-            mixed,controller=free_port(),free_port()
-            while controller==mixed: controller=free_port()
-            run(instance.fixture('settings','ports','--mixed-port',str(mixed),'--controller-port',str(controller)))
+            mixed=free_port()
+            run(instance.fixture('settings','ports','--mixed-port',str(mixed)))
             wrapper='import json,os,sys; os.environ.update(json.loads(sys.argv[1])); os.execv(sys.argv[2],sys.argv[2:])'
             terminal=SMOKE.Terminal([sys.executable,'-c',wrapper,json.dumps(env),*argv])
             terminal.wait('○ Stopped');terminal.settle()

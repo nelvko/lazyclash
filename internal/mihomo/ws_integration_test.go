@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -54,12 +53,14 @@ func TestMihomoWebSocketIntegration(t *testing.T) {
 		t.Cleanup(func() { _ = listener.Close() })
 		return listener, listener.Addr().(*net.TCPAddr).Port
 	}
-	apiReservation, apiPort := reserve()
 	mixedReservation, mixedPort := reserve()
-	home := t.TempDir()
-	controller := net.JoinHostPort("127.0.0.1", strconv.Itoa(apiPort))
+	home, err := os.MkdirTemp("/tmp", "lc-ws-") // Unix socket paths are length limited.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	const secret = "synthetic-websocket-integration-secret"
-	raw, err := Effective([]byte("mode: rule\nlog-level: silent\nproxies: []\nrules: ['MATCH,DIRECT']\n"), controller, secret, mixedPort)
+	raw, err := Effective([]byte("mode: rule\nlog-level: silent\nproxies: []\nrules: ['MATCH,DIRECT']\n"), "", secret, mixedPort)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,31 +68,19 @@ func TestMihomoWebSocketIntegration(t *testing.T) {
 	if err := os.WriteFile(config, raw, 0600); err != nil {
 		t.Fatal("cannot write isolated core configuration")
 	}
-	_ = apiReservation.Close()
 	_ = mixedReservation.Close()
-	coreClient := Client{BaseURL: "http://" + controller, Secret: secret}
+	coreClient := Client{UnixSocket: filepath.Join(home, ControlSocketName), Secret: secret}
 	startIntegrationCore(t, ctx, bin, home, config, coreClient)
 
-	// Count handshakes at an actual HTTP reverse proxy. Reconnecting every
-	// frame would still yield rates, but must fail this independent assertion.
-	target, _ := url.Parse(coreClient.BaseURL)
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.ErrorLog = nil
-	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) }
+	// Count handshakes for each direct socket stream. Reconnecting every frame
+	// would still yield rates, but must fail this assertion.
 	var handshakes [4]atomic.Int64
 	paths := []string{"/traffic", "/memory", "/connections", "/logs"}
-	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Upgrade") == "websocket" {
-			for index, path := range paths {
-				if r.URL.Path == path {
-					handshakes[index].Add(1)
-				}
-			}
-		}
-		proxy.ServeHTTP(w, r)
-	}))
-	defer proxyServer.Close()
-	client := Client{BaseURL: proxyServer.URL, Secret: secret}
+	streamClient := func(index int) Client {
+		client := coreClient
+		client.StreamReady = func() { handshakes[index].Add(1) }
+		return client
+	}
 
 	// A paced local HTTP response creates a stable, real connection and
 	// actual nonzero transfer rates rather than replaying synthetic samples.
@@ -150,22 +139,22 @@ func TestMihomoWebSocketIntegration(t *testing.T) {
 	}
 	started := time.Now()
 	go func() {
-		errorsOut <- client.StreamTraffic(streamCtx, func(value Traffic) {
+		errorsOut <- streamClient(0).StreamTraffic(streamCtx, func(value Traffic) {
 			emit(observation{source: "traffic", at: time.Now(), traffic: value})
 		})
 	}()
 	go func() {
-		errorsOut <- client.StreamMemory(streamCtx, func(value uint64) {
+		errorsOut <- streamClient(1).StreamMemory(streamCtx, func(value uint64) {
 			emit(observation{source: "memory", at: time.Now(), memory: value})
 		})
 	}()
 	go func() {
-		errorsOut <- client.StreamConnections(streamCtx, func(value ConnectionSnapshot) {
+		errorsOut <- streamClient(2).StreamConnections(streamCtx, func(value ConnectionSnapshot) {
 			emit(observation{source: "connections", at: time.Now(), connections: len(value.Connections)})
 		})
 	}()
 	go func() {
-		errorsOut <- client.StreamLogs(streamCtx, func(LogEntry) {
+		errorsOut <- streamClient(3).StreamLogs(streamCtx, func(LogEntry) {
 			emit(observation{source: "logs", at: time.Now()})
 		})
 	}()

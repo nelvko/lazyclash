@@ -1,7 +1,27 @@
 """Commands targeting an E2E harness's private ordinary-user instance."""
+from http.client import HTTPConnection
 import os
 from pathlib import Path
+import socket
 import sys
+
+
+class UnixHTTPConnection(HTTPConnection):
+    """Make HTTP requests to a dedicated instance through its Unix listener."""
+
+    def __init__(self, path, timeout=5):
+        super().__init__("localhost", timeout=timeout)
+        self.path = path
+
+    def connect(self):
+        sock = socket.socket(socket.AF_UNIX)
+        try:
+            sock.settimeout(self.timeout)
+            sock.connect(self.path)
+        except OSError:
+            sock.close()
+            raise
+        self.sock = sock
 
 
 class UserInstance:

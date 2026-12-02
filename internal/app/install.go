@@ -74,7 +74,10 @@ func (a *App) installFreshLocked(ctx context.Context, local string, progress fun
 	if _, err := os.Lstat(final); !errors.Is(err, os.ErrNotExist) {
 		return diagnostic.New("diagnostic.install.exists", "installation path already exists; refusing to overwrite")
 	}
-	m := manifest{ID: randomID(), Service: a.Name, Controller: "127.0.0.1:9097", Secret: randomID() + randomID(), Port: 7897, Applied: "default"}
+	if err := a.checkControlSocketLength(); err != nil {
+		return err
+	}
+	m := manifest{ID: randomID(), Service: a.Name, Secret: randomID() + randomID(), Port: 7897, Applied: "default"}
 	// Installation writes and validates files but does not open runtime ports.
 	// Occupied defaults can be changed in Settings before the first start.
 	stage, err := a.stageFreshInstallation(ctx, m, local, progress)

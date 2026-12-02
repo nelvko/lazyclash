@@ -92,7 +92,7 @@ func (a *App) runningLoopbackPortLocked(ctx context.Context, requireLivePolicy b
 	if !status.Active {
 		return 0, fmt.Errorf("start Mihomo before enabling a local proxy")
 	}
-	cfg, err := a.client(manifest).Configuration(ctx)
+	cfg, err := a.client(manifest, status.PID).Configuration(ctx)
 	if err != nil {
 		return 0, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -122,13 +123,14 @@ func (f *fakeBackend) PrepareRuntimeSettingsEdit(ctx context.Context, current, s
 	if f.prepareSettings != nil {
 		return f.prepareSettings(ctx, settings)
 	}
-	return app.RuntimeSettingsPlan{Current: current, Proposed: settings, ControllerHost: "127.0.0.1", Active: f.snapshot.Service.Active, Changed: current != settings, AppliedProfile: f.snapshot.Applied}, ctx.Err()
+	host, _, _ := net.SplitHostPort(accessControllerAddress(settings))
+	return app.RuntimeSettingsPlan{Current: current, Proposed: settings, ControllerHost: host, Active: f.snapshot.Service.Active, Changed: current != settings, AppliedProfile: f.snapshot.Applied}, ctx.Err()
 }
 func (f *fakeBackend) ApplyRuntimeSettings(ctx context.Context, plan app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {
 	if f.applySettings != nil {
 		return f.applySettings(ctx, plan)
 	}
-	return app.RuntimeSettingsResult{Settings: plan.Proposed, Controller: fmt.Sprintf("%s:%d", plan.ControllerHost, plan.Proposed.ControllerPort), Changed: plan.Changed, Restarted: plan.Active && plan.Changed}, ctx.Err()
+	return app.RuntimeSettingsResult{Settings: plan.Proposed, Controller: accessControllerAddress(plan.Proposed), Changed: plan.Changed, Restarted: plan.Active && plan.Changed}, ctx.Err()
 }
 
 func (f *fakeBackend) StreamLogs(ctx context.Context, emit func(mihomo.LogEntry)) error {

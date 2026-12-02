@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,6 +125,38 @@ func TestRemoveCorePreservesForeignOrChangedData(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestRemoveCoreRequiresTheControlSocketToBeStale(t *testing.T) {
+	a, svc := testApp(t)
+	var err error
+	a.Home, err = os.MkdirTemp("/tmp", "lc-remove-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(a.Home) })
+	if err := a.Install(t.Context(), "", nil); err != nil {
+		t.Fatal(err)
+	}
+	path := a.controlSocket()
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.SetUnlinkOnClose(false)
+	defer listener.Close()
+	if err := a.RemoveCore(t.Context()); err == nil || svc.removes != 0 {
+		t.Fatal("uninstall accepted a live socket", err)
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RemoveCore(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("uninstall left the owned stale socket", err)
 	}
 }
 

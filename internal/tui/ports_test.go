@@ -558,7 +558,7 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 	prepared, applied := 0, 0
 	b.prepareSettings = func(_ context.Context, next app.RuntimeSettings) (app.RuntimeSettingsPlan, error) {
 		prepared++
-		if next.NewSecret != replacement || next.ControllerPort != 9098 || next.HTTPSAddress != "[::1]:9443" || next.CertificatePath != "server.crt" || next.PrivateKeyPath != "server.key" || next.RoutingMark != 16 || next.UnixSocket != "/tmp/core.sock" || next.DoHPath != "/dns-query" || next.AllowedOrigins != "https://one.example\nhttps://two.example" || !next.AllowPrivateNetwork || next.HTTPPort != 8080 || next.MixedPort != 7897 {
+		if next.NewSecret != replacement || next.ControllerPort != 9098 || next.HTTPSAddress != "[::1]:9443" || next.CertificatePath != "server.crt" || next.PrivateKeyPath != "server.key" || next.RoutingMark != 16 || next.DoHPath != "/dns-query" || next.AllowedOrigins != "https://one.example\nhttps://two.example" || !next.AllowPrivateNetwork || next.HTTPPort != 8080 || next.MixedPort != 7897 {
 			t.Fatal("the control editor lost a setting or changed a proxy listener")
 		}
 		next.NewSecret = ""
@@ -600,7 +600,6 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = update(m, special(tea.KeyEnter))
 	m.ports.field("ports.mark").SetValue("0x10")
-	m.ports.field("ports.unix").SetValue("/tmp/core.sock")
 	m.ports.field("ports.doh").SetValue("/dns-query")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 	m, cmd = click(m, findTarget(t, m, "ports.review"))
@@ -635,9 +634,65 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 	}
 }
 
+func TestExternalControlCanDisableHTTPWhileKeepingLocalSocketAndHTTPS(t *testing.T) {
+	const socket = "/run/user/1000/lazyclash/control.sock"
+	current := app.RuntimeSettings{MixedPort: 7897, ControllerHost: "::1", ControllerPort: 9097}
+	current.HTTPSAddress = "[::1]:9443"
+	b := &fakeBackend{
+		snapshot:    app.Snapshot{Installed: true, ControlSocket: socket, RuntimeSettings: current},
+		getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil },
+	}
+	m := focusedPortsEntry(b, 120, 60)
+	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))
+	m, _ = update(m, actionCmd(t, cmd)())
+	doc, _, _ := m.portsDocument(78)
+	body := ansi.Strip(strings.Join(doc.lines, "\n"))
+	if !strings.Contains(body, socket) || hasAction(m.targets, "ports.unix") || m.ports.field("ports.unix") != nil {
+		t.Fatalf("local socket missing or editable: %s", body)
+	}
+	m.ports.field("ports.address").SetValue("")
+	m.layout()
+	m, cmd = click(m, findTarget(t, m, "ports.review"))
+	m, _ = update(m, actionCmd(t, cmd)())
+	next := m.ports.plan.Proposed
+	if m.ports.step != "review" || next.ControllerHost != "" || next.ControllerPort != 0 || next.HTTPSAddress != current.HTTPSAddress {
+		t.Fatalf("disabling HTTP failed or changed HTTPS: %#v", next)
+	}
+	doc, _, _ = m.portsDocument(78)
+	body = ansi.Strip(strings.Join(doc.lines, "\n"))
+	if !strings.Contains(body, "[::1]:9097 → "+m.tr("access.disabled")) {
+		t.Fatalf("review omitted the HTTP disable: %s", body)
+	}
+}
+
+func TestExternalControlCanEnableHTTPFromDisabled(t *testing.T) {
+	current := app.RuntimeSettings{MixedPort: 7897}
+	b := &fakeBackend{
+		snapshot:    app.Snapshot{Installed: true, RuntimeSettings: current},
+		getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil },
+	}
+	m := focusedPortsEntry(b, 120, 60)
+	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !strings.Contains(plain, m.tr("dashboard.status.disabled")+" "+settingsDetailChevron) {
+		t.Fatalf("settings did not show the external controller as disabled: %s", plain)
+	}
+	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))
+	m, _ = update(m, actionCmd(t, cmd)())
+	address := m.ports.field("ports.address")
+	if address.Value() != "" || address.Placeholder != m.tr("access.disabled") {
+		t.Fatal("disabled HTTP listener had a populated address")
+	}
+	address.SetValue("127.0.0.1:9097")
+	m.layout()
+	m, cmd = click(m, findTarget(t, m, "ports.review"))
+	m, _ = update(m, actionCmd(t, cmd)())
+	if next := m.ports.plan.Proposed; m.ports.step != "review" || next.ControllerPort != 9097 {
+		t.Fatalf("enabling HTTP did not reach review: %#v", next)
+	}
+}
+
 func TestProxyPortEditorCanDisableMixedAndPreservesExternalControl(t *testing.T) {
 	s := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
-	s.AllowLAN, s.UnixSocket = true, "/tmp/controller.sock"
+	s.AllowLAN, s.HTTPSAddress = true, "127.0.0.1:9443"
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, getSettings: func(context.Context) (app.RuntimeSettings, error) { return s, nil }}
 	m := portsModel(t, b)
 	m.ports.mixed.SetValue("")
@@ -649,7 +704,7 @@ func TestProxyPortEditorCanDisableMixedAndPreservesExternalControl(t *testing.T)
 	m, cmd := click(m, findTarget(t, m, "ports.review"))
 	m, _ = update(m, actionCmd(t, cmd)())
 	p := m.ports.plan.Proposed
-	if m.ports.step != "review" || p.MixedPort != 0 || p.HTTPPort != 8080 || p.SOCKSPort != 1080 || p.RedirPort != 7892 || p.TProxyPort != 7893 || !p.AllowLAN || p.ControllerPort != 9097 || p.UnixSocket != "/tmp/controller.sock" {
+	if m.ports.step != "review" || p.MixedPort != 0 || p.HTTPPort != 8080 || p.SOCKSPort != 1080 || p.RedirPort != 7892 || p.TProxyPort != 7893 || !p.AllowLAN || p.ControllerPort != 9097 || p.HTTPSAddress != s.HTTPSAddress {
 		t.Fatal("proxy port editing did not isolate its five settings")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
@@ -783,7 +838,7 @@ func TestProxyPortPlatformControlsEditingAndReview(t *testing.T) {
 func TestAllowLANUpdatesOnlyThatSettingFromTheCurrentInstance(t *testing.T) {
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true}}
 	current := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 19097}
-	current.HTTPPort, current.UnixSocket = 8081, "/tmp/controller.sock"
+	current.HTTPPort, current.HTTPSAddress = 8081, "127.0.0.1:9443"
 	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
 	writes := 0
 	b.applySettings = func(_ context.Context, p app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {

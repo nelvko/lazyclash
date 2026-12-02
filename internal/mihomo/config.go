@@ -155,6 +155,9 @@ func ConfigTUN(raw []byte) (bool, error) {
 }
 
 func loopbackAddress(address string) error {
+	if address == "" {
+		return nil
+	}
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return diagnostic.New("diagnostic.config.controllerLoopback", "controller must be a loopback IP address with a port")
@@ -236,6 +239,8 @@ func Validate(ctx context.Context, bin, config, data string) error {
 	if err != nil {
 		return err
 	}
+	// A configuration string takes precedence over the explicit -f path.
+	cmd.Env = append(cmd.Environ(), "CLASH_CONFIG_STRING=")
 	out := &limitedOutput{limit: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
 	err = cmd.Run()

@@ -30,6 +30,7 @@ type Snapshot struct {
 	ServiceError        string
 	ServiceDiagnostic   error `json:"-"`
 	Controller          string
+	ControlSocket       string
 	MixedPort           int
 	RuntimeSettings     RuntimeSettings
 	CoreSettings        mihomo.GeneralSettings
@@ -77,6 +78,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 			out.ConfigReady = true
 			out.Version = m.Version
 			out.Controller = m.Controller
+			out.ControlSocket = a.controlSocket()
 			out.MixedPort = m.Port
 			out.RuntimeSettings = manifestSettings(m)
 			out.CoreSettings = m.CoreSettings
@@ -155,19 +157,20 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		if out.Installed && out.ServiceError != "" {
 			out.APIError = "Managed service is unavailable; resolve the service diagnostic first"
 		} else if out.Installed && out.Service.Active {
-			out.RunningVersion, err = a.client(m).Version(ctx)
+			client, closeReads := a.client(m, out.Service.PID).ReadSession()
+			defer closeReads()
+			out.RunningVersion, err = client.Version(ctx)
 			if err != nil {
 				out.APIError = err.Error()
 				out.APIDiagnostic = err
 			} else if !prefs.HasRun {
-				// An owned, authenticated running engine is also evidence of a
-				// completed first run, including starts performed outside this CLI.
+				// An owned running engine also proves a first run completed,
+				// including starts performed outside this CLI.
 				if err := a.markHasRunLocked(ctx); err != nil {
 					return err
 				}
 				out.HasRun = true
 			}
-			client := a.client(m)
 			out.Proxies, err = client.Proxies(ctx)
 			if err != nil {
 				out.APIError = err.Error()
@@ -180,7 +183,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 				}
 			}
 			out.Mode.Running = true
-			cfg, err := a.client(m).Configuration(ctx)
+			cfg, err := client.Configuration(ctx)
 			if err != nil {
 				out.Mode.Error = err.Error()
 				out.Mode.ErrorDiagnostic = err

@@ -48,7 +48,7 @@ func (a *App) GetMode(ctx context.Context) (ModeStatus, error) {
 		}
 		out.Running = status.Active
 		if out.Running {
-			cfg, err := a.client(m).Configuration(ctx)
+			cfg, err := a.client(m, status.PID).Configuration(ctx)
 			if err != nil {
 				return err
 			}
@@ -105,7 +105,7 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 		}
 		if m.Mode == mode && string(raw) == string(nextConfig) {
 			if status.Active {
-				return a.client(m).SetMode(ctx, mode)
+				return a.client(m, status.PID).SetMode(ctx, mode)
 			}
 			return nil
 		}
@@ -133,7 +133,7 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 		if err != nil {
 			return err
 		}
-		if status.Active != observed.Active || status.State != observed.State || status.PID != observed.PID {
+		if status.Active != observed.Active || status.State != observed.State || profileProcess(status) != profileProcess(observed) {
 			return diagnostic.New("diagnostic.runtime.modeServiceChanged", "service changed while validating the proxy mode; retry the operation")
 		}
 		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
@@ -156,7 +156,7 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 			return rollback(err)
 		}
 		if status.Active {
-			if err := a.client(m).SetMode(ctx, mode); err != nil {
+			if err := a.client(m, status.PID).SetMode(ctx, mode); err != nil {
 				return rollback(err)
 			}
 		}

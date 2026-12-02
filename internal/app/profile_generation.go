@@ -208,7 +208,7 @@ func (a *App) reloadProfileReady(ctx context.Context, m manifest, expected servi
 	if err := a.setReloadProcess(p, raw, &target); err != nil {
 		return err
 	}
-	replied, err := a.client(m).Reload(ctx)
+	replied, err := a.client(m, expected.PID).Reload(ctx)
 	if replied {
 		if journalErr := a.setReloadProcess(p, raw, nil); journalErr != nil {
 			return errors.Join(err, journalErr)

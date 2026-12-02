@@ -22,7 +22,7 @@ func (a *App) Rules(ctx context.Context) (RuleSnapshot, error) {
 	defer cancel()
 	var before RuntimeSnapshot
 	var client mihomo.Client
-	var identity string
+	var identity runtimeIdentity
 	err := a.locked(ctx, func() error {
 		var err error
 		before, client, identity, err = a.inspectRuntimeLocked(ctx)
@@ -49,7 +49,7 @@ func (a *App) Rules(ctx context.Context) (RuleSnapshot, error) {
 		if current.State != "ready" {
 			return nil
 		}
-		if currentID != identity || before.Service.PID != current.Service.PID {
+		if currentID != identity {
 			s.State, s.Error = "unavailable", "Core changed while loading rules; refresh to read its current rules"
 			return nil
 		}

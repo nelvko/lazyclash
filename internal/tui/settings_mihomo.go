@@ -184,7 +184,11 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab) []settingsRow {
 			}
 			rows = append(rows, row)
 		}
-		rows = append(rows, group("settings.controlAPI"), link("settings.externalControl", tr("settings.externalControl"), settingsDetailChevron, true))
+		externalControl := tr("dashboard.status.disabled")
+		if runtime.ControllerPort != 0 || runtime.HTTPSAddress != "" {
+			externalControl = tr("dashboard.status.enabled")
+		}
+		rows = append(rows, group("settings.controlAPI"), link("settings.externalControl", tr("settings.externalControl"), externalControl+" "+settingsDetailChevron, true))
 	case networkTab:
 		keepAlive := p.DisableKeepAlive == "off"
 		rows = append(rows, group("settings.networkGroup"), toggle("settings.ipv6"),

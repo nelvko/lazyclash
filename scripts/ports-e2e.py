@@ -13,9 +13,8 @@ import re
 import socket
 import subprocess
 from http.client import HTTPConnection
-from urllib.request import ProxyHandler, Request, build_opener
 
-from e2e_instance import UserInstance
+from e2e_instance import UnixHTTPConnection, UserInstance
 
 
 def digest(path):
@@ -61,13 +60,31 @@ def main():
     def manifest():
         return json.loads((args.home / "installation" / "current" / "manifest.json").read_text())
 
+    control_socket = args.home / "installation" / "runtime" / "control.sock"
+
     def api(path):
-        stored = manifest()
-        request = Request("http://" + stored["controller"] + path,
-                          headers={"Authorization": "Bearer " + stored["secret"]})
-        # Never inherit a test runner's download proxy for loopback API reads.
-        with build_opener(ProxyHandler({})).open(request, timeout=5) as response:
+        connection = UnixHTTPConnection(str(control_socket))
+        try:
+            connection.request("GET", path)
+            response = connection.getresponse()
+            if response.status != 200:
+                raise AssertionError("Private control socket returned HTTP %s" % response.status)
             return json.load(response)
+        finally:
+            connection.close()
+
+    def check_external_controller(port):
+        connection = HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request("GET", "/version")
+            response = connection.getresponse()
+            assert response.status == 401, response.status
+            response.read()
+            connection.request("GET", "/version", headers={"Authorization": "Bearer " + manifest()["secret"]})
+            response = connection.getresponse()
+            assert response.status == 200 and json.load(response).get("version")
+        finally:
+            connection.close()
 
     def proxy_request(port):
         connection = HTTPConnection("127.0.0.1", port, timeout=5)
@@ -109,7 +126,7 @@ def main():
                 tcp.close()
                 udp.close()
                 continue
-            if port in selected or port in (7897, 9097, args.fixture_port):
+            if port in selected or port in (7897, args.fixture_port):
                 tcp.close()
                 udp.close()
                 continue
@@ -133,8 +150,10 @@ def main():
                    "--controller-port", str(controller), *extra, success=success)
 
     initial = settings()
-    if (initial["mixed_port"], initial["controller_port"]) != (7897, 9097):
+    if (initial["mixed_port"], initial["controller_port"]) != (7897, 0):
         raise AssertionError("Unexpected baseline settings in the dedicated test home")
+    if status()["ControlSocket"] != str(control_socket) or not api("/version").get("version"):
+        raise AssertionError("Default managed controller did not answer via the instance socket")
     baseline_manifest = manifest()
     config_path = args.home / "installation" / "current" / "config.yaml"
     baseline_config = config_path.read_bytes()
@@ -172,7 +191,7 @@ def main():
             raise AssertionError("Controller TCP conflict changed the running core")
         print("TCP/UDP conflict preflights preserved active process and configuration")
 
-        change(7897, 9097)  # No-op requires no restart acknowledgement.
+        change(7897, 0)  # No-op requires no restart acknowledgement.
         if os.readlink(args.home / "installation" / "current") != pointer or status()["Service"]["PID"] != pid:
             raise AssertionError("An unchanged port request restarted or replaced the installation")
         change(mixed_a, control_a, "--dry-run")
@@ -197,11 +216,10 @@ def main():
         if status()["Service"]["PID"] == pid:
             raise AssertionError("Running port move did not replace the old process")
         invariant(edited_profile)
-        if not api("/version").get("version"):
-            raise AssertionError("New authenticated controller was not reachable")
+        api("/version")
+        check_external_controller(control_a)
         proxy_request(mixed_a)
         free_after_move(7897)
-        free_after_move(9097)
         exports = cli("shell", "env").decode()
         if str(mixed_a) not in exports or "7897" in exports:
             raise AssertionError("Shell exports did not use the committed proxy port")
@@ -245,9 +263,10 @@ def main():
         cli("start")
         api("/version")
         proxy_request(mixed_a)
-        change(7897, 9097, "--restart")
+        change(7897, 0, "--restart")
         if settings() != initial or not status()["Service"]["Active"]:
             raise AssertionError("Test could not restore its original dedicated ports")
+        api("/version")
         invariant(saved_profile)
         for port in (mixed_a, control_a, mixed_b, control_b):
             free_after_move(port)

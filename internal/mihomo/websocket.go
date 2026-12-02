@@ -3,9 +3,7 @@ package mihomo
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -15,45 +13,21 @@ import (
 
 const metricFrameTimeout = 8 * time.Second
 
-// streamJSON owns one local authenticated WebSocket. A source's owner decides
+// streamJSON owns one local WebSocket. A source's owner decides
 // when to reconnect. Metrics have a frame deadline; quiet logs have none.
 // The read limit bounds each message, rather than the lifetime of the stream.
 func (c Client) streamJSON(ctx context.Context, path string, limit int64, frameTimeout time.Duration, consume func([]byte) error) error {
-	base, err := url.Parse(c.BaseURL)
-	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") {
-		return diagnostic.New("diagnostic.api.controllerURL", "invalid local controller URL")
-	}
-	base.Host, err = ControllerTarget(base.Host)
+	base, client, err := c.controllerHTTP(true)
 	if err != nil {
 		return err
 	}
-	client := &http.Client{}
-	if c.HTTP != nil {
-		*client = *c.HTTP
-	}
-	// Only establishing a connection is bounded. An idle log stream may have
-	// no messages for hours; the session context owns its lifetime.
-	client.Timeout = 0
-	transport := client.Transport
-	if transport == nil {
-		transport = http.DefaultTransport
-	}
-	closeIdle := func() {}
-	if tr, ok := transport.(*http.Transport); ok {
-		tr = tr.Clone()
-		tr.Proxy = nil
-		tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
-		tr.TLSHandshakeTimeout = 5 * time.Second
-		tr.ResponseHeaderTimeout = 5 * time.Second
-		transport, closeIdle = tr, tr.CloseIdleConnections
-	}
-	defer closeIdle()
-	client.Transport = transport
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	dialCtx, cancelDial := context.WithTimeout(ctx, 5*time.Second)
-	conn, response, err := websocket.Dial(dialCtx, strings.TrimRight(base.String(), "/")+path, &websocket.DialOptions{
+	defer client.CloseIdleConnections()
+	headers := make(http.Header)
+	c.authorize(headers)
+	dialCtx, cancelDial := context.WithTimeout(ctx, controllerTimeout)
+	conn, response, err := websocket.Dial(dialCtx, base+path, &websocket.DialOptions{
 		HTTPClient:      client,
-		HTTPHeader:      http.Header{"Authorization": {"Bearer " + c.Secret}},
+		HTTPHeader:      headers,
 		CompressionMode: websocket.CompressionDisabled,
 	})
 	cancelDial()
@@ -68,7 +42,7 @@ func (c Client) streamJSON(ctx context.Context, path string, limit int64, frameT
 			}
 		}
 		// Errors and server close reasons can contain URLs or raw body text.
-		return diagnostic.New("diagnostic.api.unreachable", "cannot reach local Mihomo API; check the service and controller port")
+		return c.controllerError(ctx, err)
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(limit)

@@ -16,5 +16,5 @@
   "cli.status.healthy": "The service is running and the control API is available.",
   "cli.status.startHint": "Mihomo is stopped. Run lazyclash start to start it.",
   "cli.status.observe": "Service state: %s. Run lazyclash status to check again.",
-  "diagnostic.cli.api_unavailable": "Mihomo is running but the control API is unavailable: %s. Check the controller address and port in Settings."
+  "diagnostic.cli.api_unavailable": "Mihomo is running but the local control API is unavailable: %s"
 }

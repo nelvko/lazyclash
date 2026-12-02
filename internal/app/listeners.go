@@ -4,9 +4,13 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +20,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
 )
 
 // Mihomo resolves these paths relative to its stable -d directory. It unlinks
@@ -31,7 +36,20 @@ func (a *App) listenerPath(path string) string {
 	return filepath.Join(runtime, path)
 }
 
-func (a *App) checkListenerFiles(ctx context.Context, current manifest, next RuntimeSettings) error {
+func (a *App) controlSocket() string {
+	_, _, runtime := a.paths()
+	return filepath.Join(runtime, mihomo.ControlSocketName)
+}
+
+func (a *App) checkControlSocketLength() error {
+	const maxLinuxSocketPath = 107 // sockaddr_un.sun_path also holds the terminating NUL.
+	if _, managed := a.Service.(*service.Systemd); managed && len(a.controlSocket()) > maxLinuxSocketPath {
+		return diagnostic.New("diagnostic.runtime.socketPathLength", "Mihomo control socket path exceeds the Unix socket limit (%d bytes); choose a shorter data directory", maxLinuxSocketPath)
+	}
+	return nil
+}
+
+func (a *App) checkListenerFiles(ctx context.Context, next RuntimeSettings) error {
 	if next.HTTPSAddress != "" {
 		cert, err := a.readControllerPEM(next.CertificatePath)
 		if err != nil {
@@ -45,57 +63,82 @@ func (a *App) checkListenerFiles(ctx context.Context, current manifest, next Run
 			return diagnostic.New("diagnostic.settings.tlsKeyPair", "HTTPS requires a matching PEM certificate and private key")
 		}
 	}
-	socket := a.listenerPath(next.UnixSocket)
-	if socket == "" {
-		return nil
-	}
-	dir, err := os.Stat(filepath.Dir(socket))
-	if err != nil {
-		return diagnostic.New("diagnostic.settings.socketPrivate", "the Unix socket requires an existing private directory accessible only to the Mihomo account")
-	}
+	return a.checkControlSocket(ctx)
+}
+
+func (a *App) controlSocketOwner() (int, error) {
 	uid := os.Geteuid()
 	if s := a.systemService(); s != nil {
+		var err error
 		uid, _, err = s.Identity()
 		if err != nil {
-			return err
+			return 0, err
 		}
 	}
-	if !dir.IsDir() || dir.Mode().Perm()&0077 != 0 {
-		return diagnostic.New("diagnostic.settings.socketPrivate", "the Unix socket requires an existing private directory accessible only to the Mihomo account")
+	socket := a.controlSocket()
+	dir, err := os.Lstat(filepath.Dir(socket))
+	private := diagnostic.New("diagnostic.settings.socketPrivate", "the Unix socket requires an existing private directory accessible only to the Mihomo account")
+	if err != nil || !dir.IsDir() || dir.Mode().Perm() != 0700 {
+		return 0, private
 	}
 	stat, ok := dir.Sys().(*syscall.Stat_t)
 	if !ok || int(stat.Uid) != uid {
-		return diagnostic.New("diagnostic.settings.socketPrivate", "the Unix socket requires an existing private directory accessible only to the Mihomo account")
+		return 0, private
 	}
+	return uid, nil
+}
+
+func (a *App) checkControlSocket(ctx context.Context) error {
+	_, err := a.inspectControlSocket(ctx, true)
+	return err
+}
+
+// A returned file describes an owned socket with no listener.
+func (a *App) inspectControlSocket(ctx context.Context, allowRunning bool) (os.FileInfo, error) {
+	if err := a.checkControlSocketLength(); err != nil {
+		return nil, err
+	}
+	uid, err := a.controlSocketOwner()
+	if err != nil {
+		return nil, err
+	}
+	socket := a.controlSocket()
 	info, err := os.Lstat(socket)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	occupied := diagnostic.New("diagnostic.settings.socketOccupied", "the Unix socket path already exists and does not belong to this listener")
-	if err != nil || info.Mode()&os.ModeSocket == 0 || socket != a.listenerPath(current.Listeners.UnixSocket) {
-		return occupied
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		return nil, occupied
 	}
 	owner, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || int(owner.Uid) != uid {
-		return occupied
+		return nil, occupied
 	}
 	d := net.Dialer{Timeout: 250 * time.Millisecond}
 	conn, err := d.DialContext(ctx, "unix", socket)
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if errors.Is(err, syscall.ECONNREFUSED) {
-		return nil
-	} // stale socket from the saved listener
+		return info, nil
+	}
 	if err != nil {
-		return occupied
+		return nil, occupied
 	}
 	defer conn.Close()
+	if !allowRunning {
+		return nil, occupied
+	}
 	status, err := a.Service.Inspect(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !status.Active || status.PID <= 0 || socketPeerPID(conn.(*net.UnixConn)) != status.PID {
-		return occupied
+	// A systemd start-post hook may still be running after Mihomo binds the socket.
+	if (!status.Active && status.State != "activating") || status.PID <= 0 || socketPeerPID(conn.(*net.UnixConn)) != status.PID {
+		return nil, occupied
 	}
-	return nil
+	return nil, nil
 }
 
 // In system scope the manager is root and runtime belongs to the service
@@ -149,8 +192,14 @@ func (a *App) listenersReady(ctx context.Context, m manifest, pid int) bool {
 	if !udpReady(pid, []int{m.Port, m.Listeners.SOCKSPort, m.Listeners.TProxyPort}) {
 		return false
 	}
+	if _, managed := a.Service.(*service.Systemd); managed && m.Controller != "" && !processOwnsTCPListener(pid, m.Controller) {
+		return false
+	}
 	d := net.Dialer{Timeout: 250 * time.Millisecond}
 	if address := m.Listeners.HTTPSAddress; address != "" {
+		if _, managed := a.Service.(*service.Systemd); managed && !processOwnsTCPListener(pid, address) {
+			return false
+		}
 		target, err := mihomo.ControllerTarget(address)
 		if err != nil {
 			return false
@@ -165,14 +214,65 @@ func (a *App) listenersReady(ctx context.Context, m manifest, pid int) bool {
 		}
 		_ = conn.Close()
 	}
-	if path := a.listenerPath(m.Listeners.UnixSocket); path != "" {
-		conn, err := d.DialContext(ctx, "unix", path)
-		if err != nil {
-			return false
-		}
-		_ = conn.Close()
-	}
 	return true
+}
+
+// Check ownership of optional external listeners without sending credentials
+// to a TCP port that another process may have acquired since preflight.
+func processOwnsTCPListener(pid int, address string) bool {
+	bind, err := netip.ParseAddrPort(address)
+	if err != nil || pid <= 0 {
+		return false
+	}
+	proc := filepath.Join("/proc", strconv.Itoa(pid))
+	local := map[string]string{}
+	addr := bind.Addr()
+	if addr.Is4() {
+		v4 := addr.As4()
+		local["tcp"] = procTCPAddress(v4[:], bind.Port())
+		if addr.IsUnspecified() {
+			addr = netip.IPv6Unspecified() // Go can use a dual-stack wildcard.
+		}
+	}
+	v6 := addr.As16()
+	local["tcp6"] = procTCPAddress(v6[:], bind.Port())
+	inodes := make(map[string]bool)
+	for table, want := range local {
+		f, err := os.Open(filepath.Join(proc, "net", table))
+		if err != nil {
+			continue
+		}
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			fields := strings.Fields(scanner.Text())
+			if len(fields) > 9 && fields[3] == "0A" && fields[1] == want {
+				inodes["socket:["+fields[9]+"]"] = true
+			}
+		}
+		_ = f.Close()
+	}
+	if len(inodes) == 0 {
+		return false
+	}
+	fds, err := os.ReadDir(filepath.Join(proc, "fd"))
+	if err != nil {
+		return false
+	}
+	for _, fd := range fds {
+		name, _ := os.Readlink(filepath.Join(proc, "fd", fd.Name()))
+		if inodes[name] {
+			return true
+		}
+	}
+	return false
+}
+
+func procTCPAddress(addr []byte, port uint16) string {
+	for offset := 0; offset < len(addr); offset += 4 {
+		part := addr[offset : offset+4]
+		binary.BigEndian.PutUint32(part, binary.NativeEndian.Uint32(part))
+	}
+	return fmt.Sprintf("%s:%04X", strings.ToUpper(hex.EncodeToString(addr)), port)
 }
 
 // Linux exposes UDP sockets through the process's network namespace. Intersect

@@ -17,7 +17,7 @@ import (
 
 // Each ID appears in the editor and in the same order on the review screen.
 var proxyFields = []string{"ports.mixed", "ports.http", "ports.socks", "ports.redir", "ports.tproxy"}
-var controllerFields = []string{"ports.address", "ports.secret", "ports.https", "ports.cert", "ports.key", "ports.origins", "ports.private", "ports.unix", "ports.mark", "ports.doh"}
+var controllerFields = []string{"ports.address", "ports.secret", "ports.https", "ports.cert", "ports.key", "ports.origins", "ports.private", "ports.mark", "ports.doh"}
 
 type accessDraft struct {
 	inputs                 map[string]*textinput.Model
@@ -80,6 +80,9 @@ func (p *portsState) field(id string) *textinput.Model {
 func accessKey(id string) string { return "access." + strings.TrimPrefix(id, "ports.") }
 
 func accessControllerAddress(s app.RuntimeSettings) string {
+	if s.ControllerPort == 0 {
+		return ""
+	}
 	host := s.ControllerHost
 	if host == "" {
 		host = "127.0.0.1"
@@ -94,7 +97,7 @@ func accessValues(s app.RuntimeSettings) map[string]string {
 		"ports.tproxy": optionalPort(s.TProxyPort), "ports.address": accessControllerAddress(s),
 		"ports.https": s.HTTPSAddress, "ports.cert": s.CertificatePath, "ports.key": s.PrivateKeyPath,
 		"ports.origins": s.AllowedOrigins, "ports.private": strconv.FormatBool(s.AllowPrivateNetwork),
-		"ports.unix": s.UnixSocket, "ports.mark": strconv.FormatUint(uint64(s.RoutingMark), 10), "ports.doh": s.DoHPath,
+		"ports.mark": strconv.FormatUint(uint64(s.RoutingMark), 10), "ports.doh": s.DoHPath,
 	}
 }
 
@@ -131,6 +134,9 @@ func (m *Model) initAccessDraft() {
 		input.SetValue(values[id])
 		if p.kind == "proxy" {
 			input.CharLimit = 0 // Validate the complete pasted value.
+			input.Placeholder = m.tr("access.disabled")
+		}
+		if id == "ports.address" || id == "ports.https" {
 			input.Placeholder = m.tr("access.disabled")
 		}
 		if id == "ports.secret" {
@@ -202,19 +208,22 @@ func (m *Model) accessProposal() (app.RuntimeSettings, bool) {
 	}
 	s := p.current
 	value := func(id string) string { return strings.TrimSpace(p.field(id).Value()) }
-	host, port, err := net.SplitHostPort(value("ports.address"))
-	number, parseErr := strconv.ParseUint(port, 10, 16)
-	if err != nil || host == "" || parseErr != nil || number < 1024 {
-		return m.invalidPortField("ports.address", m.tr("access.invalidAddress"))
+	s.ControllerHost, s.ControllerPort = "", 0
+	if address := value("ports.address"); address != "" {
+		host, port, err := net.SplitHostPort(address)
+		number, parseErr := strconv.ParseUint(port, 10, 16)
+		if err != nil || host == "" || parseErr != nil || number < 1024 {
+			return m.invalidPortField("ports.address", m.tr("access.invalidAddress"))
+		}
+		if host == "127.0.0.1" && p.current.ControllerHost == "" {
+			host = ""
+		}
+		s.ControllerHost, s.ControllerPort = host, int(number)
 	}
-	if host == "127.0.0.1" && p.current.ControllerHost == "" {
-		host = ""
-	}
-	s.ControllerHost, s.ControllerPort = host, int(number)
 	s.NewSecret = p.field("ports.secret").Value()
 	s.HTTPSAddress, s.CertificatePath, s.PrivateKeyPath = value("ports.https"), value("ports.cert"), value("ports.key")
 	s.AllowedOrigins, s.AllowPrivateNetwork = p.textarea("ports.origins").Value(), p.access.private
-	s.UnixSocket, s.DoHPath = value("ports.unix"), value("ports.doh")
+	s.DoHPath = value("ports.doh")
 	mark := value("ports.mark")
 	base := 10
 	if strings.HasPrefix(strings.ToLower(mark), "0x") {
@@ -329,7 +338,7 @@ func (m *Model) accessReview(d *wizardDocument) {
 			return m.tr("dashboard.control.off")
 		}
 		if v == "" {
-			if p.kind == "proxy" {
+			if p.kind == "proxy" || id == "ports.address" || id == "ports.https" {
 				return m.tr("access.disabled")
 			}
 			return m.tr("access.unset")

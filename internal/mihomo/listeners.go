@@ -27,7 +27,6 @@ type ListenerOptions struct {
 	PrivateKeyPath      string `json:"private_key_path,omitempty"`
 	AllowedOrigins      string `json:"allowed_origins,omitempty"`
 	AllowPrivateNetwork bool   `json:"allow_private_network,omitempty"`
-	UnixSocket          string `json:"unix_socket,omitempty"`
 	RoutingMark         uint32 `json:"routing_mark,omitempty"`
 	DoHPath             string `json:"doh_path,omitempty"`
 }
@@ -49,9 +48,12 @@ func (o ListenerOptions) SupportedListeners() ListenerOptions {
 
 var controllerTLSFields = []string{"certificate", "private-key", "client-auth-type", "client-auth-cert", "ech-key"}
 
+// ControlSocketName is relative to the instance's stable Mihomo -d directory.
+const ControlSocketName = "control.sock"
+
 func (o ListenerOptions) apply(cfg map[string]any, controller, secret string, mixedPort int, proxyUsers []string) {
 	cfg["external-controller"], cfg["secret"] = controller, secret
-	cfg["external-controller-tls"], cfg["external-controller-unix"] = o.HTTPSAddress, o.UnixSocket
+	cfg["external-controller-tls"], cfg["external-controller-unix"] = o.HTTPSAddress, ControlSocketName
 	cfg["external-controller-routing-mark"], cfg["external-doh-server"] = o.RoutingMark, o.DoHPath
 	cfg["mixed-port"], cfg["port"], cfg["socks-port"], cfg["redir-port"], cfg["tproxy-port"] = mixedPort, o.HTTPPort, o.SOCKSPort, o.RedirPort, o.TProxyPort
 	cfg["allow-lan"], cfg["bind-address"] = o.AllowLAN, o.ConfiguredBindAddress()
@@ -208,7 +210,10 @@ func (o ListenerOptions) ProxyListenAddress(port int) string {
 // Endpoints lists the sockets Mihomo opens, including datagram listeners.
 func (o ListenerOptions) Endpoints(controller string, mixedPort int) []ListenerEndpoint {
 	o = o.SupportedListeners()
-	out := []ListenerEndpoint{{"tcp", controller}}
+	var out []ListenerEndpoint
+	if controller != "" {
+		out = append(out, ListenerEndpoint{"tcp", controller})
+	}
 	if o.HTTPSAddress != "" {
 		out = append(out, ListenerEndpoint{"tcp", o.HTTPSAddress})
 	}
@@ -246,7 +251,7 @@ func (o ListenerOptions) Validate(controller, secret string, mixedPort int) erro
 		return diagnostic.New("diagnostic.config.controllerSecret", "controller secret must be nonempty and contain no control characters")
 	}
 	for _, address := range []string{controller, o.HTTPSAddress} {
-		if address == "" && controller != "" {
+		if address == "" {
 			continue
 		}
 		host, port, err := net.SplitHostPort(address)
@@ -268,7 +273,7 @@ func (o ListenerOptions) Validate(controller, secret string, mixedPort int) erro
 			}
 		}
 	}
-	for _, path := range []string{o.CertificatePath, o.PrivateKeyPath, o.UnixSocket} {
+	for _, path := range []string{o.CertificatePath, o.PrivateKeyPath} {
 		if strings.IndexFunc(path, unicode.IsControl) >= 0 || strings.Contains(strings.ToUpper(path), "-----BEGIN") {
 			return diagnostic.New("diagnostic.settings.listenerPath", "enter a file path without control characters or inline credentials")
 		}

@@ -9,8 +9,9 @@ import (
 
 type providerCore struct {
 	RuntimeSnapshot
-	client               mihomo.Client
-	identity, generation string
+	client     mihomo.Client
+	identity   runtimeIdentity
+	generation string
 }
 
 func (a *App) inspectProviderCoreLocked(ctx context.Context) (providerCore, error) {
@@ -24,10 +25,10 @@ func (a *App) inspectProviderCoreLocked(ctx context.Context) (providerCore, erro
 }
 
 func (before providerCore) sameCore(current providerCore) bool {
-	return before.identity == current.identity && before.generation == current.generation && before.Service.PID == current.Service.PID
+	return before.identity == current.identity && before.generation == current.generation
 }
 
-// readProviders rechecks ownership, installation generation and PID after HTTP.
+// readProviders rechecks ownership, installation generation and process identity after HTTP.
 // No controller request holds the application lock.
 func readProviders[T any](a *App, ctx context.Context, query func(mihomo.Client, context.Context) ([]T, error), changed error) (RuntimeSnapshot, []T, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)

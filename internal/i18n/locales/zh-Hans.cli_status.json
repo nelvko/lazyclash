@@ -16,5 +16,5 @@
   "cli.status.healthy": "服务运行正常，控制 API 可用。",
   "cli.status.startHint": "Mihomo 已停止，可运行 lazyclash start 启动。",
   "cli.status.observe": "服务状态：%s。可运行 lazyclash status 再次查看。",
-  "diagnostic.cli.api_unavailable": "Mihomo 正在运行，但控制 API 不可用：%s。请在设置中检查控制器地址和端口。"
+  "diagnostic.cli.api_unavailable": "Mihomo 正在运行，但本地控制 API 不可用：%s"
 }

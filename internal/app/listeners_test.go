@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"gopkg.in/yaml.v3"
 )
 
@@ -35,7 +36,6 @@ func TestReviewedListenersPersistWithPinnedProfileACLAndWriteOnlySecret(t *testi
 	next.NewSecret = "rotated-private-test-value"
 	next.AllowedOrigins = "https://panel.example\nhttps://*.example"
 	next.AllowPrivateNetwork = true
-	next.UnixSocket = "control.sock"
 	next.DoHPath = "/dns-query"
 	plan, err := a.PrepareRuntimeSettingsEdit(ctx, original, next)
 	if err != nil {
@@ -66,7 +66,7 @@ func TestReviewedListenersPersistWithPinnedProfileACLAndWriteOnlySecret(t *testi
 		if err := yaml.Unmarshal(read(t, config), &cfg); err != nil {
 			t.Fatal(err)
 		}
-		if cfg["bind-address"] != "*" || cfg["mixed-port"] != 0 || cfg["port"] != next.HTTPPort || cfg["external-controller-unix"] != next.UnixSocket || cfg["external-doh-server"] != next.DoHPath || cfg["secret"] != next.NewSecret {
+		if cfg["bind-address"] != "*" || cfg["mixed-port"] != 0 || cfg["port"] != next.HTTPPort || cfg["external-controller-unix"] != mihomo.ControlSocketName || cfg["external-doh-server"] != next.DoHPath || cfg["secret"] != next.NewSecret {
 			t.Fatal("persisted listeners changed during generation rebuild")
 		}
 		if want != "" && (fmt.Sprint(cfg["authentication"]) != want || fmt.Sprint(cfg["lan-allowed-ips"]) != "[192.0.2.0/24]" || fmt.Sprint(cfg["lan-disallowed-ips"]) != "[192.0.2.1/32]") {
@@ -88,16 +88,17 @@ func TestReviewedListenersPersistWithPinnedProfileACLAndWriteOnlySecret(t *testi
 func TestReviewRejectsForeignSocketsAndUDPConflicts(t *testing.T) {
 	a, _ := installedApp(t)
 	next := availableSettings(t)
-	file := filepath.Join(t.TempDir(), "control.sock")
+	file := a.controlSocket()
 	write(t, file, []byte("keep"))
-	next.UnixSocket = file
 	if _, err := a.PrepareRuntimeSettings(t.Context(), next); err == nil {
 		t.Fatal("foreign file accepted as a Unix socket")
 	}
 	if data, err := os.ReadFile(file); err != nil || string(data) != "keep" {
 		t.Fatal("foreign socket candidate modified")
 	}
-	next.UnixSocket = ""
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
 	udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +107,40 @@ func TestReviewRejectsForeignSocketsAndUDPConflicts(t *testing.T) {
 	next.SOCKSPort = udp.LocalAddr().(*net.UDPAddr).Port
 	if _, err := a.PrepareRuntimeSettings(t.Context(), next); err == nil || !strings.Contains(err.Error(), "udp") {
 		t.Fatal("SOCKS UDP conflict not identified", err)
+	}
+}
+
+func TestManagementSocketIsFixedAndExternalHTTPIsOptional(t *testing.T) {
+	a, _ := installedApp(t)
+	ctx := t.Context()
+	socket := a.controlSocket()
+	check := func(wantAddress string) {
+		t.Helper()
+		state, err := a.Snapshot(ctx)
+		if err != nil || state.ControlSocket != socket || state.Controller != wantAddress {
+			t.Fatalf("expected management socket and external address %q, got %q and %q (%v)", wantAddress, state.ControlSocket, state.Controller, err)
+		}
+		_, config, _ := a.paths()
+		var cfg map[string]any
+		if err := yaml.Unmarshal(read(t, config), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if cfg["external-controller-unix"] != mihomo.ControlSocketName || cfg["external-controller"] != wantAddress {
+			t.Fatal("generated config does not match the managed and external listeners")
+		}
+	}
+	check("")
+	next := availableSettings(t)
+	for _, port := range []int{next.ControllerPort, 0} {
+		next.ControllerPort = port
+		plan, err := a.PrepareRuntimeSettings(ctx, next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
+			t.Fatal(err)
+		}
+		check(next.controller())
 	}
 }
 

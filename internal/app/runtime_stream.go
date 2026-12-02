@@ -39,12 +39,6 @@ type RuntimeEvent struct {
 	Err          error
 }
 
-type runtimeIdentity struct {
-	installation, controller, secret string
-	pid                              int
-	started                          uint64
-}
-
 type runtimeInspection struct {
 	snapshot RuntimeSnapshot
 	client   mihomo.Client
@@ -159,7 +153,7 @@ func (a *App) StreamRuntime(ctx context.Context, emit func(RuntimeEvent)) error 
 func (a *App) inspectRuntimeSession(ctx context.Context) (RuntimeSnapshot, mihomo.Client, runtimeIdentity) {
 	var snapshot RuntimeSnapshot
 	var client mihomo.Client
-	var installation string
+	var identity runtimeIdentity
 	err := a.locked(ctx, func() error {
 		// A foreground operation can legitimately hold the application lock
 		// longer than an inspection timeout. Waiting for it does not invalidate
@@ -168,7 +162,7 @@ func (a *App) inspectRuntimeSession(ctx context.Context) (RuntimeSnapshot, mihom
 		checkCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
 		var err error
-		snapshot, client, installation, err = a.inspectRuntimeLocked(checkCtx)
+		snapshot, client, identity, err = a.inspectRuntimeLocked(checkCtx)
 		return err
 	})
 	if err != nil {
@@ -178,19 +172,18 @@ func (a *App) inspectRuntimeSession(ctx context.Context) (RuntimeSnapshot, mihom
 	if snapshot.State != "ready" {
 		return snapshot, mihomo.Client{}, runtimeIdentity{}
 	}
-	return snapshot, client, runtimeIdentity{installation: installation, controller: client.BaseURL, secret: client.Secret, pid: snapshot.Service.PID, started: snapshot.Service.StartTimestampMonotonic}
+	return snapshot, client, identity
 }
 
-// Remember an authenticated running core only after confirming that the owned
+// Remember a running core only after confirming that the owned
 // instance is still the one whose version answered. This happens once per
 // instance, outside the metric delivery loop.
 func (a *App) rememberRuntimeStarted(ctx context.Context, expected runtimeIdentity) error {
 	return a.locked(ctx, func() error {
-		current, client, installation, err := a.inspectRuntimeLocked(ctx)
+		current, _, identity, err := a.inspectRuntimeLocked(ctx)
 		if err != nil {
 			return err
 		}
-		identity := runtimeIdentity{installation: installation, controller: client.BaseURL, secret: client.Secret, pid: current.Service.PID, started: current.Service.StartTimestampMonotonic}
 		if current.State != "ready" || identity != expected {
 			return diagnostic.New("diagnostic.runtime.changed", "Core changed while observing runtime; reconnecting")
 		}

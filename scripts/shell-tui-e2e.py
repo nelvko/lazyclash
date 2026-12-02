@@ -124,8 +124,8 @@ def run_suite(args, parser):
         try:
             run(argv+['install', '--bin', str(Path(args.mihomo).resolve())])
             run(['systemctl', '--user', 'daemon-reload'])
-            mixed, controller = port(), port()
-            run(instance.fixture('settings', 'ports', '--mixed-port', str(mixed), '--controller-port', str(controller)))
+            mixed = port()
+            run(instance.fixture('settings', 'ports', '--mixed-port', str(mixed)))
             run(argv+['start'])
             shell = Terminal('bash', env, output)
             shell.command("export http_proxy='original-lower' HTTP_PROXY='original-upper'; unset https_proxy HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY")

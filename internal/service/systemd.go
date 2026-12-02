@@ -395,6 +395,9 @@ func (s *Systemd) content(bin, config, data string) (string, error) {
 	}
 	scope := s.scope()
 	content := managedHeader + "[Unit]\nDescription=lazyclash Mihomo " + string(scope) + " service\nAfter=network.target\nStartLimitIntervalSec=60s\nStartLimitBurst=5\n\n[Service]\nType=exec\nExecStart=:" + paths[0] + " -d " + paths[2] + " -f " + paths[1] + "\nRestart=on-failure\nRestartSec=2s\nTimeoutStopSec=15s\nKillMode=control-group\nStandardOutput=null\nStandardError=null\nUMask=0077\nNoNewPrivileges=true\n"
+	// Mihomo's launch environment can otherwise override the generated YAML,
+	// including redirecting the authentication-free Unix listener.
+	content += "Environment=CLASH_CONFIG_STRING= CLASH_OVERRIDE_EXTERNAL_UI_DIR= CLASH_OVERRIDE_EXTERNAL_CONTROLLER= CLASH_OVERRIDE_EXTERNAL_CONTROLLER_TLS= CLASH_OVERRIDE_EXTERNAL_CONTROLLER_UNIX= CLASH_OVERRIDE_EXTERNAL_CONTROLLER_PIPE= CLASH_OVERRIDE_EXTERNAL_CONTROLLER_ROUTING_MARK= CLASH_OVERRIDE_SECRET=\n"
 	target := "default.target"
 	if scope == System {
 		target = "multi-user.target"

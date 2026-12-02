@@ -75,8 +75,8 @@ def accepted(port, origin_port, domain):
 
 
 def capture_controller(port):
-    # Hold the port as soon as the old service has exited. The candidate
-    # cannot bind its controller, so real authenticated readiness fails.
+    # Hold the explicitly configured external controller port as soon as the
+    # old service exits. The candidate cannot prove external listener readiness.
     sock = socket.socket()
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     deadline = time.monotonic() + 35
@@ -246,7 +246,12 @@ def verify_geodata(instances, work, run, wait):
     for svc in instances:
         with local_sources() as source:
             svc.install(binary)
-            mixed, controller = svc.ports()
+            with socket.socket() as controller_port, socket.socket() as mixed_port:
+                controller_port.bind(('127.0.0.1', 0))
+                mixed_port.bind(('127.0.0.1', 0))
+                controller = controller_port.getsockname()[1]
+                mixed = mixed_port.getsockname()[1]
+            svc.ports(mixed=mixed, controller=controller)
             svc.cli('start')
             uid = svc.process()[1]
             assert uid != 0

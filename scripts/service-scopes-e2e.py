@@ -201,9 +201,12 @@ class Instance:
         self.cli("install", "--bin", binary)
 
     def ports(self, mixed=None, controller=None):
-        mixed, controller = mixed or available_port(), controller or available_port()
-        self.use_case("settings", "ports", "--mixed-port", str(mixed), "--controller-port", str(controller))
-        return mixed, controller
+        mixed = mixed or available_port()
+        fields = ["--mixed-port", str(mixed)]
+        if controller is not None:
+            fields += ["--controller-port", str(controller)]
+        self.use_case("settings", "ports", *fields)
+        return mixed
 
     def process(self):
         pid = int(self.ctl("show", self.name, "--property=MainPID", "--value").stdout)
@@ -250,6 +253,37 @@ def assert_tun_released(instance):
         assert claim.get("Service") != instance.name, "Owned TUN claim survived stop"
 
 
+def assert_private_controller(instance, mixed):
+    status = instance.status()
+    path = instance.home / "installation" / "runtime" / "control.sock"
+    assert status["ControlSocket"] == str(path)
+    assert not status["Controller"] and not status["APIError"]
+    assert status["RunningVersion"]
+    listen_info = run(["sudo", "-n", "ss", "-ltnpH"]).stdout.decode()
+    pid = status["Service"]["PID"]
+    owned_tcp_ports = {int(line.split()[3].rsplit(":", 1)[-1])
+                       for line in listen_info.splitlines() if f"pid={pid}," in line}
+    assert owned_tcp_ports == {mixed}, owned_tcp_ports
+
+    owner = ["sudo", "-n"] if instance.root else []
+    mode = run(owner + ["stat", "-c", "%a %u", path.parent]).stdout.split()
+    assert mode == [b"700", str(instance.process()[1]).encode()], mode
+    request = ["curl", "--noproxy", "*", "-fsS", "--max-time", "5",
+               "--unix-socket", str(path), "http://localhost/version"]
+    assert json.loads(run(owner + request).stdout)["version"] == status["RunningVersion"]
+    outsider = [] if instance.root else ["sudo", "-n", "-u", "nobody"]
+    code = """import errno, socket, sys
+with socket.socket(socket.AF_UNIX) as conn:
+    try:
+        conn.connect(sys.argv[1])
+    except OSError as error:
+        assert error.errno == errno.EACCES, error
+    else:
+        raise AssertionError("unrelated UID reached the control socket")
+"""
+    run(outsider + ["python3", "-c", code, path])
+
+
 def replace_private_bytes(path, content):
     code = "import sys; p=sys.argv[1]; f=open(p,'wb'); f.write(sys.stdin.buffer.read()); f.close()"
     result = subprocess.run(["sudo", "-n", "python3", "-c", code, str(path)], input=content,
@@ -260,6 +294,9 @@ def replace_private_bytes(path, content):
 def open_host_tun_confirmation(terminal):
     for _ in range(18):
         terminal.settle()
+        if "Enter Review enabling TUN" in terminal.screen.text():
+            terminal.key(b"\r")
+            break
         point = terminal.screen.setting_control("Host TUN", "○ Off")
         if point is not None:
             x, y = point
@@ -349,8 +386,8 @@ def main():
         (work / "resources-started").touch()
         for instance in (user, root, other):
             instance.install(work / "mihomo")
-        user_ports = user.ports()
-        root_ports = root.ports()
+        user_mixed = user.ports()
+        root_mixed = root.ports()
         other.ports()
         user.cli("start")
         assert user.status()["Capabilities"]["scope"] == "user"
@@ -358,18 +395,21 @@ def main():
         assert not user.status()["Capabilities"]["tun"]["supported"]
         user.use_case("tun", "on", "--scope", "host", "--confirm-host", success=False)
         # Occupied ports must be rejected without stopping the existing owner.
-        root.use_case("settings", "ports", "--mixed-port", str(user_ports[0]), success=False)
+        root.use_case("settings", "ports", "--mixed-port", str(user_mixed), success=False)
         assert user.status()["Service"]["Active"]
         root.cli("start")
         _, uid, caps = root.process()
         assert uid != 0 and caps == 0, (uid, caps)
         _, uid, caps = user.process()
         assert uid == os.getuid() and caps == 0, (uid, caps)
-        for port in (user_ports[0], root_ports[0]):
+        for port in (user_mixed, root_mixed):
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             connection.request("GET", "http://%s:%d/ordinary" % (address, fixture.server_address[1]))
             assert connection.getresponse().read() == b"lazyclash-scope-fixture\n"
             connection.close()
+        assert_private_controller(user, user_mixed)
+        assert_private_controller(root, root_mixed)
+        print("Both scopes own private Unix control sockets, reject unrelated UIDs and open no controller TCP port", flush=True)
         print("Concurrent proxy instances, occupied-port refusal and non-root core identities verified", flush=True)
         # A root invocation with an inherited user environment must use
         # root's default data tree, not the invoking user's installation.
@@ -378,7 +418,7 @@ def main():
         result = run(["sudo", "-n", "env", "LAZYCLASH_HOME=" + str(user.home),
                       "LAZYCLASH_SERVICE=" + user.name, "XDG_DATA_HOME=" + str(work / "inherited-xdg"),
                       work / "lazyclash", "status", "--json"], env=env)
-        assert json.loads(result.stdout)["Controller"] == root.status()["Controller"]
+        assert json.loads(result.stdout)["ControlSocket"] == root.status()["ControlSocket"]
         print("sudo selects the root system instance without copying or adopting user state", flush=True)
         # Root TUI must be reachable with the same packaged executable.
         spec = importlib.util.spec_from_file_location("scope_pty", work / "pty-smoke.py")
@@ -389,10 +429,10 @@ def main():
             terminal.wait("Overview")
             terminal.resize(120, 36)
             terminal.settle()
-            terminal.wait("Overview")
+            terminal.wait("Mihomo · System service")
             terminal.key(b"1")  # Enter Overview card browsing.
-            terminal.key(b"\x1b[F")  # Reveal the environment card.
-            terminal.wait("systemd system")
+            terminal.key(b"\x1b[F")  # Reveal the live traffic card.
+            terminal.wait("Core memory")
             assert "Run lazyclash as your normal user" not in terminal.text()
             terminal.exit()
         finally:

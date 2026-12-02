@@ -76,6 +76,11 @@ func TestInstallIsAtomicAndDoesNotEnable(t *testing.T) {
 	if !strings.Contains(string(content), `ExecStart=:"/tmp/my bin/mihomo" -d "/tmp/data" -f "/tmp/config.yaml"`) {
 		t.Fatalf("invalid unit: %s", content)
 	}
+	for _, option := range []string{"CLASH_CONFIG_STRING=", "CLASH_OVERRIDE_EXTERNAL_CONTROLLER=", "CLASH_OVERRIDE_EXTERNAL_CONTROLLER_TLS=", "CLASH_OVERRIDE_EXTERNAL_CONTROLLER_UNIX=", "CLASH_OVERRIDE_EXTERNAL_CONTROLLER_PIPE=", "CLASH_OVERRIDE_SECRET="} {
+		if !strings.Contains(string(content), option+" ") && !strings.Contains(string(content), option+"\n") {
+			t.Fatalf("unit does not clear %s", option)
+		}
+	}
 	want := []string{
 		"systemctl --user show lazyclash-test.service --property=LoadState",
 		"systemctl --user daemon-reload",

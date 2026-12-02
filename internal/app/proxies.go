@@ -16,7 +16,8 @@ func (a *App) TestProxyDelay(ctx context.Context, group, node string) (mihomo.Pr
 	defer cancel()
 	var before RuntimeSnapshot
 	var client mihomo.Client
-	var identity, generation string
+	var identity runtimeIdentity
+	var generation string
 	err := a.locked(ctx, func() error {
 		var err error
 		before, client, identity, err = a.inspectRuntimeLocked(ctx)
@@ -68,7 +69,7 @@ func (a *App) TestProxyDelay(ctx context.Context, group, node string) (mihomo.Pr
 		if err != nil {
 			return err
 		}
-		if currentID != identity || generation != currentGeneration || before.Service.PID != current.Service.PID {
+		if currentID != identity || generation != currentGeneration {
 			return diagnostic.New("diagnostic.runtime.delayCoreChanged", "core changed during the delay test; retry after it is ready")
 		}
 		return queryErr

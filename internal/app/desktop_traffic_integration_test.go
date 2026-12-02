@@ -198,17 +198,17 @@ func desktopTrafficAddress(t *testing.T) string {
 
 func desktopConnectionPort(t *testing.T, ctx context.Context, a *App, target *net.TCPAddr, expected int) string {
 	t.Helper()
-	manifest, _, err := a.load()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://mihomo/connections", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := a.client(manifest)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api.BaseURL+"/connections", nil)
-	if err != nil {
-		t.Fatal(err)
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", a.controlSocket())
+		},
 	}
-	req.Header.Set("Authorization", "Bearer "+api.Secret)
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)

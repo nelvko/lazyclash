@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/store"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -46,7 +47,11 @@ func (a *App) RemoveCore(ctx context.Context) error {
 			return diagnostic.New("diagnostic.removal.disableFirst", "open lazyclash and disable service autostart in Settings before uninstalling")
 		}
 		base := filepath.Join(a.Home, "installation")
-		tree, err := a.removalTree(m)
+		staleSocket, err := a.inspectControlSocket(ctx, false)
+		if err != nil {
+			return diagnostic.New("diagnostic.removal.unsafe", "installation cannot be safely removed: %w", err)
+		}
+		tree, err := a.removalTree(m, staleSocket)
 		if err != nil {
 			return diagnostic.New("diagnostic.removal.unsafe", "installation cannot be safely removed: %w", err)
 		}
@@ -61,7 +66,7 @@ func (a *App) RemoveCore(ctx context.Context) error {
 		}
 		// Once the owned unit is removed, finish local cleanup even if the UI
 		// closes. Refuse to delete files changed outside the application lock.
-		currentTree, err := installationTree(base)
+		currentTree, err := installationTreeWithSocket(base, staleSocket)
 		if err != nil || !maps.Equal(tree, currentTree) {
 			return errors.Join(diagnostic.New("diagnostic.removal.filesChanged", "service unit removed, but installation files changed; files preserved for manual cleanup"), err)
 		}
@@ -87,11 +92,18 @@ func (a *App) RemoveCore(ctx context.Context) error {
 	})
 }
 
-func (a *App) removalTree(owner manifest) (map[string]string, error) {
+func (a *App) removalTree(owner manifest, staleSocket os.FileInfo) (map[string]string, error) {
 	base := filepath.Join(a.Home, "installation")
-	tree, err := installationTree(base)
+	tree, err := installationTreeWithSocket(base, staleSocket)
 	if err != nil {
 		return nil, err
+	}
+	expected := ""
+	if staleSocket != nil {
+		expected = "control socket"
+	}
+	if tree[filepath.Join("runtime", mihomo.ControlSocketName)] != expected {
+		return nil, diagnostic.New("diagnostic.settings.socketOccupied", "the Unix socket path already exists and does not belong to this listener")
 	}
 	for path, kind := range tree {
 		switch {
