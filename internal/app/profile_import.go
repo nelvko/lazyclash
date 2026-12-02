@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -51,14 +52,7 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (string, er
 		if err != nil {
 			return err
 		}
-		download, err := a.downloadSource(ctx, draft.Address, userAgent)
-		if err != nil {
-			return err
-		}
-		if err := mihomo.ValidateSource(download.Raw); err != nil {
-			return err
-		}
-		revision, err := a.library().Put(download.Raw)
+		revision, headers, err := a.fetchProfileRevision(ctx, draft.Address, userAgent)
 		if err != nil {
 			return err
 		}
@@ -68,10 +62,10 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (string, er
 			Address:     draft.Address,
 			UserAgent:   userAgent,
 			UpdatedAt:   time.Now().UTC(),
-			Quota:       configuration.ParseSubscriptionQuota(download.Headers),
+			Quota:       configuration.ParseSubscriptionQuota(headers),
 		}
 		lib.Profiles[id] = entry
-		nameProfile(&lib, id, configuration.ResolveName(draft.Name, download.Headers, draft.Address))
+		nameProfile(&lib, id, configuration.ResolveName(draft.Name, headers, draft.Address))
 		m, installed, err := a.buildContext()
 		if err != nil {
 			return err
@@ -93,6 +87,26 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (string, er
 
 func (a *App) AddSubscription(ctx context.Context, name, address string) error {
 	return a.CreateProfile(ctx, ProfileDraft{Name: name, Address: address})
+}
+
+// fetchProfileRevision snapshots the YAML used by the editor and builder.
+// Remote services may wrap that YAML in Base64. Local sources are editable YAML files.
+func (a *App) fetchProfileRevision(ctx context.Context, address, userAgent string) (string, http.Header, error) {
+	download, err := a.downloadSource(ctx, address, userAgent)
+	if err != nil {
+		return "", nil, err
+	}
+	raw := download.Raw
+	if configuration.IsRemoteSource(address) {
+		raw, err = mihomo.NormalizeSubscription(raw)
+	} else {
+		err = mihomo.ValidateSource(raw)
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	revision, err := a.library().Put(raw)
+	return revision, download.Headers, err
 }
 
 // Refresh updates the saved source. A selected profile also picks up the new
@@ -172,27 +186,20 @@ func (a *App) readProfileSource(ctx context.Context, lib *configuration.Library,
 	if !configuration.IsRemoteSource(address) {
 		entry.UserAgent = ""
 	}
-	download, err := a.downloadSource(ctx, address, entry.UserAgent)
-	if err != nil {
-		return err
-	}
-	if err := mihomo.ValidateSource(download.Raw); err != nil {
-		return err
-	}
-	revision, err := a.library().Put(download.Raw)
+	revision, headers, err := a.fetchProfileRevision(ctx, address, entry.UserAgent)
 	if err != nil {
 		return err
 	}
 	entry.Spec.Revision, entry.UpdatedAt = revision, time.Now().UTC()
-	entry.Quota = configuration.ParseSubscriptionQuota(download.Headers)
+	entry.Quota = configuration.ParseSubscriptionQuota(headers)
 	if changeAddress {
 		entry.Address = address
 	}
 	lib.Profiles[id] = entry
 	if entry.NameSource != configuration.NameCustom {
 		if changeAddress {
-			nameProfile(lib, id, configuration.ResolveName("", download.Headers, address))
-		} else if name := configuration.ProviderName(download.Headers); name != "" {
+			nameProfile(lib, id, configuration.ResolveName("", headers, address))
+		} else if name := configuration.ProviderName(headers); name != "" {
 			nameProfile(lib, id, configuration.NameCandidate{Name: name, Source: configuration.NameProvider})
 		}
 	}

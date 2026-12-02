@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/buildinfo"
 )
 
 func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t *testing.T) {
@@ -22,8 +24,10 @@ func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t 
 			}
 		case "/default":
 			standard.Add(1)
-			if !strings.HasPrefix(r.UserAgent(), "Go-http-client/") {
+			if r.UserAgent() != "lazyclash/"+buildinfo.Version+" (clash.meta)" {
 				t.Errorf("default subscription got User-Agent %q", r.UserAgent())
+				_, _ = w.Write([]byte("c3M6Ly9leGFtcGxl\n"))
+				return
 			}
 		default:
 			t.Errorf("unexpected request path %q", r.URL.Path)
@@ -63,13 +67,17 @@ func TestChangingSubscriptionUserAgentValidatesTheResponseBeforeSaving(t *testin
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		if r.UserAgent() == "Rejected/1.0" {
+		rule := "MATCH,DIRECT"
+		switch r.UserAgent() {
+		case "Rejected/1.0":
 			w.WriteHeader(http.StatusForbidden)
 			return
-		}
-		rule := "MATCH,DIRECT"
-		if r.UserAgent() == "Updated/1.0" {
+		case "Updated/1.0":
 			rule = "MATCH,REJECT"
+		case "Original/1.0", "lazyclash/" + buildinfo.Version + " (clash.meta)":
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			return
 		}
 		_, _ = w.Write([]byte("rules: ['" + rule + "']\n"))
 	}))

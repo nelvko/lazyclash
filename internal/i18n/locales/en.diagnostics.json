@@ -303,6 +303,7 @@
   "diagnostic.config.dnsMapping": "invalid Mihomo DNS configuration: expected a mapping",
   "diagnostic.config.encode": "cannot encode Mihomo YAML",
   "diagnostic.config.yamlMapping": "invalid Mihomo YAML: expected one mapping with unique keys",
+  "diagnostic.config.nodeLinks": "subscription contains node sharing links; request a Clash/Mihomo YAML subscription from the provider",
   "diagnostic.config.yamlDocuments": "invalid Mihomo YAML: multiple documents are not supported",
   "diagnostic.config.tun": "invalid Mihomo TUN configuration",
   "diagnostic.config.tunEnable": "invalid Mihomo TUN enable setting",

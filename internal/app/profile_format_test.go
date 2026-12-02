@@ -1,0 +1,95 @@
+package app
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/nelvko/lazyclash/internal/diagnostic"
+)
+
+func TestRemoteProfileImportAndRefreshStoreDecodedYAML(t *testing.T) {
+	a, _ := installedApp(t)
+	const source = "https://subscription.example.invalid/profile"
+	const initial = "# keep this comment\nrules: ['MATCH,DIRECT']\n"
+	const updated = "# updated rules\nrules: ['MATCH,REJECT']\n"
+	body := base64.StdEncoding.EncodeToString([]byte(initial))
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		return proxyTestResponse(r, body), nil
+	})}
+	ctx := t.Context()
+	if _, err := a.ImportProfile(ctx, ProfileDraft{Address: source}); err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := a.ListProfiles(ctx)
+	if err != nil || len(profiles) != 1 {
+		t.Fatal("expected one imported profile", err)
+	}
+	id := profiles[0].ID
+	checkSnapshot := func(want string) {
+		t.Helper()
+		doc, err := a.GetProfileDocument(ctx, id, ProfileConfiguration)
+		if err != nil || !doc.Remote || string(doc.Bytes) != want {
+			t.Fatal("remote editor did not receive the decoded YAML", err)
+		}
+		lib, _, err := a.library().Load()
+		if err != nil || len(lib.Profiles) != 1 || lib.Profiles[id].Spec.Revision != digest([]byte(want)) {
+			t.Fatal("unexpected profile ID or content revision", err)
+		}
+	}
+	checkSnapshot(initial)
+	body = updated
+	if err := a.Refresh(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	checkSnapshot(updated)
+	body = base64.StdEncoding.EncodeToString([]byte(updated))
+	if err := a.Refresh(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	checkSnapshot(updated)
+}
+
+func TestRemoteProfileRefreshRejectsNodeLinksWithoutChangingSavedProfile(t *testing.T) {
+	a, _ := installedApp(t)
+	const source = "https://subscription.example.invalid/remote?token=private-subscription-token"
+	const validYAML = "rules: ['MATCH,DIRECT']\n"
+	const links = "trojan://private-node-password@node.example.invalid:443#private-node-label\n" +
+		"vless://a75e51ab-f41c-4073-8ae8-b246573f2d91@node.example.invalid:443#example-node\n"
+	body := validYAML
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		return proxyTestResponse(r, body), nil
+	})}
+	ctx := t.Context()
+	if err := a.AddSubscription(ctx, "work", source); err != nil {
+		t.Fatal(err)
+	}
+	_, index, err := a.library().Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, response := range []string{links, base64.StdEncoding.EncodeToString([]byte(links))} {
+		body = response
+		err := a.Refresh(ctx, "work")
+		var message *diagnostic.Error
+		if !errors.As(err, &message) || message.Code != "diagnostic.config.nodeLinks" {
+			t.Fatal("expected the node-link subscription diagnostic")
+		}
+		for _, secret := range []string{"private-subscription-token", "private-node-password", "private-node-label", "node.example.invalid", response} {
+			if strings.Contains(err.Error(), secret) {
+				t.Fatal("node-link diagnostic exposed the subscription URL or content")
+			}
+		}
+		_, after, err := a.library().Load()
+		if err != nil || !bytes.Equal(after, index) {
+			t.Fatal("rejected refresh changed a published profile record", err)
+		}
+		doc, err := a.GetProfileDocument(ctx, "work", ProfileConfiguration)
+		if err != nil || string(doc.Bytes) != validYAML {
+			t.Fatal("rejected refresh changed the saved YAML", err)
+		}
+	}
+}

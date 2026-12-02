@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -23,9 +24,10 @@ func (a *App) downloadSource(ctx context.Context, source, userAgent string) (dow
 		if err != nil {
 			return downloadedSource{}, diagnostic.New("diagnostic.source.invalidURL", "invalid subscription URL")
 		}
-		if userAgent != "" {
-			req.Header.Set("User-Agent", userAgent)
+		if userAgent == "" {
+			userAgent = "lazyclash/" + buildinfo.Version + " (clash.meta)"
 		}
+		req.Header.Set("User-Agent", userAgent)
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.Proxy = nil
 		defer tr.CloseIdleConnections()

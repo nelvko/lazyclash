@@ -303,6 +303,7 @@
   "diagnostic.config.dnsMapping": "Mihomo DNS 配置无效：应为映射",
   "diagnostic.config.encode": "无法编码 Mihomo YAML",
   "diagnostic.config.yamlMapping": "Mihomo YAML 无效：应为一个键名唯一的映射",
+  "diagnostic.config.nodeLinks": "订阅返回了节点链接列表，请使用服务商提供的 Clash/Mihomo YAML 订阅",
   "diagnostic.config.yamlDocuments": "Mihomo YAML 无效：不支持多个文档",
   "diagnostic.config.tun": "Mihomo TUN 配置无效",
   "diagnostic.config.tunEnable": "Mihomo TUN 启用设置无效",
