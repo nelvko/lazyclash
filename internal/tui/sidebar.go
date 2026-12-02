@@ -226,17 +226,18 @@ func (g sidebarLayout) footer(o dashboardOptions) []string {
 	footer := []string{status}
 	if state == "ON" && g.footerHeight >= 3 {
 		up, down := sidebarRates(o)
-		// A rounded rate such as 1024.0 KiB/s needs 12 cells.
-		const valueWidth = 12
+		// Reserve six cells for a rounded value such as 1024.0 and five for KiB/s.
+		const numberWidth, unitWidth = 6, 5
 		idleRate := connectionSpeed(0)
 		row := func(arrow, value, color string) string {
-			value = cellCrop(value, valueWidth)
-			pad := strings.Repeat(" ", 1+valueWidth-ansi.StringWidth(value))
+			number, unit, _ := strings.Cut(value, " ")
+			pad := strings.Repeat(" ", 2+numberWidth-ansi.StringWidth(number))
+			columns := pad + number + "  " + cellPad(unit, unitWidth)
 			valueColor := text
 			if value == idleRate {
 				valueColor = muted
 			}
-			return themed(arrow, color, sidebarBackground, o.Dim) + themed(pad+value, valueColor, sidebarBackground, o.Dim)
+			return themed(arrow, color, sidebarBackground, o.Dim) + themed(columns, valueColor, sidebarBackground, o.Dim)
 		}
 		footer = append(footer, row("↑", up, trafficUploadColor), row("↓", down, trafficDownloadColor))
 	}

@@ -53,7 +53,7 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 					if x := strings.Index(ansi.Strip(rows[y]), status); x != wantX {
 						t.Fatalf("%s: sidebar status at x=%d, want %d", page, x, wantX)
 					}
-					for i, want := range []string{"   ↑  128.0 KiB/s   ", "   ↓    4.0 KiB/s   "} {
+					for i, want := range []string{"  ↑   128.0  KiB/s  ", "  ↓     4.0  KiB/s  "} {
 						row := ansi.Strip(ansi.Cut(rows[y+1+i], 0, sidebarWidth))
 						if row != want {
 							t.Fatalf("%s: sidebar rate %q, want %q", page, row, want)
@@ -85,6 +85,10 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 			const rate = (1 << 20) - 1
 			o.TrafficHistory = []trafficPoint{{At: now, Up: rate, Down: rate, Valid: true}}
 		}},
+		{"next unit", "1.0 MiB/s", func(o *dashboardOptions) {
+			const rate = 1 << 20
+			o.TrafficHistory = []trafficPoint{{At: now, Up: rate, Down: rate, Valid: true}}
+		}},
 		{"no sample", "—", func(o *dashboardOptions) { o.TrafficHistory = nil }},
 		{"stale sample", "—", func(o *dashboardOptions) { o.Now = now.Add(trafficHistoryMaxGap + time.Second) }},
 		{"new process", "—", func(o *dashboardOptions) { o.Snapshot.Service.PID++ }},
@@ -104,16 +108,20 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 			for i, arrow := range []string{"↑", "↓"} {
 				r := y + 1 + i
 				row := ansi.Strip(ansi.Cut(rows[r], 0, sidebarWidth))
-				want := fmt.Sprintf("   %s %12s   ", arrow, tc.want)
+				number, unit, _ := strings.Cut(tc.want, " ")
+				want := fmt.Sprintf("  %s  %6s  %-5s  ", arrow, number, unit)
 				if row != want {
 					t.Fatalf("rate row %q, want %q", row, want)
 				}
-				rateX := strings.Index(ansi.Strip(rows[r]), tc.want)
+				numberX := 11 - ansi.StringWidth(number)
 				color := text
 				if tc.want == "0 B/s" {
 					color = muted
 				}
-				expectThemeColor(t, "rate value", view.CellAt(rateX, r).Style.Fg, color)
+				expectThemeColor(t, "rate number", view.CellAt(numberX, r).Style.Fg, color)
+				if unit != "" {
+					expectThemeColor(t, "rate unit", view.CellAt(13, r).Style.Fg, color)
+				}
 			}
 		})
 	}
