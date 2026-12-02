@@ -152,14 +152,17 @@ func TestInstallManagerReflectsServiceScope(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.locale = i18n.New("zh-Hans")
 	for _, tc := range []struct {
-		supported    bool
-		scope, label string
+		supported             bool
+		backend, scope, label string
 	}{
-		{true, "system", "systemd（系统级）"},
-		{true, "user", "systemd（用户级）"},
-		{false, "user", m.tr("dashboard.status.unavailable")},
+		{true, "systemd", "system", "systemd（系统级）"},
+		{true, "systemd", "user", "systemd（用户级）"},
+		{true, "builtin", "system", "内置监护（系统级）"},
+		{true, "builtin", "user", "内置监护（用户级）"},
+		{false, "", "user", m.tr("dashboard.status.unavailable")},
 	} {
 		m.snapshot.Capabilities.Runtime.Supported = tc.supported
+		m.snapshot.Capabilities.Backend = tc.backend
 		m.snapshot.Capabilities.Scope = tc.scope
 		if got := m.installManagerLabel(); got != tc.label {
 			t.Fatalf("supported=%v scope=%s: got %q, want %q", tc.supported, tc.scope, got, tc.label)

@@ -127,8 +127,8 @@ func TestRootLifecycleIdentitySurvivesDamagedCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := "0123456789abcdef01234567"
-	path := filepath.Join(installation, "instance-id")
-	if err := os.WriteFile(path, []byte(id), 0600); err != nil {
+	path := filepath.Join(installation, service.InstanceFile)
+	if err := os.WriteFile(path, []byte(`{"id":"`+id+`","backend":"systemd"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	a := &App{Home: dir}

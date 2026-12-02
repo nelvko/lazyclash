@@ -1,4 +1,6 @@
 {
+  "runtime.backend.builtin": "Built-in supervisor",
+  "runtime.backend.systemd": "systemd",
   "diagnostic.recovery.profileSwitch": "profile switch failed and recovery could not be confirmed: %w",
   "diagnostic.canceled": "context canceled",
   "language.saving": "Saving language…",

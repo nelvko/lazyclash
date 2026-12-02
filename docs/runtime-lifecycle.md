@@ -1,15 +1,15 @@
 # 持久运行与首发交付范围
 
-Linux/systemd 支持普通用户的 user 代理和 root 的独立 system 实例。system Mihomo 使用专用非 root 账号；明确确认后可开启整台主机的 host TUN。`sudo lazyclash` 选择 root 实例，不复制原用户配置、不切换原服务。路径与权限见 [服务 scope](service-scopes.md) 和 [权限边界](permissions.md)。
+Linux 支持普通用户的 user 代理和 root 的独立 system 实例。system Mihomo 使用专用非 root 账号；明确确认后可开启整台主机的 host TUN。`sudo lazyclash` 选择 root 实例，不复制原用户配置、不切换原服务。路径与权限见 [服务 scope](service-scopes.md) 和 [权限边界](permissions.md)。
 
-每个内核由自己的 systemd unit 直接启动。TUI 关闭、终端挂断或 CLI 返回均不发送 Stop；没有常驻 lazyclash daemon 或独立 helper。桌面代理由本地图形登录中的客户端管理。退出、停机及恢复行为见[桌面代理](desktop-proxy.md)。普通用户 TUN、UID 流量筛选和其他平台/init 不在首发范围。项目未发行，不读取或迁移旧 unit、manifest 和部署布局。
+systemd 主机使用独立的服务单元，无 systemd 的主机在启动内核时运行每实例监护进程 `lazyclash-watch`。监护进程与 TUI 分离。停止内核时监护进程也退出。桌面代理由本地图形登录中的客户端管理。退出、停机及恢复行为见[桌面代理](desktop-proxy.md)。主机 TUN 使用 root 的独立系统实例。项目未发行，不读取或迁移旧 unit、manifest 和部署布局。
 
 ## 安装、启动与自启动
 
 ```sh
 # 普通用户，在真实 Linux 登录会话中执行
 lazyclash install --core-version latest
-loginctl enable-linger "$(id -un)"  # 用户或管理员明确授权
+loginctl enable-linger "$(id -un)"  # 仅 systemd 用户服务需要
 lazyclash start
 lazyclash status
 
@@ -19,21 +19,21 @@ sudo /usr/local/bin/lazyclash start
 sudo /usr/local/bin/lazyclash status
 ```
 
-安装只发布内核、默认配置与 unit，保持停止，不 enable、不修改 linger。普通用户的 Start/Restart/Enable 要求 user manager 可用且 linger 已明确启用；root 通过系统 manager 操作，不依赖用户 bus 或 linger。设置页的开机自启开关只改变当前 unit 的自启动，不启动或停止现有进程。
+安装只发布内核、默认配置与托管定义，保持停止，不 enable、不修改 linger。systemd 普通用户的 Start/Restart/Enable 要求 user manager 可用且 linger 已明确启用；root 通过系统 manager 操作，不依赖用户 bus 或 linger。内置托管从停止状态手动启动。systemd 设置页的开机自启开关只改变当前 unit 的自启动，不启动或停止现有进程。
 
 手动 Stop 保持当前服务停止，直到显式 Start 或已启用的服务在下次 manager/机器启动时运行；希望开机后也停止时同时 Disable。用户实例使用 `$XDG_DATA_HOME/lazyclash` 或 `~/.local/share/lazyclash`，root 默认 `/var/lib/lazyclash/<service-name>`。自定义实例需同时隔离数据、unit 与端口，不能通过同名或 sudo 推断其他实例归属。[loginctl](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
 
-unit 使用 `Restart=on-failure`、两秒重试、60 秒内最多五次启动、15 秒停止超时和私有 umask。明确 Stop 不触发自动重启；达到限速后显示 failed，修复后可对所属 manager 的 unit 执行 reset-failed 再 Start。归属检查拒绝路径、精确内容或 drop-in 与受管定义不符的 unit，不接管外部服务。[systemd.service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
+systemd unit 使用 `Restart=on-failure`、两秒重试、60 秒内最多五次启动、15 秒停止超时和私有 umask。明确 Stop 不触发自动重启；达到限速后显示 failed，修复后可对所属 manager 的 unit 执行 reset-failed 再 Start。归属检查拒绝路径、精确内容或 drop-in 与受管定义不符的 unit，不接管外部服务。[systemd.service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
 
 ## 状态与管理事务
 
 - **期望状态**：`runtime-state.json` 绑定安装 ID 与服务名，记录运行意图、自启动偏好及最近操作状态。缺少可信记录时为 unknown，不从一次观察伪造意图。
-- **实际状态**：systemd 提供 ActiveState/SubState/PID、退出结果、重启次数和启用状态；认证 Mihomo API 提供运行版本、模式、TUN 和代理组。保存的配置与当前运行值分开显示，差异报告为 Drift 或 TUN 状态异常。
-- **操作结果**：启动先检查归属、配置、端口和当前作用域条件，保存意图并提交 job，再等待 systemd、API 与代理监听就绪。job 被接受不代表业务成功；观察被取消不撤回已托管进程。
+- **实际状态**：托管后端提供 ActiveState/SubState/PID、退出结果和重启次数。内置后端另外报告监护 PID，systemd 提供自启动状态；认证 Mihomo API 提供运行版本、模式、TUN 和代理组。保存的配置与当前运行值分开显示，差异报告为 Drift 或 TUN 状态异常。
+- **操作结果**：启动先检查归属、配置、端口和当前作用域条件，保存意图并提交 job，再等待进程、API 与代理监听就绪。job 被接受不代表业务成功；观察被取消不撤回已托管进程。
 
-配置、内核与 TUN 变更在应用锁和持久 journal 下执行。普通错误或取消尽力恢复旧配置、权限与先前运行状态，失败保留记录并明确报告。进程强制终止后，下次应用调用才核对并恢复遗留 journal；没有脱离客户端的事务执行器承诺立即完成未结束的管理操作。systemd 对已启动内核的进程监督与生命周期钩子继续独立运行。
+配置、内核与 TUN 变更在应用锁和持久 journal 下执行。普通错误或取消尽力恢复旧配置、权限与先前运行状态，失败保留记录并明确报告。进程强制终止后，下次应用调用才核对并恢复遗留 journal；没有脱离客户端的事务执行器承诺立即完成未结束的管理操作。两种后端对已启动内核的监督和退出钩子均可独立运行。
 
-重新打开 TUI 不自动 Start 或覆盖配置。独立 `stop-intent.json` 保存紧急停止意图，即使配置或其他状态损坏也优先尝试停止经验证的自有 unit；只有通过预检查的明确 Start/Restart 才清除。恢复不得重启已明确停止的服务。
+重新打开 TUI 不自动 Start 或覆盖配置。独立 `stop-intent.json` 保存紧急停止意图，即使配置或其他状态损坏也优先尝试停止经验证的自有实例；只有通过预检查的明确 Start/Restart 才清除。恢复不得重启已明确停止的服务。
 
 ## TUN 的启动与退出
 

@@ -61,6 +61,9 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 			return err
 		}
 		fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.install.plan", safe(plan.Release.Version), safe(plan.Operation), safe(plan.ActualPath)))
+		if plan.Backend != "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), locale.T("cli.status.manager"), locale.T("runtime.backend."+plan.Backend))
+		}
 		if plan.ExistingVersion != "" {
 			fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.install.versions", safe(plan.ExistingVersion), safe(plan.RunningVersion)))
 		}
@@ -77,10 +80,10 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 			// Resolved releases contain only official URLs, but keep the CLI
 			// preflight deliberately independent of any session URL credentials.
 			return writeJSON(cmd, struct {
-				Version, Operation, Path, Installed, Running string
-				FreeBytes                                    uint64
-				DiskKnown                                    bool
-			}{plan.Release.Version, plan.Operation, plan.ActualPath, plan.ExistingVersion, plan.RunningVersion, plan.FreeBytes, plan.DiskKnown})
+				Version, Operation, Path, Backend, Installed, Running string
+				FreeBytes                                             uint64
+				DiskKnown                                             bool
+			}{plan.Release.Version, plan.Operation, plan.ActualPath, plan.Backend, plan.ExistingVersion, plan.RunningVersion, plan.FreeBytes, plan.DiskKnown})
 		}
 		result, err := a.InstallCore(cmd.Context(), plan, cfg, func(p mihomo.Progress) {
 			if p.Total > 0 {

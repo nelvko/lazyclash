@@ -56,7 +56,7 @@ func (a *App) editableOriginal(path string) error {
 	for item := real; item != filepath.Dir(item); item = filepath.Dir(item) {
 		name := strings.ToLower(filepath.Base(item))
 		switch name {
-		case "configuration", "installation", ".lock", "preferences.json", "runtime-state.json", "stop-intent.json",
+		case "configuration", "installation", "builtin-service", ".lock", "preferences.json", "runtime-state.json", "stop-intent.json",
 			"apply-pending.json", "core-pending.json", "install-pending.json", profileEditJournalName:
 			managed, err := os.Stat(filepath.Join(a.Home, name))
 			if errors.Is(err, os.ErrNotExist) {

@@ -6,6 +6,7 @@ import (
 	"debug/buildinfo"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -13,12 +14,14 @@ import (
 	"regexp"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
 type manifest struct {
+	Backend            string                 `json:"backend"`
 	TUN                bool                   `json:"tun"`
 	LifecycleSHA       string                 `json:"lifecycle_sha256,omitempty"`
 	Build              *buildRecord           `json:"build,omitempty"`
@@ -133,6 +136,13 @@ func (a *App) loadGeneration(target string) (manifest, string, error) {
 	var m manifest
 	if json.Unmarshal(raw, &m) != nil || m.ID == "" || m.Secret == "" || m.Service != a.Name {
 		return m, "", diagnostic.New("diagnostic.installation.manifestInvalid", "invalid installation manifest or service name mismatch")
+	}
+	record, err := service.ReadInstance(dir)
+	if err != nil {
+		return m, "", err
+	}
+	if record.ID != m.ID || record.Backend != m.Backend || (a.Service != nil && record.Backend != a.backendName()) {
+		return m, "", errors.New("installation identity or core manager differs from the active generation")
 	}
 	if m.Mode != "" && !mihomo.ValidMode(m.Mode) {
 		return m, "", diagnostic.New("diagnostic.installation.persistedMode", "invalid persisted proxy mode")

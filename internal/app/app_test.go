@@ -49,6 +49,7 @@ type fakeService struct {
 	actionHook                       func(context.Context, string) error
 }
 
+func (s *fakeService) BackendName() string                 { return service.SystemdBackend }
 func (s *fakeService) Check(ctx context.Context) error     { return ctx.Err() }
 func (s *fakeService) Available(ctx context.Context) error { return ctx.Err() }
 func (s *fakeService) Inspect(ctx context.Context) (service.Status, error) {

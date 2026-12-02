@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/spf13/cobra"
 )
 
@@ -39,7 +41,13 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 	if s.Capabilities.Scope == "system" {
 		scope = tr("cli.status.system")
 	}
-	row("cli.status.instance", scope+" · "+name+".service")
+	if s.Capabilities.Backend == service.SystemdBackend {
+		name += ".service"
+	}
+	row("cli.status.instance", scope+" · "+name)
+	if s.Capabilities.Backend != "" {
+		row("cli.status.manager", tr("runtime.backend."+s.Capabilities.Backend))
+	}
 	if !s.Installed {
 		row("cli.status.core", tr("cli.status.installHint"))
 	} else {
@@ -52,6 +60,12 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 			state = "dashboard.status.unavailable"
 		}
 		row("cli.status.core", cmp.Or(s.Version, tr("dashboard.status.unknown"))+" · "+tr(cmp.Or(state, "dashboard.status.unknown")))
+		if s.Service.PID > 0 {
+			row("cli.status.corePID", strconv.Itoa(s.Service.PID))
+		}
+		if s.Service.SupervisorPID > 0 {
+			row("cli.status.supervisorPID", strconv.Itoa(s.Service.SupervisorPID))
+		}
 		if s.RunningVersion != "" && s.RunningVersion != s.Version {
 			row("cli.status.runningVersion", s.RunningVersion)
 		}
@@ -72,8 +86,10 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 		if mode := cmp.Or(s.Mode.Actual, s.Mode.Desired); mode != "" {
 			row("cli.status.mode", mode)
 		}
-		switch s.Service.EnableState {
-		case "enabled", "disabled":
+		switch {
+		case s.Capabilities.Backend == service.BuiltinBackend:
+			row("cli.status.autostart", tr("dashboard.status.unsupported"))
+		case s.Capabilities.Autostart.Supported && (s.Service.EnableState == "enabled" || s.Service.EnableState == "disabled"):
 			row("cli.status.autostart", tr("dashboard.status."+s.Service.EnableState))
 		}
 	}
@@ -95,16 +111,30 @@ func newDoctorCommand(backend func() *app.App) *cobra.Command {
 }
 
 func diagnose(w io.Writer, locale i18n.Localizer, s app.Snapshot) error {
+	if s.Capabilities.Backend != "" {
+		if _, err := fmt.Fprintf(w, "%s  %s\n", locale.T("cli.status.manager"), locale.T("runtime.backend."+s.Capabilities.Backend)); err != nil {
+			return err
+		}
+	}
 	if s.ServiceError != "" {
 		return reportedError(s.ServiceError, s.ServiceDiagnostic)
 	}
 	if s.Service.State == "failed" {
-		return diagnostic.New("diagnostic.cli.service_failed", "Mihomo service failed: %s (exit %d); inspect the systemd journal", safe(s.Service.Result), s.Service.ExitCode)
+		if s.Capabilities.Backend == service.SystemdBackend {
+			return diagnostic.New("diagnostic.cli.systemd_failed", "Mihomo service failed: %s (exit %d); inspect the systemd journal", safe(s.Service.Result), s.Service.ExitCode)
+		}
+		switch s.Service.Result {
+		case "supervisor-exited":
+			return diagnostic.New("diagnostic.cli.supervisorExited", "The built-in supervisor exited. Run lazyclash stop to verify cleanup before restarting.")
+		case "cleanup-failed":
+			return diagnostic.New("diagnostic.cli.cleanupFailed", "The built-in supervisor could not finish cleanup. Run lazyclash stop to inspect the instance.")
+		}
+		return diagnostic.New("diagnostic.cli.service_failed", "Mihomo exited: %s (exit %d)", safe(s.Service.Result), s.Service.ExitCode)
 	}
 	if s.Service.Active && s.APIError != "" {
 		return diagnostic.New("diagnostic.cli.api_unavailable", "Mihomo is running but the local control API is unavailable: %s", safe(locale.Diagnostic(s.APIError, s.APIDiagnostic)))
 	}
-	if s.Capabilities.Scope == "user" && s.Installed {
+	if s.Capabilities.Backend == service.SystemdBackend && s.Capabilities.Scope == "user" && s.Installed {
 		switch {
 		case !s.Service.LingerKnown:
 			if _, err := fmt.Fprintln(w, locale.T("cli.doctor.linger_unknown")); err != nil {

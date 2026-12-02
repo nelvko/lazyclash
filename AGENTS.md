@@ -7,7 +7,7 @@ lazyclash is a Go 1.26+ Mihomo proxy manager with a TUI-first interface.
 - `main.go`: executable entry point.
 - `internal/cli/` and `internal/tui/`: Cobra commands and Bubble Tea interaction, both calling shared `internal/app/` use cases. Do not invoke the CLI from the TUI.
 - `internal/configuration/`: Profile metadata and snapshots; `internal/mihomo/`: releases, configuration building, and control API.
-- `internal/service/`, `internal/downloadnet/`, `internal/store/`: systemd user/system services and finite TUN lifecycle hooks, download networking, and scope-specific atomic storage/locking.
+- `internal/service/`, `internal/downloadnet/`, `internal/store/`: systemd services, per-instance built-in core supervision, and TUN lifecycle hooks, download networking, and scope-specific atomic storage/locking.
 - Tests live beside source as `*_test.go`. `scripts/` contains development and verification tools; `docs/` explains architecture and behavior. Generated binaries and diagnostics belong in ignored `bin/` and `.test-artifacts/`.
 
 ## Build, Test, and Development Commands
@@ -38,7 +38,7 @@ PRs should explain behavior changes, link relevant issues, and list verification
 
 ## Security & Configuration
 
-Service installation supports Linux/systemd user and system services, not macOS. Ordinary users manage only their user proxy; root manages an independent system instance under `/var/lib/lazyclash/<service-name>`, with a dedicated non-root Mihomo identity. `sudo lazyclash` never copies or switches user data. Host-only TUN requires explicit confirmation; ordinary system proxying has no extra capabilities, while TUN grants only `CAP_NET_ADMIN` and `CAP_NET_RAW`. Units directly start Mihomo and invoke finite lifecycle commands from the same protected lazyclash executable; there is no helper or daemon. Interrupted management journals recover on the next invocation. Do not add legacy compatibility or automatic migration.
+Linux installs use systemd when the host boots with it and per-instance built-in supervision otherwise. Ordinary users manage only their user proxy; root manages an independent system instance under `/var/lib/lazyclash/<service-name>`, with a dedicated non-root Mihomo identity. `sudo lazyclash` never copies or switches user data. Host-only TUN requires explicit confirmation; ordinary system proxying has no extra capabilities, while TUN grants only `CAP_NET_ADMIN` and `CAP_NET_RAW`. Units directly start Mihomo and invoke finite lifecycle commands from the same protected lazyclash executable. The built-in manager uses the same executable for a detached per-instance supervisor that starts only with the core and exits on Stop. Interrupted management journals recover on the next invocation. Do not add legacy compatibility or automatic migration.
 
 Use isolated data directories and dedicated service names for runtime experiments. Never commit subscription credentials, API secrets, raw profiles, or unredacted logs.
 

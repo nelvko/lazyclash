@@ -1,6 +1,6 @@
 # 代码结构与职责
 
-首发提供 Linux/systemd 的两种独立实例：普通用户使用 user scope，root 使用 system scope。`sudo lazyclash` 选择 root 实例，不复制或切换原用户配置。两者支持普通代理，root 的系统实例经明确确认可开启整台主机的 host TUN；同一网络命名空间内管理权独占。范围与权限见 [服务 scope](service-scopes.md)。项目未发行，不增加旧 unit、manifest、目录布局或命令的兼容层。
+Linux 提供两种独立实例：普通用户使用 user scope，root 使用 system scope。`sudo lazyclash` 选择 root 实例，不复制或切换原用户配置。两者支持普通代理，root 的系统实例经明确确认可开启整台主机的 host TUN；同一网络命名空间内管理权独占。范围与权限见 [服务 scope](service-scopes.md)。项目未发行，不增加旧 unit、manifest、目录布局或命令的兼容层。
 
 lazyclash 只有一个可执行程序，入口位于根目录。源码内可直接 `go run .`、`go build .`，构建到指定目录使用 `make build`；`make package VERSION=dev` 生成 Linux amd64/arm64 归档和 SHA256SUMS，包含该程序与 README。Cobra 子命令集中在 `internal/cli`，不为每个子命令创建独立包。
 
@@ -14,7 +14,7 @@ internal/
   app/                  CLI/TUI 共享用例、安装事务和失败恢复
   configuration/        Profile 元数据、私有快照与原子索引
   mihomo/               发布解析、下载校验、配置及控制 API
-  service/              systemd user/system unit、TUN 协调与有限生命周期钩子
+  service/              systemd 服务、Linux 内置托管、TUN 协调与生命周期钩子
   downloadnet/          互斥下载方式、统一 URL 改写及脱敏
   store/                作用域数据路径、私有目录、原子写入与可取消进程锁
 scripts/                显式运行的 Linux、PTY 和端到端验证
@@ -100,9 +100,11 @@ TUI 在共享事件接收路径保存最近 60 秒、最多 128 点的流量历�
 
 全局操作反馈由 `tui/notification.go` 按操作和资源标识保存，右上角最多展开两条 Toast，旧消息在上、新消息在下；窄/矮屏使用单条紧凑布局，不改变正文高度或滚动位置。浮层从页头开始，输入区域限制可见容量，单条折叠时保留一行结果及关闭按钮，多条折叠时显示类型和数量，不会把通知推到输入框下方。有记录时，`Ctrl+N` 在原页面右上角展开一组独立通知卡片，卡片直接显示正文和关闭按钮，有额外说明或发生截断时才提供详情。卡片组和单条详情复用 Bubbles viewport，展开区按内容确定高度并拦截键鼠输入，收起后恢复页面焦点。普通任务超过 500ms 才显示 spinner 进度，同一操作的结果和重试更新原条目，独立操作不会因错误文字相同而合并。订阅变更和内核重启成功时弹出三秒，选用订阅成功后统一只提示订阅名；需要手动激活终端代理的提示保留到处理或关闭。节点、模式和偏好等操作的正常结果由原控件展示。弹窗遮挡时暂停计时，需要展示的通知被折叠或正文被截断时也暂停计时；失败跨页保留至手动关闭，无关成功不能覆盖旧失败。定时消息绑定条目和版本，关闭进度通知不取消任务。通知不抢焦点，Esc 优先处理活动输入、菜单、详情和弹窗；覆盖区域不接受底层点击或滚轮事件。订阅地址格式等局部校验贴近输入框显示，修改或离页清除；安装、网络、端口和配置弹窗保留自己的校验反馈，关闭后不重放。操作后的状态回读失败时保留库数据并将实际运行状态标为未知，后续有效观察恢复展示。完整行为见 [通知设计](notifications.md)。
 
-每个 Mihomo 由独立 user/system unit 直接启动，systemd 负责 cgroup、异常重启、停止超时与自启动。system unit 另调用安装时复制到受保护路径的同一个 lazyclash 程序，以有限内部命令执行启动检查、TUN 就绪和退出清理；不另发 helper，不在钩子中启动后台进程。普通系统代理不授予额外 capabilities，明确开启 TUN 后才加入 `CAP_NET_ADMIN CAP_NET_RAW`；网络归属记录按 namespace、实例及 invocation 绑定，冲突与外部变更拒绝自动接管。具体边界见 [内核托管与管理事务](service-scopes.md#内核托管与管理事务)。
+在 systemd 主机上，每个 Mihomo 由独立 user/system unit 直接启动，systemd 负责 cgroup、异常重启、停止超时与自启动。system unit 另调用安装时复制到受保护路径的同一个 lazyclash 程序，以有限内部命令执行启动检查、TUN 就绪和退出清理；不另发 helper，不在钩子中启动后台进程。普通系统代理不授予额外 capabilities，明确开启 TUN 后才加入 `CAP_NET_ADMIN CAP_NET_RAW`；网络归属记录按 namespace、实例及 invocation 绑定，冲突与外部变更拒绝自动接管。具体边界见 [内核托管与管理事务](service-scopes.md#内核托管与管理事务)。
 
-安装、更新、配置与 TUN 事务仍由调用进程执行，持久 journal 支持即时回滚及下一次调用恢复。没有常驻 daemon、独立事务执行器或客户端离线后的立即管理恢复保证；systemd 的内核监督与退出钩子独立继续。安装不自动 Start/Enable，用户实例不自动修改 linger，普通用户界面不请求提权。root 数据默认 `/var/lib/lazyclash/<service-name>`，用户使用 XDG 数据目录，两者不共享安装记录。
+安装、更新、配置与 TUN 事务仍由调用进程执行，持久 journal 支持即时回滚及下一次调用恢复。托管后端独立监督已启动的内核并调用退出钩子。管理事务的恢复由下一次应用调用执行。安装不自动 Start/Enable，用户实例不自动修改 linger，普通用户界面不请求提权。root 数据默认 `/var/lib/lazyclash/<service-name>`，用户使用 XDG 数据目录，两者不共享安装记录。
+
+无 systemd 的 Linux 使用同一发行程序的内部命令运行每实例监护进程。稳定的 `installation/instance.json` 保存安装 ID 和托管方式，当前配置损坏时仍可核对归属。监护进程运行状态、进程身份和本次启动标识保存在 `builtin-service` 目录。系统实例的该目录由 root 管理。
 
 后续增加真实平台需求时，通过已有应用层服务接口接入并验证相应适配器，优先评估现有库；不把第三方库类型暴露给 CLI/TUI。平台的权限、用户/系统服务范围及注销后的生命周期需要单独验证，不能由统一接口推断支持。当前不依赖尚未完成的 unisvc，也不使用平级目录的永久 `replace`。
 

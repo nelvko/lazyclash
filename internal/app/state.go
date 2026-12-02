@@ -105,7 +105,7 @@ func (a *App) finishOperation(r runtimeRecord, raw []byte, cause error) error {
 	r.Operation.State = "complete"
 	if cause != nil {
 		r.Operation.State = "failed"
-		// Cancellation can happen after systemd accepted the job. Preserve the
+		// Cancellation can happen after the manager accepted the job. Preserve the
 		// unknown outcome, and let the next observation show its actual result.
 		if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
 			r.Operation.State = "pending"
@@ -160,7 +160,7 @@ func (a *App) stopLocked(ctx context.Context) error {
 	if stopErr == nil {
 		s, err := a.Service.Inspect(ctx)
 		stopErr = err
-		if err == nil && (s.Active || s.PID != 0 || (s.State != "inactive" && s.State != "failed" && s.State != "not-found")) {
+		if err == nil && (s.Active || s.PID != 0 || s.SupervisorPID != 0 || (s.State != "inactive" && s.State != "failed" && s.State != "not-found")) {
 			stopErr = diagnostic.New("diagnostic.runtime.stopIncomplete", "service has not fully stopped; inspect status and retry Stop")
 		}
 	}
@@ -185,18 +185,18 @@ func (a *App) checkPersistent(ctx context.Context) error {
 	return nil
 }
 
-func runtimeDrift(d DesiredState, s service.Status, apiError string) string {
+func runtimeDrift(d DesiredState, s service.Status, apiError string, supportsAutostart bool) string {
 	if !d.Known {
 		return ""
 	}
 	if d.Running && (!s.Active || apiError != "") {
 		return "Running was requested, but the owned service is not ready; inspect the service failure and retry Start"
 	}
-	if !d.Running && (s.Active || s.PID != 0 || s.State == "activating" || s.State == "deactivating") {
+	if !d.Running && (s.Active || s.PID != 0 || s.SupervisorPID != 0 || s.State == "activating" || s.State == "deactivating") {
 		return "Stopped was requested, but the service is running or changing state; retry Stop"
 	}
-	if d.Autostart != s.Enabled {
-		return "The saved autostart preference differs from systemd; apply Enable or Disable again"
+	if supportsAutostart && d.Autostart != s.Enabled {
+		return "The saved autostart preference differs from the service manager; apply Enable or Disable again"
 	}
 	return ""
 }
@@ -208,9 +208,10 @@ func (a *App) SetAutostart(ctx context.Context, enabled bool) error {
 		if err := a.requireService(); err != nil {
 			return err
 		}
-		svc, ok := a.Service.(interface {
-			SetEnabled(context.Context, bool) error
-		})
+		if a.backendName() == service.BuiltinBackend {
+			return diagnostic.New("diagnostic.capability.builtinAutostart", "The built-in supervisor does not configure startup at boot")
+		}
+		svc, ok := a.Service.(autostartService)
 		if !ok {
 			return diagnostic.New("diagnostic.runtime.autostartUnsupported", "this runtime cannot configure autostart")
 		}
@@ -252,7 +253,7 @@ func (a *App) SetAutostart(ctx context.Context, enabled bool) error {
 		}
 		s, err = a.Service.Inspect(ctx)
 		if err == nil && s.Enabled != enabled {
-			err = diagnostic.New("diagnostic.state.autostartUnchanged", "systemd autostart did not change to %t", enabled)
+			err = diagnostic.New("diagnostic.state.autostartUnchanged", "the service manager did not change autostart to %t", enabled)
 		}
 		return a.finishOperation(r, raw, err)
 	})

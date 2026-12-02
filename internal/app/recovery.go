@@ -38,6 +38,11 @@ func cleanupContext() (context.Context, context.CancelFunc) {
 }
 
 func (a *App) recover(ctx context.Context) error {
+	if b, ok := a.Service.(interface{ Recover(context.Context) error }); ok {
+		if err := b.Recover(ctx); err != nil {
+			return err
+		}
+	}
 	if err := a.recoverGenerations(ctx); err != nil {
 		return err
 	}
@@ -207,7 +212,7 @@ func (a *App) recoverInstall(ctx context.Context) error {
 	bin, config, data := a.paths()
 	if _, err := os.Lstat(filepath.Join(a.Home, "installation")); err == nil {
 		current, _, err := a.load()
-		if err != nil || current.ID != m.ID {
+		if err != nil || current.ID != m.ID || current.Backend != m.Backend {
 			return diagnostic.New("diagnostic.recovery.interruptedChanged", "interrupted installation changed; refusing to remove files")
 		}
 		tree, err := installationTree(filepath.Join(a.Home, "installation"))

@@ -2,7 +2,7 @@
 
 在终端运行 `lazyclash`，即可安装 Mihomo、导入订阅、选择节点并启动代理。Go module：`github.com/nelvko/lazyclash`。
 
-Linux/systemd 同时支持普通用户的 user 实例和 root 的独立 system 实例；两者均可运行本机 HTTP/SOCKS 代理，root 可明确确认后启用整台主机的 TUN。`sudo lazyclash` 操作 root 自己的配置和服务，不复制用户数据或切换原用户实例。普通代理可在端口不冲突时并存，同一网络命名空间内的 TUN 管理权独占。首发范围见 [服务 scope](docs/service-scopes.md)；项目未发行，不提供旧数据格式、unit 或命令行为兼容层。
+Linux 同时支持普通用户的 user 实例和 root 的独立 system 实例；两者均可运行本机 HTTP/SOCKS 代理，root 可明确确认后启用整台主机的 TUN。`sudo lazyclash` 操作 root 自己的配置和服务，不复制用户数据或切换原用户实例。普通代理可在端口不冲突时并存，同一网络命名空间内的 TUN 管理权独占。首发范围见 [服务 scope](docs/service-scopes.md)；项目未发行，不提供旧数据格式、unit 或命令行为兼容层。
 
 ## 构建与使用
 
@@ -17,7 +17,7 @@ make run
 
 `make` 和开发脚本使用项目专属 Go 构建缓存。最后一个并行 Go 命令退出时，若缓存超过 10 GB，脚本会清空它。手动执行 Go 子命令时可用同一入口，例如 `./scripts/project-go test ./internal/tui`。直接调用系统的 `go` 会沿用你的 Go 环境设置。
 
-服务与内核安装支持 **Linux/systemd 的 user/system 服务、arm64 与 amd64**。macOS 可构建、运行 TUI、配置下载网络及查询 Linux 发布信息，但预检查会明确阻止安装和服务管理，没有 macOS 空后端。
+内核安装支持 **Linux/arm64、Linux/amd64**。首次安装在 systemd 主机上选用原生服务，在无 systemd 的主机上选用内置托管。macOS 可构建、运行 TUI、配置下载网络及查询 Linux 发布信息，但预检查会明确阻止安装和服务管理，没有 macOS 空后端。
 
 发行打包使用 `make package VERSION=dev`：在 `bin/packages/` 生成 `lazyclash_dev_linux_amd64.tar.gz`、`lazyclash_dev_linux_arm64.tar.gz` 和 `lazyclash_dev_SHA256SUMS`。每个归档包含 lazyclash 可执行程序、当前用户安装脚本 `install.sh` 及 README；Mihomo 在使用时下载或从明确选择的本地文件安装。管理员使用 root 实例前，应把可信发行程序安装到受保护的位置，例如 `/usr/local/bin/lazyclash`。
 
@@ -133,11 +133,11 @@ Logs 通过当前 Mihomo 的认证本机控制 API 获取实时事件，默认�
 
 发布构建按设备自动适配：arm64 使用对应资产；Linux amd64 结合所有可见 CPU 的指令集与操作系统 AVX 支持选择 v3、v2 或 v1。信息不足时选 v1，旧版本缺少推荐资产时向兼容等级回退；不会给低等级 CPU 选择旧的无标签 v3 资产。使用不超过 4 KiB 的 Range 请求确认候选文件，仅 HTTP 404/410 时继续尝试兼容构建；网络、权限或无效文件响应直接报错。规则依据 [Mihomo FAQ](https://github.com/MetaCubeX/mihomo/wiki/FAQ)，当前仍只支持 Linux arm64/amd64。
 
-首次安装按一次 **下载并安装** 即串联资产解析、预检和现有安装管线。预检验证目标可写、unit 所属关系、磁盘、平台和已有状态；阻断原因会展示，提交仍在进程锁内复检。已有实例的手动版本更换或重装保留实际计划审阅，显示当前/运行版本、目标资产、路径、操作和警告。
+首次安装按一次 **下载并安装** 即串联资产解析、预检和现有安装管线。预检验证目标可写、托管定义的所属关系、磁盘、平台和已有状态；阻断原因会展示，提交仍在进程锁内复检。已有实例的手动版本更换或重装保留实际计划审阅，显示当前/运行版本、目标资产、路径、操作和警告。
 
 安装显示真实下载字节、已知总量/百分比、速率，以及解压、可执行文件检查和部署阶段。总量来自 HTTP 响应，未知时使用不确定状态；详情可展开。失败保留选择，可重试或修改网络；修改网络只重新检查，仍须主动点击安装。取消、改选版本或本地文件会清除待安装意图，迟到结果不会继续安装。
 
-普通 `install`、手动换版和显式重装均**不会自动启动或重启服务、修改系统代理、启用 TUN 或更改开机自启设置**。同版本默认 Use existing，只有明确选择 Reinstall 才替换。这些流程先暂存并验证，再原子替换路径；正在运行的进程继续持有旧 inode。配置、API secret 与 unit 不因换版而覆盖。结果和首页分别显示已安装版本与实际运行版本，普通安装后切换运行版本需要显式重启。
+普通 `install`、手动换版和显式重装均**不会自动启动或重启服务、修改系统代理、启用 TUN 或更改开机自启设置**。同版本默认 Use existing，只有明确选择 Reinstall 才替换。这些流程先暂存并验证，再原子替换路径；正在运行的进程继续持有旧 inode。配置、API secret 与托管定义 不因换版而覆盖。结果和首页分别显示已安装版本与实际运行版本，普通安装后切换运行版本需要显式重启。
 
 在「设置 → 内核管理」中点击**检查 Mihomo 更新**，会读取本机安装版本并查询官方 `version.txt`。结果区分已最新、有更新、本地版本更高和无法比较。确认升级后会安装本次检查的目标版本。服务正在运行时会重启并验证，停止时保持停止，失败时恢复旧文件和原运行状态。Alpha 版本支持识别与检查，一键升级仅适用于正式版。[内核版本管理](docs/core-updates.md)
 
@@ -166,9 +166,9 @@ Logs 通过当前 Mihomo 的认证本机控制 API 获取实时事件，默认�
 
 ## 持久运行与权限
 
-普通用户通过 systemd user service 运行，Start/Restart/Enable 要求已明确启用 linger；root 通过 systemd system service 运行，不依赖登录会话或 linger。安装不启动、不 enable、不修改 linger，TUI 退出或终端挂断不发送 Stop。运行意图、模式、TUN 策略和订阅来源持久保存。节点选择是否在重启后恢复，取决于订阅或覆写中的 `profile.store-selected`。省略该字段时沿用 Mihomo 默认行为。在「设置 → 内核管理」独立控制开机自启；多步管理事务中断后，遗留 journal 在下一次应用调用时恢复，没有后台 daemon 或独立事务执行器代跑。详细行为见 [持久运行](docs/runtime-lifecycle.md)。
+在 systemd 主机上，普通用户通过 user service 运行，Start/Restart/Enable 要求已明确启用 linger；root 通过 systemd system service 运行，不依赖登录会话或 linger。安装不启动、不 enable、不修改 linger，TUI 退出或终端挂断不发送 Stop。运行意图、模式、TUN 策略和订阅来源持久保存。节点选择是否在重启后恢复，取决于订阅或覆写中的 `profile.store-selected`。省略该字段时沿用 Mihomo 默认行为。systemd 实例在「设置 → 内核管理」控制开机自启。多步管理事务中断后，遗留 journal 在下一次应用调用时恢复，没有后台 daemon 或独立事务执行器代跑。无 systemd 时，启动内核会为该实例启动一个名为 `lazyclash-watch` 的监护进程。退出 TUI 后可以重新连接并管理同一内核，停止内核后监护进程也退出。安装和打开 TUI 都不会启动监护进程。内置托管目前不提供开机自启。详细行为见 [持久运行](docs/runtime-lifecycle.md)。
 
-system Mihomo 使用专用非 root 账号；普通代理无额外 capabilities，明确开启 TUN 才授予 `CAP_NET_ADMIN CAP_NET_RAW`。TUI 确认弹窗默认选中取消，并说明整台主机、其他用户和服务的流量及 DNS 影响。停止时开启仅保存策略；运行时切换会重启内核。启动及退出由同一受保护 lazyclash 程序的有限 unit 钩子检查冲突、记录并清理自有接口/路由，不自动抢占其他实例或 VPN。TUN 的 DNS 劫持不修改系统 resolver；普通用户 TUN 和 UID 筛选不在首发范围。权限细节与限制见 [权限管理](docs/permissions.md)。
+system Mihomo 使用专用非 root 账号；普通代理无额外 capabilities，明确开启 TUN 才授予 `CAP_NET_ADMIN CAP_NET_RAW`。TUI 确认弹窗默认选中取消，并说明整台主机、其他用户和服务的流量及 DNS 影响。停止时开启仅保存策略；运行时切换会重启内核。启动及退出由同一受保护 lazyclash 程序的生命周期钩子检查冲突、记录并清理自有接口/路由，不自动抢占其他实例或 VPN。TUN 的 DNS 劫持不修改系统 resolver；普通用户 TUN 和 UID 筛选不在首发范围。权限细节与限制见 [权限管理](docs/permissions.md)。
 
 ```sh
 # 已安装到受保护路径；始终操作独立 root 实例
@@ -220,7 +220,7 @@ eval "$(lazyclash shell env)"
 eval "$(lazyclash shell env --unset)" # 手动清理；配置损坏时仍可输出
 ```
 
-默认服务名为 `lazyclash-mihomo.service`，user/system manager 各自管理。CLI 和 TUI 通过各实例的私有 Unix socket `installation/runtime/control.sock` 控制 Mihomo。外部 HTTP(S) 控制默认关闭，可在设置中按需启用并使用实例的 API 密钥。mixed 默认 `127.0.0.1:7897`，并存实例需分别配置代理端口，发生冲突时会保留其他服务。服务丢弃 stdout/stderr，避免 provider URL 凭据进入 journal。退出原因通过 systemd Result、退出状态和重启计数查询。
+默认实例名为 `lazyclash-mihomo`，systemd 使用同名 `.service` 单元。CLI 和 TUI 通过各实例的私有 Unix socket `installation/runtime/control.sock` 控制 Mihomo。外部 HTTP(S) 控制默认关闭，可在设置中按需启用并使用实例的 API 密钥。mixed 默认 `127.0.0.1:7897`，并存实例需分别配置代理端口，发生冲突时会保留其他服务。服务丢弃 stdout/stderr，避免 provider URL 凭据进入 journal。退出原因通过 systemd Result、退出状态和重启计数查询。
 
 普通用户默认数据目录为 `$XDG_DATA_HOME/lazyclash`（或 `~/.local/share/lazyclash`），可用 `LAZYCLASH_HOME` 和 `LAZYCLASH_SERVICE` 隔离实例。root 使用独立的 `/var/lib/lazyclash/lazyclash-mihomo`，忽略这两个用户环境变量及 XDG 数据目录。系统数据及祖先必须受 root 保护，且不能位于 unit 沙箱隐藏的 `/tmp`、`/var/tmp`、`/home`、`/root`、`/run/user` 下；仅运行缓存由专用服务账号写入。配置、原始订阅、偏好与恢复记录按必要权限私密保存。进程锁等待可取消，锁文件不删除；检测到外来文件、unit/drop-in 或归属变化时保留现场并报错。
 

@@ -1,4 +1,7 @@
 {
+  "cli.status.manager": "内核管理器",
+  "cli.status.corePID": "Mihomo PID",
+  "cli.status.supervisorPID": "监护进程 PID",
   "cli.status.user": "当前用户",
   "cli.status.system": "系统",
   "cli.status.instance": "实例",

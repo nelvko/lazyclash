@@ -19,7 +19,7 @@ func (a *App) requireService() error {
 		if a.PlatformError != nil {
 			return a.PlatformError
 		}
-		return diagnostic.New("diagnostic.runtime.serviceUnavailable", "Linux systemd user service unavailable")
+		return diagnostic.New("diagnostic.runtime.serviceUnavailable", "Linux core management is unavailable")
 	}
 	return nil
 }
@@ -31,7 +31,7 @@ func (a *App) registerService(ctx context.Context) error {
 		return err
 	}
 	bin, config, data := a.paths()
-	if s, ok := a.Service.(*service.Systemd); ok && s.Scope == service.System {
+	if a.systemService() != nil {
 		if err := service.PrepareTUNRuntime(); err != nil {
 			return err
 		}
@@ -150,7 +150,7 @@ func (a *App) restartReady(ctx context.Context, m manifest) error {
 	return a.waitReady(ctx, m)
 }
 
-// Control records intent before handing a job to systemd. Once submitted, a
+// Control records intent before handing a job to the backend. Once submitted, a
 // cancelled UI observation must never turn into an implicit stop request.
 func (a *App) Control(ctx context.Context, action string) error {
 	if action != "start" && action != "stop" && action != "restart" {

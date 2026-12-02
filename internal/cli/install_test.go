@@ -17,6 +17,7 @@ import (
 
 type installService struct{ installs, actions, starts int }
 
+func (s *installService) BackendName() string                 { return service.SystemdBackend }
 func (s *installService) Check(ctx context.Context) error     { return ctx.Err() }
 func (s *installService) Available(ctx context.Context) error { return ctx.Err() }
 func (s *installService) Inspect(ctx context.Context) (service.Status, error) {

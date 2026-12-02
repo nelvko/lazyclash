@@ -73,6 +73,7 @@ func TestPersistentSettingsUseAsyncApplicationActionsAndShowErrors(t *testing.T)
 			calls := 0
 			expected := errors.New("persistent update failed")
 			b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
+			b.snapshot.Capabilities.Autostart.Supported = true
 			b.snapshot.Service.Enabled = tc.autostartEnabled
 			b.snapshot.Service.EnableState = "disabled"
 			if tc.autostartEnabled {

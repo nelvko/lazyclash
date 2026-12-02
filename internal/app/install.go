@@ -11,6 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -77,7 +78,7 @@ func (a *App) installFreshLocked(ctx context.Context, local string, progress fun
 	if err := a.checkControlSocketLength(); err != nil {
 		return err
 	}
-	m := manifest{ID: randomID(), Service: a.Name, Secret: randomID() + randomID(), Port: 7897, Applied: "default"}
+	m := manifest{Backend: a.backendName(), ID: randomID(), Service: a.Name, Secret: randomID() + randomID(), Port: 7897, Applied: "default"}
 	// Installation writes and validates files but does not open runtime ports.
 	// Occupied defaults can be changed in Settings before the first start.
 	stage, err := a.stageFreshInstallation(ctx, m, local, progress)
@@ -102,7 +103,7 @@ func (a *App) installFreshLocked(ctx context.Context, local string, progress fun
 		return err
 	}
 	if progress != nil {
-		progress("Installing systemd user service…")
+		progress("Registering the core manager…")
 	}
 	if err := a.registerService(ctx); err != nil {
 		return err
@@ -164,10 +165,14 @@ func (a *App) stageFreshInstallation(ctx context.Context, m manifest, local stri
 	if err := a.systemFile(bin, 0750); err != nil {
 		return stagedInstallation{}, err
 	}
+	record, err := json.Marshal(service.InstanceRecord{ID: m.ID, Backend: m.Backend})
+	if err != nil {
+		return stagedInstallation{}, err
+	}
+	if err := store.Replace(filepath.Join(stage, service.InstanceFile), record, nil, 0600); err != nil {
+		return stagedInstallation{}, err
+	}
 	if a.systemService() != nil {
-		if err := store.Replace(filepath.Join(stage, "instance-id"), []byte(m.ID), nil, 0600); err != nil {
-			return stagedInstallation{}, err
-		}
 		executable, err := os.Executable()
 		if err != nil {
 			return stagedInstallation{}, err

@@ -172,7 +172,7 @@ func TestRemoveCoreFailureAndConcurrentChangesAreExplicit(t *testing.T) {
 	}
 	s.removeErr = nil
 	a.Service = removalService{fakeService: s, status: service.Status{State: "inactive"}, removeHook: func() { write(t, filepath.Join(a.Home, "runtime-state.json"), []byte("changed after unit removal")) }}
-	if err := a.RemoveCore(t.Context()); err == nil || !strings.Contains(err.Error(), "service unit removed") || !strings.Contains(err.Error(), "manual cleanup") {
+	if err := a.RemoveCore(t.Context()); err == nil || !strings.Contains(err.Error(), "core manager registration removed") || !strings.Contains(err.Error(), "manual cleanup") {
 		t.Fatal("partial cleanup was reported as success", err)
 	}
 	if _, _, err := a.load(); err != nil {

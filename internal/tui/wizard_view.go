@@ -266,6 +266,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			}
 		}
 		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+mihomo.RecommendedVariant())
+		d.pair(m.tr("dashboard.setup.manager"), m.installManagerLabel())
 		d.space()
 		d.line(m.tr("core_update.read_only"))
 		d.space()
@@ -273,7 +274,11 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 		d.control("manual-install", m.tr("wizard.manual_install"), w.focus)
 		d.space()
 		d.label(m.tr("settings.remove"))
-		d.line(m.tr("settings.removeHint"))
+		if m.snapshot.Capabilities.Autostart.Supported {
+			d.line(m.tr("settings.removeHint"))
+		} else {
+			d.line(m.tr("settings.removeStoppedHint"))
+		}
 		return d, []wizardButton{{"cancel", m.tr("wizard.back")}, {"check-update", m.tr("core_update.check")}}, title
 	case stepVersion:
 		existing := m.snapshot.Version
@@ -370,6 +375,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			platform = runtime.GOOS + "/" + runtime.GOARCH
 		}
 		d.pair(m.tr("wizard.platform"), platform)
+		d.pair(m.tr("dashboard.setup.manager"), m.installManagerLabel())
 		d.pair(m.tr("wizard.asset"), p.Release.Asset)
 		d.pair(m.tr("wizard.install_path"), p.ActualPath)
 		current := p.ExistingVersion

@@ -23,7 +23,7 @@ func settingsTestSnapshot() app.Snapshot {
 		Mode:            app.ModeStatus{Desired: "rule", Actual: "global"},
 		CoreSettings:    mihomo.DefaultGeneralSettings(),
 		RuntimeSettings: app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097},
-		Capabilities:    app.Capabilities{Scope: "system", Runtime: app.Capability{Supported: true}, TUN: app.Capability{Supported: true}},
+		Capabilities:    app.Capabilities{Backend: service.SystemdBackend, Autostart: app.Capability{Supported: true}, Scope: "system", Runtime: app.Capability{Supported: true}, TUN: app.Capability{Supported: true}},
 	}
 }
 

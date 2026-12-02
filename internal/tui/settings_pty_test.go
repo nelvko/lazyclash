@@ -34,7 +34,7 @@ func TestSettingsPTYFixture(t *testing.T) {
 			Applied:       "settings-pty", AppliedName: "Settings preview", Generation: "settings-pty-generation",
 			Service:      service.Status{Active: true, State: "active", Enabled: true, EnableState: "enabled", Linger: true, LingerKnown: true, PID: 4242},
 			Mode:         app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
-			Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}},
+			Capabilities: app.Capabilities{Backend: service.SystemdBackend, Autostart: app.Capability{Supported: true}, Scope: "user", Runtime: app.Capability{Supported: true}},
 		}},
 	}
 	language := os.Getenv("LAZYCLASH_SETTINGS_PTY_LANGUAGE")

@@ -198,7 +198,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		} else if out.Installed {
 			out.APIError = "Start the service to view proxy groups"
 		}
-		out.Drift = runtimeDrift(out.Desired, out.Service, out.APIError)
+		out.Drift = runtimeDrift(out.Desired, out.Service, out.APIError, out.Capabilities.Autostart.Supported)
 		if out.Drift == "" && out.Mode.Actual != "" && out.Mode.Desired != out.Mode.Actual {
 			out.Drift = "The running mode differs from the saved configuration; apply the desired mode again"
 		}

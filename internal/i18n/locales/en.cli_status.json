@@ -1,4 +1,7 @@
 {
+  "cli.status.manager": "Core manager",
+  "cli.status.corePID": "Mihomo PID",
+  "cli.status.supervisorPID": "Supervisor PID",
   "cli.status.user": "User",
   "cli.status.system": "System",
   "cli.status.instance": "Instance",

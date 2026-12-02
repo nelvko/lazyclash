@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
@@ -75,6 +77,28 @@ func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
 			!strings.Contains(ansi.Strip(card.lines[restart.Y+1]), tr("settings.geoRestart")) ||
 			strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), tr("dashboard.settings.lingerUnknown")) {
 			t.Fatalf("%s: unexpected system service controls or guidance", language)
+		}
+	}
+}
+
+func TestBuiltinSettingsShowReadOnlyAutostart(t *testing.T) {
+	for _, language := range []string{i18n.Chinese, i18n.English} {
+		s := settingsTestSnapshot()
+		s.Capabilities.Backend, s.Capabilities.Scope = service.BuiltinBackend, "user"
+		s.Capabilities.Autostart = app.Capability{}
+		s.Service.LingerKnown = false
+		m := ready(&fakeBackend{snapshot: s})
+		m.page, m.locale = "settings", i18n.New(language)
+		card := settingsCore(m.navigationOptions(), 80)
+		body := ansi.Strip(strings.Join(card.lines, "\n"))
+		for _, field := range []string{m.tr("runtime.backend.builtin"), m.tr("settings.autostart"), m.tr("dashboard.status.unsupported")} {
+			if !strings.Contains(body, field) {
+				t.Errorf("%s: missing %q in %s", language, field, body)
+			}
+		}
+		if strings.Contains(body, "systemd") || strings.Contains(strings.ToLower(body), "linger") ||
+			hasAction(card.targets, autostartToggleTarget) || m.activate(autostartToggleTarget) != nil || m.busy {
+			t.Fatalf("%s: builtin autostart exposed an action or systemd guidance: %s", language, body)
 		}
 	}
 }

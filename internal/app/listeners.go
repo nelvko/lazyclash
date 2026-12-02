@@ -41,9 +41,19 @@ func (a *App) controlSocket() string {
 	return filepath.Join(runtime, mihomo.ControlSocketName)
 }
 
+// Live backends verify kernel socket ownership. In-memory backends do not
+// create operating-system listeners or bind real Unix socket paths.
+func (a *App) hasLiveListeners() bool {
+	switch a.Service.(type) {
+	case *service.Systemd, *service.Builtin:
+		return true
+	}
+	return false
+}
+
 func (a *App) checkControlSocketLength() error {
 	const maxLinuxSocketPath = 107 // sockaddr_un.sun_path also holds the terminating NUL.
-	if _, managed := a.Service.(*service.Systemd); managed && len(a.controlSocket()) > maxLinuxSocketPath {
+	if a.hasLiveListeners() && len(a.controlSocket()) > maxLinuxSocketPath {
 		return diagnostic.New("diagnostic.runtime.socketPathLength", "Mihomo control socket path exceeds the Unix socket limit (%d bytes); choose a shorter data directory", maxLinuxSocketPath)
 	}
 	return nil
@@ -134,7 +144,7 @@ func (a *App) inspectControlSocket(ctx context.Context, allowRunning bool) (os.F
 	if err != nil {
 		return nil, err
 	}
-	// A systemd start-post hook may still be running after Mihomo binds the socket.
+	// The backend's ready hook may still be running after Mihomo binds the socket.
 	if (!status.Active && status.State != "activating") || status.PID <= 0 || socketPeerPID(conn.(*net.UnixConn)) != status.PID {
 		return nil, occupied
 	}
@@ -192,12 +202,12 @@ func (a *App) listenersReady(ctx context.Context, m manifest, pid int) bool {
 	if !udpReady(pid, []int{m.Port, m.Listeners.SOCKSPort, m.Listeners.TProxyPort}) {
 		return false
 	}
-	if _, managed := a.Service.(*service.Systemd); managed && m.Controller != "" && !processOwnsTCPListener(pid, m.Controller) {
+	if a.hasLiveListeners() && m.Controller != "" && !processOwnsTCPListener(pid, m.Controller) {
 		return false
 	}
 	d := net.Dialer{Timeout: 250 * time.Millisecond}
 	if address := m.Listeners.HTTPSAddress; address != "" {
-		if _, managed := a.Service.(*service.Systemd); managed && !processOwnsTCPListener(pid, address) {
+		if a.hasLiveListeners() && !processOwnsTCPListener(pid, address) {
 			return false
 		}
 		target, err := mihomo.ControllerTarget(address)

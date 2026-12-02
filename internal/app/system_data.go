@@ -15,9 +15,15 @@ import (
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
-func (a *App) systemService() *service.Systemd {
-	s, ok := a.Service.(*service.Systemd)
-	if ok && s.Scope == service.System {
+type systemIdentity interface {
+	ServiceScope() service.Scope
+	Identity() (int, int, error)
+	PrepareIdentity(context.Context) error
+}
+
+func (a *App) systemService() systemIdentity {
+	s, ok := a.Service.(systemIdentity)
+	if ok && s.ServiceScope() == service.System {
 		return s
 	}
 	return nil
@@ -243,26 +249,15 @@ func (a *App) validateBinaryConfig(ctx context.Context, bin, config, data string
 // The stable identity survives interrupted generation or core publication, so
 // ExecStopPost can clean up even when the next-start configuration is damaged.
 func (a *App) lifecycleIdentity() (string, error) {
-	path := filepath.Join(a.Home, "installation", "instance-id")
-	if err := trustedRootAncestors(filepath.Dir(path)); err != nil {
+	installation := filepath.Join(a.Home, "installation")
+	if err := trustedRootAncestors(installation); err != nil {
 		return "", err
 	}
-	if err := trustedRootFile(path); err != nil {
+	if err := trustedRootFile(filepath.Join(installation, service.InstanceFile)); err != nil {
 		return "", err
 	}
-	raw, err := store.Read(path)
-	if err != nil {
-		return "", err
-	}
-	if len(raw) != 24 {
-		return "", errors.New("invalid stable installation identity")
-	}
-	for _, b := range raw {
-		if !(b >= 'a' && b <= 'f' || b >= '0' && b <= '9') {
-			return "", errors.New("invalid stable installation identity")
-		}
-	}
-	return string(raw), nil
+	record, err := service.ReadInstance(installation)
+	return record.ID, err
 }
 
 func systemHomeVisible(path string) error {

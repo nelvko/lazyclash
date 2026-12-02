@@ -19,7 +19,7 @@ func TestFreshStagingHasNoServiceDependencyOrPublishedState(t *testing.T) {
 	if err := store.Dir(a.Home); err != nil {
 		t.Fatal(err)
 	}
-	m := manifest{ID: "fixture", Service: a.Name, Controller: "127.0.0.1:9097", Secret: "fixture-secret", Port: 7897, Applied: "default"}
+	m := manifest{ID: randomID(), Backend: "systemd", Service: a.Name, Controller: "127.0.0.1:9097", Secret: "fixture-secret", Port: 7897, Applied: "default"}
 	stage, err := a.stageFreshInstallation(t.Context(), m, "", nil)
 	if err != nil {
 		t.Fatal(err)

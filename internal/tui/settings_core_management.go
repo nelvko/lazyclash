@@ -6,6 +6,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func (m *Model) openOverviewSettings(section, target string) {
@@ -76,6 +77,9 @@ func settingsCore(o dashboardOptions, width int) dashboardBlock {
 	case "system":
 		serviceTitle = tr("settings.systemService")
 	}
+	if s.Capabilities.Backend == service.BuiltinBackend {
+		serviceTitle = managerLabel(o.Locale, s.Capabilities)
+	}
 	restart := settingsRow{label: serviceTitle, control: settingsTrailing, rightAlign: true,
 		actions: []overviewControlButton{{id: "restart", label: tr("dashboard.action.restart"), enabled: !o.Busy && runtimeControlIssue(s, o.Locale) == ""}}}
 	if s.GeoRestartPending {
@@ -97,14 +101,17 @@ func autostartActionLabel(enabled bool) string {
 }
 
 func autostartStateKnown(s app.Snapshot) bool {
-	return s.ServiceError == "" && (s.Service.EnableState == "enabled" || s.Service.EnableState == "disabled")
+	return s.Capabilities.Autostart.Supported && s.ServiceError == "" && (s.Service.EnableState == "enabled" || s.Service.EnableState == "disabled")
 }
 
 func settingsAutostart(o dashboardOptions) settingsRow {
 	tr, s := o.Locale.T, o.Snapshot
 	label := tr("settings.autostart")
+	if !s.Capabilities.Autostart.Supported {
+		return settingsRow{label: label, value: tr("dashboard.status.unsupported"), control: settingsReadOnly, rightAlign: true}
+	}
 	note := ""
-	if s.Capabilities.Scope == "user" {
+	if s.Capabilities.Backend == service.SystemdBackend && s.Capabilities.Scope == "user" {
 		switch {
 		case s.ServiceError != "" || !s.Service.LingerKnown:
 			note = tr("dashboard.settings.lingerUnknown")

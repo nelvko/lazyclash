@@ -42,6 +42,7 @@
   "settings.userService": "User service",
   "settings.systemService": "System service",
   "settings.remove": "Remove core",
+  "settings.removeStoppedHint": "Stop Mihomo, then run lazyclash uninstall. Saved profiles are kept.",
   "settings.removeHint": "Stop the service and disable autostart, then run lazyclash uninstall. Saved profiles are kept.",
   "settings.editor": "Editor",
   "settings.editorCommand": "Editor command",

@@ -7,8 +7,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func (m *Model) installDropdown(id string) dropdown {
@@ -91,16 +94,20 @@ func (m *Model) applyInstallChoice(trigger, choice string) tea.Cmd {
 }
 
 func (m *Model) installManagerLabel() string {
-	c := m.snapshot.Capabilities
-	if c.Runtime.Supported {
+	return managerLabel(m.locale, m.snapshot.Capabilities)
+}
+
+func managerLabel(locale i18n.Localizer, c app.Capabilities) string {
+	if c.Runtime.Supported && (c.Backend == service.SystemdBackend || c.Backend == service.BuiltinBackend) {
+		manager := locale.T("runtime.backend." + c.Backend)
 		switch c.Scope {
 		case "system":
-			return m.tr("dashboard.setup.systemManager")
+			return locale.T("dashboard.setup.systemManager", manager)
 		case "user":
-			return m.tr("dashboard.setup.userManager")
+			return locale.T("dashboard.setup.userManager", manager)
 		}
 	}
-	return m.tr("dashboard.status.unavailable")
+	return locale.T("dashboard.status.unavailable")
 }
 
 // The summary and the form share one grid. Editing replaces the value

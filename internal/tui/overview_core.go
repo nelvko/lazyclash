@@ -84,6 +84,9 @@ func overviewCoreCard(o dashboardOptions, width int) dashboardBlock {
 	case "system":
 		identity += " · " + tr("settings.systemService")
 	}
+	if s.Capabilities.Backend == service.BuiltinBackend {
+		identity = "Mihomo · " + managerLabel(o.Locale, s.Capabilities)
+	}
 	content.append(overviewTextBlock([]string{style(identity, muted)}, inner))
 
 	return overviewPanel(o, width, coreManagementHeading(o, inner), content, nil)

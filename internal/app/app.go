@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 var DefaultService = "lazyclash-mihomo"
 
 type Services interface {
+	BackendName() string
 	Check(context.Context) error
 	Available(context.Context) error
 	Inspect(context.Context) (service.Status, error)
@@ -65,16 +67,98 @@ func New(home, name string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	svc, platformErr := service.New(name)
-	a := &App{Home: root, Name: name, PlatformError: platformErr, Download: mihomo.Download, Version: mihomo.BinaryVersion, Validate: mihomo.Validate}
-	if svc != nil {
-		if svc.Scope == service.System {
-			svc.Home = root
-			svc.Lifecycle = filepath.Join(root, "installation", "lazyclash")
-		}
-		a.Service = svc
+	svc, platformErr := selectCoreManager(root, name)
+	if platformErr != nil && runtime.GOOS == "linux" {
+		return nil, platformErr
 	}
+	a := &App{Home: root, Name: name, Service: svc, PlatformError: platformErr, Download: mihomo.Download, Version: mihomo.BinaryVersion, Validate: mihomo.Validate}
 	return a, nil
+}
+
+// Only a new installation consults the host's init system. A recorded manager
+// remains authoritative while its bus, service or current generation is down.
+func selectCoreManager(home, name string) (Services, error) {
+	if runtime.GOOS != "linux" {
+		return nil, diagnostic.New("diagnostic.service.platform", "core management requires Linux")
+	}
+	installation := filepath.Join(home, "installation")
+	backend, err := coreManagerName(installation, "/run/systemd/system")
+	if err != nil {
+		return nil, err
+	}
+	if backend == service.BuiltinBackend {
+		return service.NewBuiltin(home, name), nil
+	}
+	s, err := service.New(name)
+	if err != nil {
+		return nil, err
+	}
+	if s.Scope == service.System {
+		s.Home = home
+		s.Lifecycle = filepath.Join(installation, "lazyclash")
+	}
+	return s, nil
+}
+
+func coreManagerName(installation, systemdBootMarker string) (string, error) {
+	backend, err := installedManager(installation)
+	if err != nil || backend != "" {
+		return backend, err
+	}
+	// A missing user bus or a broken systemctl does not mean the host booted
+	// without systemd and must never start a second manager for the instance.
+	info, err := os.Stat(systemdBootMarker)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return service.BuiltinBackend, nil
+	case err != nil:
+		return "", err
+	case !info.IsDir():
+		return "", errors.New("invalid systemd boot marker")
+	default:
+		return service.SystemdBackend, nil
+	}
+}
+
+func installedManager(installation string) (string, error) {
+	if err := existingDir(installation); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		return "", err
+	}
+	if service.CurrentScope() == service.System {
+		if err := trustedRootAncestors(installation); err != nil {
+			return "", err
+		}
+		if err := trustedRootFile(filepath.Join(installation, service.InstanceFile)); err != nil {
+			return "", err
+		}
+	}
+	record, err := service.ReadInstance(installation)
+	return record.Backend, err
+}
+
+// Supervise is entered only by the detached child of the built-in manager.
+func (a *App) Supervise(ctx context.Context) error {
+	if err := a.requireService(); err != nil {
+		return err
+	}
+	b, ok := a.Service.(*service.Builtin)
+	if !ok {
+		return errors.New("supervision requires an installation using the built-in core manager")
+	}
+	if _, _, err := a.load(); err != nil {
+		return err
+	}
+	return b.Supervise(ctx)
+}
+
+func (a *App) backendName() string {
+	if a.Service == nil {
+		return ""
+	}
+	return a.Service.BackendName()
 }
 
 func (a *App) locked(ctx context.Context, fn func() error) error {

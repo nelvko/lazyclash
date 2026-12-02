@@ -1,4 +1,6 @@
 {
+  "runtime.backend.builtin": "内置监护",
+  "runtime.backend.systemd": "systemd",
   "diagnostic.recovery.profileSwitch": "切换配置失败，无法确认恢复结果：%w",
   "diagnostic.canceled": "操作已取消",
   "language.saving": "正在保存语言…",

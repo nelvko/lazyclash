@@ -24,6 +24,16 @@ import (
 )
 
 func main() {
+	// A user-scope operation may restart the core. Hand the detached child
+	// to the colocated product, preserving its startup gate and environment.
+	if len(os.Args) > 1 && os.Args[1] == "__service" && os.Geteuid() != 0 {
+		exe, err := os.Executable()
+		if err == nil {
+			err = syscall.Exec(filepath.Join(filepath.Dir(exe), "lazyclash"), os.Args, os.Environ())
+		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	home := flag.String("home", "", "Dedicated test data directory")
 	name := flag.String("service-name", "", "Dedicated test service")
 	flag.Parse()
@@ -59,6 +69,10 @@ func output[T any](v T, err error) error {
 
 func run(ctx context.Context, a *app.App, args []string) error {
 	switch args[0] {
+	case "upgrade-local":
+		if len(args) == 2 {
+			return upgradeLocal(ctx, a, args[1])
+		}
 	case "geo-fixture":
 		if len(args) == 2 {
 			generate := map[string]func() []byte{

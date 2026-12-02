@@ -3,12 +3,10 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -39,18 +37,19 @@ func CurrentScope() Scope {
 }
 
 type Status struct {
-	Scope       Scope `json:"scope"`
-	Active      bool
-	State       string
-	SubState    string
-	Result      string
-	ExitCode    int
-	Restarts    uint64
-	Enabled     bool
-	EnableState string
-	Linger      bool
-	LingerKnown bool
-	PID         int
+	Scope         Scope `json:"scope"`
+	Active        bool
+	State         string
+	SubState      string
+	Result        string
+	ExitCode      int
+	Restarts      uint64
+	Enabled       bool
+	EnableState   string
+	Linger        bool
+	LingerKnown   bool
+	PID           int
+	SupervisorPID int `json:"supervisor_pid,omitempty"`
 	// StartTimestampMonotonic is systemd's current main-process creation time
 	// in microseconds since boot. StartedAt carries a local monotonic anchor
 	// so callers can advance uptime without further systemd queries.
@@ -72,7 +71,7 @@ type Systemd struct {
 
 func New(name string) (*Systemd, error) {
 	if runtime.GOOS != "linux" {
-		return nil, diagnostic.New("diagnostic.service.platform", "service management requires Linux with systemd; this platform is unsupported")
+		return nil, diagnostic.New("diagnostic.service.platform", "core management requires Linux")
 	}
 	if !validName.MatchString(name) {
 		return nil, diagnostic.New("diagnostic.service.name", "service name must match lazyclash-[A-Za-z0-9-]+")
@@ -318,70 +317,21 @@ func (s *Systemd) scope() Scope {
 	return User
 }
 
+func (s *Systemd) BackendName() string { return SystemdBackend }
+
 func (s *Systemd) ServiceScope() Scope { return s.scope() }
 
-func (s *Systemd) Account() string {
-	sum := sha256.Sum256([]byte(s.Name))
-	return fmt.Sprintf("lc-%x", sum[:6])
-}
+func (s *Systemd) BindTUN(enabled bool) { s.TUN = enabled }
 
-// Identity resolves the dedicated account. Creation happens only during install.
-func (s *Systemd) Identity() (int, int, error) {
-	u, err := user.Lookup(s.Account())
-	if err != nil {
-		return 0, 0, err
-	}
-	uid, err := strconv.Atoi(u.Uid)
-	if err != nil || uid == 0 {
-		return 0, 0, fmt.Errorf("invalid service uid")
-	}
-	gid, err := strconv.Atoi(u.Gid)
-	if err != nil || gid == 0 {
-		return 0, 0, fmt.Errorf("invalid service gid")
-	}
-	group, err := user.LookupGroupId(u.Gid)
-	if err != nil || group.Name != s.Account() || u.HomeDir != "/nonexistent" || u.Name != "lazyclash managed "+s.Name {
-		return 0, 0, fmt.Errorf("existing service account is not a dedicated lazyclash identity")
-	}
-	groups, err := u.GroupIds()
-	if err != nil {
-		return 0, 0, err
-	}
-	for _, group := range groups {
-		if group != u.Gid {
-			return 0, 0, fmt.Errorf("service account has supplementary groups")
-		}
-	}
-	passwd, err := os.ReadFile("/etc/passwd")
-	if err != nil {
-		return 0, 0, err
-	}
-	nologin := false
-	for line := range strings.SplitSeq(string(passwd), "\n") {
-		fields := strings.Split(line, ":")
-		if len(fields) == 7 && fields[0] == s.Account() {
-			nologin = fields[6] == "/usr/sbin/nologin"
-		}
-	}
-	if !nologin {
-		return 0, 0, fmt.Errorf("service account must have a nologin shell")
-	}
-	return uid, gid, nil
-}
+func (s *Systemd) Account() string { return serviceAccount(s.Name) }
+
+func (s *Systemd) Identity() (int, int, error) { return ServiceIdentity(s.Name) }
 
 func (s *Systemd) PrepareIdentity(ctx context.Context) error {
 	if s.Scope != System {
 		return nil
 	}
-	if _, err := user.Lookup(s.Account()); err == nil {
-		_, _, err := s.Identity()
-		return err
-	}
-	if _, err := s.command(ctx, "/usr/sbin/useradd", "--system", "--user-group", "--no-create-home", "--comment", "lazyclash managed "+s.Name, "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", s.Account()); err != nil {
-		return err
-	}
-	_, _, err := s.Identity()
-	return err
+	return PrepareServiceIdentity(ctx, s.Name)
 }
 
 func (s *Systemd) content(bin, config, data string) (string, error) {

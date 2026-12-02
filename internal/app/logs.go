@@ -40,7 +40,7 @@ func (a *App) StreamLogs(ctx context.Context, emit func(mihomo.LogEntry)) error 
 		case "stopped":
 			detail = diagnostic.New("diagnostic.logs.startFirst", "Core is stopped; start it to view live logs")
 		case "unsupported":
-			detail = diagnostic.New("diagnostic.logs.platform", "Log viewing requires a Linux systemd user service")
+			detail = diagnostic.New("diagnostic.logs.platform", "Live log viewing requires a managed Mihomo instance on Linux")
 		}
 		return diagnostic.New("diagnostic.logs.unavailable", "%w: %s", ErrLogsNotReady, detail)
 	}

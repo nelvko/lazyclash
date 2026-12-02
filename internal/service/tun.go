@@ -99,7 +99,7 @@ func (t TUNLifecycle) invocationID() (string, error) {
 		id = os.Getenv("INVOCATION_ID")
 	}
 	if !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(id) {
-		return "", fmt.Errorf("TUN lifecycle must be invoked by systemd with an invocation ID")
+		return "", fmt.Errorf("TUN lifecycle requires a valid service invocation ID")
 	}
 	return id, nil
 }
@@ -123,9 +123,15 @@ func (t TUNLifecycle) command(ctx context.Context, args ...string) ([]byte, erro
 	if t.run != nil {
 		return t.run(ctx, args...)
 	}
-	out, err := exec.CommandContext(ctx, "/usr/sbin/ip", args...).Output()
+	ip, err := systemProgram("ip")
 	if err != nil {
-		return nil, fmt.Errorf("inspect or clean TUN network resources: %w", err)
+		return nil, fmt.Errorf("host TUN requires iproute2: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, ip, args...)
+	cmd.Env = []string{"PATH=/usr/sbin:/sbin:/usr/bin:/bin", "LANG=C"}
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("inspect or clean TUN network resources using iproute2: %w", err)
 	}
 	return out, nil
 }

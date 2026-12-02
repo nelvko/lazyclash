@@ -42,6 +42,7 @@
   "settings.userService": "用户服务",
   "settings.systemService": "系统服务",
   "settings.remove": "卸载内核",
+  "settings.removeStoppedHint": "停止 Mihomo 后运行 lazyclash uninstall。已保存的配置将保留。",
   "settings.removeHint": "停止服务并停用开机自启，再执行 lazyclash uninstall。已保存的配置会保留。",
   "settings.editor": "编辑器",
   "settings.editorCommand": "编辑器命令",

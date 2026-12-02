@@ -1,5 +1,18 @@
 # 验证入口
 
+## Linux 内置托管（2026-12-02）
+
+Alpine 3.23.8/arm64 专用虚拟机使用 Linux 7.2.12、iproute2、Python 3 和 OpenSSH。从发行包解出的 lazyclash 和测试夹具共享一个专用目录。夹具由 `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 ./scripts/project-go build -o bin/lazyclash-fixture ./scripts/fixture` 构建。目录中的 `mihomo` 为 v1.19.33，`mihomo-old` 为用于验证换版的 v1.19.32。将仓库的 `scripts/` 放在虚拟机中后，在该机运行：
+
+```sh
+sudo python3 scripts/builtin-e2e.py /absolute/path/to/test-binaries --evidence /tmp/lazyclash-builtin-evidence
+```
+
+- 普通用户从真实 SSH PTY 启动代理，退出 TUI 和最后一个 SSH 会话后重新登录，Mihomo 与监护进程的 PID 均保持。重新打开界面可以切换节点、查看运行状态并停止内核。强杀用户内核后，监护进程拉起新内核，控制 socket 和 HTTP 代理恢复。[160×45 启动结果](../.test-artifacts/builtin-alpine-20261202/overview-started-160x45.png) · [160×45 设置](../.test-artifacts/builtin-alpine-20261202/settings-user-160x45.png) · [80×24 概览](../.test-artifacts/builtin-alpine-20261202/overview-user-80x24.png)
+- 用户和 root 实例同时提供 HTTP 代理。系统实例实际内核使用专用非 root 账号，普通代理的有效 capabilities 为零，显式开启 TUN 后为 `CAP_NET_ADMIN` 和 `CAP_NET_RAW`。本地夹具确认 HTTP 与 DNS 流量实际经过主机 TUN。内核就绪前及运行中被强杀、仅监护进程被强杀、两者同时被强杀，以及重试期间显式停止，均核对了双栈规则、路由、设备和归属记录。独立添加的外部规则和用户实例保留。[Alpine 验收记录](../.test-artifacts/builtin-alpine-20261202/alpine-e2e.log)
+- 使用本地候选内核时，配置验证失败会在发布前拒绝换版。旧文件摘要、配置代际、两个 PID、控制 API 与实际代理均正常。随后从 v1.19.32 安装 v1.19.33，原进程继续提供代理，显式重启后运行 v1.19.33。另一次升级在确认候选文件、配置代际和事务日志已发布后，让候选在启动时失败。应用恢复 v1.19.32 的摘要、旧代际、控制 API 和真实代理。候选运行期间强杀升级进程后，显式停止能恢复旧文件并清除日志和备份，再次启动时只出现一个内核和一个监护进程。
+- Debian 12/arm64 运行 `./scripts/verify-linux.sh proxyctl-e2e`、`./scripts/e2e.sh proxyctl-e2e --download-method environment` 和打包版双作用域验收，覆盖 systemd 用户代理、root TUN、故障清理及真实 PTY。Linux/amd64 和 Linux/arm64 发行归档均已构建并核对 SHA256，运行时验收使用 arm64。
+
 ## 中文滚动黑块与 SSH 终端能力（2026-12-01）
 
 macOS 原生窗口运行中文 TUI。每个终端在 80×24 的隔离设置页和实际窗口尺寸的规则页分别接收 120 次滚轮输入。规则页使用 300 条内存测试规则。下表计数来自窗口像素采样。规则页回到同一位置时保留相同的鼠标悬停，逐像素比较前后画面。

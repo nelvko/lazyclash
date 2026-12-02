@@ -63,6 +63,9 @@ func (m *Model) applySettingsSwitch(id string, on bool) tea.Cmd {
 	case "key-hints.toggle":
 		return m.saveKeyHints(!on)
 	case autostartToggleTarget:
+		if !m.snapshot.Capabilities.Autostart.Supported {
+			return nil
+		}
 		return m.begin(m.tr("model.updating_autostart"), m.tr("model.autostart_saved"), func(ctx context.Context) error {
 			return m.backend.SetAutostart(ctx, on)
 		}, notificationOperation{Key: id, Context: m.tr("settings.autostart")})

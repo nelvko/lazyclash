@@ -28,11 +28,14 @@ func (a *App) bindTUN(m manifest, raw []byte) error {
 	if enabled != m.TUN {
 		return fmt.Errorf("saved TUN policy differs from the managed configuration")
 	}
-	if s, ok := a.Service.(*service.Systemd); ok {
-		if m.TUN && s.Scope != service.System {
+	if s, ok := a.Service.(interface {
+		ServiceScope() service.Scope
+		BindTUN(bool)
+	}); ok {
+		if m.TUN && s.ServiceScope() != service.System {
 			return fmt.Errorf("TUN is not supported by a user service")
 		}
-		s.TUN = m.TUN
+		s.BindTUN(m.TUN)
 	}
 	return nil
 }
@@ -197,11 +200,13 @@ func (a *App) tunConfig(next manifest, configPath string) ([]byte, error) {
 	return mihomo.WithoutTUN(raw, next.CoreSettings)
 }
 
-// ServiceLifecycle is a finite root operation invoked by systemd. It deliberately
-// does not take the application lock: the caller may be waiting on systemctl.
+// The backend invokes these operations while an app command may hold its lock.
+// The exec-core child replaces itself with the validated Mihomo executable.
 func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
-	s, ok := a.Service.(*service.Systemd)
-	if !ok || s.Scope != service.System || os.Geteuid() != 0 {
+	if action == "exec-core" {
+		return a.execSupervisedCore(ctx)
+	}
+	if a.systemService() == nil || os.Geteuid() != 0 {
 		return fmt.Errorf("service lifecycle requires root's system service")
 	}
 	if action == "cleanup" {
@@ -209,7 +214,7 @@ func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 		if err != nil {
 			return err
 		}
-		if err := trustedRootFile(s.Lifecycle); err != nil {
+		if err := trustedRootFile(filepath.Join(a.Home, "installation", "lazyclash")); err != nil {
 			return err
 		}
 		bin, config, data := a.paths()
@@ -247,15 +252,45 @@ func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 }
 
 func (a *App) checkTUNConflict(ctx context.Context, m manifest) error {
-	if s, ok := a.Service.(*service.Systemd); ok && s.Scope == service.System {
+	if a.systemService() != nil {
 		return (service.TUNLifecycle{Home: a.Home, Name: a.Name, InstanceID: m.ID, Enabled: true}).CheckConflict(ctx)
 	}
 	return nil
 }
 
+func (a *App) execSupervisedCore(ctx context.Context) error {
+	backend, ok := a.Service.(*service.Builtin)
+	if !ok {
+		return errors.New("the core launcher requires a builtin installation")
+	}
+	if err := service.AwaitCoreLaunch(); err != nil {
+		return err
+	}
+	m, _, err := a.load()
+	if err != nil {
+		return err
+	}
+	bin, config, data := a.paths()
+	if err := backend.Verify(ctx, bin, config, data); err != nil {
+		return err
+	}
+	// A crash can leave the owned socket name behind. Mihomo replaces an
+	// unconnected socket, but must never unlink a live or unrelated endpoint.
+	if _, err := a.inspectControlSocket(ctx, false); err != nil {
+		return err
+	}
+	uid, gid := os.Geteuid(), os.Getegid()
+	if s := a.systemService(); s != nil {
+		uid, gid, err = s.Identity()
+		if err != nil {
+			return err
+		}
+	}
+	return service.ExecSupervisedCore(backend.ServiceScope(), uid, gid, m.TUN, bin, config, data)
+}
+
 // Mihomo exposes the TUN interface before its stack initialization completes.
-// The systemd post-start hook must also observe the final API state, without
-// waiting on ActiveState (which itself waits for this hook).
+// The post-start hook observes the final API state before the backend marks it active.
 func (a *App) waitTUNAPI(ctx context.Context, m manifest) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

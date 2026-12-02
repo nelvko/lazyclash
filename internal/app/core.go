@@ -21,6 +21,7 @@ type InstallPlan struct {
 	Release           mihomo.Release
 	Local             string
 	ActualPath        string
+	Backend           string
 	ExistingVersion   string
 	RunningVersion    string
 	ServiceActive     bool
@@ -73,7 +74,7 @@ func (a *App) PrepareInstall(ctx context.Context, release mihomo.Release, local 
 
 func (a *App) prepareInstallLocked(ctx context.Context, release mihomo.Release, local string, reinstall bool) (InstallPlan, error) {
 	bin, config, data := a.paths()
-	p := InstallPlan{Release: release, Local: local, ActualPath: bin, Operation: "install", reinstall: reinstall}
+	p := InstallPlan{Release: release, Local: local, ActualPath: bin, Backend: a.backendName(), Operation: "install", reinstall: reinstall}
 	// A local version probe executes that file. Never do this before checking
 	// that the application has an authorized runtime (in particular as root).
 	if err := a.requireService(); err != nil && local != "" {
@@ -232,7 +233,7 @@ func (a *App) InstallCore(ctx context.Context, plan InstallPlan, cfg downloadnet
 		if err != nil {
 			return err
 		}
-		if fresh.guard != plan.guard || fresh.localSHA != plan.localSHA || fresh.Operation != plan.Operation {
+		if fresh.guard != plan.guard || fresh.localSHA != plan.localSHA || fresh.Operation != plan.Operation || fresh.Backend != plan.Backend {
 			return diagnostic.New("diagnostic.install.preflightChanged", "installation changed since preflight; prepare installation again")
 		}
 		if fresh.BlockedReason != "" {
