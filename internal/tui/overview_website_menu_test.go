@@ -4,17 +4,44 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
+func TestWebsiteListOfflineManagementWithoutTestResults(t *testing.T) {
+	for _, state := range []struct {
+		name, message string
+		stopped       bool
+	}{{"stopped", "dashboard.website.afterStart", true}, {"no proxy listener", "dashboard.ip.unavailable", false}} {
+		t.Run(state.name, func(t *testing.T) {
+			m, _ := overviewWebsiteDragModel(t, 22)
+			m.width, m.height = 40, 16
+			if state.stopped {
+				m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
+			} else {
+				m.snapshot.MixedPort, m.snapshot.RuntimeSettings.HTTPPort, m.snapshot.RuntimeSettings.SOCKSPort = 0, 0, 0
+			}
+			m.openWebsiteList()
+			m.layout()
+			if m.form != "website-list" || !strings.Contains(ansi.Strip(m.screen), m.tr(state.message)) || hasAction(m.targets, "website.all") {
+				t.Fatalf("missing initial offline state in the all-sites viewport:\n%s", ansi.Strip(m.screen))
+			}
+			m, _ = update(m, special(tea.KeyEnd))
+			m, _ = update(m, special(tea.KeyEnter))
+			if !m.menu.open || m.websiteMenu != m.websites[len(m.websites)-1] || len(m.websiteTests.running) > 0 {
+				t.Fatal("keyboard management failed after scrolling to the last offline website")
+			}
+		})
+	}
+}
+
 func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 3)
-	m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
-	m.layout()
 	site := m.websites[1]
 	right := websitePointer(t, m, websiteActionID(site))
 	right.Button = tea.MouseRight
@@ -22,6 +49,8 @@ func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	if m.menu.open {
 		t.Fatal("a right-click on the result opened the name menu")
 	}
+	m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
+	m.layout()
 	right = websitePointer(t, m, overviewWebsiteDragID(site))
 	right.Button = tea.MouseRight
 	m, _ = update(m, tea.MouseClickMsg(right))

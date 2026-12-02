@@ -13,8 +13,8 @@ import (
 func TestIdleCorePagesShowTheirOwnEmptyLists(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for page, title := range map[string]string{
-			"logs": "empty.logs.none", "rules": "rules.empty",
-			"connections": "connections.empty", "proxies": "proxies.no_groups",
+			"logs": "logs.core_idle", "rules": "rules.core_idle",
+			"connections": "connections.core_idle", "proxies": "proxies.core_idle",
 		} {
 			t.Run(language+"/"+page, func(t *testing.T) {
 				m := themeSample("overview-running")

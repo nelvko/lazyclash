@@ -706,7 +706,7 @@ def main():
             cli("stop")
             cli("rules", success=False)
             terminal.key(b"g")
-            terminal.wait("No effective rules")
+            terminal.wait("Rules are available when the core is running")
             terminal.wait_absent("needle.example.invalid")
             cli("start")
             terminal.key(b"g")

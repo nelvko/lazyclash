@@ -250,6 +250,8 @@
   "dashboard.website.count": "共 %d 个站点",
   "dashboard.website.back": "返回概览",
   "dashboard.website.empty": "尚未添加网站",
+  "dashboard.website.afterStart": "内核运行后可测试网站",
+  "dashboard.snapshot.failed": "状态读取失败",
   "dashboard.website.testSite": "测试 %s",
   "dashboard.website.timeout": "超时",
   "dashboard.overview.ipInfo": "IP 信息",

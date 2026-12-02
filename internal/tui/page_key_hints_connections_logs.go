@@ -95,12 +95,14 @@ func (m *Model) connectionsContextHelp() string {
 	if len(list) > 0 {
 		parts = append(parts, tr("navigation.connections.browse"))
 	}
-	sortHint := tr("navigation.connections.sort")
-	if width >= connectionTableMinWidth && sortTarget == "" && (m.connections.sort != connectionSortNewest || m.connections.sortReversed) {
-		// The selected column can disappear when the terminal is resized.
-		sortHint += " (" + m.connectionSortLabel() + ")"
+	if m.canSortConnections() {
+		sortHint := tr("navigation.connections.sort")
+		if width >= connectionTableMinWidth && sortTarget == "" && (m.connections.sort != connectionSortNewest || m.connections.sortReversed) {
+			// The selected column can disappear when the terminal is resized.
+			sortHint += " (" + m.connectionSortLabel() + ")"
+		}
+		parts = append(parts, sortHint)
 	}
-	parts = append(parts, sortHint)
 	if m.connections.paused {
 		parts = append(parts, tr("navigation.connections.resume"))
 	} else if m.connectionSnapshot() != nil {

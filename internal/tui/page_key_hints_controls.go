@@ -90,6 +90,9 @@ func (m *Model) overviewWebsiteHelp() string {
 				return m.tr("dashboard.website.contextMenu")
 			}
 			menu := m.tr("dashboard.website.menuKey")
+			if !m.navigationOptions().websiteProxyAvailable() {
+				return m.controlActionHelp(m.tr("navigation.controls.menu"))
+			}
 			if m.navigationOptions().websiteTestsAvailable() && !m.websiteTests.rows[site.URL].pending() {
 				action := "Enter " + m.tr("dashboard.website.testSite", clean(site.Name))
 				if id == m.hover {

@@ -214,20 +214,23 @@ func (m *Model) rulesEmptyState() emptyStateOptions {
 	idle := m.coreListIdle()
 	if !idle && (detail != "" || !m.rules.received || m.rules.snapshot.State != "ready" || len(m.rules.snapshot.Rules) == 0) {
 		if state, ok := m.coreEmptyState(); ok {
-			if state.Error && state.ActionID == "" {
-				state.ActionID, state.ActionLabel = "rules.retry", m.tr("rules.retry_label")
+			if state.Error {
+				state.InlineAction = true
+				if state.ActionID == "" {
+					state.ActionID, state.ActionLabel = "rules.retry", m.tr("rules.retry_label")
+				}
 			}
 			return state
 		}
 	}
 	if detail != "" {
 		return emptyStateOptions{Title: m.tr("empty.rules.failed"), Detail: detail, Error: true,
-			ActionID: "rules.retry", ActionLabel: m.tr("rules.retry_label")}
+			ActionID: "rules.retry", ActionLabel: m.tr("rules.retry_label"), InlineAction: true}
 	}
 	if idle {
 		switch m.rules.snapshot.State {
 		case "", "ready", "uninstalled", "stopped":
-			return emptyStateOptions{Title: m.tr("rules.empty")}
+			return emptyStateOptions{Title: m.tr("rules.core_idle")}
 		}
 	}
 	if !m.rules.received {
@@ -239,7 +242,7 @@ func (m *Model) rulesEmptyState() emptyStateOptions {
 			title = m.tr("empty.rules.failed")
 		}
 		return emptyStateOptions{Title: title, Error: true,
-			ActionID: "rules.retry", ActionLabel: m.tr("rules.retry_label")}
+			ActionID: "rules.retry", ActionLabel: m.tr("rules.retry_label"), InlineAction: true}
 	}
 	if m.rulesList().matchErr != nil {
 		return emptyStateOptions{Title: m.tr("rules.invalid_regex"), Detail: m.tr("empty.rules.invalid_search"), Error: true,

@@ -33,7 +33,7 @@ func TestRulesObservedStopUpdatesSharedStateAndPageStatus(t *testing.T) {
 		t.Fatal("confirmed stopped process did not refresh its rules observation")
 	}
 	m, _ = update(m, cmd())
-	if m.snapshot.Service.Active || !strings.Contains(ansi.Strip(m.screen), m.tr("rules.empty")) || hasAction(m.targets, "core.start") {
+	if m.snapshot.Service.Active || !strings.Contains(ansi.Strip(m.screen), m.tr("rules.core_idle")) || hasAction(m.targets, "core.start") {
 		t.Fatal("Rules did not settle on its empty list after observing a stopped core")
 	}
 }

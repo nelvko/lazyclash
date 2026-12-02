@@ -1,4 +1,4 @@
 {
   "empty.connections.retry_hint": "Enter 重试",
-  "empty.logs.none": "暂无日志"
+  "logs.waiting": "等待新日志"
 }

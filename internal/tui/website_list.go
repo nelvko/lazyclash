@@ -53,7 +53,7 @@ func (m *Model) websiteListAction(id string) tea.Cmd {
 		return nil
 	}
 	m.focus = id
-	return m.testWebsites(id)
+	return m.activateWebsite(id)
 }
 
 func (m *Model) websiteListKey(key string) tea.Cmd {
@@ -92,7 +92,11 @@ func (m *Model) websiteListKey(key string) tea.Cmd {
 		}
 		i := m.overviewWebsiteIndex(m.focus)
 		cols := websiteColumns(m.websiteListInnerWidth())
-		page := max(1, m.websiteList.viewport.Height()/3) * cols
+		rowHeight := 2
+		if m.navigationOptions().websiteProxyAvailable() {
+			rowHeight++
+		}
+		page := max(1, m.websiteList.viewport.Height()/rowHeight) * cols
 		switch key {
 		case "left":
 			i--

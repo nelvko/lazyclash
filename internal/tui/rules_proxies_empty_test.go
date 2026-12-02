@@ -30,6 +30,7 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 						m.rules.search.SetValue("unmatched query")
 						want = "rules.no_matches"
 					case "uninstalled", "stopped":
+						want = "rules.core_idle"
 						m.snapshot.Installed = state == "stopped"
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 						m.rules.snapshot = app.RuleSnapshot{State: state}
@@ -61,6 +62,12 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 					}
 					assertRulesProxyEmptyCentered(t, body.lines, body.targets, g.width, g.height)
 					m.layout()
+					if action == "rules.retry" {
+						retry := findTarget(t, m, action)
+						if row := ansi.Strip(strings.Split(m.screen, "\n")[retry.Y]); !strings.Contains(row, m.tr(want)) {
+							t.Fatalf("rule retry is on a separate row at %v: %q", size, row)
+						}
+					}
 					assertCanvas(t, m.screen, size[0], size[1])
 					assertRegions(t, m.targets, size[0], size[1])
 				})
@@ -72,7 +79,7 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, size := range [][2]int{{80, 24}, {60, 18}} {
-			for _, state := range []string{"empty", "no matches", "uninstalled", "stopped", "failed", "direct", "empty group"} {
+			for _, state := range []string{"empty", "no matches", "uninstalled", "stopped", "failed service", "failed", "direct", "empty group"} {
 				t.Run(fmt.Sprintf("%s/%v/%s", language, size, state), func(t *testing.T) {
 					m, backend := proxiesModel(t, size[0], size[1])
 					m.locale = i18n.New(language)
@@ -90,6 +97,10 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						m.snapshot.Installed = state == "stopped"
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 						m.proxies.search.SetValue("unmatched query")
+						want = "proxies.core_idle"
+					case "failed service":
+						m.snapshot.Service.Active, m.snapshot.Service.State = false, "failed"
+						want = "proxies.core_idle"
 					case "failed":
 						m.snapshot.APIError = "proxy read diagnostic"
 						m.proxies.search.SetValue("unmatched query")
@@ -132,6 +143,45 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 	}
 }
 
+func TestProxyReadFailureRetryRecoversTheDirectory(t *testing.T) {
+	for _, input := range []string{"keyboard", "mouse"} {
+		t.Run(input, func(t *testing.T) {
+			m, backend := proxiesModel(t, 40, 16)
+			m.locale = i18n.New(i18n.Chinese)
+			m.snapshot.APIError = "fixture proxy read failure"
+			m.focus = "content"
+			m.layout()
+			hit := findTarget(t, m, "proxies.retry")
+			row := ansi.Strip(strings.Split(m.screen, "\n")[hit.Y])
+			if !strings.Contains(row, m.tr("empty.proxies.failed")) || !strings.Contains(row, m.tr("empty.retry")) {
+				t.Fatalf("expected the error and its retry on the same row: %q", row)
+			}
+			var cmd tea.Cmd
+			if input == "mouse" {
+				m, cmd = update(m, tea.MouseClickMsg{X: hit.X + hit.W/2, Y: hit.Y, Button: tea.MouseLeft})
+			} else {
+				for range len(m.focusTargets()) {
+					m, _ = update(m, special(tea.KeyTab))
+					if m.focus == "proxies.retry" {
+						break
+					}
+				}
+				if m.focus != "proxies.retry" {
+					t.Fatal("Tab did not reach retry")
+				}
+				m, cmd = update(m, special(tea.KeyEnter))
+			}
+			if !m.busy || hasAction(m.targets, "proxies.retry") {
+				t.Fatal("retry remained available while reading")
+			}
+			m, _ = update(m, actionCmd(t, cmd)())
+			if m.page != "proxies" || !m.proxiesReady() || !hasAction(m.targets, "group.0") || backend.selections != 0 {
+				t.Fatal("retry did not restore the proxy directory in place")
+			}
+		})
+	}
+}
+
 func TestIdleRulesListImmediatelyDropsRowsFromThePreviousProcess(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		m := rulesModel(t, &fakeBackend{})
@@ -145,7 +195,7 @@ func TestIdleRulesListImmediatelyDropsRowsFromThePreviousProcess(t *testing.T) {
 		if m.ruleCount() != "" || len(m.filteredRules()) != 0 || hasAction(m.targets, "rule.0") {
 			t.Fatal("stopped core exposed a previous process's rule count or row")
 		}
-		if _, ok := m.selectRule("rule.0"); ok || m.rulesEmptyState().Title != m.tr("rules.empty") {
+		if _, ok := m.selectRule("rule.0"); ok || m.rulesEmptyState().Title != m.tr("rules.core_idle") {
 			t.Fatal("stopped core retained the old rule as a keyboard target")
 		}
 	}
@@ -254,7 +304,8 @@ func assertRulesProxyEmptyCentered(t *testing.T, lines []string, hits []hitRegio
 		for _, hit := range hits {
 			if hit.Y == y {
 				// Buttons reserve their focus gutter even when it is blank.
-				left, occupied = hit.X, hit.W
+				left = min(left, hit.X)
+				occupied = max(ansi.StringWidth(strings.TrimRight(plain, " ")), hit.X+hit.W) - left
 				break
 			}
 		}

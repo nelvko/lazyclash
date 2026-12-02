@@ -41,9 +41,9 @@ func headerModel(page string, width, height int) Model {
 	m.runtime.snapshot = app.RuntimeSnapshot{State: "ready", Connections: &mihomo.ConnectionSnapshot{Connections: []mihomo.Connection{{ID: "one"}, {ID: "two"}}}}
 	m.rules.received = true
 	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: sampleRules()}
-	m.logs.paused = true
 	m.logs.live = true
 	m.appendLogs([]mihomo.LogEntry{{Message: "Header fixture"}})
+	m.pauseLogs()
 	m.layout()
 	return m
 }
@@ -66,7 +66,7 @@ func TestPageHeadersUsePageActionsAcrossSizesAndFocus(t *testing.T) {
 					if page == "logs" && (hasAction(m.targets, "logs.retry") || hasAction(m.focusTargets(), "logs.retry")) {
 						t.Fatal("logs retained a visible or tabbable reconnect button")
 					}
-					g := dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: page})
+					g := dashboardGeometry(m.dashboardOptions())
 					lines := strings.Split(m.screen, "\n")
 					if strings.Contains(ansi.Strip(strings.Join(lines[:g.y], "\n")), "Mihomo ·") {
 						t.Fatal("page retained the repeated core summary")
@@ -181,13 +181,14 @@ func TestProfilesHeaderUpdateUsesSharedUseCaseWithoutApplying(t *testing.T) {
 	}
 }
 
-func TestProfilesHeaderUpdateIsDisabledWithoutProfiles(t *testing.T) {
-	m := headerModel("profiles", 120, 32)
-	m.snapshot.Profiles = nil
+func TestEmptyProfilesHeaderGivesItsActionRowBackToTheBody(t *testing.T) {
+	m := headerModel("profiles", 40, 16)
+	field := findTarget(t, m, "profiles.url")
+	m.snapshot.Profiles = []string{"default"}
 	m.snapshot.ProfileDetails = nil
 	m.layout()
-	if !strings.Contains(headerText(m), "Update all") {
-		t.Fatal("disabled Update all disappeared from the page header")
+	if strings.Contains(ansi.Strip(m.screen), m.tr("header.updateAll")) || findTarget(t, m, "profiles.url").Y != field.Y-1 {
+		t.Fatal("empty library retained the bulk action or its toolbar row")
 	}
 	for _, hit := range m.targets {
 		if hit.ID == "profiles.update-all" {
@@ -244,7 +245,7 @@ func TestPageCountsRequireAvailableObservations(t *testing.T) {
 }
 
 func headerText(m Model) string {
-	g := dashboardGeometry(dashboardOptions{Width: m.width, Height: m.height, Page: m.page})
+	g := dashboardGeometry(m.dashboardOptions())
 	return ansi.Strip(strings.Join(strings.Split(m.screen, "\n")[:g.headerHeight], "\n"))
 }
 

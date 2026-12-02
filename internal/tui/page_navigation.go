@@ -111,6 +111,13 @@ func (m *Model) navigationOptions() dashboardOptions {
 	o := m.dashboardOptions()
 	o.Snapshot, o.Focus, o.Hover = m.snapshot, m.focus, m.hover
 	o.StateUnavailable = !m.snapshotReady || m.snapshotStale
+	if !m.snapshotReady && (m.page == "overview" || m.page == "settings") {
+		o.initialSnapshot = m.initialSnapshotState()
+		if o.initialSnapshot.Error {
+			o.initialSnapshot.Title = m.tr("dashboard.snapshot.failed")
+			o.initialSnapshot.InlineAction = true
+		}
+	}
 	o.Runtime, o.RuntimeReceived, o.RuntimePending = m.runtime.snapshot, m.runtime.received, m.runtime.pending
 	return o
 }
@@ -249,6 +256,12 @@ func (m *Model) enterContent() {
 	if chosen == "" {
 		switch m.page {
 		case "overview":
+			if !m.snapshotReady {
+				if m.initialSnapshotState().Error {
+					chosen = "snapshot.retry"
+				}
+				break
+			}
 			if m.inlineInstallVisible() {
 				chosen = "setup.install"
 				if m.wizard.step == stepInstalling {
@@ -544,7 +557,7 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 		return false
 	}
 	if m.focus == "content" {
-		if m.page == "proxies" {
+		if m.page == "proxies" || m.page == "rules" || m.page == "connections" {
 			return
 		}
 		rows := strings.Split(m.screen, "\n")
@@ -620,6 +633,9 @@ func (m *Model) requestQuit() tea.Cmd {
 func (m *Model) repairPageFocus() {
 	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) || m.providers.open || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.menu.open {
 		return
+	}
+	if m.page == "connections" && !m.canSortConnections() {
+		m.resizeConnectionSortFocus()
 	}
 	state := m.pageViews[m.page]
 	if !m.busy && m.focus != "content" && m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") && !strings.HasPrefix(m.focus, "notification.") {

@@ -12,10 +12,19 @@ import (
 // ownership of editing and scrolling around this small view.
 type emptyStateOptions struct {
 	Title, Detail, ActionID, ActionLabel, Surface string
-	Error, Disabled                               bool
+	Error, Disabled, InlineAction                 bool
 }
 
 func (m *Model) emptyState(width, height int, o emptyStateOptions) dashboardBlock {
+	o.Disabled = o.Disabled || m.quitting
+	var dashboard dashboardOptions
+	if o.ActionID != "" {
+		dashboard = m.navigationOptions()
+	}
+	return dashboard.emptyState(width, height, o)
+}
+
+func (dashboard dashboardOptions) emptyState(width, height int, o emptyStateOptions) dashboardBlock {
 	if width <= 0 || height <= 0 {
 		return dashboardBlock{}
 	}
@@ -33,8 +42,26 @@ func (m *Model) emptyState(width, height int, o emptyStateOptions) dashboardBloc
 	}
 	hasAction := o.ActionID != "" && o.ActionLabel != ""
 	actionRows := 0
+	var action hitRegion
+	var button string
 	if hasAction {
-		actionRows = 1
+		options := dashboardButtonOptions(o.ActionID, dashboard, false, o.Surface)
+		options.Dim, options.Disabled = false, o.Disabled || dashboard.Busy
+		label := clean(o.ActionLabel)
+		if width >= 5 {
+			label = cellCrop(label, width-4)
+		}
+		button = cellCrop(renderButton(label, options), width)
+		action = hitRegion{W: ansi.StringWidth(button), H: 1}
+		if !options.Disabled {
+			action.ID = o.ActionID
+		}
+		if o.InlineAction && len(b.lines) == 1 && ansi.StringWidth(b.lines[0])+1+action.W <= width {
+			action.X = ansi.StringWidth(b.lines[0]) + 1
+			b.lines[0] += " " + button
+		} else {
+			actionRows = 1
+		}
 	}
 	// Keep the title and recovery action visible even in a short viewport.
 	b.lines = b.lines[:min(len(b.lines), max(0, height-actionRows))]
@@ -47,21 +74,15 @@ func (m *Model) emptyState(width, height int, o emptyStateOptions) dashboardBloc
 			}
 		}
 	}
-	if hasAction {
+	if actionRows > 0 {
 		if len(b.lines)+2 <= height {
 			b.blank()
 		}
-		options := dashboardButtonOptions(o.ActionID, m.navigationOptions(), false, o.Surface)
-		options.Dim, options.Disabled = false, o.Disabled || m.busy || m.quitting
-		label := clean(o.ActionLabel)
-		if width >= 5 {
-			label = cellCrop(label, width-4)
-		}
-		button := cellCrop(renderButton(label, options), width)
-		if !options.Disabled {
-			b.targets = append(b.targets, hitRegion{ID: o.ActionID, Y: len(b.lines), W: ansi.StringWidth(button), H: 1})
-		}
+		action.Y = len(b.lines)
 		b.lines = append(b.lines, button)
+	}
+	if action.ID != "" {
+		b.targets = append(b.targets, action)
 	}
 	b = centerContentBlock(b, width, height)
 	for i, line := range b.lines {
@@ -101,13 +122,21 @@ func centerContentBlock(block dashboardBlock, width, height int) dashboardBlock 
 	return dashboardBlock{lines: rows, targets: targets}
 }
 
+func (m *Model) initialSnapshotState() emptyStateOptions {
+	if m.busy && (m.job == "refresh" || m.snapshotReadError == nil) {
+		return emptyStateOptions{Title: m.tr("empty.loading")}
+	}
+	detail := m.failure
+	if m.snapshotReadError != nil {
+		detail = m.localizeError(m.snapshotReadError)
+	}
+	return emptyStateOptions{Title: m.tr("empty.read_failed"), Detail: detail, Error: true,
+		ActionID: "snapshot.retry", ActionLabel: m.tr("empty.retry"), Disabled: m.quitting}
+}
+
 func (m *Model) coreEmptyState() (emptyStateOptions, bool) {
 	if !m.snapshotReady {
-		if !m.busy {
-			return emptyStateOptions{Title: m.tr("empty.read_failed"), Detail: m.failure, Error: true,
-				ActionID: "snapshot.retry", ActionLabel: m.tr("empty.retry")}, true
-		}
-		return emptyStateOptions{Title: m.tr("empty.loading")}, true
+		return m.initialSnapshotState(), true
 	}
 	state, label := m.corePageState()
 	if state == "" {

@@ -8,6 +8,9 @@ import (
 
 func (m *Model) proxiesContextHelp() string {
 	tr := m.tr
+	if m.focus == "proxies.retry" && !m.proxiesReady() {
+		return m.controlActionHelp(tr("empty.retry"))
+	}
 	if m.proxiesDirect() || !m.proxiesReady() {
 		return tr("navigation.proxies.directBrowse")
 	}

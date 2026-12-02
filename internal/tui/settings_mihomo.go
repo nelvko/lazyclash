@@ -89,16 +89,19 @@ func settingsTabs(o dashboardOptions, width, inset int) dashboardBlock {
 }
 
 func settingsMihomo(o dashboardOptions, width int) dashboardBlock {
-	title, note := o.Locale.T("settings.mihomo"), ""
+	title := o.Locale.T("settings.mihomo")
 	if !o.Snapshot.Installed {
-		note = o.Locale.T("settings.afterInstall")
+		if o.StateUnavailable {
+			return dashboardBlock{}
+		}
+		return settingsSection(o, width, title, o.Locale.T("settings.afterInstall"), nil)
 	}
 	// Match the tallest pane at this width, including any wrapping. Copy hit
 	// regions from the selected pane only.
 	var selected dashboardBlock
 	height := 0
 	for tab := range coreSettingsTabs {
-		card := settingsSection(o, width, title, note, coreSettingsRows(o, coreSettingsTab(tab)))
+		card := settingsSection(o, width, title, "", coreSettingsRows(o, coreSettingsTab(tab)))
 		height = max(height, len(card.lines))
 		if coreSettingsTab(tab) == o.settingsTab {
 			selected = card

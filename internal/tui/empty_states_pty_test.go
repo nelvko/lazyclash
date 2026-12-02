@@ -56,9 +56,9 @@ func emptyStatesPTYCases() []emptyStatesPTYCase {
 		}
 	}
 	cases = append(cases,
-		emptyStatesPTYCase{page: "providers", state: "empty", title: "empty.providers.none"},
-		emptyStatesPTYCase{page: "providers", state: "filtered", title: "providers.no_matches"},
-		emptyStatesPTYCase{page: "providers", state: "stopped", title: "runtime.status.stopped"},
+		emptyStatesPTYCase{page: "providers", state: "empty", title: "providers.none.rules"},
+		emptyStatesPTYCase{page: "providers", state: "filtered", title: "providers.no_matches.rules"},
+		emptyStatesPTYCase{page: "providers", state: "stopped", title: "providers.core_idle.rules"},
 		emptyStatesPTYCase{page: "providers", state: "failed", title: "empty.providers.read_failed"},
 		emptyStatesPTYCase{page: "profiles", state: "empty", title: "empty.profiles.none"},
 		emptyStatesPTYCase{page: "profiles", state: "failed", title: "profiles.unavailable"})
@@ -111,6 +111,9 @@ func (f *emptyStatesPTYModel) selectCase() {
 	m.rules.active, m.rules.received = true, true
 	m.rules.snapshot = app.RuleSnapshot{State: "ready"}
 	m.logs.active, m.logs.live = true, true
+	if c.page == "proxies" && c.state == "empty" {
+		m.snapshot.Groups = nil
+	}
 	if c.state == "filtered" {
 		m.rules.snapshot.Rules = []mihomo.Rule{{Index: 0, Type: "Domain", Payload: "fixture.example.invalid", Proxy: "DIRECT", Size: -1}}
 		m.rules.search.SetValue("missing")
@@ -137,6 +140,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 	}
 	if c.page == "providers" {
 		m.page = "rules"
+		m.providers.kind = providerRules
 		m.providers.open, m.providers.active, m.providers.received = true, true, true
 		m.providers.snapshot.State = "ready"
 		if c.state == "filtered" {
@@ -171,8 +175,10 @@ func (f *emptyStatesPTYModel) selectCase() {
 			state = m.logsEmptyState()
 		case "proxies":
 			switch c.state {
-			case "empty", "stopped":
+			case "empty":
 				state.Title = m.tr("proxies.no_groups")
+			case "stopped":
+				state.Title = m.tr("proxies.core_idle")
 			case "filtered":
 				state.Title = m.tr("proxies.search_no_match")
 			case "failed":

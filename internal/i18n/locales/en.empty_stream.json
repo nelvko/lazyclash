@@ -1,4 +1,4 @@
 {
   "empty.connections.retry_hint": "Enter Retry",
-  "empty.logs.none": "No logs yet"
+  "logs.waiting": "Waiting for new logs"
 }

@@ -39,7 +39,10 @@ func (m *Model) connectionSearchToolbar(width int) listSearchToolbar {
 	bar := listSearchToolbar{scope: tabs.layout(width), scopeRowHeight: tabs.rowHeight(),
 		countWidth: m.connectionCountWidth(), matchingWidth: searchControlWidth(m.connectionFilterButtons())}
 	if width < connectionTableMinWidth {
-		bar.functions, bar.stacked = m.connectionControls(), true
+		bar.stacked = true
+		if m.canSortConnections() {
+			bar.functions = m.connectionControls()
+		}
 	}
 	return bar
 }
@@ -97,33 +100,8 @@ func (m *Model) connectionFilterBar(width int) dashboardBlock {
 }
 
 func (m *Model) connectionStatus() (string, string) {
-	if m.connections.closedView {
-		if m.connections.paused {
-			return m.tr("connections.paused"), warning
-		}
-		return "", muted
-	}
-	if !m.snapshotReady {
-		if m.busy {
-			return m.tr("empty.loading"), muted
-		}
-		return m.tr("empty.read_failed"), errorColor
-	}
-	if m.coreListIdle() {
-		return "", muted
-	}
-	if state, coreStatus := m.corePageState(); state != "" {
-		return coreStatus, muted
-	}
-	if m.connections.paused && m.connectionSnapshot() != nil {
+	if m.connections.paused && (m.connections.closedView || m.connectionSnapshot() != nil) {
 		return m.tr("connections.paused"), warning
-	}
-	if m.connectionSnapshot() == nil {
-		if m.runtime.received && m.runtime.snapshot.State == "ready" && m.runtime.snapshot.Connections != nil {
-			return m.tr("empty.loading"), muted
-		}
-		status := runtimeStatus(m.runtime.snapshot, m.runtime.received, m.runtime.pending, m.snapshot.Installed, m.locale)
-		return status, muted
 	}
 	return "", muted
 }

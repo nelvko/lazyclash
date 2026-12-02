@@ -57,22 +57,16 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 		move(t, m, key("l"), "settings.allowLAN")
 	})
 
-	t.Run("reveal other column outside viewport", func(t *testing.T) {
+	t.Run("uninstalled parameter summary has no horizontal destination", func(t *testing.T) {
 		m := model(t, 115, 9, "editor.configure")
-		// With no core installed, the settings in the right pane are read-only.
 		m.snapshot.Installed = false
 		m.revealContentFocus()
 		m.layout()
 		findTarget(t, m, "editor.configure")
-		tab := coreSettingsTabs[accessTab]
-		if hasAction(m.targets, tab) {
-			t.Fatal("fixture needs the active tab above the viewport")
-		}
 		before := m.scroll
-		m = move(t, m, special(tea.KeyRight), tab)
-		findTarget(t, m, tab)
-		if m.scroll >= before {
-			t.Fatalf("viewport did not scroll up to the destination: %d → %d", before, m.scroll)
+		m = move(t, m, special(tea.KeyRight), "editor.configure")
+		if m.scroll != before {
+			t.Fatalf("viewport scrolled into a read-only summary: %d → %d", before, m.scroll)
 		}
 	})
 

@@ -110,6 +110,7 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 		m.clearOverviewLookups()
 	}
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
+	m.snapshotReadError = nil
 	if d := m.profilesUI.drag; d.active() && !slices.Equal(d.order, m.profiles()) {
 		m.cancelProfileDrag()
 	}

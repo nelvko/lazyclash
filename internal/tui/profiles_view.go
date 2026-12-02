@@ -25,6 +25,15 @@ func (m *Model) profilesIntro(width int) dashboardBlock {
 	return body
 }
 
+func hasSavedProfiles(ids []string) bool {
+	for _, id := range ids {
+		if id != "default" {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) paintProfileRow(layout profileGridLayout, first int) dashboardBlock {
 	var cards []dashboardBlock
 	for index := first; index < min(first+layout.columns, len(layout.names)); index++ {

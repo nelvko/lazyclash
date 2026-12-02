@@ -1,14 +1,85 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
+
+func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
+	for _, page := range []string{"overview", "settings"} {
+		for _, lang := range []string{i18n.English, i18n.Chinese} {
+			t.Run(page+"/"+lang, func(t *testing.T) {
+				const reason = "state file is unreadable"
+				b := &fakeBackend{snapshotErr: errors.New(reason)}
+				m := New(context.Background(), b, lang)
+				m.page, m.width, m.height = page, 40, 24
+				directionCleanup(t, &m)
+				m.layout()
+				content := func() string {
+					o := m.navigationOptions()
+					width := dashboardBodyWidth(o)
+					body, _ := overviewContent(o, width)
+					if page == "settings" {
+						body, _ = settingsContent(o, width)
+					}
+					return ansi.Strip(body)
+				}
+				if body := content(); !strings.Contains(body, m.tr("empty.loading")) || strings.Contains(body, m.tr("settings.afterInstall")) || hasAction(m.contentTargets(), "core.install") {
+					t.Fatalf("initial read exposed an installation state:\n%s", body)
+				}
+				m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
+				m.notification.items = nil
+				if page == "settings" {
+					m.focus = "settings.startPage"
+					m.revealContentFocus()
+					m.layout()
+					m, _ = update(m, special(tea.KeyEnter))
+					if !m.menu.open {
+						t.Fatal("general settings did not open after the snapshot failed")
+					}
+					m, _ = update(m, special(tea.KeyEscape))
+					m.newJob("save-start-page")
+					m, _ = update(m, startPageSavedMsg{id: m.id, page: "settings"})
+				}
+				if body := content(); !strings.Contains(body, reason) || !strings.Contains(body, m.tr("dashboard.snapshot.failed")) {
+					t.Fatalf("snapshot diagnosis lost after page interaction:\n%s", body)
+				}
+				m.focus = "snapshot.retry"
+				m.revealContentFocus()
+				m.layout()
+				b.snapshotErr = nil
+				b.snapshot = settingsTestSnapshot()
+				var cmd tea.Cmd
+				if page == "settings" {
+					m, cmd = click(m, findTarget(t, m, "snapshot.retry"))
+				} else {
+					m, cmd = update(m, special(tea.KeyEnter))
+				}
+				if !m.busy || cmd == nil || hasAction(m.contentTargets(), "snapshot.retry") || !strings.Contains(content(), m.tr("empty.loading")) {
+					t.Fatal("retry did not enter the reading state")
+				}
+				m, _ = update(m, actionCmd(t, cmd)())
+				if m.page != page || !m.snapshotReady || m.snapshotReadError != nil || hasAction(m.contentTargets(), "snapshot.retry") {
+					t.Fatal("successful retry did not restore the original page")
+				}
+				// A subsequent refresh failure cannot invalidate a previously read snapshot.
+				b.snapshotErr = errors.New(reason)
+				cmd = m.refresh()
+				m, _ = update(m, actionCmd(t, cmd)())
+				if !m.snapshotReady || m.snapshotStale || strings.Contains(content(), m.tr("dashboard.snapshot.failed")) {
+					t.Fatal("later refresh failure hid the previous snapshot")
+				}
+			})
+		}
+	}
+}
 
 func TestEmptyStateCentersTextAndItsActionTogether(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
@@ -83,7 +154,7 @@ func TestInitialSnapshotFailureIsNotAnEmptyOrLoadingLivePage(t *testing.T) {
 			}
 			if page == "logs" {
 				status, _ := m.logsStatus()
-				if status != m.tr("empty.read_failed") || m.pageHeader().summary != status || hasAction(m.targets, "logs.retry") {
+				if status != "" || m.pageHeader().summary != "" || hasAction(m.targets, "logs.retry") || strings.Count(ansi.Strip(m.screen), m.tr("empty.read_failed")) != 1 {
 					t.Fatal("initial log read failure advertised an active or connecting stream")
 				}
 			}

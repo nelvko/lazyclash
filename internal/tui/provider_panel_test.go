@@ -330,3 +330,79 @@ func TestProxyProviderPartialBatchObservesSuccessBeforeDeparture(t *testing.T) {
 	}
 	m.stopCoreStatus()
 }
+
+func TestProviderPanelEmptyMessagesIdentifyEachSource(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, kind := range []providerKind{providerProxies, providerRules} {
+			m, _ := proxyProviderPanelModel(t)
+			m.locale = i18n.New(language)
+			m.page, m.providers.kind = string(kind), kind
+			for _, tc := range []struct {
+				state, query, title string
+				rows                []providerRow
+			}{
+				{state: "ready", title: "providers.none." + string(kind)},
+				{state: "ready", title: "providers.no_matches." + string(kind), query: "absent", rows: []providerRow{{Name: "fixture"}}},
+				{state: "stopped", title: "providers.core_idle." + string(kind)},
+				{state: "uninstalled", title: "providers.core_idle." + string(kind)},
+				{title: "providers.loading"},
+			} {
+				m.providers.received = tc.state != ""
+				m.providers.snapshot = providerSnapshot{State: tc.state, Providers: tc.rows}
+				m.providers.search.SetValue(tc.query)
+				m.layout()
+				if strings.Count(ansi.Strip(m.screen), m.tr(tc.title)) != 1 {
+					t.Errorf("%s/%s/%s should display %q once", kind, tc.state, tc.query, m.tr(tc.title))
+				}
+			}
+		}
+	}
+}
+
+func TestCompactProviderReadErrorKeepsRetryAndItsDiagnostic(t *testing.T) {
+	for _, size := range [][2]int{{70, 13}, {40, 8}, {24, 7}} {
+		m, backend := ruleProvidersModel(t, 1)
+		m.width, m.height = size[0], size[1]
+		m.providers.editing = true
+		m.providers.search.Focus()
+		m.focus = "providers.search"
+		m.providers.snapshot = providerSnapshot{State: "unavailable", Error: "fixture read failed"}
+		m.layout()
+		retry := findTarget(t, m, "providers.reload")
+		close := findTarget(t, m, "providers.back")
+		plain := ansi.Strip(m.screen)
+		unwrapped := strings.Join(strings.Fields(plain), " ")
+		if !strings.Contains(unwrapped, m.tr("empty.providers.read_failed")) || !strings.Contains(unwrapped, "fixture read failed") ||
+			retry.Y >= close.Y || m.focus != retry.ID || m.providers.editing || m.providers.search.Focused() {
+			t.Fatalf("%v lost the failure, retry or focus on resize:\n%s", size, plain)
+		}
+		for _, delta := range []int{1, -1} {
+			m.cycleProvidersFocus(delta)
+			if m.focus != close.ID {
+				t.Fatalf("%v focus failed to reach close", size)
+			}
+			m.cycleProvidersFocus(delta)
+			if m.focus != retry.ID {
+				t.Fatalf("%v focus failed to reach retry", size)
+			}
+		}
+		m.providersKey(key("/"))
+		if m.providers.editing || m.focus != retry.ID {
+			t.Fatal("compact failure entered a hidden search field")
+		}
+		var retryRead tea.Cmd
+		if size[1] == 13 {
+			_, retryRead = m.providersKey(special(tea.KeyEnter))
+		} else {
+			retryRead = m.providersMouse(tea.MouseClickMsg{X: retry.X + retry.W/2, Y: retry.Y, Button: tea.MouseLeft})
+		}
+		if retryRead == nil || !m.providers.pending {
+			t.Fatalf("%v did not start the retry", size)
+		}
+		m.acceptProviders(retryRead().(providersResultMsg))
+		m.layout()
+		if !m.providers.open || len(m.filteredProviders()) != len(backend.providers) || !hasAction(m.targets, m.focus) {
+			t.Fatalf("%v retry did not restore the provider list and visible focus", size)
+		}
+	}
+}

@@ -11,6 +11,9 @@ const overviewSummaryHeight = 9
 
 // Keep card identities independent of their position and translated contents.
 func overviewLayout(o dashboardOptions, width int) dashboardBlock {
+	if o.initialSnapshot.Title != "" {
+		return o.emptyState(width, dashboardGeometry(o).height, o.initialSnapshot)
+	}
 	if overviewSetupVisible(o) {
 		return overviewNamedCard("dashboard.control.core", overviewCoreCard(o, width), width)
 	}

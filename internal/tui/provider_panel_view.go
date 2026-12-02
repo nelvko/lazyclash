@@ -25,36 +25,25 @@ func (m *Model) providerCount() string {
 	return m.tr("providers.filtered_count", len(m.filteredProviders()), total)
 }
 
-func (m *Model) providersStatus() string {
-	p := m.providers
-	if !m.providersSupported(p.kind) {
-		return m.tr("providers.unsupported")
+func (m *Model) providersProgress() string {
+	p := &m.providers
+	if !p.received || p.snapshot.State != "ready" {
+		return ""
 	}
-	if !p.received {
-		return m.tr("providers.loading")
+	var status []string
+	if p.pending {
+		status = append(status, m.tr("providers.refreshing"))
 	}
-	if p.snapshot.State == "ready" {
-		var status []string
-		if p.pending {
-			status = append(status, m.tr("providers.refreshing"))
-		}
-		if running := p.running(); running > 0 || len(p.queue) > 0 {
-			status = append(status, m.tr("providers.progress", running, len(p.queue)))
-		}
-		return strings.Join(status, " · ")
+	if running := p.running(); running > 0 || len(p.queue) > 0 {
+		status = append(status, m.tr("providers.progress", running, len(p.queue)))
 	}
-	switch p.snapshot.State {
-	case "uninstalled", "stopped", "unsupported":
-		return m.tr("providers." + p.snapshot.State)
-	default:
-		return m.tr("providers.unavailable")
-	}
+	return strings.Join(status, " · ")
 }
 
 func (m *Model) providersToolbar(width, rows int) dashboardBlock {
 	fieldWidth := m.providerSearchFieldWidth(width)
 	b := m.searchField("providers.search", m.providerSearchPlaceholder(), m.providers.search, fieldWidth, false)
-	count, status := m.providerCount(), m.providersStatus()
+	count, status := m.providerCount(), m.providersProgress()
 	if count != "" && !appendSearchCount(&b, width, fieldWidth, count, modalBackground) {
 		if status != "" {
 			count += " · " + status
@@ -173,16 +162,14 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 	p := m.providers
 	list := m.filteredProviders()
 	if len(list) == 0 {
-		o := emptyStateOptions{Title: m.tr("empty.providers.none"), Surface: modalBackground}
+		o := emptyStateOptions{Title: m.tr("providers.none." + string(p.kind)), Surface: modalBackground}
 		switch {
 		case !m.providersSupported(p.kind):
 			o.Title = m.tr("providers.unsupported")
 		case !p.received:
 			o.Title = m.tr("providers.loading")
-		case p.snapshot.State == "stopped":
-			o.Title, o.Detail = m.tr("runtime.status.stopped"), m.tr("empty.providers.stop_hint")
-		case p.snapshot.State == "uninstalled":
-			o.Title, o.Detail = m.tr("runtime.status.not_installed"), m.tr("empty.providers.install_hint")
+		case p.snapshot.State == "stopped" || p.snapshot.State == "uninstalled":
+			o.Title = m.tr("providers.core_idle." + string(p.kind))
 		case p.snapshot.State == "unsupported":
 			o.Title = m.tr("providers.unsupported")
 		case p.err != nil || p.snapshot.Error != "" || p.snapshot.State != "ready":
@@ -195,9 +182,9 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 				o.Detail = m.tr("providers.unavailable")
 			}
 			o.ActionID, o.ActionLabel = "providers.reload", m.tr("providers.retry")
-			o.Disabled = p.pending || !p.active
+			o.InlineAction, o.Disabled = true, p.pending || !p.active
 		case len(p.snapshot.Providers) > 0:
-			o.Title = m.tr("providers.no_matches")
+			o.Title = m.tr("providers.no_matches." + string(p.kind))
 		}
 		if height < 0 {
 			height = p.bodyBounds.H
@@ -220,18 +207,6 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 		add(m.localizeError(p.err), errorColor)
 	} else if p.snapshot.Error != "" {
 		add(m.locale.Diagnostic(p.snapshot.Error, p.snapshot.Diagnostic), errorColor)
-	}
-	if !p.received || p.snapshot.State != "ready" {
-		add(m.providersStatus(), muted)
-		if p.received {
-			options := dashboardButtonOptions("providers.reload", m.navigationOptions(), false, modalBackground)
-			options.Dim, options.Disabled = false, p.pending || m.busy || !p.active
-			label := renderButton(m.tr("providers.retry"), options)
-			if !options.Disabled {
-				b.targets = append(b.targets, hitRegion{ID: "providers.reload", Y: len(b.lines), W: min(width, ansi.StringWidth(label)), H: 1})
-			}
-			b.lines = append(b.lines, cellCrop(label, width))
-		}
 	}
 	prefix := len(b.lines)
 	total := prefix + len(list)*4 - 1
@@ -289,6 +264,25 @@ func (m *Model) providersCanUpdateAll() bool {
 
 // The provider viewport is separate from the effective-rule list underneath it.
 func (m *Model) renderProviders(base string) (string, []hitRegion) {
+	view, hits := m.layoutProviderPanel(base)
+	p := &m.providers
+	if p.open && len(p.controls) > 0 && !p.hasControl(m.focus) {
+		// A resize or fresh observation can remove the focused editor or retry.
+		p.search.Blur()
+		p.editing = false
+		m.focus = "providers.back"
+		switch {
+		case p.hasControl("providers.reload"):
+			m.focus = "providers.reload"
+		case p.hasControl("providers.search"):
+			m.focus = "providers.search"
+		}
+		return m.layoutProviderPanel(base)
+	}
+	return view, hits
+}
+
+func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 	p := &m.providers
 	w, h := m.width, m.height
 	if m.canFloatDocument() {
@@ -310,53 +304,76 @@ func (m *Model) renderProviders(base string) (string, []hitRegion) {
 			Hovered: m.hover == id, Disabled: disabled, Plain: m.buttonPlain()})
 	}
 	close := button("providers.back", m.tr("providers.close"), false, false)
-	if w < 24 || h < 13 {
-		surface.put(0, 0, cellCrop(m.providerTitle(), w))
-		closeY := h - 1
-		surface.put(0, closeY, cellCrop(close, w))
-		hits := []hitRegion{surface.screen(hitRegion{ID: "providers.back", Y: closeY, W: min(w, ansi.StringWidth(close)), H: 1})}
-		p.controls = hits
-		return surface.render(base), hits
-	}
-	inner := w - 2*modalBodyInset
-	allEnabled := m.providersCanUpdateAll()
-	all := button("providers.all", m.tr("providers.update_all"), !allEnabled, true)
-	allWidth := min(inner, ansi.StringWidth(all))
-	surface.put(modalBodyInset, 1, cellCrop(m.providerTitle(), max(1, inner-allWidth-2)))
-	surface.put(w-modalBodyInset-allWidth, 1, cellCrop(all, allWidth))
+	inner, inset := w-2*modalBodyInset, modalBodyInset
+	bodyY, bodyH := 8, h-12
+	closeY := h - 2
 	var hits []hitRegion
-	if allEnabled {
-		hit := surface.screen(hitRegion{ID: "providers.all", X: w - modalBodyInset - allWidth, Y: 1, W: allWidth, H: 1})
-		hits = append(hits, hit)
-		p.controls = append(p.controls, hit)
+	compact := w < 24 || h < 13 || h < 16 && (p.snapshot.State != "ready" || p.err != nil || p.snapshot.Error != "")
+	if compact {
+		// Keep the body available for the status and diagnosis near the minimum size.
+		inset = min(1, (w-1)/2)
+		inner = w - 2*inset
+		bodyY, closeY = 1, h-1
+		surface.put(inset, 0, cellCrop(m.providerTitle(), inner))
+		if h >= 5 && inner >= 10 && p.snapshot.State == "ready" && len(p.snapshot.Providers) > 0 {
+			resizeSearchInput(&p.search, searchInputWidth(inner))
+			input := p.search
+			input.Placeholder = m.providerSearchPlaceholder()
+			search := renderInputField(input, inputFieldOptions{
+				ID: "providers.search", ClearID: "providers.clear", Width: inner, Surface: modalBackground,
+				Compact: true, Focused: m.focus == "providers.search", Hovered: m.hover == "providers.search",
+				ClearFocused: m.focus == "providers.clear", ClearHovered: m.hover == "providers.clear",
+			})
+			surface.put(inset, bodyY, cellCrop(search.lines[0], inner))
+			for _, target := range search.targets {
+				target.X += inset
+				target.Y += bodyY
+				hits = append(hits, surface.screen(target))
+			}
+			bodyY++
+		}
+		bodyH = max(0, closeY-bodyY)
+	} else {
+		allEnabled := m.providersCanUpdateAll()
+		all := button("providers.all", m.tr("providers.update_all"), !allEnabled, true)
+		allWidth := min(inner, ansi.StringWidth(all))
+		surface.put(inset, 1, cellCrop(m.providerTitle(), max(1, inner-allWidth-2)))
+		surface.put(w-inset-allWidth, 1, cellCrop(all, allWidth))
+		if allEnabled {
+			hits = append(hits, surface.screen(hitRegion{ID: "providers.all", X: w - inset - allWidth, Y: 1, W: allWidth, H: 1}))
+		}
+		resizeSearchInput(&p.search, searchInputWidth(m.providerSearchFieldWidth(inner)))
+		search := m.providersToolbar(inner, 4)
+		for i, line := range search.lines {
+			surface.put(inset, 3+i, cellPad(line, inner))
+		}
+		for _, target := range search.targets {
+			target.X += inset
+			target.Y += 3
+			hits = append(hits, surface.screen(target))
+		}
+		surface.divider(7)
+		surface.divider(h - 4)
 	}
-	resizeSearchInput(&p.search, searchInputWidth(m.providerSearchFieldWidth(inner)))
-	search := m.providersToolbar(inner, 4)
-	for i, line := range search.lines {
-		surface.put(modalBodyInset, 3+i, cellPad(line, inner))
-	}
-	var clearTarget hitRegion
-	for _, target := range search.targets {
-		target.X += modalBodyInset
-		target.Y += 3
-		target = surface.screen(target)
-		hits = append(hits, target)
-		if target.ID == "providers.clear" {
-			clearTarget = target
-		} else {
-			p.controls = append(p.controls, target)
+	// Mouse hits put the nested clear button first. Keyboard visits the editor first.
+	for _, hit := range hits {
+		if hit.ID != "providers.clear" {
+			p.controls = append(p.controls, hit)
 		}
 	}
-	if clearTarget.ID != "" {
-		p.controls = append(p.controls, clearTarget)
+	for _, hit := range hits {
+		if hit.ID == "providers.clear" {
+			p.controls = append(p.controls, hit)
+		}
 	}
-	surface.divider(7)
-	bodyY, bodyH := 8, max(1, h-12)
-	p.bodyBounds = surface.screen(hitRegion{X: modalBodyInset, Y: bodyY, W: inner, H: bodyH})
+	p.bodyBounds = surface.screen(hitRegion{X: inset, Y: bodyY, W: inner, H: bodyH})
 	resized := p.viewport.Width() != inner || p.viewport.Height() != bodyH
 	p.viewport.SetWidth(inner)
 	p.viewport.SetHeight(bodyH)
-	doc := m.providersBodyWindow(inner, 0, -1)
+	var doc ruleBodyWindow
+	if bodyH > 0 {
+		doc = m.providersBodyWindow(inner, 0, -1)
+	}
 	p.rowTargets = doc.targets
 	p.viewport.SetContent(strings.Join(doc.lines, "\n"))
 	if len(m.filteredProviders()) == 0 {
@@ -369,7 +386,7 @@ func (m *Model) renderProviders(base string) (string, []hitRegion) {
 		if i >= bodyH {
 			break
 		}
-		surface.put(modalBodyInset, bodyY+i, cellPad(line, inner))
+		surface.put(inset, bodyY+i, cellPad(line, inner))
 	}
 	for _, target := range doc.targets {
 		target.X += p.bodyBounds.X
@@ -379,15 +396,14 @@ func (m *Model) renderProviders(base string) (string, []hitRegion) {
 			hits = append(hits, clipped)
 		}
 	}
-	surface.divider(h - 4)
 	closeWidth := min(inner, ansi.StringWidth(close))
-	surface.put(w-modalBodyInset-closeWidth, h-2, cellCrop(close, closeWidth))
-	closeHit := surface.screen(hitRegion{ID: "providers.back", X: w - modalBodyInset - closeWidth, Y: h - 2, W: closeWidth, H: 1})
+	surface.put(w-inset-closeWidth, closeY, cellCrop(close, closeWidth))
+	closeHit := surface.screen(hitRegion{ID: "providers.back", X: w - inset - closeWidth, Y: closeY, W: closeWidth, H: 1})
 	hits, p.controls = append(hits, closeHit), append(p.controls, closeHit)
-	if room := inner - closeWidth - 2; room > 0 {
+	if room := inner - closeWidth - 2; !compact && room > 0 {
 		surface.put(modalBodyInset, h-2, helpText(m.providersFooterHelp(room), modalBackground, false))
 	}
-	if p.viewport.TotalLineCount() > bodyH {
+	if bodyH > 0 && p.viewport.TotalLineCount() > bodyH {
 		surface.put(w-modalPaddingX, bodyY+bodyH-1, themed("↕", info, modalBackground, false))
 	}
 	return surface.render(base), hits

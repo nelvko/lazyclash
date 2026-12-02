@@ -112,6 +112,9 @@ func settingsColumns(o dashboardOptions, width int) (left, right dashboardBlock,
 		return column
 	}
 	if width < settingsColumnsMinWidth {
+		if !o.Snapshot.Installed {
+			return stack(width, settingsInterface, settingsCore, settingsMihomo, settingsNetwork), dashboardBlock{}, width
+		}
 		return stack(width, settingsInterface, settingsMihomo, settingsCore, settingsNetwork), dashboardBlock{}, width
 	}
 	leftWidth = (width - settingsColumnGap) / 2

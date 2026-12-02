@@ -35,17 +35,17 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 			if kind != "filtered" {
 				m.providers.snapshot.Providers = nil
 			}
-			want, action := "empty.providers.none", ""
+			want, action := "providers.none.rules", ""
 			switch kind {
 			case "empty-with-query":
 				m.providers.search.SetValue("missing")
 			case "filtered":
 				m.providers.search.SetValue("missing")
-				want = "providers.no_matches"
+				want = "providers.no_matches.rules"
 			case "stopped":
 				m.providers.snapshot.State = "stopped"
 				m.providers.search.SetValue("missing")
-				want = "runtime.status.stopped"
+				want = "providers.core_idle.rules"
 			case "failed":
 				m.providers.err = errors.New("fixture provider read failed")
 				m.providers.search.SetValue("missing")
@@ -58,7 +58,11 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 			if len(doc.lines) != 12 {
 				t.Fatalf("%s/%s used %d rows outside the provider viewport", language, kind, len(doc.lines))
 			}
-			if row := assertAuxiliaryCentered(t, doc.lines, m.tr(want), 74); row <= 0 || row >= 10 {
+			label := m.tr(want)
+			if action != "" {
+				label += " " + ansi.Strip(renderButton(m.tr("providers.retry"), dashboardButtonOptions(action, m.navigationOptions(), false, modalBackground)))
+			}
+			if row := assertAuxiliaryCentered(t, doc.lines, label, 74); row <= 0 || row >= 10 {
 				t.Fatalf("%s/%s placed its title at row %d", language, kind, row)
 			}
 			if action == "" && len(doc.targets) != 0 || action != "" && (len(doc.targets) != 1 || doc.targets[0].ID != action) {
@@ -112,7 +116,7 @@ func TestEmptyProviderPanelDiscardsOldListScroll(t *testing.T) {
 	m.providers.viewport.SetYOffset(80)
 	m.providers.snapshot.Providers = nil
 	view, _ := m.renderProviders("")
-	if m.providers.viewport.YOffset() != 0 || !strings.Contains(ansi.Strip(view), m.tr("empty.providers.none")) {
+	if m.providers.viewport.YOffset() != 0 || !strings.Contains(ansi.Strip(view), m.tr("providers.none.rules")) {
 		t.Fatal("empty provider panel retained its old list scroll")
 	}
 }

@@ -96,7 +96,7 @@ func TestLogsPauseRequiresCurrentStreamAndStoppingKeepsLiveCacheReadable(t *test
 		t.Fatalf("retained records could not be filtered while stopped: %+v", got)
 	}
 	m.logsActivate("logs.clear")
-	if got := m.logsEmptyState(); got.Title != m.tr("empty.logs.none") || m.pageHeader().enabled("logs.clear") {
+	if got := m.logsEmptyState(); got.Title != m.tr("logs.core_idle") || m.pageHeader().enabled("logs.clear") {
 		t.Fatal("cleared cache lost its ordinary empty state")
 	}
 }
@@ -161,11 +161,11 @@ func TestLogsNewInstanceAndCleanStopClearPreviousStreamRecovery(t *testing.T) {
 			t.Fatalf("%s remembered a previous connection attempt", idle)
 		}
 		status(instance, "ready")
-		if got, _ := m.logsStatus(); got != m.tr("logs.opening") {
+		if got := m.logsEmptyState().Title; got != m.tr("logs.opening") {
 			t.Fatalf("first connection after %s: %q", idle, got)
 		}
 		m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: instance, Connected: true})
-		if !m.logs.live || !m.logs.recoveryUntil.IsZero() || m.logsEmptyState().Title != m.tr("empty.logs.none") {
+		if !m.logs.live || !m.logs.recoveryUntil.IsZero() || m.logsEmptyState().Title != m.tr("logs.waiting") {
 			t.Fatal("first handshake was presented as a recovered stream")
 		}
 	}
@@ -372,7 +372,7 @@ func TestLogsQuietHandshakeRecoversWithoutInventingAnEvent(t *testing.T) {
 	if m.logs.err != nil || m.logs.reconnecting || !m.logs.active || len(m.logs.entries) != 0 || m.runtime.generation != generation {
 		t.Fatal("quiet successful handshake waited for a log event, invented one, or replaced the session")
 	}
-	if state := m.logsEmptyState(); state.Title != m.tr("empty.logs.none") || state.Detail != "" {
+	if state := m.logsEmptyState(); state.Title != m.tr("logs.waiting") || state.Detail != "" {
 		t.Fatalf("quiet recovery changed the idle message: %+v", state)
 	}
 	if status, _ := m.logsStatus(); status != m.tr("logs.recovered") {
@@ -380,7 +380,7 @@ func TestLogsQuietHandshakeRecoversWithoutInventingAnEvent(t *testing.T) {
 	}
 	*m, _ = update(*m, logRecoveryExpiredMsg{until: m.logs.recoveryUntil})
 	body, _ := m.logsBody(dashboardBodyWidth(m.dashboardOptions()))
-	if got := strings.TrimSpace(ansi.Strip(body)); got != m.tr("empty.logs.none") {
+	if got := strings.TrimSpace(ansi.Strip(body)); got != m.tr("logs.waiting") {
 		t.Fatalf("quiet recovery did not return to the idle message: %q", got)
 	}
 }

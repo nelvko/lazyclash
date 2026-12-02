@@ -72,7 +72,9 @@ func (m *Model) pageHeader() pageHeader {
 		}
 		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providerProxies)})
 	case "profiles":
-		h.actions = []headerAction{{"profiles.update-all", tr("header.updateAll"), "↻", len(m.profiles()) > 0}}
+		if hasSavedProfiles(m.snapshot.Profiles) {
+			h.actions = []headerAction{{"profiles.update-all", tr("header.updateAll"), "↻", true}}
+		}
 	case "connections":
 		h.summary, h.compactSummary = m.connectionTotals(false), m.connectionTotals(true)
 		pause, compact := tr("connections.pause"), "Ⅱ"
@@ -92,19 +94,13 @@ func (m *Model) pageHeader() pageHeader {
 			follow, compact = tr("logs.resume_display"), "▶"
 		}
 		h.actions = []headerAction{{"logs.clear", tr("logs.clear"), "×", m.logs.canClear()}, {"logs.follow", follow, compact, m.canToggleLogPause()}}
-		if !m.snapshotReady {
-			h.summary, _ = m.logsStatus()
-		} else if m.coreListIdle() {
-			return h
-		} else if state, status := m.corePageState(); state != "" {
-			h.summary = status
+		if !m.coreListIdle() {
 			if id, label := m.corePageAction(); id != "" {
 				h.actions = append(h.actions, headerAction{id, label, "▶", true})
 			}
-		} else if m.logs.paused {
+		}
+		if m.logs.paused && len(m.logs.frozen) > 0 {
 			h.summary = tr("header.paused")
-		} else if !m.logs.live && !m.logs.reconnecting {
-			h.summary = tr("header.connecting")
 		}
 	}
 	return h

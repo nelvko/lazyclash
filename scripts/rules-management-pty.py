@@ -146,15 +146,15 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"/")
         terminal.key(b"q123")
         terminal.settle()
-        terminal.wait(words["providers.no_matches"])
+        terminal.wait(words["providers.no_matches.rules"])
         terminal.key(b"\x1b")  # Finish input, retaining the modal.
         terminal.settle()
         terminal.wait(words["providers.close"])
-        clear = no_matches_clear_position(terminal, words["providers.no_matches"])
+        clear = no_matches_clear_position(terminal, words["providers.no_matches.rules"])
         preview.capture(terminal, output, "providers-no-matches-160x45", args)
         RULES.click_cell(terminal, *clear)
         terminal.wait("remote_rules")
-        terminal.wait_absent(words["providers.no_matches"])
+        terminal.wait_absent(words["providers.no_matches.rules"])
         terminal.key(b"\x1b")  # Clearing returns to the search editor.
         terminal.settle()
         terminal.wait("remote_rules")

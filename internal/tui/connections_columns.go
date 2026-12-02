@@ -65,6 +65,12 @@ func (m *Model) connectionColumns(width int) (columns []connectionColumn, chainC
 	return columns, chainColumn, numericColumn
 }
 
+// Live zero-row samples may be sorted in advance. Offline history can be sorted
+// as long as this session has retained entries.
+func (m *Model) canSortConnections() bool {
+	return !m.coreListIdle() || (m.connections.closedView && len(m.connectionClosedEntries()) > 0)
+}
+
 func (m *Model) connectionSortAllowed(order connectionSort) bool {
 	return !m.connections.closedView || order != connectionSortDownloadRate && order != connectionSortUploadRate
 }
@@ -81,6 +87,13 @@ func (m *Model) connectionSortTarget(width int) string {
 // Keep keyboard focus on an actionable control if a resize hides its column.
 func (m *Model) resizeConnectionSortFocus() {
 	if m.focus != "conn.sort" && !strings.HasPrefix(m.focus, "conn.sort.") {
+		return
+	}
+	if !m.canSortConnections() {
+		m.focus = "conn.active"
+		if m.connections.closedView {
+			m.focus = "conn.closed"
+		}
 		return
 	}
 	width := dashboardBodyWidth(m.dashboardOptions())
@@ -121,9 +134,9 @@ func (m *Model) connectionHeaders(columns []connectionColumn, numericColumn int)
 	for i, col := range columns {
 		id := col.field.target
 		label := col.Title
-		enabled := id != "" && !m.busy && !m.quitting && m.connectionSortAllowed(col.field.order)
+		enabled := id != "" && !m.busy && !m.quitting && m.canSortConnections() && m.connectionSortAllowed(col.field.order)
 		focused := enabled && m.focus == id
-		selected := id != "" && m.connections.sort == col.field.order
+		selected := id != "" && m.canSortConnections() && m.connections.sort == col.field.order
 		if enabled {
 			hits = append(hits, hitRegion{ID: id, X: x, W: col.Width + 1, H: 1})
 		}
@@ -151,7 +164,7 @@ func (m *Model) connectionHeaders(columns []connectionColumn, numericColumn int)
 }
 
 func (m *Model) changeConnectionSort(id string) {
-	if m.busy || m.quitting || m.connections.detail != nil || m.connections.confirming {
+	if m.busy || m.quitting || m.connections.detail != nil || m.connections.confirming || !m.canSortConnections() {
 		return
 	}
 	width := dashboardBodyWidth(m.dashboardOptions())

@@ -46,7 +46,20 @@ func overviewWebsiteCard(o dashboardOptions, width int) dashboardBlock {
 }
 
 func (o dashboardOptions) websiteGrid(sites []app.Website, inner int, surface string) dashboardBlock {
+	if len(sites) == 0 {
+		return overviewTextBlock([]string{themed(o.Locale.T("dashboard.website.empty"), muted, surface, o.Dim)}, inner)
+	}
 	var content dashboardBlock
+	if !o.websiteProxyAvailable() {
+		message := o.Locale.T("dashboard.ip.unavailable")
+		if _, state := o.coreStatus(); state == "OFF" {
+			message = o.Locale.T("dashboard.website.afterStart")
+		}
+		for _, line := range strings.Split(wrapText(message, inner), "\n") {
+			padding := strings.Repeat(" ", max(0, (inner-ansi.StringWidth(line))/2))
+			content.lines = append(content.lines, themed(padding+line, muted, surface, o.Dim))
+		}
+	}
 	cols := websiteColumns(inner)
 	cellWidth := (inner - 2*(cols-1)) / cols
 	for row := range slices.Chunk(sites, cols) {
@@ -59,9 +72,6 @@ func (o dashboardOptions) websiteGrid(sites []app.Website, inner int, surface st
 		}
 		content.append(joinDashboardBlocks(2, cells...))
 	}
-	if len(sites) == 0 {
-		content.append(overviewTextBlock([]string{themed(o.Locale.T("dashboard.website.empty"), muted, surface, o.Dim)}, inner))
-	}
 	return content
 }
 
@@ -72,7 +82,9 @@ func (o dashboardOptions) paintWebsiteDropArrow(card *dashboardBlock, width int,
 	}
 	for _, name := range card.targets {
 		if name.ID == overviewWebsiteDragID(drag.neighbor) {
-			name.H = 2 // Include the result row below the name.
+			if o.websiteProxyAvailable() {
+				name.H = 2 // Include the result row below the name.
+			}
 			paintGridDropArrow(card, width, name, overviewWebsiteDropPrefix+drag.neighbor.URL, drag.direction, surface, o.Dim)
 			return
 		}
@@ -148,11 +160,17 @@ func overviewWebsiteHeading(o dashboardOptions, width int) dashboardBlock {
 }
 
 func (o dashboardOptions) websiteTestsAvailable() bool {
-	return !o.StateUnavailable && !o.Busy && overviewProxyAvailable(o.Snapshot)
+	return !o.Busy && o.websiteProxyAvailable()
+}
+
+func (o dashboardOptions) websiteProxyAvailable() bool {
+	return !o.StateUnavailable && overviewProxyAvailable(o.Snapshot)
 }
 
 func (o dashboardOptions) websiteCell(site app.Website, width int, background string) dashboardBlock {
 	dragID := overviewWebsiteDragID(site)
+	id := websiteActionID(site)
+	showResult := o.websiteProxyAvailable()
 	inset := min(2, max(0, (width-1)/2))
 	surface, style := background, lipgloss.NewStyle()
 	source := o.websiteDrag.source == site
@@ -160,6 +178,9 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	marker := ""
 	if inset == 2 {
 		marker = dragGrip("⣶", source, hovered, background, o.Dim)
+	}
+	if !showResult && o.Focus == id && marker == "" && inset > 0 {
+		marker = themed(iconFocus, focus, background, o.Dim)
 	}
 	switch {
 	case source:
@@ -179,9 +200,16 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 			hit.X, hit.W = markerStart, inset+nameWidth
 		}
 		b.targets = append(b.targets, hit)
+		if !showResult {
+			// Keyboard management follows the name. Mouse presses on it still
+			// use the drag region first, and right-click opens the same menu.
+			b.targets = append(b.targets, hitRegion{ID: id, X: nameStart, W: nameWidth, H: 1})
+		}
+	}
+	if !showResult {
+		return b
 	}
 
-	id := websiteActionID(site)
 	status, color := o.websiteTestStatus(site.URL)
 	focused := o.Focus == id
 	available := o.websiteTestsAvailable()
@@ -217,8 +245,6 @@ func (o dashboardOptions) websiteTestStatus(site string) (label, foreground stri
 	tr := o.Locale.T
 	row := o.websiteTests.rows[site]
 	switch {
-	case o.StateUnavailable || !overviewProxyAvailable(o.Snapshot):
-		return tr("dashboard.status.unavailable"), muted
 	case row.queued:
 		return cmp.Or(o.websiteSpinnerFrame, spinner.MiniDot.Frames[0]), muted
 	case row.pending():

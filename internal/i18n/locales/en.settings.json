@@ -36,7 +36,7 @@
   "settings.coreSaving": "Saving %s…",
   "settings.coreSaved": "%s saved",
   "settings.autostart": "Autostart",
-  "settings.afterInstall": "Available after installation",
+  "settings.afterInstall": "Install the core to configure these settings",
   "settings.core": "Core Management",
   "settings.downloadSettings": "Download settings",
   "settings.userService": "User service",

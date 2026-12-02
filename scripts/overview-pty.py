@@ -405,6 +405,10 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
             card_text = "\n".join("".join(row[x:right]) for row in terminal.screen.cells[y:bottom])
             for label in ("GitHub", "Google", "Cloudflare", "⚡︎"):
                 assert label in card_text, "website card omitted " + label
+            if scenario in ("stopped", "unavailable"):
+                key = "dashboard.website.afterStart" if scenario == "stopped" else "dashboard.ip.unavailable"
+                assert card_text.count(words[key]) == 1, "website card must show one proxy status"
+                assert card_text.count("⚡︎") == 1, "offline sites retained test actions"
         if name == "ipInfo":
             if scenario in ("stopped", "unavailable"):
                 message = "dashboard.ip.afterStart" if scenario == "stopped" else "dashboard.ip.unavailable"

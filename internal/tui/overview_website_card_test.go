@@ -131,9 +131,10 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 			t.Fatalf("redirect displayed %q", got)
 		}
 		o.Snapshot.Service.Active = false
+		o.Snapshot.Service.State = "inactive"
 		card = overviewWebsiteCard(o, 70)
 		view = ansi.Strip(strings.Join(card.lines, "\n"))
-		if len(card.targets) != 1+2*len(sites) || !hasAction(card.targets, "website.add") || strings.Contains(view, " ms") || strings.Count(view, o.Locale.T("dashboard.status.unavailable")) != 3 {
+		if len(card.targets) != 1+2*len(sites) || !hasAction(card.targets, "website.add") || strings.Contains(view, " ms") || strings.Count(view, o.Locale.T("dashboard.website.afterStart")) != 1 {
 			t.Fatalf("stopped proxy showed the wrong results or actions: %s", view)
 		}
 		for _, site := range sites {
@@ -328,7 +329,6 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 	for _, state := range []struct {
 		name, label, color string
 		row                websiteTestRow
-		unavailable        bool
 	}{
 		{name: "unmeasured", label: iconTestAll, color: muted},
 		{name: "fast", label: "499", color: success, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
@@ -339,15 +339,13 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 		{name: "failed", label: "失败", color: errorColor, row: websiteTestRow{err: errors.New("proxy authentication required")}},
 		{name: "queued", label: spinner.MiniDot.Frames[0], color: muted, row: websiteTestRow{queued: true}},
 		{name: "active", label: spinner.MiniDot.Frames[0], color: proxyNodeEmphasizedBlue, row: websiteTestRow{cancel: func() {}}},
-		{name: "unavailable", label: "不可用", color: muted, unavailable: true},
 	} {
 		for _, interaction := range []struct{ name, hover, focus string }{
 			{"idle", "", ""}, {"hover", id, ""}, {"focus", "", id}, {"focus and hover", id, id},
 		} {
 			t.Run(state.name+"/"+interaction.name, func(t *testing.T) {
 				o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Focus: interaction.focus, Hover: interaction.hover,
-					Snapshot:         app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}},
-					StateUnavailable: state.unavailable}
+					Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}}}
 				o.websiteTests.rows = map[string]websiteTestRow{site.URL: state.row}
 				const width = 24
 				cell := o.websiteCell(site, width, panel)
@@ -378,11 +376,8 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 					expectThemeColor(t, "focus marker", marker.Style.Fg, focus)
 				}
 				wantColor := state.color
-				switch {
-				case state.label == iconTestAll && interaction.hover == id:
+				if state.label == iconTestAll && interaction.hover == id {
 					wantColor = accent
-				case state.unavailable && interaction.focus != id:
-					wantColor = disabled
 				}
 				for x := 0; x < screen.Width(); x++ {
 					cell := screen.CellAt(x, 0)
@@ -443,7 +438,8 @@ func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
 func TestWebsiteNameHoverExtendsItsMouseTargetToTheGrip(t *testing.T) {
 	sites := app.DefaultWebsites()
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ASCII} {
-		o := dashboardOptions{websites: sites, Locale: i18n.New(i18n.Chinese), Monochrome: profile == colorprofile.ASCII}
+		o := dashboardOptions{websites: sites, Locale: i18n.New(i18n.Chinese), Monochrome: profile == colorprofile.ASCII,
+			Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}}}
 		idle := o.websiteCell(sites[0], 24, panel)
 		name, result := idle.targets[0], idle.targets[1]
 		o.Hover = name.ID
@@ -499,7 +495,7 @@ func TestWebsiteGripNeedsRoomForItsSpacer(t *testing.T) {
 	}
 }
 
-func TestWebsiteDragPreviewAndDropTargetsIncludeUnavailableResults(t *testing.T) {
+func TestWebsiteDragPreviewAndKeyboardManagementShareOfflineNames(t *testing.T) {
 	sites := app.DefaultWebsites()
 	o := dashboardOptions{Locale: i18n.New(i18n.English), websites: sites}
 	neutral := overviewWebsiteCard(o, 48)
@@ -511,10 +507,10 @@ func TestWebsiteDragPreviewAndDropTargetsIncludeUnavailableResults(t *testing.T)
 		uv.NewStyledString(strings.Join(card.lines, "\n")).Draw(screen, screen.Bounds())
 		for i, site := range sites {
 			name := findTarget(t, Model{targets: neutral.targets}, overviewWebsiteDragID(site))
-			result := findTarget(t, Model{targets: card.targets}, websiteActionID(site))
+			manage := findTarget(t, Model{targets: card.targets}, websiteActionID(site))
 			got := ansi.Strip(ansi.Cut(card.lines[name.Y], name.X, name.X+name.W))
-			if got != site.Name || result.Y != name.Y+1 || !strings.Contains(ansi.Strip(card.lines[result.Y]), o.Locale.T("dashboard.status.unavailable")) {
-				t.Fatalf("name or disabled drop row misplaced: %q, %+v", got, result)
+			if got != site.Name || manage.Y != name.Y || !regionsOverlap(manage, name) {
+				t.Fatalf("offline name lost its management action: %q, %+v", got, manage)
 			}
 			plainName := ansi.Cut(neutral.lines[name.Y], name.X, name.X+name.W)
 			dragName := ansi.Cut(card.lines[name.Y], name.X, name.X+name.W)
@@ -672,10 +668,11 @@ func TestWebsiteNamesAndResultsShowTheirOwnFooterActions(t *testing.T) {
 		check(m.tr("dashboard.website.clickTest", site.Name), m.tr("dashboard.website.menuKey"))
 		m.snapshot.Service.Active = false
 		m.layout()
-		check(m.tr("dashboard.website.menuKey"))
-		if strings.Contains(m.contextHelp(), m.tr("dashboard.website.testSite", site.Name)) || m.activate(websiteActionID(site)) != nil {
+		check("Enter " + m.tr("navigation.controls.menu"))
+		if strings.Contains(m.contextHelp(), m.tr("dashboard.website.testSite", site.Name)) || m.activate(websiteActionID(site)) != nil || !m.menu.open {
 			t.Fatal("inactive proxy offered a website test")
 		}
+		m.dismissWebsiteMenu()
 		m.websiteDrag.source = site
 		m.hover, m.focus = "website.viewAll", "website.viewAll"
 		m.layout()

@@ -21,7 +21,7 @@ func (m *Model) providersContextHelp() string {
 		label = m.tr("providers.close")
 	case "providers.reload":
 		if m.providersSupported(m.providers.kind) && m.providers.active && m.providersVisible() {
-			label = m.tr("providers.reload")
+			label = m.tr("providers.retry")
 		}
 	case "providers.all":
 		if m.providersCanUpdateAll() {

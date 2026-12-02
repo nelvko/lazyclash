@@ -89,7 +89,7 @@ func TestTooltipRevealsFocusedSettingAfterScrolling(t *testing.T) {
 
 func TestTooltipReadOnlyIconDoesNotActivateTheSetting(t *testing.T) {
 	m := settingsTooltipModel()
-	m.snapshot.Installed, m.focus = false, coreSettingsTabs[networkTab]
+	m.snapshotStale, m.focus = true, coreSettingsTabs[networkTab]
 	m.layout()
 	icon := findTarget(t, m, tooltipPrefix+"settings.unifiedDelay")
 	before := strings.Split(m.screen, "\n")[icon.Y]
@@ -99,6 +99,6 @@ func TestTooltipReadOnlyIconDoesNotActivateTheSetting(t *testing.T) {
 	}
 	m, _ = update(m, m.tooltip.generation)
 	if m.tooltip.open != icon.ID || hasAction(m.focusTargets(), icon.ID) || hasAction(m.targets, icon.tip.owner) {
-		t.Fatal("uninstalled core should offer hover information on a read-only row")
+		t.Fatal("a retained read-only setting should still offer hover information")
 	}
 }

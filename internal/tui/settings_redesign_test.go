@@ -527,7 +527,7 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 160, Height: 45}
 	body, hits := settingsContent(o, 120)
-	actions := append([]string{"install", "network", "settings.language", "settings.startPage", "key-hints.toggle", "settings.theme", "editor.configure"}, coreSettingsTabs[:]...)
+	actions := []string{"install", "network", "settings.language", "settings.startPage", "key-hints.toggle", "settings.theme", "editor.configure"}
 	for _, id := range actions {
 		if !hasAction(hits, id) {
 			t.Fatalf("uninstalled settings lost %s", id)
@@ -535,6 +535,14 @@ func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 	}
 	if len(hits) != len(actions) || !strings.Contains(ansi.Strip(body), o.Locale.T("settings.afterInstall")) {
 		t.Fatal("uninstalled settings expose installed-core actions or omit their availability")
+	}
+	stacked, _ := settingsContent(o, 36)
+	stacked = ansi.Strip(stacked)
+	interfaceAt := strings.Index(stacked, o.Locale.T("settings.interface"))
+	coreAt := strings.Index(stacked, o.Locale.T("settings.core"))
+	paramsAt := strings.Index(stacked, o.Locale.T("settings.mihomo"))
+	if !(0 <= interfaceAt && interfaceAt < coreAt && coreAt < paramsAt) || strings.Contains(stacked, o.Locale.T("settings.tab.access")) {
+		t.Fatalf("uninstalled narrow settings put hidden parameters before installation:\n%s", stacked)
 	}
 	o.Page = "settings"
 	o.Header = (&Model{page: "settings", locale: o.Locale}).pageHeader()

@@ -74,6 +74,7 @@ type dashboardOptions struct {
 	PlainButtons                    bool
 	Monochrome                      bool
 	StateUnavailable                bool
+	initialSnapshot                 emptyStateOptions
 	Header                          pageHeader
 	Runtime                         app.RuntimeSnapshot
 	RuntimeReceived, RuntimePending bool
@@ -135,6 +136,9 @@ func dashboardGeometry(o dashboardOptions) dashboardLayout {
 		headerY, headerHeight = 1, 3
 	}
 	hasHeaderActions := o.Page != "" && o.Page != "overview" && o.Page != "settings"
+	if o.Page == "profiles" {
+		hasHeaderActions = hasSavedProfiles(o.Snapshot.Profiles)
+	}
 	narrowHeader := o.Width < 70 || o.Page == "proxies" && o.Width < sidebarMinWidth
 	if o.Height < 24 && hasHeaderActions && narrowHeader {
 		headerHeight++

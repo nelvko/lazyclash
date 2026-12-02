@@ -44,9 +44,7 @@ func (m *Model) layoutProfiles(width int) profileGridLayout {
 	}
 	l.emptyY = len(l.intro.lines)
 	height := max(1, dashboardGeometry(m.dashboardOptions()).height-l.emptyY)
-	l.empty = m.emptyState(width, height, emptyStateOptions{
-		Title: m.tr("empty.profiles.none"), Detail: m.tr("profiles.empty_hint"),
-	})
+	l.empty = m.emptyState(width, height, emptyStateOptions{Title: m.tr("empty.profiles.none")})
 	l.total = l.emptyY + len(l.empty.lines)
 	return l
 }

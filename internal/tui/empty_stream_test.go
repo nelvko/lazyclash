@@ -34,18 +34,18 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 				m.connections.search.SetValue("missing")
 			}},
 			{"filtered-empty", "connections.empty", "", func(m *Model) { m.connections.search.SetValue("missing") }},
-			{"uninstalled", "connections.empty", "", func(m *Model) {
+			{"uninstalled", "connections.core_idle", "", func(m *Model) {
 				m.snapshot.Installed = false
 			}},
-			{"stopped", "connections.empty", "", func(m *Model) {
+			{"stopped", "connections.core_idle", "", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 			}},
-			{"filtered-stopped", "connections.empty", "", func(m *Model) {
+			{"filtered-stopped", "connections.core_idle", "", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 				m.runtime.snapshot.State, m.runtime.snapshot.Connections = "stopped", nil
 				m.connections.search.SetValue("missing")
 			}},
-			{"filtered-uninstalled", "connections.empty", "", func(m *Model) {
+			{"filtered-uninstalled", "connections.core_idle", "", func(m *Model) {
 				m.snapshot.Installed = false
 				m.connections.search.SetValue("missing")
 			}},
@@ -61,7 +61,7 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 				m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "connection source unavailable"
 				m.connections.search.SetValue("missing")
 			}},
-			{"loading", "empty.loading", "", func(m *Model) {
+			{"loading", "connections.loading", "", func(m *Model) {
 				m.runtime.received = false
 				m.connections.search.SetValue("missing")
 			}},
@@ -86,6 +86,13 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 					m.width, m.height = size[0], size[1]
 					body, targets := m.connectionsBody(dashboardBodyWidth(m.dashboardOptions()))
 					assertStreamEmptyCentered(t, body, dashboardBodyWidth(m.dashboardOptions()), 0)
+					if test.action == "conn.retry" && size[0] >= 80 {
+						m.layout()
+						retry := findTarget(t, m, test.action)
+						if row := ansi.Strip(strings.Split(m.screen, "\n")[retry.Y]); !strings.Contains(row, state.Title) {
+							t.Fatalf("connection retry is on a separate row at %v: %q", size, row)
+						}
+					}
 					if test.action != "" && !hasAction(targets, test.action) {
 						t.Fatalf("recovery action %s disappeared at %v", test.action, size)
 					}
@@ -101,14 +108,19 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 			name, title, action string
 			prepare             func(*Model)
 		}{
-			{"empty", "empty.logs.none", "", func(*Model) {}},
-			{"filter", "logs.no_matches", "logs.reset-filters", func(m *Model) { m.logs.level = 2 }},
-			{"stopped", "empty.logs.none", "", func(m *Model) {
+			{"empty", "logs.waiting", "", func(*Model) {}},
+			{"filtered-empty", "logs.waiting", "", func(m *Model) { m.logs.level = 2 }},
+			{"filter", "logs.no_matches", "logs.reset-filters", func(m *Model) {
+				m.logs.level = 2
+				m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "retained entry"}})
+			}},
+			{"reconnecting", "logs.reconnecting", "", func(m *Model) { m.logs.startReconnect(nil) }},
+			{"stopped", "logs.core_idle", "", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 				m.logs.err, m.logs.reconnecting = errors.New("old stream failure"), true
 				m.logs.search.SetValue("missing")
 			}},
-			{"read-failure", "empty.read_failed", "", func(m *Model) {
+			{"read-failure", "logs.reconnecting", "", func(m *Model) {
 				m.logs.err, m.logs.reconnecting = errors.New("log source unavailable"), true
 				m.logs.search.SetValue("missing")
 			}},
@@ -129,16 +141,88 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 					m.width, m.height = size[0], size[1]
 					body, targets := m.logsBody(dashboardBodyWidth(m.dashboardOptions()))
 					footerRows := 0
-					if status, _ := m.logsStatus(); status != "" {
+					if status, _ := m.logsStatus(); status != "" || m.logs.canJumpToLatest() {
 						footerRows = 1
 					}
 					assertStreamEmptyCentered(t, body, dashboardBodyWidth(m.dashboardOptions()), footerRows)
+					if test.name == "paused-empty" {
+						m.layout()
+						if strings.Count(ansi.Strip(m.screen), state.Title) != 1 || m.pageHeader().summary != "" || !hasAction(m.targets, "logs.latest") || !hasAction(m.focusTargets(), "logs.follow") {
+							t.Fatalf("empty paused display repeated its status or lost a resume control at %v", size)
+						}
+					}
 					if test.action != "" && !hasAction(targets, test.action) {
 						t.Fatalf("recovery action %s disappeared at %v", test.action, size)
 					}
 				}
 			})
 		}
+	}
+}
+
+func TestLogsZeroRecordsKeepFiltersAndShowStreamStateOnce(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		m := emptyStreamModel(t, language, "logs")
+		m.width, m.height = 100, 28
+		m.logs.search.SetValue("retained filter")
+		m.logs.level = 2
+		for _, state := range []string{"logs.core_idle", "logs.opening", "logs.reconnecting", "logs.waiting"} {
+			m.snapshot.Installed = state != "logs.core_idle"
+			m.logs.live, m.logs.reconnecting = state == "logs.waiting", state == "logs.reconnecting"
+			m.logs.err = nil
+			if m.logs.reconnecting {
+				m.logs.err = errors.New("stream interrupted")
+			}
+			m.layout()
+			screen := ansi.Strip(m.screen)
+			if strings.Count(screen, m.tr(state)) != 1 || m.logs.reconnecting && strings.Count(screen, "stream interrupted") != 1 {
+				t.Fatalf("%s: incorrect empty stream state or diagnostic:\n%s", state, screen)
+			}
+			if m.logCount() != "0" || hasAction(m.focusTargets(), "logs.reset-filters") || m.logs.search.Value() != "retained filter" || m.logs.level != 2 {
+				t.Fatalf("%s: empty stream lost filters, offered a reset or counted false matches", state)
+			}
+		}
+	}
+}
+
+func TestConnectionSortingTracksLiveSamplesAndOfflineHistory(t *testing.T) {
+	for _, size := range [][2]int{{40, 16}, {160, 40}} {
+		m, _ := archiveFixture(t, &fakeBackend{})
+		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		sortID := "conn.sort"
+		if size[0] == 160 {
+			sortID = "conn.sort.destination"
+		}
+		assertSort := func(enabled bool) {
+			t.Helper()
+			if hasAction(m.targets, sortID) != enabled || hasAction(m.focusTargets(), sortID) != enabled || strings.Contains(m.connectionsContextHelp(), m.tr("navigation.connections.sort")) != enabled {
+				t.Fatalf("size=%v closed=%v: sort hit regions, Tab order and hint should be available=%v", size, m.connections.closedView, enabled)
+			}
+			order, reverse := m.connections.sort, m.connections.sortReversed
+			m, _ = update(m, key("s"))
+			m, _ = update(m, key("S"))
+			if (m.connections.sort != order) != enabled || enabled && !m.connections.sortReversed || !enabled && m.connections.sortReversed != reverse {
+				t.Fatal("sort shortcuts did not follow the visible controls")
+			}
+		}
+		m.runtime.snapshot.Connections.Connections = nil
+		m.reconcileConnections()
+		m.layout()
+		assertSort(true)
+		m.focus = sortID
+		m.snapshot.Installed = false
+		m.layout()
+		if m.focus != "conn.active" {
+			t.Fatalf("disappearing sort control left focus on %q", m.focus)
+		}
+		assertSort(false)
+		m, _ = click(m, findTarget(t, m, "conn.closed"))
+		assertSort(true)
+		m, _ = click(m, findTarget(t, m, "conn.clear-history"))
+		assertSort(false)
+		m.snapshot.Installed = true
+		m, _ = click(m, findTarget(t, m, "conn.active"))
+		assertSort(true)
 	}
 }
 
@@ -282,8 +366,8 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 						// A source failure occurs inside the existing monitor, not
 						// during the first pending subscription.
 						m.runtime.active, m.runtime.pending = true, false
-					} else if status, _ := m.connectionStatus(); status != m.tr("empty.read_failed") {
-						t.Fatal("initial failure was described as an uninstalled core")
+					} else if status, _ := m.connectionStatus(); status != "" || m.connectionsEmptyState().Title != m.tr("empty.read_failed") {
+						t.Fatal("initial failure should only appear in the empty viewport")
 					}
 					m.layout()
 					o := m.dashboardOptions()
@@ -301,11 +385,13 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 						t.Fatal("test did not exercise an empty state with a recovery action")
 					}
 					m, _ = update(m, special(tea.KeyPgDown))
-					if m.scroll == 0 {
+					if len(strings.Split(body, "\n")) > g.height && m.scroll == 0 {
 						t.Fatal("empty list swallowed PgDn instead of scrolling its document")
 					}
 					m, _ = update(m, special(tea.KeyEnd))
-					if plain := ansi.Strip(m.screen); !strings.Contains(plain, state.Title) || state.ActionID != "" && !hasAction(m.targets, state.ActionID) {
+					plain := ansi.Strip(m.screen)
+					joined := strings.Join(strings.Fields(plain), " ")
+					if !strings.Contains(joined, state.Title) || state.ActionID != "" && !hasAction(m.targets, state.ActionID) {
 						t.Fatalf("empty reason or action was unreachable at %v:\n%s", size, plain)
 					}
 					assertCanvas(t, m.screen, size[0], size[1])

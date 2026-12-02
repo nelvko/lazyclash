@@ -36,6 +36,13 @@ func settingsCore(o dashboardOptions, width int) dashboardBlock {
 		actions: []overviewControlButton{{id: "network", label: settingsDetailChevron, enabled: !o.Busy}},
 	}
 	if o.StateUnavailable {
+		if state := o.initialSnapshot; state.Title != "" {
+			row := settingsRow{label: state.Title, note: state.Detail, control: settingsTrailing, rightAlign: true}
+			if state.Error {
+				row.actions = []overviewControlButton{{id: state.ActionID, label: state.ActionLabel, enabled: !o.Busy && !state.Disabled, primary: true}}
+			}
+			return settingsSection(o, width, title, "", []settingsRow{row, download})
+		}
 		return settingsSection(o, width, title, "", []settingsRow{
 			{label: "Mihomo", value: tr("dashboard.status.unknown"), control: settingsReadOnly},
 			download,

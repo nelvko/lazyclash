@@ -1,7 +1,4 @@
 {
-  "empty.profiles.none": "暂无订阅或本地配置",
-  "empty.providers.read_failed": "读取集合失败",
-  "empty.providers.stop_hint": "关闭此面板并启动内核后，即可浏览集合。",
-  "empty.providers.install_hint": "关闭此面板并安装内核后，即可浏览集合。",
-  "empty.providers.none": "暂无集合"
+  "empty.profiles.none": "暂无订阅",
+  "empty.providers.read_failed": "读取集合失败"
 }

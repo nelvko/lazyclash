@@ -73,8 +73,9 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 		return finish()
 	}
 	if !m.proxiesReady() {
-		if m.coreListIdle() {
-			return finishEmpty(emptyStateOptions{Title: m.tr("proxies.no_groups")})
+		coreState, _ := m.corePageState()
+		if coreState == "uninstalled" || coreState == "stopped" {
+			return finishEmpty(emptyStateOptions{Title: m.tr("proxies.core_idle")})
 		}
 		if state, ok := m.coreEmptyState(); ok {
 			return finishEmpty(state)
@@ -83,7 +84,8 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 		if !m.snapshot.Service.Active {
 			detail = m.tr("dashboard.status.unknown")
 		}
-		return finishEmpty(emptyStateOptions{Title: m.tr("empty.proxies.failed"), Detail: detail, Error: true})
+		return finishEmpty(emptyStateOptions{Title: m.tr("empty.proxies.failed"), Detail: detail, Error: true,
+			ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), InlineAction: true})
 	}
 	if m.snapshot.Mode.Error != "" {
 		add(m.locale.Diagnostic(m.snapshot.Mode.Error, m.snapshot.Mode.ErrorDiagnostic), warning)

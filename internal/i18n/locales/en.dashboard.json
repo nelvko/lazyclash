@@ -250,6 +250,8 @@
   "dashboard.website.count": "%d websites",
   "dashboard.website.back": "Back to overview",
   "dashboard.website.empty": "No websites configured",
+  "dashboard.website.afterStart": "Start the core to test websites",
+  "dashboard.snapshot.failed": "Could not read status",
   "dashboard.website.testSite": "Test %s",
   "dashboard.website.timeout": "Timed out",
   "dashboard.overview.ipInfo": "IP Information",

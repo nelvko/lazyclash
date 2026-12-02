@@ -165,6 +165,15 @@ func newProviderPanelState(locale i18n.Localizer) providerPanelState {
 	return providerPanelState{kind: providerRules, search: search, viewport: viewport.New(), updates: make(map[string]providerUpdate)}
 }
 
+func (p *providerPanelState) hasControl(id string) bool {
+	for _, hit := range p.controls {
+		if hit.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) providersVisible() bool {
 	return m.page == string(m.providers.kind) && m.providers.open && !m.busy && !m.quitting && !m.sidebarOpen && !m.ports.open && !m.wizard.open && !m.wizard.networkOpen && m.form == "" && !m.notification.panel.open && m.ctx.Err() == nil
 }
@@ -494,7 +503,10 @@ func (m *Model) providersKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	switch key.String() {
 	case "/":
-		return true, m.focusProvidersSearch()
+		if m.providers.hasControl("providers.search") {
+			return true, m.focusProvidersSearch()
+		}
+		return true, nil
 	case "esc", "q":
 		m.closeProviders()
 		return true, nil
@@ -510,10 +522,13 @@ func (m *Model) providersKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "g", "ctrl+r":
 		return true, m.retryProviders()
 	case "u":
-		return true, m.startProviderUpdates([]string{m.providers.selected})
+		if m.providers.bodyBounds.H > 0 {
+			return true, m.startProviderUpdates([]string{m.providers.selected})
+		}
+		return true, nil
 	case "up", "k", "down", "j", "home", "end", "pgup", "pgdown":
 		list := m.filteredProviders()
-		if len(list) == 0 {
+		if len(list) == 0 || m.providers.bodyBounds.H <= 0 {
 			return true, nil
 		}
 		index := m.providers.selectedIndex

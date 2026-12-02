@@ -188,7 +188,7 @@ func (m *Model) logFilterActive() bool {
 
 func (m *Model) logCount() string {
 	entries, _ := m.logsDisplayEntries()
-	if !m.logFilterActive() {
+	if len(entries) == 0 || !m.logFilterActive() {
 		return strconv.Itoa(len(entries))
 	}
 	matched := 0
@@ -244,15 +244,9 @@ func (m *Model) logsPrefix(width int) dashboardBlock {
 	if m.dashboardOptions().BodyTopRows == 0 {
 		b = m.logsToolbar(width, m.filterToolbarRows(width))
 	}
-	if m.coreListIdle() {
+	entries, _ := m.logsDisplayEntries()
+	if len(entries) == 0 || m.coreListIdle() {
 		return b
-	}
-	state, status := m.corePageState()
-	if state != "" {
-		b.lines = append(b.lines, themed(cellCrop(status, width), muted, bg, false))
-		if entries, _ := m.logsDisplayEntries(); len(entries) > 0 {
-			b.lines = append(b.lines, themed(cellCrop(m.tr("logs.ended"), width), muted, bg, false))
-		}
 	}
 	if detail := m.logsFailure(); detail != "" {
 		value := m.tr("logs.unavailable", detail)
@@ -279,31 +273,31 @@ func (m *Model) logsFailure() string {
 
 func (m *Model) logsCapacity(width int) int {
 	status, _ := m.logsStatus()
-	return logViewportRows(dashboardGeometry(m.dashboardOptions()).height-len(m.logsPrefix(width).lines), status)
+	return logViewportRows(dashboardGeometry(m.dashboardOptions()).height-len(m.logsPrefix(width).lines), status != "" || m.logs.canJumpToLatest())
 }
 
-func logViewportRows(available int, status string) int {
-	if status != "" {
+func logViewportRows(available int, hasFooter bool) int {
+	if hasFooter {
 		available--
 	}
 	return max(1, available)
 }
 
 func (m *Model) logsStatus() (string, string) {
-	if !m.snapshotReady {
-		if m.busy {
-			return m.tr("empty.loading"), muted
-		}
-		return m.tr("empty.read_failed"), errorColor
-	}
-	if m.coreListIdle() {
-		if len(m.logs.entries) > 0 {
-			return m.tr("logs.ended"), muted
+	entries, _ := m.logsDisplayEntries()
+	if len(entries) == 0 {
+		// Initial reads, failures and handshakes occupy the empty viewport.
+		// A recent recovery can still need a separate notice.
+		if !m.logs.recoveryUntil.IsZero() && m.logs.live {
+			return m.tr("logs.recovered"), info
 		}
 		return "", ""
 	}
+	if m.coreListIdle() {
+		return m.tr("logs.ended"), muted
+	}
 	if state, status := m.corePageState(); state != "" {
-		return status, muted
+		return status + " · " + m.tr("logs.ended"), muted
 	}
 	if m.logs.reconnecting {
 		return m.tr("logs.reconnecting"), warning
@@ -317,9 +311,6 @@ func (m *Model) logsStatus() (string, string) {
 	if !m.logs.live {
 		return m.tr("logs.opening"), muted
 	}
-	if len(m.logs.entries) == 0 {
-		return "", ""
-	}
 	if m.logs.holding {
 		return m.tr("logs.browsing"), info
 	}
@@ -330,19 +321,12 @@ func (m *Model) logsBody(width int) (string, []hitRegion) {
 	width = max(1, width)
 	doc := m.logDocument(width)
 	b := m.logsPrefix(width)
-	if len(doc.lines) == 0 {
-		// Empty-state diagnostics belong with the centered message, rather than
-		// appearing a second time above an otherwise empty viewport.
-		b = dashboardBlock{}
-		if m.dashboardOptions().BodyTopRows == 0 {
-			b = m.logsToolbar(width, m.filterToolbarRows(width))
-		}
-	}
 	height := dashboardGeometry(m.dashboardOptions()).height
 	status, color := m.logsStatus()
 	// Keep the input and external controls together before spending a row
 	// on the footer. A tiny terminal still needs one row for log content.
-	prefixLimit := logViewportRows(height, status) - 1
+	hasFooter := status != "" || m.logs.canJumpToLatest()
+	prefixLimit := logViewportRows(height, hasFooter) - 1
 	if m.dashboardOptions().BodyTopRows == 0 {
 		controlsRows := m.logFilterRows(width)
 		prefixLimit = max(prefixLimit, min(controlsRows, max(0, height-1)))
@@ -357,7 +341,7 @@ func (m *Model) logsBody(width int) (string, []hitRegion) {
 		}
 		b.targets = visible
 	}
-	capacity := logViewportRows(height-len(b.lines), status)
+	capacity := logViewportRows(height-len(b.lines), hasFooter)
 	var v viewport.Model
 	if len(doc.lines) == 0 {
 		empty := m.emptyState(width, capacity, m.logsEmptyState())
@@ -373,7 +357,7 @@ func (m *Model) logsBody(width int) (string, []hitRegion) {
 	}
 	b.targets = append(b.targets, hitRegion{ID: "logs.list", Y: len(b.lines), W: width, H: capacity})
 	b.lines = append(b.lines, strings.Split(v.View(), "\n")...)
-	if status != "" && len(b.lines) < height {
+	if hasFooter && len(b.lines) < height {
 		b.append(m.logsFooter(width, status, color))
 	}
 	return strings.Join(b.lines, "\n"), b.targets
@@ -419,31 +403,28 @@ func (m *Model) logsEmptyState() emptyStateOptions {
 			return core
 		}
 	}
-	if state, _ := m.corePageState(); !idle && state == "" {
-		// Ctrl+R reconnects the stream without discarding the retained log.
-		if detail := m.logsFailure(); detail != "" {
-			return emptyStateOptions{Title: m.tr("empty.read_failed"), Detail: detail, Error: true}
-		}
-	}
 	if _, err := m.logMatcher(); err != nil {
 		return emptyStateOptions{Title: m.tr("logs.invalid_regex"), Error: true,
 			ActionID: "logs.reset-filters", ActionLabel: m.tr("empty.clear_filters")}
 	}
-	if idle && len(entries) == 0 {
-		return emptyStateOptions{Title: m.tr("empty.logs.none")}
+	if len(entries) > 0 && m.logFilterActive() {
+		return emptyStateOptions{Title: m.tr("logs.no_matches"), ActionID: "logs.reset-filters", ActionLabel: m.tr("empty.clear_filters")}
 	}
-	if m.logFilterActive() {
-		state := emptyStateOptions{Title: m.tr("logs.no_matches"), ActionID: "logs.reset-filters", ActionLabel: m.tr("empty.clear_filters")}
-		if core, ok := m.coreEmptyState(); ok && !idle && len(entries) > 0 {
-			state.Detail = core.Title + " · " + m.tr("logs.ended")
-		}
-		return state
+	if idle {
+		return emptyStateOptions{Title: m.tr("logs.core_idle")}
+	}
+	detail := m.logsFailure()
+	if m.logs.reconnecting {
+		return emptyStateOptions{Title: m.tr("logs.reconnecting"), Detail: detail, Error: detail != ""}
+	}
+	if detail != "" {
+		return emptyStateOptions{Title: m.tr("empty.read_failed"), Detail: detail, Error: true}
 	}
 	if m.logs.paused {
 		return emptyStateOptions{Title: m.tr("logs.display_paused")}
 	}
-	if !m.logs.live && !m.logs.reconnecting {
+	if !m.logs.live {
 		return emptyStateOptions{Title: m.tr("logs.opening")}
 	}
-	return emptyStateOptions{Title: m.tr("empty.logs.none")}
+	return emptyStateOptions{Title: m.tr("logs.waiting")}
 }

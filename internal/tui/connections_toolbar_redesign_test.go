@@ -357,8 +357,12 @@ func TestConnectionsToolbarRedesignOnlyMeaningfulStatusHintsRemain(t *testing.T)
 			if state == "closed" && len(bar.lines) != len(m.connectionFilterBar(160).lines)+1 {
 				t.Fatal("ordinary history view added a status line between search and column headers")
 			}
-			if state == "unavailable" && !strings.Contains(plain, m.tr("runtime.status.api_unavailable")) {
-				t.Fatal("unavailable observations lost the actionable status hint")
+			if state == "unavailable" {
+				body, hits := m.connectionsBody(160)
+				view := strings.Join(strings.Fields(ansi.Strip(body)), " ")
+				if strings.Contains(plain, m.tr("runtime.status.api_unavailable")) || !strings.Contains(view, m.tr("connections.unavailable_hint")) || !hasAction(hits, "conn.retry") {
+					t.Fatalf("unavailable connections should show their diagnostic and retry in the empty viewport: pending=%v body=%q hits=%+v", m.runtime.pending, view, hits)
+				}
 			}
 		})
 	}

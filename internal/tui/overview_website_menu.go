@@ -8,6 +8,15 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 )
 
+func (m *Model) activateWebsite(id string) tea.Cmd {
+	if m.overviewWebsiteIndex(id) >= 0 && !m.navigationOptions().websiteProxyAvailable() {
+		m.focus = id
+		m.websiteMenuKey("m")
+		return nil
+	}
+	return m.testWebsites(id)
+}
+
 func (m *Model) openWebsiteMenuAt(x, y int) {
 	if m.notification.covers(x, y) {
 		return

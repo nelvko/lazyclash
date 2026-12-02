@@ -88,6 +88,7 @@ type resultMsg struct {
 	id          uint64
 	snapshot    app.Snapshot
 	hasSnapshot bool
+	snapshotErr error
 	// actionSucceeded tracks the mutation separately from the following read.
 	// A refresh failure must not leave a committed creation ready to submit again.
 	actionSucceeded bool
@@ -147,6 +148,7 @@ type Model struct {
 	backend               Backend
 	snapshot              app.Snapshot
 	snapshotReady         bool
+	snapshotReadError     error
 	snapshotStale         bool // A mutation finished without a new full observation.
 	busy, quitting        bool
 	id                    uint64
@@ -311,7 +313,7 @@ func (m *Model) snapshotCmd(id uint64, ctx context.Context, initial bool) tea.Cm
 	}
 	return func() tea.Msg {
 		s, err := backend.Snapshot(ctx)
-		return resultMsg{id: id, snapshot: s, hasSnapshot: err == nil, err: errors.Join(preferencesErr, err), success: "State refreshed", transient: true}
+		return resultMsg{id: id, snapshot: s, hasSnapshot: err == nil, snapshotErr: err, err: errors.Join(preferencesErr, err), success: "State refreshed", transient: true}
 	}
 }
 func (m *Model) newJob(kind string, operations ...notificationOperation) context.Context {
@@ -389,7 +391,7 @@ func (m *Model) beginResult(label string, work func(context.Context) (string, er
 		if se != nil {
 			err = errors.Join(err, diagnostic.New("diagnostic.refresh_state", "refresh current state: %w", se))
 		}
-		return resultMsg{id: id, snapshot: s, hasSnapshot: se == nil, actionSucceeded: actionSucceeded, previousProfile: previousProfile, err: err, success: success}
+		return resultMsg{id: id, snapshot: s, hasSnapshot: se == nil, snapshotErr: se, actionSucceeded: actionSucceeded, previousProfile: previousProfile, err: err, success: success}
 	}, m.spinner.Tick)
 }
 func waitProgress(ctx context.Context, updates <-chan progressMsg) tea.Cmd {
@@ -687,6 +689,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if v.err != nil {
 				m.logoIntro.used = true
 			}
+		}
+		if !m.snapshotReady && v.snapshotErr != nil {
+			m.snapshotReadError = v.snapshotErr
 		}
 		if m.cancel != nil {
 			m.cancel()
@@ -1552,7 +1557,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if id == "website.all" || strings.HasPrefix(id, "website.site.") {
-		return m.testWebsites(id)
+		return m.activateWebsite(id)
 	}
 	switch id {
 	case "ip.refresh":

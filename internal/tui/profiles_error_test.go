@@ -16,12 +16,12 @@ func TestInitialProfileReadFailureDoesNotPresentAnEmptyLibrary(t *testing.T) {
 	m.page = "profiles"
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 	view := ansi.Strip(m.View().Content)
-	for _, absent := range []string{m.tr("empty.profiles.none"), m.tr("profiles.empty_hint"), "Mihomo not installed", m.tr("profiles.url_placeholder")} {
+	for _, absent := range []string{m.tr("empty.profiles.none"), "Mihomo not installed", m.tr("profiles.url_placeholder")} {
 		if strings.Contains(view, absent) {
 			t.Fatalf("unreadable snapshot was presented as known state: %q\n%s", absent, view)
 		}
 	}
-	for _, present := range []string{"Profiles unavailable", "invalid configuration", "Retry"} {
+	for _, present := range []string{m.tr("profiles.unavailable"), "invalid configuration", "Retry"} {
 		if !strings.Contains(view, present) {
 			t.Fatalf("missing read failure feedback %q\n%s", present, view)
 		}
@@ -36,17 +36,28 @@ func TestInitialProfileReadFailureDoesNotPresentAnEmptyLibrary(t *testing.T) {
 		t.Fatalf("incomplete profile read error: %s", toast)
 	}
 
+	m.newJob("save-start-page")
+	profilesBody, _ := m.unavailableProfiles(80)
+	if !strings.Contains(ansi.Strip(profilesBody), b.snapshotErr.Error()) || strings.Contains(profilesBody, m.tr("profiles.loading")) {
+		t.Fatal("saving a preference replaced the subscription diagnosis with a loading message")
+	}
+	m, _ = update(m, startPageSavedMsg{id: m.id, page: "profiles"})
+	profilesBody, _ = m.unavailableProfiles(80)
+	if !strings.Contains(ansi.Strip(profilesBody), b.snapshotErr.Error()) {
+		t.Fatal("saving a preference cleared the subscription diagnosis")
+	}
+
 	cmd := m.activate("page.refresh")
 	m.layout()
 	view = ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "Loading configurations") || strings.Contains(view, m.tr("empty.profiles.none")) {
+	if !strings.Contains(view, m.tr("profiles.loading")) || strings.Contains(view, m.tr("empty.profiles.none")) {
 		t.Fatal("retry presented an empty library before a successful read")
 	}
 	b.snapshotErr = nil
 	b.snapshot = app.Snapshot{Profiles: []string{"default"}, ProfileDetails: profileFixtures("default")}
 	m, _ = update(m, actionCmd(t, cmd)())
 	view = ansi.Strip(m.View().Content)
-	if !m.snapshotReady || strings.Contains(view, "Profiles unavailable") || !strings.Contains(view, m.tr("empty.profiles.none")) || hasAction(m.targets, "profile.0") {
+	if !m.snapshotReady || strings.Contains(view, m.tr("profiles.unavailable")) || !strings.Contains(view, m.tr("empty.profiles.none")) || hasAction(m.targets, "profile.0") {
 		t.Fatal("successful retry did not show the loaded library", view)
 	}
 }
@@ -67,7 +78,7 @@ func TestProfileRefreshFailureRetainsLoadedCardsAndState(t *testing.T) {
 	cmd := m.refresh()
 	m, _ = update(m, actionCmd(t, cmd)())
 	view := ansi.Strip(m.View().Content)
-	if !m.snapshotReady || !strings.Contains(view, "My Profile") || m.snapshot.Version != "known" || !strings.Contains(view, "read temporarily failed") || strings.Contains(view, "Profiles unavailable") || strings.Contains(view, "State unavailable") {
+	if !m.snapshotReady || !strings.Contains(view, "My Profile") || m.snapshot.Version != "known" || !strings.Contains(view, "read temporarily failed") || strings.Contains(view, m.tr("profiles.unavailable")) || strings.Contains(view, "State unavailable") {
 		t.Fatal("refresh failure discarded a successful snapshot", view)
 	}
 }
