@@ -307,8 +307,9 @@ func TestInstallRecoveryPreservesNewUserFiles(t *testing.T) {
 	}
 }
 
-func TestHTTPAddValidatesBeforeSavingAndDoesNotApply(t *testing.T) {
+func TestAdditionalHTTPSubscriptionValidatesBeforeSavingAndPreservesSelection(t *testing.T) {
 	a, s := installedApp(t)
+	addFixtureProfile(t, a, "current")
 	before := read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))
 	valid := []byte("proxies: []\nproxy-groups: []\nrules: ['MATCH,DIRECT']\n")
 	var fixture atomic.Value
@@ -390,18 +391,16 @@ func TestApplyStoppedOnlyStagesAndActiveFailureRestoresConfigAndSelection(t *tes
 	}
 	old := read(t, filepath.Join(a.Home, "installation", target, "config.yaml"))
 	s.active = true
-	failures := 0
-	s.actionHook = func(ctx context.Context, action string) error {
-		if action == "restart" {
-			failures++
-			if failures == 1 {
-				return errors.New("new configuration failed restart")
-			}
+	reloads := 0
+	onProfileReload(t, a, func() int {
+		reloads++
+		if reloads == 1 {
+			return http.StatusBadRequest
 		}
-		return nil
-	}
-	if err := a.DeactivateProfile(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "failed restart") {
-		t.Fatalf("missing restart failure: %v", err)
+		return http.StatusNoContent
+	})
+	if err := a.DeactivateProfile(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "previous configuration restored") {
+		t.Fatalf("missing reload failure: %v", err)
 	}
 	restored, actual, err := a.load()
 	if err != nil {
@@ -410,23 +409,25 @@ func TestApplyStoppedOnlyStagesAndActiveFailureRestoresConfigAndSelection(t *tes
 	if actual != target || restored.Applied != "custom" || !bytes.Equal(old, read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))) {
 		t.Fatal("old generation and metadata were not restored")
 	}
-	if failures != 2 || !s.active {
-		t.Fatalf("old service not recovered: restarts=%d active=%v", failures, s.active)
+	if reloads != 2 || len(s.actions) != 0 || !s.active {
+		t.Fatalf("old service not recovered: reloads=%d actions=%v active=%v", reloads, s.actions, s.active)
 	}
 	assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
 }
 
 func TestApplyRecoveryRetainsJournalUntilServiceCanBeRecovered(t *testing.T) {
 	a, s := installedApp(t)
+	addFixtureProfile(t, a, "original")
 	addFixtureProfile(t, a, "custom")
 	before, old, err := a.load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.active = true
-	s.actionHook = func(context.Context, string) error { return errors.New("service unavailable") }
+	code := http.StatusServiceUnavailable
+	onProfileReload(t, a, func() int { return code })
 	if err := a.Apply(t.Context(), "custom"); err == nil {
-		t.Fatal("failed restart accepted")
+		t.Fatal("failed reload accepted")
 	}
 	m, current, err := a.load()
 	if err != nil {
@@ -438,9 +439,9 @@ func TestApplyRecoveryRetainsJournalUntilServiceCanBeRecovered(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.Home, "apply-pending.json")); err != nil {
 		t.Fatal("recovery journal lost")
 	}
-	s.actionHook = nil
+	code = http.StatusNoContent
 	snap, err := a.Snapshot(t.Context())
-	if err != nil || !snap.Installed || snap.Applied != "" {
+	if err != nil || !snap.Installed || snap.Applied != before.selectedProfile() {
 		t.Fatalf("recovery failed: %+v %v", snap, err)
 	}
 	assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))

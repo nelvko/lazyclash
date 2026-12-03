@@ -291,9 +291,11 @@ import json, sys
 s = json.load(open(sys.argv[1]))
 profile, = s["ProfileDetails"]
 assert profile["name"] == "stopped-import" and profile["validated"], profile
-assert not s["Service"]["Active"] and not s["Applied"] and not s["UnvalidatedProfiles"]
-print("Stopped Mihomo validated the import without starting or selecting it")
+assert not s["Service"]["Active"] and s["Applied"] == profile["id"] and not s["UnvalidatedProfiles"]
+print("First import selected for the next start; the core stayed stopped")
 PY
+# Keep the following no-profile startup and PTY checks on their original baseline.
+fixture profile deactivate
 # A second --bin install uses a separate unit while both services are stopped.
 # Explicit removal must preserve raw profiles and user preferences.
 local_name="$service_name-local"

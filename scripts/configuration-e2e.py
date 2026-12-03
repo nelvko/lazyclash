@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configuration business flows inside e2e.sh's dedicated Linux installation."""
+"""Exercise configuration changes with real Mihomo in a dedicated user systemd instance."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import socket
 import subprocess
 import tempfile
 from threading import Thread
@@ -46,18 +47,49 @@ def subscription(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--home', type=Path, required=True)
-    parser.add_argument('--service-name', required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument('--home', type=Path, help='Private instance prepared by e2e.sh')
+    target.add_argument('--mihomo-bin', type=Path, help='Create a temporary instance using this local Mihomo')
+    parser.add_argument('--service-name', help='Service belonging to --home')
     args = parser.parse_args()
+    assert os.geteuid() != 0, 'configuration checks require the ordinary test user'
+    if args.mihomo_bin:
+        if args.service_name:
+            parser.error('--service-name is only used with --home')
+        with tempfile.TemporaryDirectory(prefix='lc-config-', dir='/tmp') as directory:
+            work = Path(directory)
+            instance = UserInstance(args.binary, work / 'home', 'lazyclash-e2e-' + uuid.uuid4().hex[:12])
+            with instance.stopped_core(args.mihomo_bin):
+                with socket.socket() as endpoint:
+                    endpoint.bind(('127.0.0.1', 0))
+                    mixed = str(endpoint.getsockname()[1])
+                subprocess.run(instance.fixture('settings', 'ports', '--mixed-port', mixed), check=True,
+                               stdout=subprocess.DEVNULL, timeout=30)
+                seed = work / 'fixture.yaml'
+                seed.write_text("proxy-groups: [{name: PROXY, type: select, proxies: [DIRECT, REJECT]}]\n"
+                                "rules: ['MATCH,PROXY']\n")
+                try:
+                    subprocess.run(instance.product('start'), check=True, timeout=30)
+                    before = json.loads(subprocess.check_output(instance.product('status', '--json')))
+                    subprocess.run(instance.fixture('profile', 'add', str(seed), '--name', 'fixture'),
+                                   check=True, timeout=30)
+                    first = json.loads(subprocess.check_output(instance.product('status', '--json')))
+                    assert first['Service']['PID'] == before['Service']['PID'] > 1
+                    assert any(g['name'] == 'PROXY' for g in first['Groups']), 'first import did not load its group'
+                    check_configuration(instance)
+                finally:
+                    subprocess.run(instance.product('stop'), check=True, timeout=30)
+        return
     if (not args.home.is_absolute() or not args.binary.is_absolute()
             or args.home.parent != args.binary.parent
             or not (args.home.parent / '.resources-started').is_file()):
         parser.error('requires the private installation and resource marker created by e2e.sh')
-    if not re.fullmatch(r'lazyclash-e2e-[a-f0-9]{12}', args.service_name):
-        parser.error('requires e2e.sh\'s dedicated service namespace')
-    assert os.geteuid() != 0, 'configuration checks require the ordinary test user'
-    instance = UserInstance(args.binary, args.home, args.service_name)
+    if not re.fullmatch(r'lazyclash-e2e-[a-f0-9]{12}', args.service_name or ''):
+        parser.error('requires the dedicated e2e.sh service name')
+    check_configuration(UserInstance(args.binary, args.home, args.service_name))
 
+
+def check_configuration(instance):
     def cli(*words, success=True):
         result = subprocess.run(instance.command(*words), capture_output=True, timeout=60)
         if (result.returncode == 0) != success:
@@ -71,7 +103,7 @@ def main():
         return value
 
     def generation():
-        return os.readlink(args.home / 'installation' / 'current')
+        return os.readlink(instance.home / 'installation' / 'current')
 
     def rules():
         return [(item['type'], item['payload'], item['proxy']) for item in json.loads(cli('rules'))]
@@ -80,10 +112,10 @@ def main():
         path.write_text(value)
         path.chmod(0o600)
 
-    library = args.home / 'configuration' / 'library.json'
+    library = instance.home / 'configuration' / 'library.json'
     suffix = uuid.uuid4().hex[:8]
     full_profile, second_profile = 'full-' + suffix, 'second-' + suffix
-    current = args.home / 'installation' / 'current'
+    current = instance.home / 'installation' / 'current'
     initial = status()
     fixture_id = json.loads(cli('profile', 'show', 'fixture'))['id']
     assert initial['Applied'] == fixture_id, 'configuration checks require the fixture profile'
@@ -96,7 +128,7 @@ def main():
         profile = record(profile_id)
         revision = profile['spec']['revision']
         assert revision == hashlib.sha256(expected).hexdigest(), 'profile does not pin the accepted bytes'
-        blob = args.home / 'configuration' / 'snapshots' / (revision + '.yaml')
+        blob = instance.home / 'configuration' / 'snapshots' / (revision + '.yaml')
         assert blob.read_bytes() == expected, 'saved configuration snapshot differs from accepted bytes'
         return revision
 
@@ -108,14 +140,14 @@ def main():
         assert value['Applied'] == profile_id and manifest['applied'] == profile_id, 'saved and observed profile identities differ'
         assert build['profile'] == profile_id and build['recipe']['revision'] == revision, 'generation does not pin the expected profile input'
         assert hashlib.sha256((current / 'config.yaml').read_bytes()).hexdigest() == manifest['config_sha256'], 'runtime file differs from its committed digest'
-        blob = args.home / 'configuration' / 'snapshots' / (revision + '.yaml')
+        blob = instance.home / 'configuration' / 'snapshots' / (revision + '.yaml')
         assert hashlib.sha256(blob.read_bytes()).hexdigest() == revision, 'pinned runtime snapshot is not immutable'
         assert rules() == expected_rules, 'live rules differ from the committed profile generation'
         return value
 
     def reset_test_start_count():
         # These replacements share e2e.sh's existing dedicated test unit.
-        result = subprocess.run(['systemctl', '--user', 'reset-failed', args.service_name + '.service'],
+        result = subprocess.run(['systemctl', '--user', 'reset-failed', instance.name + '.service'],
                                 capture_output=True, timeout=10)
         assert result.returncode == 0, 'could not reset the dedicated test unit start count'
 
@@ -123,9 +155,9 @@ def main():
     def paused(pid):
         fd = os.pidfd_open(pid)
         try:
-            main_pid = subprocess.check_output(['systemctl', '--user', 'show', args.service_name + '.service',
+            main_pid = subprocess.check_output(['systemctl', '--user', 'show', instance.name + '.service',
                                                 '--property=MainPID', '--value'], timeout=10)
-            assert int(main_pid) == pid and Path(f'/proc/{pid}/exe').samefile(args.home / 'installation' / 'mihomo')
+            assert int(main_pid) == pid and Path(f'/proc/{pid}/exe').samefile(instance.home / 'installation' / 'mihomo')
             signal.pidfd_send_signal(fd, signal.SIGSTOP)
             try:
                 yield
@@ -139,7 +171,7 @@ def main():
 
     reset_test_start_count()
 
-    with tempfile.TemporaryDirectory(prefix='configuration-', dir=args.home.parent) as directory, \
+    with tempfile.TemporaryDirectory(prefix='configuration-', dir=instance.home.parent) as directory, \
             subscription(Path(directory) / 'full.yaml') as (source, headers):
         work = Path(directory)
         full_path, override_path = work / 'full.yaml', work / 'override.yaml'
@@ -166,7 +198,7 @@ def main():
         assert status()['Service']['PID'] == initial['Service']['PID'] and generation() == initial_generation, 'saving configuration changed the running core'
         cli('profile', 'apply', full_profile)
         applied = runtime(full_profile, first_revision, expected_full(1, 'user-custom.invalid'))
-        assert not applied['ProfilePending']
+        assert not applied['ProfilePending'] and applied['Service']['PID'] == initial['Service']['PID'], 'switching profiles replaced Mihomo'
         before_refresh = generation()
 
         headers['Subscription-Userinfo'] = 'upload=8; download=24; total=64'
@@ -287,8 +319,8 @@ def main():
         saved_library = library.read_bytes()
 
         # Corrupt only this inactive profile's blob, then restore it in finally.
-        # This tests Apply's input-integrity rejection, not restart rollback.
-        inactive_blob = args.home / 'configuration' / 'snapshots' / (imported_revision + '.yaml')
+        # Input integrity must be checked before publishing the replacement.
+        inactive_blob = instance.home / 'configuration' / 'snapshots' / (imported_revision + '.yaml')
         accepted = inactive_blob.read_bytes()
         try:
             inactive_blob.write_bytes(b'corrupted inactive profile\n')
@@ -299,9 +331,23 @@ def main():
             inactive_blob.write_bytes(accepted)
         snapshot(second_profile, second.encode())
 
+        # Fail after publication so this specifically exercises a switch rollback.
+        reset_test_start_count()
+        with subprocess.Popen(instance.fixture('profile', 'apply', second_profile),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as switch:
+            with paused(saved_pid):
+                wait_pointer(lambda link: link != saved_generation, switch, 'switch did not publish the candidate')
+                wait_pointer(lambda link: link == saved_generation, switch, 'switch did not restore the previous generation')
+            assert switch.wait(timeout=30) != 0, 'switch to a paused controller unexpectedly succeeded'
+        restored = runtime(full_profile, second_revision, expected_full(2))
+        assert library.read_bytes() == saved_library and not restored['ProfilePending']
+        restored_pid = restored['Service']['PID']
+        assert restored_pid != saved_pid, 'an unacknowledged request could still reach the recovered core'
         cli('profile', 'apply', second_profile)
         switched = runtime(second_profile, imported_revision, second_rules)
-        assert switched['Service']['PID'] != saved_pid, 'explicit profile switch did not restart the running core'
+        assert switched['Service']['PID'] == restored_pid, 'explicit profile switch replaced the running process'
+        assert generation() != saved_generation and not switched['ProfilePending']
+        print(f"Switch timeout restored the previously selected profile and rules; retry applied new rules in PID {restored_pid}")
         cli('select', 'SECOND-E2E', 'REJECT')
         selected = status()
         cli('restart')
@@ -324,7 +370,8 @@ def main():
         assert str(work).encode() not in public, 'public profile listing exposed private refresh addresses'
         reset_test_start_count()
         cli('profile', 'delete', second_profile, '--use', full_profile)
-        runtime(full_profile, other_revision, expected_full(3))
+        replacement = runtime(full_profile, other_revision, expected_full(3))
+        assert replacement['Service']['PID'] == restarted['Service']['PID'], 'replacement on deletion restarted Mihomo'
         cli('stop')
         write(full_path, full(4))
         cli('profile', 'refresh', full_profile)
@@ -334,17 +381,18 @@ def main():
         stopped = json.loads(cli('status', '--json'))
         assert stopped['Applied'] == full_profile and not stopped['Service']['Active'] and not stopped['ProfilePending']
         cli('start')
-        runtime(full_profile, stopped_revision, expected_full(4, "stopped-edit.invalid"))
+        started = runtime(full_profile, stopped_revision, expected_full(4, "stopped-edit.invalid"))
         print('Refreshing another subscription kept the selected core unchanged; a stopped core loaded the updated rules only on explicit start')
         cli('profile', 'delete', full_profile, '--no-profile')
         idle = status()
         assert idle['Applied'] == '' and idle['MixedPort'] == initial['MixedPort']
+        assert idle['Service']['PID'] == started['Service']['PID'] and all(g['name'] != 'FULL-E2E' for g in idle['Groups'])
         cli('profile', 'apply', 'fixture')
         cli('select', 'PROXY', 'DIRECT')
         profile_ids = {item['id'] for item in json.loads(cli('profile', 'list'))}
         assert not profile_ids.intersection({full_profile, second_profile})
         for revision in (first_revision, second_revision, imported_revision):
-            blob = args.home / 'configuration' / 'snapshots' / (revision + '.yaml')
+            blob = instance.home / 'configuration' / 'snapshots' / (revision + '.yaml')
             assert hashlib.sha256(blob.read_bytes()).hexdigest() == revision, 'deleting a profile destroyed a historical runtime input'
         assert status()['Applied'] == fixture_id and not status()['ProfilePending']
         reset_test_start_count()

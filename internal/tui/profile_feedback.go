@@ -20,12 +20,17 @@ func (m *Model) beginProfileImport(draft app.ProfileDraft, operation, label stri
 	if operation == "profile.create" {
 		title = m.tr("profiles.create_title")
 	}
-	return m.beginResult(label, func(ctx context.Context) (string, error) {
-		name, err := backend.ImportProfile(ctx, draft)
-		if err != nil {
-			return "", err
+	return m.beginAction(label, func(ctx context.Context) resultMsg {
+		imported, err := backend.ImportProfile(ctx, draft)
+		result := resultMsg{profileImport: imported, err: err}
+		if err == nil {
+			if imported.Selected {
+				result.success = locale.T("feedback.selected", imported.Name)
+			} else {
+				result.success = locale.T("feedback.profile_created", imported.Name)
+			}
 		}
-		return locale.T("feedback.profile_created", name), nil
+		return result
 	}, notificationOperation{Key: notificationKey(operation, draft.Address), Context: title})
 }
 
@@ -33,14 +38,16 @@ func (m *Model) beginProfileImport(draft app.ProfileDraft, operation, label stri
 // successful commit alone cannot establish which profile is now in use.
 func (m *Model) finishProfileSelection(result resultMsg) {
 	key := m.notification.operation.Key
-	switching := strings.HasPrefix(key, "profile.apply:")
+	imported := result.profileImport
+	switching := imported.Selected || strings.HasPrefix(key, "profile.apply:")
 	deactivating := strings.HasPrefix(key, "profile.deactivate:")
 	if (!switching && !deactivating) || !result.hasSnapshot || m.notification.critical || m.messageInformational {
 		return
 	}
 	s := result.snapshot
 	noProfile := s.Applied == "" || s.Applied == "default"
-	targetConfirmed := switching && key == notificationKey("profile.apply", s.Applied) || deactivating && noProfile
+	targetConfirmed := imported.Selected && imported.ID == s.Applied ||
+		key == notificationKey("profile.apply", s.Applied) || deactivating && noProfile
 	name := configuration.DisplayName(snapshotProfileName(s, s.Applied, m.locale), s.Applied)
 	current := m.tr("feedback.current", name)
 	if noProfile {
@@ -80,6 +87,9 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 	}
 	if switching {
 		m.message = m.tr("feedback.selected", name)
+		if imported.Selected && stopped {
+			m.message += "\n" + m.tr("feedback.next_start")
+		}
 		return
 	}
 	if running {

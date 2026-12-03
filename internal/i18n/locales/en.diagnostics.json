@@ -99,6 +99,7 @@
   "diagnostic.profile.reloadProcessUnconfirmed": "could not confirm the old reload process exited; recovery remains pending",
   "diagnostic.profile.pinnedRecipeMissing": "could not identify the applied profile recipe",
   "diagnostic.profile.refreshNotApplied": "subscription saved; refresh again to retry the runtime update: %w",
+  "diagnostic.profile.firstImportNotApplied": "subscription %s was saved, but automatic selection could not be confirmed. If it is not selected, choose Use to retry: %w",
   "diagnostic.profile.serviceChanging": "service is changing state; wait before applying a profile",
   "diagnostic.profile.serviceChanged": "service changed while validating the profile; retry the operation",
   "diagnostic.profile.metadataSave": "configuration applied, but profile validation metadata could not be saved: %w",

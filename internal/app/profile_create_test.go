@@ -23,6 +23,7 @@ func TestCreateHTTPSProfileKeepsMetadataAndRunningGenerationSeparate(t *testing.
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, svc := installedApp(t)
+			addFixtureProfile(t, a, "existing")
 			svc.active = true
 			before, err := installationTree(filepath.Join(a.Home, "installation"))
 			if err != nil {
@@ -38,12 +39,16 @@ func TestCreateHTTPSProfileKeepsMetadataAndRunningGenerationSeparate(t *testing.
 			defer server.Close()
 			a.HTTP = server.Client()
 			address := server.URL + "/download.yaml?token=private-fixture-token"
-			if name, err := a.ImportProfile(t.Context(), ProfileDraft{
+			imported, err := a.ImportProfile(t.Context(), ProfileDraft{
 				Name: tc.explicit, Description: "  日常\n路由\t说明  ", Address: address,
-			}); err != nil || name != tc.want {
-				t.Fatal("import returned the wrong committed display name", name, err)
+			})
+			if err != nil {
+				t.Fatal(err)
 			}
 			profile := namedProfile(t, a, tc.want)
+			if imported != (ProfileImportResult{ID: profile.ID, Name: tc.want}) {
+				t.Fatal("unexpected import result", imported)
+			}
 			requireProfileName(t, a, profile.ID, tc.want, tc.source, tc.want)
 			if profile.Description != "日常 路由 说明" || profile.Kind != "remote" || !profile.Validated || profile.Pending {
 				t.Fatalf("remote profile metadata is incomplete: %+v", profile)

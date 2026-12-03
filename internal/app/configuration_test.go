@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -68,6 +69,7 @@ func TestUpdateProfileDescriptionOnlyChangesMetadata(t *testing.T) {
 
 func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 	a, svc := installedApp(t)
+	addFixtureProfile(t, a, "current")
 	path := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, path, []byte("proxies: [{name: node-one, type: socks5, server: example.invalid, port: 1080}]\nproxy-groups: [{name: PROXY, type: select, proxies: [node-one, DIRECT]}]\nrules: ['MATCH,PROXY']\n"))
 	if err := a.AddSubscription(t.Context(), "saved", path); err != nil {
@@ -82,8 +84,8 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 		t.Fatalf("unexpected saved profile: %+v %v", info, err)
 	}
 	m, old, err := a.load()
-	if err != nil || m.Applied != "default" || len(svc.actions) != 0 {
-		t.Fatal("adding or editing a profile selected or started it", err)
+	if err != nil || m.Applied != "current" || len(svc.actions) != 0 {
+		t.Fatal("adding or editing another profile changed selection or started the core", err)
 	}
 	if err := a.Apply(t.Context(), "saved"); err != nil {
 		t.Fatal(err)
@@ -244,21 +246,20 @@ func TestDeleteSelectedProfileUsesReviewedTargetAndReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.active = true
-	svc.actionHook = func(_ context.Context, action string) error {
-		if action != "restart" {
-			t.Fatalf("unexpected service action %s", action)
-		}
+	reloads := 0
+	onProfileReload(t, a, func() int {
+		reloads++
 		lib, _, err := a.library().Load()
 		if _, ok := lib.Profiles["current"]; err != nil || !ok {
 			t.Fatal("deleted current profile before the replacement was ready", err)
 		}
-		return nil
-	}
+		return http.StatusNoContent
+	})
 	if err := a.DeleteProfileWithReplacement(t.Context(), "current", "next"); err != nil {
 		t.Fatal(err)
 	}
 	status, err := a.Snapshot(t.Context())
-	if err != nil || status.Applied != "next" || !status.Service.Active || len(status.Profiles) != 2 || len(svc.actions) != 1 {
+	if err != nil || status.Applied != "next" || !status.Service.Active || len(status.Profiles) != 2 || len(svc.actions) != 0 || reloads != 1 {
 		t.Fatalf("unexpected state after replacement: %+v, %v", status, err)
 	}
 	_, cfg, _ := a.paths()
@@ -268,7 +269,7 @@ func TestDeleteSelectedProfileUsesReviewedTargetAndReplacement(t *testing.T) {
 }
 
 func TestDeleteSelectedProfileFailurePreservesRecord(t *testing.T) {
-	for _, failure := range []string{"validation", "restart", "external-edit"} {
+	for _, failure := range []string{"validation", "reload", "external-edit"} {
 		t.Run(failure, func(t *testing.T) {
 			a, svc := installedApp(t)
 			addFixtureProfile(t, a, "current")
@@ -279,13 +280,15 @@ func TestDeleteSelectedProfileFailurePreservesRecord(t *testing.T) {
 			switch failure {
 			case "validation":
 				a.Validate = func(context.Context, string, string, string) error { return errors.New("validation failed") }
-			case "restart":
-				svc.actionHook = func(context.Context, string) error {
-					if len(svc.actions) == 1 {
-						return errors.New("restart failed")
+			case "reload":
+				reloads := 0
+				onProfileReload(t, a, func() int {
+					reloads++
+					if reloads == 1 {
+						return http.StatusBadRequest
 					}
-					return nil
-				}
+					return http.StatusNoContent
+				})
 			case "external-edit":
 				a.Validate = func(context.Context, string, string, string) error {
 					lib, previous, err := a.library().Load()

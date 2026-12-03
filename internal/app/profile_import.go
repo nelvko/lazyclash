@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
 )
 
 // ProfileDraft contains the user-facing metadata for a new complete profile.
@@ -22,6 +23,13 @@ type ProfileDraft struct {
 	UserAgent   string
 }
 
+// ProfileImportResult describes what committed, including when selection failed.
+type ProfileImportResult struct {
+	ID       string
+	Name     string
+	Selected bool
+}
+
 // CreateProfile downloads or reads a source, validates it, and publishes one
 // complete profile atomically. Metadata is stored separately from the core
 // recipe and never becomes part of the generated Mihomo YAML.
@@ -30,21 +38,21 @@ func (a *App) CreateProfile(ctx context.Context, draft ProfileDraft) error {
 	return err
 }
 
-// ImportProfile returns the final display name assigned in the same commit,
-// including provider titles and any suffix used to distinguish duplicates.
-func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (string, error) {
+// ImportProfile selects the first profile saved to an empty library when the
+// default configuration is selected. A saved entry is returned even if selection fails.
+func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (ProfileImportResult, error) {
+	var result ProfileImportResult
 	if draft.Name != "" && configuration.CleanName(draft.Name) == "" {
-		return "", diagnostic.New("diagnostic.profile.emptyName", "profile name must not be empty")
+		return result, diagnostic.New("diagnostic.profile.emptyName", "profile name must not be empty")
 	}
 	draft.Description = configuration.CleanDescription(draft.Description)
 	draft.Address = strings.TrimSpace(draft.Address)
 	userAgent, err := configuration.SourceUserAgent(draft.Address, draft.UserAgent)
 	if err != nil {
-		return "", err
+		return result, err
 	}
-	var displayName string
 	err = a.locked(ctx, func() error {
-		m, _, err := a.profileImportTarget()
+		m, target, err := a.profileImportTarget()
 		if err != nil {
 			return err
 		}
@@ -56,12 +64,19 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (string, er
 		if err != nil {
 			return err
 		}
+		selectFirst := len(lib.Profiles) == 0 && m.Applied == "default"
+		var status service.Status
+		var selectionErr error
+		if selectFirst {
+			status, selectionErr = a.profileServiceStatus(ctx)
+		}
 		revision, headers, err := a.fetchProfileRevision(ctx, draft.Address, userAgent)
 		if err != nil {
 			return err
 		}
 		entry := configuration.ProfileRecord{
 			Spec:        configuration.Profile{Core: "mihomo", Revision: revision},
+			Validated:   true,
 			Description: draft.Description,
 			Address:     draft.Address,
 			UserAgent:   userAgent,
@@ -70,19 +85,35 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (string, er
 		}
 		lib.Profiles[id] = entry
 		nameProfile(&lib, id, configuration.ResolveName(draft.Name, headers, draft.Address))
-		if err := a.validateProfile(ctx, &lib, id, m); err != nil {
+		cfg, recipe, err := a.buildProfile(ctx, lib, id, m, false)
+		if err != nil {
 			return err
 		}
+		candidate, err := a.prepareProfileCandidate(ctx, id, m, cfg)
+		if err != nil {
+			return err
+		}
+		defer candidate.Close()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if err := a.library().Save(lib, old); err != nil {
 			return err
 		}
-		displayName = configuration.DisplayName(lib.Profiles[id].Name, id)
+		result = ProfileImportResult{ID: id, Name: configuration.DisplayName(lib.Profiles[id].Name, id)}
+		if !selectFirst {
+			return nil
+		}
+		if selectionErr == nil {
+			selectionErr = a.publishProfileSelection(ctx, target, m, cfg, recipe, status, candidate)
+		}
+		if selectionErr != nil {
+			return diagnostic.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed. If it is not selected, choose Use to retry: %w", result.Name, selectionErr)
+		}
+		result.Selected = true
 		return nil
 	})
-	return displayName, err
+	return result, err
 }
 
 func (a *App) AddSubscription(ctx context.Context, name, address string) error {

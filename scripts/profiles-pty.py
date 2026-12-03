@@ -35,19 +35,15 @@ def paste(terminal, value):
     terminal.key(b"\x1b[200~" + value.encode() + b"\x1b[201~")
 
 
-def mouse_text(terminal, label, button=0, occurrence=0):
+def mouse_text(terminal, label, button=0, first_row=0):
     terminal.wait(label)
     terminal.settle()
-    matches = []
-    for y, line in enumerate(terminal.screen.text().splitlines()):
-        start = 0
-        while label in line[start:]:
-            x = line.index(label, start)
-            matches.append((x, y))
-            start = x + len(label)
-    assert len(matches) > occurrence, "missing mouse target: " + label
-    x, y = matches[occurrence]
-    terminal.key(("\x1b[<%d;%d;%dM\x1b[<%d;%d;%dm" % (button, x + 1, y + 1, button, x + 1, y + 1)).encode())
+    for y, row in enumerate(terminal.screen.cells[first_row:], first_row):
+        for x, cell in enumerate(row):
+            if cell and "".join(row[x:]).startswith(label):
+                terminal.key(f"\x1b[<{button};{x+1};{y+1}M\x1b[<{button};{x+1};{y+1}m".encode())
+                return
+    raise AssertionError("missing mouse target: " + label)
 
 
 def assert_saved_cards(terminal, count):
@@ -186,12 +182,13 @@ def header_row(terminal, label):
     return rows[0]
 
 
-def assert_still_stopped(instance, initial):
+def assert_still_stopped(instance, profile_id):
     current = json.loads(subprocess.check_output(instance.product("status", "--json")))
     assert current["Installed"] and not current["Service"]["Active"], "subscription operation changed service state"
-    assert current["Generation"] == initial["Generation"] and current["Applied"] == initial["Applied"], (
-        "subscription operation changed the applied configuration"
-    )
+    assert current["Applied"] == profile_id and not current["ProfilePending"], "unexpected prepared subscription"
+    manifest = json.loads((instance.home / "installation/current/manifest.json").read_text())
+    saved = json.loads((instance.home / "configuration/library.json").read_text())["profiles"][profile_id]
+    assert manifest["build"]["recipe"]["revision"] == saved["spec"]["revision"], "next startup would load a stale revision"
 
 
 def main():
@@ -287,17 +284,18 @@ def run_suite(args, parser, preview):
             terminals.append(uninstalled)
             uninstalled.wait("No saved profiles")
             uninstalled.wait("Go to installation")
-            assert "Update all" not in uninstalled.screen.text()
+            assert all(smoke.PROFILE_UPDATE_ICON not in "".join(row) for row in uninstalled.screen.cells[:3])
             (output / "profiles-before-install.txt").write_text(uninstalled.screen.text())
             uninstalled.exit()
-            initial = services.enter_context(instance.stopped_core(args.mihomo_bin))
+            services.enter_context(instance.stopped_core(args.mihomo_bin))
 
             terminal = smoke.Terminal(command)
+            terminal.screen = preview.StyledScreen(120, 40)
             terminals.append(terminal)
             terminal.wait("No saved profiles")
             terminal.resize(160, 40)
             assert_saved_cards(terminal, 0)
-            assert "Update all" not in terminal.screen.text()
+            assert all(smoke.PROFILE_UPDATE_ICON not in "".join(row) for row in terminal.screen.cells[:3])
             (output / "profiles-empty.txt").write_text(terminal.screen.text())
             assert "Sources (" not in terminal.screen.text(), "source management remained in the Profiles header"
             terminal.click_text("Subscription URL or local file path")
@@ -316,10 +314,10 @@ def run_suite(args, parser, preview):
             primary_id[0] = profile_id("pty-airport")
             assert primary_id[0] and library()["profiles"][primary_id[0]]["name_source"] == "provider"
             terminal.wait_absent(secret)
-            update_row = header_row(terminal, "Update all")
+            update_row = terminal.header_icon(smoke.PROFILE_UPDATE_ICON)
             assert_saved_cards(terminal, 1)
             assert primary_profile()["address"] == address
-            assert_still_stopped(instance, initial)
+            assert_still_stopped(instance, primary_id[0])
             for columns, rows in [(60, 20), (160, 40)]:
                 terminal.resize(columns, rows)
                 terminal.wait("7.0 GiB / 10.0 GiB")
@@ -331,7 +329,7 @@ def run_suite(args, parser, preview):
                 allowance = next(line for line in screen.splitlines() if "7.0 GiB / 10.0 GiB" in line)
                 assert allowance.split("7.0 GiB / 10.0 GiB", 1)[1].strip() == future_date, "card should show bare balance and expiry"
                 (output / f"profiles-quota-{columns}x{rows}.txt").write_text(screen)
-            (output / "profiles-added.txt").write_text(screen)
+            preview.capture(terminal, output, "profiles-added", args)
 
             # Menu entrypoints use the same private Profile without applying it.
             before = len(requests)
@@ -339,15 +337,16 @@ def run_suite(args, parser, preview):
             terminal.wait("Settings…")
             terminal.wait("Edit configuration…")
             menu_rows = [line.split("│")[1].strip(" ›") for line in terminal.screen.text().splitlines() if line.count("│") == 2]
-            first = menu_rows.index("Use")
-            assert menu_rows[first:first + 6] == [
-                "Use", "Edit configuration…", "Edit overrides…",
+            assert "Use" not in menu_rows, "current profile was offered for selection again"
+            first = menu_rows.index("Edit configuration…")
+            assert menu_rows[first:first + 5] == [
+                "Edit configuration…", "Edit overrides…",
                 "Update", "Settings…", "Delete…",
             ], "remote profile actions were missing, separated, or out of order"
             (output / "profiles-menu-160x40.txt").write_text(terminal.screen.text())
             terminal.key(b"\x1b")
             terminal.wait_absent("Settings…")
-            mouse_text(terminal, "↻", button=2)
+            mouse_text(terminal, "↻", button=2, first_row=3)
             terminal.wait("Settings…")
             terminal.key(b"\x1b")
             terminal.wait_absent("Settings…")
@@ -367,7 +366,7 @@ def run_suite(args, parser, preview):
             terminal.key(b"\x1b")
             terminal.wait_absent("Settings…")
             assert len(requests) == before, "opening or dismissing a menu downloaded a subscription"
-            assert_still_stopped(instance, initial)
+            assert_still_stopped(instance, primary_id[0])
             terminal.key(b"a")
             terminal.key(b"\x1b")
 
@@ -378,8 +377,8 @@ def run_suite(args, parser, preview):
             assert_settings_allowance(terminal, "7.0 GiB / 10.0 GiB", future_date)
             terminal.wait(secret)  # address is populated only after the private settings read
             assert_stacked_profile_fields(terminal)
-            assert "Deactivate" not in terminal.screen.text()
-            assert_still_stopped(instance, initial)
+            terminal.wait("Deactivate")
+            assert_still_stopped(instance, primary_id[0])
             memo = "Description only"
             terminal.key(b"\t")  # display name -> description
             paste(terminal, memo)
@@ -387,6 +386,7 @@ def run_suite(args, parser, preview):
             terminal.wait("›[Cancel]")
             terminal.key(b"\t")
             terminal.wait("› Import overrides…")
+            terminal.key(b"\t")  # Deactivate
             terminal.key(b"\t")
             terminal.wait("›[Save]")
             terminal.click_text("[Save]")
@@ -403,10 +403,10 @@ def run_suite(args, parser, preview):
             cutoff_date = time.strftime("%Y-%m-%d", time.localtime(cutoff))
             quota[0] = f"upload={gib}; download={5*gib}; total={10*gib}; expire={cutoff}"
             mouse_text(terminal, "pty-airport", button=2)
-            mouse_text(terminal, "Update", occurrence=1)  # skip the fixed Update all header
+            mouse_text(terminal, "Update")
             wait_until(terminal, lambda: revision() == hashlib.sha256(payload[0]).hexdigest(), "menu Update did not persist a profile revision")
             terminal.wait_absent("Updating profile")
-            assert_still_stopped(instance, initial)
+            assert_still_stopped(instance, primary_id[0])
             terminal.wait("pty-updated")
             terminal.wait("4.0 GiB / 10.0 GiB")
             terminal.wait_absent("7.0 GiB / 10.0 GiB")
@@ -466,17 +466,17 @@ def run_suite(args, parser, preview):
             for columns, rows in [(60, 20), (40, 16), (20, 12)]:
                 terminal.resize(columns, rows)
                 terminal.wait("Settings…")
-                assert_still_stopped(instance, initial)
+                assert_still_stopped(instance, primary_id[0])
                 (output / ("profiles-menu-%dx%d.txt" % (columns, rows))).write_text(terminal.screen.text())
             terminal.key(b"\x1b")
             terminal.wait_absent("Settings…")
             terminal.resize(160, 40)
             terminal.key(b"a")
             terminal.key(b"\x1b")
-            terminal.wait("Update all")
+            terminal.header_icon(smoke.PROFILE_UPDATE_ICON)
             payload[0] = b"rules: ['DOMAIN,example.invalid,REJECT', 'MATCH,DIRECT']\n"
             quota[0] = None
-            terminal.click_text("[Update all]")
+            terminal.header_icon(smoke.PROFILE_UPDATE_ICON, click=True)
             wait_until(terminal, lambda: revision() == hashlib.sha256(payload[0]).hexdigest(), "Update all did not persist a profile revision")
             terminal.wait_absent("Updating profiles")
             terminal.wait_absent("4.0 GiB / 10.0 GiB")
@@ -522,13 +522,13 @@ def run_suite(args, parser, preview):
             wait_until(terminal, lambda: profile_id("pty-local") is not None, "new local profile was not persisted")
             terminal.wait_absent("Creating profile")
             terminal.wait_absent("nested folder")
-            header_row(terminal, "Update all")
+            terminal.header_icon(smoke.PROFILE_UPDATE_ICON)
             local_id = profile_id("pty-local")
             local_record = library()["profiles"][local_id]
             assert local_record["address"] == str(local), "new local profile did not retain its source for updates"
             assert local_record["name_source"] == "url", "empty optional name was treated as a custom name"
             assert not local_record.get("description"), "empty optional description was not left empty"
-            assert_still_stopped(instance, initial)
+            assert_still_stopped(instance, primary_id[0])
 
             # Use the two saved cards to check horizontal navigation. Their
             # order comes from the rendered grid, independent of generated IDs.
@@ -556,7 +556,7 @@ def run_suite(args, parser, preview):
             terminal.wait_absent("Settings…")
             assert len(requests) == before, "local Update sent an HTTP request"
             assert profile_id("pty-local") == local_id, "local refresh changed its stable profile ID"
-            assert_still_stopped(instance, initial)
+            assert_still_stopped(instance, primary_id[0])
 
             # The second toolbar action also creates a named remote profile.
             # Hold its response to exercise the busy form without racing the
@@ -602,25 +602,25 @@ def run_suite(args, parser, preview):
             assert remote_record["address"] == remote_address, "New profile lost its remote refresh source"
             assert remote_record["spec"]["revision"] == hashlib.sha256(payload[0]).hexdigest()
             assert "busy-input-must-not-edit" not in terminal.screen.text(), "busy form input leaked into the page"
-            assert_still_stopped(instance, initial)
-            (output / "profiles-created.txt").write_text(terminal.screen.text())
+            assert_still_stopped(instance, primary_id[0])
+            preview.capture(terminal, output, "profiles-created", args)
 
             terminal.key(b"a")
             terminal.key(b"\x1b")
             # A short viewport scrolls the cards; Update all stays fixed above
             # it and mouse updates still commit drafts without Apply.
             terminal.resize(40, 16)
-            update_row = header_row(terminal, "Update all")
+            update_row = terminal.header_icon(smoke.PROFILE_UPDATE_ICON)
             terminal.key(b"\x1b[F")
-            assert header_row(terminal, "Update all") == update_row
+            assert terminal.header_icon(smoke.PROFILE_UPDATE_ICON) == update_row
             payload[0] = b"rules: ['DOMAIN,header.invalid,DIRECT', 'MATCH,REJECT']\n"
-            terminal.click_text("[Update all]")
+            terminal.header_icon(smoke.PROFILE_UPDATE_ICON, click=True)
             wait_until(terminal, lambda: revision() == hashlib.sha256(payload[0]).hexdigest(), "fixed header Update all did not refresh while scrolled")
             terminal.wait_absent("Updating profiles")
-            assert_still_stopped(instance, initial)
-            assert header_row(terminal, "Update all") == update_row
+            assert_still_stopped(instance, primary_id[0])
+            assert terminal.header_icon(smoke.PROFILE_UPDATE_ICON) == update_row
             terminal.resize(20, 12)
-            header_row(terminal, "Update all")
+            terminal.header_icon(smoke.PROFILE_UPDATE_ICON)
             terminal.resize(160, 40)
             terminal.wait(remote_name)
             assert_saved_cards(terminal, 3)
@@ -660,11 +660,11 @@ def run_suite(args, parser, preview):
                 before = len(requests)
                 before_remote = len(remote_agents)
                 previous = {pid: record["updated_at"] for pid, record in library()["profiles"].items()}
-                header_row(terminal, "Update all")
-                terminal.click_text("[Update all]")
+                terminal.header_icon(smoke.PROFILE_UPDATE_ICON)
+                terminal.header_icon(smoke.PROFILE_UPDATE_ICON, click=True)
                 wait_until(terminal, lambda: len(requests) >= before + 3, "Update all did not refresh all three remote profiles")
                 wait_until(terminal, lambda: all(record["updated_at"] != previous[pid] for pid, record in library()["profiles"].items()), "Update all did not save every refreshed profile")
-                terminal.wait("Enter Update profiles")
+                terminal.wait("Enter Update all subscriptions")
                 assert profile_id("My Airport (1)") == duplicate_id, "repeated updates accumulated a duplicate suffix or changed the ID"
                 assert profile_id("My Airport") == primary_id[0], "duplicate refresh changed the custom profile name"
                 assert profile_id(remote_name) == remote_id, "provider refresh changed the New profile custom name or ID"
@@ -692,15 +692,14 @@ def run_suite(args, parser, preview):
             assert reopened_remote["description"] == remote_description and reopened_remote["address"] == remote_address
             assert library()["profiles"][local_id]["address"] == str(local)
             assert secret not in terminal.text()
-            assert_still_stopped(instance, initial)
+            assert_still_stopped(instance, primary_id[0])
             (output / "profiles-reopened.txt").write_text(terminal.screen.text())
             before = len(requests)
             mouse_text(terminal, "pty-delete", button=2)
             terminal.wait("Settings…")
-            menu = terminal.screen.text().split("[Update all]", 1)[-1]
-            assert "Reload from file" in menu, "local profile omitted its reload action"
+            assert "Reload from file" in terminal.screen.text(), "local profile omitted its reload action"
             assert len(requests) == before, "opening the local profile menu sent a download request"
-            assert_still_stopped(instance, initial)
+            assert_still_stopped(instance, primary_id[0])
             terminal.key(b"\x1b")
             terminal.wait_absent("Settings…")
             mouse_text(terminal, "pty-delete", button=2)
@@ -738,7 +737,7 @@ def run_suite(args, parser, preview):
             result = {
                 "passed": True,
                 "usage_scenarios": ["bare remaining and total bytes with bare future date", "card becomes Expired at cutoff without input", "Settings labels the balance and expiry date", "missing header clears old usage and expiry"],
-                "scenarios": ["empty library has no built-in card or count summary", "first card is the first saved profile", "visible URL bracketed paste", "automatic Import without naming modal or Apply", "two-column arrows", "Enter opens Settings", "provider name update retains ID", "Settings protects provider names on description-only edits", "failed source validation retains all settings and form input", "changing the source and manual name together retains the stable ID", "menu Update", "Update all", "New profile local file with optional metadata omitted", "live directory and file matches", "arrow selection and Tab completion without creating", "Unicode and spaced directories with an extensionless configuration", "New remote profile with a custom name, description and User-Agent reused on refresh", "Tab and Shift+Tab reach Create and Cancel", "busy form ignores editing and duplicate submission", "one download per new remote profile", "retained local source refresh", "60x20 resize and Escape", "fixed header while scrolled", "header mouse update without Apply", "20x12 compact header", "page-specific controls", "duplicate imports retain distinct IDs", "repeated updates preserve duplicate suffix", "exit and reopen metadata and source persistence"],
+                "scenarios": ["empty library has no built-in card or count summary", "first card is the first saved profile", "visible URL bracketed paste", "first import selected for the next start", "two-column arrows", "Enter opens Settings", "provider name update retains ID", "Settings protects provider names on description-only edits", "failed source validation retains all settings and form input", "changing the source and manual name together retains the stable ID", "menu Update", "Update all", "New profile local file with optional metadata omitted", "live directory and file matches", "arrow selection and Tab completion without creating", "Unicode and spaced directories with an extensionless configuration", "New remote profile with a custom name, description and User-Agent reused on refresh", "Tab and Shift+Tab reach Create and Cancel", "busy form ignores editing and duplicate submission", "one download per new remote profile", "retained local source refresh", "60x20 resize and Escape", "fixed header while scrolled", "header mouse update without Apply", "20x12 compact header", "page-specific controls", "duplicate imports retain distinct IDs", "repeated updates preserve duplicate suffix", "exit and reopen metadata and source persistence"],
                 "menu_scenarios": ["right-click card without Apply", "right-click update icon opens containing card menu", "left-click menu button", "menu owns q, page digits and pasted text", "outside click closes without opening the underlying creation form", "keyboard m and Escape focus restoration", "menu Settings edits metadata atomically", "menu edge avoidance through resize", "retained local file Update rereads the source without HTTP", "local reload available after reopening"],
                 "menu_dimensions": [[160, 40], [60, 20], [40, 16], [20, 12]],
                 "delete_scenarios": ["default Enter cancels", "no name input or validation", "confirmation owns typed and pasted text", "confirmation stays visible from 120x32 to 24x7", "explicit mouse confirmation deletes once"],
@@ -765,7 +764,7 @@ def run_drag_suite(binary, output, preview, args):
             "HasRun": True, "GuideDismissed": True, "StartPage": "profiles",
         }))
         instance = UserInstance(binary, home, "lazyclash-profiles-drag-" + uuid.uuid4().hex[:12])
-        initial = services.enter_context(instance.stopped_core(args.mihomo_bin))
+        services.enter_context(instance.stopped_core(args.mihomo_bin))
         command = [sys.executable, "-c", preview.WRAPPER, "160", "40", "truecolor", "en",
                    *instance.product("--lang", "en")]
         names = ["Home", "Work", "Travel", "Backup"]
@@ -781,14 +780,14 @@ def run_drag_suite(binary, output, preview, args):
         terminal = preview.SMOKE.Terminal(command)
         terminal.screen = preview.StyledScreen(160, 40)
         try:
-            terminal.wait("Update all")
+            terminal.header_icon(preview.SMOKE.PROFILE_UPDATE_ICON)
             assert_saved_cards(terminal, len(names))
             order = exercise_profile_drag(terminal, names,
                                           lambda name: preview.capture(terminal, output, name, args))
             saved = json.loads(library.read_text())
             assert saved["profile_order"] == [ids[name] for name in order], "saved drag order differs from grid"
             assert saved["profiles"] == original["profiles"], "sorting changed subscription records"
-            assert_still_stopped(instance, initial)
+            assert_still_stopped(instance, ids["Home"])
             terminal.exit()
         finally:
             terminal.cleanup()
@@ -796,7 +795,7 @@ def run_drag_suite(binary, output, preview, args):
         terminal = preview.SMOKE.Terminal(command)
         terminal.screen = preview.StyledScreen(160, 40)
         try:
-            terminal.wait("Update all")
+            terminal.header_icon(preview.SMOKE.PROFILE_UPDATE_ICON)
             assert_saved_cards(terminal, len(names))
             assert profile_order(terminal, names) == order, "subscription order was lost after reopening"
             preview.capture(terminal, output, "profiles-drag-reopened-160x40", args)

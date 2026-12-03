@@ -53,7 +53,7 @@ system unit 的 `ExecStartPre`、`ExecStartPost`、`ExecStopPost` 调用受保�
 
 同一实例的所有订阅共用 Mihomo 的运行目录 `installation/runtime`。启用选择缓存时，如果另一份订阅中有同名策略组，而且组内仍有已保存的节点，Mihomo 可能恢复这个选择。[Mihomo 缓存配置](https://wiki.metacubex.one/en/config/general/#cache)
 
-在订阅页导入、更新或选用 Profile。更新当前订阅时，有效配置发生变化会自动重载，失败会保留原有内容和运行配置。卸载前在内核管理中关闭开机自启，再运行 `lazyclash stop` 和 `lazyclash uninstall`。卸载会保留用户订阅和偏好。
+在订阅页导入、更新或选用 Profile。首次导入自动选用，随后导入保留当前选择。切换配置优先热加载，需更换 GEO 来源或活动库时受控重启。内核原本停止时保持停止。更新当前订阅时，有效配置发生变化会自动重载，失败会保留原有内容和运行配置。卸载前在内核管理中关闭开机自启，再运行 `lazyclash stop` 和 `lazyclash uninstall`。卸载会保留用户订阅和偏好。
 
 通过 `shell env` 手动导出的变量由父 Shell 管理。如需在停止内核后清理，可执行 `eval "$(lazyclash shell env --unset)"`。
 

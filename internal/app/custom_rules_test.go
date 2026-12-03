@@ -149,7 +149,7 @@ func TestCustomRulesRejectConflictingProfileEditsAndDeletedProfiles(t *testing.T
 			case "forged-token":
 				draft.Token = "forged"
 			case "deleted":
-				err = a.DeleteProfile(t.Context(), "saved")
+				err = a.DeleteProfileWithReplacement(t.Context(), "saved", "default")
 				code = "diagnostic.profile.missing"
 			}
 			if err != nil {

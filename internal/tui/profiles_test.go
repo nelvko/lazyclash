@@ -11,6 +11,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/service"
 )
 
 type profileBackend struct {
@@ -141,6 +143,65 @@ func TestProfileImportFeedbackUsesObservedInstallation(t *testing.T) {
 		if want := m.tr(key, m.tr("feedback.profile_created", "Work")); m.message != want {
 			t.Errorf("installed=%t: import message = %q, want %q", installed, m.message, want)
 		}
+	}
+}
+
+func TestFirstImportConfirmsSelectionForNextStart(t *testing.T) {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
+	m := ready(b)
+	m.page = "profiles"
+	b.importProfile = func(context.Context, app.ProfileDraft) (app.ProfileImportResult, error) {
+		b.snapshot.Applied, b.snapshot.AppliedName = "first-id", "Work"
+		b.snapshot.Service = service.Status{State: "inactive"}
+		b.snapshot.ProfileDetails = []app.ProfileInfo{{ID: "first-id", Name: "Work"}}
+		return app.ProfileImportResult{ID: "first-id", Name: "Work", Selected: true}, nil
+	}
+	m.profilesUI.url.SetValue("/tmp/work.yaml")
+	cmd := m.beginProfileURLImport()
+	m = finishProfileJob(t, m, cmd)
+	want := m.tr("feedback.selected", "Work") + "\n" + m.tr("feedback.next_start")
+	if m.message != want || m.profilesUI.url.Value() != "" {
+		t.Fatalf("first import message = %q, source = %q", m.message, m.profilesUI.url.Value())
+	}
+}
+
+func TestSavedFirstImportClearsDraftWhenSelectionFails(t *testing.T) {
+	for _, form := range []bool{false, true} {
+		b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, importProfile: func(context.Context, app.ProfileDraft) (app.ProfileImportResult, error) {
+			return app.ProfileImportResult{Name: "Work"}, diagnostic.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved: %w", "Work", context.Canceled)
+		}}
+		m := ready(b)
+		m.page = "profiles"
+		var cmd tea.Cmd
+		if form {
+			m.openProfileCreate()
+			m.profileCreate.source.SetValue("/tmp/work.yaml")
+			cmd = m.submitProfileCreate()
+		} else {
+			m.profilesUI.url.SetValue("/tmp/work.yaml")
+			cmd = m.beginProfileURLImport()
+		}
+		m = finishProfileJob(t, m, cmd)
+		if m.form != "" || m.profilesUI.url.Value() != "" || !m.notification.critical || !strings.Contains(m.failure, "Work") {
+			t.Fatalf("form=%v: saved import remained editable or failure was hidden: %q, %q, %q", form, m.form, m.profilesUI.url.Value(), m.failure)
+		}
+	}
+}
+
+func TestFirstImportFeedbackObservesAConcurrentSelection(t *testing.T) {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
+	m := ready(b)
+	m.page = "profiles"
+	b.importProfile = func(context.Context, app.ProfileDraft) (app.ProfileImportResult, error) {
+		b.snapshot.Applied = "other"
+		b.snapshot.ProfileDetails = []app.ProfileInfo{{ID: "other", Name: "Other"}}
+		return app.ProfileImportResult{ID: "first", Name: "Work", Selected: true}, nil
+	}
+	m.profilesUI.url.SetValue("/tmp/work.yaml")
+	cmd := m.beginProfileURLImport()
+	m = finishProfileJob(t, m, cmd)
+	if want := m.tr("feedback.selection_changed", m.tr("feedback.current", "Other")); m.failure != want || m.profilesUI.url.Value() != "" {
+		t.Fatalf("concurrent selection: failure = %q, source = %q", m.failure, m.profilesUI.url.Value())
 	}
 }
 

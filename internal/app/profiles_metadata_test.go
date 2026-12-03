@@ -248,8 +248,9 @@ func TestRefreshAllProfilesSkipsDeletedProfilesAndLeavesNoSourceRecords(t *testi
 	}
 }
 
-func TestRefreshingLocalProfileKeepsRuntimeUnchanged(t *testing.T) {
+func TestRefreshingUnselectedLocalProfileKeepsRuntimeUnchanged(t *testing.T) {
 	a, svc := installedApp(t)
+	addFixtureProfile(t, a, "current")
 	local := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, local, []byte("rules: ['MATCH,DIRECT']\n"))
 	if err := a.AddSubscription(t.Context(), "saved", local); err != nil {

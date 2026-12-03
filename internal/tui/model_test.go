@@ -47,6 +47,7 @@ type fakeBackend struct {
 	save                func(context.Context, downloadnet.Config) error
 	add                 func(context.Context, string, string) error
 	createProfile       func(context.Context, app.ProfileDraft) error
+	importProfile       func(context.Context, app.ProfileDraft) (app.ProfileImportResult, error)
 	getProfileSettings  func(context.Context, string) (app.ProfileSettings, error)
 	saveProfileSettings func(context.Context, app.ProfileSettings) error
 	refresh             func(context.Context, string) error
@@ -270,19 +271,25 @@ func (f *fakeBackend) InstallCore(ctx context.Context, p app.InstallPlan, cfg do
 	}
 	return app.InstallResult{InstalledVersion: p.Release.Version, ActualPath: p.ActualPath, Operation: p.Operation}, nil
 }
-func (f *fakeBackend) ImportProfile(ctx context.Context, draft app.ProfileDraft) (string, error) {
+func (f *fakeBackend) ImportProfile(ctx context.Context, draft app.ProfileDraft) (app.ProfileImportResult, error) {
+	if f.importProfile != nil {
+		return f.importProfile(ctx, draft)
+	}
 	name := draft.Name
 	if name == "" {
 		name = "Imported profile"
 	}
+	err := ctx.Err()
 	switch {
 	case f.createProfile != nil:
-		return name, f.createProfile(ctx, draft)
+		err = f.createProfile(ctx, draft)
 	case f.add != nil:
-		return name, f.add(ctx, draft.Name, draft.Address)
-	default:
-		return name, ctx.Err()
+		err = f.add(ctx, draft.Name, draft.Address)
 	}
+	if err != nil {
+		return app.ProfileImportResult{}, err
+	}
+	return app.ProfileImportResult{Name: name}, nil
 }
 
 func (f *fakeBackend) GetProfileDocument(ctx context.Context, id string, k app.ProfileDocumentKind) (app.ProfileDocument, error) {

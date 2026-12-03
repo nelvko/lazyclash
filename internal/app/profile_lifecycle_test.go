@@ -3,18 +3,97 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
 type profileLifecycleService struct {
 	Services
 	status service.Status
+}
+
+// Observe or reject the load at the point Mihomo would reread current/config.yaml.
+// Leave readiness checks and other controller requests to the installed fixture.
+func onProfileReload(t *testing.T, a *App, handle func() int) {
+	t.Helper()
+	transport := a.HTTP.Transport
+	a.HTTP.Transport = fixtureTransport(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodPut {
+			return transport.RoundTrip(req)
+		}
+		if req.URL.RequestURI() != "/configs?force=true" {
+			t.Fatalf("unexpected PUT %s", req.URL.RequestURI())
+		}
+		response := proxyTestResponse(req, "")
+		response.StatusCode = handle()
+		return response, nil
+	})
+}
+
+func TestRunningProfileSwitchAndDeactivationHotReload(t *testing.T) {
+	a, svc := installedApp(t)
+	addFixtureProfile(t, a, "one")
+	addFixtureProfile(t, a, "two")
+	if err := a.Apply(t.Context(), "one"); err != nil {
+		t.Fatal(err)
+	}
+	// The two profiles have identical bytes. An explicit selection must still
+	// validate and load the newly selected generation in the observed process.
+	unit := &profileLifecycleService{Services: svc, status: service.Status{State: "active", Active: true, PID: 42, StartTimestampMonotonic: 1234}}
+	a.Service = unit
+	validations, reloads := 0, 0
+	a.Validate = func(context.Context, string, string, string) error {
+		validations++
+		return nil
+	}
+	want := "two"
+	onProfileReload(t, a, func() int {
+		m, _, err := a.load()
+		if err != nil || m.Applied != want || m.Build.Profile != want {
+			t.Fatalf("reload observed selection %q, want %q: %v", m.Applied, want, err)
+		}
+		reloads++
+		return http.StatusNoContent
+	})
+	if err := a.Apply(t.Context(), "two"); err != nil {
+		t.Fatal(err)
+	}
+	want = "default"
+	if err := a.DeactivateProfile(t.Context(), "two"); err != nil {
+		t.Fatal(err)
+	}
+	if len(svc.actions) != 0 || reloads != 2 || validations != 2 {
+		t.Fatalf("switch and deactivate: actions=%v reloads=%d validations=%d", svc.actions, reloads, validations)
+	}
+	assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
+}
+
+func TestRunningProfileSwitchRestartsWhenPublishingGeoFiles(t *testing.T) {
+	a, svc := installedApp(t)
+	addFixtureProfile(t, a, "geo")
+	svc.active = true
+	_, _, live := a.paths()
+	a.Validate = func(_ context.Context, _, _, data string) error {
+		return os.WriteFile(filepath.Join(data, "GeoSite.dat"), testfixture.GeoSite(), 0600)
+	}
+	onProfileReload(t, a, func() int {
+		t.Fatal("sent hot reload while replacing a GEO database")
+		return http.StatusBadRequest
+	})
+	if err := a.Apply(t.Context(), "geo"); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.active || !slices.Equal(svc.actions, []string{"stop", "restart"}) ||
+		!slices.Equal(read(t, filepath.Join(live, "GeoSite.dat")), testfixture.GeoSite()) {
+		t.Fatalf("GEO data was not published with a controlled restart: %v", svc.actions)
+	}
 }
 
 func (s *profileLifecycleService) Inspect(ctx context.Context) (service.Status, error) {
@@ -35,10 +114,11 @@ func TestProfileApplyRejectsServiceTransitionsBeforeValidation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			generations := profileGenerationNames(t, a)
 			if err := a.Apply(t.Context(), "test"); err == nil || !strings.Contains(err.Error(), "changing state") {
 				t.Fatalf("transition accepted: %v", err)
 			}
-			assertProfileApplyUntouched(t, a, s, before)
+			assertProfileApplyUntouched(t, a, s, before, generations)
 		})
 	}
 }
@@ -66,15 +146,29 @@ func TestProfileApplyRejectsLifecycleChangesDuringValidation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			generations := profileGenerationNames(t, a)
 			if err := a.Apply(t.Context(), "test"); err == nil || !strings.Contains(err.Error(), "service changed") {
 				t.Fatalf("stale service observation accepted: %v", err)
 			}
-			assertProfileApplyUntouched(t, a, s, before)
+			assertProfileApplyUntouched(t, a, s, before, generations)
 		})
 	}
 }
 
-func assertProfileApplyUntouched(t *testing.T, a *App, s *fakeService, before string) {
+func profileGenerationNames(t *testing.T, a *App) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(a.Home, "installation", "generations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func assertProfileApplyUntouched(t *testing.T, a *App, s *fakeService, before string, generations []string) {
 	t.Helper()
 	_, after, err := a.load()
 	if err != nil || after != before {
@@ -84,9 +178,8 @@ func assertProfileApplyUntouched(t *testing.T, a *App, s *fakeService, before st
 		t.Fatalf("rejected apply changed service lifecycle: %v", s.actions)
 	}
 	assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
-	entries, err := os.ReadDir(filepath.Join(a.Home, "installation", "generations"))
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("rejected apply leaked a prepared generation: %v %v", entries, err)
+	if current := profileGenerationNames(t, a); !slices.Equal(current, generations) {
+		t.Fatalf("rejected apply changed the set of generations: %v => %v", generations, current)
 	}
 }
 
@@ -103,9 +196,9 @@ func TestProfileApplyJournalGuardsBothGenerations(t *testing.T) {
 		t.Fatal(err)
 	}
 	checked := false
-	s.actionHook = func(context.Context, string) error {
+	onProfileReload(t, a, func() int {
 		if checked {
-			return nil // allow rollback to restore the prior running generation
+			return http.StatusNoContent // allow rollback to restore the prior running generation
 		}
 		checked = true
 		var journal pending
@@ -113,11 +206,11 @@ func TestProfileApplyJournalGuardsBothGenerations(t *testing.T) {
 			t.Fatal("invalid profile apply journal")
 		}
 		newGuard, err := a.generationGuard(journal.New)
-		if err != nil || journal.Old != old || journal.OldGuard != oldGuard || journal.NewGuard != newGuard || !journal.Active {
+		if err != nil || journal.Old != old || journal.OldGuard != oldGuard || journal.NewGuard != newGuard || !journal.Active || !journal.HotReload || journal.Reloading == nil {
 			t.Fatalf("profile apply did not guard its transaction: %+v %v", journal, err)
 		}
-		return errors.New("restart failed after inspecting guarded journal")
-	}
+		return http.StatusBadRequest
+	})
 	if err := a.Apply(t.Context(), "test"); err == nil || !checked {
 		t.Fatalf("failed apply did not expose guarded recovery: %v", err)
 	}

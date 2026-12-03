@@ -172,7 +172,7 @@ func TestSuccessfulFirstRunSurvivesStopAndLaterSessions(t *testing.T) {
 	}
 }
 
-func TestImportedProfileIsPrivateValidatedAndNotAutomaticallyApplied(t *testing.T) {
+func TestFirstImportedProfileIsPrivateValidatedAndSelected(t *testing.T) {
 	a, _ := installedApp(t)
 	source := filepath.Join(t.TempDir(), "import.yaml")
 	write(t, source, []byte("proxies: []\nrules: ['MATCH,DIRECT']\n"))
@@ -184,15 +184,8 @@ func TestImportedProfileIsPrivateValidatedAndNotAutomaticallyApplied(t *testing.
 		t.Fatalf("invalid Mihomo structure accepted or echoed: %v", err)
 	}
 	snapshot, err := a.Snapshot(t.Context())
-	if err != nil || snapshot.Applied != "" || !snapshot.ConfigReady || len(snapshot.UnvalidatedProfiles) != 0 {
+	if err != nil || snapshot.Applied != "imported" || snapshot.Service.Active || !snapshot.ConfigReady || len(snapshot.UnvalidatedProfiles) != 0 {
 		t.Fatalf("after import=%+v err=%v", snapshot, err)
-	}
-	if err := a.Apply(t.Context(), "imported"); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err = a.Snapshot(t.Context())
-	if err != nil || snapshot.Applied != "imported" || len(snapshot.UnvalidatedProfiles) != 0 {
-		t.Fatalf("after apply=%+v err=%v", snapshot, err)
 	}
 	info, err := os.Stat(savedSourcePath(t, a, "imported"))
 	if err != nil || info.Mode().Perm() != 0600 {

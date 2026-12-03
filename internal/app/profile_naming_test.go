@@ -179,7 +179,7 @@ func TestDuplicateAutomaticProfileNamesDoNotAccumulateSuffixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireProfileName(t, a, second.ID, "机场 A (1)", "custom", "机场 A")
-	if err := a.DeleteProfile(t.Context(), first.ID); err != nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), first.ID, second.ID); err != nil {
 		t.Fatal(err)
 	}
 	update(namingResponse{title: "机场 Z", body: "rules: ['MATCH,DIRECT']\n"})

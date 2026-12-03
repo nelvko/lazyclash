@@ -26,6 +26,9 @@ import unicodedata
 ANSI = re.compile(r"\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]")
 
 
+PROFILE_UPDATE_ICON = "↻"
+
+
 def char_width(char):
     if unicodedata.combining(char) or char in "\ufe0e\ufe0f\u200d":
         return 0
@@ -318,6 +321,27 @@ class Terminal:
                 return
         raise AssertionError("PTY did not finish a frame\n" + self.screen.text())
 
+    def header_icon(self, icon, *, click=False):
+        """Find a fixed page action even when a scrolling card uses the same icon."""
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if not self.screen.synchronized:
+                header = self.screen.cells[:3]
+                for y, row in enumerate(header):
+                    line = "".join(row)
+                    offset = line.find(icon)
+                    if offset >= 0:
+                        if click:
+                            x = cell_width(line[:offset])
+                            self.key(f"\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m".encode())
+                        return y
+                if any("×" in row for row in header):
+                    self.click_text("×")  # A notification can cover the action.
+            self.read()
+            if self.closed:
+                break
+        raise AssertionError("Missing page header icon: " + icon + "\n" + self.screen.text())
+
     def click_text(self, label):
         self.wait(label)
         for y, row in enumerate(self.screen.cells):
@@ -605,7 +629,7 @@ def main():
         elif args.mode == "no-profile":
             terminal.wait("Running")
             terminal.key(b"2")
-            terminal.wait("No proxy groups")
+            terminal.wait("No subscription selected")
             terminal.exit()
         elif args.mode == "runtime-settings":
             if not all(value and 1024 <= value <= 65535 for value in

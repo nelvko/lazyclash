@@ -68,7 +68,7 @@ func TestRelocateProfileOrderFollowsImportsAndDeletes(t *testing.T) {
 	if err := a.RelocateProfile(t.Context(), "c", "a", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.DeleteProfile(t.Context(), "a"); err != nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), "a", "b"); err != nil {
 		t.Fatal(err)
 	}
 	_, before, err := a.library().Load()

@@ -51,7 +51,7 @@ type Backend interface {
 	TestReleaseFile(context.Context, mihomo.Release, downloadnet.Config) error
 	PrepareInstall(context.Context, mihomo.Release, string, bool) (app.InstallPlan, error)
 	InstallCore(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error)
-	ImportProfile(context.Context, app.ProfileDraft) (string, error)
+	ImportProfile(context.Context, app.ProfileDraft) (app.ProfileImportResult, error)
 	GetProfileDocument(context.Context, string, app.ProfileDocumentKind) (app.ProfileDocument, error)
 	SaveProfileDocument(context.Context, app.ProfileDocument, []byte) error
 	GetProfileSettings(context.Context, string) (app.ProfileSettings, error)
@@ -93,6 +93,7 @@ type resultMsg struct {
 	// actionSucceeded tracks the mutation separately from the following read.
 	// A refresh failure must not leave a committed creation ready to submit again.
 	actionSucceeded bool
+	profileImport   app.ProfileImportResult
 	previousProfile string
 	err             error
 	success         string
@@ -375,6 +376,13 @@ func (m *Model) begin(label, success string, work func(context.Context) error, o
 
 // work may return both a user-facing summary and an error for partial commits.
 func (m *Model) beginResult(label string, work func(context.Context) (string, error), operations ...notificationOperation) tea.Cmd {
+	return m.beginAction(label, func(ctx context.Context) resultMsg {
+		summary, err := work(ctx)
+		return resultMsg{success: summary, err: err}
+	}, operations...)
+}
+
+func (m *Model) beginAction(label string, work func(context.Context) resultMsg, operations ...notificationOperation) tea.Cmd {
 	if len(operations) == 0 {
 		operations = []notificationOperation{{Key: "action", Context: label}}
 	}
@@ -384,15 +392,17 @@ func (m *Model) beginResult(label string, work func(context.Context) (string, er
 	previousProfile := m.snapshot.Applied
 	m.message = label
 	return tea.Batch(func() tea.Msg {
-		success, err := work(ctx)
-		actionSucceeded := err == nil
+		result := work(ctx)
+		result.id, result.previousProfile = id, previousProfile
+		result.actionSucceeded = result.err == nil
 		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 		defer cancel()
-		s, se := backend.Snapshot(refreshCtx)
-		if se != nil {
-			err = errors.Join(err, diagnostic.New("diagnostic.refresh_state", "refresh current state: %w", se))
+		result.snapshot, result.snapshotErr = backend.Snapshot(refreshCtx)
+		result.hasSnapshot = result.snapshotErr == nil
+		if result.snapshotErr != nil {
+			result.err = errors.Join(result.err, diagnostic.New("diagnostic.refresh_state", "refresh current state: %w", result.snapshotErr))
 		}
-		return resultMsg{id: id, snapshot: s, hasSnapshot: se == nil, snapshotErr: se, actionSucceeded: actionSucceeded, previousProfile: previousProfile, err: err, success: success}
+		return result
 	}, m.spinner.Tick)
 }
 func waitProgress(ctx context.Context, updates <-chan progressMsg) tea.Cmd {
@@ -708,14 +718,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			v.success = ""
 		}
 		if v.actionSucceeded && v.err == nil && v.hasSnapshot {
-			v.success, m.notification.warning = m.controlCompletion(v.snapshot, v.success)
+			v.success, m.notification.warning = m.controlCompletion(v)
 		}
 		m.proxies.pendingGroup, m.proxies.pendingNode = "", ""
 		if v.hasSnapshot {
 			m.adoptSnapshot(v.snapshot)
 		}
 		if m.profilesUI.importing {
-			if v.actionSucceeded {
+			if v.profileImport.Name != "" {
 				m.profilesUI.url.Reset()
 			}
 			m.profilesUI.importing = false
@@ -730,7 +740,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.profileFieldsForm() && m.profileCreate.submitting {
 			m.profileCreate.submitting = false
-			if v.actionSucceeded {
+			if v.actionSucceeded || v.profileImport.Name != "" {
 				if m.form == "profile-create" {
 					m.notification.operation.Dialog = false
 				}

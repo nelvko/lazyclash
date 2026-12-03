@@ -57,7 +57,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status` 和 `Ser
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。
 - `mode.go`、`capabilities.go`：模式持久化/动态应用和 user/system 能力边界。
 - `tun.go`：显式 host TUN 配置与 unit 权限事务、就绪/回滚及有限服务生命周期入口。
-- `profile_import.go`：Profile 导入、订阅更新、地址修改及批量更新，校验后原子提交，不隐式应用。
+- `profile_import.go`：Profile 导入、订阅更新、地址修改及批量更新，校验后原子提交。首次导入自动选用，后续导入保留当前选择。
 - `removal.go`：验证停止、禁用与所属关系后移除内核，保留用户数据。
 
 ## 内核文件与服务注册

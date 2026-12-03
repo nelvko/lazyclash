@@ -92,15 +92,20 @@ func (a *App) applyProfileLocked(ctx context.Context, lib configuration.Library,
 		return err
 	}
 	defer candidate.Close()
-	m.Build = &inputs
-	m.Applied = name
-	if err := a.publishProfileGeneration(ctx, old, m, cfg, status, false, candidate); err != nil {
+	if err := a.publishProfileSelection(ctx, old, m, cfg, inputs, status, candidate); err != nil {
 		return err
 	}
 	if err := a.markProfileValidated(name); err != nil {
 		return diagnostic.New("diagnostic.profile.metadataSave", "configuration applied, but profile validation metadata could not be saved: %w", err)
 	}
 	return nil
+}
+
+// Publish the validated selection even when its effective YAML matches the
+// previous one. The running process reloads in place unless GEO needs a restart.
+func (a *App) publishProfileSelection(ctx context.Context, old string, m manifest, cfg []byte, recipe buildRecord, status service.Status, candidate *geoCandidate) error {
+	m.Applied, m.Build = recipe.Profile, &recipe
+	return a.publishProfileGeneration(ctx, old, m, cfg, status, true, candidate)
 }
 
 func (a *App) profileServiceStatus(ctx context.Context) (service.Status, error) {

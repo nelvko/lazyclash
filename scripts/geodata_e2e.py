@@ -296,8 +296,7 @@ def verify_geodata(instances, work, run, wait):
 
             default_pid = svc.process()[0]
             add('alpha', 'a')
-            assert not database() and svc.process()[0] == default_pid, 'non-active validation wrote the live directory'
-            svc.use_case('profile', 'apply', 'alpha')
+            assert svc.process()[0] != default_pid, 'first selection changed deployed GeoData without replacing Mihomo'
             expect_live('a')
             original, pid = generation(), svc.process()[0]
             add('beta', 'b')
@@ -311,8 +310,8 @@ def verify_geodata(instances, work, run, wait):
             source.content.pop('/db-a')
             svc.use_case('profile', 'apply', 'beta')
             expect_live('b')
+            assert original != generation() and svc.process()[0] != pid, 'different-source switch did not replace Mihomo'
             pid = svc.process()[0]
-            assert original != generation()
             source.content['/db-a'] = databases['a']
             source.content['/beta'] = yaml('a')
             svc.use_case('profile', 'refresh', 'beta')
@@ -322,7 +321,7 @@ def verify_geodata(instances, work, run, wait):
             svc.use_case('profile', 'refresh', 'alpha')
             old = generation()
             source.content.pop('/db-a')
-            print(f'{scope}: inactive import, unreachable source, different-source switch and selected-profile source change verified by live routing', flush=True)
+            print(f'{scope}: selected first import, inactive import, unreachable source, different-source switch and selected-profile source change verified by live routing', flush=True)
 
             for crash in (False, True):
                 svc.ctl('reset-failed', svc.name)
