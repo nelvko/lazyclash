@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -395,20 +396,40 @@ func TestSelectedProfileWarnsOnlyOnRuntimeErrors(t *testing.T) {
 	}
 }
 
-func TestProfileRefreshBatchShowsCommittedCountAndFailedDetails(t *testing.T) {
-	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: []string{"work"}, ProfileDetails: []app.ProfileInfo{{ID: "work", Name: "Work"}}},
-		refreshAllProfiles: func(context.Context) (app.ProfileRefreshSummary, error) {
-			return app.ProfileRefreshSummary{Updated: 2, Failed: 1}, errors.New("Work: download unavailable")
-		}}
-	m := profileInteractionsModel(b, 120, 32)
-	m, cmd := click(m, findTarget(t, m, "profiles.update-all"))
-	m = finishProfileJob(t, m, cmd)
-	if len(m.notification.items) != 1 {
-		t.Fatal("batch notifications", m.notification.items)
-	}
-	n := m.notification.items[0]
-	if n.Kind != "error" || n.Message != m.tr("feedback.refresh_partial", 2, 1) || n.Details != "Work: download unavailable" {
-		t.Fatalf("batch lost the committed count or per-profile failure: %+v", n)
+func TestProfileRefreshBatchListsOnlyFailedSubscriptions(t *testing.T) {
+	for _, tt := range []struct {
+		language, heading string
+		updated           int
+	}{
+		{i18n.Chinese, "1 项成功，2 项失败", 1},
+		{i18n.English, "1 succeeded, 2 failed", 1},
+		{i18n.Chinese, "2 项失败", 0},
+		{i18n.English, "2 failed", 0},
+	} {
+		t.Run(tt.heading, func(t *testing.T) {
+			profiles := []string{"maruko", "office"}
+			if tt.updated > 0 {
+				profiles = append(profiles, "home")
+			}
+			failures := errors.Join(errors.New("Maruko: timeout"), errors.New("Office: HTTP 403"))
+			b := &fakeBackend{
+				snapshot: app.Snapshot{Installed: true, Profiles: profiles, ProfileDetails: profileFixtures(profiles...)},
+				refreshAllProfiles: func(context.Context) (app.ProfileRefreshSummary, error) {
+					return app.ProfileRefreshSummary{Updated: tt.updated, Failed: 2}, failures
+				},
+			}
+			m := profileInteractionsModel(b, 120, 32)
+			m.locale = i18n.New(tt.language)
+			m, cmd := click(m, findTarget(t, m, "profiles.update-all"))
+			m = finishProfileJob(t, m, cmd)
+			if len(m.notification.items) != 1 {
+				t.Fatal("expected one batch result", m.notification.items)
+			}
+			item := m.notification.items[0]
+			if item.Kind != "error" || notificationBody(item, m.locale, "") != tt.heading || notificationExtra(item) != failures.Error() {
+				t.Fatalf("unexpected batch result: %+v", item)
+			}
+		})
 	}
 }
 
@@ -437,7 +458,7 @@ func TestProfileRefreshCancellationOnlySilencesUncommittedWork(t *testing.T) {
 			if item.Kind != tt.kind || item.Silent != (tt.failed == 0) {
 				t.Fatal("incorrect cancellation disposition", item)
 			}
-			if tt.failed != 0 && (item.Message != m.tr("feedback.refresh_partial", 0, 1) || item.Details != tt.err.Error()) {
+			if tt.failed != 0 && (item.Message != m.tr("feedback.refresh_all_failed", 1) || item.Details != tt.err.Error()) {
 				t.Fatal("missing partial failure", item)
 			}
 		})

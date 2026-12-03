@@ -356,15 +356,19 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 			return true, nil
 		}
 		label := m.tr("profiles.updating_all")
-		return true, m.beginResult(label, func(ctx context.Context) (string, error) {
-			summary, err := m.backend.RefreshAllProfiles(ctx)
-			if err != nil && summary.Updated == 0 && summary.Failed == 0 {
-				return "", err
+		backend, locale := m.backend, m.locale
+		return true, m.beginAction(label, func(ctx context.Context) resultMsg {
+			summary, err := backend.RefreshAllProfiles(ctx)
+			result := resultMsg{err: err, standaloneFailure: summary.Failed > 0}
+			switch {
+			case summary.Failed > 0 && summary.Updated == 0:
+				result.success = locale.T("feedback.refresh_all_failed", summary.Failed)
+			case summary.Failed > 0:
+				result.success = locale.T("feedback.refresh_partial", summary.Updated, summary.Failed)
+			case err == nil || summary.Updated > 0:
+				result.success = locale.T("feedback.refreshed_all", summary.Updated)
 			}
-			if summary.Failed > 0 {
-				return m.tr("feedback.refresh_partial", summary.Updated, summary.Failed), err
-			}
-			return m.tr("feedback.refreshed_all", summary.Updated), err
+			return result
 		}, notificationOperation{Key: "profile.refresh-all", Context: m.tr("header.updateAll")})
 
 	}

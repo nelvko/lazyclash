@@ -141,7 +141,7 @@ def error_corner(terminal):
     settle(terminal)
     check_card_hints(terminal)
     screen = terminal.screen
-    for y, row in enumerate(screen.cells[:8]):
+    for y, row in enumerate(screen.cells[:screen.rows // 2]):
         if "!" not in row or "×" not in row[-12:]:
             continue
         x = row.index("!")
@@ -149,7 +149,8 @@ def error_corner(terminal):
             continue
         close = max(i for i in range(x, screen.columns) if row[i] == "×")
         lines = ["".join(row[x + 2:close]).strip()]
-        lines.extend("".join(cells[x:close+1]).strip() for cells in screen.cells[y+1:-1])
+        # Continuation rows can also use the cell of padding to the right of ×.
+        lines.extend("".join(cells[x:close+2]).strip() for cells in screen.cells[y+1:-1])
         return (close, y), lines
     raise AssertionError("Expected an upper-right error with Close on its first line\n" + screen.text())
 
@@ -337,22 +338,21 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     # Refresh the same local subscriptions before and after removing their source
     # to exercise both an ordinary success and a scrollable multiline diagnostic.
     source = directory / "notice-source.yaml"
-    few = directory / "first-three.yaml"
+    few = directory / "first-two.yaml"
     for path in (few, source):
         path.write_text('rules: ["MATCH,DIRECT"]\n')
     for i in range(1, 19):
-        path = few if i <= 3 else source
+        path = few if i <= 2 else source
         subprocess.run([*command, "profile", "add", str(path), "--name", f"Lab-{i:02d}"],
                        check=True, capture_output=True, timeout=10)
     terminal.key(b"g")
     terminal.key(b"3")
-    # The header label is already painted while the initial snapshot is empty.
     terminal.wait("Lab-01")
-    terminal.wait("Update all")
+    terminal.header_icon(SMOKE.PROFILE_UPDATE_ICON)
     success = "Profiles updated: 18"
     for columns, rows in ((160, 45), (40, 24)):
         start = len(terminal.raw)
-        terminal.click_text("Update all")
+        terminal.header_icon(SMOKE.PROFILE_UPDATE_ICON, click=True)
         terminal.wait(success)
         if profile == "truecolor":
             paints = [match.group(1).replace(b":", b";") for match in SGR.finditer(terminal.raw[start:])]
@@ -380,31 +380,38 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
             terminal.click_text("×")
         terminal.wait_absent(success)
         empty_shortcut(terminal, "Profiles")
-    terminal.resize(160, 45)
+    terminal.resize(139, 38)
     # The VT starts with cells padded from its compact layout. Click only
     # after the sidebar and the relocated header action have been repainted.
     terminal.wait("Overview")
     settle(terminal)
     few.unlink()
-    terminal.click_text("Update all")
-    terminal.wait("Update all:")
-    terminal.key(b"7")
-    terminal.wait("General")
-    terminal.wait("Lab-03")
-    close, lines = error_corner(terminal)
-    full = " ".join(" ".join(lines).split())
-    if ("Profiles updated: 15. Failed: 3" not in full or "Lab-03: cannot read subscription file" not in full
-            or "Details" in terminal.screen.text() or not any("Lab-03" in line for line in lines[3:])):
-        raise AssertionError("A diagnostic that fits beyond three lines should be readable in full\n" + terminal.screen.text())
-    save_screen(terminal, output, profile, "notification-wrapped-160x45")
+    terminal.header_icon(SMOKE.PROFILE_UPDATE_ICON, click=True)
+    summary = "16 succeeded, 2 failed"
+    terminal.wait(summary)
+    for columns, rows in ((139, 38), (40, 24)):
+        terminal.resize(columns, rows)
+        terminal.wait("Overview" if columns >= 100 else "Menu")
+        close, lines = error_corner(terminal)
+        # Stop at the blank padding row before the underlying page resumes.
+        body = []
+        for line in lines[1:]:
+            if not line:
+                break
+            body.append(line)
+        expected = "Lab-01: cannot read subscription file Lab-02: cannot read subscription file"
+        if lines[0] != summary or " ".join(body) != expected or "Details" in terminal.screen.text():
+            raise AssertionError("Expected the batch counts and only the two failures\n" + terminal.screen.text())
+        save_screen(terminal, output, profile, f"profiles-update-failed-{columns}x{rows}")
     click_close(terminal, close)
-    terminal.wait_absent("Lab-03")
+    terminal.wait_absent(summary)
 
-    terminal.key(b"3")
-    terminal.wait("Update all")
+    terminal.resize(160, 45)
+    terminal.wait("Overview")
+    terminal.header_icon(SMOKE.PROFILE_UPDATE_ICON)
     source.unlink()
-    terminal.click_text("Update all")
-    terminal.wait("Update all:")
+    terminal.header_icon(SMOKE.PROFILE_UPDATE_ICON, click=True)
+    terminal.wait("18 failed")
     terminal.key(b"7")
     terminal.wait("General")
     # An installed core adds settings rows. Limit the viewport so the full
@@ -413,8 +420,8 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     terminal.click_text("Details")
     terminal.wait_absent("Details")
     close, content = error_corner(terminal)
-    if "Profiles updated: 0. Failed: 18" not in " ".join(" ".join(content).split()):
-        raise AssertionError("Details lost the complete update result\n" + terminal.screen.text())
+    if content[0] != "18 failed" or "Lab-01: cannot read subscription file" not in " ".join(" ".join(content[1:]).split()):
+        raise AssertionError("Expected only the failure count above the per-profile reasons\n" + terminal.screen.text())
     save_screen(terminal, output, profile, "notification-detail-160x24")
     terminal.key(b"\x1b[F")  # End
     terminal.wait("Lab-18")

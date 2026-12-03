@@ -310,10 +310,7 @@ func (a *App) RefreshAllProfiles(ctx context.Context) (ProfileRefreshSummary, er
 			summary.Updated++
 		}
 	}
-	if len(failures) > 0 {
-		return summary, diagnostic.New("diagnostic.profile.updateFailures", "%d profiles could not be updated: %w", len(failures), errors.Join(failures...))
-	}
-	return summary, nil
+	return summary, errors.Join(failures...)
 }
 
 func (a *App) validateProfile(ctx context.Context, lib *configuration.Library, id string, m manifest) error {

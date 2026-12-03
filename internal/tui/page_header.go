@@ -6,6 +6,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+const profileUpdateAllIcon = "↻"
+
 type headerAction struct {
 	id, label, compact string
 	enabled            bool
@@ -74,7 +76,7 @@ func (m *Model) pageHeader() pageHeader {
 		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providerProxies)})
 	case "profiles":
 		if hasSavedProfiles(m.snapshot.Profiles) && !m.profilesNeedCore() {
-			h.actions = []headerAction{{"profiles.update-all", tr("header.updateAll"), "↻", true}}
+			h.actions = []headerAction{{"profiles.update-all", profileUpdateAllIcon, profileUpdateAllIcon, true}}
 		}
 	case "connections":
 		h.summary, h.compactSummary = m.connectionTotals(false), m.connectionTotals(true)
@@ -120,7 +122,12 @@ func renderPageTitleAction(o dashboardOptions) string {
 func renderHeaderButton(o dashboardOptions, action headerAction, label string) string {
 	options := dashboardButtonOptions(action.id, o, false, bg)
 	options.Disabled = !action.enabled || o.Busy
-	if action.id == "conn.close-all" {
+	switch action.id {
+	case "profiles.update-all":
+		options.Kind = buttonText
+		options.Bold = true
+		options.Width = 3
+	case "conn.close-all":
 		options.Kind = buttonDanger
 	}
 	return renderButton(label, options)

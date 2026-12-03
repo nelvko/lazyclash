@@ -193,7 +193,7 @@ func TestResizedNotificationViewportCannotActivateOffscreenSelection(t *testing.
 func TestTruncatedNamedSuccessRemainsAvailableUntilRead(t *testing.T) {
 	m, _ := profileClickModel(t, true, false, false, false)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 24})
-	name := "Office · " + strings.Repeat("Shared ", 8) + "London"
+	name := "Office · " + strings.Repeat("Shared ", 80) + "London"
 	message := "Selected subscription “" + name + "”"
 	id := publishNotice(&m, "profile.apply", "done", message)
 	item := noticeByID(t, m, id)
@@ -202,8 +202,9 @@ func TestTruncatedNamedSuccessRemainsAvailableUntilRead(t *testing.T) {
 		t.Fatal("a truncated name counted as a complete selection confirmation")
 	}
 	m, _ = click(m, findTarget(t, m, details))
+	m, _ = update(m, special(tea.KeyEnd))
 	if m.notification.panel.detailID != id || !strings.Contains(ansi.Strip(m.screen), "London") {
-		t.Fatal("the complete selection was unavailable from the one-line summary")
+		t.Fatal("the complete selection was unavailable from the truncated toast")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.notification.panel.open {

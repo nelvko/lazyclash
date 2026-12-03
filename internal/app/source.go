@@ -51,7 +51,7 @@ func (a *App) downloadSource(ctx context.Context, source, userAgent string) (dow
 			if ctx.Err() != nil {
 				return downloadedSource{}, ctx.Err()
 			}
-			return downloadedSource{}, diagnostic.New("diagnostic.source.download", "subscription download failed (URL withheld)")
+			return downloadedSource{}, diagnostic.New("diagnostic.source.download", "subscription download failed")
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {

@@ -81,6 +81,9 @@ func TestPageHeadersUsePageActionsAcrossSizesAndFocus(t *testing.T) {
 							t.Fatalf("%s extends below the header: %+v", id, target)
 						}
 						painted := ansi.Strip(ansi.Cut(lines[target.Y], target.X, target.X+target.W))
+						if id == "profiles.update-all" && painted != " ›  ↻  " {
+							t.Fatalf("expected a centered refresh icon in the five-cell button face, got %q", painted)
+						}
 						if strings.TrimSpace(strings.TrimPrefix(painted, " ›")) == "" {
 							t.Fatalf("header button was clipped: %s=%q", id, painted)
 						}
@@ -188,7 +191,7 @@ func TestEmptyProfilesHeaderGivesItsActionRowBackToTheBody(t *testing.T) {
 	m.snapshot.Profiles = []string{"default"}
 	m.snapshot.ProfileDetails = nil
 	m.layout()
-	if strings.Contains(ansi.Strip(m.screen), m.tr("header.updateAll")) || findTarget(t, m, "profiles.url").Y != field.Y-1 {
+	if strings.Contains(headerText(m), profileUpdateAllIcon) || findTarget(t, m, "profiles.url").Y != field.Y-1 {
 		t.Fatal("empty library retained the bulk action or its toolbar row")
 	}
 	for _, hit := range m.targets {

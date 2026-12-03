@@ -129,7 +129,7 @@
   "navigation.busy": "Esc 导航 · 在进度通知中取消 · q / Ctrl+C 退出",
   "navigation.sidebar": "↑↓ 切页 · → / Enter 内容",
   "navigation.menu": "Enter 菜单 · 1–7 内容 · Tab 控件",
-  "navigation.updateProfiles": "Enter 更新配置 · Tab 内容",
+  "navigation.updateProfiles": "Enter 更新全部订阅 · Tab 内容",
   "navigation.logsFollow": "Enter 暂停/恢复 · Tab 内容",
   "navigation.refresh": "Enter 刷新 · Tab 内容",
   "navigation.connections": "/ 搜索 · v 活动中/已关闭 · ↑↓ 选择 · Enter 详情 · s 排序 · p 暂停 · x 核对目标",

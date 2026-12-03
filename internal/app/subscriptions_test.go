@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -282,6 +284,33 @@ func TestImportPreservesIncompleteInstallationErrorBeforeDownload(t *testing.T) 
 	assertMissing(t, a.library().Root)
 }
 
+func TestRefreshAllProfilesListsEachFailureOnItsOwnLine(t *testing.T) {
+	a, _ := installedApp(t)
+	path := filepath.Join(t.TempDir(), "source.yaml")
+	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
+	for _, name := range []string{"Home", "Work"} {
+		if err := a.AddSubscription(t.Context(), name, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	summary, err := a.RefreshAllProfiles(t.Context())
+	if summary != (ProfileRefreshSummary{Failed: 2}) {
+		t.Fatalf("unexpected refresh counts: %+v", summary)
+	}
+	for lang, want := range map[string]string{
+		i18n.Chinese: "Home：无法读取订阅文件\nWork：无法读取订阅文件",
+		i18n.English: "Home: cannot read subscription file\nWork: cannot read subscription file",
+	} {
+		if got := i18n.New(lang).Error(err); got != want {
+			t.Errorf("%s failure details = %q, want %q", lang, got, want)
+		}
+	}
+}
+
 func TestSubscriptionErrorsWithholdSourceCredentials(t *testing.T) {
 	a, _ := installedApp(t)
 	a.HTTP = &http.Client{}
@@ -291,12 +320,24 @@ func TestSubscriptionErrorsWithholdSourceCredentials(t *testing.T) {
 		_, _ = w.Write([]byte("rules: ['MATCH,DIRECT']\n"))
 	}))
 	defer server.Close()
-	if err := a.AddSubscription(t.Context(), "saved", server.URL+"/?secret=private-token"); err != nil {
+	source, err := url.Parse(server.URL + "/private-feed?secret=private-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.User = url.UserPassword("fixture-user", "fixture-password")
+	if err := a.AddSubscription(t.Context(), "saved", source.String()); err != nil {
 		t.Fatal(err)
 	}
 	status = 500
 	if err := a.Refresh(t.Context(), "saved"); err == nil || strings.Contains(err.Error(), "private-token") || strings.Contains(err.Error(), server.URL) {
 		t.Fatal("unsafe subscription error", err)
+	}
+	server.Close()
+	err = a.Refresh(t.Context(), "saved")
+	for lang, want := range map[string]string{i18n.English: "subscription download failed", i18n.Chinese: "订阅下载失败"} {
+		if got := i18n.New(lang).Error(err); got != want {
+			t.Errorf("%s transport error = %q, want %q", lang, got, want)
+		}
 	}
 }
 

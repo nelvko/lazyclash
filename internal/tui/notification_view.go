@@ -94,6 +94,15 @@ func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notifi
 	x := rightEdge - width
 	bottom := min(dashboardContentBottom(o), max(g.y, o.Height/2))
 	inputTargets := notificationInputs(o, g)
+	if o.Page == "profiles" {
+		if !hasError {
+			headerActions = nil
+		}
+		if cards := profileNotificationLayout(o, g, inputTargets, headerActions, cornerWidth, capacity); len(cards) > 0 {
+			return cards
+		}
+	}
+	singleResult := len(items) == 1 && items[0].Kind != "working"
 	if modeFeedback {
 		// Route changes can be retried from the fixed controls, including
 		// when they wrap on a small terminal. Keep that whole strip exposed.
@@ -114,7 +123,6 @@ func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notifi
 			bottom = min(bottom, input.Y)
 		}
 	}
-	singleResult := len(items) == 1 && items[0].Kind != "working"
 	// A single padded result is three rows tall. It can occupy the full
 	// header beside the title even when an input starts immediately below.
 	paddedResultFits := singleResult && !compact && bottom-y >= 3
@@ -140,6 +148,14 @@ func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notifi
 			}
 		}
 	}
+	return placeNotificationStack(o, hitRegion{X: rightEdge - width, Y: y, W: width, H: bottom - y}, capacity, compact, inputTargets)
+}
+
+func placeNotificationStack(o dashboardOptions, area hitRegion, capacity int, compact bool, inputTargets []hitRegion) []notificationOverlay {
+	items := o.Notifications
+	width, y := area.W, area.Y
+	rightEdge, bottom := area.X+width, y+area.H
+	singleResult := len(items) == 1 && items[0].Kind != "working"
 	var chosen []notificationOverlay
 	for count := min(capacity, len(o.Notifications)); count > 0; count-- {
 		start := len(o.Notifications) - count
@@ -187,7 +203,7 @@ func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notifi
 			// available even when its actions and the input consume all space.
 			row = 0
 			if o.Height < 24 {
-				row = g.contentY - 1
+				row = dashboardGeometry(o).contentY - 1
 			}
 		}
 		var overflow notificationOverlay
@@ -206,6 +222,64 @@ func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notifi
 		chosen = append(chosen, overflow)
 	}
 	return chosen
+}
+
+// Keep the address field and its actions available. Prefer the header or the
+// space beside the toolbar when the entire stack fits there with its padding.
+// A taller report can use the viewport below the toolbar without moving it.
+func profileNotificationLayout(o dashboardOptions, g dashboardLayout, toolbar, headerActions []hitRegion, cornerWidth, capacity int) []notificationOverlay {
+	top := 0
+	if cornerWidth < minNotificationWidth {
+		top = g.headerY + 1
+	}
+	for _, action := range headerActions {
+		top = max(top, action.Y+action.H)
+	}
+	fullWidth := min(maxNotificationWidth, g.width)
+	headerWidth := fullWidth
+	if top <= g.headerY {
+		headerWidth = cornerWidth
+	}
+	bottom := dashboardContentBottom(o)
+	right := g.x + g.width
+	toolbarTop, toolbarRight, toolbarBottom := bottom, 0, max(top, g.headerY+1)
+	for _, target := range toolbar {
+		toolbarTop = min(toolbarTop, target.Y)
+		toolbarRight = max(toolbarRight, target.X+target.W)
+		toolbarBottom = max(toolbarBottom, target.Y+target.H)
+	}
+	height := min(bottom-top, o.Height/2)
+	visible := min(len(o.Notifications), capacity)
+	var best []notificationOverlay
+	bestRead, bestArea := -1, 0
+	for _, area := range []hitRegion{
+		{Y: top, W: headerWidth, H: min(height, toolbarTop-top)},
+		{Y: top, W: min(headerWidth, right-toolbarRight), H: height},
+		{Y: toolbarBottom, W: fullWidth, H: min(bottom-toolbarBottom, o.Height/2)},
+	} {
+		if area.W < min(minNotificationWidth, fullWidth) || area.H < 1 {
+			continue
+		}
+		area.X = right - area.W
+		cards := placeNotificationStack(o, area, capacity, false, toolbar)
+		readable, padded := 0, 0
+		for _, card := range cards {
+			if len(card.IDs) > 0 {
+				readable++
+				if card.Targets[0].Y > card.Bounds.Y {
+					padded++
+				}
+			}
+		}
+		if padded == visible {
+			return cards
+		}
+		cells := area.W * area.H
+		if readable > bestRead || readable == bestRead && readable < visible && cells > bestArea {
+			best, bestRead, bestArea = cards, readable, cells
+		}
+	}
+	return best
 }
 
 func notificationStack(items []notificationItem, o dashboardOptions, width, height int, compact bool) []notificationOverlay {
@@ -269,7 +343,8 @@ func notificationInputs(o dashboardOptions, g dashboardLayout) []hitRegion {
 	}
 	for _, target := range o.BodyTargets {
 		switch target.ID {
-		case "profiles.url", "proxies.search", "conn.search", "rules.search", "providers.search", "logs.search":
+		case "profiles.url", "profiles.url.paste", "profiles.url.clear", "profiles.add", "profiles.create",
+			"proxies.search", "conn.search", "rules.search", "providers.search", "logs.search":
 			target.X += g.x
 			target.Y += g.y - scroll
 			if target, ok := clipRegion(target, g.x, g.y, g.width, g.height); ok {

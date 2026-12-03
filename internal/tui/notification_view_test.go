@@ -88,7 +88,7 @@ func TestProxyTestToastKeepsCountsVisibleAndStyled(t *testing.T) {
 	}
 }
 
-func TestNotificationLayoutKeepsInputsAccessibleAndNeverMovesBelowThem(t *testing.T) {
+func TestNotificationLayoutKeepsSubscriptionInputAccessible(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}, {120, 18}, {20, 7}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			o := dashboardOptions{Locale: i18n.New(i18n.English), Width: size[0], Height: size[1], Page: "profiles", Body: strings.Repeat("body\n", 50)}
@@ -103,8 +103,8 @@ func TestNotificationLayoutKeepsInputsAccessibleAndNeverMovesBelowThem(t *testin
 			}
 			input := hitRegion{X: g.x, Y: g.y, W: g.width, H: 3}
 			for _, layer := range layers {
-				if regionsOverlap(layer.Bounds, input) || layer.Bounds.Y >= g.y {
-					t.Fatalf("notification covered or moved below input: %+v", layer.Bounds)
+				if regionsOverlap(layer.Bounds, input) {
+					t.Fatalf("notification covered input: %+v", layer.Bounds)
 				}
 				assertRegions(t, append([]hitRegion{layer.Bounds}, layer.Targets...), o.Width, o.Height)
 				for _, line := range strings.Split(layer.Content, "\n") {

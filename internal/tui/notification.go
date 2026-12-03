@@ -26,6 +26,7 @@ type notificationOperation struct {
 	Key, Page, Context string
 	Dialog             bool
 	Inline             bool
+	standaloneFailure  bool
 }
 
 type notificationItem struct {
@@ -34,6 +35,7 @@ type notificationItem struct {
 	Kind                                 string
 	Critical                             bool
 	Silent                               bool
+	standaloneFailure                    bool
 	toastMessage                         string // Brief overlay text for a retained panel summary.
 	showAfter                            time.Time
 	generation                           uint64
@@ -147,6 +149,7 @@ func (m *Model) syncNotification() {
 		}
 	}
 	if kind == "error" {
+		item.standaloneFailure = op.standaloneFailure
 		item.Details = n.details
 	}
 	switch kind {

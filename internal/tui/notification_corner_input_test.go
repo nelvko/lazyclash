@@ -165,7 +165,7 @@ func TestEscapeOnTruncatedCardDismissesOnlyItsNotice(t *testing.T) {
 	older := publishNotice(&m, "first", "done", "Saved")
 	// A quiet entry still exists in Ctrl+N, but never competes for a toast.
 	m.notification.items[0].Silent = true
-	clipped := publishNotice(&m, "profile.apply", "done", "Selected subscription “"+strings.Repeat("office ", 15)+"”")
+	clipped := publishNotice(&m, "profile.apply", "done", "Selected subscription “"+strings.Repeat("office ", 80)+"”")
 	details := fmt.Sprintf("notification.details.%d", clipped)
 	findTarget(t, m, details)
 	if !noticeByID(t, m, clipped).started.IsZero() {

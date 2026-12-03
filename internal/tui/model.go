@@ -92,12 +92,13 @@ type resultMsg struct {
 	snapshotErr error
 	// actionSucceeded tracks the mutation separately from the following read.
 	// A refresh failure must not leave a committed creation ready to submit again.
-	actionSucceeded bool
-	profileImport   app.ProfileImportResult
-	previousProfile string
-	err             error
-	success         string
-	transient       bool
+	actionSucceeded   bool
+	profileImport     app.ProfileImportResult
+	previousProfile   string
+	err               error
+	success           string
+	transient         bool
+	standaloneFailure bool // The summary identifies the failure without an operation label.
 }
 type wizardMsg struct {
 	installCommitted bool
@@ -750,6 +751,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.messageInformational = false
 		if v.err != nil {
 			m.notification.details = m.locale.Error(v.err)
+			m.notification.operation.standaloneFailure = v.standaloneFailure
 			m.notification.critical = diagnostic.RequiresAttention(v.err)
 			if !v.hasSnapshot && m.notification.operation.Key != "refresh" && m.snapshotReady {
 				m.markOperationStateUnknown()

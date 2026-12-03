@@ -14,6 +14,9 @@ func notificationBody(item notificationItem, locale i18n.Localizer, spinner stri
 	message := strings.TrimSpace(notificationText(item.Message))
 	switch item.Kind {
 	case "error":
+		if item.standaloneFailure {
+			return message
+		}
 		label := clean(item.Context)
 		if label == "" {
 			label = locale.T("notification.error")
