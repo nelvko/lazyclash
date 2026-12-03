@@ -76,30 +76,17 @@ func TestNotificationEscapeDismissesTheFocusedCard(t *testing.T) {
 	if len(m.notification.items) != 1 || m.notification.items[0].ID != newer || m.focus != "nav.overview" {
 		t.Fatalf("Escape on older error removed the wrong item or lost focus: %+v, focus=%q", m.notification.items, m.focus)
 	}
-	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
-	publishNotice(&m, "service.restart", "error", "Restart failed")
-	findTarget(t, m, "notification.expand")
-	m.notification.restoreFocus, m.focus = "menu", "notification.expand"
-	m, _ = update(m, special(tea.KeyEscape))
-	if len(m.notification.items) != 2 || m.focus != "menu" {
-		t.Fatal("leaving the overflow button should return focus and retain both errors")
-	}
+
 }
 
 func TestSmallNotificationPanelOnlyActivatesItsVisibleControl(t *testing.T) {
 	items := []notificationItem{{ID: 7, Kind: "working", Message: "Waiting"}}
 	for _, size := range [][2]int{{19, 12}, {60, 6}, {2, 1}} {
-		for _, detailID := range []uint64{0, 7} {
+		for _, detailID := range []uint64{7} {
 			var p notificationPanel
 			p.show(detailID)
 			locale := i18n.New(i18n.English)
 			p.render(items, 80, 24, locale)
-			if detailID == 0 {
-				p.focus = len(p.actions) - 1
-				if p.key(special(tea.KeyEnter)) != "notification.cancel.7" {
-					t.Fatal("fixture must first expose the working task's Cancel action")
-				}
-			}
 			_, targets := p.render(items, size[0], size[1], locale)
 			if len(targets) != 1 || targets[0].ID != "notification.panel.close" {
 				t.Fatalf("%v: expected only the panel close button", size)
@@ -166,30 +153,6 @@ func TestNamedSuccessRemainsReadableOnCompactProfiles(t *testing.T) {
 	}
 }
 
-func TestResizedNotificationViewportCannotActivateOffscreenSelection(t *testing.T) {
-	var p notificationPanel
-	p.show(0)
-	items := []notificationItem{
-		{ID: 2, Kind: "done", Message: "Saved"},
-		{ID: 3, Kind: "working", Message: "Waiting for profile refresh"},
-	}
-	locale := i18n.New(i18n.English)
-	p.render(items, 80, 24, locale)
-	p.focus = len(p.actions) - 1
-	if p.key(special(tea.KeyEnter)) != "notification.cancel.3" {
-		t.Fatal("fixture must first expose the cancel action")
-	}
-	_, hits := p.render(items, 20, 7, locale)
-	if hasAction(hits, "notification.cancel.3") || p.key(special(tea.KeyEnter)) != "" || p.key(key("x")) != "" {
-		t.Fatal("a hidden selection remained actionable after the viewport shrank")
-	}
-	p.key(special(tea.KeyDown))
-	p.render(items, 20, 7, locale)
-	if p.key(special(tea.KeyEnter)) != "notification.cancel.3" {
-		t.Fatal("bringing Cancel into view did not restore the action")
-	}
-}
-
 func TestTruncatedNamedSuccessRemainsAvailableUntilRead(t *testing.T) {
 	m, _ := profileClickModel(t, true, false, false, false)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 24})
@@ -214,11 +177,11 @@ func TestTruncatedNamedSuccessRemainsAvailableUntilRead(t *testing.T) {
 
 func TestProxyHoverPausesTheCardDisplacedByDelayedProgress(t *testing.T) {
 	m := proxyHoverModel(t, 48)
-	m.width = 80
+	m.width, m.height = 80, 9
 	m.notification.source = m.notificationSource()
 	m.notification.items = []notificationItem{
 		{ID: 41, Kind: "done", Message: "Saved", remaining: 3 * time.Second},
-		{ID: 42, Kind: "working", Message: "Loading", showAfter: time.Now().Add(time.Hour)},
+		{ID: 42, Kind: "working", Message: strings.Repeat("Loading updates. ", 24), showAfter: time.Now().Add(time.Hour)},
 	}
 	m.layout()
 	m.syncNotificationTimers(time.Now())

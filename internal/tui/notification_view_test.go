@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -18,8 +17,8 @@ func TestNotificationLayoutSizesAndAlignsNewestCards(t *testing.T) {
 		o.Notifications = append(o.Notifications, notificationItem{ID: uint64(i + 1), Kind: "done", Message: message})
 	}
 	layers := notificationLayout(o)
-	if len(layers) != 3 || len(layers[0].IDs) != 1 || layers[0].IDs[0] != 2 || len(layers[1].IDs) != 1 || layers[1].IDs[0] != 3 {
-		t.Fatalf("expected the two newest cards followed by overflow: %+v", layers)
+	if len(layers) != 3 || layers[0].itemID != 3 || layers[1].itemID != 2 || layers[2].itemID != 1 {
+		t.Fatalf("expected three cards ordered by recency: %+v", layers)
 	}
 	edge := o.Width - 3
 	for _, layer := range layers {
@@ -27,22 +26,21 @@ func TestNotificationLayoutSizesAndAlignsNewestCards(t *testing.T) {
 			t.Fatalf("card or overflow label left its right anchor: %+v", layer.Bounds)
 		}
 	}
-	if layers[0].Bounds.W != 26 || layers[1].Bounds.W <= layers[0].Bounds.W || layers[1].Bounds.W > maxNotificationWidth {
+	if layers[1].Bounds.W != 26 || layers[0].Bounds.W <= layers[1].Bounds.W || layers[0].Bounds.W > maxNotificationWidth {
 		t.Fatalf("the card width did not follow its content: %+v / %+v", layers[0].Bounds, layers[1].Bounds)
 	}
-	for index, item := range o.Notifications[1:] {
+	for index := range layers[:2] {
+		item := o.Notifications[2-index]
 		rows := strings.Split(ansi.Strip(layers[index].Content), "\n")
 		if len(rows) != 3 || strings.TrimSpace(rows[0]+rows[2]) != "" ||
 			!strings.Contains(rows[1], "✓ "+item.Message) || !strings.Contains(rows[1], "×") {
 			t.Fatalf("expected a borderless card with padded result and close control: %q", rows)
 		}
 	}
-	if layers[0].Bounds.Y != 0 || layers[1].Bounds.Y <= layers[0].Bounds.Y+layers[0].Bounds.H {
-		t.Fatal("independent cards need a free row between their backgrounds")
+	if layers[0].Bounds.Y != 1 || layers[1].Bounds.Y != layers[0].Bounds.Y+layers[0].Bounds.H+1 {
+		t.Fatalf("expected one free row above the stack and between its cards: %+v / %+v", layers[0].Bounds, layers[1].Bounds)
 	}
-	if !strings.Contains(ansi.Strip(layers[2].Content), "1") || layers[2].Targets[0].ID != "notification.expand" {
-		t.Fatal("overflow lost its count or entry point")
-	}
+
 }
 
 func TestProxyTestToastKeepsCountsVisibleAndStyled(t *testing.T) {
@@ -50,8 +48,7 @@ func TestProxyTestToastKeepsCountsVisibleAndStyled(t *testing.T) {
 	name := strings.Repeat("代理组", 30)
 	counts := "1 超时 · 2 失败"
 	item := notificationItem{
-		ID: 8, Kind: "info", Message: "本轮完整统计：5 成功",
-		toastMessage: "\x1b[31m" + name + "\x1b[0m\n" + counts,
+		ID: 8, Kind: "info", groupTestIssues: true, Message: "\x1b[31m" + name + "\x1b[0m\n" + counts,
 	}
 	for _, size := range []struct{ width, height int }{{52, 5}, {29, 2}, {29, 1}} {
 		card := notificationCard(item, o, size.width, size.height, size.height < 3)
@@ -181,8 +178,11 @@ func TestNotificationHeaderRetainsTitleAndShowsShortCompleteMessage(t *testing.T
 			if len(layers) != 1 || len(layers[0].IDs) != 1 || len(layers[0].Targets) != 1 || layers[0].Targets[0].ID != "notification.close.1" {
 				t.Fatalf("%v/%s: a complete success should show only the close control: %+v", size, language, layers)
 			}
-			if o.Width >= 100 && o.Height >= 24 && layers[0].Bounds.H != 3 {
-				t.Fatalf("%v: wide success lost its padding above the input", size)
+			if o.Width >= 100 && o.Height >= 24 {
+				bounds := layers[0].Bounds
+				if bounds.Y != 1 || bounds.Y+bounds.H > g.y {
+					t.Fatalf("%v: wide success should fit in the header with a top margin: %+v", size, bounds)
+				}
 			}
 			without := o
 			without.Notifications = nil
@@ -195,19 +195,19 @@ func TestNotificationHeaderRetainsTitleAndShowsShortCompleteMessage(t *testing.T
 				t.Fatalf("%v/%s: notification covered page title or core state", size, language)
 			}
 			plain := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(layers[0].Content), "│", " ")), " ")
-			if !strings.Contains(plain, o.Notifications[0].Message) || strings.Contains(plain, o.Notifications[0].Context) || strings.Contains(plain, notificationLabel(o.Locale, "done", "")) {
+			if !strings.Contains(plain, o.Notifications[0].Message) || strings.Contains(plain, o.Notifications[0].Context) || strings.Contains(plain, o.Locale.T("notification.done")) {
 				t.Fatalf("%v/%s: explanation shortened: %s", size, language, plain)
 			}
 		}
 	}
 }
 
-func TestFoldedWorkingNotificationKeepsItsMessageAndListAction(t *testing.T) {
+func TestOneRowWorkingNotificationKeepsItsMessageAndCancelAction(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 120, Height: 18, Page: "connections", Busy: true,
 		Notifications: []notificationItem{{ID: 1, Kind: "working", Message: "Refreshing subscription"}}}
 	o.BodyTargets = []hitRegion{{ID: "conn.search", W: dashboardGeometry(o).width, H: 1}}
 	layers := notificationLayout(o)
-	if len(layers) != 1 || !hasAction(layers[0].Targets, "notification.expand") || !strings.Contains(ansi.Strip(layers[0].Content), "Refreshing subscription") {
+	if len(layers) != 1 || !hasAction(layers[0].Targets, "notification.cancel.1") || !strings.Contains(ansi.Strip(layers[0].Content), "Refreshing subscription") {
 		t.Fatalf("folded task lost its progress or the entry to its controls: %+v", layers)
 	}
 }
@@ -244,29 +244,18 @@ func TestNotificationPanelKeepsFullMessagesAndScrollableTechnicalDetails(t *test
 		{ID: 2, Page: "settings", Kind: "done", Message: "Second complete explanation."},
 	}
 	var panel notificationPanel
-	panel.show(0)
-	screen, targets := panel.render(items, 80, 24, i18n.New(i18n.English))
-	body := strings.NewReplacer("Details", "", "›", "", "×", "").Replace(ansi.Strip(screen))
-	body = strings.Join(strings.Fields(body), " ")
-	if !strings.Contains(body, items[0].Message) || !strings.Contains(body, items[1].Message) {
-		t.Fatal("notification collection lost an explanation", ansi.Strip(screen))
-	}
-	assertRegions(t, targets, 80, 24)
-	if action := panel.key(special(tea.KeyEnter)); action != "notification.panel.details.1" {
-		t.Fatal("keyboard cannot inspect selected notification", action)
-	}
 	panel.show(1)
 	panel.render(items, 80, 24, i18n.New(i18n.English))
 	panel.key(special(tea.KeyEnd))
-	screen, _ = panel.render(items, 80, 24, i18n.New(i18n.English))
+	screen, _ := panel.render(items, 80, 24, i18n.New(i18n.English))
 	if !strings.Contains(ansi.Strip(screen), "last-detail-marker") {
 		t.Fatal("long diagnostic could not be read to its end")
 	}
 	if action := panel.key(key("x")); action != "notification.panel.dismiss.1" {
 		t.Fatal("detail view cannot close the specified notification", action)
 	}
-	if action := panel.key(special(tea.KeyEscape)); action != "notification.panel.back" {
-		t.Fatal("detail Escape did not return to list", action)
+	if action := panel.key(special(tea.KeyEscape)); action != "notification.panel.close" {
+		t.Fatal("detail Escape did not return to the page", action)
 	}
 }
 
@@ -274,7 +263,7 @@ func TestNotificationPanelReflowsControlsAndCollapsesOnOutsideClick(t *testing.T
 	items := []notificationItem{{ID: 1, Page: "profiles", Kind: "error", Message: "Retry saving."}}
 	for _, size := range [][2]int{{120, 32}, {60, 20}, {20, 7}, {10, 4}, {1, 1}} {
 		var panel notificationPanel
-		panel.show(0)
+		panel.show(1)
 		screen, targets := panel.render(items, size[0], size[1], i18n.New(i18n.English))
 		assertCanvas(t, screen, panel.bounds.W, panel.bounds.H)
 		assertRegions(t, targets, size[0], size[1])
@@ -284,156 +273,6 @@ func TestNotificationPanelReflowsControlsAndCollapsesOnOutsideClick(t *testing.T
 		for _, target := range targets {
 			if action := panel.mouse(tea.MouseClickMsg{X: target.X, Y: target.Y, Button: tea.MouseLeft}); action != target.ID {
 				t.Fatalf("mouse target %q returned %q", target.ID, action)
-			}
-		}
-	}
-}
-
-func TestExpandedNotificationsShareToastEdgeAndFitTheirContents(t *testing.T) {
-	locale := i18n.New(i18n.English)
-	assertCloseInCorner := func(p *notificationPanel, box string) {
-		t.Helper()
-		plain := ansi.Strip(box)
-		rows := strings.Split(plain, "\n")
-		before, after, found := strings.Cut(rows[1], "×")
-		if !found || strings.Count(plain, "×") != 1 || strings.TrimSpace(after) != "" || ansi.StringWidth(after) > 3 {
-			t.Fatalf("expected a single close icon at the right end of the first content row:\n%s", plain)
-		}
-		click := tea.MouseClickMsg{X: p.bounds.X + ansi.StringWidth(before), Y: p.bounds.Y + 1, Button: tea.MouseLeft}
-		if action := p.mouse(click); action != "notification.panel.dismiss.1" {
-			t.Fatalf("clicking the visible close icon returned %q", action)
-		}
-		click.Y = p.bounds.Y + p.bounds.H - 1
-		if action := p.mouse(click); action == "notification.panel.dismiss.1" {
-			t.Fatal("clicking the lower edge of the card dismissed the notification")
-		}
-	}
-	for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {40, 24}, {32, 12}, {20, 7}} {
-		width, height := size[0], size[1]
-		short := notificationItem{ID: 1, Kind: "error", Message: "启动超时"}
-		var p notificationPanel
-		p.show(1)
-		box, _ := p.render([]notificationItem{short}, width, height, locale)
-		shortBounds := p.bounds
-		assertCanvas(t, box, shortBounds.W, shortBounds.H)
-		assertCloseInCorner(&p, box)
-		right := 2
-		if sidebarVisible(width, height) {
-			right = 3
-		}
-		if width < 24 {
-			right = 0
-		}
-		if shortBounds.X+shortBounds.W != width-right || shortBounds.W > 54 || shortBounds.H > 7 || shortBounds.Y > 2 || shortBounds.Y+shortBounds.H >= height {
-			t.Fatalf("%v: short result used excess space or moved off its anchor: %+v", size, shortBounds)
-		}
-		if width < 100 && shortBounds.Y == 0 {
-			t.Fatalf("%v: narrow expansion covered the page title", size)
-		}
-		short.Details = strings.Repeat("Diagnostic line\n", 80) + "Final cause"
-		p.render([]notificationItem{short}, width, height, locale)
-		if p.bounds.X != shortBounds.X || p.bounds.Y != shortBounds.Y || p.bounds.W != shortBounds.W || p.bounds.H > max(8, height/2) || p.viewport.AtBottom() {
-			t.Fatalf("%v: long details displaced the anchor or lost their scrollable region", size)
-		}
-		p.key(special(tea.KeyEnd))
-		box, _ = p.render([]notificationItem{short}, width, height, locale)
-		assertCloseInCorner(&p, box)
-		visible := strings.Join(strings.Fields(strings.ReplaceAll(ansi.Strip(box), "×", "")), " ")
-		if !strings.Contains(visible, "Final cause") {
-			t.Fatalf("%v: the end of a long diagnostic was unreachable", size)
-		}
-	}
-}
-
-func TestExpandedNotificationsPreservePageOutsideTheirBounds(t *testing.T) {
-	for _, size := range [][2]int{{160, 45}, {40, 24}} {
-		m := profileNavigationModel(size[0], size[1])
-		page := m
-		page.focus = "" // The notification controls own keyboard focus while expanded.
-		page.renderLayout()
-		background := strings.Split(ansi.Strip(page.screen), "\n")
-		m.notification.items = []notificationItem{{ID: 1, Kind: "error", Message: "Refresh failed", Details: strings.Repeat("Diagnostic line\n", 30)}}
-		for _, action := range []string{"notification.expand", "notification.panel.details.1"} {
-			m.notificationAction(action)
-			m.layout()
-			p := m.notification.panel.bounds
-			if !m.notification.panel.open || m.focus != "notification.panel" || m.dashboardDimmed() || !m.notificationsObscured() || len(m.notification.overlays) != 0 {
-				t.Fatal("expanded notifications must own input and pause Toasts on the visible page")
-			}
-			frame := strings.Split(ansi.Strip(m.screen), "\n")
-			for y := 0; y < m.height-1; y++ { // The footer shows the expanded controls.
-				want, got := background[y], frame[y]
-				if y >= p.Y && y < p.Y+p.H {
-					want = cellSlice(want, 0, p.X) + cellSlice(want, p.X+p.W, m.width)
-					got = cellSlice(got, 0, p.X) + cellSlice(got, p.X+p.W, m.width)
-				}
-				if got != want {
-					t.Fatalf("%v: %s changed page content outside its bounds on row %d", size, action, y)
-				}
-			}
-		}
-	}
-}
-
-func TestNotificationListKeepsLongEntryActionsAndNextResultInView(t *testing.T) {
-	items := []notificationItem{
-		{ID: 1, Kind: "error", Context: "更新订阅", Message: strings.Repeat("很长的说明", 100) + "\n具体原因"},
-		{ID: 2, Kind: "done", Message: "已选用订阅「工作」"},
-	}
-	var p notificationPanel
-	p.show(0)
-	locale := i18n.New(i18n.Chinese)
-	box, hits := p.render(items, 40, 24, locale)
-	if !strings.Contains(ansi.Strip(box), items[1].Message) || !hasAction(hits, "notification.panel.details.1") || hasAction(hits, "notification.panel.details.2") || !hasAction(hits, "notification.panel.dismiss.2") {
-		t.Fatal("a long error pushed its own controls or the next result out of the compact list")
-	}
-	p.show(1)
-	p.render(items, 40, 24, locale)
-	p.key(special(tea.KeyEnd))
-	box, _ = p.render(items, 40, 24, locale)
-	if !strings.Contains(ansi.Strip(box), "具体原因") {
-		t.Fatal("details lost the part omitted in the list")
-	}
-}
-
-func TestExpandedStackSeparatesBorderlessCardsAndTheirOwnControls(t *testing.T) {
-	items := []notificationItem{
-		{ID: 9, Kind: "done", Page: "profiles", Context: "Apply", Message: "Selected Work"},
-		{ID: 17, Kind: "error", Message: "Retry", Details: "Could not download the subscription"},
-	}
-	locale := i18n.New(i18n.English)
-	for _, size := range [][2]int{{160, 45}, {60, 20}, {40, 24}} {
-		for _, plain := range []bool{false, true} {
-			var p notificationPanel
-			p.show(0)
-			stack, targets := p.render(items, size[0], size[1], locale, plain)
-			assertCanvas(t, stack, p.bounds.W, p.bounds.H)
-			rows := strings.Split(ansi.Strip(stack), "\n")
-			if strings.ContainsAny(strings.Join(rows, ""), "╭╮╰╯│─") {
-				t.Fatalf("%v: the stack still paints a frame", size)
-			}
-			previousRow := -1
-			for _, item := range items {
-				marker := notificationPaint(item.Kind).marker
-				message := marker + " " + notificationBody(item, locale, "")
-				row := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, message) })
-				if row < 1 || !strings.Contains(rows[row], "×") {
-					t.Fatalf("%v: card %d lost its status, result or close action:\n%s", size, item.ID, stack)
-				}
-				if previousRow >= 0 && (row-previousRow < 3 || strings.TrimSpace(rows[previousRow+2]) != "") {
-					t.Fatalf("%v: adjacent notifications have no separation", size)
-				}
-				previousRow = row
-				for _, action := range []string{"details", "dismiss"} {
-					id := fmt.Sprintf("notification.panel.%s.%d", action, item.ID)
-					inside := slices.ContainsFunc(targets, func(hit hitRegion) bool {
-						return hit.ID == id && hit.Y == p.bounds.Y+row
-					})
-					want := action == "dismiss"
-					if inside != want {
-						t.Fatalf("%v: %s on the message row = %v, want %v", size, id, inside, want)
-					}
-				}
 			}
 		}
 	}

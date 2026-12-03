@@ -950,6 +950,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.resetLogsView()
 		}
 	case tea.KeyPressMsg:
+		m.notification.pointerID = 0
 		if m.page == "settings" || m.page == "overview" || m.tooltip.pointer.ID != "" {
 			m.hover = ""
 		}
@@ -1066,10 +1067,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			v = tea.KeyPressMsg{Code: tea.KeyEscape}
 			key = v.String()
-		}
-		if key == "ctrl+n" {
-			m.notificationAction("notification.expand")
-			break
 		}
 		if strings.HasPrefix(m.focus, "notification.") {
 			handled := true
@@ -1830,10 +1827,10 @@ func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
 	if m.menu.open || (m.feedbackDialogOpen() && !m.ports.editingProxyPorts()) || m.notification.panel.open {
 		return false, nil
 	}
-	previous, previousTip := m.hover, m.tooltip.open
+	previous, previousTip, previousNotice := m.hover, m.tooltip.open, m.notification.pointerID
 	m.mouse(event)
 	cmd := m.tooltip.motion(m.hover, image.Pt(event.X, event.Y))
-	if m.hover != previous || m.tooltip.open != previousTip {
+	if m.hover != previous || m.tooltip.open != previousTip || m.notification.pointerID != previousNotice {
 		m.renderLayout()
 		// This frame can reveal delayed progress and move a timed card to overflow.
 		return true, tea.Batch(cmd, m.syncNotificationTimers(time.Now()))
@@ -1848,6 +1845,13 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		}
 	}
 	k := event.Mouse()
+	m.notification.pointerID = 0
+	for _, card := range m.notification.overlays {
+		if regionsOverlap(hitRegion{X: k.X, Y: k.Y, W: 1, H: 1}, card.Bounds) {
+			m.notification.pointerID = card.itemID
+			break
+		}
+	}
 	covered := m.tooltip.bounds.W > 0 && regionsOverlap(hitRegion{X: k.X, Y: k.Y, W: 1, H: 1}, m.tooltip.bounds)
 	switch event.(type) {
 	case tea.MouseClickMsg, tea.MouseWheelMsg:
@@ -2166,6 +2170,7 @@ func (m *Model) renderLayout() {
 	}
 	base, hits, total, notifications := drawDashboard(o)
 	m.notification.overlays = notifications
+	m.notification.layoutWidth, m.notification.layoutHeight, m.notification.layoutPage = m.width, m.height, m.page
 	if o.Dim {
 		base = modalBackdrop(base)
 	}

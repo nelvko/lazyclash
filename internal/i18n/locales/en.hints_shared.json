@@ -5,14 +5,10 @@
   "navigation.hints.clear": "Clear input",
   "navigation.hints.continue": "Continue",
   "navigation.hints.menuClose": "Esc / Tab Close",
-  "navigation.hints.busy": "Esc Back · Ctrl+N Task controls · Ctrl+C Quit",
+  "navigation.hints.busy": "Esc Back · Tab Controls · Ctrl+C Quit",
   "notification.hints.details": "Enter Details",
   "notification.hints.dismiss": "Enter Dismiss notice",
   "notification.hints.cancel": "Enter Cancel task",
-  "notification.hints.list": "Enter Notifications",
-  "notification.hints.overflowControls": "Tab Controls · Esc Back",
   "notification.hints.controls": "Tab Controls · Esc Dismiss notice",
-  "notification.hints.listControls": "↑↓ Controls · Esc Collapse · x Dismiss",
-  "notification.hints.detail": "↑↓ Scroll · Esc Back · PgUp/PgDn Page · x Dismiss",
-  "notification.hints.empty": "Esc Close"
+  "notification.hints.detail": "↑↓ Scroll · Esc Back · PgUp/PgDn Page · x Dismiss"
 }

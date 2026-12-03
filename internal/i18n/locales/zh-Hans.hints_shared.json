@@ -5,14 +5,10 @@
   "navigation.hints.clear": "清空输入",
   "navigation.hints.continue": "继续",
   "navigation.hints.menuClose": "Esc / Tab 关闭",
-  "navigation.hints.busy": "Esc 返回 · Ctrl+N 任务操作 · Ctrl+C 退出",
+  "navigation.hints.busy": "Esc 返回 · Tab 控件 · Ctrl+C 退出",
   "notification.hints.details": "Enter 详情",
   "notification.hints.dismiss": "Enter 关闭通知",
   "notification.hints.cancel": "Enter 取消任务",
-  "notification.hints.list": "Enter 通知列表",
-  "notification.hints.overflowControls": "Tab 控件 · Esc 返回",
   "notification.hints.controls": "Tab 控件 · Esc 关闭通知",
-  "notification.hints.listControls": "↑↓ 选择操作 · Esc 收起 · x 关闭此条",
-  "notification.hints.detail": "↑↓ 滚动 · Esc 返回 · PgUp/PgDn 翻页 · x 关闭此条",
-  "notification.hints.empty": "Esc 关闭面板"
+  "notification.hints.detail": "↑↓ 滚动 · Esc 返回 · PgUp/PgDn 翻页 · x 关闭此条"
 }

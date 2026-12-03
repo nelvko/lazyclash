@@ -254,8 +254,8 @@ func TestDirectionalNavigationOverlaysOwnTheirKeys(t *testing.T) {
 			m := profileNavigationModel(120, 32)
 			switch owner {
 			case "notifications":
-				publishNotice(&m, "profile.refresh", "error", "Update failed")
-				m.notificationAction("notification.expand")
+				id := publishNotice(&m, "profile.refresh", "error", "Update failed")
+				m.openNotifications(id)
 			case "profile menu":
 				m.openProfileMenuForCard(1)
 			case "connection confirmation":

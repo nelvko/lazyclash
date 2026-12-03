@@ -83,32 +83,14 @@ func TestNotificationHintsFollowTheFocusedAction(t *testing.T) {
 		m.locale, m.busy = i18n.New(language), true
 		for _, test := range []struct{ id, hint string }{
 			{"notification.details.1", "details"}, {"notification.close.1", "dismiss"},
-			{"notification.cancel.1", "cancel"}, {"notification.expand", "list"},
+			{"notification.cancel.1", "cancel"},
 		} {
 			m.focus = test.id
 			if !strings.HasPrefix(m.contextHelp(), m.tr("notification.hints."+test.hint)) {
 				t.Fatalf("notification action %s retained page or busy hints", test.id)
 			}
 		}
-		var panel notificationPanel
-		panel.show(0)
-		panel.render([]notificationItem{{ID: 1, Kind: "working", Message: "Downloading", Details: "Waiting for a response from the server."}}, 120, 40, m.locale)
-		for i, action := range panel.actions {
-			panel.focus = i
-			hint := "details"
-			if strings.Contains(action.ID, ".dismiss.") {
-				hint = "dismiss"
-			} else if strings.Contains(action.ID, ".cancel.") {
-				hint = "cancel"
-			}
-			if !strings.HasPrefix(panel.contextHelp(m.locale), m.tr("notification.hints."+hint)) || panel.key(special(tea.KeyEnter)) != action.ID {
-				t.Fatalf("notification panel Enter hint disagrees with %s", action.ID)
-			}
-		}
-		panel.render(nil, 120, 40, m.locale)
-		if strings.Contains(panel.contextHelp(m.locale), "Enter") {
-			t.Fatal("empty notification panel advertised details")
-		}
+
 	}
 }
 

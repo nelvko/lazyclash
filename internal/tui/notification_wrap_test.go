@@ -89,20 +89,3 @@ func TestNotificationCardReflowsWhenItsRowBudgetChanges(t *testing.T) {
 		})
 	}
 }
-
-func TestNotificationStackPrioritizesVisibleTextOverPadding(t *testing.T) {
-	o := dashboardOptions{Locale: i18n.New(i18n.English)}
-	long := notificationItem{ID: 1, Kind: "done", Message: "One\nTwo\nThree\nFour\nFive\nSix\nSeven"}
-	short := notificationItem{ID: 2, Kind: "done", Message: "Saved"}
-	for _, order := range [][]notificationItem{{short, long}, {long, short}} {
-		cards := notificationStack(order, o, 40, 10, false)
-		for _, card := range cards {
-			if len(card.IDs) != 1 || len(card.Targets) != 1 {
-				t.Fatal("vertical padding displaced readable text", card)
-			}
-		}
-		if cards[0].Bounds.H+cards[1].Bounds.H+1 > 10 {
-			t.Fatal("stack exceeded the available height")
-		}
-	}
-}

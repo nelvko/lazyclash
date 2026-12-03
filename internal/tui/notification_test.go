@@ -78,34 +78,6 @@ func TestNotificationDetailsRequireAdditionalText(t *testing.T) {
 	}
 }
 
-func TestNotificationListResizeKeepsFocusOnItsOwnCard(t *testing.T) {
-	items := []notificationItem{
-		{ID: 10, Kind: "done", Message: "Selected subscription “Office”"},
-		{ID: 20, Kind: "done", Message: "Selected subscription “" + strings.Repeat("Office network ", 10) + "Home”"},
-	}
-	var p notificationPanel
-	p.show(0)
-	locale := i18n.New(i18n.English)
-	p.render(items, 32, 12, locale)
-	for p.actions[p.focus].ID != "notification.panel.details.20" {
-		if p.focus == len(p.actions)-1 {
-			t.Fatal("narrow stack did not offer details for the clipped name")
-		}
-		p.key(special(tea.KeyTab))
-	}
-	p.show(20)
-	p.render(items, 160, 45, locale)
-	p.show(0)
-	_, hits := p.render(items, 160, 45, locale)
-	if hasAction(hits, "notification.panel.details.20") || p.key(special(tea.KeyEnter)) != "notification.panel.dismiss.20" {
-		t.Fatalf("widening the stack retained empty details or changed the selected card: %+v", hits)
-	}
-	p.render(items, 32, 12, locale)
-	if p.key(special(tea.KeyEnter)) != "notification.panel.dismiss.20" {
-		t.Fatal("newly visible Details stole focus from Close")
-	}
-}
-
 func TestLongNotificationKeepsCommittedResultAlongsideDiagnostic(t *testing.T) {
 	m := noticeModel()
 	m.prepareNotification("profile.apply", "Switch profile")
@@ -193,9 +165,9 @@ func TestNotificationTimersArePerItemAndIgnoreOldResults(t *testing.T) {
 	}
 }
 
-func TestNotificationOverflowStartsClockOnlyWhenExpandedAndVisible(t *testing.T) {
+func TestQueuedNotificationResumesClockWhenSlotClears(t *testing.T) {
 	m := noticeModel()
-	m.width, m.height = 60, 20
+	m.width, m.height = 40, 7
 	m.focus = "menu"
 	one := publishNotice(&m, "first", "done", "First saved")
 	two := publishNotice(&m, "second", "done", "Second saved")
@@ -205,13 +177,7 @@ func TestNotificationOverflowStartsClockOnlyWhenExpandedAndVisible(t *testing.T)
 	}
 	m.expireNotification(notificationExpiredMsg{id: one, generation: old.generation})
 	noticeByID(t, m, one)
-	m.notificationAction("notification.expand")
-	m.syncNotificationTimers(time.Now())
-	if !noticeByID(t, m, two).started.IsZero() {
-		t.Fatal("opening the bounded list did not pause Toast timers")
-	}
-	m.notificationAction(fmt.Sprintf("notification.panel.dismiss.%d", two))
-	m.notificationAction("notification.panel.close")
+	m.dismissNotificationID(two)
 	m.layout()
 	m.syncNotificationTimers(time.Now())
 	if noticeByID(t, m, one).started.IsZero() {

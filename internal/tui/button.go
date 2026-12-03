@@ -15,6 +15,7 @@ const (
 	buttonPrimary
 	buttonText
 	buttonIcon
+	buttonFlatLabel // Keep the surface color and emphasize only the label on hover.
 	buttonCardIcon
 	buttonInlineIcon
 	buttonDanger
@@ -55,7 +56,7 @@ func renderButton(label string, o buttonOptions) string {
 		background = buttonSecondaryBackground
 	case buttonPrimary:
 		foreground, background, bold = primaryButtonForeground, primaryButtonBackground, true
-	case buttonText, buttonIcon, buttonInlineIcon:
+	case buttonText, buttonIcon, buttonFlatLabel, buttonInlineIcon:
 		foreground, background = cmp.Or(o.TextColor, accent), o.Surface
 	case buttonCardIcon:
 		foreground, background = muted, o.Surface
@@ -80,6 +81,8 @@ func renderButton(label string, o buttonOptions) string {
 			background = buttonSelectedHoverBackground
 		case o.Kind == buttonSecondary:
 			background = buttonSecondaryHoverBackground
+		case o.Kind == buttonFlatLabel:
+			label = lipgloss.NewStyle().Bold(true).Render(label)
 		case o.Kind == buttonIcon:
 			foreground, background = text, buttonHoverBackground
 		case o.Kind == buttonCardIcon:
@@ -97,7 +100,7 @@ func renderButton(label string, o buttonOptions) string {
 		}
 	}
 	icon := o.Kind == buttonIcon || o.Kind == buttonCardIcon || o.Kind == buttonInlineIcon
-	flat := o.Kind == buttonText || icon
+	flat := o.Kind == buttonText || o.Kind == buttonFlatLabel || icon
 	if (o.Disabled || o.Busy) && !selected {
 		foreground, background, bold = muted, neutral, false
 		if flat {

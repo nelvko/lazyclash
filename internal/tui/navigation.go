@@ -216,7 +216,7 @@ func (m *Model) contextHelp() string {
 		return m.tr("settings.saveKeys")
 	}
 	if m.notification.panel.open {
-		return m.notification.panel.contextHelp(m.locale)
+		return m.tr("notification.hints.detail")
 	}
 	if m.profileFieldsForm() {
 		if m.busy || m.quitting {

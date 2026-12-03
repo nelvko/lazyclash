@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-func TestNotificationShortcutPreservesPageOnEmptyAndTogglesWithItems(t *testing.T) {
+func TestRetiredNotificationShortcutLeavesPageAndNoticesAlone(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {40, 24}} {
 		m := profileNavigationModel(size[0], size[1])
 		m.layout()
@@ -19,10 +19,6 @@ func TestNotificationShortcutPreservesPageOnEmptyAndTogglesWithItems(t *testing.
 			t.Fatalf("%v: empty notification shortcut changed the page", size)
 		}
 		publishNotice(&m, "profile.refresh", "error", "Unavailable")
-		m, _ = update(m, short)
-		if !m.notification.panel.open || m.notification.panel.detailID != 0 {
-			t.Fatalf("%v: Ctrl+N did not open the collection", size)
-		}
 		m, _ = update(m, short)
 		if m.notification.panel.open || m.page != page || m.focus != focus || len(m.notification.items) != 1 {
 			t.Fatalf("%v: toggling the collection lost the page focus or the notice", size)
@@ -54,31 +50,6 @@ func TestNotificationDirectDetailsCollapseAndOutsideClickIsConsumed(t *testing.T
 	}
 }
 
-func TestNotificationShortcutReturnsToOpenCompactNavigation(t *testing.T) {
-	m := profileNavigationModel(40, 24)
-	m.activate("menu")
-	m.layout()
-	focus := m.focus
-	short := tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl}
-	m, _ = update(m, short)
-	if m.notification.panel.open || !m.sidebarOpen || m.focus != focus {
-		t.Fatal("empty shortcut moved compact navigation focus")
-	}
-	publishNotice(&m, "profile.refresh", "error", "Unavailable")
-	m, _ = update(m, short)
-	if !m.notification.panel.open {
-		t.Fatal("nonempty collection was unreachable from compact navigation")
-	}
-	m, _ = update(m, special(tea.KeyEscape))
-	if m.notification.panel.open || !m.sidebarOpen || m.focus != focus {
-		t.Fatal("collapsing the collection did not return to compact navigation")
-	}
-	m, _ = update(m, special(tea.KeyEscape))
-	if m.sidebarOpen || m.focus != "menu" {
-		t.Fatal("navigation lost ownership of the next Escape")
-	}
-}
-
 func TestEmptyNotificationShortcutKeepsProfileInputDraftAndCursor(t *testing.T) {
 	m := profileNavigationModel(40, 24)
 	m.activate("profiles.url")
@@ -89,46 +60,6 @@ func TestEmptyNotificationShortcutKeepsProfileInputDraftAndCursor(t *testing.T) 
 	if m.notification.panel.open || m.page != "profiles" || m.focus != "profiles.url" ||
 		!m.profilesUI.url.Focused() || m.profilesUI.url.Value() != "draft subscription" || m.profilesUI.url.Position() != 3 {
 		t.Fatal("empty shortcut changed the active input")
-	}
-}
-
-func TestNotificationListReturnsToScrolledItemAndClosesWhenEmpty(t *testing.T) {
-	m := noticeModel()
-	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
-	for i := range 7 {
-		publishNotice(&m, fmt.Sprintf("item-%d", i), "error", fmt.Sprintf("Refresh failed %d", i))
-		m.notification.items[i].Details = strings.Repeat(fmt.Sprintf("Diagnostic %d\n", i), 30)
-	}
-	focus := m.focus
-	m, _ = update(m, tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
-	m, _ = update(m, special(tea.KeyEnd))
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	list := &m.notification.panel
-	chosen, visible := list.focusedAction()
-	offset := list.viewport.YOffset()
-	last := m.notification.items[len(m.notification.items)-1].ID
-	if !visible || offset == 0 || chosen.ID != fmt.Sprintf("notification.panel.details.%d", last) {
-		t.Fatalf("last item not focused: %+v at offset %d", chosen, offset)
-	}
-	m, _ = update(m, special(tea.KeyEnter))
-	if m.notification.panel.detailID != last {
-		t.Fatal("Enter did not open the focused item's details")
-	}
-	m, _ = update(m, special(tea.KeyEscape))
-	list = &m.notification.panel
-	returned, visible := list.focusedAction()
-	if !list.open || list.detailID != 0 || !visible || returned.ID != chosen.ID || list.viewport.YOffset() != offset {
-		t.Fatalf("list did not restore selection and scroll: %+v, %d", returned, list.viewport.YOffset())
-	}
-	for remaining := len(m.notification.items); remaining > 0; remaining-- {
-		m, _ = update(m, special(tea.KeyEnd))
-		m, _ = update(m, key("x"))
-		if len(m.notification.items) != remaining-1 || m.notification.panel.open != (remaining > 1) {
-			t.Fatalf("dismissing item %d left %d records, open=%t", remaining, len(m.notification.items), m.notification.panel.open)
-		}
-	}
-	if m.focus != focus {
-		t.Fatalf("dismissing last item: focus=%q, want %q", m.focus, focus)
 	}
 }
 
@@ -148,11 +79,7 @@ func TestShortSuccessHasNoHiddenDetailsAction(t *testing.T) {
 		if m.notification.panel.open || m.focus == detailsID || len(m.notification.items) != 1 {
 			t.Fatalf("%v: the hidden Details action was still reachable", size)
 		}
-		m, _ = update(m, tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
-		p := &m.notification.panel
-		if len(p.actions) != 1 || p.actions[0].ID != fmt.Sprintf("notification.panel.dismiss.%d", id) {
-			t.Fatalf("%v: short notification in the list exposed extra controls: %+v", size, p.actions)
-		}
+		m.focus = closeID
 		m, _ = update(m, special(tea.KeyEnter))
 		if m.notification.panel.open || len(m.notification.items) != 0 {
 			t.Fatalf("%v: Enter did not dismiss the short notice", size)
@@ -163,7 +90,7 @@ func TestShortSuccessHasNoHiddenDetailsAction(t *testing.T) {
 func TestEscapeOnTruncatedCardDismissesOnlyItsNotice(t *testing.T) {
 	m := profileNavigationModel(40, 24)
 	older := publishNotice(&m, "first", "done", "Saved")
-	// A quiet entry still exists in Ctrl+N, but never competes for a toast.
+	// A silent entry does not compete for a card.
 	m.notification.items[0].Silent = true
 	clipped := publishNotice(&m, "profile.apply", "done", "Selected subscription “"+strings.Repeat("office ", 80)+"”")
 	details := fmt.Sprintf("notification.details.%d", clipped)
@@ -175,5 +102,81 @@ func TestEscapeOnTruncatedCardDismissesOnlyItsNotice(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEscape))
 	if len(m.notification.items) != 1 || m.notification.items[0].ID != older || m.notification.panel.open {
 		t.Fatalf("Esc dismissed a different notification: %+v", m.notification.items)
+	}
+}
+
+func TestReadingCardKeepsItsSlotAndOldErrorsReturn(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {40, 24}, {40, 13}} {
+		for _, mouse := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%dx%d/mouse=%v", size[0], size[1], mouse), func(t *testing.T) {
+				m := noticeModel()
+				m.width, m.height = size[0], size[1]
+				publishNotice(&m, "older", "error", "Older error")
+				id := publishNotice(&m, "reading", "done", "Reading")
+				control := fmt.Sprintf("notification.close.%d", id)
+				slot := findTarget(t, m, control)
+				if mouse {
+					m, _ = update(m, tea.MouseMotionMsg{X: slot.X - 3, Y: slot.Y})
+				} else {
+					for range len(m.focusTargets()) + 1 {
+						if m.focus == control {
+							break
+						}
+						m, _ = update(m, special(tea.KeyTab))
+					}
+					if m.focus != control {
+						t.Fatal("could not focus the card with Tab")
+					}
+				}
+				for i := range 9 {
+					publishNotice(&m, fmt.Sprintf("new-%d", i), "error", fmt.Sprintf("New error %d", i))
+					if got := findTarget(t, m, control); got != slot {
+						t.Fatalf("the reading slot moved: %+v -> %+v", slot, got)
+					}
+				}
+				if !noticeByID(t, m, id).started.IsZero() {
+					t.Fatal("the notice expired while being read")
+				}
+				if mouse {
+					m, _ = click(m, slot)
+				} else {
+					m, _ = update(m, special(tea.KeyEnter))
+				}
+				for i := 8; i >= -1; i-- {
+					cards := m.notification.overlays
+					want := "Older error"
+					if i >= 0 {
+						want = fmt.Sprintf("New error %d", i)
+					}
+					if len(cards) == 0 || !strings.Contains(cards[0].Content, want) {
+						t.Fatalf("missing queued error %q", want)
+					}
+					m, _ = click(m, findTarget(t, m, fmt.Sprintf("notification.close.%d", cards[0].itemID)))
+				}
+				if len(m.notification.items) != 0 {
+					t.Fatal("closing each error left records")
+				}
+			})
+		}
+	}
+}
+
+func TestNewErrorDoesNotInterruptReadingDetail(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {40, 13}} {
+		m := noticeModel()
+		m.width, m.height = size[0], size[1]
+		id := publishNotice(&m, "first", "error", strings.Repeat("Detailed diagnostic line.\n", 50)+"Last line")
+		m, _ = click(m, findTarget(t, m, fmt.Sprintf("notification.details.%d", id)))
+		m, _ = update(m, special(tea.KeyEnd))
+		bounds, offset := m.notification.panel.bounds, m.notification.panel.viewport.YOffset()
+		publishNotice(&m, "second", "error", "Incoming failure")
+		panel := m.notification.panel
+		if panel.detailID != id || offset == 0 || panel.viewport.YOffset() != offset || panel.bounds != bounds {
+			t.Fatalf("%v: incoming failure displaced the detail or scroll position", size)
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		if len(m.notification.items) != 2 || !strings.Contains(m.notification.overlays[0].Content, "Incoming failure") {
+			t.Fatal("the new error did not surface after leaving details")
+		}
 	}
 }

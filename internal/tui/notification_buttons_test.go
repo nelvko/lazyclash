@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -74,11 +75,7 @@ func TestNotificationButtonsKeepTheirBoundsAndMessageWhenFocused(t *testing.T) {
 								marker = " ›"
 							}
 							face := strings.TrimPrefix(painted, marker)
-							padded := strings.HasSuffix(face, " ")
-							if plain && o.Hover == hit.ID && (strings.Contains(face, "×") || strings.Contains(face, "⋯")) {
-								padded = face == "[×]" || face == "[⋯]"
-							}
-							if !strings.HasPrefix(painted, marker) || !padded || strings.TrimSpace(face) == "" {
+							if !strings.HasPrefix(painted, marker) || !strings.HasSuffix(face, " ") || strings.TrimSpace(face) == "" {
 								t.Fatalf("toast button hit lost its marker, label, or padding: %q", painted)
 							}
 						}
@@ -94,14 +91,14 @@ func TestNotificationButtonsKeepTheirBoundsAndMessageWhenFocused(t *testing.T) {
 	}
 }
 
-func TestNotificationDetailsUsesIconHoverOnlyForCompactLabel(t *testing.T) {
+func TestNotificationDetailsKeepsItsLabelOnHover(t *testing.T) {
 	item := notificationItem{ID: 1, Kind: "done", Message: strings.Repeat("Long message. ", 16)}
 	for _, tc := range []struct {
 		width int
 		want  string
 	}{
 		{54, "Details"},
-		{16, "[⋯]"},
+		{16, "⋯"},
 	} {
 		o := dashboardOptions{Locale: i18n.New(i18n.English), PlainButtons: true, Hover: "notification.details.1"}
 		card := notificationCard(item, o, tc.width, 2, true)
@@ -118,35 +115,95 @@ func TestNotificationDetailsUsesIconHoverOnlyForCompactLabel(t *testing.T) {
 	}
 }
 
-func TestNotificationPanelTabMovesMarkerWithoutMovingButtons(t *testing.T) {
-	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, size := range [][2]int{{80, 24}, {32, 12}} {
-			for _, plain := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/%dx%d/plain=%v", language, size[0], size[1], plain), func(t *testing.T) {
-					items := []notificationItem{{ID: 1, Kind: "done", Message: "Saved.", Details: strings.Repeat("Diagnostic line.\n", 24)}}
-					var panel notificationPanel
-					panel.show(0)
-					_, before := panel.render(items, size[0], size[1], i18n.New(language), plain)
-					panel.key(special(tea.KeyTab))
-					if panel.actions[panel.focus].ID != "notification.panel.dismiss.1" {
-						t.Fatal("Tab did not move to Close")
+func TestNotificationCloseOnlyBoldsItsGlyphOnHover(t *testing.T) {
+	for _, kind := range []string{"done", "error", "warning", "info", "working"} {
+		for _, size := range [][2]int{{139, 38}, {40, 24}} {
+			for _, surface := range []string{"toast", "detail"} {
+				t.Run(fmt.Sprintf("%s/%dx%d/%s", kind, size[0], size[1], surface), func(t *testing.T) {
+					m := profileNavigationModel(size[0], size[1])
+					m.noColor, m.colorProfile = false, colorprofile.TrueColor
+					m.notification.source = m.notificationSource()
+					m.notification.publish(notificationItem{Kind: kind, Message: "Test result"}, -1)
+					id := m.notification.nextID
+					control := fmt.Sprintf("notification.close.%d", id)
+					if surface == "detail" {
+						m.openNotifications(id)
+						control = fmt.Sprintf("notification.panel.dismiss.%d", id)
 					}
-					screen, after := panel.render(items, size[0], size[1], i18n.New(language), plain)
-					for index, target := range after {
-						if target != before[index] {
-							t.Fatalf("notification button moved after Tab: before=%+v after=%+v", before[index], target)
-						}
-						x, y := target.X-panel.bounds.X, target.Y-panel.bounds.Y
-						painted := ansi.Strip(ansi.Cut(strings.Split(screen, "\n")[y], x, x+target.W))
-						if target.ID == "notification.panel.dismiss.1" && !strings.HasPrefix(painted, " › ") {
-							t.Fatalf("focused Close button lost its separate gutter: %q", painted)
-						}
-						if action := panel.mouse(tea.MouseClickMsg{X: target.X + target.W - 1, Y: target.Y, Button: tea.MouseLeft}); action != target.ID {
-							t.Fatalf("button's final painted cell did not activate %s: %q", target.ID, action)
-						}
+					m.layout()
+					count := len(m.notification.items)
+					m = clickHoveredNotificationControl(t, m, control, "×", notificationPaint(kind).background)
+					if len(m.notification.items) != count-1 {
+						t.Fatal("clicking Close should dismiss one notification")
 					}
 				})
 			}
 		}
 	}
+}
+
+func TestNotificationDetailsAndCancelHover(t *testing.T) {
+	for _, width := range []int{139, 40, 24} {
+		for _, action := range []string{"details", "cancel"} {
+			t.Run(fmt.Sprintf("%d/%s", width, action), func(t *testing.T) {
+				m := profileNavigationModel(width, 24)
+				m.noColor, m.colorProfile = false, colorprofile.TrueColor
+				m.locale = i18n.New(i18n.Chinese)
+				if width == 24 {
+					m.locale = i18n.New(i18n.English)
+				}
+				ctx := m.newJob("action")
+				t.Cleanup(m.cancel)
+				m.notification.source = m.notificationSource()
+				m.notification.publish(notificationItem{Kind: "working", Operation: m.notification.operation.ID,
+					Message: strings.Repeat("Waiting for download. ", 160)}, -1)
+				id := m.notification.nextID
+				control := fmt.Sprintf("notification.%s.%d", action, id)
+				m.layout()
+				label := strings.Trim(m.tr("notification."+action), "[]")
+				if width == 24 && action == "details" {
+					label = "⋯"
+				}
+				m = clickHoveredNotificationControl(t, m, control, label, noticeSlate)
+				if action == "details" && m.notification.panel.detailID != id || action == "cancel" && ctx.Err() == nil {
+					t.Fatalf("click did not activate %s", control)
+				}
+			})
+		}
+	}
+}
+
+func clickHoveredNotificationControl(t *testing.T, m Model, control, label, background string) Model {
+	t.Helper()
+	hit := findTarget(t, m, control)
+	before := themeViewCells(m)
+	focus, detail := m.focus, m.notification.panel.detailID
+	m, _ = update(m, tea.MouseMotionMsg{X: hit.X + hit.W - 2, Y: hit.Y})
+	if findTarget(t, m, control) != hit || focus != m.focus || detail != m.notification.panel.detailID {
+		t.Fatal("hover moved the target or keyboard focus")
+	}
+	hovered := themeViewCells(m)
+	m, _ = update(m, tea.MouseMotionMsg{X: 0, Y: m.height - 1})
+	away := themeViewCells(m)
+	var painted strings.Builder
+	for col := hit.X; col < hit.X+hit.W; col++ {
+		old, active := before.CellAt(col, hit.Y), hovered.CellAt(col, hit.Y)
+		want := old.Style
+		if old.Width == 0 {
+			continue // Continuation cell of a wide glyph.
+		}
+		if strings.TrimSpace(old.Content) != "" && old.Content != "›" {
+			painted.WriteString(old.Content)
+			want.Attrs |= uv.AttrBold
+		}
+		expectThemeColor(t, "notification action background", active.Style.Bg, background)
+		if old.Content != active.Content || !active.Style.Equal(&want) || !away.CellAt(col, hit.Y).Style.Equal(&old.Style) {
+			t.Fatalf("unexpected hover style at %d,%d for %q: got %+v, want %+v", col, hit.Y, old.Content, active.Style, want)
+		}
+	}
+	if painted.String() != label {
+		t.Fatalf("expected %q within %s, got %q", label, control, painted.String())
+	}
+	m, _ = click(m, hit)
+	return m
 }

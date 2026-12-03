@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -504,26 +505,16 @@ func TestProxiesGroupIssuesCountOnlyAcceptedResultsFromThisRun(t *testing.T) {
 		m.acceptProxyDelay(msg)
 		m.acceptProxyDelay(msg) // duplicate delivery must count once
 	}
-	want := m.tr("proxies.test.summary", "PROXY", 2, 1, 2)
-	if len(m.notification.items) != 1 || m.notification.items[0].Message != want || !m.notification.items[0].Silent {
-		t.Fatalf("expected one quiet group summary %q, got %+v", want, m.notification.items)
-	}
-	original := m.notification.items[0]
-	m.testProxyNode("PROXY", "HK 01")
-	m.acceptProxyNodeDelay(proxyNodeTestMessage(t, m, "PROXY", "HK 01", 60))
-	m.testProxyGroup()
-	m.testProxyGroup() // Cancel the retry before it produces a result.
-	if len(m.notification.items) != 1 || m.notification.items[0] != original {
-		t.Fatal("a single-node retry or canceled run changed the last group summary")
+	if m.proxies.timeouts != 1 || m.proxies.failures != 2 || len(m.notification.items) != 0 {
+		t.Fatalf("unexpected issue counts or mixed-result notification: %+v", m.notification.items)
 	}
 	m.testProxyGroup()
 	m.acceptProxyDelay(stale)
 	for _, node := range m.snapshot.Groups[0].All {
 		m.acceptProxyDelay(proxyTestMessage(m, "PROXY", node, 55))
 	}
-	want = m.tr("proxies.test.summary", "PROXY", 7, 0, 0)
-	if len(m.notification.items) != 1 || m.notification.items[0].Message != want {
-		t.Fatalf("second run did not replace the summary with %q: %+v", want, m.notification.items)
+	if len(m.notification.items) != 0 {
+		t.Fatalf("successful retry produced a notification: %+v", m.notification.items)
 	}
 }
 
@@ -553,16 +544,22 @@ func TestProxyGroupToastRequiresAnIssueForEveryTestedNode(t *testing.T) {
 				}
 				m.acceptProxyDelay(msg)
 			}
-			if len(m.notification.items) != 1 {
-				t.Fatalf("expected a single summary, got %+v", m.notification.items)
+			if tc.want == "" {
+				if len(m.notification.items) != 0 {
+					t.Fatalf("unwanted summary: %+v", m.notification.items)
+				}
+				return
 			}
-			want := tc.want
-			if want != "" {
-				want = m.tr("proxies.test.no_latency", group.Name) + "\n" + want
+			want := m.tr("proxies.test.no_latency", group.Name) + "\n" + tc.want
+			if len(m.notification.items) != 1 || m.notification.items[0].Message != want {
+				t.Fatalf("want %q, got %+v", want, m.notification.items)
 			}
+			m.layout()
+			m.syncNotificationTimers(time.Now())
 			item := m.notification.items[0]
-			if item.toastMessage != want || item.Silent != (want == "") {
-				t.Fatalf("toast %q, silent=%t; expected %q", item.toastMessage, item.Silent, want)
+			m.expireNotification(notificationExpiredMsg{id: item.ID, generation: item.generation})
+			if len(m.notification.items) != 0 {
+				t.Fatal("expired group test persisted")
 			}
 		})
 	}

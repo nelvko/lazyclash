@@ -36,7 +36,7 @@ type notificationItem struct {
 	Critical                             bool
 	Silent                               bool
 	standaloneFailure                    bool
-	toastMessage                         string // Brief overlay text for a retained panel summary.
+	groupTestIssues                      bool
 	showAfter                            time.Time
 	generation                           uint64
 	remaining                            time.Duration
@@ -53,19 +53,22 @@ type notificationSource struct {
 }
 
 type notificationState struct {
-	source                notificationSource
-	operation             notificationOperation
-	items                 []notificationItem
-	nextID, nextOperation uint64
-	dismissedOperation    uint64
-	generation            uint64
-	details               string
-	critical              bool
-	warning               bool
-	retainDialog          bool
-	overlays              []notificationOverlay
-	panel                 notificationPanel
-	restoreFocus          string
+	source                    notificationSource
+	operation                 notificationOperation
+	items                     []notificationItem
+	nextID, nextOperation     uint64
+	dismissedOperation        uint64
+	generation                uint64
+	details                   string
+	critical                  bool
+	warning                   bool
+	retainDialog              bool
+	overlays                  []notificationOverlay
+	panel                     notificationPanel
+	pointerID                 uint64
+	layoutWidth, layoutHeight int
+	layoutPage                string
+	restoreFocus              string
 }
 
 func (m *Model) notificationSource() notificationSource {
@@ -161,20 +164,6 @@ func (m *Model) syncNotification() {
 	n.publish(item, index)
 }
 
-// Keep the latest summary for each resource in the notification panel.
-func (n *notificationState) recordLatestSummary(key, page, message, toastMessage string) {
-	index := slices.IndexFunc(n.items, func(item notificationItem) bool { return item.Key == key })
-	n.nextOperation++
-	item := notificationItem{
-		Operation: n.nextOperation, Key: key, Page: page, Message: message, Kind: "info",
-		Silent: toastMessage == "", toastMessage: toastMessage,
-	}
-	if !item.Silent {
-		item.remaining = 4 * time.Second
-	}
-	n.publish(item, index)
-}
-
 // Pointer input must reconcile an open panel, toast visibility and notification timers.
 func (n *notificationState) needsMouseUpdate() bool {
 	return n.panel.open || slices.ContainsFunc(n.items, func(item notificationItem) bool {
@@ -206,7 +195,7 @@ func (n *notificationState) publish(item notificationItem, index int) {
 	} else {
 		item.ID = n.items[index].ID
 		// A new operation brings the replacement to the latest position.
-		if n.items[index].Operation != item.Operation {
+		if n.items[index].Operation != item.Operation || item.Kind == "error" && n.items[index].Kind != "error" {
 			n.items = append(append(n.items[:index:index], n.items[index+1:]...), item)
 		} else {
 			n.items[index] = item
@@ -226,6 +215,9 @@ func (m *Model) syncNotificationTimers(now time.Time) tea.Cmd {
 		for _, id := range overlay.IDs {
 			visible[id] = true
 		}
+	}
+	if held := m.heldNotification(); held != nil {
+		delete(visible, held.itemID)
 	}
 	obscured := m.notificationsObscured()
 	var commands []tea.Cmd
@@ -277,21 +269,13 @@ func (m *Model) dismissNotificationID(id uint64) {
 		if item.ID != id {
 			continue
 		}
-		// Expiry and the corner close button hide the preview. Closing the
-		// summary in the panel removes the record itself.
-		if item.toastMessage != "" && !n.panel.open {
-			n.items[i].Silent = true
-			n.items[i].remaining = 0
-			n.items[i].started = time.Time{}
-			break
-		}
 		n.items = append(n.items[:i:i], n.items[i+1:]...)
 		if n.panel.open {
 			switch {
 			case len(n.items) == 0:
 				m.notificationAction("notification.panel.close")
 			case n.panel.detailID == id:
-				m.notificationAction(n.panel.backAction())
+				m.notificationAction("notification.panel.close")
 			}
 		}
 		if item.Operation == n.operation.ID {
@@ -340,7 +324,7 @@ func (m *Model) restoreNotificationFocus() {
 func (m *Model) openNotifications(id uint64) {
 	n := &m.notification
 	for _, item := range n.items {
-		if id == 0 || item.ID == id {
+		if item.ID == id {
 			if !n.panel.open && !strings.HasPrefix(m.focus, "notification.") {
 				n.restoreFocus = m.focus
 			}
@@ -369,15 +353,11 @@ func (m *Model) notificationAction(action string) bool {
 		return true
 	}
 	switch action {
-	case "notification.expand":
-		m.openNotifications(0)
 	case "notification.panel.close":
 		n.panel.dismiss()
 		m.restoreNotificationFocus()
-	case "notification.panel.back":
-		n.panel.show(0)
 	default:
-		for _, prefix := range []string{"notification.close.", "notification.details.", "notification.panel.dismiss.", "notification.panel.details."} {
+		for _, prefix := range []string{"notification.close.", "notification.details.", "notification.panel.dismiss."} {
 			if !strings.HasPrefix(action, prefix) {
 				continue
 			}
@@ -404,6 +384,25 @@ func (m *Model) monochrome() bool {
 	return m.noColor || m.colorProfile == colorprofile.ASCII || m.colorProfile == colorprofile.NoTTY
 }
 
+func (m *Model) heldNotification() *notificationOverlay {
+	n := &m.notification
+	if m.width != n.layoutWidth || m.height != n.layoutHeight || m.page != n.layoutPage {
+		return nil
+	}
+	for i := range n.overlays {
+		card := &n.overlays[i]
+		if slices.ContainsFunc(card.Targets, func(target hitRegion) bool { return target.ID == m.focus }) {
+			return card
+		}
+	}
+	for i := range n.overlays {
+		if n.overlays[i].itemID == n.pointerID {
+			return &n.overlays[i]
+		}
+	}
+	return nil
+}
+
 func (m *Model) dashboardOptions() dashboardOptions {
 	items := m.notification.items
 	if m.notificationsObscured() {
@@ -417,6 +416,7 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		}
 	}
 	o := dashboardOptions{settingsTab: m.settingsTab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden || m.wizard.open || m.wizard.networkOpen, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible(), BodyRange: m.page == "proxies" && m.proxiesReady() && !m.proxiesDirect() && m.hasExpandedProxyGroups()}
+	o.heldNotice = m.heldNotification()
 	o.Snapshot = m.snapshot
 	if m.page == "profiles" {
 		o.StateUnavailable = !m.snapshotReady || m.snapshotStale

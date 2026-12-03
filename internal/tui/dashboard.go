@@ -54,6 +54,7 @@ type dashboardOptions struct {
 	Scroll                          int
 	Dim                             bool
 	Message, Failure                string
+	heldNotice                      *notificationOverlay
 	Notifications                   []notificationItem
 	Spinner                         string
 	Help                            string

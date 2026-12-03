@@ -22,33 +22,33 @@ const proxyLocatePrefix = "proxies.locate."
 // The adaptive grouped list uses the shell's scrolling and hit regions rather
 // than a second viewport.
 type proxiesState struct {
-	search                     textinput.Model
-	editing                    bool
-	searchReturn               *proxySearchReturn
-	searchCollapsed            map[string]bool
-	expanded                   map[string]bool
-	rootOpenScroll             map[string]int
-	activeGroup                string
-	sorts                      map[string]string
-	order                      map[string][]string
-	history                    []proxyLocation
-	directReturn               *proxyDirectReturn
-	source                     string
-	mode                       string
-	results                    map[string]proxyMeasurement
-	generation                 uint64
-	testing                    bool
-	cancel                     context.CancelFunc
-	testCtx                    context.Context
-	queue                      []proxyTestTarget
-	inflight                   map[string]bool
-	inflightPaths              map[string]string
-	nodeTests                  proxyNodeTests
-	completed, total           int
-	passed, timeouts, failures int
-	testGroup                  string
-	canceledVisible            bool
-	pendingGroup, pendingNode  string
+	search                    textinput.Model
+	editing                   bool
+	searchReturn              *proxySearchReturn
+	searchCollapsed           map[string]bool
+	expanded                  map[string]bool
+	rootOpenScroll            map[string]int
+	activeGroup               string
+	sorts                     map[string]string
+	order                     map[string][]string
+	history                   []proxyLocation
+	directReturn              *proxyDirectReturn
+	source                    string
+	mode                      string
+	results                   map[string]proxyMeasurement
+	generation                uint64
+	testing                   bool
+	cancel                    context.CancelFunc
+	testCtx                   context.Context
+	queue                     []proxyTestTarget
+	inflight                  map[string]bool
+	inflightPaths             map[string]string
+	nodeTests                 proxyNodeTests
+	completed, total          int
+	timeouts, failures        int
+	testGroup                 string
+	canceledVisible           bool
+	pendingGroup, pendingNode string
 }
 
 type proxyLocation struct {
@@ -1130,7 +1130,7 @@ func (m *Model) testProxyGroup() tea.Cmd {
 	m.proxies.inflight = make(map[string]bool)
 	m.proxies.inflightPaths = make(map[string]string)
 	m.proxies.total, m.proxies.completed = len(m.proxies.queue), 0
-	m.proxies.passed, m.proxies.timeouts, m.proxies.failures = 0, 0, 0
+	m.proxies.timeouts, m.proxies.failures = 0, 0
 	m.proxies.testGroup = g.Name
 	m.proxies.testing = true
 	var commands []tea.Cmd
@@ -1182,8 +1182,6 @@ func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
 		}
 		m.proxies.results[key] = proxyMeasurement{result: msg.result, path: msg.target.path}
 		switch msg.result.State {
-		case "success":
-			m.proxies.passed++
 		case "timeout":
 			m.proxies.timeouts++
 		case "failed":
@@ -1202,28 +1200,35 @@ func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
 			m.proxies.cancel()
 			m.proxies.cancel = nil
 		}
-		m.recordProxyTestSummary()
+		m.notifyProxyTestIssues()
 	}
 	return nil
 }
 
-func (m *Model) recordProxyTestSummary() {
+func (m *Model) notifyProxyTestIssues() {
 	p := &m.proxies
-	group := clean(p.testGroup)
-	summary := m.tr("proxies.test.summary", group, p.passed, p.timeouts, p.failures)
-	toast := ""
-	if p.total > 0 && p.timeouts+p.failures == p.total {
-		var issues []string
-		if p.timeouts > 0 {
-			issues = append(issues, m.tr("proxies.test.timeouts", p.timeouts))
-		}
-		if p.failures > 0 {
-			issues = append(issues, m.tr("proxies.test.failures", p.failures))
-		}
-		toast = m.tr("proxies.test.no_latency", group) + "\n" + strings.Join(issues, " · ")
-	}
 	key := notificationKey("proxy.group-test", m.snapshot.Applied+"\x00"+p.testGroup)
-	m.notification.recordLatestSummary(key, "proxies", summary, toast)
+	n := &m.notification
+	index := slices.IndexFunc(n.items, func(item notificationItem) bool { return item.Key == key })
+	if p.total == 0 || p.timeouts+p.failures != p.total {
+		if index >= 0 {
+			m.dismissNotificationID(n.items[index].ID)
+		}
+		return
+	}
+	var issues []string
+	if p.timeouts > 0 {
+		issues = append(issues, m.tr("proxies.test.timeouts", p.timeouts))
+	}
+	if p.failures > 0 {
+		issues = append(issues, m.tr("proxies.test.failures", p.failures))
+	}
+	n.nextOperation++
+	n.publish(notificationItem{
+		Operation: n.nextOperation, Key: key, Page: "proxies", Kind: "info", groupTestIssues: true,
+		Message:   m.tr("proxies.test.no_latency", clean(p.testGroup)) + "\n" + strings.Join(issues, " · "),
+		remaining: 4 * time.Second,
+	}, index)
 }
 
 func (m *Model) showProxyTestCanceled() tea.Cmd {

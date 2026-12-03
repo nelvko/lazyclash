@@ -28,6 +28,15 @@ func TestSubscriptionToolbarLeavesRoomForUpdateNotifications(t *testing.T) {
 					t.Fatalf("expected one %s notification", item.Kind)
 				}
 				card := m.notification.overlays[0]
+				if m.busy && size[0] == 139 && card.Bounds.Y != 1 {
+					t.Errorf("the progress card beside the address field begins on row %d, want 1", card.Bounds.Y)
+				}
+				if !m.busy && (size[0] == 139 || size[0] == 40) {
+					field, create := findTarget(t, m, "profiles.url"), findTarget(t, m, "profiles.create")
+					if wantY := max(field.Y+field.H, create.Y+create.H); card.Bounds.Y != wantY {
+						t.Errorf("the report should begin directly below the toolbar on row %d, got %d", wantY, card.Bounds.Y)
+					}
+				}
 				rows := strings.Split(ansi.Strip(card.Content), "\n")
 				if len(card.IDs) != 1 || hasAction(card.Targets, "notification.details.1") ||
 					strings.TrimSpace(rows[0]+rows[len(rows)-1]) != "" {
@@ -50,6 +59,17 @@ func TestSubscriptionToolbarLeavesRoomForUpdateNotifications(t *testing.T) {
 	}
 }
 
+func TestShortSubscriptionNoticeStaysAboveToolbarWithTopMargin(t *testing.T) {
+	m := profileNavigationModel(80, 24)
+	m.locale = i18n.New(i18n.Chinese)
+	m.notification.items = []notificationItem{{ID: 1, Kind: "done", Message: "已更新"}}
+	m.layout()
+	cards := m.notification.overlays
+	if len(cards) != 1 || cards[0].Bounds.Y != 1 || len(cards[0].IDs) != 1 {
+		t.Fatalf("a short confirmation belongs in the header with one row of margin: %+v", cards)
+	}
+}
+
 func TestSubscriptionNoticePrefersCompleteTextWhenOnlyTwoRowsFit(t *testing.T) {
 	o := dashboardOptions{Page: "profiles", Width: 90, Height: 9, Locale: i18n.New(i18n.English),
 		Notifications: []notificationItem{{ID: 1, Kind: "error", Message: "Refresh failed", Details: "Connection timed out"}}}
@@ -57,7 +77,7 @@ func TestSubscriptionNoticePrefersCompleteTextWhenOnlyTwoRowsFit(t *testing.T) {
 	// Two rows above the toolbar, one below it and none beside it.
 	o.BodyTargets = []hitRegion{{ID: "profiles.url", W: g.width, H: dashboardContentBottom(o) - g.y - 1}}
 	cards := notificationLayout(o)
-	if len(cards) != 1 || cards[0].Bounds.H != 2 || len(cards[0].IDs) != 1 ||
+	if len(cards) != 1 || cards[0].Bounds.Y != 0 || cards[0].Bounds.H != 2 || len(cards[0].IDs) != 1 ||
 		!strings.Contains(ansi.Strip(cards[0].Content), "Connection timed out") {
 		t.Fatalf("the two-line report was folded despite fitting above the toolbar: %+v", cards)
 	}

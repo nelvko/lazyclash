@@ -59,7 +59,7 @@ func themeSample(name string) Model {
 	case "notification-progress":
 		m.busy = true
 		m.message = "Fetching and validating configuration…"
-	case "notification-stack", "notification-list", "notification-details", "notification-details-end", "notification-profile-error":
+	case "notification-stack", "notification-details", "notification-details-end", "notification-profile-error":
 		m.locale = i18n.New(i18n.English)
 		m.page, m.focus = "overview", "card.profiles"
 		m.notification.items = []notificationItem{
@@ -67,9 +67,7 @@ func themeSample(name string) Model {
 			{ID: 2, Page: "profiles", Context: "Update subscription", Kind: "error", Message: "Subscription download timed out. Check your connection and retry.", Details: "Download failed: connection timeout.\nThe saved subscription remains available."},
 			{ID: 3, Page: "overview", Context: "Start service", Kind: "error", Message: "Could not start Mihomo. Check the service and retry.", Details: "Start failed: the user service manager could not confirm that Mihomo is ready.\n" + strings.Repeat("A bounded notification viewport retains full diagnostic paragraphs.\n", 24) + "End of full diagnostic."},
 		}
-		if name == "notification-list" {
-			m.notification.panel.show(0)
-		} else if name == "notification-details" || name == "notification-details-end" {
+		if name == "notification-details" || name == "notification-details-end" {
 			m.notification.panel.show(3)
 		} else if name == "notification-profile-error" {
 			m.snapshot.Installed = true
@@ -143,7 +141,7 @@ func themeSample(name string) Model {
 }
 
 func TestMarianaPagesAcrossSizesAndProfiles(t *testing.T) {
-	names := []string{"overview-empty", "overview-running", "overview-stopped", "sidebar-focus", "sidebar-hover", "core", "version-input", "input-error", "network", "confirm", "installing", "disabled", "success", "failure", "notification-success", "notification-error", "notification-progress", "notification-stack", "notification-list", "notification-details", "notification-profile-error", "notification-profile-validation"}
+	names := []string{"overview-empty", "overview-running", "overview-stopped", "sidebar-focus", "sidebar-hover", "core", "version-input", "input-error", "network", "confirm", "installing", "disabled", "success", "failure", "notification-success", "notification-error", "notification-progress", "notification-stack", "notification-details", "notification-profile-error", "notification-profile-validation"}
 	for _, name := range names {
 		for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}, {120, 18}, {20, 7}} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
@@ -273,13 +271,11 @@ func TestExportMarianaViews(t *testing.T) {
 		{"notification-progress", 80, 24, colorprofile.TrueColor},
 		{"notification-error", 80, 24, colorprofile.ASCII},
 		{"notification-stack", 160, 45, colorprofile.TrueColor},
-		{"notification-stack", 120, 32, colorprofile.TrueColor},
 		{"notification-stack", 80, 24, colorprofile.TrueColor},
-		{"notification-stack", 60, 20, colorprofile.TrueColor},
 		{"notification-stack", 120, 18, colorprofile.TrueColor},
 		{"notification-stack", 80, 24, colorprofile.ASCII},
-		{"notification-list", 120, 32, colorprofile.TrueColor},
-		{"notification-list", 60, 20, colorprofile.TrueColor},
+		{"notification-stack", 120, 32, colorprofile.TrueColor},
+		{"notification-stack", 60, 20, colorprofile.TrueColor},
 		{"notification-details", 120, 32, colorprofile.TrueColor},
 		{"notification-details-end", 120, 32, colorprofile.TrueColor},
 		{"notification-profile-error", 120, 32, colorprofile.TrueColor},

@@ -3,39 +3,17 @@ package tui
 import (
 	"slices"
 	"strings"
-
-	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 func (m *Model) notificationContextHelp() string {
 	action := "details"
 	switch {
-	case m.focus == "notification.expand":
-		return m.tr("notification.hints.list") + " · " + m.tr("notification.hints.overflowControls")
 	case strings.HasPrefix(m.focus, "notification.close."):
 		action = "dismiss"
 	case strings.HasPrefix(m.focus, "notification.cancel."):
 		action = "cancel"
 	}
 	return m.tr("notification.hints."+action) + " · " + m.tr("notification.hints.controls")
-}
-
-func (p notificationPanel) contextHelp(locale i18n.Localizer) string {
-	if p.detailID != 0 {
-		return locale.T("notification.hints.detail")
-	}
-	focused, visible := p.focusedAction()
-	if !visible {
-		return locale.T("notification.hints.empty")
-	}
-	action := "details"
-	id := focused.ID
-	if strings.HasPrefix(id, "notification.panel.dismiss.") {
-		action = "dismiss"
-	} else if strings.HasPrefix(id, "notification.cancel.") {
-		action = "cancel"
-	}
-	return locale.T("notification.hints."+action) + " · " + locale.T("notification.hints.listControls")
 }
 
 func (m *Model) portsContextHelp() string {

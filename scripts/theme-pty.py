@@ -109,33 +109,6 @@ def check_card_hints(terminal):
         raise AssertionError("An Escape hint still occupies a card row\n" + terminal.screen.text())
 
 
-def list_cards(terminal, underlying, minimum=1):
-    """Locate controls in the current viewport, including on colorless terminals."""
-    terminal.wait("Notifications")
-    terminal.wait(underlying)
-    settle(terminal)
-    check_card_hints(terminal)
-    screen = terminal.screen
-    lines = screen.text().splitlines()
-    heading = next((y for y, line in enumerate(lines[:5]) if "Notifications" in line), -1)
-    if heading < 0:
-        raise AssertionError("Missing anchored notification list\n" + screen.text())
-    left = SMOKE.cell_width(lines[heading].split("Notifications")[0])
-    cards = []
-    for y in range(heading + 1, screen.rows - 1):
-        row = screen.cells[y]
-        if "×" not in row[left:]:
-            continue
-        close = max(x for x in range(left, screen.columns) if row[x] == "×")
-        content = "".join(row[left:close])
-        if not any(mark in content for mark in ("!", "✓")):
-            raise AssertionError("Missing status marker on notification row\n" + screen.text())
-        cards.append((close, y))
-    if len(cards) < minimum or len({x for x, _ in cards}) != 1:
-        raise AssertionError("Expected independent right-aligned notification controls\n" + screen.text())
-    return cards
-
-
 def error_corner(terminal):
     """Read wrapped lines from the marked error, excluding the underlying page and close icon."""
     settle(terminal)
@@ -158,6 +131,15 @@ def error_corner(terminal):
 def click_close(terminal, point):
     x, y = point
     terminal.key(f"\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m".encode())
+
+
+def focus_notice(terminal, hint):
+    for _ in range(100):
+        settle(terminal)
+        if hint in terminal.screen.text().splitlines()[-1]:
+            return
+        terminal.key(b"\t")
+    raise AssertionError("Notification action unreachable with Tab: " + hint + "\n" + terminal.screen.text())
 
 
 def empty_shortcut(terminal, underlying):
@@ -189,117 +171,33 @@ def exercise_notifications(terminal, output, profile):
             raise AssertionError("Missing self-contained error message for " + context + "\n" + screen)
     if "Error · Settings" in screen or "Details" in screen:
         raise AssertionError("A complete error with a repeated cause added a title or details\n" + screen)
-    if screen.index("Start service:") >= screen.index("Restart service:"):
-        raise AssertionError("Independent failures are out of order")
-    deadline = time.monotonic() + 5.2
-    while time.monotonic() < deadline:
-        terminal.read()
-    terminal.wait("Start service")
-    terminal.wait("Restart service")
+    if screen.index("Restart service:") >= screen.index("Start service:"):
+        raise AssertionError("Newest error did not appear first")
     terminal.key(b"x")
-    terminal.wait("more")
-    terminal.wait("Expand")
-    screen = terminal.screen.text().splitlines()
-    restart_y = next(i for i, line in enumerate(screen) if "Restart service" in line)
-    stop_y = next(i for i, line in enumerate(screen) if "Stop service" in line)
-    if restart_y >= stop_y:
-        raise AssertionError("visible notifications are not ordered oldest first")
-    save_screen(terminal, output, profile, "notification-overflow")
-
-    terminal.click_text("Expand")
-    list_cards(terminal, "General", minimum=2)
-    terminal.click_text("Proxies")  # Outside click collapses without opening that page.
-    terminal.wait_absent("Notifications")
-    terminal.wait("General")
-    terminal.key(b"\x0e")
-    list_cards(terminal, "General", minimum=2)
-    terminal.key(b"\x0e")
-    terminal.wait_absent("Notifications")
-    terminal.click_text("Expand")
-    list_cards(terminal, "General", minimum=2)
-    for context in ("Start service", "Restart service", "Stop service"):
-        terminal.wait(context)
-    save_screen(terminal, output, profile, "notification-list")
-    cards = list_cards(terminal, "General", minimum=3)
-    for (_, y), context in zip(cards, ("Start service", "Restart service", "Stop service")):
-        row = "".join(terminal.screen.cells[y])
-        if context + ": " + error not in row:
-            raise AssertionError("Operation and close control must share the same card\n" + row)
-    if "Details" in terminal.screen.text() or "Error ·" in terminal.screen.text():
-        raise AssertionError("A readable error card has a redundant control or title")
-    click_close(terminal, cards[0])
-    terminal.wait_absent("Start service:")
-    terminal.wait("Restart service:")
     terminal.wait("Stop service:")
-    terminal.key(b"\x1b")
-    terminal.wait_absent("Notifications")
-    for columns, rows in SIZES:
-        terminal.resize(columns, rows)
-        # A resized emulator initially contains cropped cells from the old
-        # frame. Wait for complete new geometry without assuming one-line text.
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            terminal.read()
-            screen = terminal.screen.text().splitlines()
-            if (not terminal.screen.synchronized
-                    and any("Stop service:" in line for line in screen)
-                    and screen[-1].find("q Quit") == columns - 8):
-                break
-        else:
-            raise AssertionError("notification resize did not finish rendering")
-        error_y = next(i for i, line in enumerate(screen) if "Stop service:" in line)
-        if error_y > 8 or any("Stop service:" in line for line in screen[-2:]):
-            raise AssertionError("Toast is not in the upper-right corner")
-        save_screen(terminal, output, profile, "notification-%sx%s" % (columns, rows))
-
-    terminal.key(b"s")
-    terminal.wait("Start service")
-    terminal.resize(40, 24)
-    terminal.key(b"3")
-    terminal.wait("Expand")
-    terminal.key(b"\x0e")  # Ctrl+N opens the bounded collection from any page.
-    list_cards(terminal, "Profiles")
-    terminal.resize(40, 13)  # Put the third card’s controls below the stack viewport.
-    cards = list_cards(terminal, "Profiles")
-    if len(cards) >= 3:
-        raise AssertionError("Expected the final card below the stack viewport\n" + terminal.screen.text())
-    terminal.wait("Restart ser")
-    x, y = cards[0]
-    for _ in range(8):
-        terminal.key(f"\x1b[<65;{x+1};{y+1}M".encode())
-        cards = list_cards(terminal, "Profiles")
-        if "Start service" in "".join(terminal.screen.cells[cards[-1][1]]):
-            break
-    else:
-        raise AssertionError("Wheel did not reveal the final error card\n" + terminal.screen.text())
-    click_close(terminal, cards[-1])
-    terminal.wait_absent("Start servi")
-    terminal.key(b"\x1b[H")
-    terminal.wait("Restart ser")
-    terminal.key(b"x")
-    terminal.wait_absent("Restart ser")
-    terminal.key(b"\x1b")
-    terminal.wait_absent("Notifications")
-    terminal.resize(40, 24)
-    # The input may leave just a single row above the Profiles page. On
-    # Settings the same message has room to wrap and must be readable at once.
-    terminal.key(b"7")
-    terminal.wait("Settings")
-    terminal.wait("Stop service")
-    close, lines = error_corner(terminal)
-    if "Stop service: " + error not in " ".join(" ".join(lines).split()) or "Details" in terminal.screen.text():
-        raise AssertionError("Short error should wrap in place without Details\n" + terminal.screen.text())
-    save_screen(terminal, output, profile, "notification-wrapped-40x24")
-    click_close(terminal, close)
-    terminal.wait_absent("Stop service")
-    empty_shortcut(terminal, "Settings")
-    terminal.resize(120, 32)
-    terminal.key(b"s")
-    terminal.wait("Start service")  # The same failure can be shown again after closing.
+    settle(terminal)
+    screen = terminal.screen.text()
+    if not all(label in screen for label in ("Start service:", "Restart service:", "Stop service:")):
+        raise AssertionError("Three short errors should fit on a tall terminal\n" + screen)
     terminal.key(b"\x0e")
-    terminal.wait("Notifications")
-    terminal.key(b"x")
-    terminal.wait_absent("Start service")
+    settle(terminal)
+    if "Expand" in terminal.screen.text() or "Notifications" in terminal.screen.text():
+        raise AssertionError("Unexpected notification list")
+    save_screen(terminal, output, profile, "notification-stack")
+    for columns, rows in SIZES + [(40, 24), (40, 13)]:
+        terminal.resize(columns, rows)
+        terminal.wait("Stop service:")
+        settle(terminal)
+        close, _ = error_corner(terminal)
+        if "Stop service:" not in "".join(terminal.screen.cells[close[1]]):
+            raise AssertionError("Newest error lost priority on resize\n" + terminal.screen.text())
+        save_screen(terminal, output, profile, f"notification-{columns}x{rows}")
+    for context in ("Stop service:", "Restart service:", "Start service:"):
+        terminal.wait(context)
+        close, _ = error_corner(terminal)
+        click_close(terminal, close)
+        terminal.wait_absent(context)
+    terminal.resize(160, 45)
     empty_shortcut(terminal, "General")
 
 
@@ -370,12 +268,8 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
             raise AssertionError("Short success needs one message and its own close button\n" + terminal.screen.text())
         save_screen(terminal, output, profile, f"notification-success-{columns}x{rows}")
         if columns == 160:
-            terminal.key(b"\x0e")
-            card, = list_cards(terminal, "Profiles")
-            _, y = card
-            if success not in "".join(terminal.screen.cells[y]) or "Details" in terminal.screen.text():
-                raise AssertionError("Plain success acquired another action in the stack\n" + terminal.screen.text())
-            terminal.key(b"\r")  # The only action is Close.
+            focus_notice(terminal, "Enter Dismiss notice")
+            terminal.key(b"\r")
         else:
             terminal.click_text("×")
         terminal.wait_absent(success)
@@ -432,18 +326,11 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     terminal.wait("General")
 
     terminal.resize(40, 24)
-    terminal.wait("Menu")  # Open the stack only after the narrower viewport is active.
-    terminal.key(b"\x0e")
-    list_cards(terminal, "Settings")
-    save_screen(terminal, output, profile, "notification-list-40x24")
-    terminal.key(b"\r")
-    terminal.wait_absent("Notifications")
-    terminal.wait("Lab-01")
-    terminal.key(b"\x1b")
-    list_cards(terminal, "Settings")
+    terminal.wait("Menu")
+    terminal.wait("Details")
+    focus_notice(terminal, "Enter Details")
     terminal.key(b"\r")
     terminal.wait("Lab-01")
-    terminal.wait_absent("Notifications")
     close, _ = error_corner(terminal)
     save_screen(terminal, output, profile, "notification-detail-40x24")
     if "Lab-18" in terminal.screen.text():
