@@ -126,13 +126,15 @@ func (f *fakeBackend) PrepareRuntimeSettingsEdit(ctx context.Context, current, s
 		return f.prepareSettings(ctx, settings)
 	}
 	host, _, _ := net.SplitHostPort(accessControllerAddress(settings))
-	return app.RuntimeSettingsPlan{Current: current, Proposed: settings, ControllerHost: host, Active: f.snapshot.Service.Active, Changed: current != settings, AppliedProfile: f.snapshot.Applied}, ctx.Err()
+	active := f.snapshot.Service.Active
+	restart := active && (accessControllerAddress(current) != accessControllerAddress(settings) || settings.NewSecret != "")
+	return app.RuntimeSettingsPlan{Current: current, Proposed: settings, ControllerHost: host, Active: active, Changed: current != settings, RestartRequired: restart, AppliedProfile: f.snapshot.Applied}, ctx.Err()
 }
 func (f *fakeBackend) ApplyRuntimeSettings(ctx context.Context, plan app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {
 	if f.applySettings != nil {
 		return f.applySettings(ctx, plan)
 	}
-	return app.RuntimeSettingsResult{Settings: plan.Proposed, Controller: accessControllerAddress(plan.Proposed), Changed: plan.Changed, Restarted: plan.Active && plan.Changed}, ctx.Err()
+	return app.RuntimeSettingsResult{Settings: plan.Proposed, Controller: accessControllerAddress(plan.Proposed), Changed: plan.Changed, Restarted: plan.RestartRequired, HotApplied: plan.Active && plan.Changed && !plan.RestartRequired}, ctx.Err()
 }
 
 func (f *fakeBackend) StreamLogs(ctx context.Context, emit func(mihomo.LogEntry)) error {

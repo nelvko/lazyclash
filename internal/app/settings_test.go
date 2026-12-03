@@ -431,14 +431,52 @@ func TestDisablingProxyPortRequiresExplicitZeroFromRunningCore(t *testing.T) {
 			if err != nil || before.Port == 0 {
 				t.Fatal("expected enabled mixed listener", err)
 			}
-			serveConfigReadback(a, tc.body)
+			patches := 0
+			previous := a.HTTP.Transport
+			var observed map[string]json.RawMessage
+			a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path != "/configs" {
+					return previous.RoundTrip(r)
+				}
+				target, err := os.Readlink(filepath.Join(a.Home, "installation", "current"))
+				if err != nil || target != old {
+					t.Fatal("candidate was published before listener verification", target, err)
+				}
+				switch r.Method {
+				case http.MethodPatch:
+					patches++
+					if err := json.NewDecoder(r.Body).Decode(&observed); err != nil {
+						t.Fatal(err)
+					}
+					if patches == 1 {
+						// Simulate Mihomo accepting the PATCH without opening/closing the
+						// requested port. All other reported settings are accurate.
+						delete(observed, "mixed-port")
+						if err := json.Unmarshal([]byte(tc.body), &observed); err != nil {
+							t.Fatal(err)
+						}
+					}
+				case http.MethodGet:
+				default:
+					t.Fatal("unexpected config request", r.Method)
+				}
+				body, _ := json.Marshal(observed)
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body))), Request: r}, nil
+			})}
 			next := manifestSettings(before)
 			next.MixedPort = 0
 			plan, err := a.PrepareRuntimeSettingsEdit(t.Context(), manifestSettings(before), next)
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = a.ApplyRuntimeSettings(t.Context(), plan)
+			result, err := a.ApplyRuntimeSettings(t.Context(), plan)
+			if result.HotApplied != tc.applied || result.Restarted || len(svc.actions) != 0 {
+				t.Fatal("unexpected listener apply method", result, svc.actions)
+			}
+			assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
+			if !tc.applied && (patches != 2 || string(observed["mixed-port"]) != fmt.Sprint(before.Port)) {
+				t.Fatal("previous live listeners were not restored", patches, string(observed["mixed-port"]))
+			}
 			after, current, loadErr := a.load()
 			if loadErr != nil || !svc.active || (err == nil) != tc.applied {
 				t.Fatalf("apply: %v, load: %v, active: %v", err, loadErr, svc.active)
@@ -454,6 +492,51 @@ func TestDisablingProxyPortRequiresExplicitZeroFromRunningCore(t *testing.T) {
 				t.Fatal("new effective configuration did not explicitly disable the mixed listener")
 			}
 		})
+	}
+}
+
+func TestRunningProxyPortSwapReleasesListenersBeforeRebinding(t *testing.T) {
+	a, svc := installedApp(t)
+	ctx := t.Context()
+	chosen := availableSettings(t)
+	chosen.HTTPPort, chosen.ControllerPort = chosen.ControllerPort, 0
+	initial, err := a.PrepareRuntimeSettings(ctx, chosen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.ApplyRuntimeSettings(ctx, initial); err != nil {
+		t.Fatal(err)
+	}
+
+	svc.active = true
+	next := chosen
+	next.HTTPPort, next.MixedPort = chosen.MixedPort, chosen.HTTPPort
+	var observed map[string]any
+	var patches [][2]int
+	previous := a.HTTP.Transport
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/configs" {
+			return previous.RoundTrip(req)
+		}
+		if req.Method == http.MethodPatch {
+			if err := json.NewDecoder(req.Body).Decode(&observed); err != nil {
+				t.Fatal(err)
+			}
+			patches = append(patches, [2]int{int(observed["mixed-port"].(float64)), int(observed["port"].(float64))})
+		}
+		data, _ := json.Marshal(observed)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(data))), Request: req}, nil
+	})}
+	plan, err := a.PrepareRuntimeSettingsEdit(ctx, chosen, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := a.ApplyRuntimeSettings(ctx, plan)
+	if err != nil || !result.HotApplied || result.Restarted || len(svc.actions) != 0 {
+		t.Fatal("proxy swap", result, svc.actions, err)
+	}
+	if !reflect.DeepEqual(patches, [][2]int{{0, 0}, {next.MixedPort, next.HTTPPort}}) {
+		t.Fatal("unexpected listener sequence", patches)
 	}
 }
 

@@ -5,13 +5,17 @@ Use through scripts/e2e.sh. This helper never creates a VM, chooses a real user
 installation, or frees occupied ports by stopping their owner.
 """
 import argparse
+import base64
+from contextlib import ExitStack
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import subprocess
+import time
 from http.client import HTTPConnection
 
 from e2e_instance import UnixHTTPConnection, UserInstance
@@ -44,9 +48,9 @@ def main():
         parser.error("dedicated test service ownership could not be established")
     instance = UserInstance(args.binary, args.home, args.service_name)
 
-    def cli(*arguments, success=True):
+    def cli(*arguments, success=True, body=None):
         result = subprocess.run(instance.command(*arguments), stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, timeout=60)
+                                stderr=subprocess.PIPE, input=body, timeout=60)
         if (result.returncode == 0) != success:
             raise AssertionError("Dedicated port-test command returned unexpected status: " + " ".join(arguments[:2]))
         return result.stdout
@@ -86,12 +90,15 @@ def main():
         finally:
             connection.close()
 
-    def proxy_request(port):
-        connection = HTTPConnection("127.0.0.1", port, timeout=5)
+    def proxy_request(port, credentials=None, expected=200, host="127.0.0.1"):
+        connection = HTTPConnection(host, port, timeout=5)
         try:
-            connection.request("GET", "http://127.0.0.1:%d/port-check" % args.fixture_port)
+            headers = {}
+            if credentials:
+                headers["Proxy-Authorization"] = "Basic " + base64.b64encode(credentials.encode()).decode()
+            connection.request("GET", "http://127.0.0.1:%d/port-check" % args.fixture_port, headers=headers)
             response = connection.getresponse()
-            if response.status != 200:
+            if response.status != expected:
                 current = status()
                 selections = [(group["name"], group["now"]) for group in current["Groups"]]
                 raise AssertionError("Dedicated loopback proxy request failed: HTTP=%s mode=%s selections=%s" %
@@ -100,12 +107,12 @@ def main():
         finally:
             connection.close()
 
-    def free_after_move(port):
+    def free_after_move(port, host="127.0.0.1"):
         for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
             with socket.socket(socket.AF_INET, kind) as sock:
                 if kind == socket.SOCK_STREAM:
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                sock.bind(("127.0.0.1", port))
+                sock.bind((host, port))
 
     selected = []
     held = []
@@ -191,6 +198,63 @@ def main():
             raise AssertionError("Controller TCP conflict changed the running core")
         print("TCP/UDP conflict preflights preserved active process and configuration")
 
+        # Complete an actual proxy request over a TCP tunnel established before PATCH.
+        tunnel = HTTPConnection("127.0.0.1", 7897, timeout=5)
+        try:
+            tunnel.set_tunnel("127.0.0.1", args.fixture_port)
+            tunnel.connect()
+            moved = json.loads(change(mixed_a, 0))
+            assert moved["hot_applied"] and not moved["restarted"]
+            assert status()["Service"]["PID"] == pid and api("/configs")["mixed-port"] == mixed_a
+            proxy_request(mixed_a)
+            tunnel.request("GET", "/port-check")
+            response = tunnel.getresponse()
+            assert response.status == 200 and response.read()
+        finally:
+            tunnel.close()
+        free_after_move(7897)
+        print("Proxy-only change moved the listener in the same PID and kept an established CONNECT tunnel usable")
+
+        for enabled, address, old_host, live_host in (
+                ("true", "127.0.0.2", "127.0.0.1", "127.0.0.2"),
+                ("false", "*", "127.0.0.2", "127.0.0.1")):
+            rebound = json.loads(change(mixed_a, 0, "--allow-lan=" + enabled, "--bind-address", address))
+            assert rebound["hot_applied"] and not rebound["restarted"]
+            assert status()["Service"]["PID"] == pid
+            actual = api("/configs")
+            assert actual["allow-lan"] == (enabled == "true") and actual["bind-address"] == address
+            free_after_move(mixed_a, old_host)
+            proxy_request(mixed_a, host=live_host)
+        print("Changing LAN access and binding moved the proxy between two loopback addresses in the same PID")
+
+        # After preflight, take the pending port while this specific core cannot
+        # process the PATCH. Mihomo v1.19.33 can return 204 despite losing its
+        # mixed listener. Recovery must rebind the old one before reporting failure.
+        previous = os.readlink(config_path.parent)
+        race_port = allocate()
+        with socket.socket() as occupant, ExitStack() as processes:
+            with instance.paused_core(pid):
+                changing = processes.enter_context(subprocess.Popen(
+                    instance.fixture("settings", "ports", "--mixed-port", str(race_port)),
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+                deadline = time.monotonic() + 12
+                journal = args.home / "apply-pending.json"
+                while not (journal.exists() and json.loads(journal.read_bytes()).get("reloading")):
+                    if changing.poll() is not None or time.monotonic() >= deadline:
+                        raise AssertionError("Settings transaction did not dispatch its listener update")
+                    time.sleep(.015)
+                occupant.bind(("127.0.0.1", race_port))
+                occupant.listen()
+            changing.communicate(timeout=45)
+            assert changing.returncode != 0, "Accepted a proxy port held by another process"
+            assert os.readlink(config_path.parent) == previous and status()["Service"]["PID"] == pid
+            assert api("/configs")["mixed-port"] == mixed_a
+            proxy_request(mixed_a)
+            assert not (args.home / "apply-pending.json").exists()
+        print("Post-preflight conflict restored the previous generation and working proxy listener in the same process")
+
+        change(7897, 0)
+        pointer = os.readlink(config_path.parent)
         change(7897, 0)  # No-op requires no restart acknowledgement.
         if os.readlink(args.home / "installation" / "current") != pointer or status()["Service"]["PID"] != pid:
             raise AssertionError("An unchanged port request restarted or replaced the installation")
@@ -212,7 +276,7 @@ def main():
         baseline_other = without_ports(config_path.read_bytes())
         change(mixed_a, control_a, "--restart")
         if settings() != dict(initial, mixed_port=mixed_a, controller_port=control_a) or not status()["Service"]["Active"]:
-            raise AssertionError("Running port move did not commit and restart successfully")
+            raise AssertionError("External controller change did not commit and restart successfully")
         if status()["Service"]["PID"] == pid:
             raise AssertionError("Running port move did not replace the old process")
         invariant(edited_profile)
@@ -271,6 +335,19 @@ def main():
         for port in (mixed_a, control_a, mixed_b, control_b):
             free_after_move(port)
         print("Stopped settings stayed stopped; profile application kept settings; baseline restored")
+
+        password = secrets.token_urlsafe(24)
+        before_auth = status()["Service"]["PID"]
+        accounts = {"test-user": password}
+        result = json.loads(cli("settings", "proxy-auth", body=json.dumps(accounts).encode()))
+        assert result["hot_applied"] and not result["restarted"]
+        assert status()["Service"]["PID"] == before_auth
+        proxy_request(7897, expected=407)
+        proxy_request(7897, credentials="test-user:" + password)
+        cli("settings", "proxy-auth", body=b"{}")
+        proxy_request(7897)
+        assert status()["Service"]["PID"] == before_auth
+        print("Full reload applied and cleared proxy authentication in the same process, verified with live HTTP traffic")
     finally:
         for sock in held:
             sock.close()

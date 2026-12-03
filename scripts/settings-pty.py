@@ -378,8 +378,9 @@ def check_proxy_auth(preview, terminal, words, output, args):
         check_redaction()
 
     def apply_count(count):
-        terminal.click_text(words["ports.apply_restart"])
+        terminal.click_text(words["ports.apply"])
         terminal.wait(words["ports.done"])
+        terminal.wait(words["ports.hot_applied"])
         terminal.click_text(words["ports.done"])
         terminal.wait_absent(words["ports.done"])
         dismiss_toasts(terminal)
@@ -472,8 +473,10 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
     def commit_edit():
         terminal.click_text(words["ports.review"])
         terminal.wait(words["ports.reviewed"])
-        terminal.click_text(words["ports.apply_restart"])
+        terminal.click_text(words["ports.apply"])
         terminal.wait(words["ports.done"])
+        if terminal.screen.columns == 160:
+            terminal.wait(words["ports.hot_applied"])
         terminal.click_text(words["ports.done"])
         dismiss_toasts(terminal)
 
@@ -776,6 +779,7 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "external-control-review", args)
         terminal.click_text(words["ports.apply_restart"])
         terminal.wait(words["ports.done"])
+        terminal.wait(words["ports.restarted"])
         terminal.click_text(words["ports.done"])
         terminal.wait_absent(words["access.controlTitle"])
         dismiss_toasts(terminal)

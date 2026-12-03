@@ -94,7 +94,7 @@
   "settings.editEditor": "Edit editor command",
   "settings.editValue": "Edit %s",
   "settings.allowLANHint": "Uses the saved bind address when enabled.",
-  "settings.allowLAN.tooltip": "Listens on 127.0.0.1 when off. Uses the bind address when on.",
+  "settings.allowLAN.tooltip": "When off, new connections use 127.0.0.1 only. Existing LAN TCP connections may continue. When on, uses the saved bind address.",
   "settings.fakeIPHint": "Profiles using Fake-IP can reuse domain mappings after restart.",
   "settings.processHint": "As needed looks up processes only when a rule requires it.",
   "settings.unifiedDelay.tooltip": "Tests node latency with a second request. If it succeeds, its round-trip time excludes the initial handshake.",

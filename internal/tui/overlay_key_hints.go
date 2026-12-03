@@ -91,12 +91,7 @@ func (m *Model) portsContextHelp() string {
 	case "tun.save":
 		label = m.tr("profile_settings.save")
 	case "ports.apply":
-		label = m.tr("ports.apply")
-		if !m.ports.plan.Changed {
-			label = m.tr("ports.keep_current")
-		} else if m.ports.plan.Active {
-			label = m.tr("ports.apply_restart")
-		}
+		label = m.tr(m.ports.applyLabel())
 	case "ports.retry":
 		label = m.tr("ports.review_retry")
 		if m.ports.step == "load-error" {

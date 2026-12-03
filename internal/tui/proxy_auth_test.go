@@ -72,7 +72,7 @@ func TestProxyAuthModalReviewsAccountChangesAndPreservesPasswords(t *testing.T) 
 	applies := 0
 	b.applySettings = func(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {
 		applies++
-		return app.RuntimeSettingsResult{Changed: true, Restarted: true}, nil
+		return app.RuntimeSettingsResult{Changed: true, HotApplied: true}, nil
 	}
 	m := openProxyAuthFixture(t, b, 120, 38)
 	m.ports.field(authRowID("username", 0)).SetValue("alice-work")

@@ -1,20 +1,13 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"crypto/tls"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -225,118 +218,4 @@ func (a *App) listenersReady(ctx context.Context, m manifest, pid int) bool {
 		_ = conn.Close()
 	}
 	return true
-}
-
-// Check ownership of optional external listeners without sending credentials
-// to a TCP port that another process may have acquired since preflight.
-func processOwnsTCPListener(pid int, address string) bool {
-	bind, err := netip.ParseAddrPort(address)
-	if err != nil || pid <= 0 {
-		return false
-	}
-	proc := filepath.Join("/proc", strconv.Itoa(pid))
-	local := map[string]string{}
-	addr := bind.Addr()
-	if addr.Is4() {
-		v4 := addr.As4()
-		local["tcp"] = procTCPAddress(v4[:], bind.Port())
-		if addr.IsUnspecified() {
-			addr = netip.IPv6Unspecified() // Go can use a dual-stack wildcard.
-		}
-	}
-	v6 := addr.As16()
-	local["tcp6"] = procTCPAddress(v6[:], bind.Port())
-	inodes := make(map[string]bool)
-	for table, want := range local {
-		f, err := os.Open(filepath.Join(proc, "net", table))
-		if err != nil {
-			continue
-		}
-		scanner := bufio.NewScanner(f)
-		for scanner.Scan() {
-			fields := strings.Fields(scanner.Text())
-			if len(fields) > 9 && fields[3] == "0A" && fields[1] == want {
-				inodes["socket:["+fields[9]+"]"] = true
-			}
-		}
-		_ = f.Close()
-	}
-	if len(inodes) == 0 {
-		return false
-	}
-	fds, err := os.ReadDir(filepath.Join(proc, "fd"))
-	if err != nil {
-		return false
-	}
-	for _, fd := range fds {
-		name, _ := os.Readlink(filepath.Join(proc, "fd", fd.Name()))
-		if inodes[name] {
-			return true
-		}
-	}
-	return false
-}
-
-func procTCPAddress(addr []byte, port uint16) string {
-	for offset := 0; offset < len(addr); offset += 4 {
-		part := addr[offset : offset+4]
-		binary.BigEndian.PutUint32(part, binary.NativeEndian.Uint32(part))
-	}
-	return fmt.Sprintf("%s:%04X", strings.ToUpper(hex.EncodeToString(addr)), port)
-}
-
-// Linux exposes UDP sockets through the process's network namespace. Intersect
-// their inodes with its open descriptors so a foreign socket cannot satisfy
-// readiness. This works without sending traffic or temporarily binding a port.
-func processHasUDPListeners(pid int, ports []int) bool {
-	missing := make(map[int]bool)
-	for _, port := range ports {
-		if port != 0 {
-			missing[port] = true
-		}
-	}
-	if len(missing) == 0 {
-		return true
-	}
-	proc := filepath.Join("/proc", strconv.Itoa(pid))
-	candidates := map[string]int{}
-	for _, table := range []string{"udp", "udp6"} {
-		f, err := os.Open(filepath.Join(proc, "net", table))
-		if err != nil {
-			continue
-		}
-		scanner := bufio.NewScanner(f)
-		for scanner.Scan() {
-			fields := strings.Fields(scanner.Text())
-			if len(fields) < 10 || fields[3] != "07" {
-				continue
-			}
-			_, hex, ok := strings.Cut(fields[1], ":")
-			if !ok {
-				continue
-			}
-			port, err := strconv.ParseUint(hex, 16, 16)
-			if err == nil && missing[int(port)] {
-				candidates["socket:["+fields[9]+"]"] = int(port)
-			}
-		}
-		_ = f.Close()
-	}
-	if len(candidates) < len(missing) {
-		return false
-	}
-	fds, err := os.ReadDir(filepath.Join(proc, "fd"))
-	if err != nil {
-		return false
-	}
-	for _, fd := range fds {
-		name, _ := os.Readlink(filepath.Join(proc, "fd", fd.Name()))
-		if port, ok := candidates[name]; ok {
-			delete(missing, port)
-			if len(missing) == 0 {
-				return true
-			}
-		}
-	}
-	return false
 }

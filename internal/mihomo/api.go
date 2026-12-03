@@ -272,6 +272,11 @@ func (c Client) Configuration(ctx context.Context) (Configuration, error) {
 // Reload re-reads the -f path that the managed service was launched with.
 // Updating current before this call keeps live and next-start inputs identical.
 func (c Client) Reload(ctx context.Context) (replied bool, err error) {
+	return c.applyConfigRequest(ctx, http.MethodPut, "/configs?force=true", []byte("{}"))
+}
+
+// A request can still be executing in Mihomo after the transport loses contact.
+func (c Client) applyConfigRequest(ctx context.Context, method, path string, payload []byte) (replied bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return true, err // No request was sent.
 	}
@@ -289,7 +294,7 @@ func (c Client) Reload(ctx context.Context) (replied bool, err error) {
 	c.HTTP = &cl
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
-	response, err := c.open(ctx, http.MethodPut, "/configs?force=true", []byte("{}"))
+	response, err := c.open(ctx, method, path, payload)
 	if err != nil {
 		var status *apiHTTPError
 		return errors.As(err, &status), err

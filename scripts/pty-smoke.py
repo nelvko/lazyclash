@@ -657,14 +657,18 @@ def main():
             def replace_input(value):
                 terminal.key(b"\x05\x15" + str(value).encode("ascii"))
 
-            def review_then_apply(before):
+            def review_then_apply(before, restart):
+                action = "Apply & restart" if restart else "Apply settings"
+                impact = "active connections will be interrupted" if restart else "connections may continue."
                 terminal.key(b"\r")
-                terminal.wait("Apply & restart")
-                terminal.wait("active connections will be interrupted")
+                terminal.wait(action)
+                terminal.wait(impact)
                 if json.loads(cli("settings", "show")) != before:
                     raise AssertionError("Review applied the draft before confirmation")
-                terminal.click_text("Apply & restart")
+                terminal.click_text(action)
                 terminal.wait("Runtime settings applied")
+                if not restart:
+                    terminal.wait("The running core applied the new settings.")
                 terminal.click_text("Back to Settings")
                 terminal.wait_absent("Back to Settings")
 
@@ -695,19 +699,23 @@ def main():
                 terminal.resize(columns, rows)
                 terminal.wait("Mixed port")
                 terminal.wait(str(args.mixed_port))
-            review_then_apply(initial)
+            review_then_apply(initial, restart=False)
             proxy_applied = dict(initial, mixed_port=args.mixed_port)
             if json.loads(cli("settings", "show")) != proxy_applied:
                 raise AssertionError("Applying proxy ports also changed the controller")
+            if json.loads(cli("status", "--json"))["Service"]["PID"] != initial_status["Service"]["PID"]:
+                raise AssertionError("The proxy-port-only edit replaced Mihomo")
 
             http_value = f"127.0.0.1:{initial['controller_port']}" if initial["controller_port"] else "Disabled"
             open_editor("External control", "Edit external control", "HTTP listen address", http_value)
             terminal.wait("Local control socket")
             replace_input("127.0.0.1:%d" % args.controller_port)
-            review_then_apply(proxy_applied)
+            review_then_apply(proxy_applied, restart=True)
             expected = dict(proxy_applied, controller_port=args.controller_port)
             if json.loads(cli("settings", "show")) != expected:
                 raise AssertionError("External control did not commit the reviewed address")
+            if json.loads(cli("status", "--json"))["Service"]["PID"] == initial_status["Service"]["PID"]:
+                raise AssertionError("The external controller change did not restart Mihomo")
 
             # The managed endpoint stays fixed when the optional HTTP listener moves.
             if json.loads(cli("status", "--json"))["ControlSocket"] != initial_status["ControlSocket"]:

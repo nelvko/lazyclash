@@ -4,6 +4,7 @@ from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess
 import sys
@@ -40,6 +41,24 @@ class UserInstance:
     def product(self, *arguments):
         return ["/usr/bin/env", "LAZYCLASH_HOME=" + str(self.home),
                 "LAZYCLASH_SERVICE=" + self.name, str(self.binary), *arguments]
+
+    @contextmanager
+    def paused_core(self, pid):
+        fd = os.pidfd_open(pid)
+        try:
+            main_pid = subprocess.check_output(['systemctl', '--user', 'show', self.name + '.service',
+                                                '--property=MainPID', '--value'], timeout=10)
+            assert int(main_pid) == pid and Path(f'/proc/{pid}/exe').samefile(self.home / 'installation/mihomo')
+            signal.pidfd_send_signal(fd, signal.SIGSTOP)
+            try:
+                yield
+            finally:
+                try:
+                    signal.pidfd_send_signal(fd, signal.SIGCONT)
+                except ProcessLookupError:
+                    pass  # Timeout recovery may already have replaced this exact process.
+        finally:
+            os.close(fd)
 
     @contextmanager
     def stopped_core(self, mihomo_bin):

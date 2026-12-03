@@ -110,7 +110,7 @@ func TestRuntimePortsRequireReviewBeforeApplyAndRefreshDashboard(t *testing.T) {
 				}
 				b.snapshot.RuntimeSettings = p.Proposed
 				b.snapshot.Controller = "127.0.0.1:9097"
-				return app.RuntimeSettingsResult{Settings: p.Proposed, Controller: b.snapshot.Controller, Restarted: active, Changed: true}, nil
+				return app.RuntimeSettingsResult{Settings: p.Proposed, Controller: b.snapshot.Controller, HotApplied: active, Changed: true}, nil
 			}
 			m := reviewPorts(t, portsModel(t, b))
 			wantFocus := "ports.apply"
@@ -123,7 +123,7 @@ func TestRuntimePortsRequireReviewBeforeApplyAndRefreshDashboard(t *testing.T) {
 			plain := ansi.Strip(m.screen)
 			impact := m.tr("ports.stopped_boundary")
 			if active {
-				impact = m.tr("ports.restart_warning")
+				impact = m.tr("ports.hot_boundary")
 			}
 			for _, line := range strings.Split(wrapText(impact, m.ports.viewport.Width()), "\n") {
 				if !strings.Contains(plain, line) {
@@ -133,12 +133,12 @@ func TestRuntimePortsRequireReviewBeforeApplyAndRefreshDashboard(t *testing.T) {
 			if active {
 				m, _ = update(m, special(tea.KeyEnter))
 				if m.ports.open || m.busy || applies != 0 {
-					t.Fatal("pressing Enter on a restart review did not cancel")
+					t.Fatal("pressing Enter on the running service review did not cancel")
 				}
 				m = reviewPorts(t, portsModel(t, b))
 				m, _ = update(m, special(tea.KeyTab))
 				if m.ports.focus != "ports.apply" {
-					t.Fatal("Tab from Cancel did not select Apply & restart")
+					t.Fatal("Tab from Cancel did not select Apply settings")
 				}
 			}
 			m, cmd := update(m, special(tea.KeyEnter))
@@ -149,6 +149,13 @@ func TestRuntimePortsRequireReviewBeforeApplyAndRefreshDashboard(t *testing.T) {
 			m, _ = update(m, actionCmd(t, cmd)())
 			if applies != 1 || m.busy || !m.ports.applied || m.ports.step != "result" || m.snapshot.RuntimeSettings.HTTPPort != 19090 || m.snapshot.Controller != "127.0.0.1:9097" {
 				t.Fatal("application result or dashboard snapshot was not refreshed")
+			}
+			outcome := "ports.stopped"
+			if active {
+				outcome = "ports.hot_applied"
+			}
+			if !strings.Contains(ansi.Strip(m.screen), m.tr(outcome)) {
+				t.Fatalf("result omitted service outcome %q", m.tr(outcome))
 			}
 			m, _ = click(m, findTarget(t, m, "ports.done"))
 			if m.ports.open || m.page != "settings" || m.focus != "runtime-settings" {
@@ -553,7 +560,7 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 	const replacement = "secret-value-must-never-appear"
 	current := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
 	current.HTTPPort = 8080
-	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, RuntimeSettings: current}}
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, Service: service.Status{Active: true}, RuntimeSettings: current}}
 	b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return current, nil }
 	prepared, applied := 0, 0
 	b.prepareSettings = func(_ context.Context, next app.RuntimeSettings) (app.RuntimeSettingsPlan, error) {
@@ -562,7 +569,7 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 			t.Fatal("the control editor lost a setting or changed a proxy listener")
 		}
 		next.NewSecret = ""
-		return app.RuntimeSettingsPlan{Current: current, Proposed: next, Changed: true, SecretChanged: true}, nil
+		return app.RuntimeSettingsPlan{Current: current, Proposed: next, Active: true, Changed: true, SecretChanged: true, RestartRequired: true}, nil
 	}
 	b.applySettings = func(_ context.Context, p app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {
 		applied++
@@ -570,7 +577,7 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 			t.Fatal("apply did not receive the reviewed plan")
 		}
 		b.snapshot.RuntimeSettings = p.Proposed
-		return app.RuntimeSettingsResult{Settings: p.Proposed, Changed: true}, nil
+		return app.RuntimeSettingsResult{Settings: p.Proposed, Changed: true, Restarted: true}, nil
 	}
 	m := focusedPortsEntry(b, 120, 60)
 	m.focus = "settings.externalControl"
@@ -607,9 +614,12 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 	if m.ports.step != "review" || prepared != 1 || applied != 0 {
 		t.Fatal("review did not stop before applying")
 	}
-	doc, _, _ := m.portsDocument(78)
+	doc, buttons, _ := m.portsDocument(150)
+	if buttons[len(buttons)-1].Label != m.tr("ports.apply_restart") || m.ports.focus != "ports.cancel" {
+		t.Fatal("external control review needs a restart action and safe initial focus")
+	}
 	plain := ansi.Strip(strings.Join(doc.lines, "\n"))
-	for _, want := range []string{"127.0.0.1:9097 → 127.0.0.1:9098", m.tr("access.secretChange"), "https://two.example", "[::1]:9443", "0 → 16"} {
+	for _, want := range []string{"127.0.0.1:9097 → 127.0.0.1:9098", m.tr("access.secretChange"), "https://two.example", "[::1]:9443", "0 → 16", m.tr("ports.restart_warning")} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("review omitted %q", want)
 		}
@@ -627,6 +637,10 @@ func TestExternalControlEditsSectionsAndReviewsSecretWithoutDisclosure(t *testin
 	m, _ = update(m, actionCmd(t, cmd)())
 	if prepared != 2 || applied != 1 || !m.ports.applied || m.snapshot.RuntimeSettings.ControllerPort != 9098 || len(m.ports.access.inputs) != 0 || strings.Contains(ansi.Strip(m.screen), replacement) {
 		t.Fatal("application lost the reviewed result or retained the secret draft")
+	}
+	result, _, _ := m.portsDocument(150)
+	if !strings.Contains(ansi.Strip(strings.Join(result.lines, "\n")), m.tr("ports.restarted")) {
+		t.Fatal("external control result omitted the restart")
 	}
 	m, _ = click(m, findTarget(t, m, "ports.done"))
 	if m.ports.open || m.focus != "settings.externalControl" {

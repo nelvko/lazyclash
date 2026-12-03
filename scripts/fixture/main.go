@@ -134,6 +134,25 @@ func run(ctx context.Context, a *app.App, args []string) error {
 			return profile(ctx, a, args[1:])
 		}
 	case "settings":
+		if len(args) == 2 && args[1] == "proxy-auth" {
+			var accounts map[string]string
+			if err := json.NewDecoder(os.Stdin).Decode(&accounts); err != nil {
+				return err
+			}
+			current, err := a.GetProxyAuth(ctx)
+			if err != nil {
+				return err
+			}
+			var users []app.ProxyAuthUser
+			for name, password := range accounts {
+				users = append(users, app.ProxyAuthUser{Username: name, Password: password})
+			}
+			plan, err := a.PrepareProxyAuth(ctx, current, users)
+			if err != nil {
+				return err
+			}
+			return output(a.ApplyRuntimeSettings(ctx, plan))
+		}
 		if len(args) == 3 && args[1] == "download-prefix" {
 			return a.SaveNetworkPreferences(ctx, downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: args[2]})
 		}
@@ -216,6 +235,8 @@ func ports(ctx context.Context, a *app.App, args []string) error {
 	flags := pflag.NewFlagSet("ports", pflag.ContinueOnError)
 	flags.IntVar(&proposed.MixedPort, "mixed-port", old.MixedPort, "")
 	flags.IntVar(&proposed.ControllerPort, "controller-port", old.ControllerPort, "")
+	flags.BoolVar(&proposed.AllowLAN, "allow-lan", old.AllowLAN, "")
+	flags.StringVar(&proposed.BindAddress, "bind-address", old.BindAddress, "")
 	preview := flags.Bool("dry-run", false, "")
 	restart := flags.Bool("restart", false, "")
 	if err := flags.Parse(args); err != nil {
@@ -228,7 +249,7 @@ func ports(ctx context.Context, a *app.App, args []string) error {
 	if *preview {
 		return output(plan, nil)
 	}
-	if plan.Active && plan.Changed && !*restart {
+	if plan.RestartRequired && !*restart {
 		return errors.New("changing running ports requires restart acknowledgement")
 	}
 	return output(a.ApplyRuntimeSettings(ctx, plan))

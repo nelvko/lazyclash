@@ -201,6 +201,18 @@ func (a *App) setReloadProcess(p *pending, raw *[]byte, process *reloadProcess) 
 }
 
 func (a *App) reloadProfileReady(ctx context.Context, m manifest, expected service.Status, p *pending, raw *[]byte) error {
+	if err := a.trackedReload(ctx, expected, p, raw, func() (bool, error) {
+		return a.client(m, expected.PID).Reload(ctx)
+	}); err != nil {
+		return err
+	}
+	if err := a.waitReady(ctx, m); err != nil {
+		return err
+	}
+	return a.checkProfileProcess(ctx, expected)
+}
+
+func (a *App) trackedReload(ctx context.Context, expected service.Status, p *pending, raw *[]byte, request func() (bool, error)) error {
 	if err := a.checkProfileProcess(ctx, expected); err != nil {
 		return err
 	}
@@ -208,19 +220,13 @@ func (a *App) reloadProfileReady(ctx context.Context, m manifest, expected servi
 	if err := a.setReloadProcess(p, raw, &target); err != nil {
 		return err
 	}
-	replied, err := a.client(m, expected.PID).Reload(ctx)
+	replied, err := request()
 	if replied {
 		if journalErr := a.setReloadProcess(p, raw, nil); journalErr != nil {
 			return errors.Join(err, journalErr)
 		}
 	}
-	if err != nil {
-		return err
-	}
-	if err := a.waitReady(ctx, m); err != nil {
-		return err
-	}
-	return a.checkProfileProcess(ctx, expected)
+	return err
 }
 
 // If Mihomo lost a response, its handler can still be parsing the superseded
@@ -232,8 +238,19 @@ func (a *App) restoreHotProfile(ctx context.Context, m manifest, p *pending, raw
 	if err != nil || !status.Active {
 		return err
 	}
+	var candidate manifest
+	if p.ListenerPatch {
+		candidate, _, err = a.loadGeneration(p.New)
+		if err != nil {
+			return err
+		}
+	}
 	if p.Reloading == nil || *p.Reloading != profileProcess(status) {
-		err := a.reloadProfileReady(ctx, m, status, p, raw)
+		if p.ListenerPatch {
+			err = a.patchSettingsReady(ctx, candidate, m, status, p, raw)
+		} else {
+			err = a.reloadProfileReady(ctx, m, status, p, raw)
+		}
 		if err == nil || p.Reloading == nil || *p.Reloading != profileProcess(status) {
 			return err
 		}
@@ -262,6 +279,9 @@ func (a *App) restoreHotProfile(ctx context.Context, m manifest, p *pending, raw
 	}
 	if err := a.waitReady(ctx, m); err != nil {
 		return err
+	}
+	if p.ListenerPatch {
+		return a.confirmSettings(ctx, candidate, m, after)
 	}
 	return a.checkProfileProcess(ctx, after)
 }

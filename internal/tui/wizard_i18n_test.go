@@ -156,9 +156,9 @@ func TestWizardBilingualLayoutKeepsCanvasAndHitRegions(t *testing.T) {
 }
 
 func TestPortsBilingualValidationReviewAndApply(t *testing.T) {
-	for _, sample := range []struct{ language, rangeError, sameError, restart string }{
-		{"en", "whole number", "must differ", "Apply & restart"},
-		{"zh-Hans", "之间的整数", "必须不同", "应用并重启"},
+	for _, sample := range []struct{ language, rangeError, sameError, apply string }{
+		{"en", "whole number", "must differ", "Apply settings"},
+		{"zh-Hans", "之间的整数", "必须不同", "应用设置"},
 	} {
 		t.Run(sample.language, func(t *testing.T) {
 			b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true}}}
@@ -175,7 +175,7 @@ func TestPortsBilingualValidationReviewAndApply(t *testing.T) {
 			}
 			m = reviewPorts(t, m)
 			_, buttons, _ := m.portsDocument(80)
-			if len(buttons) != 3 || buttons[2].ID != "ports.apply" || buttons[2].Label != sample.restart || m.ports.plan.Proposed.MixedPort != 18080 {
+			if len(buttons) != 3 || buttons[2].ID != "ports.apply" || buttons[2].Label != sample.apply || m.ports.plan.Proposed.MixedPort != 18080 {
 				t.Fatal("review translation changed apply semantics")
 			}
 			for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 20}, {40, 12}, {20, 5}} {
@@ -186,7 +186,7 @@ func TestPortsBilingualValidationReviewAndApply(t *testing.T) {
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 			m, cmd := click(m, findTarget(t, m, "ports.apply"))
 			m, _ = update(m, actionCmd(t, cmd)())
-			if !m.ports.applied || m.ports.result.Settings.MixedPort != 18080 || !m.ports.result.Restarted {
+			if !m.ports.applied || m.ports.result.Settings.MixedPort != 18080 || !m.ports.result.HotApplied || m.ports.result.Restarted {
 				t.Fatal("localized review failed to apply the original settings")
 			}
 		})

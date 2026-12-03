@@ -55,6 +55,16 @@ func (p *portsState) reviewExit() string {
 	return "ports.back"
 }
 
+func (p *portsState) applyLabel() string {
+	if !p.plan.Changed {
+		return "ports.keep_current"
+	}
+	if p.plan.RestartRequired {
+		return "ports.apply_restart"
+	}
+	return "ports.apply"
+}
+
 func newPortsState() portsState {
 	input := textinput.New()
 	input.SetVirtualCursor(false)
@@ -666,14 +676,13 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 			d.pair(m.tr("ports.proxy_port"), fmt.Sprintf("%d → %d", p.plan.Current.MixedPort, p.plan.Proposed.MixedPort))
 		}
 		d.space()
-		label := m.tr("ports.apply")
 		if !p.plan.Changed {
 			d.line(m.tr("ports.unchanged"))
-			label = m.tr("ports.keep_current")
-		} else if p.plan.Active {
+		} else if p.plan.RestartRequired {
 			d.line(themed(m.tr("ports.restart_warning"), warning, modalBackground, false))
 			d.line(m.tr("ports.restart_boundary"))
-			label = m.tr("ports.apply_restart")
+		} else if p.plan.Active {
+			d.line(m.tr("ports.hot_boundary"))
 		} else {
 			d.line(m.tr("ports.stopped_boundary"))
 		}
@@ -687,7 +696,7 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 				d.line(m.tr("system.portChange"))
 			}
 		}
-		buttons = append(buttons, wizardButton{"ports.apply", label})
+		buttons = append(buttons, wizardButton{"ports.apply", m.tr(p.applyLabel())})
 	case "applying":
 		subtitle = m.tr("ports.applying")
 		d.label(m.tr("ports.applying_title"))
@@ -705,12 +714,15 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 			if !p.accessEditor() {
 				d.pair(m.tr("ports.proxy_port"), strconv.Itoa(p.result.Settings.MixedPort))
 			}
-			if p.result.Restarted {
+			switch {
+			case p.result.Restarted:
 				d.line(m.tr("ports.restarted"))
-			} else if !m.snapshot.Service.Active && p.refreshError == "" {
+			case p.result.HotApplied:
+				d.line(m.tr("ports.hot_applied"))
+			case p.result.Changed:
 				d.line(m.tr("ports.stopped"))
-			} else {
-				d.line(m.tr("ports.no_restart"))
+			default:
+				d.line(m.tr("ports.unchanged"))
 			}
 		} else {
 			d.line(themed(m.tr("ports.incomplete"), errorColor, modalBackground, false))

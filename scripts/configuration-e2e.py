@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
 import socket
 import subprocess
 import tempfile
@@ -151,24 +150,6 @@ def check_configuration(instance):
                                 capture_output=True, timeout=10)
         assert result.returncode == 0, 'could not reset the dedicated test unit start count'
 
-    @contextmanager
-    def paused(pid):
-        fd = os.pidfd_open(pid)
-        try:
-            main_pid = subprocess.check_output(['systemctl', '--user', 'show', instance.name + '.service',
-                                                '--property=MainPID', '--value'], timeout=10)
-            assert int(main_pid) == pid and Path(f'/proc/{pid}/exe').samefile(instance.home / 'installation' / 'mihomo')
-            signal.pidfd_send_signal(fd, signal.SIGSTOP)
-            try:
-                yield
-            finally:
-                try:
-                    signal.pidfd_send_signal(fd, signal.SIGCONT)
-                except ProcessLookupError:
-                    pass  # Timeout recovery may already have replaced this exact process.
-        finally:
-            os.close(fd)
-
     reset_test_start_count()
 
     with tempfile.TemporaryDirectory(prefix='configuration-', dir=instance.home.parent) as directory, \
@@ -202,7 +183,7 @@ def check_configuration(instance):
         before_refresh = generation()
 
         headers['Subscription-Userinfo'] = 'upload=8; download=24; total=64'
-        with paused(applied['Service']['PID']):
+        with instance.paused_core(applied['Service']['PID']):
             cli('profile', 'refresh', full_profile)
         quota = json.loads(cli('profile', 'show', full_profile))
         assert quota['quota'] == {'used_bytes': 32, 'total_bytes': 64} and not quota['pending']
@@ -214,7 +195,7 @@ def check_configuration(instance):
         assert edited['Service']['PID'] == applied['Service']['PID'] and not edited['ProfilePending']
         write(override_path, "# New source comments only\nprepend-rules: ['DOMAIN,user-saved.invalid,REJECT']\n")
         effective = (current / 'config.yaml').read_bytes()
-        with paused(edited['Service']['PID']):
+        with instance.paused_core(edited['Service']['PID']):
             cli('profile', 'override', full_profile, str(override_path))
         assert (current / 'config.yaml').read_bytes() == effective
         assert runtime(full_profile, first_revision, expected_full(1))['Service']['PID'] == edited['Service']['PID']
@@ -229,7 +210,7 @@ def check_configuration(instance):
         equivalent = '# Provider timestamp changed\n' + full(2).replace('mixed-port: 7899', 'mixed-port: 7988')
         write(full_path, equivalent)
         old_config = (current / 'config.yaml').read_bytes()
-        with paused(refreshed['Service']['PID']):
+        with instance.paused_core(refreshed['Service']['PID']):
             cli('profile', 'refresh', full_profile)
         second_revision = snapshot(full_profile, equivalent.encode())
         same = runtime(full_profile, second_revision, expected_full(2))
@@ -251,7 +232,7 @@ def check_configuration(instance):
         write(full_path, full(3))
         with subprocess.Popen(instance.fixture('profile', 'refresh', full_profile),
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as refresh:
-            with paused(same['Service']['PID']):
+            with instance.paused_core(same['Service']['PID']):
                 wait_pointer(lambda link: link != old_generation, refresh, 'timed-out refresh did not switch to the candidate')
                 wait_pointer(lambda link: link == old_generation, refresh, 'timed-out refresh did not restore the previous configuration')
             assert refresh.wait(timeout=30) != 0, 'controller timeout was reported as successful'
@@ -274,7 +255,7 @@ def check_configuration(instance):
         write(override_path, retry_input)
         with subprocess.Popen(instance.fixture('profile', 'override', full_profile, str(override_path)),
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as edit:
-            with paused(recovered_pid):
+            with instance.paused_core(recovered_pid):
                 wait_pointer(lambda link: link != old_generation, edit, 'timed-out edit did not reach the candidate')
                 wait_pointer(lambda link: link == old_generation, edit, 'timed-out edit did not restore the old generation')
             assert edit.wait(timeout=30) != 0
@@ -335,7 +316,7 @@ def check_configuration(instance):
         reset_test_start_count()
         with subprocess.Popen(instance.fixture('profile', 'apply', second_profile),
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as switch:
-            with paused(saved_pid):
+            with instance.paused_core(saved_pid):
                 wait_pointer(lambda link: link != saved_generation, switch, 'switch did not publish the candidate')
                 wait_pointer(lambda link: link == saved_generation, switch, 'switch did not restore the previous generation')
             assert switch.wait(timeout=30) != 0, 'switch to a paused controller unexpectedly succeeded'
@@ -360,7 +341,7 @@ def check_configuration(instance):
 
         active_generation = generation()
         write(full_path, full(3))
-        with paused(restarted['Service']['PID']):
+        with instance.paused_core(restarted['Service']['PID']):
             cli('profile', 'refresh', full_profile)
         other_revision = snapshot(full_profile, full(3).encode())
         assert generation() == active_generation and status()['Service']['PID'] == restarted['Service']['PID']

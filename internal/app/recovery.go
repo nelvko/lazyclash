@@ -26,6 +26,7 @@ type reloadProcess struct {
 type pending struct {
 	Geo                *geoTransition `json:"geo,omitempty"`
 	Reloading          *reloadProcess `json:"reloading,omitempty"`
+	ListenerPatch      bool           `json:"listener_patch,omitempty"`
 	HotReload          bool           `json:"hot_reload,omitempty"`
 	TUNChange          *tunTransition `json:"tun_change,omitempty"`
 	Old, New           string
@@ -83,6 +84,9 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 		return diagnostic.New("diagnostic.recovery.targetChanged", "recovery target changed; refusing to modify")
 	}
 	if p.Reloading != nil && (!p.HotReload || p.Reloading.PID < 0) {
+		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
+	}
+	if p.ListenerPatch && (!p.HotReload || !p.Active) {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if p.HotReload && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {

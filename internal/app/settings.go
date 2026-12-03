@@ -11,9 +11,11 @@ import (
 	"slices"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -30,22 +32,25 @@ type RuntimeSettings struct {
 }
 
 type RuntimeSettingsPlan struct {
-	Current        RuntimeSettings `json:"current"`
-	Proposed       RuntimeSettings `json:"proposed"`
-	ControllerHost string          `json:"controller_host"`
-	Active         bool            `json:"active"`
-	Changed        bool            `json:"changed"`
-	AppliedProfile string          `json:"applied_profile"`
-	SecretChanged  bool            `json:"secret_changed"`
-	replacement    func() string
-	proxyAuth      *proxyAuthEdit
-	guard, seal    string
+	Current         RuntimeSettings `json:"current"`
+	Proposed        RuntimeSettings `json:"proposed"`
+	ControllerHost  string          `json:"controller_host"`
+	Active          bool            `json:"active"`
+	Changed         bool            `json:"changed"`
+	AppliedProfile  string          `json:"applied_profile"`
+	SecretChanged   bool            `json:"secret_changed"`
+	RestartRequired bool            `json:"restart_required"`
+	accountsChanged bool
+	replacement     func() string
+	proxyAuth       *proxyAuthEdit
+	guard, seal     string
 }
 
 type RuntimeSettingsResult struct {
 	Settings   RuntimeSettings `json:"settings"`
 	Controller string          `json:"controller"`
 	Restarted  bool            `json:"restarted"`
+	HotApplied bool            `json:"hot_applied"`
 	Changed    bool            `json:"changed"`
 }
 
@@ -218,6 +223,8 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 		plan.replacement = func() string { return secret }
 	}
 	plan.proxyAuth = auth
+	plan.accountsChanged = authChanged
+	plan.RestartRequired = status.Active && (plan.SecretChanged || plan.Current.controlSettingsChanged(proposed))
 	plan.Changed = plan.Current != plan.Proposed || plan.SecretChanged || authChanged
 	// Read the actual applied generation, not the saved source: a raw profile
 	// may have been edited since the user last applied it.
@@ -253,7 +260,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	if err != nil {
 		return plan, m, target, nil, err
 	}
-	identity, _ := json.Marshal([]any{a.Home, a.Name, target, guard, m.BinarySHA, status.Active, status.State, status.PID})
+	identity, _ := json.Marshal([]any{a.Home, a.Name, target, guard, m.BinarySHA, status.Active, status.State, profileProcess(status)})
 	plan.guard = digest(identity)
 	plan.seal = runtimeSettingsSeal(plan)
 	m.AccessOverrides = rules
@@ -264,8 +271,8 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	return plan, m, target, effective, ctx.Err()
 }
 
-// Preflight leaves sockets owned by the running service alone. Apply repeats
-// the full check after stopping, including when widening a loopback binding.
+// Preflight skips overlapping sockets of the running instance. Hot apply verifies
+// the resulting sockets against the managed PID after Mihomo has rebound them.
 func checkRuntimePorts(ctx context.Context, current manifest, next RuntimeSettings, active bool) error {
 	owned := current.Listeners.Endpoints(current.Controller, current.Port)
 	endpoints := next.Endpoints(next.controller(), next.MixedPort)
@@ -353,6 +360,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		return nil
 	}
 	oldManifest := m
+	oldManifest.accessRules = fresh.Current.AccessRules
 	m.Controller, m.Port, m.Listeners = controller, fresh.Proposed.MixedPort, fresh.Proposed.ListenerOptions
 	if fresh.SecretChanged {
 		m.Secret = fresh.replacementSecret()
@@ -379,12 +387,12 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		return err
 	}
 	// Validation may be slow; inspect again immediately before authorizing
-	// the stop. A different running process needs a new user review.
+	// any live change. A different running process needs a new user review.
 	status, err := a.Service.Inspect(ctx)
 	if err != nil {
 		return err
 	}
-	identity, _ := json.Marshal([]any{a.Home, a.Name, old, oldGuard, m.BinarySHA, status.Active, status.State, status.PID})
+	identity, _ := json.Marshal([]any{a.Home, a.Name, old, oldGuard, m.BinarySHA, status.Active, status.State, profileProcess(status)})
 	if digest(identity) != fresh.guard {
 		return diagnostic.New("diagnostic.settings.checkChanged", "service changed while checking the settings; review them again")
 	}
@@ -392,20 +400,36 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	if err := a.Service.Verify(ctx, bin, activeConfig, data); err != nil {
 		return err
 	}
-	p := pending{Old: old, New: next, Active: fresh.Active, OldGuard: oldGuard, NewGuard: newGuard}
+	hot := fresh.Active && !fresh.RestartRequired
+	p := pending{Old: old, New: next, Active: fresh.Active, OldGuard: oldGuard, NewGuard: newGuard, HotReload: hot, ListenerPatch: hot && !fresh.accountsChanged}
 	raw, _ := json.Marshal(p)
 	journal := filepath.Join(a.Home, "apply-pending.json")
 	if err := store.Replace(journal, raw, nil, 0600); err != nil {
+		_, statErr := os.Lstat(journal)
+		keep = statErr == nil
 		return err
 	}
+	keep = true
 	rollback := func(cause error) error {
-		cleanup, cancel := cleanupContext()
+		cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		recoveryErr := a.recover(cleanup)
-		keep = recoveryErr != nil
-		return errors.Join(cause, recoveryErr)
+		if recoveryErr != nil {
+			if !hot {
+				return errors.Join(cause, recoveryErr)
+			}
+			return diagnostic.New("diagnostic.profile.reloadRecovery", "reload failed and recovery could not be confirmed: %w", errors.Join(cause, recoveryErr))
+		}
+		// A directory sync failure can be reported after the journal was removed.
+		// Never unlink the generation that current still references.
+		target, linkErr := os.Readlink(filepath.Join(base, "current"))
+		keep = linkErr != nil || target != old
+		if hot && !keep {
+			return diagnostic.New("diagnostic.profile.reloadRestored", "previous configuration restored: %w", cause)
+		}
+		return cause
 	}
-	if fresh.Active {
+	if fresh.RestartRequired {
 		if err := a.Service.Action(ctx, "stop"); err != nil {
 			return rollback(err)
 		}
@@ -413,32 +437,51 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		if err != nil || stopped.Active {
 			return rollback(errors.Join(diagnostic.New("diagnostic.settings.stopRequired", "managed service did not stop before changing ports"), err))
 		}
+		// Once our old sockets are gone, repeat the preflight without exemptions.
+		if err := a.checkListenerFiles(ctx, fresh.Proposed); err != nil {
+			return rollback(err)
+		}
+		if err := checkRuntimePorts(ctx, oldManifest, fresh.Proposed, false); err != nil {
+			return rollback(err)
+		}
 	}
-	if err := a.checkListenerFiles(ctx, fresh.Proposed); err != nil {
-		return rollback(err)
-	}
-	if err := checkRuntimePorts(ctx, m, fresh.Proposed, false); err != nil {
-		return rollback(err)
+	if p.ListenerPatch {
+		if err := a.patchSettingsReady(ctx, oldManifest, m, status, &p, &raw); err != nil {
+			return rollback(err)
+		}
 	}
 	if err := store.Switch(filepath.Join(base, "current"), next, old); err != nil {
 		return rollback(err)
 	}
-	if fresh.Active {
+	switch {
+	case hot && fresh.accountsChanged:
+		if err := a.reloadProfileReady(ctx, m, status, &p, &raw); err != nil {
+			return rollback(err)
+		}
+		if err := a.confirmSettings(ctx, oldManifest, m, status); err != nil {
+			return rollback(err)
+		}
+	case fresh.RestartRequired:
 		if err := a.restartReady(ctx, m); err != nil {
 			return rollback(err)
 		}
 		if err := a.client(m, 0).ConfirmProxyPorts(ctx, changedProxyPorts(oldManifest, m)); err != nil {
 			return rollback(err)
 		}
+	default:
+		// A process could have started or respawned while current still
+		// pointed to the previous generation.
+		if err := a.checkProfileProcess(ctx, status); err != nil {
+			return rollback(err)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return rollback(err)
 	}
-	if err := os.Remove(journal); err != nil {
+	if err := store.Remove(journal, raw); err != nil {
 		return rollback(err)
 	}
-	keep = true
-	*result = RuntimeSettingsResult{Settings: fresh.Proposed, Controller: controller, Restarted: fresh.Active, Changed: true}
+	*result = RuntimeSettingsResult{Settings: fresh.Proposed, Controller: controller, Restarted: fresh.RestartRequired, HotApplied: hot, Changed: true}
 	port := result.Settings.LoopbackMixedPort()
 	var desktopErr error
 	if !fresh.Active || port == 0 {
@@ -512,4 +555,56 @@ func (a *App) generationGuard(target string) (string, error) {
 	}
 	identity, _ := json.Marshal(tree)
 	return digest(identity), nil
+}
+
+// Only fields owned by Mihomo's external control server require its lifecycle.
+func (s RuntimeSettings) controlSettingsChanged(next RuntimeSettings) bool {
+	return s.controller() != next.controller() || s.HTTPSAddress != next.HTTPSAddress ||
+		s.CertificatePath != next.CertificatePath || s.PrivateKeyPath != next.PrivateKeyPath ||
+		s.AllowedOrigins != next.AllowedOrigins || s.AllowPrivateNetwork != next.AllowPrivateNetwork ||
+		s.RoutingMark != next.RoutingMark || s.DoHPath != next.DoHPath
+}
+
+func (a *App) patchSettingsReady(ctx context.Context, from, to manifest, status service.Status, p *pending, raw *[]byte) error {
+	client := a.client(to, status.PID)
+	err := a.trackedReload(ctx, status, p, raw, func() (bool, error) {
+		// Mihomo rebinds each protocol in order. Release any port moving
+		// between protocols before another listener tries to acquire it.
+		interim := from
+		held := []*int{&interim.Port, &interim.Listeners.HTTPPort, &interim.Listeners.SOCKSPort, &interim.Listeners.RedirPort, &interim.Listeners.TProxyPort}
+		wanted := []int{to.Port, to.Listeners.HTTPPort, to.Listeners.SOCKSPort, to.Listeners.RedirPort, to.Listeners.TProxyPort}
+		release := false
+		for i, port := range held {
+			if *port != 0 && *port != wanted[i] && slices.Contains(wanted, *port) {
+				*port = 0
+				release = true
+			}
+		}
+		if release {
+			if replied, err := client.PatchListeners(ctx, interim.Listeners, interim.Port, interim.accessRules); err != nil {
+				return replied, err
+			}
+		}
+		return client.PatchListeners(ctx, to.Listeners, to.Port, to.accessRules)
+	})
+	if err != nil {
+		return err
+	}
+	if err := a.confirmSettings(ctx, from, to, status); err != nil {
+		return err
+	}
+	if err := a.waitReady(ctx, to); err != nil {
+		return err
+	}
+	return a.checkProfileProcess(ctx, status)
+}
+
+func (a *App) confirmSettings(ctx context.Context, from, to manifest, status service.Status) error {
+	if err := a.confirmListenerSockets(status.PID, from, to); err != nil {
+		return err
+	}
+	if err := a.client(to, status.PID).ConfirmListeners(ctx, to.Listeners, to.Port, to.accessRules); err != nil {
+		return err
+	}
+	return a.checkProfileProcess(ctx, status)
 }

@@ -1,0 +1,129 @@
+//go:build linux
+
+package app
+
+import (
+	"errors"
+	"net"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/nelvko/lazyclash/internal/service"
+)
+
+func TestConfirmListenerSocketsIncludesScopeUDPAndStaleBindings(t *testing.T) {
+	a := &App{Service: &service.Systemd{}}
+	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	addr := tcp.Addr().(*net.TCPAddr)
+	m := manifest{Port: addr.Port}
+	if err := a.confirmListenerSockets(os.Getpid(), manifest{}, m); err == nil || !strings.Contains(err.Error(), "udp") {
+		t.Fatalf("missing UDP listener accepted: %v", err)
+	}
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: addr.IP, Port: addr.Port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	if err := a.confirmListenerSockets(os.Getpid(), manifest{}, m); err != nil {
+		t.Fatal(err)
+	}
+	// A child with the same credentials provides an inspectable PID without
+	// these descriptors. The VM's own parent may be a privileged launcher.
+	other := exec.Command("sleep", "30")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = other.Process.Kill()
+		_ = other.Wait()
+	})
+	var conflict *occupiedListener
+	if err := a.confirmListenerSockets(other.Process.Pid, manifest{}, m); !errors.As(err, &conflict) {
+		t.Fatalf("foreign listener was not identified: %v", err)
+	}
+	lan := m
+	lan.Listeners.AllowLAN = true
+	if err := a.confirmListenerSockets(os.Getpid(), m, lan); err == nil {
+		t.Fatal("loopback socket counted as a wildcard listener")
+	}
+	_ = tcp.Close()
+	if err := a.confirmListenerSockets(os.Getpid(), m, manifest{}); err == nil || !strings.Contains(err.Error(), "udp") {
+		t.Fatalf("obsolete UDP listener accepted: %v", err)
+	}
+	redir := manifest{}
+	redir.Listeners.RedirPort = addr.Port
+	if err := a.confirmListenerSockets(os.Getpid(), redir, manifest{}); err == nil || !strings.Contains(err.Error(), "udp") {
+		t.Fatalf("obsolete optional redir UDP listener accepted: %v", err)
+	}
+	_ = udp.Close()
+	if err := a.confirmListenerSockets(os.Getpid(), m, manifest{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConfirmListenerSocketsRejectsWildcardAtLoopbackPort(t *testing.T) {
+	tcp, err := net.Listen("tcp4", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	_, port, _ := net.SplitHostPort(tcp.Addr().String())
+	var target manifest
+	target.Listeners.HTTPPort, _ = strconv.Atoi(port)
+	a := &App{Service: &service.Systemd{}}
+	if err := a.confirmListenerSockets(os.Getpid(), manifest{}, target); err == nil {
+		t.Fatal("broad bind accepted for loopback-only configuration")
+	}
+	target.Listeners.AllowLAN = true
+	if err := a.confirmListenerSockets(os.Getpid(), manifest{}, target); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConfirmListenerSocketsDiagnosesOverlappingForeignBinds(t *testing.T) {
+	other := exec.Command("sleep", "30")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = other.Process.Kill()
+		_ = other.Wait()
+	})
+	a := &App{Service: &service.Systemd{}}
+	for _, tt := range []struct {
+		name, network, occupied, wanted string
+		conflict                        bool
+	}{
+		{"wildcard blocked by specific", "tcp4", "127.0.0.1", "*", true},
+		{"specific blocked by wildcard", "tcp4", "0.0.0.0", "127.0.0.1", true},
+		{"different specific addresses", "tcp4", "127.0.0.2", "127.0.0.1", false},
+		{"IPv6-only wildcard leaves IPv4 free", "tcp6", "::", "127.0.0.1", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			foreign, err := net.Listen(tt.network, net.JoinHostPort(tt.occupied, "0"))
+			if err != nil {
+				if tt.network == "tcp6" {
+					t.Skipf("IPv6 unavailable: %v", err)
+				}
+				t.Fatal(err)
+			}
+			defer foreign.Close()
+			var next manifest
+			next.Listeners.HTTPPort = foreign.Addr().(*net.TCPAddr).Port
+			next.Listeners.AllowLAN = true
+			next.Listeners.BindAddress = tt.wanted
+			err = a.confirmListenerSockets(other.Process.Pid, manifest{}, next)
+			var conflict *occupiedListener
+			if err == nil || errors.As(err, &conflict) != tt.conflict {
+				t.Fatalf("want missing listener, conflict=%t, got %v", tt.conflict, err)
+			}
+		})
+	}
+}
