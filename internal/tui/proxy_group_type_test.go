@@ -109,7 +109,10 @@ func TestProxyTypeHoverHighlightsItsGroupWithoutShowingText(t *testing.T) {
 			}
 			m.layout()
 			group := findTarget(t, m, test.groupID)
-			y := group.Y + 1 // Wide padded heading or the narrow metadata line.
+			y := group.Y + m.proxyHeaderPadding()
+			if m.proxiesNarrow() {
+				y++
+			}
 			plain := ansi.Strip(m.screen)
 			x := proxyLabelColumn(t, strings.Split(plain, "\n")[y], test.label)
 			focus := m.focus
@@ -139,5 +142,53 @@ func TestProxyTypeHoverHighlightsItsGroupWithoutShowingText(t *testing.T) {
 				t.Fatal("clicking the group type selected a node")
 			}
 		})
+	}
+}
+
+func TestNarrowGroupHeaderKeepsNodeAndTypeAligned(t *testing.T) {
+	for _, width := range []int{32, 48, 51, 52, 80, sidebarMinWidth - 1} {
+		m, _ := proxiesModel(t, width, 40)
+		node := "HK 02"
+		if width >= 51 {
+			node = "东京转发节点 03"
+			g := &m.snapshot.Groups[0]
+			g.Now = node
+			g.All = append(g.All, node)
+		}
+		m.locale = i18n.New("zh-Hans")
+		setProxyTestGroup(&m, "")
+		var foldedNodeX int
+		for _, expanded := range []bool{false, true} {
+			if expanded {
+				setProxyTestGroup(&m, "PROXY")
+			}
+			m.focus = "group.0"
+			m.layout()
+			group := findTarget(t, m, "group.0")
+			rows := strings.Split(ansi.Strip(m.screen), "\n")
+			y := group.Y + m.proxyHeaderPadding()
+			nameX := proxyLabelColumn(t, rows[y], "PROXY")
+			nodeX := proxyLabelColumn(t, rows[y], node)
+			if expanded && nodeX != foldedNodeX {
+				t.Fatalf("width %d: expanding moved node from %d to %d", width, foldedNodeX, nodeX)
+			}
+			foldedNodeX = nodeX
+			typeX := proxyLabelColumn(t, rows[y+1], "Selector")
+			if typeX != nameX || nodeX <= nameX || strings.Contains(rows[y], "Selector") {
+				t.Fatalf("width %d, expanded %t: incorrect group header: %q", width, expanded, rows[y:y+2])
+			}
+			expectThemeColor(t, "folded type", themeViewCells(m).CellAt(typeX, y+1).Style.Fg, muted)
+			for _, action := range []struct{ id, icon string }{
+				{"proxies.test.0", iconTestAll},
+				{proxyLocatePrefix + "0", iconLocateProxy},
+				{"proxies.sort.0", iconProxySortDefault},
+			} {
+				target := findTarget(t, m, action.id)
+				face := ansi.Cut(rows[target.Y], target.X, target.X+target.W)
+				if target.Y != y+1 || !strings.Contains(face, action.icon) {
+					t.Fatalf("width %d: %s misses second-row icon: %q at row %d", width, action.id, face, target.Y)
+				}
+			}
+		}
 	}
 }

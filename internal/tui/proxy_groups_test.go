@@ -81,10 +81,11 @@ func TestProxiesWideGroupClickKeepsItsHeadingInPlace(t *testing.T) {
 			preceding := findTarget(t, m, "group.0")
 			following := findTarget(t, m, "group.2")
 
-			m, _ = click(m, group)
+			nameClick := tea.MouseClickMsg{X: group.X + 2, Y: group.Y + m.proxyHeaderPadding(), Button: tea.MouseLeft}
+			m, _ = update(m, nameClick)
 			opened := findTarget(t, m, group.ID)
 			firstNode := findTarget(t, m, "node.1.0")
-			if opened.Y != group.Y || opened.H != group.H || firstNode.Y != opened.Y+opened.H ||
+			if opened.Y != group.Y || firstNode.Y != opened.Y+opened.H ||
 				findTarget(t, m, preceding.ID).Y != preceding.Y || findTarget(t, m, following.ID).Y <= following.Y {
 				t.Fatalf("expanded nodes did not push down only later groups: heading=%+v want row=%d node=%+v", opened, group.Y, firstNode)
 			}
@@ -92,7 +93,7 @@ func TestProxiesWideGroupClickKeepsItsHeadingInPlace(t *testing.T) {
 				t.Fatalf("expansion lost heading focus or selected a node: focus=%s selections=%d", m.focus, backend.selections)
 			}
 
-			m, _ = click(m, group)
+			m, _ = update(m, nameClick)
 			if m.proxyGroupExpanded("AUTO") || findTarget(t, m, group.ID).Y != group.Y ||
 				findTarget(t, m, following.ID).Y != following.Y || hasAction(m.targets, firstNode.ID) {
 				t.Fatal("clicking the same heading position did not restore the collapsed list")
@@ -414,7 +415,7 @@ func TestProxiesTestButtonsBindTheOwnerAndCancelPreviousGroup(t *testing.T) {
 }
 
 func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
-	for _, width := range []int{160, 80, 52, 40, 32} {
+	for _, width := range []int{160, sidebarMinWidth, 80, 52, 40, 32} {
 		for _, lang := range []string{i18n.Chinese, i18n.English} {
 			t.Run(fmt.Sprint(width, "/", lang), func(t *testing.T) {
 				m, _ := proxiesModel(t, width, 40)
@@ -460,6 +461,13 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 					count := fmt.Sprintf("%d/%d", state.done, state.total)
 					line := strings.Split(body, "\n")[test.Y]
 					action := ansi.Strip(ansi.Cut(line, test.X, test.X+test.W))
+					if !m.proxiesNarrow() {
+						idle := ansi.Strip(strings.Split(initial, "\n")[test.Y])
+						x := proxyLabelColumn(t, ansi.Strip(line), "Selector")
+						if x != proxyLabelColumn(t, idle, "Selector") || x+len("Selector") >= test.X {
+							t.Fatalf("progress displaced or covered the type: %q", ansi.Strip(line))
+						}
+					}
 					if state.status == "done" {
 						if test.tip.text != m.tr("proxies.test.tooltip") || test.tip.owner != test.ID || !test.tip.onFocus {
 							t.Fatalf("idle lightning button lost its tooltip: %+v", test)
@@ -474,6 +482,41 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 					}
 					if !strings.Contains(action, count) || strings.Count(ansi.Strip(body), count) != 1 {
 						t.Fatalf("%s did not place %s once in its action: %s", state.status, count, ansi.Strip(line))
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestWideProxyHeaderFitsLocalizedProgressForLargeGroups(t *testing.T) {
+	for _, width := range []int{sidebarMinWidth, 160} {
+		for _, lang := range []string{i18n.Chinese, i18n.English} {
+			t.Run(fmt.Sprintf("%d/%s", width, lang), func(t *testing.T) {
+				m, _ := proxiesModel(t, width, 40)
+				m.locale = i18n.New(lang)
+				group := &m.snapshot.Groups[0]
+				const total = 12345
+				group.All = append(group.All, make([]string, total-len(group.All))...)
+				bodyWidth := dashboardBodyWidth(m.dashboardOptions())
+				headerLine := func() string {
+					header := m.proxyGroupHeader(0, bodyWidth, m.proxyHeaderColumns())
+					return ansi.Strip(header.lines[m.proxyHeaderPadding()])
+				}
+				typeX := proxyLabelColumn(t, headerLine(), group.Type)
+				m.proxies.testGroup, m.proxies.total = group.Name, total
+				for _, completed := range []int{99, 100, 10000} {
+					m.proxies.completed = completed
+					for _, canceled := range []bool{false, true} {
+						m.proxies.testing, m.proxies.canceledVisible = !canceled, canceled
+						want := fmt.Sprintf("%s %d/%d", m.tr("proxies.cancel_test"), completed, total)
+						if canceled {
+							want = m.tr("proxies.test.canceled", completed, total)
+						}
+						line := headerLine()
+						if !strings.Contains(line, want) || proxyLabelColumn(t, line, group.Type) != typeX {
+							t.Fatalf("expected %q after the fixed type column %d: %q", want, typeX, line)
+						}
 					}
 				}
 			})
@@ -699,7 +742,7 @@ func TestProxiesExpandedHeaderEndsBeforeItsMembers(t *testing.T) {
 			header := m.proxyGroupHeader(0, width, m.proxyHeaderColumns())
 			if len(header.lines) != 3 || strings.TrimSpace(ansi.Strip(header.lines[0])) != "" ||
 				strings.TrimSpace(ansi.Strip(header.lines[2])) != "" {
-				t.Fatal("expanded header should have one padding row above and below its name")
+				t.Fatal("expanded header should have symmetric padding around the name")
 			}
 			content := ansi.Strip(header.lines[1])
 			arrow := strings.LastIndex(content, iconExpanded)

@@ -108,7 +108,7 @@ func TestProxyLatencyGroupSharesSpinnerAndStopsOnCancel(t *testing.T) {
 		t.Fatal("cancel did not stop group measurements")
 	}
 	m, cmd = update(m, oldTick)
-	if cmd != nil || visibleLatencyLabel(t, m, queuedID) != iconTestAll {
+	if cmd != nil || visibleLatencyLabel(t, m, queuedID) != strings.Repeat(" ", findTarget(t, m, queuedID).W) {
 		t.Fatal("formerly active nodes still animated after group cancellation")
 	}
 }

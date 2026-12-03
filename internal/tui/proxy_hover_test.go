@@ -153,9 +153,9 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 			if bounds.W == 0 || bounds.H < 2 {
 				t.Fatalf("the long name did not open a wrapped tooltip: %+v", bounds)
 			}
-			wantY := nameAt.Y - bounds.H
-			if size.width == 80 {
-				wantY = nameAt.Y + 1
+			wantY := nameAt.Y + 1
+			if !m.proxiesNarrow() {
+				wantY = nameAt.Y - bounds.H
 			}
 			if bounds.X != min(nameAt.X-1, m.width-bounds.W) || bounds.Y != wantY {
 				t.Fatalf("tooltip %+v should be aligned to name at x=%d with y=%d", bounds, nameAt.X, wantY)

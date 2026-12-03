@@ -191,6 +191,9 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 						t.Fatalf("delay action does not match its label at width %d: label=%q action=%+v", width, label, action)
 					}
 					line := ansi.Strip(card.lines[1])
+					if state == "untested" {
+						label = strings.Repeat(" ", labelWidth)
+					}
 					trailing := strings.Repeat(" ", width-wantX-labelWidth)
 					if got := ansi.Cut(line, action.X, width); got != label+trailing || ansi.StringWidth(line) != width {
 						t.Fatalf("delay lost its position at width %d: got %q, label=%q", width, got, label)

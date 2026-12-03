@@ -141,7 +141,7 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 	return finish()
 }
 
-type proxyHeaderColumns struct{ name, kind, count int }
+type proxyHeaderColumns struct{ name, kind, count, testButton int }
 
 func proxyFocusMarker(focused bool) string {
 	if focused {
@@ -150,12 +150,29 @@ func proxyFocusMarker(focused bool) string {
 	return " "
 }
 
+func (m *Model) proxyTestProgressLabel(done, total int, canceled bool) string {
+	if canceled {
+		return m.tr("proxies.test.canceled", done, total)
+	}
+	return fmt.Sprintf("%s %d/%d", m.tr("proxies.cancel_test"), done, total)
+}
+
 func (m *Model) proxyHeaderColumns() proxyHeaderColumns {
 	var cols proxyHeaderColumns
+	maxMembers := 0
 	for _, g := range m.snapshot.Groups {
 		cols.name = max(cols.name, ansi.StringWidth(clean(g.Name)))
-		cols.count = max(cols.count, len(strconv.Itoa(len(g.All))))
 		cols.kind = max(cols.kind, ansi.StringWidth(m.proxyGroupTypeLabel(g.Type)))
+		maxMembers = max(maxMembers, len(g.All))
+	}
+	cols.count = len(strconv.Itoa(maxMembers))
+	if !m.proxiesNarrow() {
+		// Measure once for the directory so idle, running and canceled groups
+		// share the same type column, including the button's focus gutter.
+		for _, canceled := range []bool{false, true} {
+			label := m.proxyTestProgressLabel(maxMembers, maxMembers, canceled)
+			cols.testButton = max(cols.testButton, ansi.StringWidth(renderButton(label, buttonOptions{Kind: buttonText})))
+		}
 	}
 	return cols
 }
@@ -166,7 +183,6 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	locateID := fmt.Sprintf("%s%d", proxyLocatePrefix, gi)
 	testID, sortID := fmt.Sprintf("proxies.test.%d", gi), fmt.Sprintf("proxies.sort.%d", gi)
 	expanded := m.proxyGroupExpanded(g.Name)
-	narrow := m.proxiesNarrow()
 	marker := proxyFocusMarker(m.focus == id && !m.menu.dropdownOpen(id)) + " "
 	arrow := disclosureIcon(expanded)
 	color := text
@@ -189,27 +205,35 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	}
 	// The wide columns depend only on the directory and available width, so
 	// opening a group or updating its test progress never shifts its identity.
-	const columnGap = "    "
+	kind := m.proxyGroupTypeLabel(g.Type)
+	nodeGap := "    "
 	nameWidth := min(max(cols.name, 18), 24, width/5)
-	typeWidth := min(max(cols.kind, 12), 16)
-	typeX := 2 + nameWidth + len(columnGap)
-	minTitle := typeX + typeWidth + len(columnGap) + 6 // keep some of the current node visible
-	if narrow {
-		typeX = 2
-		// Reserve the name before giving the controls their full padding.
-		minTitle = min(12, 2+ansi.StringWidth(clean(g.Name)), max(4, min(7, width/2), width/5))
-	}
-	kind := cellCrop(m.proxyGroupTypeLabel(g.Type), min(typeWidth, width-typeX))
+	minTitle := 2 + nameWidth + len(nodeGap) + 6
 	rightWidth := ansi.StringWidth(trailing)
-	actionBudget := max(0, width-rightWidth-minTitle)
+	actionEnd := width - rightWidth
+	wide := !m.proxiesNarrow()
+	if !wide {
+		nodeGap = "  "
+		nameWidth = min(max(cols.name, 6), 24, width/3)
+		minTitle = 2 + min(ansi.StringWidth(kind), 16, width/2)
+		actionEnd = width
+	}
+	actionBudget := max(0, actionEnd-minTitle)
+	typeX := 0
+	const iconFaceWidth = 3
+	const iconButtonWidth = iconFaceWidth + 2
+	if wide {
+		actionColumns := max(iconButtonWidth, cols.testButton) + 2*iconButtonWidth
+		typeWidth := min(cols.kind, 16)
+		actionBudget = min(actionColumns, max(0, actionBudget-typeWidth-4))
+		typeX = actionEnd - actionBudget - typeWidth - 2
+	}
 	sortable := m.proxySortable(g)
 	sortOrder := m.proxySort(g.Name)
 	locateValue := ""
 	sortValue := ""
 	testValue := ""
 	const sortBudget = 1 // Keep the sort indicator even when the full button cannot fit.
-	const iconFaceWidth = 3
-	const iconButtonWidth = iconFaceWidth + 2
 	// Leave room for both trailing buttons and a complete count before using
 	// equal-width faces. The compact layout keeps the text and controls usable.
 	countWidth := 2*cols.count + 1
@@ -277,9 +301,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	if testing || showCanceled {
 		testBudget := actionBudget - locateWidth - sortWidth
 		testOptions.Kind, testOptions.Compact = buttonText, width < 52
-		label := fmt.Sprintf("%s %d/%d", m.tr("proxies.cancel_test"), m.proxies.completed, m.proxies.total)
+		label := m.proxyTestProgressLabel(m.proxies.completed, m.proxies.total, showCanceled)
 		if showCanceled {
-			label = m.tr("proxies.test.canceled", m.proxies.completed, m.proxies.total)
 			testOptions.TextColor = muted
 		}
 		testValue = renderButton(label, testOptions)
@@ -296,34 +319,27 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	}
 	testWidth := ansi.StringWidth(testValue)
 	actionWidth := locateWidth + sortWidth + testWidth
-	leftWidth := max(0, width-rightWidth-actionWidth)
+	leftWidth := max(0, actionEnd-actionWidth)
 	name := themed(lipgloss.NewStyle().Bold(true).Render(clean(g.Name)), color, surface, false)
 	prefix := themed(marker, focus, surface, false)
-	typeLabel := themed(kind, muted, surface, false)
-	right := testValue + locateValue + sortValue + themed(trailing, muted, surface, false)
+	title := prefix + cellPad(name, nameWidth) + nodeGap + summary
+	meta := "  " + themed(kind, muted, surface, false)
+	actions := testValue + locateValue + sortValue
+	countAndArrow := themed(trailing, muted, surface, false)
 	var b dashboardBlock
-	if narrow {
-		meta := "  " + typeLabel
-		room := width - ansi.StringWidth(meta)
-		separator := " · "
-		if width < 24 && room < ansi.StringWidth(summary)+3 {
-			separator = " "
-		}
-		if gap := ansi.StringWidth(separator); kind != "" && room > gap {
-			meta += themed(separator, muted, surface, false)
-			room -= gap
-		} else if kind != "" {
-			room = 0
-		}
-		b.lines = []string{cellPad(prefix+name, leftWidth) + right, meta + cellCrop(summary, room)}
+	if wide {
+		left := cellPad(title, max(0, typeX-2)) + "  " + themed(cellCrop(kind, min(cols.kind, 16)), muted, surface, false)
+		b.lines = []string{cellPad(left, leftWidth) + actions + countAndArrow}
 	} else {
-		left := prefix + cellPad(name, nameWidth) + columnGap + cellPad(typeLabel, typeWidth) + columnGap
-		b.lines = []string{cellPad(left+summary, leftWidth) + right}
+		b.lines = []string{cellPad(title, width-rightWidth) + countAndArrow, cellPad(meta, leftWidth) + actions}
 	}
 	actionY := m.proxyHeaderPadding()
 	if actionY > 0 {
 		b.lines = append([]string{""}, b.lines...)
 		b.blank()
+	}
+	if !wide {
+		actionY++
 	}
 	for i, line := range b.lines {
 		b.lines[i] = themed(cellPad(line, width), text, surface, false)
@@ -611,6 +627,9 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	color := proxyNodeForeground(layout.color, emphasized)
 	if layout.value == iconTestAll {
 		color = actionIconColor(layout.delay, layout.delayEnabled)
+		if !hovered && !focused {
+			layout.value = strings.Repeat(" ", layout.delay.W)
+		}
 	}
 	name := clean(node)
 	if layout.nameWidth > 0 && ansi.StringWidth(name) > layout.nameWidth {

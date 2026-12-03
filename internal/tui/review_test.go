@@ -219,7 +219,7 @@ func TestWrappedPageBodyTargetsMatchTheirPaintedRows(t *testing.T) {
 			}
 		}
 		if headerRow < 0 || headerRow+1 >= len(lines) || !strings.Contains(ansi.Strip(lines[headerRow]), "alpha") ||
-			!strings.Contains(ansi.Strip(lines[headerRow+1]), "DIRECT") {
+			!strings.Contains(ansi.Strip(lines[headerRow]), "DIR") || !strings.Contains(ansi.Strip(lines[headerRow+1]), "Selector") {
 			t.Fatalf("group targets do not align with the name and route at %d columns: %q", width, body)
 		}
 		m.page = "profiles"

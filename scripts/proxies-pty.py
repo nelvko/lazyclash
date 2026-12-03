@@ -30,7 +30,8 @@ GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
 CARD_INSET = 2
 CARD_ICON_WIDTH = 2
 GROUP_TRAILING = re.compile(rf"(?P<count>\d+)[ \t]+(?P<icon>[{GROUP_ICONS}])[ \t]*$")
-CARD_META = re.compile(r"Shadowsocks|Trojan|VLESS|Hysteria2|VMess|(?:Selector|URLTest|Fallback|LoadBalance|Relay) · |\bDirect\b|\bReject\b")
+GROUP_TYPE = r"(?:Selector|URLTest|Fallback|LoadBalance|Relay)"
+CARD_META = re.compile(rf"Shadowsocks|Trojan|VLESS|Hysteria2|VMess|{GROUP_TYPE} · |\bDirect\b|\bReject\b")
 
 
 def wait_until(terminal, predicate, label, timeout=12):
@@ -258,6 +259,13 @@ def group_header(terminal, name):
     raise AssertionError("Group header is not visible: " + name + "\n" + terminal.screen.text())
 
 
+def group_disclosure(terminal, name):
+    try:
+        return group_header(terminal, name)[3].rstrip()[-1]
+    except AssertionError:
+        return None  # The group can be off-screen or between frames.
+
+
 def open_group(terminal, name):
     terminal.settle()
     x, y, _, line = group_header(terminal, name)
@@ -302,9 +310,32 @@ def browse_group(terminal, words, name):
     raise AssertionError("Group could not be reached: " + name + "\n" + terminal.screen.text())
 
 
+def group_action_line(terminal, name):
+    name_x, y, _, line = group_header(terminal, name)
+    if terminal.screen.columns < SIDEBAR_MIN_WIDTH:
+        y += 1
+        assert y < terminal.screen.rows, "group actions are off-screen: " + name
+        cells = terminal.screen.cells[y]
+        # The second row starts with the fixture's type at the group-name column.
+        prefix = "".join(cells[:name_x])
+        kind = re.match(GROUP_TYPE, "".join(cells[name_x:]))
+        assert kind, "missing group type on action row: " + name
+        start = len(prefix) + kind.end()
+        line = "".join(cells)
+    else:
+        line = line[:GROUP_TRAILING.search(line).start()]
+        # The actual type is the last type field before the controls. Group
+        # and node names can contain anything, including type and sort labels.
+        kinds = list(re.finditer(rf"(?<!\S){GROUP_TYPE}(?=\s)", line))
+        assert kinds, "missing group type before controls: " + name
+        start = kinds[-1].end()
+    # Preserve text offsets for mapping clicks to terminal cells.
+    return y, " " * start + line[start:]
+
+
 def group_action_position(terminal, name, label):
     terminal.settle()
-    _, y, _, line = group_header(terminal, name)
+    y, line = group_action_line(terminal, name)
     offset = line.find(label)
     assert offset >= 0, "group action is absent: " + name + "/" + label
     return terminal.screen.cell_offset(terminal.screen.cells[y], offset), y
@@ -316,14 +347,14 @@ def group_action(terminal, name, label):
 
 def group_has_action(terminal, name, label):
     try:
-        return label in group_header(terminal, name)[3]
+        return label in group_action_line(terminal, name)[1]
     except AssertionError:
         return False  # A resize/update can temporarily clear a header mid-frame.
 
 
 def group_progress(terminal, words, name, total):
     try:
-        line = group_header(terminal, name)[3]
+        line = group_action_line(terminal, name)[1]
     except AssertionError:
         return False
     return re.search(r"(?<!\S)" + re.escape(words["proxies.cancel_test"]) + r"\s+\d+/" + str(total) + r"\b", line)
@@ -334,7 +365,7 @@ def wait_group_finished(terminal, words, name):
     # pass if an intermediate summary replaced the action for a few seconds.
     def finished():
         try:
-            line = group_header(terminal, name)[3]
+            line = group_action_line(terminal, name)[1]
         except AssertionError:
             return False
         if words["proxies.cancel_test"] in line:
@@ -361,7 +392,7 @@ def assert_header_hover(preview, terminal, name, profile):
     assert trailing and y > 0, "header lacks right-aligned count and disclosure"
     cells = terminal.screen.cells[y]
     points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (terminal.screen.cell_offset(cells, trailing.start("count")), y)]
-    icon_columns = [terminal.screen.cell_offset(cells, line.index(label)) for label in
+    icon_columns = [group_action_position(terminal, name, label)[0] for label in
                     (TEST_GROUP_ICON, LOCATE_CURRENT_ICON, SORT_GROUP_ICONS["delay"])]
     points.extend((column, y) for column in icon_columns)
     hover_cell(terminal, 0, 0)
@@ -402,24 +433,21 @@ def assert_header_hover(preview, terminal, name, profile):
         assert terminal.screen.styles[y + 2][first_x][1] == normal, "card edge shares header hover"
 
 
-def group_fields(terminal, name, label, summary, narrow):
+def group_fields(terminal, name, label, summary):
     name_x, y, arrow_x, line = group_header(terminal, name)
     trailing = GROUP_TRAILING.search(line)
     assert trailing, "missing member count: " + line
+    narrow = terminal.screen.columns < SIDEBAR_MIN_WIDTH
     type_y = y + int(narrow)
-    cells = terminal.screen.cells[type_y]
-    text = "".join(cells)
-    pattern = re.escape(label) + (r"\s+·\s+" if narrow else r"\s+") + re.escape(summary)
-    match = re.search(pattern, text)
-    assert match, "missing group type and current node for %s: %s" % (name, text)
-    type_x = terminal.screen.cell_offset(cells, match.start())
-    summary_x = terminal.screen.cell_offset(cells, match.end() - len(summary))
+    node_y = y
+    type_x = terminal.screen.require_text(label, first_row=type_y, last_row=type_y + 1)[0]
+    summary_x = terminal.screen.require_text(summary, first_row=node_y, last_row=node_y + 1)[0]
     count_end = terminal.screen.cell_offset(terminal.screen.cells[y], trailing.end("count"))
     assert terminal.screen.styles[y][count_end - 1][1] == terminal.screen.styles[type_y][type_x][1], "count has a separate panel: " + name
     if narrow:
-        assert label not in line and type_x == name_x, "narrow type must start on its own line: " + name
+        assert label not in line and type_x == name_x < summary_x < count_end, "type must appear below the name: " + name
     else:
-        assert name_x < type_x < summary_x < count_end, "wide fields are out of order: " + name
+        assert name_x < summary_x < type_x < count_end, "type must follow the node: " + name
     return name_x, type_x, summary_x, count_end, arrow_x
 
 
@@ -430,9 +458,8 @@ def assert_group_types(terminal, words, narrow, profile):
                                  ("BALANCE", "LoadBalance", distributed), ("CHAIN", "Relay", distributed),
                                  ("AUTO", "URLTest", "HK 02")):
         name_x, y, arrow, _ = group_header(terminal, name)
-        fields = group_fields(terminal, name, label, summary, narrow)
-        # In two-line headers the summary immediately follows its variable-width type.
-        columns.append(fields[:2] + fields[3:] if narrow else fields)
+        fields = group_fields(terminal, name, label, summary)
+        columns.append(fields)
         left, right = name_x - 2, arrow + 2
         top, bottom = y if narrow else y - 1, y + 2
         normal = terminal.screen.styles[top][left][1]
@@ -555,8 +582,7 @@ def assert_card_spacing(terminal, profile):
         "unexpected spacing between card rows: " + repr(positions))
     if not spacious:
         _, heading_y, _, _ = group_header(terminal, "PROXY")
-        heading_rows = 2 if terminal.screen.columns < SIDEBAR_MIN_WIDTH else 1
-        assert ys[0] == heading_y + heading_rows, "compact group retained a blank row before its first card"
+        assert ys[0] == heading_y + 1 + int(terminal.screen.columns < SIDEBAR_MIN_WIDTH), "compact group retained a blank row before its first card"
     elif not edges:
         first = min(x for x, _ in positions) - 2
         gap_row = terminal.screen.cells[ys[0] - 1]
@@ -635,9 +661,8 @@ def exercise(preview, binary, output, language, profile, args):
         assert_group_types(terminal, words, narrow=False, profile=profile)
         preview.capture(terminal, output, "group-type-hover-160x45", args)
         hover_cell(terminal, 0, 0)
-        name_x, type_x, summary_x, _, _ = group_fields(terminal, "Hong Kong", "Fallback", "HK 01", False)
-        assert type_x - name_x - len("Hong Kong") > 2, "the longest group name crowds the type column"
-        assert summary_x - type_x - len("LoadBalance") > 2, "the longest group type crowds the current node"
+        name_x, type_x, summary_x, _, _ = group_fields(terminal, "Hong Kong", "Fallback", "HK 01")
+        assert summary_x - name_x - len("Hong Kong") > 2, "the longest group name crowds the current node"
         preview.capture(terminal, output, "directory-wide-160x45", args)
         terminal.resize(80, 32)
         terminal.settle()
@@ -655,12 +680,12 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "directory-narrow-80x32", args)
         terminal.resize(80, 20)
         terminal.settle()
-        group_fields(terminal, "PROXY", "Selector", "HK 02", True)
+        group_fields(terminal, "PROXY", "Selector", "HK 02")
         assert group_header(terminal, "AUTO")[1] == group_header(terminal, "PROXY")[1] + 2, "short narrow headers need consecutive two-line groups"
         preview.capture(terminal, output, "directory-short-80x20", args)
         terminal.resize(160, 45)
         terminal.settle()
-        closed_fields = group_fields(terminal, "PROXY", "Selector", "HK 02", False)
+        closed_fields = group_fields(terminal, "PROXY", "Selector", "HK 02")
         sort_slot = group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"])
         cycle_group_sort(terminal, "AUTO", "default", "name")
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "clicking sort expanded the folded group"
@@ -681,7 +706,8 @@ def exercise(preview, binary, output, language, profile, args):
         assert words["proxies.collapse_all"] in "".join(terminal.screen.cells[title[1]]), "collapse all is not on the title row"
         assert SORT_GROUP_ICONS["default"] in heading and words["proxies.sort.default"] not in heading, "expanded group does not use an icon-only sort action"
         assert group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"]) == sort_slot, "expanding moved the sort icon"
-        assert group_fields(terminal, "PROXY", "Selector", "HK 02", False) == closed_fields, "expansion moved the group columns"
+        open_fields = group_fields(terminal, "PROXY", "Selector", "HK 02")
+        assert open_fields == closed_fields, "expansion moved a group header field"
         ref_x, ref_y = candidate_position(terminal, "AUTO")
         _, _, ref_right = card_bounds(terminal, "AUTO")
         row = terminal.screen.cells[ref_y + 1]
@@ -1242,7 +1268,7 @@ def exercise_groups(preview, binary, output, args):
         terminal.settle()
         assert group_header(terminal, "EMPTY")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "fixture did not scroll to later groups"
         assert not candidate_order(terminal), "fixture still contains nodes from the first group"
-        assert not group_has_action(terminal, "PROXY", DISCLOSURE_EXPANDED), "pinned header remained after the last node"
+        assert group_disclosure(terminal, "PROXY") != DISCLOSURE_EXPANDED, "pinned header remained after the last node"
         collapse_all(terminal, words)
         assert group_header(terminal, "PROXY")[1] == first_y, "collapse all did not restore the original directory row"
 
@@ -1255,9 +1281,11 @@ def exercise_groups(preview, binary, output, args):
         assert proxy_header_positions(terminal, words)[3] < group_header(terminal, "PROXY")[1], "narrow group heading is missing from the member view"
         assert words["proxies.collapse_all"] not in terminal.screen.text(), "narrow member view has a collapse-all action"
         preview.capture(terminal, output, "test-opens-members-80x24", args)
+        hover_cell(terminal, 0, 0)
         terminal.key(b"\x1b")
-        terminal.settle()
-        assert group_label not in terminal.screen.text() and group_header(terminal, "PROXY")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "leaving the member view kept its group label or expansion"
+        wait_until(terminal, lambda: group_label not in terminal.screen.text() and
+                   group_disclosure(terminal, "PROXY") == DISCLOSURE_COLLAPSED,
+                   "leaving the member view kept its group label or expansion")
         wait_group_finished(terminal, words, "PROXY")
         preview.capture(terminal, output, "test-complete-80x24", args)
 
@@ -1330,7 +1358,7 @@ def exercise_groups(preview, binary, output, args):
         x, y, _, heading = group_header(terminal, "AUTO")
         assert heading.rstrip().endswith(DISCLOSURE_EXPANDED), "starting the test left the group collapsed"
         click_cell(terminal, x, y)
-        wait_until(terminal, lambda: group_has_action(terminal, "AUTO", DISCLOSURE_COLLAPSED) and group_progress(terminal, words, "AUTO", 4),
+        wait_until(terminal, lambda: group_disclosure(terminal, "AUTO") == DISCLOSURE_COLLAPSED and group_progress(terminal, words, "AUTO", 4),
                    "manually folding the group lost its running test")
         group_action(terminal, "AUTO", words["proxies.cancel_test"])
         canceled = words["proxies.test.canceled"].split("%d", 1)[0]

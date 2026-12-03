@@ -77,10 +77,11 @@ func TestProxyDirectorySeparatesGroupsWhenHeightAllows(t *testing.T) {
 func TestNarrowProxyHeaderKeepsTypeAndNodeVisuallySeparate(t *testing.T) {
 	m, _ := proxiesModel(t, 22, 24)
 	m.snapshot.Groups = []mihomo.Group{{Name: "Direct", Type: "Selector", Now: "DIRECT"}}
-	for width, want := range map[int]string{18: "Selector DIRECT", 19: "Selector · DIRECT"} {
+	setProxyTestGroup(&m, "Direct")
+	for _, width := range []int{18, 19} {
 		header := m.proxyGroupHeader(0, width, m.proxyHeaderColumns())
-		if got := strings.TrimSpace(ansi.Strip(header.lines[1])); got != want {
-			t.Errorf("%d columns: metadata = %q, want %q", width, got, want)
+		if got := strings.TrimSpace(ansi.Strip(header.lines[1])); !strings.HasPrefix(got, "Selector") || !strings.Contains(ansi.Strip(header.lines[0]), "DIR") {
+			t.Errorf("%d columns: expected node above type, got %q", width, header.lines)
 		}
 	}
 }

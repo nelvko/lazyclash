@@ -500,6 +500,10 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 				t.Run(status, func(t *testing.T) {
 					expected := iconTestAll
 					switch status {
+					case "idle":
+						if test.focus == "" && test.hover == "" {
+							expected = " "
+						}
 					case "testing":
 						m.testProxyNode("PROXY", "AUTO")
 						t.Cleanup(m.stopProxyTests)
@@ -724,7 +728,7 @@ func TestProxiesModesAndCollapseActionRemainReachableAcrossWidths(t *testing.T) 
 	}
 }
 
-func TestProxiesWideGroupHeaderAlignsNameTypeAndSummary(t *testing.T) {
+func TestProxiesExpandedWideGroupHeaderAlignsNameTypeAndSummary(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, terminalWidth := range []int{sidebarMinWidth, 160} {
 			t.Run(fmt.Sprint(language, "/", terminalWidth), func(t *testing.T) {
@@ -733,31 +737,23 @@ func TestProxiesWideGroupHeaderAlignsNameTypeAndSummary(t *testing.T) {
 				m.snapshot.Groups[1].All = make([]string, 100)
 				width := dashboardBodyWidth(m.dashboardOptions())
 				columns := m.proxyHeaderColumns()
-				firstTypeX, firstNodeX := -1, -1
+				firstNodeX := -1
 				for gi, g := range m.snapshot.Groups {
+					setProxyTestGroup(&m, g.Name)
 					header := m.proxyGroupHeader(gi, width, columns)
-					line := ansi.Strip(header.lines[len(header.lines)/2])
+					line := ansi.Strip(header.lines[m.proxyHeaderPadding()])
 					typeX := proxyLabelColumn(t, line, g.Type)
-					if strings.Contains(strings.TrimSpace(ansi.Strip(strings.Join(header.lines, "\n"))), "\n") {
-						t.Fatalf("group %s did not fit on one content row: %q", g.Name, header.lines)
+					if typeX <= proxyLabelColumn(t, line, g.Name) {
+						t.Fatalf("group type must follow the name: %q", line)
 					}
-					name := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ansi.Cut(line, 0, typeX)), "›"))
-					if name != g.Name {
-						t.Fatalf("group %s lost its name before the type: %q", g.Name, line)
-					}
-					if gi == 0 {
-						firstTypeX = typeX
-					} else if typeX != firstTypeX {
-						t.Fatalf("group %s has type at column %d, want %d", g.Name, typeX, firstTypeX)
-					}
-					// PROXY is open and AUTO is folded. Both resolve to the same leaf.
+					// PROXY and AUTO resolve to the same leaf.
 					if gi < 2 {
 						i := strings.Index(line, "HK 02")
 						if i < 0 {
 							t.Fatalf("missing resolved node: %q", line)
 						}
 						nodeX := ansi.StringWidth(line[:i])
-						if nodeX <= typeX+ansi.StringWidth(g.Type) || gi == 1 && nodeX != firstNodeX {
+						if nodeX >= typeX || nodeX <= 2+ansi.StringWidth(g.Name) || gi == 1 && nodeX != firstNodeX {
 							t.Fatalf("summary column changed with group tools or type length: %q", line)
 						}
 						firstNodeX = nodeX
@@ -766,13 +762,6 @@ func TestProxiesWideGroupHeaderAlignsNameTypeAndSummary(t *testing.T) {
 					index := strings.LastIndex(line, count)
 					if index < 0 || ansi.StringWidth(line[:index+len(count)]) != width-4 {
 						t.Fatalf("group %s lost the fixed right-aligned count: %q", g.Name, line)
-					}
-				}
-				if terminalWidth == 160 {
-					nameGap := firstTypeX - (2 + columns.name)
-					typeGap := firstNodeX - (firstTypeX + columns.kind)
-					if nameGap < 8 || typeGap < 3 {
-						t.Fatalf("wide directory crowds its columns: name-to-type gap=%d type-to-node gap=%d", nameGap, typeGap)
 					}
 				}
 				m.layout()
@@ -790,7 +779,7 @@ func TestProxiesWideGroupHeaderAlignsNameTypeAndSummary(t *testing.T) {
 	}
 }
 
-func TestProxiesNarrowGroupHeaderShowsTypeAndSummaryOnSecondRow(t *testing.T) {
+func TestProxiesExpandedNarrowGroupHeaderKeepsTypeBelowName(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, terminalWidth := range []int{32, 80, sidebarMinWidth - 1} {
 			t.Run(fmt.Sprint(language, "/", terminalWidth), func(t *testing.T) {
@@ -800,6 +789,7 @@ func TestProxiesNarrowGroupHeaderShowsTypeAndSummaryOnSecondRow(t *testing.T) {
 				columns := m.proxyHeaderColumns()
 				width := dashboardBodyWidth(m.dashboardOptions())
 				for gi, g := range m.snapshot.Groups {
+					setProxyTestGroup(&m, g.Name)
 					header := m.proxyGroupHeader(gi, width, columns)
 					if len(header.lines) != 2 {
 						t.Fatalf("%s rendered %d rows, want two", g.Name, len(header.lines))
@@ -812,17 +802,14 @@ func TestProxiesNarrowGroupHeaderShowsTypeAndSummaryOnSecondRow(t *testing.T) {
 						}
 						continue
 					}
-					if !strings.HasPrefix(strings.TrimSpace(second), g.Type+" ") {
+					if !strings.HasPrefix(strings.TrimSpace(second), g.Type) {
 						t.Fatalf("%s lost its complete English type in the second row: %q", g.Name, second)
 					}
-					if gi < 2 && !strings.Contains(second, g.Type+" · HK 02") {
+					if gi < 2 && !strings.Contains(ansi.Strip(header.lines[0]), "HK 02") {
 						t.Fatalf("%s separated type from its current node: %q", g.Name, second)
 					}
 					first := ansi.Strip(header.lines[0])
-					arrow := iconCollapsed
-					if g.Name == "PROXY" {
-						arrow = iconExpanded
-					}
+					arrow := iconExpanded
 					if (terminalWidth >= 80 && !strings.Contains(first, g.Name)) ||
 						!strings.Contains(first, fmt.Sprint(len(g.All))) || !strings.HasSuffix(strings.TrimSpace(first), arrow) {
 						t.Fatalf("group, count and arrow should share the top row: %q", first)

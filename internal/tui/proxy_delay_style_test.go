@@ -138,12 +138,16 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							if first == nil || first.Content != "S" || !first.Style.Equal(&wantMeta) {
 								t.Fatalf("Shadowsocks protocol label: got %+v, want style %+v", first, wantMeta)
 							}
-							if !strings.Contains(line, themed(" "+label, delayColor, surface, false)) {
+							visibleLabel := label
+							if state.name == "untested" && interaction == "none" {
+								visibleLabel = strings.Repeat(" ", labelWidth)
+							}
+							if !strings.Contains(line, themed(" "+visibleLabel, delayColor, surface, false)) {
 								t.Fatalf("delay lost its state color, alignment or card background: %q", line)
 							}
 							plain := ansi.Strip(line)
 							trailing := strings.Repeat(" ", width-wantX-labelWidth)
-							if ansi.StringWidth(plain) != width || ansi.Cut(plain, slot.X-1, width) != " "+label+trailing {
+							if ansi.StringWidth(plain) != width || ansi.Cut(plain, slot.X-1, width) != " "+visibleLabel+trailing {
 								t.Fatalf("delay styling changed card geometry or outside padding: %q", line)
 							}
 							valueRow := uv.NewScreenBuffer(width, 1)
