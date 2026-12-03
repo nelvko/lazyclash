@@ -232,7 +232,7 @@
   "dashboard.core.logs": "View logs",
   "dashboard.overview.route": "Routing Policy",
   "dashboard.overview.traffic": "Live Traffic",
-  "dashboard.website.title": "Website Tests",
+  "dashboard.website.title": "Latency Tests",
   "dashboard.website.all": "Test all",
   "dashboard.website.allTooltip": "Test all",
   "dashboard.website.add": "Add website",
