@@ -70,6 +70,8 @@ def exercise(preview, args, output, language, profile):
         terminal.wait("selected=global focus=global")
         terminal.settle()
         initial = [position(terminal, label) for label in words]
+        details_x, details_y = initial[7]
+        details_idle = terminal.screen.styles[details_y][details_x]
         if profile == "truecolor":
             assert background(terminal, initial[1]) == "#425d78", "selected mode lost its background"
             assert background(terminal, initial[4]) == "#414c57", "secondary button has the wrong background"
@@ -113,9 +115,10 @@ def exercise(preview, args, output, language, profile):
             assert background(terminal, initial[6]) == "#f5a3a8", "danger confirmation hover lost its color role"
         preview.capture(terminal, output, "hover-confirmation", args)
         hover(terminal, initial[7])
+        details_hover = terminal.screen.styles[details_y][details_x]
+        assert details_hover[1:] == details_idle[1:] and not details_hover[3], "text hover changed the surface, weight or underline"
         if profile != "no-color":
-            x, y = initial[7]
-            assert terminal.screen.styles[y][x][3], "text button hover lost its underline"
+            assert details_hover[0] != details_idle[0], "text hover did not change the foreground"
         preview.capture(terminal, output, "hover-text", args)
 
         click(terminal, initial[2])

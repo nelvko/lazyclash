@@ -45,6 +45,8 @@ const (
 	// also restyle list rows, navigation or other selected surfaces.
 	buttonSecondaryBackground      = "#414c57"
 	buttonSecondaryHoverBackground = "#4f5f6d"
+	buttonTextHoverForeground      = "#ffffff"
+	buttonAccentHoverForeground    = "#9ac1e7"
 	buttonHoverBackground          = "#46515c"
 	buttonSelectedBackground       = "#425d78"
 	buttonSelectedHoverBackground  = "#46617b"

@@ -96,6 +96,7 @@ func TestLightThemeRolesAndTerminalProfiles(t *testing.T) {
 		{proxyNodeEmphasizedBlue, proxyNodeSelectedBackground, mistBlue, mistSelection},
 		{proxyNodeEmphasizedError, proxyNodeSelectedBackground, mistRed, mistSelection},
 		{accent, panel, mistBlue, mistCard},
+		{buttonAccentHoverForeground, panel, "#306ba9", mistCard},
 		{proxyNodeEmphasizedSlow, proxyNodeSelectedBackground, mistBlue, mistSelection},
 		{success, panel, "#3d713e", "#e2e8ee"},
 		{websiteSlowLatency, hoverBackground, "#756019", "#d9e4eb"},

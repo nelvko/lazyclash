@@ -151,6 +151,7 @@ func TestButtonHoverKeepsItsSemanticRole(t *testing.T) {
 		{buttonSecondary, false, text, buttonSecondaryHoverBackground},
 		{buttonSecondary, true, text, buttonSelectedHoverBackground},
 		{buttonPrimary, false, primaryButtonForeground, buttonPrimaryHoverBackground},
+		{buttonText, false, buttonAccentHoverForeground, panel},
 		{buttonIcon, false, text, buttonHoverBackground},
 		{buttonCardIcon, false, accent, panel},
 		{buttonDanger, false, buttonDangerForeground, buttonDangerHoverBackground},

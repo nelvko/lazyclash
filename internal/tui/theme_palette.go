@@ -90,6 +90,8 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(primaryButtonBackground, 68, 14, mistBlue, 24, 4)
 	add(buttonSecondaryBackground, 239, 0, mistCard, 254, 7)
 	add(buttonSecondaryHoverBackground, 240, 0, "#d9e3eb", 253, 7)
+	add(buttonTextHoverForeground, 231, 15, "#172b3d", 235, 0)
+	add(buttonAccentHoverForeground, 111, 14, "#306ba9", 25, 12)
 	add(success, 114, 10, mistGreen, 22, 2)
 	add(errorColor, 210, 9, mistRed, 124, 1)
 	add(buttonHoverBackground, 239, 0, "#d9e3eb", 253, 7)

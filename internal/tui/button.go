@@ -26,7 +26,6 @@ type buttonOptions struct {
 	Surface              string
 	TextColor            string // Optional foreground for text and icon actions on colored surfaces.
 	InlineIconHoverColor string // Optional foreground for inline icons on hover.
-	TextHoverBackground  string // Text buttons can highlight their face on hover in place of an underline.
 	Focused, Hovered     bool
 	Disabled, Busy       bool
 	Selected, Selectable bool
@@ -50,7 +49,7 @@ func renderButton(label string, o buttonOptions) string {
 		neutral = panel
 	}
 	foreground, background := text, neutral
-	bold, underline := o.Bold, false
+	bold := o.Bold
 	switch o.Kind {
 	case buttonSecondary:
 		background = buttonSecondaryBackground
@@ -73,13 +72,14 @@ func renderButton(label string, o buttonOptions) string {
 	hovered := o.Hovered && !o.Disabled && !o.Busy
 	if hovered {
 		switch {
+		case o.Kind == buttonText && foreground == accent:
+			foreground = buttonAccentHoverForeground
+		case o.Kind == buttonText:
+			foreground = buttonTextHoverForeground
 		case selected:
 			background = buttonSelectedHoverBackground
 		case o.Kind == buttonSecondary:
 			background = buttonSecondaryHoverBackground
-		case o.Kind == buttonText:
-			background = cmp.Or(o.TextHoverBackground, o.Surface)
-			underline = o.TextHoverBackground == ""
 		case o.Kind == buttonIcon:
 			foreground, background = text, buttonHoverBackground
 		case o.Kind == buttonCardIcon:
@@ -121,7 +121,7 @@ func renderButton(label string, o buttonOptions) string {
 			left, right = "<", ">"
 		}
 	}
-	style := lipgloss.NewStyle().Bold(bold).Underline(underline)
+	style := lipgloss.NewStyle().Bold(bold)
 	if o.Kind == buttonInlineIcon {
 		// The left padding doubles as the focus marker.
 		if o.Focused && !o.Disabled {
