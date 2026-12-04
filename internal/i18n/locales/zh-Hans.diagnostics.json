@@ -384,6 +384,7 @@
   "diagnostic.settings.generationInvalid": "配置代际无效",
   "diagnostic.settings.generationChanged": "配置代际已变化，已保留文件供手动检查",
   "diagnostic.settings.generationCheckChanged": "检查配置代际期间配置已变化，请重新审阅",
+  "diagnostic.removal.installationChanged": "请重新打开内核详情，确认当前安装后再卸载",
   "diagnostic.removal.stopFirst": "服务正在运行或切换状态，请先停止托管内核再卸载",
   "diagnostic.removal.disableFirst": "请先打开 lazyclash，在设置中关闭开机自启后再卸载",
   "diagnostic.removal.unsafe": "无法安全删除安装：%w",

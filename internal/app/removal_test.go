@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -40,6 +42,56 @@ func removalRecord(t *testing.T, a *App) {
 	if _, err := a.saveRuntimeRecord(runtimeRecord{Installation: m.ID, Service: a.Name, Desired: DesiredState{Known: true}, Operation: OperationState{Action: "stop", State: "complete"}}, nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestRemoveInstalledCoreRequiresObservedInstallation(t *testing.T) {
+	a, svc := installedApp(t)
+	ctx := t.Context()
+	old, err := a.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.ServiceName != a.Name || old.ServiceName == "" {
+		t.Fatal("uninstall confirmation missing the installed service name")
+	}
+	raw, err := json.Marshal(old)
+	if err != nil || strings.Contains(string(raw), `"ServiceName"`) {
+		t.Fatal("service name changed status JSON", err)
+	}
+	if err := a.RemoveCore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Install(ctx, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	current, err := a.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, observed := range []RuntimeSettings{{}, old.RuntimeSettings} {
+		err := a.RemoveInstalledCore(ctx, observed)
+		if issue, ok := errors.AsType[*diagnostic.Error](err); !ok || issue.Code != "diagnostic.removal.installationChanged" {
+			t.Fatalf("expected a changed-installation diagnostic, got %v", err)
+		}
+		if svc.removes != 1 {
+			t.Fatal("uninstall removed the replacement registration")
+		}
+		if m, _, err := a.load(); err != nil || m.ID != current.RuntimeSettings.installationID {
+			t.Fatal("uninstall changed the replacement installation", err)
+		}
+	}
+	svc.active = true
+	if err := a.RemoveInstalledCore(ctx, current.RuntimeSettings); err == nil || svc.removes != 1 {
+		t.Fatal("uninstall removed a core started after the snapshot")
+	}
+	svc.active = false
+	if err := a.RemoveInstalledCore(ctx, current.RuntimeSettings); err != nil {
+		t.Fatal(err)
+	}
+	if svc.removes != 2 {
+		t.Fatal("uninstall missed the confirmed installation")
+	}
+	assertMissing(t, filepath.Join(a.Home, "installation"))
 }
 
 func TestRemoveCorePreservesProfilesSourcesAndPreferences(t *testing.T) {

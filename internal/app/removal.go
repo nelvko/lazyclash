@@ -21,6 +21,15 @@ import (
 // subscription sources and user preferences live outside this tree and remain
 // available for a later installation. Removal never implicitly stops a core.
 func (a *App) RemoveCore(ctx context.Context) error {
+	return a.removeCore(ctx, nil)
+}
+
+// RemoveInstalledCore removes the installation shown when the user reviewed the action.
+func (a *App) RemoveInstalledCore(ctx context.Context, observed RuntimeSettings) error {
+	return a.removeCore(ctx, &observed.installationID)
+}
+
+func (a *App) removeCore(ctx context.Context, observedID *string) error {
 	return a.locked(ctx, func() error {
 		if err := a.requireService(); err != nil {
 			return err
@@ -28,6 +37,9 @@ func (a *App) RemoveCore(ctx context.Context) error {
 		m, _, err := a.load()
 		if err != nil {
 			return err
+		}
+		if observedID != nil && *observedID != m.ID {
+			return diagnostic.New("diagnostic.removal.installationChanged", "reopen the core details to confirm the current installation before uninstalling")
 		}
 		_, runtimeRaw, err := a.loadRuntimeRecord(m)
 		if err != nil {

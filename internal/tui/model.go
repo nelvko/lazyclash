@@ -40,6 +40,7 @@ type Backend interface {
 	SaveEditorPreference(context.Context, string) error
 	SaveKeyHintsPreference(context.Context, bool) error
 	SetAutostart(context.Context, bool) error
+	RemoveInstalledCore(context.Context, app.RuntimeSettings) error
 	SetCoreSetting(context.Context, string, string) error
 	UpdateActiveGeo(context.Context) error
 	PrepareDefaultGeo(context.Context, downloadnet.Config, func(mihomo.Progress)) (app.GeoPreparation, error)

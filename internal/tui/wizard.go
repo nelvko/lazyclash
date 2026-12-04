@@ -20,6 +20,7 @@ type wizardStep string
 
 const (
 	stepCore       wizardStep = "Core"
+	stepRemoveCore wizardStep = "RemoveCore"
 	stepVersion    wizardStep = "Version"
 	stepUpdate     wizardStep = "Update"
 	stepConfirm    wizardStep = "Confirm"
@@ -39,6 +40,7 @@ const (
 type checkState struct{ Status, Detail string }
 type wizardState struct {
 	directUpdate                    bool // The settings card opened the update check directly.
+	removalTarget                   coreRemovalTarget
 	updateMode, upgrading           bool
 	updateCheck                     app.CoreUpdateCheck
 	upgradeResult                   app.CoreUpgradeResult
@@ -527,6 +529,9 @@ func (m *Model) wizardInput() *textinput.Model {
 	return nil
 }
 func (m *Model) wizardActivate(id string) tea.Cmd {
+	if m.wizard.step == stepRemoveCore && !m.wizard.networkOpen {
+		return m.coreRemovalAction(id)
+	}
 	if handled, cmd := m.clearInputField(id); handled {
 		return cmd
 	}
@@ -546,6 +551,11 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		return m.activateDownloadControl(id)
 	}
 	switch id {
+	case "remove-core":
+		if w.open && w.step == stepCore && !m.busy && m.coreRemovalIssue() == "" {
+			w.removalTarget = coreRemovalTarget{settings: m.snapshot.RuntimeSettings, serviceName: m.snapshot.ServiceName, scope: m.snapshot.Capabilities.Scope}
+			w.step, w.focus, w.scroll, w.reveal = stepRemoveCore, "cancel", 0, true
+		}
 	case "manual-install":
 		w.step, w.focus, w.scroll, w.reveal = stepVersion, "install", 0, true
 		w.updateMode, w.upgrading = false, false

@@ -25,6 +25,7 @@ type Snapshot struct {
 	GuideDismissed      bool
 	UnvalidatedProfiles []string
 	ServiceObservedAt   time.Time `json:"-"`
+	ServiceName         string    `json:"-"`
 	Service             service.Status
 	ServiceError        string
 	ServiceDiagnostic   error `json:"-"`
@@ -81,6 +82,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 			out.Installed = true
 			out.ConfigReady = true
 			out.Version = m.Version
+			out.ServiceName = m.Service
 			out.Controller = m.Controller
 			out.ControlSocket = a.controlSocket()
 			out.MixedPort = m.Port

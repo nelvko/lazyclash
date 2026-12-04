@@ -41,7 +41,7 @@ func wizardStepLabel(locale i18n.Localizer, step wizardStep) string {
 		return locale.T("core_update.title")
 	case stepVersion:
 		return locale.T("wizard.step.version")
-	case stepConfirm:
+	case stepConfirm, stepRemoveCore:
 		return locale.T("wizard.step.confirm")
 	case stepInstalling:
 		return locale.T("wizard.step.installing")
@@ -65,6 +65,8 @@ func (d *wizardDocument) control(id, label, focused string) {
 		kind := buttonSecondary
 		if id == "details" || id == "url-preview" {
 			kind = buttonText
+		} else if id == "remove-core" {
+			kind = buttonDanger
 		}
 		value := renderButton(label, buttonOptions{
 			Kind: kind, Surface: modalBackground, Focused: id == focused, Hovered: id == d.hover,
@@ -246,6 +248,8 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 		return m.downloadDocument(d)
 	}
 	switch w.step {
+	case stepRemoveCore:
+		return m.coreRemovalDocument(d)
 	case stepUpdate:
 		return m.coreUpdateDocument(d)
 	case stepCore:
@@ -273,11 +277,11 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 		d.control("network", m.tr("wizard.network.title"), w.focus)
 		d.control("manual-install", m.tr("wizard.manual_install"), w.focus)
 		d.space()
-		d.label(m.tr("settings.remove"))
-		if m.snapshot.Capabilities.Autostart.Supported {
-			d.line(m.tr("settings.removeHint"))
+		if issue := m.coreRemovalIssue(); issue != "" {
+			d.label(m.tr("settings.remove"))
+			d.line(issue)
 		} else {
-			d.line(m.tr("settings.removeStoppedHint"))
+			d.control("remove-core", m.tr("settings.remove"), w.focus)
 		}
 		return d, []wizardButton{{"cancel", m.tr("wizard.back")}, {"check-update", m.tr("core_update.check")}}, title
 	case stepVersion:
@@ -529,6 +533,7 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 		boxH = min(33, m.height-4)
 	}
 	if boxW < 34 || boxH < 10 {
+		w.controls = nil
 		title := wizardStepLabel(m.locale, w.step)
 		if w.networkOpen {
 			title = m.tr("wizard.network.title")
@@ -649,6 +654,8 @@ func (m *Model) wizardFooter(buttons []wizardButton, width int) dashboardBlock {
 	for i, b := range buttons {
 		kind := buttonSecondary
 		switch b.ID {
+		case "confirm-removal":
+			kind = buttonDangerConfirm
 		case "continue", "install", "upgrade", "save-network", "retry":
 			kind = buttonPrimary
 		case "check-update":
@@ -679,7 +686,7 @@ func (m *Model) wizardFooter(buttons []wizardButton, width int) dashboardBlock {
 		bw, x := ansi.StringWidth(label), ansi.StringWidth(line)
 		// Keep the network dialog's Test and Save together on the right.
 		// If even that group wraps, each remaining action ends its own row.
-		split := w.networkOpen && i > 0
+		split := (w.networkOpen || w.step == stepRemoveCore) && i > 0
 		if x > 0 && (x+bw > width || (split && i == 1 && x+rightWidth > width)) {
 			block.lines = append(block.lines, cellPad(line, width))
 			line, x = "", 0

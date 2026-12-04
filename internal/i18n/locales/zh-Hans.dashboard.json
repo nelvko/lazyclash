@@ -74,7 +74,6 @@
   "dashboard.settings.enableAutostart": "启用开机自启",
   "dashboard.settings.disableAutostart": "停用开机自启",
   "dashboard.settings.tunUnsupported": "TUN：非特权用户服务不支持",
-  "dashboard.settings.removeHint": "卸载内核：停止服务并停用开机自启，然后执行 lazyclash uninstall。已保存的配置会保留。",
   "dashboard.settings.lingerDisabled": "用户服务开机自启需要 linger。运行 loginctl enable-linger 后，服务也可在注销后继续运行。",
   "dashboard.settings.lingerUnknown": "无法确认 linger 状态。运行 lazyclash doctor 检查用户服务能否开机自启。",
   "dashboard.page.overview": "概览",

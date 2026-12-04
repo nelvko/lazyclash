@@ -45,19 +45,19 @@ func settingsCore(o dashboardOptions, width int) dashboardBlock {
 			return settingsSection(o, width, title, "", []settingsRow{row, download})
 		}
 		return settingsSection(o, width, title, "", []settingsRow{
-			{label: "Mihomo", value: tr("dashboard.status.unknown"), control: settingsReadOnly},
+			{label: tr("settings.mihomoVersion"), value: tr("dashboard.status.unknown"), control: settingsReadOnly},
 			download,
 		})
 	}
 	if !s.Installed {
 		if reason := installPlatformReason(s, o.Locale); reason != "" {
 			return settingsSection(o, width, title, "", []settingsRow{
-				{label: "Mihomo", value: tr("dashboard.status.notInstalled"), note: reason, control: settingsReadOnly},
+				{label: tr("settings.mihomoVersion"), value: tr("dashboard.status.notInstalled"), note: reason, control: settingsReadOnly},
 				download,
 			})
 		}
 		return settingsSection(o, width, title, "", []settingsRow{
-			{label: "Mihomo", value: tr("dashboard.status.notInstalled"), control: settingsTrailing, rightAlign: true,
+			{label: tr("settings.mihomoVersion"), value: tr("dashboard.status.notInstalled"), control: settingsTrailing, rightAlign: true,
 				actions: []overviewControlButton{{id: "install", label: tr("dashboard.action.install"), enabled: !o.Busy, primary: true}}},
 			download,
 		})
@@ -65,7 +65,7 @@ func settingsCore(o dashboardOptions, width int) dashboardBlock {
 
 	version := cmp.Or(clean(s.Version), tr("dashboard.status.unknown"))
 	rows := []settingsRow{
-		{label: tr("wizard.installed_version"), control: settingsLink, rightAlign: true,
+		{label: tr("settings.mihomoVersion"), control: settingsLink, rightAlign: true,
 			actions: []overviewControlButton{{id: "install", label: version + " " + settingsDetailChevron, enabled: !o.Busy}}},
 		{label: tr("core_update.check"), control: settingsLink,
 			actions: []overviewControlButton{{id: "core.checkUpdate", label: settingsDetailChevron, enabled: !o.Busy}}},

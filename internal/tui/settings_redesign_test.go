@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -36,6 +37,25 @@ func settingsPaintedTarget(t *testing.T, body string, hits []hitRegion, id strin
 	}
 	t.Fatalf("setting %q has no target", id)
 	return ""
+}
+
+func TestGeneralSettingsShowClientVersionIndependentlyOfCore(t *testing.T) {
+	for _, o := range []dashboardOptions{
+		{Snapshot: settingsTestSnapshot()},
+		{Snapshot: app.Snapshot{}},
+		{StateUnavailable: true},
+	} {
+		for _, lang := range []string{i18n.English, i18n.Chinese} {
+			o.Locale = i18n.New(lang)
+			card := settingsInterface(o, 36)
+			// Ignore soft wraps when the release name is wider than the space beside its label.
+			body := strings.Join(strings.Fields(ansi.Strip(strings.Join(card.lines, "\n"))), "")
+			label := strings.Join(strings.Fields(o.Locale.T("settings.clientVersion")), "")
+			if !strings.Contains(body, label+buildinfo.Version) {
+				t.Fatalf("%s: client build %q missing from General settings: %s", lang, buildinfo.Version, body)
+			}
+		}
+	}
 }
 
 func TestSettingsFillWindowWidthAcrossSidebarAndColumnBreakpoints(t *testing.T) {

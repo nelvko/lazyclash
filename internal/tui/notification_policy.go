@@ -10,7 +10,7 @@ import (
 func (op notificationOperation) announcesSuccess(page string) bool {
 	action, _, _ := strings.Cut(op.Key, ":")
 	switch action {
-	case geoMaintenanceID:
+	case geoMaintenanceID, "core.remove":
 		return true
 	case "profile.apply", "profile.deactivate", "profile.add", "profile.create",
 		"profile.delete", "profile.refresh", "profile.refresh-all", "service.restart", "terminal-proxy", "settings.copyProxyAddress":

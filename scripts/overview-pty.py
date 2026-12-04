@@ -85,7 +85,7 @@ def assert_core_affordance(terminal, words, scenario, profile, expect_focus=Fals
 
 def inspect_core_management(preview, terminal, output, words, scenario, args, mouse):
     manage = words["dashboard.core.manageAction"]
-    installed = words["wizard.installed_version"]
+    installed = words["settings.mihomoVersion"]
     version = "v1.20.0" if scenario == "drift" else "v1.19.33"
     if mouse:
         terminal.click_text(manage)

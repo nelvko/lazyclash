@@ -74,7 +74,6 @@
   "dashboard.settings.enableAutostart": "Enable autostart",
   "dashboard.settings.disableAutostart": "Disable autostart",
   "dashboard.settings.tunUnsupported": "TUN: unsupported in the unprivileged user service",
-  "dashboard.settings.removeHint": "Remove core: stop and disable autostart, then run lazyclash uninstall. Saved profiles are retained.",
   "dashboard.settings.lingerDisabled": "Linger is disabled; enable it with loginctl enable-linger to keep Mihomo running after logout.",
   "dashboard.settings.lingerUnknown": "Linger status is unknown; run lazyclash doctor before relying on operation after logout.",
   "dashboard.page.overview": "Overview",

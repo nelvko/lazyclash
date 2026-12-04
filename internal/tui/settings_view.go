@@ -7,6 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -160,6 +161,7 @@ func settingsInterface(o dashboardOptions, width int) dashboardBlock {
 		settingsThemeRow(o),
 		{label: tr("settings.editor"), value: clean(o.EditorCommand), control: settingsLink, rightAlign: true,
 			actions: []overviewControlButton{{id: "editor.configure", label: settingsDetailChevron, enabled: !o.Busy}}},
+		{label: tr("settings.clientVersion"), value: buildinfo.Version, control: settingsReadOnly, rightAlign: true},
 	})
 }
 

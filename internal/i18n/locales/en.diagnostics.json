@@ -384,6 +384,7 @@
   "diagnostic.settings.generationInvalid": "invalid configuration generation",
   "diagnostic.settings.generationChanged": "configuration generation changed; preserving files for manual inspection",
   "diagnostic.settings.generationCheckChanged": "configuration changed while checking its generation; review again",
+  "diagnostic.removal.installationChanged": "reopen the core details to confirm the current installation before uninstalling",
   "diagnostic.removal.stopFirst": "stop the managed core before uninstalling; the service is running or changing state",
   "diagnostic.removal.disableFirst": "open lazyclash and disable service autostart in Settings before uninstalling",
   "diagnostic.removal.unsafe": "installation cannot be safely removed: %w",
