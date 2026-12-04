@@ -169,14 +169,39 @@ func dashboardContentBottom(o dashboardOptions) int {
 	return o.Height - 1
 }
 
-func dashboardHeaderTitle(o dashboardOptions, g dashboardLayout, page string) (int, string) {
+type dashboardHeading struct {
+	titleX, menuX int
+	title, menu   string
+}
+
+// If a separate Menu button would truncate the page name, use the page name
+// as the menu button and leave the remaining cells for the core status.
+func dashboardHeaderTitle(o dashboardOptions, g dashboardLayout, page string) dashboardHeading {
 	if g.sidebar {
-		return g.headerX, page
+		return dashboardHeading{titleX: g.headerX, title: page}
 	}
+	options := dashboardButtonOptions("menu", o, false, bg)
+	titleX := max(12, g.headerX)
 	if o.Width >= 50 {
 		page = logoText(bg, o.Dim) + " " + page
+	} else {
+		statusWidth := 0
+		if !o.Header.coreStatusInBody {
+			_, compact, _ := headerCoreState(o)
+			statusWidth = ansi.StringWidth(compact) + 1
+		}
+		right := g.headerX + g.headerWidth
+		if titleX+ansi.StringWidth(page)+statusWidth > right {
+			options.Compact = true
+			const arrow = " ▾"
+			// The button's own focus gutter supplies the left inset.
+			room := right - statusWidth - ansi.StringWidth(renderButton(arrow, options))
+			label := cellCrop(pageTitle(o.Page, o.Locale), room)
+			menu := renderButton(label+arrow, options)
+			return dashboardHeading{menu: menu, titleX: ansi.StringWidth(menu) + 1}
+		}
 	}
-	return max(12, g.headerX), page
+	return dashboardHeading{titleX: titleX, title: page, menuX: 1, menu: renderButton(o.Locale.T("dashboard.menu"), options)}
 }
 
 func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notificationOverlay) {
@@ -222,11 +247,11 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 		}
 		return strings.Join(rows, "\n"), targets, 0, nil
 	}
-	titleX, titleText := dashboardHeaderTitle(o, g, pageText)
-	if !g.sidebar {
-		label := renderButton(tr("dashboard.menu"), dashboardButtonOptions("menu", o, false, bg))
-		put(1, g.headerY, label)
-		add(hitRegion{ID: "menu", X: 1, Y: g.headerY, W: ansi.StringWidth(label), H: 1})
+	heading := dashboardHeaderTitle(o, g, pageText)
+	titleX, titleText := heading.titleX, heading.title
+	if heading.menu != "" {
+		put(heading.menuX, g.headerY, heading.menu)
+		add(hitRegion{ID: "menu", X: heading.menuX, Y: g.headerY, W: ansi.StringWidth(heading.menu), H: 1})
 	}
 	header, headerX, headerY, headerTargets := renderPageHeader(o, g, titleX, ansi.StringWidth(titleText))
 	titleRight := g.headerX + g.headerWidth

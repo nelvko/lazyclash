@@ -24,7 +24,7 @@ func dashboardTitle(o dashboardOptions, title, page string, width int) string {
 		return themed("?", color, bg, o.Dim)
 	}
 	room := width - ansi.StringWidth(badge) - 1
-	if room <= 0 {
+	if title == "" || room <= 0 {
 		return themed(badge, color, bg, o.Dim)
 	}
 	if ansi.StringWidth(title) > room {

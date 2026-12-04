@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -198,6 +199,46 @@ func TestEmptyProfilesHeaderGivesItsActionRowBackToTheBody(t *testing.T) {
 		if hit.ID == "profiles.update-all" {
 			t.Fatal("Update all remained actionable with an empty library")
 		}
+	}
+}
+
+func TestNarrowProfilesHeaderKeepsMenuTitleAndCoreStatus(t *testing.T) {
+	for _, tc := range []struct {
+		width, height int
+		plain         bool
+		button, after string
+	}{
+		{20, 12, false, "Profiles ▾", "−"},
+		{20, 12, true, "[Profiles ▾]", "N/A"},
+		{42, 26, false, "Menu", "Profiles − Not installed"},
+	} {
+		t.Run(fmt.Sprintf("%dx%d/plain=%t", tc.width, tc.height, tc.plain), func(t *testing.T) {
+			m := ready(&fakeBackend{})
+			directionCleanup(t, &m)
+			m.colorProfile, m.noColor = colorprofile.TrueColor, tc.plain
+			m.width, m.height = tc.width, tc.height
+			m.navigate("profiles")
+			m.layout()
+			menu := findTarget(t, m, "menu")
+			header := strings.Split(ansi.Strip(m.View().Content), "\n")[menu.Y]
+			face := strings.TrimSpace(ansi.Cut(header, menu.X, menu.X+menu.W))
+			after := ansi.Cut(header, menu.X+menu.W, tc.width)
+			if face != tc.button || !strings.Contains(after, tc.after) || strings.Count(header, "Profiles") != 1 {
+				t.Fatalf("menu = %q, following text = %q", face, after)
+			}
+			m, _ = click(m, menu)
+			if !m.sidebarOpen || m.focus != "nav.profiles" {
+				t.Fatal("clicking the header menu did not open navigation")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if m.sidebarOpen || m.focus != "menu" || m.page != "profiles" {
+				t.Fatal("Escape did not return to the profiles menu button")
+			}
+			m, _ = update(m, special(tea.KeyEnter))
+			if !m.sidebarOpen || m.focus != "nav.profiles" {
+				t.Fatal("Enter did not reopen navigation")
+			}
+		})
 	}
 }
 

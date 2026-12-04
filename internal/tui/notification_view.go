@@ -80,8 +80,9 @@ func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notifi
 	// Right-side header actions may be covered, but the title, compact
 	// navigation and core status must remain readable.
 	page := "▎ " + pageTitle(o.Page, o.Locale)
-	titleX, title := dashboardHeaderTitle(o, g, page)
-	title = dashboardTitle(o, title, page, g.headerX+g.headerWidth-titleX)
+	heading := dashboardHeaderTitle(o, g, page)
+	titleX := heading.titleX
+	title := dashboardTitle(o, heading.title, page, g.headerX+g.headerWidth-titleX)
 	cornerWidth := min(maxNotificationWidth, rightEdge-titleX-ansi.StringWidth(title)-2)
 	width := cornerWidth
 	y := 0

@@ -521,7 +521,7 @@ def main():
 
             terminal.key(b"i")
             terminal.resize(24, 8)
-            terminal.wait("[Menu]")
+            terminal.wait("[Overview ▾]")
             terminal.resize(80, 24)
             terminal.wait("Download and install")
             terminal.key(b"\x1b")
