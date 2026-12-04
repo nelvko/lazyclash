@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -271,6 +272,38 @@ func TestProxyProviderPanelOwnsInputAndRestoresUnderlyingPage(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.providers.open || m.focus != "proxies.providers" || m.page != page || m.scroll != scroll {
 		t.Fatal("closing proxy providers did not restore its page opener")
+	}
+}
+
+func TestProxyProviderSearchKeepsInputWhenUnderlyingGroupDisappears(t *testing.T) {
+	m, _ := proxyProviderPanelModel(t)
+	m.closeProviders()
+	m.focus = "node.0.0"
+	m.layout()
+	m, _ = update(m, key("o"))
+	if m.proxies.activeGroup != "AUTO" || len(m.proxies.history) != 1 {
+		t.Fatal("fixture did not enter the nested group")
+	}
+	request := m.openProviders(providerProxies)
+	m, _ = update(m, request())
+	m, _ = update(m, key("/"))
+	m, _ = update(m, key("p"))
+
+	snapshot := m.snapshot
+	snapshot.Groups = slices.DeleteFunc(slices.Clone(snapshot.Groups), func(g mihomo.Group) bool { return g.Name == "AUTO" })
+	delete(snapshot.Proxies, "AUTO")
+	m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: snapshot})
+	m, _ = update(m, key("r"))
+	if !m.providers.open || !m.providers.editing || m.focus != "providers.search" || m.providers.search.Value() != "pr" {
+		t.Fatalf("background refresh interrupted the editor: focus=%s editing=%t query=%q", m.focus, m.providers.editing, m.providers.search.Value())
+	}
+	if m.proxies.activeGroup != "PROXY" || len(m.proxies.history) != 0 {
+		t.Fatal("the underlying proxy page did not return to the available parent")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.providers.open || m.focus != "proxies.providers" || !hasAction(m.targets, "group.0") {
+		t.Fatalf("closing the panel did not return to its opener in the repaired page: focus=%s", m.focus)
 	}
 }
 

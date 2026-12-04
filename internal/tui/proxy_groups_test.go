@@ -676,7 +676,7 @@ func TestProxiesReferenceReturnRestoresAllOpenGroups(t *testing.T) {
 	if !m.proxyBack() || !reflect.DeepEqual(m.proxies.expanded, before) || m.proxies.activeGroup != "PROXY" {
 		t.Fatalf("return lost the original expansion set: expanded=%+v want=%+v active=%s", m.proxies.expanded, before, m.proxies.activeGroup)
 	}
-	if m.focus != "proxies.reference.0.0" {
+	if m.focus != "node.0.0" {
 		t.Fatalf("return lost its original control: focus=%s", m.focus)
 	}
 }

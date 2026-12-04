@@ -64,7 +64,7 @@ func TestProxyHintsTrackSelectedNodesAndRunningGroup(t *testing.T) {
 func TestProxyHintsOmitUnavailableListActions(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.proxies.history = []proxyLocation{{group: "AUTO"}}
-	m.focus = "proxies.reference.0.0"
+	m.focus = "node.0.0"
 	if hint := m.proxiesContextHelp(); strings.Contains(hint, "Enter") || proxyProviderHintHasKey(hint, "o") {
 		t.Fatal("cyclic group reference advertised an activation that is rejected")
 	}
@@ -100,7 +100,6 @@ func TestProxyHintsFollowGroupContextAndMemberType(t *testing.T) {
 			{name: "selected reference", focus: "node.0.0", group: "PROXY", open: true, back: "collapseKey"},
 			{name: "nested heading", focus: "group.2", group: "ChatGPT", parent: "YouTube", back: "backKey"},
 			{name: "nested selector reference", focus: "node.2.0", group: "ChatGPT", parent: "YouTube", action: "select", open: true, back: "backKey"},
-			{name: "nested arrow focus", focus: "proxies.reference.2.0", group: "ChatGPT", parent: "YouTube", action: "select", open: true, back: "backKey"},
 			{name: "nested automatic node", focus: "node.1.0", group: "AUTO", parent: "PROXY", back: "backKey"},
 			{name: "nested automatic reference", focus: "node.1.4", group: "AUTO", parent: "PROXY", open: true, back: "backKey"},
 		} {

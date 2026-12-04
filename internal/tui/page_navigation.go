@@ -205,11 +205,6 @@ func (m *Model) restoredContentFocus(state pageViewState) string {
 							return fmt.Sprintf("proxies.delay.%d.%d", gi, ni)
 						}
 					}
-					if strings.HasPrefix(state.focus, "proxies.reference.") {
-						if m.canBrowseProxyReference(group.Name, node) {
-							return fmt.Sprintf("proxies.reference.%d.%d", gi, ni)
-						}
-					}
 					return fmt.Sprintf("node.%d.%d", gi, ni)
 				}
 			}

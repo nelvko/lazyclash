@@ -70,7 +70,7 @@ func TestProxiesNodeTestShortcutUsesFocusedCard(t *testing.T) {
 	for _, tc := range []struct{ focus, node string }{
 		{"node.0.1", "HK 01"},
 		{"proxies.delay.0.1", "HK 01"},
-		{"proxies.reference.0.0", "AUTO"},
+		{"node.0.0", "AUTO"},
 	} {
 		t.Run(tc.focus, func(t *testing.T) {
 			m, original := proxiesModel(t, 160, 50)

@@ -153,19 +153,35 @@ func TestProxiesAutomaticMemberActivationStaysInList(t *testing.T) {
 	}
 }
 
-func TestProxiesReferenceActionBrowsesItsGroup(t *testing.T) {
-	m, _ := proxiesModel(t, 160, 40)
-	m.focus = "node.0.0"
-	m.rememberPageView()
-	m.layout()
-	m.proxyActivate("proxies.reference.0.0")
-	m.layout()
-	if m.proxies.activeGroup != "AUTO" || len(m.proxies.history) != 1 {
-		t.Fatal("reference browsing did not preserve the parent location")
-	}
-	m, _ = update(m, special(tea.KeyEscape))
-	if m.proxies.activeGroup != "PROXY" || m.focus != "proxies.reference.0.0" {
-		t.Fatalf("reference return lost its location: %+v focus=%s", m.proxies, m.focus)
+func TestProxiesReferenceArrowSharesKeyboardFocusWithCard(t *testing.T) {
+	for _, width := range []int{80, 160} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m, backend := proxiesModel(t, width, 40)
+			m.snapshot.Groups[0].Now = "HK 01"
+			m.focus = "node.0.1"
+			m.layout()
+			m, cmd := click(m, findTarget(t, m, "proxies.reference.0.0"))
+			if cmd != nil || m.proxies.activeGroup != "AUTO" || backend.selections != 0 {
+				t.Fatal("clicking the arrow did not browse the referenced group")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if m.focus != "node.0.0" || m.proxies.activeGroup != "PROXY" {
+				t.Fatalf("return did not focus the source card: %s", m.focus)
+			}
+			for _, target := range m.focusTargets() {
+				if strings.HasPrefix(target.ID, "proxies.reference.") {
+					t.Fatalf("mouse arrow acquired its own Tab stop: %s", target.ID)
+				}
+			}
+			tabbed, _ := update(m, special(tea.KeyTab))
+			if tabbed.focus == "node.0.0" || strings.HasPrefix(tabbed.focus, "proxies.reference.") {
+				t.Fatalf("Tab did not leave the card: %s", tabbed.focus)
+			}
+			m, cmd = update(m, key(" "))
+			if cmd == nil || m.proxies.pendingGroup != "PROXY" || m.proxies.pendingNode != "AUTO" || len(m.proxies.history) != 0 {
+				t.Fatal("Space on the returned card did not select its parent group's member")
+			}
+		})
 	}
 }
 
@@ -183,27 +199,23 @@ func TestProxiesReturnRestoresNamesAfterGroupAndMemberReordering(t *testing.T) {
 			m.snapshot.Groups[0], m.snapshot.Groups[2] = m.snapshot.Groups[2], m.snapshot.Groups[0]
 			g := &m.snapshot.Groups[2]
 			g.All[0], g.All[2] = g.All[2], g.All[0]
-			wantFocus := "node.2.2"
-			if origin == "reference" {
-				wantFocus = "proxies.reference.2.2"
-			}
-			if !m.proxyBack() || m.proxies.activeGroup != "PROXY" || m.focus != wantFocus {
+			if !m.proxyBack() || m.proxies.activeGroup != "PROXY" || m.focus != "node.2.2" {
 				t.Fatalf("return followed stale row indexes: group=%s focus=%s", m.proxies.activeGroup, m.focus)
 			}
 		})
 	}
 }
 
-func TestProxiesReferenceActionFocusSurvivesLiveReordering(t *testing.T) {
+func TestProxiesReferenceCardFocusSurvivesLiveReordering(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	m.focus = "proxies.reference.0.0"
+	m.focus = "node.0.0"
 	m.layout()
 	m.snapshot.Groups[0], m.snapshot.Groups[2] = m.snapshot.Groups[2], m.snapshot.Groups[0]
 	g := &m.snapshot.Groups[2]
 	g.All[0], g.All[2] = g.All[2], g.All[0]
 	m.layout()
-	if m.focus != "proxies.reference.2.2" || m.pageViews["proxies"].group != "PROXY" || m.pageViews["proxies"].node != "AUTO" {
-		t.Fatalf("live refresh reassigned reference action focus: focus=%s state=%+v", m.focus, m.pageViews["proxies"])
+	if m.focus != "node.2.2" || m.pageViews["proxies"].group != "PROXY" || m.pageViews["proxies"].node != "AUTO" {
+		t.Fatalf("live refresh reassigned reference card focus: focus=%s state=%+v", m.focus, m.pageViews["proxies"])
 	}
 	g.All = append(g.All[:2], g.All[3:]...)
 	m.layout()
@@ -534,8 +546,9 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 		{name: "ordinary", current: "HK 01", color: muted},
 		{name: "selected", current: "AUTO", color: muted},
 		{name: "hovered card", current: "HK 01", hover: "node.0.0", color: muted},
-		{name: "focused card", current: "AUTO", focus: "node.0.0", color: muted},
-		{name: "focused reference", current: "AUTO", focus: "proxies.reference.0.0", color: muted},
+		{name: "focused card", current: "HK 01", focus: "node.0.0", color: text},
+		{name: "focused selected card", current: "AUTO", focus: "node.0.0", color: text},
+		{name: "focused delay", current: "HK 01", focus: "proxies.delay.0.0", color: muted},
 		{name: "hovered reference", current: "HK 01", hover: "proxies.reference.0.0", color: accent},
 		{name: "hovered selected reference", current: "AUTO", hover: "proxies.reference.0.0", color: accent},
 		{name: "hovered delay", current: "AUTO", hover: "proxies.delay.0.0", color: muted},
@@ -664,7 +677,7 @@ func TestProxiesDistantReferenceRevealsMembersAndRestoresParent(t *testing.T) {
 			target := len(m.snapshot.Groups)
 			m.snapshot.Groups = append(m.snapshot.Groups, mihomo.Group{Name: "REMOTE", Type: "Selector", Now: "JP 01", All: []string{"HK 01", "HK 02", "JP 01", "SG 01", "US 01"}})
 			reference := fmt.Sprintf("proxies.reference.0.%d", len(parent.All)-1)
-			m.focus, m.scroll = reference, 4
+			m.focus, m.scroll = proxyCardFocus(reference), 4
 			m.rememberPageView()
 			m.layout()
 			location := m.proxyLocation()

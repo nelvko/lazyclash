@@ -283,10 +283,19 @@ func (m *Model) openRuleProxy(ruleID string) {
 	}
 	m.browsePage("proxies")
 	m.closeAllProxySearches()
-	m.proxies.history = nil
 	if !m.proxyGroupInMode(rule.Proxy) {
-		// The linked group can be outside the current mode's directory.
-		m.proxies.history = append(m.proxies.history, m.proxyLocation())
+		// A rule link starts its own reference path. Esc returns to the
+		// directory in this mode, even if a different child was open before.
+		directory := m.proxyLocation()
+		if len(m.proxies.history) > 0 {
+			directory = m.proxies.history[0]
+		} else if state := m.pageViews["proxies"]; state.focus != "" {
+			directory.focus, directory.identity, directory.scroll = state.focus, state, state.scroll
+		}
+		directory.ruleLinkReturn = true
+		m.proxies.history = []proxyLocation{directory}
+	} else {
+		m.proxies.history = nil
 	}
 	m.locateProxyGroup(index)
 }

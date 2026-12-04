@@ -111,7 +111,7 @@ func TestProxyKeyboardTargetsMatchMouseGeometry(t *testing.T) {
 					seen := make(map[string]bool)
 					var want []hitRegion
 					for _, target := range all {
-						if !seen[target.ID] {
+						if !seen[target.ID] && !strings.HasPrefix(target.ID, "proxies.reference.") {
 							seen[target.ID] = true
 							want = append(want, target)
 						}

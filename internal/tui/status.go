@@ -111,7 +111,20 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	if m.overviewRoute.observeRoute(snapshot) {
 		m.clearOverviewLookups()
 	}
+	view := m.observeProxyDirectory(&snapshot)
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
+	if view != nil {
+		if m.pageViews == nil {
+			m.pageViews = make(map[string]pageViewState)
+		}
+		m.pageViews["proxies"] = *view
+		if m.page == "proxies" {
+			m.scroll = view.scroll
+			if m.focus == "content" || m.focus == "proxies.retry" {
+				m.focus = cmp.Or(m.restoredContentFocus(*view), "content")
+			}
+		}
+	}
 	m.proxies.latency.directory = nil
 	m.proxies.latency.obsolete = configurationObsolete
 	m.snapshotReadError = nil

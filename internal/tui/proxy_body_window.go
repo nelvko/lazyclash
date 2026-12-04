@@ -154,16 +154,12 @@ func (m *Model) proxyBodyRange(layout proxyBodyLayout, start, end int) string {
 	return proxyMemberRange(m.locale, first, last, total, groups, layout.width)
 }
 
-// The primary card region and inline actions are the only distinct keyboard
-// targets. Mouse rendering adds the other rectangles around those actions.
+// The group arrow is a mouse shortcut. Keyboard users browse from the card with o.
 func (m *Model) proxyNodeKeyboardTargets(gi, ni int, grid proxyGridLayout) []hitRegion {
 	layout := m.layoutProxyNode(gi, ni, grid.cardWidth, grid.cardPadding)
 	targets := []hitRegion{layout.card}
 	if layout.delayEnabled {
 		targets = append(targets, layout.delay)
-	}
-	if layout.referenceEnabled {
-		targets = append(targets, layout.reference)
 	}
 	return targets
 }

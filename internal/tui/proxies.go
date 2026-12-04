@@ -12,6 +12,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -25,12 +26,13 @@ type proxiesState struct {
 	searchReturn              *proxySearchReturn
 	searchCollapsed           map[string]bool
 	expanded                  map[string]bool
-	rootOpenScroll            map[string]int
+	rootOpenScroll            map[string]proxyScrollPosition
 	activeGroup               string
 	sorts                     map[string]string
 	order                     map[string][]string
 	history                   []proxyLocation
 	directReturn              *proxyDirectReturn
+	directoryReturn           *pageViewState
 	source                    string
 	mode                      string
 	latency                   proxyLatencyState
@@ -38,15 +40,20 @@ type proxiesState struct {
 }
 
 type proxyLocation struct {
-	group, focus    string
-	expanded        map[string]bool
-	rootOpenScroll  map[string]int
-	identity        pageViewState
-	scroll          int
+	group, focus   string
+	ruleLinkReturn bool
+	expanded       map[string]bool
+	rootOpenScroll map[string]proxyScrollPosition
+	identity       pageViewState
+	proxyScrollPosition
 	search          *proxySearchReturn
 	searchValue     string
 	searchCollapsed map[string]bool
 }
+type proxyScrollPosition struct {
+	scroll, focusRow, targetHeight, viewportHeight int
+}
+
 type proxyDirectReturn struct {
 	location    proxyLocation
 	mode, scope string
@@ -62,7 +69,7 @@ func newProxiesState() proxiesState {
 
 func (m *Model) proxiesReady() bool {
 	state, _ := m.corePageState()
-	return state == "" && m.snapshotReady && m.snapshot.Installed && m.snapshot.Service.Active && m.snapshot.ServiceError == "" && m.snapshot.APIError == ""
+	return m.proxies.directoryReturn == nil && state == "" && m.snapshotReady && m.snapshot.Installed && m.snapshot.Service.Active && m.snapshot.ServiceError == "" && m.snapshot.APIError == ""
 }
 func (m *Model) proxyMembersNeedRetry() bool {
 	mode := m.snapshot.Mode.Actual
@@ -156,9 +163,38 @@ func (m *Model) proxyGroup(name string) (int, mihomo.Group, bool) {
 	}
 	return 0, mihomo.Group{}, false
 }
+
+// Keep the original scroll when the focus still occupies the same rows. This
+// also preserves a viewport the user scrolled independently of keyboard focus.
+func (m *Model) proxyScrollPosition(id string) proxyScrollPosition {
+	position := proxyScrollPosition{scroll: m.scroll}
+	if m.page != "proxies" || !isProxyGroupFocus(id) || m.proxiesDirect() {
+		return position
+	}
+	g := dashboardGeometry(m.dashboardOptions())
+	target := proxyListFocus(id)
+	for _, hit := range m.proxyTargets(g.width, true) {
+		if hit.ID == target {
+			position.focusRow, position.targetHeight, position.viewportHeight = hit.Y, hit.H, g.height
+			break
+		}
+	}
+	return position
+}
+
+func (m *Model) restoreProxyScroll(position proxyScrollPosition) {
+	m.scroll = position.scroll
+	if position.viewportHeight > 0 && m.proxyScrollPosition(m.focus) != position {
+		m.revealContentFocus()
+	}
+}
+
 func (m *Model) proxyLocation() proxyLocation {
-	loc := proxyLocation{group: m.proxies.activeGroup, expanded: cloneProxyExpansion(m.proxies.expanded), rootOpenScroll: maps.Clone(m.proxies.rootOpenScroll), focus: m.focus, scroll: m.scroll}
-	loc.identity = m.proxyFocusIdentity()
+	loc := proxyLocation{
+		group: m.proxies.activeGroup, focus: m.focus, identity: m.proxyFocusIdentity(),
+		expanded: cloneProxyExpansion(m.proxies.expanded), rootOpenScroll: maps.Clone(m.proxies.rootOpenScroll),
+		proxyScrollPosition: m.proxyScrollPosition(m.focus),
+	}
 	if m.proxyGroupExpanded(loc.identity.group) {
 		loc.group = loc.identity.group
 	}
@@ -178,11 +214,18 @@ func (m *Model) restoreProxyLocation(loc proxyLocation) {
 	m.proxies.activeGroup = loc.group
 	m.proxies.expanded = cloneProxyExpansion(loc.expanded)
 	m.proxies.rootOpenScroll = maps.Clone(loc.rootOpenScroll)
+	if m.proxies.directoryReturn != nil {
+		// Leaving search may restore its parent while the inventory is still unavailable.
+		view := loc.identity
+		view.focus, view.scroll = loc.focus, loc.scroll
+		m.proxies.directoryReturn = &view
+		return
+	}
 	m.pruneProxyExpansion()
 	if _, _, exists := m.proxyGroup(loc.group); !exists {
 		m.proxies.activeGroup = ""
 	}
-	m.focus, m.scroll = loc.focus, loc.scroll
+	m.focus = loc.focus
 	if loc.identity.group != "" {
 		if restored := m.restoredContentFocus(loc.identity); restored != "" {
 			m.focus = restored
@@ -190,6 +233,7 @@ func (m *Model) restoreProxyLocation(loc proxyLocation) {
 			m.focus = "content"
 		}
 	}
+	m.restoreProxyScroll(loc.proxyScrollPosition)
 	m.rememberPageView()
 }
 func (m *Model) proxyAtFocus() (int, mihomo.Group, string, bool) {
@@ -232,6 +276,13 @@ func isProxyGroupFocus(id string) bool {
 	return strings.HasPrefix(id, "group.") || strings.HasPrefix(id, "node.") || proxyCardFocus(id) != id || proxyGroupActionPrefix(id) != ""
 }
 
+func proxyListFocus(id string) string {
+	if prefix := proxyGroupActionPrefix(id); prefix != "" {
+		return "group." + strings.TrimPrefix(id, prefix)
+	}
+	return proxyCardFocus(id)
+}
+
 func proxyCardFocus(id string) string {
 	for _, prefix := range []string{"proxies.reference.", "proxies.delay."} {
 		if index, ok := strings.CutPrefix(id, prefix); ok {
@@ -256,7 +307,9 @@ func (m *Model) proxyReference(group, node string) (mihomo.Group, bool) {
 }
 
 func (m *Model) proxyReferenceInPath(group, node string) bool {
-	return group == node || slices.ContainsFunc(m.proxies.history, func(loc proxyLocation) bool { return loc.group == node })
+	return group == node || slices.ContainsFunc(m.proxies.history, func(loc proxyLocation) bool {
+		return !loc.ruleLinkReturn && loc.group == node
+	})
 }
 
 func (m *Model) canBrowseProxyReference(group, node string) bool {
@@ -557,9 +610,9 @@ func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if m.page != "proxies" || strings.HasPrefix(m.focus, "nav.") || m.focus == "menu" || m.sidebarOpen {
 		return false, nil
 	}
-	if m.proxiesDirect() {
+	if m.proxiesDirect() || !m.proxiesReady() {
 		switch k.String() {
-		case "f", "s", "t", "T", "shift+t", "right", "l", "left", "h":
+		case "o", "f", "s", "t", "T", "shift+t", "right", "l", "left", "h":
 			return true, nil
 		default:
 			return false, nil
@@ -586,7 +639,7 @@ func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, nil
 	case "o":
 		gi, g, n, ok := m.proxyAtFocus()
-		if ok && n != "" && (strings.HasPrefix(m.focus, "node.") || strings.HasPrefix(m.focus, "proxies.reference.")) && m.canBrowseProxyReference(g.Name, n) {
+		if ok && n != "" && strings.HasPrefix(m.focus, "node.") && m.canBrowseProxyReference(g.Name, n) {
 			m.browseProxyReference(n)
 		} else if ok && m.focus == fmt.Sprintf("group.%d", gi) && !m.proxyGroupExpanded(g.Name) {
 			m.openRootProxyGroup(gi)
@@ -602,12 +655,6 @@ func (m *Model) proxyKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return m.proxyBack(), nil
 	case "enter":
 		if len(m.proxies.history) > 0 && strings.HasPrefix(m.focus, "group.") {
-			return true, nil
-		}
-		if strings.HasPrefix(m.focus, "proxies.reference.") {
-			if _, group, node, ok := m.proxyAtFocus(); ok && node != "" {
-				return true, m.selectProxyMember(group, node)
-			}
 			return true, nil
 		}
 	}
@@ -663,10 +710,7 @@ func (m *Model) proxyListKey(k tea.KeyPressMsg) bool {
 	hits := m.proxyTargets(dashboardBodyWidth(m.dashboardOptions()), true)
 	var list []hitRegion
 	index := -1
-	listFocus := proxyCardFocus(m.focus)
-	if prefix := proxyGroupActionPrefix(listFocus); prefix != "" {
-		listFocus = "group." + strings.TrimPrefix(listFocus, prefix)
-	}
+	listFocus := proxyListFocus(m.focus)
 	seen := make(map[string]bool)
 	for _, hit := range hits {
 		if listTarget(hit.ID) && !seen[hit.ID] {
@@ -725,9 +769,9 @@ func (m *Model) openRootProxyGroup(gi int) {
 	}
 	group := m.snapshot.Groups[gi].Name
 	if m.proxies.rootOpenScroll == nil {
-		m.proxies.rootOpenScroll = make(map[string]int)
+		m.proxies.rootOpenScroll = make(map[string]proxyScrollPosition)
 	}
-	m.proxies.rootOpenScroll[group] = m.scroll
+	m.proxies.rootOpenScroll[group] = m.proxyScrollPosition(fmt.Sprintf("group.%d", gi))
 	m.expandProxyGroup(group)
 	if m.proxiesNarrow() {
 		m.focusProxyGroupMember(gi)
@@ -773,8 +817,8 @@ func (m *Model) collapseRootProxyGroup(gi int) {
 		}
 	}
 	m.focus = fmt.Sprintf("group.%d", gi)
-	if scroll, saved := m.proxies.rootOpenScroll[name]; saved {
-		m.scroll = scroll
+	if position, saved := m.proxies.rootOpenScroll[name]; saved {
+		m.restoreProxyScroll(position)
 		delete(m.proxies.rootOpenScroll, name)
 	} else {
 		m.revealContentFocus()
@@ -874,6 +918,7 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 			return m.testProxyGroup()
 		case strings.HasPrefix(id, "proxies.reference.") && node != "":
 			if m.canBrowseProxyReference(g.Name, node) {
+				m.focus = proxyCardFocus(id)
 				m.browseProxyReference(node)
 			} else {
 				m.focus = previous
@@ -901,14 +946,55 @@ func indexOf(values []string, value string) int {
 	return -1
 }
 
+func proxyDirectorySource(snapshot *app.Snapshot) (source, scope string) {
+	process := snapshot.Service
+	scope = fmt.Sprintf("%s\x00%d\x00%d\x00%s", snapshot.Applied, process.PID, process.StartTimestampMonotonic, snapshot.RunningVersion)
+	return snapshot.Generation + "\x00" + scope, scope
+}
+
+// Remember the list before the error page takes its focus and clamps its scroll.
+// Only a full directory read can resolve the remembered names again.
+func (m *Model) observeProxyDirectory(snapshot *app.Snapshot) *pageViewState {
+	if snapshot.Installed && snapshot.Service.Active && snapshot.ServiceError == "" && snapshot.APIError != "" && snapshot.Proxies == nil {
+		if m.proxiesReady() {
+			view := m.pageViews["proxies"]
+			if m.page == "proxies" && (isProxyGroupFocus(m.focus) || m.focus == "proxies.search") {
+				view = m.proxyFocusIdentity()
+				view.focus, view.scroll = m.focus, m.scroll
+			}
+			m.proxies.directoryReturn = &view
+		}
+		return nil
+	}
+	view := m.proxies.directoryReturn
+	m.proxies.directoryReturn = nil
+	if view != nil && snapshot.Service.Active && snapshot.APIError == "" && snapshot.ServiceError == "" && snapshot.Mode.Actual == m.proxies.mode {
+		if source, _ := proxyDirectorySource(snapshot); source == m.proxies.source {
+			return view
+		}
+	}
+	return nil
+}
+
 func (m *Model) syncProxies() tea.Cmd {
+	if m.providers.open {
+		// A catalog refresh may restore the page underneath the panel.
+		// The panel keeps its own keyboard focus until it closes.
+		panelFocus := m.focus
+		defer func() { m.focus = panelFocus }()
+	}
 	if m.proxies.editing && (m.page != "proxies" || m.focus != "proxies.search" || m.proxiesDirect() || !m.proxiesReady()) {
 		m.proxies.editing = false
 		m.proxies.search.Blur()
 	}
-	process := m.snapshot.Service
-	scope := fmt.Sprintf("%s\x00%d\x00%d\x00%s", m.snapshot.Applied, process.PID, process.StartTimestampMonotonic, m.snapshot.RunningVersion)
-	source := m.snapshot.Generation + "\x00" + scope
+	if m.proxies.directoryReturn != nil {
+		if m.snapshot.Installed && m.snapshot.Service.Active {
+			m.stopProxyTests()
+			return nil
+		}
+		m.proxies.directoryReturn = nil
+	}
+	source, scope := proxyDirectorySource(&m.snapshot)
 	modeChanged := m.snapshot.Mode.Actual != m.proxies.mode
 	sourceChanged := source != m.proxies.source
 	_, previousScope, _ := strings.Cut(m.proxies.source, "\x00")

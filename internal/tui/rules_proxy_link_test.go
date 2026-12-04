@@ -124,6 +124,62 @@ func TestRulesProxyLinkRequiresAnAvailableGroup(t *testing.T) {
 	}
 }
 
+func TestRulesProxyLinkStartsANewReferencePath(t *testing.T) {
+	for _, width := range []int{80, 160} {
+		m, backend := proxiesModel(t, width, 32)
+		m.snapshot.Mode = app.ModeStatus{Actual: "global", Desired: "global"}
+		m.syncProxies()
+		m.focus = "group.8" // GLOBAL
+		m.layout()
+		m, _ = update(m, key("o"))
+		m.focus = "node.8.0" // GLOBAL -> PROXY
+		m.layout()
+		m, _ = update(m, key("o"))
+		if m.proxies.activeGroup != "PROXY" {
+			t.Fatal("fixture did not enter the previous proxy group")
+		}
+
+		m.browsePage("rules")
+		m.rules.active, m.rules.received = true, true
+		m.rules.source = m.currentRulesSource()
+		m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: []mihomo.Rule{{Index: 0, Type: "Match", Proxy: "YouTube"}}}
+		m.focus = "rule.0"
+		m, _ = update(m, special(tea.KeyRight))
+		if m.proxies.activeGroup != "YouTube" || m.focus != "node.3.0" || !hasAction(m.targets, "proxies.reference.3.0") {
+			t.Fatalf("width %d: rule link hid the valid YouTube -> PROXY reference (focus %s)", width, m.focus)
+		}
+		m, _ = update(m, key("o"))
+		if m.proxies.activeGroup != "PROXY" {
+			t.Fatal("could not enter the referenced group")
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		if m.proxies.activeGroup != "YouTube" || m.focus != "node.3.0" {
+			t.Fatal("Escape did not restore the linked group")
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		if len(m.proxies.history) != 0 || m.proxies.activeGroup != "GLOBAL" || m.focus != "node.8.0" || backend.selections != 0 {
+			t.Fatalf("width %d: did not restore the Global directory: group=%s focus=%s", width, m.proxies.activeGroup, m.focus)
+		}
+	}
+}
+
+func TestRulesProxyLinkReturnGroupDoesNotCountAsAnAncestor(t *testing.T) {
+	m, _ := proxiesModel(t, 160, 32) // Rule directory with PROXY expanded.
+	m.browsePage("rules")
+	m.rules.active, m.rules.received = true, true
+	m.rules.source = m.currentRulesSource()
+	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: []mihomo.Rule{{Index: 0, Type: "Match", Proxy: "GLOBAL"}}}
+	m.focus = "rule.0"
+	m, _ = update(m, special(tea.KeyRight))
+	m, _ = update(m, key("o")) // GLOBAL -> PROXY
+	if m.proxies.activeGroup != "PROXY" || len(m.proxies.history) != 2 {
+		t.Fatal("the saved directory blocked a valid reference")
+	}
+	if !m.proxyReferenceInPath("PROXY", "GLOBAL") {
+		t.Fatal("the actual parent must still count as an ancestor")
+	}
+}
+
 func TestRulesProxyLinkHoverTracksScroll(t *testing.T) {
 	m := rulesMouseModel(t, 40, 160, 24)
 	m.snapshot.Mode.Actual = "rule"

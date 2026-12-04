@@ -655,6 +655,9 @@ func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
 	meta := edge + themed(" "+cellPad(label, layout.metaWidth), metaColor, surface, false)
 	if layout.reference.W > 0 {
 		arrowColor := actionIconColor(layout.reference, layout.referenceEnabled)
+		if layout.referenceEnabled && m.focus == id && m.hover != layout.reference.ID {
+			arrowColor = text
+		}
 		meta += themed(" ", metaColor, surface, false) + themed(iconEnterProxyGroup, arrowColor, surface, false)
 	}
 	b := dashboardBlock{lines: make([]string, proxyCardHeight(padding))}

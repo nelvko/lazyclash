@@ -82,7 +82,7 @@ func (m *Model) proxiesContextHelp() string {
 			}
 		}
 		hints = append(hints, tr("navigation.proxies.action."+action))
-	} else if ok && node != "" && (strings.HasPrefix(m.focus, "node.") || strings.HasPrefix(m.focus, "proxies.reference.")) {
+	} else if ok && node != "" && strings.HasPrefix(m.focus, "node.") {
 		_, reference := m.proxyReference(group.Name, node)
 		if proxyGroupSelectable(group) && group.Now != node {
 			action := "selectNode"

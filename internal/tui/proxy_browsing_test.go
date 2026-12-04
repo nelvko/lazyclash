@@ -176,6 +176,63 @@ func TestProxiesAutomaticReferencesBrowseWithoutSelectingAndRestoreScroll(t *tes
 	}
 }
 
+func TestProxiesEscapeRevealsFocusAfterLayoutChanges(t *testing.T) {
+	longParent := func(t *testing.T) Model {
+		t.Helper()
+		m, _ := proxiesModel(t, 160, 15)
+		parent := &m.snapshot.Groups[0]
+		parent.All = nil
+		for i := range 60 {
+			parent.All = append(parent.All, fmt.Sprintf("leaf %02d", i))
+		}
+		parent.Now = parent.All[0]
+		parent.All = append(parent.All, "AUTO")
+		return m
+	}
+
+	t.Run("nested return after resize", func(t *testing.T) {
+		m := longParent(t)
+		const reference = "node.0.60"
+		m.focus = reference
+		m.rememberPageView()
+		m.revealContentFocus()
+		m.layout()
+		m, _ = update(m, key("o"))
+		if m.proxies.activeGroup != "AUTO" || len(m.proxies.history) != 1 {
+			t.Fatal("fixture did not enter the referenced group")
+		}
+		m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 15})
+		m, _ = update(m, special(tea.KeyEscape))
+		if m.focus != reference || !hasAction(m.targets, reference) {
+			t.Fatalf("return did not reveal the reference in the narrower grid: focus=%s scroll=%d", m.focus, m.scroll)
+		}
+	})
+
+	t.Run("root collapse after opening preceding group", func(t *testing.T) {
+		m := longParent(t)
+		setProxyTestGroup(&m, "")
+		m.layout()
+		m, _ = update(m, special(tea.KeyDown))
+		m, _ = update(m, key("o"))
+		m, _ = update(m, special(tea.KeyUp))
+		m, _ = update(m, key("o"))
+		if !m.proxyGroupExpanded("PROXY") || !m.proxyGroupExpanded("AUTO") {
+			t.Fatal("fixture did not open both root groups")
+		}
+		const heading = "group.1"
+		for i := 0; i < len(m.snapshot.Groups[0].All) && m.focus != heading; i++ {
+			m, _ = update(m, special(tea.KeyDown))
+		}
+		if m.focus != heading || m.scroll == 0 {
+			t.Fatalf("fixture did not reach the shifted heading: focus=%s scroll=%d", m.focus, m.scroll)
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		if m.focus != heading || !hasAction(m.targets, heading) || m.proxyGroupExpanded("AUTO") {
+			t.Fatalf("closing the group did not leave its heading visible: focus=%s scroll=%d", m.focus, m.scroll)
+		}
+	})
+}
+
 func TestProxiesEscapeRestoresSearchResultBeforeEndingSearch(t *testing.T) {
 	m, backend := proxiesModel(t, 160, 28)
 	directory := m.proxyLocation()

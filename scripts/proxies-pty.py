@@ -1449,12 +1449,14 @@ def exercise_node_delay(preview, binary, output, args):
         marker = terminal_color(preview, profile, "f9ae58", 215)
         assert terminal.screen.cells[y][name_x - 1] == "›" and terminal.screen.styles[y][name_x - 1][0] == marker, (
             "the keyboard marker did not stay orange")
+        focused = terminal.screen.styles[y][name_x][0]
+        assert focused != idle, "focused card name must contrast with idle icons"
         for point, bolt_color, arrow_color, capture in (
-            ((0, 0), idle, idle, "node-icons-keyboard-focus"),
-            ((x, y), hovered, idle, "node-lightning-hover"),
+            ((0, 0), idle, focused, "node-icons-keyboard-focus"),
+            ((x, y), hovered, focused, "node-lightning-hover"),
             ((x, arrow_y), idle, hovered, "node-arrow-hover"),
-            ((x - 1, y), idle, idle, None),
-            ((x + 1, arrow_y), idle, idle, None),
+            ((x - 1, y), idle, focused, None),
+            ((x + 1, arrow_y), idle, focused, None),
         ):
             hover_cell(terminal, *point)
             assert_delay_color(terminal, "AUTO", TEST_GROUP_ICON, bolt_color)
