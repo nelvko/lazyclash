@@ -65,6 +65,16 @@ const (
 	switchOnThumb = "#a8cff2"
 )
 
+func filledFieldSurface(hovered, inactive bool) string {
+	if inactive {
+		return panel
+	}
+	if hovered {
+		return buttonSecondaryHoverBackground
+	}
+	return raised
+}
+
 func themed(s, foreground, background string, dimmed bool) string {
 	if dimmed {
 		return modalBackdrop(s)

@@ -28,6 +28,6 @@ def dropdown_trigger(terminal, label, expanded=False):
 
 
 def dropdown_option(terminal, label, checked=False):
-    # The left marker is present only for the active row in monochrome.
+    # A focus marker may precede the pending option. The check identifies the saved value.
     suffix = r" +✓ *│" if checked else r" +│"
     return _wait_dropdown_text(terminal, r"│[ ›]*(?P<value>" + re.escape(label) + suffix + ")")

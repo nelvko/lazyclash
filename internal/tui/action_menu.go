@@ -218,10 +218,12 @@ func (item menuItem) label() string {
 	return label
 }
 
+func (m *Model) markDropdownFocus() bool {
+	return m.monochrome() || m.effectiveTheme() == app.ThemeLight
+}
+
 func (m *Model) renderMenu(base string, contentBottom int) string {
-	// Mist's ANSI16 palette gives the highlighted and ordinary options the same background.
-	visibleCursor := m.monochrome() || m.lowColor() && m.effectiveTheme() == app.ThemeLight
-	return m.menu.render(base, m.width, m.height, contentBottom, visibleCursor)
+	return m.menu.render(base, m.width, m.height, contentBottom, m.markDropdownFocus())
 }
 
 func (m *actionMenu) render(base string, width, height, contentBottom int, showCursor bool) string {
@@ -336,17 +338,21 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 		body = append(body, detailLines...)
 	}
 	lines := make([]string, 0, menuHeight)
+	edge := border
+	if m.dropdown != nil {
+		edge = dropdownFrameColor(showCursor)
+	}
 	if m.framed {
-		lines = append(lines, m.edge(menuWidth, true, m.offset > 0))
+		lines = append(lines, menuEdge(menuWidth, true, m.offset > 0, edge))
 	}
 	for _, line := range body {
 		if m.framed {
-			line = themed("│", border, raised, false) + line + themed("│", border, raised, false)
+			line = themed("│", edge, raised, false) + line + themed("│", edge, raised, false)
 		}
 		lines = append(lines, line)
 	}
 	if m.framed {
-		lines = append(lines, m.edge(menuWidth, false, m.offset+visible < len(m.items)))
+		lines = append(lines, menuEdge(menuWidth, false, m.offset+visible < len(m.items), edge))
 	}
 	return overlay(base, strings.Join(lines, "\n"), m.bounds.X, m.bounds.Y, width, height)
 }
@@ -366,14 +372,14 @@ func actionMenuRow(item menuItem, width int, active bool) string {
 	return themed(ansi.Cut(content, 0, markerWidth), focus, background, false) + themed(ansi.Cut(content, markerWidth, ansi.StringWidth(content)), foreground, background, false)
 }
 
-func (m actionMenu) edge(width int, top, more bool) string {
+func menuEdge(width int, top, more bool, edge string) string {
 	left, right, marker := "╰", "╯", "↓"
 	if top {
 		left, right, marker = "╭", "╮", "↑"
 	}
 	stroke := strings.Repeat("─", width-2)
 	if more {
-		stroke = strings.Repeat("─", width-3) + marker
+		return themed(left+strings.Repeat("─", width-3), edge, raised, false) + themed(marker, muted, raised, false) + themed(right, edge, raised, false)
 	}
-	return themed(left+stroke+right, border, raised, false)
+	return themed(left+stroke+right, edge, raised, false)
 }

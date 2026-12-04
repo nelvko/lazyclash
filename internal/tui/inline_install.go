@@ -511,9 +511,17 @@ func (d *inlineInstallDocument) field(action string, input textinput.Model, widt
 	} else {
 		input.Blur()
 	}
-	return renderInputField(input, inputFieldOptions{ID: id, ClearID: id + ".clear", ClearHovered: d.model.hover == id+".clear", ClearFocused: d.model.focus == id+".clear", Width: min(width, inputFieldMaxWidth), Surface: panel,
-		Focused: d.model.focus == id, Hovered: d.model.hover == id, Invalid: input.Err != nil,
-		Disabled: (d.model.busy && d.model.job != "check-update") || d.model.quitting})
+	hovered := d.model.hover == id
+	inactive := (d.model.busy && d.model.job != "check-update") || d.model.quitting
+	surface := panel
+	if d.model.effectiveTheme() == app.ThemeLight {
+		surface = filledFieldSurface(hovered, inactive)
+	}
+	return renderInputField(input, inputFieldOptions{
+		ID: id, ClearID: id + ".clear", ClearHovered: d.model.hover == id+".clear", ClearFocused: d.model.focus == id+".clear",
+		Width: min(width, inputFieldMaxWidth), Surface: surface, Focused: d.model.focus == id, Hovered: hovered,
+		Invalid: input.Err != nil, Disabled: inactive,
+	})
 }
 
 func (d *inlineInstallDocument) buttons(buttons ...wizardButton) {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
@@ -18,7 +19,9 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 	}{
 		{"Mist ANSI16", app.ThemeLight, colorprofile.ANSI, true},
 		{"Mariana ANSI16", app.ThemeDark, colorprofile.ANSI, false},
-		{"Mist ANSI256", app.ThemeLight, colorprofile.ANSI256, false},
+		{"Mist ANSI256", app.ThemeLight, colorprofile.ANSI256, true},
+		{"Mist truecolor", app.ThemeLight, colorprofile.TrueColor, true},
+		{"Mist no color", app.ThemeLight, colorprofile.ASCII, true},
 		{"Mariana truecolor", app.ThemeDark, colorprofile.TrueColor, false},
 		{"No color", app.ThemeDark, colorprofile.ASCII, true},
 	} {
@@ -34,11 +37,21 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				caption := ansi.Strip(ansi.Cut(line, 0, trigger.X))
 				return strings.Contains(strings.Join(strings.Fields(caption), " "), "› "+m.tr("dashboard.language.title"))
 			}
-			if m.noColor && !ownerMarker() {
+			if tc.wantCursor && !ownerMarker() {
 				t.Fatal("closed language selector has no keyboard focus marker")
 			}
+			if tc.theme == app.ThemeLight && tc.profile == colorprofile.TrueColor {
+				field := findTarget(t, m, "settings.language")
+				screen := themeViewCells(m)
+				gap := screen.CellAt(field.X-1, field.Y).Style.Bg
+				face := screen.CellAt(field.X+dropdownGutter, field.Y).Style.Bg
+				expectThemeColor(t, "space between setting name and trigger", gap, mistCard)
+				if face == nil || rgba(face) == rgba(gap) {
+					t.Fatal("keyboard focus merged the dropdown face into its settings card")
+				}
+			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if !m.menu.open || m.noColor && ownerMarker() {
+			if !m.menu.open || tc.wantCursor && ownerMarker() {
 				t.Fatal("opening the menu did not transfer visible focus to the popup")
 			}
 			m, _ = update(m, special(tea.KeyHome))
@@ -48,15 +61,49 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				return ansi.Cut(row, b.X, b.X+b.W)
 			}
 			before := popupRow(1)
+			bounds := m.menu.bounds
 			m, _ = update(m, special(tea.KeyDown))
 			after := popupRow(1)
-			if m.menu.selected != 1 || before == after || strings.Contains(ansi.Strip(after), "›") != tc.wantCursor ||
-				strings.Contains(ansi.Strip(popupRow(0)), "›") {
+			saved := ansi.Strip(popupRow(0))
+			if m.menu.bounds != bounds || m.menu.selected != 1 || before == after || strings.Contains(ansi.Strip(after), "›") != tc.wantCursor ||
+				strings.Contains(saved, "›") || !strings.Contains(saved, "✓") || strings.Contains(ansi.Strip(after), "✓") {
 				t.Fatalf("arrow navigation did not indicate the pending option: before %q, after %q", before, after)
 			}
+			if tc.theme == app.ThemeLight && tc.profile == colorprofile.TrueColor {
+				screen := themeViewCells(m)
+				frame := screen.CellAt(bounds.X, bounds.Y).Style
+				ink := terminalForeground(lipgloss.Color(border), tc.profile, true)
+				if frame.Fg == nil || rgba(frame.Fg) != rgba(ink) {
+					t.Fatalf("dropdown edge color %v, want theme border %v", frame.Fg, ink)
+				}
+			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.menu.open || m.focus != "settings.language" || m.noColor && !ownerMarker() {
+			if m.menu.open || m.focus != "settings.language" || tc.wantCursor && !ownerMarker() {
 				t.Fatal("closing the menu did not restore focus to its field")
+			}
+		})
+	}
+}
+
+func TestLightSettingsCopyAddressMarksItsRowOnTab(t *testing.T) {
+	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
+		t.Run(profile.String(), func(t *testing.T) {
+			b := &fakeBackend{snapshot: settingsTestSnapshot()}
+			b.snapshot.RuntimeSettings.ProxyUserCount = 1
+			b.snapshot.RuntimeSettings.MixedPort = 7897
+			m := focusedPortsEntry(b, 160, 45)
+			m.theme, m.colorProfile, m.noColor = app.ThemeLight, profile, profile == colorprofile.ASCII
+			m.focus = "settings.copyProxyAddress"
+			m.revealContentFocus()
+			m.layout()
+			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			if m.focus == "settings.copyProxyAddress" {
+				t.Fatal("Shift+Tab did not leave the address action")
+			}
+			m, _ = update(m, special(tea.KeyTab))
+			caption := strings.Join(strings.Fields(ansi.Strip(m.View().Content)), " ")
+			if m.focus != "settings.copyProxyAddress" || !strings.Contains(caption, "› "+m.tr("settings.proxyAddress")) {
+				t.Fatal("Tab returned to the address action without a visible row marker")
 			}
 		})
 	}

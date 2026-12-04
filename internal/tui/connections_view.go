@@ -195,17 +195,14 @@ func (m *Model) connectionTable(list []mihomo.Connection, width int) dashboardBl
 	lines := strings.Split(t.View(), "\n")[:len(rows)+1]
 	lines[0] = themed(lines[0], muted, panel, false)
 	for i, c := range list {
-		foreground, surface := text, bg
+		surface := bg
 		if m.connectionRowSelected(c) {
 			surface = selectionBackground
 		}
 		if m.hover == "connection."+m.connectionRowKey(c) {
 			surface = hoverBackground
 		}
-		if m.focus == "connection."+m.connectionRowKey(c) {
-			foreground = focus
-		}
-		lines[i+1] = themed(cellPad(lines[i+1], width), foreground, surface, false)
+		lines[i+1] = m.connectionRowLine(lines[i+1], surface, width, m.focus == "connection."+m.connectionRowKey(c))
 	}
 	return dashboardBlock{lines: lines, targets: hits}
 }
@@ -218,14 +215,25 @@ func (m *Model) compactConnectionRows(c mihomo.Connection, width int) []string {
 	if m.hover == id {
 		surface = hoverBackground
 	}
-	foreground := text
 	if m.focus == id {
-		marker, foreground = "› ", focus
+		marker = "› "
 	}
 	rate := m.connectionRowRate(c)
 	first := marker + connectionDestination(c) + " · " + strings.ToUpper(clean(c.Metadata.Network))
 	second := "  ↓ " + connectionSpeed(rate.Download) + " ↑ " + connectionSpeed(rate.Upload) + " · " + connectionValue(c.Metadata.Process) + " · " + connectionChain(c) + " · " + connectionRule(c) + " · " + connectionDuration(c, m.connectionRowTime(c))
-	return []string{themed(cellPad(first, width), foreground, surface, false), themed(cellPad(second, width), muted, surface, false)}
+	return []string{m.connectionRowLine(first, surface, width, m.focus == id), themed(cellPad(second, width), muted, surface, false)}
+}
+
+func (m *Model) connectionRowLine(line, surface string, width int, focused bool) string {
+	line = cellPad(line, width)
+	if !focused {
+		return themed(line, text, surface, false)
+	}
+	if m.effectiveTheme() == app.ThemeDark {
+		return themed(line, focus, surface, false)
+	}
+	// Both layouts reserve the first cell for the focus marker.
+	return themed(ansi.Cut(line, 0, 1), focus, surface, false) + themed(ansi.Cut(line, 1, width), text, surface, false)
 }
 
 func (m *Model) connectionsBody(width int) (string, []hitRegion) {

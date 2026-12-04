@@ -22,13 +22,12 @@ func TestSelectMenuKeepsCurrentCheckIndependentFromPendingChoice(t *testing.T) {
 	}
 	menu.key(special(tea.KeyDown))
 	for _, mono := range []bool{false, true} {
-		view := menu.render("", 80, 24, 23, mono)
+		view := ansi.Strip(menu.render("", 80, 24, 23, mono))
 		cursor := " "
 		if mono {
 			cursor = "›"
 		}
-		if menu.selected != 2 || !strings.Contains(view, themed(" Info  ✓ ", text, raised, false)) ||
-			!strings.Contains(view, themed(cursor+"Warn    ", text, selectionBackground, false)) {
+		if menu.selected != 2 || !strings.Contains(view, "│ Info  ✓ │") || !strings.Contains(view, "│"+cursor+"Warn    │") {
 			t.Fatalf("moving the cursor changed the current value or lost pending focus:\n%s", view)
 		}
 	}

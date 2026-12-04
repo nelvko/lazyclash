@@ -1,11 +1,15 @@
 package tui
 
 import (
+	"image/color"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 )
 
 func TestDropdownLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
@@ -47,6 +51,39 @@ func TestDropdownLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
 			if result := copy.mouse(target); result.Action != d.Items[i].ID {
 				t.Fatalf("click on last line of the selected name chose %+v", result)
 			}
+		}
+	}
+}
+
+func TestDropdownPagingHintUsesReadableTextBesideDivider(t *testing.T) {
+	for _, theme := range []string{app.ThemeDark, app.ThemeLight} {
+		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
+			t.Run(theme+"/"+profile.String(), func(t *testing.T) {
+				m := Model{width: 24, height: 12, theme: theme, colorProfile: profile}
+				d := dropdown{Value: "node", Items: []menuItem{{ID: "node", Label: strings.Repeat("上海节点", 30)}}}
+				d.show(&m.menu, hitRegion{ID: "group", W: 12, H: 1})
+				m.screen = m.renderMenu("", m.height)
+				cells := themeViewCells(m)
+				y := m.menu.detail.y - 1
+				if !m.menu.detail.divider || y < 0 {
+					t.Fatal("long name did not open a paged reading area")
+				}
+				// Both cells are on the separator, immediately inside its left frame.
+				x := m.menu.bounds.X + 1
+				hint, rule := cells.CellAt(x+1, y), cells.CellAt(x+len(" PgUp/PgDn "), y)
+				if hint.Content != "P" || rule.Content != "─" || hint.Style.Bg == nil || hint.Style.Fg == nil || rule.Style.Fg == nil {
+					t.Fatalf("missing styled hint or separator: %v / %v", hint, rule)
+				}
+				ink := func(role string) color.Color {
+					return terminalForeground(lipgloss.Color(role), profile, theme == app.ThemeLight)
+				}
+				if ratio := terminalContrast(hint.Style.Fg, hint.Style.Bg); ratio < 4.5 {
+					t.Errorf("paging hint contrast %.2f:1, want at least 4.5:1", ratio)
+				}
+				if rgba(hint.Style.Fg) != rgba(ink(muted)) || rgba(rule.Style.Fg) != rgba(ink(divider)) {
+					t.Error("paging hint and adjacent rule lost their separate text and divider colors")
+				}
+			})
 		}
 	}
 }

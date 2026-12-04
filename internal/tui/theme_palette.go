@@ -14,11 +14,11 @@ const (
 	mistCard      = "#e2e8ee"
 	mistSelection = "#d0e1ed"
 	mistBody      = "#283746"
-	mistMuted     = "#5e6d7c"
-	mistBlue      = "#306a9e"
-	mistGreen     = "#3d713e"
-	mistRed       = "#a84a4a"
-	mistAmber     = "#8d641a"
+	mistMuted     = "#536373"
+	mistBlue      = "#2c6293"
+	mistGreen     = "#346a3a"
+	mistRed       = "#993f42"
+	mistAmber     = "#785313"
 	mistLine      = "#ccd5dd"
 )
 
@@ -69,49 +69,51 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(shellBackground, 236, 0, mistCanvas, 255, 15)
 	add(panel, 235, 0, mistCard, 254, 7)
 	add(gridCardBackground, 235, 0, mistCard, 254, 7)
-	add(raised, 237, 0, mistCard, 254, 7)
+	add(raised, 237, 0, "#f8fafb", 231, 15)
 	add(tooltipBackground, 233, 0, "#cfdae3", 252, 7)
 	add(sidebarBackground, 234, 0, mistSidebar, 253, 7)
 	add(inputBackground, 235, 0, "#f8fafb", 231, 15)
 	add(text, 253, 15, mistBody, 237, 0)
 	add(pageTitleForeground, 255, 15, mistBody, 237, 0)
 	add(pageTitleMarker, 67, 8, mistBlue, 24, 4)
-	add(muted, 249, 7, mistMuted, 240, 8)
+	// Basic gray, green and yellow lack contrast on ANSI16 silver. Use
+	// black for ordinary/positive text and purple for the warning/focus cue.
+	add(muted, 249, 7, mistMuted, 240, 0)
 	add(disabled, 245, 8, "#697885", 241, 8)
-	add(border, 244, 8, "#889aa8", 246, 8)
+	add(border, 244, 8, "#71828f", 243, 8)
 	add(divider, 238, 8, mistLine, 252, 8)
 	add(textTabDivider, 237, 8, "#d3dbe2", 253, 8)
 	add(accent, 110, 14, mistBlue, 24, 4)
 	add(overviewAddressColor, 211, 13, "#883965", 89, 5)
-	add(websiteSlowLatency, 222, 11, "#756019", 58, 3)
-	add(focus, 215, 11, mistAmber, 94, 3)
-	add(selectionBackground, 240, 4, mistSelection, 153, 7)
+	add(websiteSlowLatency, 222, 11, "#756019", 58, 5)
+	add(focus, 215, 11, mistAmber, 58, 5)
+	add(selectionBackground, 240, 4, mistSelection, 189, 7)
 	add(hoverBackground, 238, 0, "#d9e4eb", 253, 7)
 	add(primaryButtonBackground, 68, 14, mistBlue, 24, 4)
-	add(buttonSecondaryBackground, 239, 0, mistCard, 254, 7)
-	add(buttonSecondaryHoverBackground, 240, 0, "#d9e3eb", 253, 7)
+	add(buttonSecondaryBackground, 239, 0, "#bbcddc", 251, 7)
+	add(buttonSecondaryHoverBackground, 240, 0, "#d4e1ea", 253, 7)
 	add(buttonTextHoverForeground, 231, 15, "#172b3d", 235, 0)
-	add(buttonAccentHoverForeground, 111, 14, "#306ba9", 25, 12)
-	add(success, 114, 10, mistGreen, 22, 2)
+	add(buttonAccentHoverForeground, 111, 14, "#20547f", 18, 12)
+	add(success, 114, 10, mistGreen, 22, 0)
 	add(errorColor, 210, 9, mistRed, 124, 1)
 	add(buttonHoverBackground, 239, 0, "#d9e3eb", 253, 7)
-	add(buttonSelectedBackground, 24, 4, mistSelection, 153, 7)
+	add(buttonSelectedBackground, 24, 4, mistSelection, 189, 7)
 	add(buttonSelectedHoverBackground, 25, 4, "#bfd6e6", 152, 7)
 	add(buttonPrimaryHoverBackground, 75, 14, "#255b89", 24, 4)
-	add(buttonDangerForeground, 217, 9, mistRed, 124, 1)
+	add(buttonDangerForeground, 217, 9, "#702d32", 88, 1)
 	add(buttonDangerHoverBackground, 238, 0, "#ecd9da", 224, 7)
-	add(proxyNodeSelectedBackground, 24, 4, mistSelection, 153, 7)
+	add(proxyNodeSelectedBackground, 24, 4, mistSelection, 189, 7)
 	add(proxyCurrentMember, 251, 15, "#465766", 239, 0)
 	add(proxyNodeEmphasizedBlue, 153, 14, mistBlue, 24, 4)
-	add(proxyNodeEmphasizedMeta, 188, 7, mistMuted, 240, 8)
-	add(proxyNodeEmphasizedFast, 157, 10, mistGreen, 22, 2)
+	add(proxyNodeEmphasizedMeta, 188, 7, mistMuted, 240, 0)
+	add(proxyNodeEmphasizedFast, 157, 10, mistGreen, 22, 0)
 	add(proxyNodeEmphasizedSlow, 222, 11, mistBlue, 24, 4)
 	add(proxyNodeEmphasizedError, 224, 9, mistRed, 124, 1)
 	add(switchOnThumb, 117, 6, mistBlue, 24, 4)
-	add(noticeSlate, 24, 4, "#d0dce5", 252, 7)
+	add(noticeSlate, 24, 4, "#d0dce5", 253, 7)
 	add(noticeText, 255, 15, mistBody, 237, 0)
-	add(noticeCheck, 194, 10, mistGreen, 22, 2)
-	add(noticeWarning, 223, 11, mistAmber, 94, 3)
+	add(noticeCheck, 194, 10, mistGreen, 22, 0)
+	add(noticeWarning, 223, 11, mistAmber, 58, 5)
 	add(noticeErrorFill, 95, 1, "#efdcdd", 224, 7)
 	add(noticeErrorText, 255, 15, "#663c42", 95, 0)
 	add(noticeErrorMark, 255, 15, mistRed, 124, 1)

@@ -125,8 +125,9 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 	}
 	end := menu.fitBindChoices(labels, max(2, min(5, m.height-14)))
 	top := len(d.lines)
-	d.lines = append(d.lines, menu.edge(d.width, true, menu.offset > 0))
-	edge := themed("│", border, raised, false)
+	frame := dropdownFrameColor(m.markDropdownFocus())
+	d.lines = append(d.lines, menuEdge(d.width, true, menu.offset > 0, frame))
+	edge := themed("│", frame, raised, false)
 	for i := menu.offset; i < end; i++ {
 		item := menu.items[i]
 		d.targets = append(d.targets, hitRegion{ID: bindOptionPrefix + item.ID, Y: len(d.lines), W: d.width, H: len(labels[i])})
@@ -139,7 +140,7 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 			d.focusedRowEnd = len(d.lines)
 		}
 	}
-	d.lines = append(d.lines, menu.edge(d.width, false, end < len(menu.items)))
+	d.lines = append(d.lines, menuEdge(d.width, false, end < len(menu.items), frame))
 	d.optionList = hitRegion{Y: top, W: d.width, H: len(d.lines) - top}
 }
 

@@ -177,11 +177,15 @@ func settingsThemeRow(o dashboardOptions) settingsRow {
 // Keep keyboard focus distinct from both the card and the inactive rail in ANSI 256.
 const settingsRowHighlight = "#353d45"
 
+func (o dashboardOptions) markSettingsRow() bool {
+	return o.Monochrome || o.EffectiveTheme == app.ThemeLight
+}
+
 // Navigation, hints and tooltips use the logical focus even when the settings
 // control itself has no visible focus indicator.
 func (o dashboardOptions) settingsControlAppearance() dashboardOptions {
 	o.Hover = ""
-	if o.settingsPointerFocus || o.Monochrome && o.OpenDropdown == o.Focus {
+	if o.settingsPointerFocus || o.markSettingsRow() && o.OpenDropdown == o.Focus {
 		o.Focus = ""
 	}
 	return o
@@ -234,15 +238,22 @@ func settingsSection(o dashboardOptions, width int, title, description string, r
 		surface, focused := panel, false
 		for _, action := range row.actions {
 			if action.enabled && o.Focus == action.id {
-				surface, focused = settingsRowHighlight, true
+				focused = true
+				if !o.markSettingsRow() {
+					surface = settingsRowHighlight
+				}
 				break
 			}
 		}
 		item := renderSettingsRow(o, row, inner-rowIndent, min(28, labelColumn), surface)
 		for y, line := range item.lines {
 			prefix := padding
-			if y == 0 && focused && (o.Monochrome || row.control == settingsLink) && inset > 0 {
-				prefix = "›" + padding[1:]
+			if y == 0 && focused && (o.markSettingsRow() || row.control == settingsLink) && inset > 0 {
+				marker := "›"
+				if o.EffectiveTheme == app.ThemeLight {
+					marker = themed(marker, focus, surface, o.Dim)
+				}
+				prefix = marker + padding[1:]
 			}
 			item.lines[y] = themed(prefix+cellPad(strings.Repeat(" ", rowIndent)+line, inner)+padding, text, surface, o.Dim)
 		}
@@ -323,7 +334,7 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 			options.Disabled = !action.enabled
 			// One row marker suffices for a single control. When actions share
 			// a row, mark the focused action as well.
-			if o.Monochrome && len(row.actions) == 1 {
+			if o.markSettingsRow() && len(row.actions) == 1 {
 				options.Focused = false
 			}
 			var face string

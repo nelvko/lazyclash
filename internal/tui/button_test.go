@@ -36,7 +36,11 @@ func TestButtonFocusAndColorFallbackPreserveGeometry(t *testing.T) {
 						if o.Plain {
 							icon := kind == buttonIcon || kind == buttonCardIcon
 							wantBoundary := kind != buttonText && (!icon || state == "hover")
-							if strings.Contains(plain, "["+label+"]") != wantBoundary {
+							boundary := "[" + label + "]"
+							if kind == buttonDangerConfirm && state == "hover" {
+								boundary = ">" + label + "<"
+							}
+							if strings.Contains(plain, boundary) != wantBoundary {
 								t.Fatalf("unexpected low-color button boundary: %q", plain)
 							}
 						}

@@ -1041,9 +1041,16 @@ def exercise(preview, binary, output, language, profile, args):
         light_trigger = dropdown_trigger(terminal, light)
         check_canvas("eef2f5")
         terminal.click_text(light_trigger)
+        checked_x, checked_y = position(terminal, dropdown_option(terminal, light, checked=True))
+        pending_x, pending_y = position(terminal, dropdown_option(terminal, auto))
+        terminal.key(b"\x1b[A")
+        terminal.settle()
         dropdown_option(terminal, light, checked=True)
+        dropdown_option(terminal, auto)
+        assert terminal.screen.cells[pending_y][pending_x-1] == "›", "light theme has no pending choice marker"
+        assert terminal.screen.cells[checked_y][checked_x-1] == " ", "saved value retained the pending choice marker"
         mark = len(terminal.raw)
-        terminal.click_text(dropdown_option(terminal, auto))
+        terminal.key(b"\r")
         terminal.wait(words["settings.themeAuto"] % dark)
         terminal.settle()
         check_canvas("2e3842")

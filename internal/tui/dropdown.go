@@ -19,6 +19,15 @@ type dropdown struct {
 
 const dropdownGutter = 2
 
+// Marked dropdowns use a visible boundary around the option list. Internal
+// separators stay subtle so they don't compete with the pending choice.
+func dropdownFrameColor(markFocus bool) string {
+	if markFocus {
+		return border
+	}
+	return divider
+}
+
 func (d dropdown) label() string {
 	for _, item := range d.Items {
 		if item.ID == d.Value {
@@ -204,22 +213,24 @@ func (p dropdownDetail) block(inner int, above bool) []string {
 		return nil
 	}
 	var rows []string
-	divider := ""
+	separator := ""
 	if p.divider {
-		legend := ""
-		if p.maxOffset > 0 && inner >= 11 {
-			legend = " PgUp/PgDn "
+		const hint = " PgUp/PgDn "
+		ruleWidth := inner
+		if p.maxOffset > 0 && inner >= len(hint) {
+			separator = themed(hint, muted, raised, false)
+			ruleWidth -= len(hint)
 		}
-		divider = themed(legend+strings.Repeat("─", inner-len(legend)), border, raised, false)
+		separator += themed(strings.Repeat("─", ruleWidth), divider, raised, false)
 		if !above {
-			rows = append(rows, divider)
+			rows = append(rows, separator)
 		}
 	}
 	for _, line := range p.lines {
 		rows = append(rows, themed(cellPad(line, inner), text, raised, false))
 	}
 	if above && p.divider {
-		rows = append(rows, divider)
+		rows = append(rows, separator)
 	}
 	return rows
 }
@@ -232,10 +243,8 @@ func (d dropdown) row(item menuItem, width int, active, showCursor bool, line in
 		foreground = disabled
 	} else if active {
 		background = selectionBackground
-		if line == 0 && d.ShowCursor {
+		if line == 0 && (d.ShowCursor || showCursor) {
 			cursor = themed("›", focus, background, false)
-		} else if line == 0 && showCursor {
-			cursor = "›"
 		}
 	}
 	check := " "

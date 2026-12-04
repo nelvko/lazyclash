@@ -174,7 +174,7 @@ func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bo
 		labelWidth := width - gutter - len(trailing) - 2
 		row = themed(marker, focus, panel, o.Dim)
 		if labelWidth > 0 {
-			label := lipgloss.NewStyle().Underline(focused || o.Hover == overviewRouteGroupTarget).Render(cellCrop(name, labelWidth))
+			label := lipgloss.NewStyle().Bold(focused || o.Hover == overviewRouteGroupTarget).Render(cellCrop(name, labelWidth))
 			row += themed(label+" ", text, panel, o.Dim)
 		}
 		row += themed(arrow, accent, panel, o.Dim)

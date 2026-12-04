@@ -124,6 +124,11 @@ func renderButton(label string, o buttonOptions) string {
 			left, right = "<", ">"
 		}
 	}
+	// Limited palettes may have only one readable red. Reuse the padding
+	// cells to show a pointer over the destructive action in those terminals.
+	if o.Plain && o.Kind == buttonDangerConfirm && hovered {
+		left, right = ">", "<"
+	}
 	style := lipgloss.NewStyle().Bold(bold)
 	if o.Kind == buttonInlineIcon {
 		// The left padding doubles as the focus marker.

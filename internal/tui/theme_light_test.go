@@ -88,20 +88,20 @@ func TestLightThemeRolesAndTerminalProfiles(t *testing.T) {
 	// Each pair represents a component style sent through the same View as a page.
 	pairs := []struct{ fg, bg, wantFg, wantBg string }{
 		{text, bg, "#283746", "#eef2f5"},
-		{muted, sidebarBackground, "#5e6d7c", "#e0e6eb"},
+		{muted, sidebarBackground, "#536373", "#e0e6eb"},
 		{divider, panel, "#ccd5dd", "#e2e8ee"},
-		{accent, buttonSelectedBackground, "#306a9e", "#d0e1ed"},
-		{text, buttonSecondaryBackground, mistBody, mistCard},
-		{text, buttonSecondaryHoverBackground, mistBody, "#d9e3eb"},
+		{accent, buttonSelectedBackground, "#2c6293", "#d0e1ed"},
+		{text, buttonSecondaryBackground, mistBody, "#bbcddc"},
+		{text, buttonSecondaryHoverBackground, mistBody, "#d4e1ea"},
 		{proxyNodeEmphasizedBlue, proxyNodeSelectedBackground, mistBlue, mistSelection},
 		{proxyNodeEmphasizedError, proxyNodeSelectedBackground, mistRed, mistSelection},
 		{accent, panel, mistBlue, mistCard},
-		{buttonAccentHoverForeground, panel, "#306ba9", mistCard},
+		{buttonAccentHoverForeground, panel, "#20547f", mistCard},
 		{proxyNodeEmphasizedSlow, proxyNodeSelectedBackground, mistBlue, mistSelection},
-		{success, panel, "#3d713e", "#e2e8ee"},
+		{success, panel, "#346a3a", "#e2e8ee"},
 		{websiteSlowLatency, hoverBackground, "#756019", "#d9e4eb"},
-		{warning, panel, "#8d641a", "#e2e8ee"},
-		{errorColor, panel, "#a84a4a", "#e2e8ee"},
+		{warning, panel, "#785313", "#e2e8ee"},
+		{errorColor, panel, "#993f42", "#e2e8ee"},
 	}
 	m := Model{width: len(pairs), height: 1, theme: app.ThemeLight}
 	for _, pair := range pairs {
@@ -184,7 +184,7 @@ func TestLightThemeUpdatesActiveSearchCursor(t *testing.T) {
 	if before == nil || after == nil || before.Position != after.Position || before.Shape != after.Shape {
 		t.Fatalf("changing the theme moved the cursor: dark=%+v light=%+v", before, after)
 	}
-	expectThemeColor(t, "light cursor", after.Color, "#8d641a")
+	expectThemeColor(t, "light cursor", after.Color, "#785313")
 	m.noColor = true
 	uncolored := m.View()
 	if uncolored.Cursor == nil || uncolored.Cursor.Color != nil || strings.Contains(uncolored.Content, "\x1b") {
