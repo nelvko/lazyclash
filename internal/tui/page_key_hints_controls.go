@@ -283,6 +283,10 @@ func (m *Model) settingsContextHelp() string {
 		label = "dashboard.action.restart"
 	case autostartToggleTarget:
 		label = autostartActionLabel(m.snapshot.Service.Enabled)
+	case "terminal.updateIntegration":
+		label = "dashboard.network.updateIntegration"
+	case "terminal.manual":
+		label = m.navigationOptions().manualStatusKey()
 	case "terminal.activation":
 		label = "terminal.activationAction"
 	}

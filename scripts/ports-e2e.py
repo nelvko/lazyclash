@@ -284,9 +284,6 @@ def main():
         check_external_controller(control_a)
         proxy_request(mixed_a)
         free_after_move(7897)
-        exports = cli("shell", "env").decode()
-        if str(mixed_a) not in exports or "7897" in exports:
-            raise AssertionError("Shell exports did not use the committed proxy port")
         print("Port change through the shared application use case preserved effective YAML, identity, secret, unit and saved-profile edits")
 
         change(control_a, mixed_a, "--restart")  # Both desired TCP endpoints belonged to this core.

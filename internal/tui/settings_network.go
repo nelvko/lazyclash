@@ -8,14 +8,18 @@ func settingsNetwork(o dashboardOptions, width int) dashboardBlock {
 			actions: []overviewControlButton{{id: id, label: settingsDetailChevron, enabled: enabled}}}
 	}
 	var rows []settingsRow
+	if o.Snapshot.Installed {
+		rows = append(rows, row("network.terminalDetails", "terminal.title", o.Snapshot.TerminalProxy.Shell))
+	}
 	if o.hasSystemNetworkSetting() {
 		rows = append(rows, row("network.systemDetails", "dashboard.field.systemProxy", o.Snapshot.SystemProxy.Desktop))
 	}
-	if o.Snapshot.Installed && o.hasTerminalNetworkSetting() {
-		rows = append(rows, row("network.terminalDetails", "terminal.title", o.Snapshot.TerminalProxy.Shell))
-	}
-	if o.Snapshot.Installed && o.Snapshot.Capabilities.TUN.Supported {
-		rows = append(rows, row("network.tunDetails", "dashboard.network.tun", o.Locale.T("network.tunConfig.scope")))
+	if o.Snapshot.Installed {
+		scope := "network.tunConfig.requiresSystem"
+		if o.Snapshot.Capabilities.TUN.Supported {
+			scope = "network.tunConfig.scope"
+		}
+		rows = append(rows, row("network.tunDetails", "dashboard.network.tun", o.Locale.T(scope)))
 	}
 	if len(rows) == 0 {
 		return dashboardBlock{}

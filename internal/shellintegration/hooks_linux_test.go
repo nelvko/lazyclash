@@ -14,7 +14,7 @@ import (
 // The PTY driver requests state through the same Manager API used by the TUI.
 // Integration attachment/finalization are delegated to the production CLI.
 func TestMain(m *testing.M) {
-	if os.Getenv("LAZYCLASH_SHELL_PTY_DRIVER") == "1" && len(os.Args) > 1 && os.Args[1] == "shell" {
+	if os.Getenv("LAZYCLASH_SHELL_PTY_DRIVER") == "1" && len(os.Args) > 1 && os.Args[1] == "__shell" {
 		cmd := exec.Command(os.Getenv("LAZYCLASH_TEST_SHELL_BINARY"), os.Args[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {

@@ -78,6 +78,107 @@ class Terminal(HOOKS.Shell):
         raise AssertionError('Terminal proxy did not show '+state+'\n'+self.screen.text())
 
 
+def check_new_terminal_default(shell, env, command, run, argv, port, instance):
+    def click(term, point):
+        x, y = point
+        os.write(term.fd, f'\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m'.encode())
+        term.read_for(.2)
+
+    def default(term, old, new):
+        os.write(term.fd, (command+'\n').encode())
+        term.wait('Network Settings')
+        click(term, term.screen.setting_control('Network Settings', 'Edit'))
+        term.wait('Terminal proxy')
+        os.write(term.fd, b'\r')
+        label = ' Enable in new terminals'
+        term.wait(old+label)
+        click(term, term.screen.require_text(old+label))
+        term.wait(new+label)
+        click(term, term.screen.require_text('Save…'))
+        term.wait('Apply settings')
+        click(term, term.screen.require_text('Apply settings'))
+        term.wait('Back to Settings')
+        os.write(term.fd, b'\x1b')
+        term.read_for(.2)
+        os.write(term.fd, b'\x1b')
+        term.read_for(.2)
+        os.write(term.fd, b'q')
+        term.read_for(.5)
+
+    def fresh():
+        term = Terminal('bash', env, shell.output)
+        # Read the installed .bashrc through the normal interactive startup path.
+        os.write(term.fd, b'exec bash --noprofile -i\n')
+        term.read_for(.6)
+        return term
+
+    def off(term, status):
+        os.write(term.fd, (command+'\n').encode())
+        term.wait(status)
+        click(term, term.screen.require_text(status))
+        term.wait('Pending off')
+        os.write(term.fd, b'q')
+        term.read_for(.5)
+
+    default(shell, '[ ]', '[x]')
+    shell.command('test "$HTTPS_PROXY" = corporate')
+    auth_command = instance.fixture('settings', 'proxy-auth')
+    run(auth_command, input=json.dumps({'fixture-user': os.urandom(12).hex()}))
+    authenticated = fresh()
+    try:
+        authenticated.command('test "$HTTPS_PROXY" = corporate && test "${all_proxy+x}" != x')
+        os.write(authenticated.fd, (command+'\n').encode())
+        authenticated.wait('Login required')
+        os.write(authenticated.fd, b'q')
+        authenticated.read_for(.4)
+        authenticated.command('test "$HTTPS_PROXY" = corporate')
+        print('PASS authenticated mixed listener preserves the original proxy in a new shell')
+    finally:
+        authenticated.close()
+    run(auth_command, input='{}')
+    run(argv+['stop'])
+    waiting = fresh()
+    cancelled = fresh()
+    try:
+        for term in (waiting, cancelled):
+            term.command('test "$HTTPS_PROXY" = corporate && test "${all_proxy+x}" != x')
+        # Two command round trips include the intervening prompt hook. A busy
+        # manager used to hold that prompt for the entire one-second deadline.
+        with (Path(env['LAZYCLASH_HOME']) / '.lock').open('rb') as manager_lock:
+            fcntl.flock(manager_lock, fcntl.LOCK_EX)
+            time.sleep(1.05)  # The first waiting prompt is eligible to probe again.
+            start = time.monotonic()
+            for _ in range(3):
+                waiting.command('test "$HTTPS_PROXY" = corporate')
+            elapsed = time.monotonic() - start
+            assert elapsed < .8, f'busy manager blocked terminal prompts for {elapsed:.3f}s'
+            print(f'PASS three prompts while manager is locked: {elapsed:.3f}s')
+        off(cancelled, 'Waiting for proxy')
+        run(argv+['start'])
+        waiting.command(':')  # The first prompt after the listener becomes ready.
+        waiting.command(f'test "$HTTPS_PROXY" = http://127.0.0.1:{port}')
+        cancelled.command(':')
+        cancelled.command('test "$HTTPS_PROXY" = corporate')
+        active = fresh()
+        try:
+            active.command(f'test "$HTTPS_PROXY" = http://127.0.0.1:{port}')
+        finally:
+            active.close()
+        default(shell, '[x]', '[ ]')
+        waiting.command(f'test "$HTTPS_PROXY" = http://127.0.0.1:{port}')
+        disabled = fresh()
+        try:
+            disabled.command('test "$HTTPS_PROXY" = corporate')
+        finally:
+            disabled.close()
+        waiting.command('export NO_PROXY=edited; unset all_proxy')
+        off(waiting, 'Customized variables')
+        waiting.command('test "$HTTPS_PROXY" = corporate && test "$NO_PROXY" = edited && test "${all_proxy+x}" != x')
+    finally:
+        waiting.close()
+        cancelled.close()
+
+
 def port():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -90,6 +191,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', required=True)
     parser.add_argument('--mihomo', required=True)
+    parser.add_argument('--new-terminal-default', action='store_true', help='Exercise default-on startup, override, delayed listener and restoration')
     parser.add_argument('--missing-reference', action='store_true', help='Start with a valid Bash hook and a missing .bashrc loading block')
     test_artifacts.run_pty(parser, run_suite)
 
@@ -128,6 +230,12 @@ def run_suite(args, parser):
             mixed = port()
             run(instance.fixture('settings', 'ports', '--mixed-port', str(mixed)))
             run(argv+['start'])
+            if args.new_terminal_default:
+                env.update(LAZYCLASH_HOME=home, LAZYCLASH_SERVICE=name, HTTPS_PROXY='corporate')
+                shell = Terminal('bash', env, output)
+                check_new_terminal_default(shell, env, shlex.join(argv), run, argv, mixed, instance)
+                print('PASS new terminal default, delayed endpoint, session override, restoration and independent sessions')
+                return
             shell = Terminal('bash', env, output)
             shell.command("export http_proxy='original-lower' HTTP_PROXY='original-upper'; unset https_proxy HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY")
             command = shlex.join(argv)
@@ -135,7 +243,7 @@ def run_suite(args, parser):
                 rc, profile = root/'.bashrc', root/'.profile'
                 rc.write_text('# user bashrc\n')
                 profile.write_text('# user profile\n')
-                shell.command(shlex.quote(binary)+' shell install')
+                shell.command(shlex.quote(binary)+' __shell install')
                 profile_before = profile.read_bytes()
                 rc.write_text('# user replaced bashrc\n')
             start = len(shell.transcript)
@@ -149,7 +257,7 @@ def run_suite(args, parser):
             assert first_exit.rfind(b'Run once in this terminal:') > first_exit.rfind(b'\x1b[?1049l'), 'notice printed before alternate screen restored'
             script = Path(env['XDG_CONFIG_HOME'])/'lazyclash/shell/bash.sh'
             shell.command('source '+shlex.quote(str(script))+f'; test "$http_proxy" = http://127.0.0.1:{mixed} && test "$HTTP_PROXY" = "$http_proxy" && test "$all_proxy" = socks5h://127.0.0.1:{mixed}')
-            status = shell.command(shlex.quote(binary)+' shell status --json')
+            status = shell.command(shlex.quote(binary)+' __shell status --json')
             assert '"state":"on"' in status and '"pending":false' in status, status
             result['first_source_immediate'] = True
             curl = shell.command("curl -v -I --max-time 30 https://github.com", timeout=40)
@@ -177,7 +285,7 @@ def run_suite(args, parser):
             result['tui_sigkill_retains_applied_proxy'] = True
             assert bytes(shell.transcript[start:]).count(b'Run once in this terminal:') == 1, 'first activation notice repeated'
             # Uninstall must return, allowing the shell prompt to restore before cleanup.
-            shell.command(shlex.quote(binary)+' shell uninstall')
+            shell.command(shlex.quote(binary)+' __shell uninstall')
             shell.read_for(.7)
             shell.command('test "$http_proxy" = original-lower && test "$HTTP_PROXY" = original-upper')
             deadline=time.monotonic()+5

@@ -261,8 +261,13 @@ func TestPortPublicationRequiresNewACKAndDetectsExternalEnvironmentChanges(t *te
 	}
 	t.Setenv("HTTP_PROXY", "user-changed")
 	s, err = m.Current()
-	if err != nil || s.State != "error" || s.Applied {
-		t.Fatalf("external change claimed active %+v %v", s, err)
+	if err != nil || s.State != "customized" || s.Applied || !s.Desired {
+		t.Fatalf("external change after successful acknowledgment: %+v %v", s, err)
+	}
+	ackState(t, m, attachment.SessionID, r, true)
+	s, err = m.Current()
+	if err != nil || s.State != "error" || s.Detail == "" {
+		t.Fatalf("failed hook acknowledgment was treated as a user edit: %+v %v", s, err)
 	}
 }
 
@@ -493,7 +498,7 @@ func TestStateRejectsSymlinkAndWorldReadableFilesWithoutWriting(t *testing.T) {
 }
 
 func TestProtocolRejectsMalformedRecords(t *testing.T) {
-	for _, value := range []string{"", "1 0 1 127.0.0.1 7890 0", "1 1 1 evil 7890 0", "1 1 1 127.0.0.1 0 0", "1 1 2 127.0.0.1 7890 0", "1 1 1 127.0.0.1 7890 0 extra", "1 1 1 127.0.0.1 65536 0"} {
+	for _, value := range []string{"", "1 0 1 127.0.0.1 7890 0", "1 1 1 evil 7890 0", "1 1 2 127.0.0.1 7890 0", "1 1 1 127.0.0.1 7890 0 extra", "1 1 1 127.0.0.1 65536 0"} {
 		if _, err := parseRequest([]byte(value)); err == nil {
 			t.Fatalf("accepted %q", value)
 		}
@@ -627,5 +632,53 @@ func TestDisablingMixedListenerRestoresOnlyItsTerminalSessions(t *testing.T) {
 	current, err = m.readRequest(id.SessionID)
 	if err != nil || current.Enabled || current.Port != 0 || current.Revision <= request.Revision {
 		t.Fatal("disabling the listener did not request shell restoration", err)
+	}
+}
+
+func TestNewTerminalDefaultWaitsForItsInstanceAndHonorsExplicitOff(t *testing.T) {
+	owner := testOwner(132)
+	m := stateManager(t, owner)
+	ep := Endpoint{Namespace: "chosen", Host: "127.0.0.1", Port: 7897}
+	for _, enabled := range []bool{false, true} {
+		namespace := ""
+		if enabled {
+			namespace = ep.Namespace
+		}
+		session, err := m.AttachWithDefault("bash", owner.PID, namespace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loadedState(t, session.SessionID, ep.Port)
+		check := func(want bool, port int) {
+			t.Helper()
+			r, err := m.readRequest(session.SessionID)
+			if err != nil || r.Enabled != want || r.Port != port {
+				t.Fatalf("request %+v, %v", r, err)
+			}
+		}
+		check(enabled, 0)
+		if err := m.PublishEndpoint(ep); err != nil {
+			t.Fatal(err)
+		}
+		check(enabled, 0)
+		if !enabled {
+			continue
+		}
+		wrong := ep
+		wrong.Namespace = "other"
+		if err := m.ResolveDefault(t.Context(), wrong); err == nil {
+			t.Fatal("accepted another instance")
+		}
+		if err := m.ResolveDefault(t.Context(), ep); err != nil {
+			t.Fatal(err)
+		}
+		check(true, ep.Port)
+		if err := m.Set(false, Endpoint{Host: ep.Host, Namespace: ep.Namespace}); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.ResolveDefault(t.Context(), ep); err != nil {
+			t.Fatal(err)
+		}
+		check(false, 0)
 	}
 }

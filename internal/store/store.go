@@ -203,6 +203,15 @@ func Lock(ctx context.Context, root string) (func(), error) {
 // ReadLock synchronizes observations with managed mutations without creating a
 // directory or lock file. An absent namespace has nothing to observe yet.
 func ReadLock(ctx context.Context, root string) (func(), error) {
+	return readLock(ctx, root, true)
+}
+
+// TryReadLock returns immediately when a writer owns the namespace.
+func TryReadLock(ctx context.Context, root string) (func(), error) {
+	return readLock(ctx, root, false)
+}
+
+func readLock(ctx context.Context, root string, wait bool) (func(), error) {
 	info, err := os.Lstat(root)
 	if errors.Is(err, os.ErrNotExist) {
 		return func() {}, ctx.Err()
@@ -236,7 +245,7 @@ func ReadLock(ctx context.Context, root string) (func(), error) {
 		if err == nil {
 			return func() { _ = unix.Flock(fd, unix.LOCK_UN); _ = f.Close() }, nil
 		}
-		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EAGAIN) {
+		if !wait || (!errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EAGAIN)) {
 			f.Close()
 			return nil, err
 		}

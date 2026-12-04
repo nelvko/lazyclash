@@ -344,6 +344,19 @@ func probeListener(endpoint mihomo.ListenerEndpoint) error {
 // generation pointer and manifest move together; the existing apply journal
 // restores the previous ports and prior running state after errors or crashes.
 func (a *App) ApplyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan) (RuntimeSettingsResult, error) {
+	return a.applyRuntimeSettings(ctx, plan, nil)
+}
+
+// ApplyTerminalSettings commits the reviewed mixed port and, when edited, the
+// new-shell preference. Untouched preferences belong to the current writer.
+func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPlan, originalDefault, nextDefault bool) (RuntimeSettingsResult, error) {
+	if originalDefault == nextDefault {
+		return a.ApplyRuntimeSettings(ctx, plan)
+	}
+	return a.applyRuntimeSettings(ctx, plan, &originalDefault)
+}
+
+func (a *App) applyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan, originalDefault *bool) (RuntimeSettingsResult, error) {
 	var result RuntimeSettingsResult
 	err := a.locked(ctx, func() error {
 		if plan.Current.NewSecret != "" || plan.Proposed.NewSecret != "" || plan.seal == "" || plan.seal != runtimeSettingsSeal(plan) {
@@ -358,15 +371,34 @@ func (a *App) ApplyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 		if fresh.guard != plan.guard {
 			return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 		}
-		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, m, old, config, &result)
+		if originalDefault != nil {
+			prefs, _, err := a.loadPreferencesLocked()
+			if err != nil {
+				return err
+			}
+			if prefs.TerminalDefault != *originalDefault {
+				return diagnostic.New("network.terminalConfig.defaultChanged", "The new-terminal preference changed while editing. Reopen these settings.")
+			}
+			if !*originalDefault {
+				if err := prepareTerminalIntegration(ctx); err != nil {
+					return err
+				}
+			}
+		}
+		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, m, old, config, originalDefault, &result)
 	})
 	return result, err
 }
 
-func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, config []byte, result *RuntimeSettingsResult) error {
+func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, config []byte, originalDefault *bool, result *RuntimeSettingsResult) error {
 	controller := fresh.Proposed.controller()
 	if !fresh.Changed {
-		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controller}
+		if originalDefault != nil {
+			if err := a.saveTerminalDefaultLocked(ctx, !*originalDefault); err != nil {
+				return err
+			}
+		}
+		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controller, Changed: originalDefault != nil}
 		return nil
 	}
 	oldManifest := m
@@ -411,7 +443,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		return err
 	}
 	hot := fresh.Active && !fresh.RestartRequired
-	p := pending{Old: old, New: next, Active: fresh.Active, OldGuard: oldGuard, NewGuard: newGuard, HotReload: hot, ListenerPatch: hot && !fresh.accountsChanged}
+	p := pending{Old: old, New: next, PreviousTerminalDefault: originalDefault, Active: fresh.Active, OldGuard: oldGuard, NewGuard: newGuard, HotReload: hot, ListenerPatch: hot && !fresh.accountsChanged}
 	raw, _ := json.Marshal(p)
 	journal := filepath.Join(a.Home, "apply-pending.json")
 	if err := store.Replace(journal, raw, nil, 0600); err != nil {
@@ -488,6 +520,11 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	if err := ctx.Err(); err != nil {
 		return rollback(err)
 	}
+	if originalDefault != nil {
+		if err := a.saveTerminalDefaultLocked(ctx, !*originalDefault); err != nil {
+			return rollback(err)
+		}
+	}
 	if err := store.Remove(journal, raw); err != nil {
 		return rollback(err)
 	}
@@ -498,6 +535,18 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		desktopErr = a.reconcileManagedDesktop(ctx, 0)
 	} else {
 		desktopErr = a.syncRunningDesktopLocked(ctx)
+	}
+	// Automatic hooks publish credential-free URLs. Reject an authenticated
+	// listener even when the port number itself did not change.
+	if !fresh.Active {
+		port = 0
+	} else if port > 0 {
+		switch err := a.probeProxy(ctx, port); {
+		case errors.Is(err, errTerminalAuthRequired):
+			port = 0
+		case err != nil:
+			return errors.Join(desktopErr, err)
+		}
 	}
 	if publishErr := a.publishTerminalEndpoint(port); publishErr != nil {
 		return errors.Join(desktopErr, diagnostic.New("diagnostic.settings.endpointPublish", "ports were saved, but terminal proxy endpoint could not be published: %w", publishErr))

@@ -135,7 +135,7 @@ def run_suite(args, parser):
                 # The check is in the same command as first source: no next prompt
                 # and no second TUI/enable request may be needed.
                 first.command("source "+q(str(script))+join+assert_cmd('"$http_proxy" = http://127.0.0.1:17891')+join+assert_cmd('"$all_proxy" = socks5h://127.0.0.1:17891'))
-                first.command(q(str(binary))+" shell status")
+                first.command(q(str(binary))+" __shell status")
                 first.command("source "+q(str(script))+join+assert_cmd('"$no_proxy" = old,localhost,UPPER,127.0.0.1,::1'))
                 # A second independent terminal shares installation and cache,
                 # but must neither inherit nor claim terminal A's enabled intent.

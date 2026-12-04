@@ -41,12 +41,18 @@ function __lazyclash_bypass
     set -g __lazyclash_bypass_value (string join , $__lc_items)
     return 0
 end
+function __lazyclash_matches --argument-names name expected
+    set -qgx $name; and test (count $$name) = 1; and test "$$name" = "$expected"
+end
 function __lazyclash_restore
     test "$__lazyclash_taken" = 1; or return 0
     set -l __lc_i 1
     for __lc_name in $__lazyclash_names
         set -l __lc_old "__lazyclash_old_$__lc_name"
-        if test "$__lazyclash_old_present[$__lc_i]" = 1
+        set -l last "__lazyclash_last_$__lc_name"
+        if not __lazyclash_matches $__lc_name "$$last"
+            printf 'Kept %s\n' "$__lc_name" >&2
+        else if test "$__lazyclash_old_present[$__lc_i]" = 1
             if test "$__lazyclash_old_exported[$__lc_i]" = 1
                 set -gx $__lc_name $$__lc_old
             else
@@ -57,6 +63,7 @@ function __lazyclash_restore
             set -eg $__lc_name
         end
         set -eg $__lc_old
+        set -eg $last
         set __lc_i (math $__lc_i + 1)
     end
     set -g __lazyclash_taken 0
@@ -80,6 +87,16 @@ function __lazyclash_sync
     set -l __lc_port "$__lc_fields[5]"
     set -l __lc_detach "$__lc_fields[6]"
     set -l __lc_er 0
+    if test "$__lc_enabled:$__lc_port" = 1:0
+        set -l now (command date +%s)
+        if test -n "$now"; and test "$__lazyclash_probe_second" = "$now"
+            return 0
+        end
+        set -g __lazyclash_probe_second $now
+        @LAZYCLASH_EXECUTABLE@ __shell _ready >/dev/null 2>&1; or return 0
+        __lazyclash_sync
+        return
+    end
     if test "$__lc_enabled" = 1
         read -l __lc_record 2>/dev/null < "$__lazyclash_endpoint"; or return 0
         set -l __lc_endpoint_fields (string split ' ' -- "$__lc_record")
@@ -99,14 +116,21 @@ function __lazyclash_sync
     if test "$__lc_enabled" = 1
         if __lazyclash_snapshot
             __lazyclash_bypass
-            set -gx http_proxy "http://127.0.0.1:$__lc_port"
-            set -gx https_proxy "$http_proxy"
-            set -gx all_proxy "socks5h://127.0.0.1:$__lc_port"
-            set -gx HTTP_PROXY "$http_proxy"
-            set -gx HTTPS_PROXY "$https_proxy"
-            set -gx ALL_PROXY "$all_proxy"
-            set -gx no_proxy "$__lazyclash_bypass_value"
-            set -gx NO_PROXY "$__lazyclash_bypass_value"
+            for name in $__lazyclash_names
+                set -l last "__lazyclash_last_$name"
+                if test "$__lazyclash_applied" = 1; and not __lazyclash_matches $name "$$last"
+                    continue
+                end
+                switch $name
+                    case all_proxy ALL_PROXY
+                        set -gx $name "socks5h://127.0.0.1:$__lc_port"
+                    case no_proxy NO_PROXY
+                        set -gx $name "$__lazyclash_bypass_value"
+                    case '*'
+                        set -gx $name "http://127.0.0.1:$__lc_port"
+                end
+                set -g $last $$name
+            end
             set -g __lazyclash_applied 1
             set -g __lazyclash_port "$__lc_port"
         else
@@ -149,7 +173,7 @@ function __lazyclash_cleanup --on-event fish_exit
 end
 if not set -q __lazyclash_pid; or test "$__lazyclash_pid" != "$fish_pid"; or test -z "$__lazyclash_dir"
     set -g __lazyclash_pid $fish_pid
-    set -l __lc_attachment (@LAZYCLASH_EXECUTABLE@ shell _attach --shell fish --pid "$fish_pid")
+    set -l __lc_attachment (@LAZYCLASH_EXECUTABLE@ __shell _attach --shell fish --pid "$fish_pid")
     test $status = 0; and test (count $__lc_attachment) = 3; or return 1
     set -g __lazyclash_session "$__lc_attachment[1]"
     set -g __lazyclash_dir "$__lc_attachment[2]"
@@ -166,6 +190,6 @@ set -gx LAZYCLASH_SHELL_PID "$fish_pid"
 set -gx LAZYCLASH_SHELL_LOADED 1
 __lazyclash_sync
 if test -n "$__lazyclash_revision"
-    @LAZYCLASH_EXECUTABLE@ shell _finalize --session "$__lazyclash_session"; or true
+    @LAZYCLASH_EXECUTABLE@ __shell _finalize --session "$__lazyclash_session"; or true
 end
 return 0

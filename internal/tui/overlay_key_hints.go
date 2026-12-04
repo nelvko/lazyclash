@@ -33,6 +33,22 @@ func (m *Model) portsContextHelp() string {
 	switch m.ports.focus {
 	case "system.enable", "system.disable", "system.release":
 		label = m.tr(m.ports.focus)
+	case "terminal.default":
+		label = m.tr("network.terminalConfig.default")
+	case "terminal.viewApply":
+		label = m.tr("network.manualConfig.viewApply")
+	case "terminal.viewRestore":
+		label = m.tr("network.manualConfig.viewRestore")
+	case "terminal.copyApply":
+		label = m.tr("network.manualConfig.apply")
+	case "terminal.copyRestore":
+		label = m.tr("network.manualConfig.restore")
+	case "terminal.copyCredentialHTTP", "terminal.copyCredentialSOCKS":
+		label = m.tr("network.manualConfig." + strings.TrimPrefix(m.ports.focus, "terminal."))
+	case "terminal.copyHTTP":
+		label = m.tr("network.manualConfig.copyHTTP")
+	case "terminal.copySOCKS":
+		label = m.tr("network.manualConfig.copySOCKS")
 	case "terminal.copyActivation":
 		label = m.tr("terminal.activationCopy")
 	case "ports.manual":
@@ -48,7 +64,7 @@ func (m *Model) portsContextHelp() string {
 		}
 	case "ports.cancel", "ports.done", "ports.back":
 		label = m.tr(m.ports.focus)
-		if m.ports.kind == "activation" || m.ports.kind == "system" || m.ports.kind == "tun" && !m.canConfigureHostTUN() {
+		if m.ports.kind == "manual" || m.ports.kind == "activation" || m.ports.kind == "system" || m.ports.kind == "tun" && !m.canConfigureHostTUN() {
 			label = m.tr("profiles.close")
 		}
 	case "tun.policy", "ports.private":

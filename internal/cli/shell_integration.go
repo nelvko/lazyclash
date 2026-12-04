@@ -1,18 +1,20 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/spf13/cobra"
 )
 
 func newShellCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "shell", Short: "Manage per-terminal Shell Integration", Args: noArgs, RunE: groupHelp}
+	cmd := &cobra.Command{Use: "__shell", Hidden: true, Short: "Manage per-terminal Shell Integration", Args: noArgs, RunE: groupHelp}
 	install := &cobra.Command{Use: "install", Short: "Install the calling shell's startup hook", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		m, err := shellintegration.New()
 		if err != nil {
@@ -60,7 +62,7 @@ func newShellCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		worker := exec.Command(binary, "shell", "_uninstall-finish", "--session", id)
+		worker := exec.Command(binary, "__shell", "_uninstall-finish", "--session", id)
 		// A bounded worker waits independently so the parent shell can reach
 		// its prompt and acknowledge restoration. It never writes to the TTY.
 		if err := worker.Start(); err != nil {
@@ -77,7 +79,11 @@ func newShellCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		a, err := m.Attach(shell, pid, session)
+		var namespace string
+		if backend, err := app.New("", ""); err == nil {
+			namespace = backend.TerminalDefaultNamespace(cmd.Context())
+		}
+		a, err := m.AttachWithDefault(shell, pid, namespace, session)
 		if err != nil {
 			return err
 		}
@@ -126,7 +132,20 @@ func newShellCommand() *cobra.Command {
 		}
 	}}
 	finish.Flags().StringVar(&finishSession, "session", "", "Session awaiting restoration")
-	cmd.AddCommand(install, status, uninstall, attach, finalize, finish)
+	ready := &cobra.Command{Use: "_ready", Hidden: true, Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		ctx, cancel := context.WithTimeout(cmd.Context(), 250*time.Millisecond)
+		defer cancel()
+		m, err := shellintegration.New()
+		if err != nil {
+			return err
+		}
+		backend, err := app.New("", "")
+		if err != nil {
+			return err
+		}
+		return backend.ResolveTerminalDefault(ctx, m)
+	}}
+	cmd.AddCommand(install, status, uninstall, attach, finalize, finish, ready)
 	return cmd
 }
 

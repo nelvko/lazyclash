@@ -1,16 +1,46 @@
 package tui
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
-// The model and its feedback never retain the URL. Only the terminal's
-// clipboard command captures it, after the explicit request has been checked.
+// Reject late clipboard results when navigation, the owner, or its port changed.
+type terminalCopyTarget struct {
+	action, page, dialog, generation, shell string
+	port                                    int
+}
+
+func (m *Model) terminalCopyTarget(action string, p *portsState) (terminalCopyTarget, bool) {
+	if !m.snapshot.TerminalAuthRequired || !p.open || m.navigationOptions().hasAutomaticTerminal() ||
+		(p.kind != "manual" && (p.kind != "terminal" || p.step != "edit")) {
+		return terminalCopyTarget{}, false
+	}
+	shell := m.snapshot.TerminalProxy.Shell
+	if action == "terminal.copyCredentialSOCKS" && shellintegration.ManualShell(shell) {
+		return terminalCopyTarget{}, false
+	}
+	target := terminalCopyTarget{
+		action: action, page: m.page, dialog: p.kind, generation: m.snapshot.Generation,
+		shell: shell, port: m.manualPort(),
+	}
+	return target, target.port > 0
+}
+
+func (target *terminalCopyTarget) current(m *Model, dialog *portsState) bool {
+	now, ok := m.terminalCopyTarget(target.action, dialog)
+	return ok && now == *target
+}
+
+// Only the clipboard command captures the URL. The model and its feedback
+// retain no credentials.
 type proxyCopyMsg struct {
+	terminal *terminalCopyTarget
 	id       uint64
 	accounts app.ProxyAuthSettings
 	write    tea.Cmd
@@ -43,7 +73,7 @@ func (m *Model) copyProxyAddress() tea.Cmd {
 	if !m.pageSelectionMenuAvailable("settings") || !m.snapshot.Installed {
 		return nil
 	}
-	return m.requestProxyCopy(nil, "")
+	return m.requestProxyCopy(nil, "", nil)
 }
 
 func (m *Model) chooseProxyCopyAccount(id string) tea.Cmd {
@@ -52,23 +82,53 @@ func (m *Model) chooseProxyCopyAccount(id string) tea.Cmd {
 	if err != nil || index < 0 || index >= len(accounts.Usernames) {
 		return nil
 	}
+	terminal := m.ports.copyTarget
 	m.closePorts()
-	return m.requestProxyCopy(&accounts, accounts.Usernames[index])
+	if terminal != nil && !terminal.current(m, &m.ports) {
+		return nil
+	}
+	return m.requestProxyCopy(&accounts, accounts.Usernames[index], terminal)
 }
 
-func (m *Model) requestProxyCopy(selected *app.ProxyAuthSettings, name string) tea.Cmd {
+func (m *Model) requestProxyCopy(selected *app.ProxyAuthSettings, name string, terminal *terminalCopyTarget) tea.Cmd {
 	ctx := m.newJob("settings.copyProxyAddress", notificationOperation{Key: "settings.copyProxyAddress", Context: m.tr("access.copyAddress")})
 	id, backend, locale := m.id, m.backend, m.locale
 	return func() tea.Msg {
-		reply := proxyCopyMsg{id: id}
+		reply := proxyCopyMsg{id: id, terminal: terminal}
+		copyError := func(err error) proxyCopyMsg {
+			if terminal != nil {
+				// Backend errors can quote a URL. The clipboard is the only
+				// destination for credentials in the terminal workflow.
+				err = errors.New(locale.T("network.manualConfig.credentialFailed"))
+			}
+			reply.err = err
+			return reply
+		}
 		accounts, username := selected, name
 		if accounts == nil {
 			saved, err := backend.GetProxyAuth(ctx)
-			if err != nil || len(saved.Usernames) != 1 {
-				reply.accounts, reply.err = saved, err
+			if err != nil {
+				return copyError(err)
+			}
+			if len(saved.Usernames) != 1 {
+				reply.accounts = saved
 				return reply
 			}
 			accounts, username = &saved, saved.Usernames[0]
+		}
+		if ctx.Err() != nil {
+			return reply
+		}
+		if terminal != nil {
+			address, err := backend.GetTerminalProxyAddress(ctx, *accounts, username, terminal.port)
+			if err != nil {
+				return copyError(err)
+			}
+			if terminal.action == "terminal.copyCredentialSOCKS" {
+				address = "socks5h://" + strings.TrimPrefix(address, "http://")
+			}
+			reply.write = tea.SetClipboard(address)
+			return reply
 		}
 		address, err := backend.GetProxyAddress(ctx, *accounts, username)
 		if err != nil {
@@ -90,28 +150,51 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 	if m.quitting {
 		return tea.Quit
 	}
-	if cancelled || m.page != "settings" || m.ports.open {
+	if msg.terminal != nil {
+		m.ports.cancelling = false
+		if !msg.terminal.current(m, &m.ports) {
+			return nil
+		}
+	} else if m.page != "settings" || m.ports.open {
 		return nil
 	}
-	if msg.err != nil {
-		m.failure = m.localizeError(msg.err)
+	if cancelled {
+		return nil
+	}
+	if msg.err != nil || msg.write == nil && len(msg.accounts.Usernames) == 0 {
+		message := m.tr("access.authEmpty")
+		if msg.err != nil {
+			message = m.localizeError(msg.err)
+		}
+		if msg.terminal != nil {
+			m.ports.err = message
+		} else {
+			m.failure = message
+		}
 		return nil
 	}
 	if msg.write != nil {
+		if msg.terminal != nil {
+			m.ports.manualCopyRequested = true
+			return msg.write
+		}
 		m.message = m.tr("terminal.activationCopyRequested")
 		if msg.template {
 			m.message = m.tr("access.copyTemplateRequested")
 		}
 		return msg.write
 	}
-	if len(msg.accounts.Usernames) == 0 {
-		m.failure = m.tr("access.authEmpty")
-		return nil
-	}
 	p := newPortsState()
 	p.kind, p.open, p.step = "copyProxy", true, "choose"
 	p.returnFocus, p.focus, p.reveal = "settings.copyProxyAddress", proxyCopyAccountID(0), true
 	p.access.auth.current = msg.accounts
+	if msg.terminal != nil {
+		// Keep the editor, including unsaved fields and scroll position,
+		// while the shared account picker is on top.
+		parent := m.ports
+		parent.focus, parent.reveal = msg.terminal.action, true
+		p.copyParent, p.copyTarget = &parent, msg.terminal
+	}
 	m.ports = p
 	return nil
 }

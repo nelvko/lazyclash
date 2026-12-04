@@ -125,7 +125,7 @@ Logs 通过当前 Mihomo 的认证本机控制 API 获取实时事件，默认�
 
 安装 Mihomo 后，在 **设置 → 内核设置 → 端口与访问** 可管理代理端口、代理身份验证、局域网访问和外部控制。「代理身份验证」支持为 HTTP(S)、SOCKS 和 Mixed 端口添加多个账号。点击「代理端口」「代理身份验证」或「外部控制」可在弹窗中编辑和审阅变更。运行中应用会重启内核，已停止的实例保留停止状态。其余两个标签管理连接、运行与资源缓存偏好，选择会随实例保存。[设置页](docs/settings.md)
 
-可在设置页审阅端口变更，并确认重启运行中的内核。失败或取消执行回滚；恢复失败则保留恢复记录并报告。API 密钥、原始 profile 和其他配置保留。父 Shell 已导出的代理变量需重新求值 `lazyclash shell env`。详细操作与恢复边界见 [运行端口设置](docs/runtime-settings.md)。
+可在设置页审阅端口变更，并确认重启运行中的内核。失败或取消执行回滚；恢复失败则保留恢复记录并报告。API 密钥、原始 profile 和其他配置保留。已加载集成的终端会在下次显示提示符时同步端口。详细操作与恢复边界见 [运行端口设置](docs/runtime-settings.md)。
 
 ## 版本与安装
 
@@ -204,21 +204,7 @@ sudo /usr/local/bin/lazyclash
 
 概览 → 网络设置 → **终端代理**控制当前交互式 Shell。点击状态开关切换终端代理，从卡片右上角「配置」进入设置页，再选「终端代理」查看当前 Shell、代理地址或编辑该实例共用的混合端口。变更运行中的端口需审阅并确认重启。已加载集成的终端在退出 TUI 时自动应用开关。直接使用二进制时，首次开启会补装集成。只有当前终端尚未加载脚本且有开启请求时，退出后才提示在同一终端执行一次 `source`；执行后立即生效。关闭会恢复接管前的原始变量。
 
-```sh
-lazyclash shell install          # 为当前 Shell 安装集成
-lazyclash shell status           # 当前 Shell、安装/加载/回执与代理状态
-lazyclash shell status --json
-lazyclash shell uninstall        # 当前 Shell 恢复后移除自己的初始化引用
-```
-
-第一阶段支持 Linux 的 Bash、Zsh、Fish 交互会话；每个终端独立，不包装 `lazyclash` 命令。安装脚本位于 `$XDG_CONFIG_HOME/lazyclash/shell`，状态位于 `$XDG_CACHE_HOME/lazyclash/shell`。当前 Shell 未加载时显示“待激活”，也可在卡片中查看激活命令。详见 [Shell Integration](docs/shell-integration.md)。
-
-手动输出 POSIX exports 的 `shell env` 仍可用于自动化；它不会保存或恢复原始变量，也不属于上述会话集成。旧 `init`、`lazyclash_on`、`lazyclash_off` 已移除。
-
-```sh
-eval "$(lazyclash shell env)"
-eval "$(lazyclash shell env --unset)" # 手动清理；配置损坏时仍可输出
-```
+Bash、Zsh、Fish 可以在「配置 → 终端代理」保存「新终端默认启用」偏好。Dash、Nushell 可在网络设置中查看或复制当前会话的应用和恢复命令。恢复会保留用户后来手动修改的变量。详见 [终端代理与 Shell 集成](docs/shell-integration.md)。
 
 默认实例名为 `lazyclash-mihomo`，systemd 使用同名 `.service` 单元。CLI 和 TUI 通过各实例的私有 Unix socket `installation/runtime/control.sock` 控制 Mihomo。外部 HTTP(S) 控制默认关闭，可在设置中按需启用并使用实例的 API 密钥。mixed 默认 `127.0.0.1:7897`，并存实例需分别配置代理端口，发生冲突时会保留其他服务。服务丢弃 stdout/stderr，避免 provider URL 凭据进入 journal。退出原因通过 systemd Result、退出状态和重启计数查询。
 

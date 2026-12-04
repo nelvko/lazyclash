@@ -589,7 +589,11 @@ func TestGuardedSettingsRecoveryPreservesLaterUserChanges(t *testing.T) {
 			}
 			oldGuard, _ := a.generationGuard(old)
 			newGuard, _ := a.generationGuard(next)
-			p := pending{Old: old, New: next, Active: true, OldGuard: oldGuard, NewGuard: newGuard}
+			originalDefault := false
+			if err := a.saveTerminalDefaultLocked(t.Context(), true); err != nil {
+				t.Fatal(err)
+			}
+			p := pending{PreviousTerminalDefault: &originalDefault, Old: old, New: next, Active: true, OldGuard: oldGuard, NewGuard: newGuard}
 			raw, _ := json.Marshal(p)
 			if err := store.Replace(filepath.Join(a.Home, "apply-pending.json"), raw, nil, 0600); err != nil {
 				t.Fatal(err)
@@ -619,6 +623,10 @@ func TestGuardedSettingsRecoveryPreservesLaterUserChanges(t *testing.T) {
 					t.Fatal("interrupted settings did not recover", err)
 				}
 				_, target, _ := a.load()
+				prefs, prefErr := a.ReadPreferences(t.Context())
+				if prefErr != nil || prefs.TerminalDefault {
+					t.Fatal("recovery did not restore terminal default", prefErr)
+				}
 				if target != old {
 					t.Fatal("recovery did not restore old pointer")
 				}
@@ -698,5 +706,78 @@ func TestRuntimeSettingsEngineValidationFailureLeavesFilesAndServiceUntouched(t 
 	after, _ := installationTree(filepath.Join(a.Home, "installation"))
 	if !maps.Equal(before, after) || len(svc.actions) != 0 {
 		t.Fatal("engine preflight failure touched current state")
+	}
+}
+
+func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
+	a, svc := installedApp(t)
+	ctx := t.Context()
+	if err := a.saveTerminalDefaultLocked(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	current, err := a.GetRuntimeSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposed := current
+	proposed.MixedPort = availableSettings(t).MixedPort
+	plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, proposed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ApplyTerminalSettings(ctx, plan, false, true); err == nil {
+		t.Fatal("accepted stale preference")
+	}
+	svc.verifyErr = errors.New("runtime verification failed")
+	if _, err := a.ApplyTerminalSettings(ctx, plan, true, false); err == nil {
+		t.Fatal("applied without runtime ownership")
+	}
+	svc.verifyErr = nil
+	settings, err := a.GetRuntimeSettings(ctx)
+	if err != nil || settings != current {
+		t.Fatal("failed save changed the port", err)
+	}
+	prefs, err := a.ReadPreferences(ctx)
+	if err != nil || !prefs.TerminalDefault {
+		t.Fatal("failed save changed the preference", err)
+	}
+	result, err := a.ApplyTerminalSettings(ctx, plan, true, false)
+	if err != nil || !result.Changed || result.Settings.MixedPort != proposed.MixedPort {
+		t.Fatal("retry did not commit", result, err)
+	}
+	prefs, err = a.ReadPreferences(ctx)
+	if err != nil || prefs.TerminalDefault {
+		t.Fatal("retry did not save preference", err)
+	}
+	plan, err = a.PrepareRuntimeSettingsEdit(ctx, proposed, proposed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err = a.ApplyTerminalSettings(ctx, plan, true, true)
+	if err != nil || result.Changed {
+		t.Fatal("untouched preference modified or blocked a no-op", err)
+	}
+}
+
+func TestTerminalDefaultOnlyPreservesGenerationAndService(t *testing.T) {
+	a, svc := installedApp(t)
+	ctx := t.Context()
+	if err := a.saveTerminalDefaultLocked(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	current, err := a.GetRuntimeSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, before, _ := a.load()
+	res, err := a.ApplyTerminalSettings(ctx, plan, true, false)
+	_, after, _ := a.load()
+	prefs, readErr := a.ReadPreferences(ctx)
+	if err != nil || readErr != nil || !res.Changed || prefs.TerminalDefault || before != after || len(svc.actions) != 0 {
+		t.Fatal("default-only save failed or modified runtime", res, err, readErr)
 	}
 }

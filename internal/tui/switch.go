@@ -27,6 +27,7 @@ type Switch struct {
 	// Status labels omit the indicator. Message replaces the binary face for
 	// observations such as an unavailable service or a shell awaiting activation.
 	OnLabel, OffLabel, Message, Color string
+	CenterStatus                      bool // Split the focus gutter around a centered status label.
 }
 
 func (s Switch) Enabled() bool { return !s.Disabled && !s.Pending }
@@ -57,14 +58,11 @@ type switchOptions struct {
 func (s Switch) View(o switchOptions) string {
 	o.Surface = cmp.Or(o.Surface, bg)
 	enabled := s.Enabled()
-	marker := "  "
+	marker := " "
 	if o.Focused && enabled {
-		marker = "› "
-		if s.Variant == Status {
-			marker = " ›"
-		}
+		marker = "›"
 	}
-	face := themed(marker, focus, o.Surface, o.Dim)
+	var face string
 	if s.Variant == Status {
 		label, ink := s.statusFace()
 		if enabled && (o.Focused || o.Hovered) {
@@ -74,9 +72,14 @@ func (s Switch) View(o switchOptions) string {
 		if enabled && o.Plain {
 			left, right = "[", "]"
 		}
-		face += themed(left, focus, o.Surface, o.Dim) + themed(label, ink, o.Surface, o.Dim) + themed(right, muted, o.Surface, o.Dim)
+		if s.CenterStatus {
+			right += " "
+		} else {
+			marker = " " + marker
+		}
+		face = themed(marker+left, focus, o.Surface, o.Dim) + themed(label, ink, o.Surface, o.Dim) + themed(right, muted, o.Surface, o.Dim)
 	} else {
-		face += s.sliderFace(o)
+		face = themed(marker+" ", focus, o.Surface, o.Dim) + s.sliderFace(o)
 	}
 	if o.Width > 0 {
 		face = cellPad(face, o.Width)

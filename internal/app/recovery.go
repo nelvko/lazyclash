@@ -24,18 +24,31 @@ type reloadProcess struct {
 	Started uint64 `json:"started"`
 }
 type pending struct {
-	Geo                *geoTransition `json:"geo,omitempty"`
-	Reloading          *reloadProcess `json:"reloading,omitempty"`
-	ListenerPatch      bool           `json:"listener_patch,omitempty"`
-	HotReload          bool           `json:"hot_reload,omitempty"`
-	TUNChange          *tunTransition `json:"tun_change,omitempty"`
-	Old, New           string
-	Active             bool
-	OldGuard, NewGuard string `json:",omitempty"`
+	PreviousTerminalDefault *bool          `json:"previous_terminal_default,omitempty"`
+	Geo                     *geoTransition `json:"geo,omitempty"`
+	Reloading               *reloadProcess `json:"reloading,omitempty"`
+	ListenerPatch           bool           `json:"listener_patch,omitempty"`
+	HotReload               bool           `json:"hot_reload,omitempty"`
+	TUNChange               *tunTransition `json:"tun_change,omitempty"`
+	Old, New                string
+	Active                  bool
+	OldGuard, NewGuard      string `json:",omitempty"`
 }
 
 func cleanupContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 20*time.Second)
+}
+
+// Read-only observers must leave an interrupted generation for a managing process.
+func (a *App) hasRecoveryJournal() (bool, error) {
+	for _, name := range []string{"core-pending.json", "apply-pending.json", "install-pending.json", profileEditJournalName} {
+		if _, err := os.Lstat(filepath.Join(a.Home, name)); err == nil {
+			return true, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 func (a *App) recover(ctx context.Context) error {
@@ -90,6 +103,9 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if p.HotReload && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
+		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
+	}
+	if p.PreviousTerminalDefault != nil && (p.Geo != nil || p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if p.TUNChange != nil && (p.OldGuard == "" || p.NewGuard == "") {
@@ -193,6 +209,11 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 	}
 	if p.Geo != nil {
 		return a.finishGeoJournal(p, raw)
+	}
+	if p.PreviousTerminalDefault != nil {
+		if err := a.saveTerminalDefaultLocked(ctx, *p.PreviousTerminalDefault); err != nil {
+			return err
+		}
 	}
 	return store.Remove(path, raw)
 }

@@ -131,7 +131,7 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 		width, height       int
 	}{
 		{"current shell", "zsh", "network.terminalDetails", false, false, 120, 32},
-		{"sudo host", "", "network.tunDetails", true, true, 40, 16},
+		{"sudo host", "", "network.terminalDetails", true, true, 40, 16},
 		{"root shell and host", "bash", "network.terminalDetails", true, true, 160, 45},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -161,7 +161,7 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 			if !strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.overview.network")) || !hasAction(m.targets, tc.target) {
 				t.Fatal("the network section and focused row must both be visible")
 			}
-			if hits := m.contentTargets(); hasAction(hits, "network.terminalDetails") != (tc.shell != "") || hasAction(hits, "network.tunDetails") != tc.host {
+			if hits := m.contentTargets(); !hasAction(hits, "network.terminalDetails") || !hasAction(hits, "network.tunDetails") {
 				t.Fatal("network settings rows do not match the current session and service scope")
 			}
 			if tc.mouse {
@@ -176,22 +176,16 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-func TestNetworkSettingsUnavailableActionsCannotOpenDetails(t *testing.T) {
-	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, TerminalProxy: shellintegration.Status{State: "unsupported"}}})
+func TestUserInstanceTUNDetailsAreReadOnly(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	directionCleanup(t, &m)
-	m.activate("network.configure")
-	if m.page != "overview" {
-		t.Fatal("a stale overview action opened settings without an available capability")
-	}
 	m.navigate("settings")
+	m.focus = "network.tunDetails"
+	m.activate(m.focus)
 	m.layout()
-	if m.pageHeader().owns("network.returnOverview") || hasAction(m.contentTargets(), "network.terminalDetails") || hasAction(m.contentTargets(), "network.tunDetails") {
-		t.Fatal("ordinary settings entry exposed contextual or unsupported actions")
-	}
-	for _, id := range []string{"network.terminalDetails", "network.tunDetails", "network.returnOverview"} {
-		if cmd := m.activate(id); cmd != nil || m.ports.open || m.page != "settings" {
-			t.Fatalf("inactive action %q changed the page or opened an editor", id)
-		}
+	if !m.ports.open || len(m.ports.controls) != 1 || m.ports.controls[0] != "ports.cancel" ||
+		!strings.Contains(ansi.Strip(m.screen), "sudo lazyclash") {
+		t.Fatal("user TUN details must explain the separate system instance and only offer Close")
 	}
 }
 
@@ -206,7 +200,7 @@ func TestPageNavigationNetworkSettingsReturnAfterCapabilityLoss(t *testing.T) {
 	m.snapshot.TerminalProxy.State = "unsupported"
 	m.layout()
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.page != "overview" || m.focus != "overview.card.dashboard.overview.network" || hasAction(m.targets, "network.configure") {
+	if m.page != "overview" || m.focus != "network.configure" || !hasAction(m.targets, "network.configure") {
 		t.Fatalf("return after the shell became unavailable lost its card: %s/%s", m.page, m.focus)
 	}
 }

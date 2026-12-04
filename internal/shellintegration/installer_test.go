@@ -137,6 +137,57 @@ func TestInstallIdempotentPreservesConfigAndPermissions(t *testing.T) {
 	}
 }
 
+func TestUpdateOutdatedHookPreservesReferencesAndSessionIntent(t *testing.T) {
+	owner := testOwner(100)
+	m := stateManager(t, owner)
+	if err := m.InstallCurrent(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Set(true, Endpoint{Host: "127.0.0.1", Port: 17891}); err != nil {
+		t.Fatal(err)
+	}
+	rc := filepath.Join(m.HomeDir, ".bashrc")
+	beforeRC := startupValue(t, rc) + "# user's later change\n"
+	writeStartup(t, rc, beforeRC)
+
+	receipt, _, err := m.readInstallReceipt("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := startupValue(t, receipt.Script)
+	_, old, _ := strings.Cut(expected, "\n")
+	old = strings.ReplaceAll(old, "__shell _attach", "shell _attach")
+	writeStartup(t, receipt.Script, old)
+	receipt.ScriptHash = installerHash([]byte(old))
+	if err := jsonFile(m.installReceiptPath("bash"), receipt); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.Current()
+	if err != nil || s.State != "outdated" || s.ActivationCommand != "" {
+		t.Fatalf("outdated hook status: %+v, %v", s, err)
+	}
+	if err := m.UpdateCurrent(); err != nil {
+		t.Fatal(err)
+	}
+	if startupValue(t, rc) != beforeRC || startupValue(t, receipt.Script) != expected {
+		t.Fatal("update should replace only the receipt-owned hook")
+	}
+	s, err = m.Current()
+	if err != nil || !s.Installed || !s.Pending || !s.Desired || s.ActivationCommand == "" {
+		t.Fatalf("lost existing pending request after update: %+v, %v", s, err)
+	}
+}
+
+func TestUpdateAfterHookRemovalDoesNotReinstall(t *testing.T) {
+	m := stateManager(t, testOwner(100))
+	if err := m.UpdateCurrent(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(m.IntegrationPath("bash")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("update unexpectedly installed a hook: %v", err)
+	}
+}
+
 func TestRepairMissingBashReferencePreservesUserFiles(t *testing.T) {
 	m := stateManager(t, testOwner(100))
 	rc := filepath.Join(m.HomeDir, ".bashrc")

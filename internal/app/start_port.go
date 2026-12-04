@@ -129,7 +129,7 @@ func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, po
 			return changedStartPortReview()
 		}
 		var result RuntimeSettingsResult
-		if err := a.applyCheckedRuntimeSettingsLocked(ctx, plan, updated, old, config, &result); err != nil {
+		if err := a.applyCheckedRuntimeSettingsLocked(ctx, plan, updated, old, config, nil, &result); err != nil {
 			return a.suggestStartPort(ctx, m, target, port, err)
 		}
 		return a.startOrRestartLocked(ctx, "start")

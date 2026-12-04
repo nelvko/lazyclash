@@ -56,7 +56,18 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 	if state == "" {
 		state = "unsupported"
 	}
-	d.pair(m.tr("network.terminalConfig.state"), m.tr("terminal.state."+state))
+	if state == "unsupported" {
+		d.pair(m.tr("network.terminalConfig.state"), m.tr(m.navigationOptions().manualStatusKey()))
+		m.manualViewControls(d)
+		for _, button := range m.manualCopyButtons() {
+			d.control(button.ID, button.Label, m.ports.focus)
+		}
+	} else {
+		d.pair(m.tr("network.terminalConfig.state"), m.tr("terminal.state."+state))
+	}
+	if m.snapshot.TerminalAuthRequired && state != "unsupported" {
+		d.line(m.tr("network.terminalConfig.authHelp"))
+	}
 	if (state == "conflict" || state == "error") && status.Detail != "" {
 		d.line(clean(m.locale.Diagnostic(status.Detail, status.Diagnostic)))
 	}
@@ -71,4 +82,11 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 	d.pair(m.tr("ports.proxy_address"), address)
 	d.field("ports.mixed", m.tr("network.terminalConfig.port"), &p.mixed, p.focus)
 	d.line(m.tr("network.terminalConfig.shared"))
+	check := "[ ] "
+	if p.defaultEnabled {
+		check = "[x] "
+	}
+	d.space()
+	d.control("terminal.default", check+m.tr("network.terminalConfig.default"), p.focus)
+	d.line(m.tr("network.terminalConfig.defaultHelp"))
 }

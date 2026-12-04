@@ -43,7 +43,7 @@ func parseRequest(data []byte) (Request, error) {
 		return Request{}, fmt.Errorf("invalid proxy host")
 	}
 	result.Port, err = strconv.Atoi(f[4])
-	if err != nil || result.Port < 0 || result.Port > 65535 || (result.Enabled && result.Port == 0) {
+	if err != nil || result.Port < 0 || result.Port > 65535 {
 		return Request{}, fmt.Errorf("invalid proxy port")
 	}
 	result.Detach, err = parseBit(f[5])

@@ -18,20 +18,24 @@ import (
 )
 
 type portsState struct {
-	open, cancelling, applied bool
-	kind                      string
-	startConflict             *app.StartPortConflict
-	access                    accessDraft
-	tunOriginal, tunEnabled   bool
-	step, focus, returnFocus  string
-	controls                  []string
-	mixed                     textinput.Model
-	current                   app.RuntimeSettings
-	plan                      app.RuntimeSettingsPlan
-	result                    app.RuntimeSettingsResult
-	err, refreshError         string
-	viewport                  viewport.Model
-	reveal                    bool
+	open, cancelling, applied       bool
+	kind                            string
+	startConflict                   *app.StartPortConflict
+	access                          accessDraft
+	tunOriginal, tunEnabled         bool
+	step, focus, returnFocus        string
+	controls                        []string
+	mixed                           textinput.Model
+	current                         app.RuntimeSettings
+	plan                            app.RuntimeSettingsPlan
+	result                          app.RuntimeSettingsResult
+	defaultOriginal, defaultEnabled bool
+	copyParent                      *portsState
+	copyTarget                      *terminalCopyTarget
+	manualCopyRequested             bool
+	err, refreshError               string
+	viewport                        viewport.Model
+	reveal                          bool
 }
 
 type portsMsg struct {
@@ -56,7 +60,7 @@ func (p *portsState) reviewExit() string {
 }
 
 func (p *portsState) applyLabel() string {
-	if !p.plan.Changed {
+	if !p.plan.Changed && p.defaultOriginal == p.defaultEnabled {
 		return "ports.keep_current"
 	}
 	if p.plan.RestartRequired {
@@ -84,6 +88,9 @@ func (m *Model) openNetworkConfig(kind string) tea.Cmd {
 		return nil
 	}
 	p := newPortsState()
+	if kind == "terminal" {
+		p.defaultOriginal, p.defaultEnabled = m.snapshot.TerminalDefault, m.snapshot.TerminalDefault
+	}
 	p.kind, p.open, p.returnFocus, p.reveal = kind, true, m.focus, true
 	if kind == "system" {
 		p.step, p.focus = "details", "ports.cancel"
@@ -125,6 +132,11 @@ func (m *Model) loadPorts() tea.Cmd {
 func (m *Model) terminalPortProposal() (app.RuntimeSettings, bool) {
 	p := &m.ports
 	mixed, err := strconv.Atoi(strings.TrimSpace(p.mixed.Value()))
+	// A disabled listener remains a valid original value when saving the new-shell preference.
+	if p.kind == "terminal" && err == nil && mixed == 0 && p.current.MixedPort == 0 {
+		p.mixed.Err = nil
+		return p.current, true
+	}
 	if err != nil || mixed < 1 || mixed > 65535 {
 		return m.invalidPortField("ports.mixed", m.tr("ports.validation.range", m.tr("ports.proxy_port")))
 	}
@@ -210,9 +222,16 @@ func (m *Model) applyPorts() tea.Cmd {
 	m.ports.step, m.ports.err, m.ports.cancelling = "applying", "", false
 	m.ports.refreshError, m.ports.applied = "", false
 	m.ports.focus = "ports.cancel"
+	originalDefault, nextDefault := m.ports.defaultOriginal, m.ports.defaultEnabled
 	m.message = m.tr("ports.applying_message")
 	return tea.Batch(func() tea.Msg {
-		result, err := backend.ApplyRuntimeSettings(ctx, plan)
+		var result app.RuntimeSettingsResult
+		var err error
+		if originalDefault != nextDefault {
+			result, err = backend.ApplyTerminalSettings(ctx, plan, originalDefault, nextDefault)
+		} else {
+			result, err = backend.ApplyRuntimeSettings(ctx, plan)
+		}
 		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 		defer cancel()
 		snapshot, refreshError := backend.Snapshot(refreshCtx)
@@ -333,6 +352,10 @@ func (m *Model) closePorts() {
 		m.cancelTask(false)
 		return
 	}
+	if m.ports.copyParent != nil {
+		m.ports = *m.ports.copyParent
+		return
+	}
 	m.ports.open = false
 	m.ports.startConflict = nil
 	m.ports.access = accessDraft{}
@@ -342,7 +365,7 @@ func (m *Model) closePorts() {
 		m.syncNetworkActionFocus()
 	} else if !m.snapshot.Installed {
 		m.focus = "install"
-	} else if m.ports.kind == "activation" {
+	} else if m.ports.kind == "activation" || m.ports.kind == "manual" {
 		m.syncNetworkActionFocus()
 	}
 	if m.ports.step == "loading" || m.ports.step == "preparing" {
@@ -409,6 +432,25 @@ func (m *Model) portsActivate(id string) tea.Cmd {
 		if m.ports.kind == "system" && id == m.navigationOptions().systemProxyDetailAction() {
 			m.closePorts()
 			return m.systemProxyAction(id == "system.enable")
+		}
+	case "terminal.default":
+		if m.ports.kind == "terminal" && m.ports.step == "edit" {
+			m.ports.defaultEnabled = !m.ports.defaultEnabled
+		}
+	case "terminal.copyCredentialHTTP", "terminal.copyCredentialSOCKS":
+		if target, ok := m.terminalCopyTarget(id, &m.ports); ok {
+			m.ports.focus, m.ports.manualCopyRequested, m.ports.err = id, false, ""
+			return m.requestProxyCopy(nil, "", &target)
+		}
+	case "terminal.viewApply", "terminal.viewRestore", "terminal.copyApply", "terminal.copyRestore", "terminal.copyHTTP", "terminal.copySOCKS":
+		if m.ports.kind == "manual" || m.ports.kind == "terminal" && m.ports.step == "edit" && !m.navigationOptions().hasAutomaticTerminal() {
+			if id == "terminal.viewApply" || id == "terminal.viewRestore" {
+				return m.viewManualCommand(id)
+			}
+			if value := m.manualClipboard(id); value != "" {
+				m.ports.manualCopyRequested = true
+				return tea.SetClipboard(value)
+			}
 		}
 	case "terminal.copyActivation":
 		if command := pendingActivationCommand(m.snapshot.TerminalProxy); m.ports.kind == "activation" && command != "" {
@@ -524,7 +566,7 @@ func (m *Model) portsKey(k tea.KeyPressMsg) tea.Cmd {
 		case "up":
 			key = "shift+tab"
 		case "space", " ", "left", "right":
-			if p.focus == "tun.policy" || p.focus == "ports.private" || strings.HasSuffix(p.focus, "Section") {
+			if p.focus == "terminal.default" || p.focus == "tun.policy" || p.focus == "ports.private" || strings.HasSuffix(p.focus, "Section") {
 				return m.portsActivate(p.focus)
 			}
 		}
@@ -617,6 +659,9 @@ func (m *Model) portsMouse(event tea.MouseMsg) tea.Cmd {
 
 func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string) {
 	p := &m.ports
+	if p.kind == "manual" {
+		return m.manualTerminalDocument(width)
+	}
 	if p.kind == "tun" {
 		return m.networkTUNDocument(width)
 	}
@@ -676,10 +721,17 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 			m.accessReview(&d)
 		} else {
 			d.label(m.tr("ports.reviewed"))
-			d.pair(m.tr("ports.proxy_port"), fmt.Sprintf("%d → %d", p.plan.Current.MixedPort, p.plan.Proposed.MixedPort))
+			if p.plan.Changed || p.defaultOriginal == p.defaultEnabled {
+				d.pair(m.tr("ports.proxy_port"), fmt.Sprintf("%d → %d", p.plan.Current.MixedPort, p.plan.Proposed.MixedPort))
+			}
+			if p.defaultOriginal != p.defaultEnabled {
+				d.pair(m.tr("network.terminalConfig.default"), m.terminalDefaultLabel(p.defaultEnabled))
+			}
 		}
 		d.space()
-		if !p.plan.Changed {
+		if !p.plan.Changed && p.defaultOriginal != p.defaultEnabled {
+			d.line(m.tr("network.terminalConfig.defaultHelp"))
+		} else if !p.plan.Changed {
 			d.line(m.tr("ports.unchanged"))
 		} else if p.plan.RestartRequired {
 			d.line(themed(m.tr("ports.restart_warning"), warning, modalBackground, false))
@@ -722,6 +774,8 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 				d.line(m.tr("ports.restarted"))
 			case p.result.HotApplied:
 				d.line(m.tr("ports.hot_applied"))
+			case !p.plan.Changed && p.defaultOriginal != p.defaultEnabled:
+				d.pair(m.tr("network.terminalConfig.default"), m.terminalDefaultLabel(p.defaultEnabled))
 			case p.result.Changed:
 				d.line(m.tr("ports.stopped"))
 			default:
@@ -762,6 +816,9 @@ func (p *portsState) normalizeProxyZero() {
 }
 
 func (m *Model) renderPorts(base string) (string, []hitRegion) {
+	if m.ports.copyParent != nil && !m.ports.copyTarget.current(m, m.ports.copyParent) {
+		m.ports = *m.ports.copyParent
+	}
 	p := &m.ports
 	p.access.bindMenu.bounds = hitRegion{}
 	w, h := m.width, m.height
@@ -813,6 +870,9 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	}
 	inner := w - 2*inset
 	doc, buttons, subtitle := m.portsDocument(inner)
+	if !m.busy && p.reconcileManualFocus(doc, buttons) {
+		doc, buttons, subtitle = m.portsDocument(inner)
+	}
 	if (p.kind == "tun" || p.kind == "activation") && len(buttons) == 1 ||
 		p.kind == "system" && p.focus != buttons[len(buttons)-1].ID {
 		p.focus = buttons[0].ID
@@ -836,7 +896,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		if !blocked {
 			p.controls = append(p.controls, button.ID)
 		}
-		primary := button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "terminal.copyActivation" || button.ID == "tun.save" || button.ID == "ports.review" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
+		primary := button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "terminal.copyActivation" || button.ID == "terminal.copyApply" || button.ID == "tun.save" || button.ID == "ports.review" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
 		kind := buttonSecondary
 		if primary {
 			kind = buttonPrimary
@@ -995,6 +1055,9 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	for _, hit := range footerHits {
 		hit.X, hit.Y = hit.X+inset, hit.Y+footerY
 		hits = append(hits, surface.screen(hit))
+	}
+	if p.manualCopyRequested && (p.kind == "manual" || p.kind == "terminal" && p.step == "edit") {
+		surface.put(inset, h-3, themed(cellCrop(m.tr("terminal.activationCopyRequested"), inner), info, modalBackground, false))
 	}
 	if p.kind != "activation" && !access {
 		surface.put(inset, h-2, helpText(cellCrop(m.portsContextHelp(), inner), modalBackground, false))

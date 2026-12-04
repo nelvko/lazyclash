@@ -19,4 +19,4 @@ if [ ! -t 0 ]; then
     exit 0
 fi
 # Keep the interactive shell as the binary's parent for verified shell detection.
-exec "$dest_dir/lazyclash" shell install
+exec "$dest_dir/lazyclash" __shell install

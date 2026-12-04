@@ -30,15 +30,16 @@ func StartPages() []string {
 
 // Preferences never contains controller credentials or subscription URLs.
 type Preferences struct {
-	Network        downloadnet.Config
-	GuideDismissed bool
-	HasRun         bool
-	Language       string    `json:",omitempty"`
-	Theme          string    `json:",omitempty"`
-	StartPage      string    `json:",omitempty"`
-	Editor         string    `json:",omitempty"`
-	HideKeyHints   bool      `json:",omitempty"`
-	Websites       []Website `json:",omitzero"`
+	TerminalDefault bool `json:",omitempty"`
+	Network         downloadnet.Config
+	GuideDismissed  bool
+	HasRun          bool
+	Language        string    `json:",omitempty"`
+	Theme           string    `json:",omitempty"`
+	StartPage       string    `json:",omitempty"`
+	Editor          string    `json:",omitempty"`
+	HideKeyHints    bool      `json:",omitempty"`
+	Websites        []Website `json:",omitzero"`
 }
 
 func defaultPreferences() Preferences {

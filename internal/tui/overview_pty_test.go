@@ -106,6 +106,12 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 			s.Proxies[group.Name] = mihomo.Proxy{Name: group.Name, Type: group.Type, Now: group.Now, All: group.All}
 		}
 		s.Proxies["新加坡 02"] = mihomo.Proxy{Name: "新加坡 02", Type: "Trojan"}
+	case "manual-credentials":
+		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: "dash"}
+		s.TerminalPort, s.TerminalAuthRequired = s.MixedPort, true
+	case "manual-dash", "manual-nu":
+		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: scenario[len("manual-"):]}
+		s.TerminalPort = s.MixedPort
 	case "profiles-empty", "profiles-unselected", "profiles-applied":
 		s.Groups, s.Proxies = nil, nil
 		if scenario != "profiles-applied" {
@@ -140,7 +146,19 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 		actual := false
 		s.TUNActual = &actual
 	}
-	return &overviewPTYBackend{fakeBackend: &fakeBackend{snapshot: s}, scenario: scenario}
+	b := &overviewPTYBackend{fakeBackend: &fakeBackend{snapshot: s}, scenario: scenario}
+	if scenario == "manual-credentials" {
+		b.getProxyAuth = func(context.Context) (app.ProxyAuthSettings, error) {
+			return app.ProxyAuthSettings{Usernames: []string{"desktop", "tablet"}}, nil
+		}
+		b.getTerminalAddress = func(_ context.Context, _ app.ProxyAuthSettings, user string, port int) (string, error) {
+			if user != "tablet" || port != s.MixedPort {
+				return "", errors.New("unexpected account or listener")
+			}
+			return "http://tablet:pty-fixture@127.0.0.1:17897", nil
+		}
+	}
+	return b
 }
 
 func (b *overviewPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, error) {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"path/filepath"
 	"runtime"
@@ -36,6 +37,8 @@ type Snapshot struct {
 	RuntimeSettings     RuntimeSettings
 	CoreSettings        mihomo.GeneralSettings
 	GeoRestartPending   bool
+	TerminalDefault     bool
+	TerminalPort        int // Positive only when observed on the owned, running core.
 	TerminalProxy       shellintegration.Status
 	SystemProxy         SystemProxyStatus
 	ProfilePending      bool
@@ -59,6 +62,7 @@ type Snapshot struct {
 	Mode                ModeStatus
 	Capabilities        Capabilities
 
+	TerminalAuthRequired      bool
 	ReleaseDownloadDiagnostic error `json:"-"`
 	ProxyMembersDiagnostic    error `json:"-"`
 }
@@ -76,6 +80,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		if err != nil {
 			return err
 		}
+		out.TerminalDefault = prefs.TerminalDefault
 		out.HasRun = prefs.HasRun
 		out.GuideDismissed = prefs.GuideDismissed
 		m, generation, err := a.load()
@@ -220,6 +225,18 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 			out.Drift = "The running mode differs from the saved configuration; apply the desired mode again"
 		}
 		terminalPort, desktopPort := out.RuntimeSettings.observedLoopbackPorts(observed)
+		if terminalPort > 0 {
+			probeErr := a.probeProxy(ctx, terminalPort)
+			switch {
+			case probeErr == nil:
+				out.TerminalPort = terminalPort
+			case errors.Is(probeErr, errTerminalAuthRequired):
+				out.TerminalPort, out.TerminalAuthRequired = terminalPort, true
+				terminalPort = 0 // Restore automatic hooks; manual clients can supply credentials.
+			default:
+				terminalPort = -1 // A transient probe failure cannot revoke existing requests.
+			}
+		}
 		if terminalPort >= 0 {
 			terminalPublicationError = a.publishTerminalEndpoint(terminalPort)
 		} else if !out.Installed || out.ServiceError == "" && stopped {

@@ -5,8 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"net"
 	"net/netip"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
@@ -107,4 +111,38 @@ func (a *App) runningLoopbackPortLocked(ctx context.Context, requireLivePolicy b
 		return 0, terminalLoopbackUnavailable()
 	}
 	return port, nil
+}
+
+var errTerminalAuthRequired = diagnostic.New("diagnostic.settings.terminalAuth", "the local mixed proxy requires a username and password")
+
+// Negotiate SOCKS5 on the mixed port without contacting a destination or sending credentials.
+func checkAnonymousListener(ctx context.Context, port int) error {
+	ctx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
+	defer cancel()
+	invalid := diagnostic.New("diagnostic.runtime.listenerNotReady", "Mihomo mixed proxy listener is not ready")
+	dial := net.Dialer{}
+	conn, err := dial.DialContext(ctx, "tcp", net.JoinHostPort(localproxy.Host, strconv.Itoa(port)))
+	if err != nil {
+		return invalid
+	}
+	defer conn.Close()
+	deadline, _ := ctx.Deadline()
+	if err := conn.SetDeadline(deadline); err != nil {
+		return err
+	}
+	if _, err := conn.Write([]byte{5, 2, 0, 2}); err != nil {
+		return invalid
+	}
+	var method [2]byte
+	if _, err := io.ReadFull(conn, method[:]); err != nil || method[0] != 5 {
+		return invalid
+	}
+	switch method[1] {
+	case 0:
+		return ctx.Err()
+	case 2:
+		return errTerminalAuthRequired
+	default:
+		return invalid
+	}
 }

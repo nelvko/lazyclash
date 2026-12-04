@@ -4,11 +4,11 @@
 __lazyclash_snapshot() {
     emulate -L zsh
     local __lc_name __lc_attr __lc_i=1
+    [[ ${__lazyclash_taken:-0} == 1 ]] && return 0
     for __lc_name in "${__lazyclash_names[@]}"; do
         __lc_attr=${parameters[$__lc_name]-scalar}
         case $__lc_attr in scalar|scalar-export) ;; *) return 1 ;; esac
     done
-    [[ ${__lazyclash_taken:-0} == 1 ]] && return 0
     __lazyclash_old_values=(); __lazyclash_old_present=(); __lazyclash_old_exported=()
     for __lc_name in "${__lazyclash_names[@]}"; do
         __lazyclash_old_present[__lc_i]=${+parameters[$__lc_name]}
@@ -36,22 +36,27 @@ __lazyclash_bypass() {
     done
     return 0
 }
+__lazyclash_matches() {
+    local key=$1
+    [[ ${parameters[$key]-} == scalar-export && ${(P)key} == "$2" ]]
+}
 __lazyclash_restore() {
     emulate -L zsh
     [[ ${__lazyclash_taken:-0} == 1 ]] || return 0
-    local __lc_name __lc_attr __lc_i=1
+    local __lc_name __lc_i=1
     for __lc_name in "${__lazyclash_names[@]}"; do
-        __lc_attr=${parameters[$__lc_name]-scalar}
-        case $__lc_attr in scalar|scalar-export) ;; *) return 1 ;; esac
-    done
-    for __lc_name in "${__lazyclash_names[@]}"; do
+        if ! __lazyclash_matches "$__lc_name" "${__lazyclash_last[__lc_i]}"; then
+            printf 'Kept %s\n' "$__lc_name" >&2
+            __lc_i=$((__lc_i+1))
+            continue
+        fi
         if [[ ${__lazyclash_old_present[__lc_i]} == 1 ]]; then
             typeset -g "$__lc_name=${__lazyclash_old_values[__lc_i]}" || return 1
             if [[ ${__lazyclash_old_exported[__lc_i]} == 1 ]]; then typeset -gx "$__lc_name"; else typeset -g +x "$__lc_name"; fi
         else unset "$__lc_name" || return 1; fi
         (( __lc_i++ ))
     done
-    __lazyclash_taken=0
+    __lazyclash_taken=0; __lazyclash_last=()
     __lazyclash_old_values=(); __lazyclash_old_present=(); __lazyclash_old_exported=()
     return 0
 }
@@ -64,6 +69,14 @@ __lazyclash_sync() {
     [[ $__lc_v == 1 && -z $__lc_extra && $__lc_rev == [1-9]* && $__lc_rev == <-> && ${#__lc_rev} -le 20 ]] || return 0
     case $__lc_enabled:$__lc_detach in 0:0|1:0|0:1) ;; *) return 0 ;; esac
     [[ $__lc_host == 127.0.0.1 ]] || return 0
+    if [[ $__lc_enabled:$__lc_port == 1:0 ]]; then
+        local __lc_now=${SECONDS:-}
+        if [ -n "$__lc_now" ] && [ "${__lazyclash_probe_second:-}" = "${__lc_now%.*}" ]; then return 0; fi
+        __lazyclash_probe_second=${__lc_now%.*}
+        @LAZYCLASH_EXECUTABLE@ __shell _ready >/dev/null 2>&1 || return 0
+        __lazyclash_sync
+        return
+    fi
     if [[ $__lc_enabled == 1 ]]; then
         IFS=' ' read -r __lc_ev __lc_er __lc_eh __lc_ep __lc_extra 2>/dev/null < "$__lazyclash_endpoint" || return 0
         [[ $__lc_ev == 1 && $__lc_eh == 127.0.0.1 && -z $__lc_extra && $__lc_er == [1-9]* && $__lc_er == <-> && ${#__lc_er} -le 20 ]] || return 0
@@ -75,9 +88,19 @@ __lazyclash_sync() {
     if [[ $__lc_enabled == 1 ]]; then
         if __lazyclash_snapshot; then
             __lazyclash_bypass
-            export http_proxy="http://127.0.0.1:$__lc_port" https_proxy="http://127.0.0.1:$__lc_port" all_proxy="socks5h://127.0.0.1:$__lc_port"
-            export HTTP_PROXY="$http_proxy" HTTPS_PROXY="$https_proxy" ALL_PROXY="$all_proxy"
-            export no_proxy="$__lazyclash_bypass_value" NO_PROXY="$__lazyclash_bypass_value"
+            local __lc_i=1 __lc_name __lc_value
+            for __lc_name in "${__lazyclash_names[@]}"; do
+                case $__lc_name in
+                    all_proxy|ALL_PROXY) __lc_value="socks5h://127.0.0.1:$__lc_port" ;;
+                    no_proxy|NO_PROXY) __lc_value=$__lazyclash_bypass_value ;;
+                    *) __lc_value="http://127.0.0.1:$__lc_port" ;;
+                esac
+                if [ "${__lazyclash_applied:-0}" != 1 ] || __lazyclash_matches "$__lc_name" "${__lazyclash_last[__lc_i]}"; then
+                    export "$__lc_name=$__lc_value"
+                    __lazyclash_last[__lc_i]=$__lc_value
+                fi
+                __lc_i=$((__lc_i+1))
+            done
             __lazyclash_applied=1; __lazyclash_port=$__lc_port
         else __lc_error=1; fi
     elif __lazyclash_restore; then __lazyclash_applied=0; __lazyclash_port=0
@@ -103,7 +126,7 @@ __lazyclash_cleanup() {
 if [[ ${parameters[precmd_functions]-} == *readonly* || ${parameters[zshexit_functions]-} == *readonly* ]]; then return 1; fi
 if [[ ${__lazyclash_pid:-} != $$ || -z ${__lazyclash_dir:-} ]]; then
     typeset -g __lazyclash_pid=$$
-    typeset -g __lazyclash_attachment=$(@LAZYCLASH_EXECUTABLE@ shell _attach --shell zsh --pid "$__lazyclash_pid") || return 1
+    typeset -g __lazyclash_attachment=$(@LAZYCLASH_EXECUTABLE@ __shell _attach --shell zsh --pid "$__lazyclash_pid") || return 1
     typeset -g __lazyclash_session=${__lazyclash_attachment%%$'\n'*}
     __lazyclash_attachment=${__lazyclash_attachment#*$'\n'}
     typeset -g __lazyclash_dir=${__lazyclash_attachment%%$'\n'*}
@@ -119,5 +142,5 @@ add-zsh-hook precmd __lazyclash_precmd || return 1
 add-zsh-hook zshexit __lazyclash_cleanup || return 1
 export LAZYCLASH_SHELL_SESSION="$__lazyclash_session" LAZYCLASH_SHELL_PID="$__lazyclash_pid" LAZYCLASH_SHELL_LOADED=1
 __lazyclash_sync
-if [[ -n ${__lazyclash_revision:-} ]]; then @LAZYCLASH_EXECUTABLE@ shell _finalize --session "$__lazyclash_session" || :; fi
+if [[ -n ${__lazyclash_revision:-} ]]; then @LAZYCLASH_EXECUTABLE@ __shell _finalize --session "$__lazyclash_session" || :; fi
 return 0

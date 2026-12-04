@@ -12,7 +12,7 @@ func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, s
 	buttons := []wizardButton{{"ports.cancel", m.tr("profiles.close")}}
 	s := m.snapshot
 	if !s.Capabilities.TUN.Supported {
-		d.line(m.tr("diagnostic.runtime.tunUnavailable"))
+		d.line(m.tr("network.tunConfig.userHelp"))
 		return d, buttons, subtitle
 	}
 	if issue := runtimeControlIssue(s, m.locale); issue != "" {

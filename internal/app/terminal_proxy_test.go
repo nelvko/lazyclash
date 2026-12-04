@@ -2,16 +2,20 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/store"
+	"golang.org/x/sys/unix"
 )
 
 func TestTerminalProxyEndpointRequiresOwnedRunningCoreAndObservedPort(t *testing.T) {
@@ -115,5 +119,117 @@ func TestTerminalProxyObservationPublishesBeforeReleasingApplicationLock(t *test
 	}
 	if err := <-writer; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func pendingTerminalSave(t *testing.T, original bool) []byte {
+	t.Helper()
+	raw, err := json.Marshal(pending{
+		Old: "generations/g-aaaaaaaaaaaaaaaaaaaaaaaa", New: "generations/g-bbbbbbbbbbbbbbbbbbbbbbbb",
+		OldGuard: strings.Repeat("a", 64), NewGuard: strings.Repeat("b", 64), PreviousTerminalDefault: &original,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestNewShellInheritsCommittedDefaultDuringPortSave(t *testing.T) {
+	for _, original := range []bool{false, true} {
+		t.Run(fmt.Sprint(original), func(t *testing.T) {
+			a, _ := installedApp(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			journal := filepath.Join(a.Home, "apply-pending.json")
+			unlock, err := store.Lock(ctx, a.Home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unlock()
+			check := func(want bool) {
+				t.Helper()
+				if got := a.TerminalDefaultNamespace(ctx) != ""; got != want || ctx.Err() != nil {
+					t.Fatalf("new shell inherited enabled=%t, want %t (context %v)", got, want, ctx.Err())
+				}
+			}
+			save := func(value bool) {
+				t.Helper()
+				if err := a.saveTerminalDefaultLocked(ctx, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// An unrelated manager holding the lock must not stall attachment.
+			save(original)
+			check(original)
+			raw := pendingTerminalSave(t, original)
+			write(t, journal, raw)
+			save(!original)
+			check(original)
+			if err := store.Remove(journal, raw); err != nil {
+				t.Fatal(err)
+			}
+			check(!original)
+			save(true)
+			write(t, journal, []byte("{"))
+			check(false)
+		})
+	}
+}
+
+func TestNewShellNeverAdoptsRepeatedlyRolledBackDefault(t *testing.T) {
+	a, _ := installedApp(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ctx.Err() == nil {
+			if a.TerminalDefaultNamespace(ctx) != "" {
+				t.Error("new shell inherited a rolled back default")
+				return
+			}
+		}
+	}()
+	defer func() { cancel(); <-done }()
+
+	journal := filepath.Join(a.Home, "apply-pending.json")
+	raw := pendingTerminalSave(t, false)
+	for range 20 {
+		if err := store.Replace(journal, raw, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.saveTerminalDefaultLocked(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.saveTerminalDefaultLocked(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Remove(journal, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestTerminalDefaultProbeYieldsToWriterAndLeavesRecoveryToManager(t *testing.T) {
+	a, _ := installedApp(t)
+	var shell shellintegration.Manager
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	unlock, err := store.Lock(ctx, a.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = a.ResolveTerminalDefault(ctx, &shell)
+	unlock()
+	if !errors.Is(err, unix.EWOULDBLOCK) {
+		t.Fatalf("busy instance should immediately defer the probe: %v", err)
+	}
+	// Recovery belongs to explicit management operations.
+	journal := filepath.Join(a.Home, "install-pending.json")
+	write(t, journal, []byte(`{"ID":"keep"}`))
+	if err := a.ResolveTerminalDefault(ctx, &shell); err == nil {
+		t.Fatal("default accepted a generation with pending recovery")
+	}
+	if got := string(read(t, journal)); got != `{"ID":"keep"}` {
+		t.Fatalf("prompt changed the installation journal: %s", got)
 	}
 }

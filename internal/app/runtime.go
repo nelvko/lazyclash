@@ -71,7 +71,10 @@ func (a *App) checkPorts(ctx context.Context, m manifest) error {
 }
 
 func (a *App) probeProxy(ctx context.Context, port int) error {
-	return a.probeProxyHost(ctx, "127.0.0.1", port)
+	if a.ProbeProxy != nil {
+		return a.ProbeProxy(ctx, port)
+	}
+	return checkAnonymousListener(ctx, port)
 }
 
 func (a *App) probeProxyHost(ctx context.Context, host string, port int) error {

@@ -137,12 +137,24 @@ func (m *Manager) installationState(shell string) (string, error) {
 	if script == nil || len(missing) > 0 {
 		return "incomplete", nil
 	}
+	_, header, err := integrationTemplate(filepath.Base(receipt.Script))
+	if err != nil {
+		return "", err
+	}
+	if !bytes.HasPrefix(script, []byte(header)) {
+		return "outdated", nil
+	}
 	return "installed", nil
 }
+
+var errUnsupportedShell = errors.New("unsupported calling shell")
 
 // InstallCurrent prepares startup files without changing any session's proxy request.
 func (m *Manager) InstallCurrent() error {
 	owner, err := m.currentOwner()
+	if errors.Is(err, errUnsupportedShell) {
+		return nil
+	} // Manual shells need no startup hook.
 	if err != nil {
 		return err
 	}
@@ -151,6 +163,20 @@ func (m *Manager) InstallCurrent() error {
 
 // Install prepares the hook for the next interactive shell.
 func (m *Manager) Install(shell string) error {
+	return m.install(shell, false)
+}
+
+// UpdateCurrent refreshes an outdated, receipt-owned hook. A concurrent
+// uninstall must not turn the update into a fresh installation.
+func (m *Manager) UpdateCurrent() error {
+	owner, err := m.currentOwner()
+	if err != nil {
+		return err
+	}
+	return m.install(owner.Shell, true)
+}
+
+func (m *Manager) install(shell string, outdatedOnly bool) error {
 	if !installerShell(shell) {
 		return fmt.Errorf("unsupported shell %q", shell)
 	}
@@ -164,6 +190,12 @@ func (m *Manager) Install(shell string) error {
 	defer unlock()
 	if err := m.recoverInstall(shell); err != nil {
 		return err
+	}
+	if outdatedOnly {
+		state, err := m.installationState(shell)
+		if err != nil || state != "outdated" {
+			return err
+		}
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -193,8 +225,19 @@ func (m *Manager) prepareInstallDirs() error {
 	return secureDir(m.installMetadata())
 }
 
-func renderIntegrationScript(filename, shell, executable string) ([]byte, error) {
+// The template fingerprint is independent of the executable's install path.
+// inspectInstallation separately verifies ownership of the entire rendered file.
+func integrationTemplate(filename string) (string, string, error) {
 	script, err := integrationScripts.ReadFile("scripts/" + filename)
+	if err != nil {
+		return "", "", err
+	}
+	hash := sha256.Sum256([]byte(string(script) + "\x00" + localproxy.Bypass))
+	return string(script), fmt.Sprintf("# lazyclash hook %x\n", hash), nil
+}
+
+func renderIntegrationScript(filename, shell, executable string) ([]byte, error) {
+	script, header, err := integrationTemplate(filename)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +246,7 @@ func renderIntegrationScript(filename, shell, executable string) ([]byte, error)
 		bypass = strings.ReplaceAll(bypass, ",", " ")
 	}
 	text := strings.NewReplacer("@LAZYCLASH_EXECUTABLE@", integrationQuote(executable, shell), "@LAZYCLASH_BYPASS@", bypass)
-	return []byte(text.Replace(string(script))), nil
+	return []byte(header + text.Replace(script)), nil
 }
 
 func (m *Manager) planInstall(shell, executable string) (installJournal, error) {

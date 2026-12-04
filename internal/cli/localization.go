@@ -83,7 +83,7 @@ func bootstrapLanguage(root *cobra.Command, args []string) string {
 }
 
 // Reading a language preference never creates directories, locks or services.
-// A missing/damaged preference must not prevent help or shell env --unset from working.
+// A missing/damaged preference must not prevent help from working.
 func preferredLanguage() string {
 	var name string
 	if !(runtime.GOOS == "linux" && os.Geteuid() == 0) {

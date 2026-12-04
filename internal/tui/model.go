@@ -78,7 +78,9 @@ type Backend interface {
 	GetProxyAuth(context.Context) (app.ProxyAuthSettings, error)
 	PrepareProxyAuthRules(context.Context, app.ProxyAuthSettings, []app.ProxyAuthUser, string) (app.RuntimeSettingsPlan, error)
 	GetProxyAddress(context.Context, app.ProxyAuthSettings, string) (string, error)
+	GetTerminalProxyAddress(context.Context, app.ProxyAuthSettings, string, int) (string, error)
 	PrepareRuntimeSettingsEdit(context.Context, app.RuntimeSettings, app.RuntimeSettings) (app.RuntimeSettingsPlan, error)
+	ApplyTerminalSettings(context.Context, app.RuntimeSettingsPlan, bool, bool) (app.RuntimeSettingsResult, error)
 	ApplyRuntimeSettings(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error)
 }
 
@@ -507,6 +509,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.acceptWebsiteList(v)
 	case websiteChangeMsg:
 		cmd = m.acceptWebsiteChange(v)
+	case manualCommandViewedMsg:
+		if v.err != nil && m.ports.open {
+			m.ports.err = clean(m.localizeError(v.err))
+		}
 	case profileEditorOpenedMsg:
 		cmd = m.acceptProfileEditor(v)
 	case profileEditorExitedMsg:
@@ -1668,6 +1674,13 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 			return m.serviceAction(strings.TrimPrefix(id, "core."))
 		}
 		return nil
+	case "terminal.updateIntegration":
+		return m.updateTerminalIntegration()
+	case "terminal.manual":
+		if overviewTerminalSetting(m.navigationOptions()).status.id == id {
+			m.openManualTerminal()
+		}
+		return nil
 	case "terminal.activation":
 		m.openTerminalActivation()
 		return nil
@@ -1693,10 +1706,10 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 			if id == "network.systemDetails" && o.hasSystemNetworkSetting() {
 				return m.openNetworkConfig("system")
 			}
-			if id == "network.terminalDetails" && o.Snapshot.Installed && o.hasTerminalNetworkSetting() {
+			if id == "network.terminalDetails" && o.Snapshot.Installed {
 				return m.openNetworkConfig("terminal")
 			}
-			if id == "network.tunDetails" && o.Snapshot.Installed && o.Snapshot.Capabilities.TUN.Supported {
+			if id == "network.tunDetails" && o.Snapshot.Installed {
 				return m.openNetworkConfig("tun")
 			}
 		}

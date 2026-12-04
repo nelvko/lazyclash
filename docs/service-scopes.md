@@ -39,7 +39,7 @@ sudo /usr/local/bin/lazyclash status
 sudo /usr/local/bin/lazyclash start
 ```
 
-TUI 的系统环境卡显示 system scope、已保存 TUN 状态和主机范围。开启弹窗说明路由、DNS 及其他用户和服务的影响，默认选择取消。普通用户请求开启会返回权限边界说明，不启动授权或复制流程。
+TUI 的系统环境卡显示 system scope、已保存 TUN 状态和主机范围。开启弹窗说明路由、DNS 及其他用户和服务的影响，默认选择取消。普通用户实例显示只读的「虚拟网卡 · 需系统实例」，可从设置页查看独立系统实例的说明。
 
 ## 系统部署与执行权限
 

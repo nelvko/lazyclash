@@ -29,6 +29,33 @@ func (b *terminalBackend) SetTerminalProxy(_ context.Context, enabled bool) erro
 	return nil
 }
 
+func (b *terminalBackend) UpdateTerminalIntegration(context.Context) error {
+	b.snapshot.TerminalProxy.State = "off"
+	b.snapshot.TerminalProxy.Installed = true
+	return nil
+}
+
+func TestOutdatedTerminalIntegrationCanUpdateWithStoppedCore(t *testing.T) {
+	b := &terminalBackend{fakeBackend: hostTUNBackend()}
+	b.snapshot.Service.Active = false
+	b.snapshot.TerminalProxy = shellintegration.Status{Shell: "bash", State: "outdated"}
+	m := ready(b.fakeBackend)
+	m.backend = b
+	defer m.stopRuntime()
+	card := overviewNetworkCard(m.navigationOptions(), 80)
+	if !hasAction(card.targets, "terminal.updateIntegration") || hasAction(card.targets, "terminal.toggle") {
+		t.Fatal("expected an independent integration update")
+	}
+	cmd := m.activate("terminal.updateIntegration")
+	if cmd == nil || !m.busy {
+		t.Fatal("missing update operation")
+	}
+	m, _ = update(m, actionCmd(t, cmd)())
+	if b.calls != 0 || !m.snapshot.TerminalProxy.Installed || m.snapshot.TerminalProxy.Desired {
+		t.Fatal("update changed session proxy intent or failed to refresh the snapshot")
+	}
+}
+
 func TestFirstTerminalProxyEnableInstallsWithoutConfirmationAndAwaitsActivation(t *testing.T) {
 	b := &terminalBackend{fakeBackend: hostTUNBackend()}
 	b.snapshot.Service.State, b.snapshot.Service.Active = "active", true
@@ -68,21 +95,26 @@ func TestTerminalProxyInstallationFailureDoesNotSaveSuccess(t *testing.T) {
 }
 
 func TestOverviewTerminalProxyShowsDesiredAndAppliedSeparately(t *testing.T) {
-	for state, label := range map[string]string{"uninstalled": "notSetUp", "incomplete": "incomplete", "conflict": "conflict", "off": "off", "on": "applied", "pending": "pending", "enabling": "enabling", "disabling": "disabling", "unsupported": "unsupported", "error": "syncError"} {
+	for state, label := range map[string]string{"uninstalled": "notSetUp", "incomplete": "incomplete", "conflict": "conflict", "off": "off", "on": "applied", "customized": "customized", "pending": "pending", "enabling": "enabling", "disabling": "disabling", "unsupported": "unsupported", "error": "syncError"} {
 		o := dashboardOptions{Snapshot: hostTUNBackend().snapshot}
-		o.Snapshot.TerminalProxy = shellintegration.Status{State: state, Desired: state == "pending", Pending: state == "pending", ActivationCommand: "source '/private/example/bash.sh'"}
+		o.Snapshot.TerminalProxy = shellintegration.Status{State: state, Desired: state == "pending" || state == "customized", Pending: state == "pending", ActivationCommand: "source '/private/example/bash.sh'"}
 		for _, width := range []int{16, 40, 100} {
 			card := overviewNetworkCard(o, width)
 			assertCanvas(t, strings.Join(card.lines, "\n"), width, len(card.lines))
 			assertRegions(t, card.targets, width, len(card.lines))
 			if state == "unsupported" {
-				if hasAction(card.targets, "terminal.toggle") || strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), o.Locale.T("terminal.title")) {
+				if hasAction(card.targets, "terminal.toggle") || width >= 40 && !strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), o.Locale.T("terminal.title")) {
 					t.Fatal("unsupported shell exposed a terminal proxy control")
 				}
 				continue
 			}
 			if width >= 100 && !strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), o.Locale.T("dashboard.network."+label)) {
 				t.Fatalf("lost %s state", state)
+			}
+			if state == "customized" {
+				if enabled, ok := o.terminalSwitch().Intent(); enabled || !ok || !hasAction(card.targets, "terminal.toggle") {
+					t.Fatal("customized environment must still allow turning the terminal proxy off")
+				}
 			}
 			if state == "pending" && !hasAction(card.targets, "terminal.activation") {
 				t.Fatal("pending activation command unreachable")
@@ -120,5 +152,19 @@ func TestTerminalSwitchNeedsAnObservedRequestToRecoverFromShellErrors(t *testing
 	o.Snapshot.TerminalProxy = shellintegration.Status{State: "error", Loaded: true, Revision: 7, Desired: true}
 	if target, ok := o.terminalSwitch().Intent(); !ok || target {
 		t.Fatal("a failed shell acknowledgment should still allow cancelling a known request")
+	}
+}
+
+func TestTerminalAuthLeavesWaitingCancellableAndBlocksAnonymousEnable(t *testing.T) {
+	o := dashboardOptions{Snapshot: hostTUNBackend().snapshot}
+	o.Snapshot.Service.Active = true
+	o.Snapshot.TerminalAuthRequired = true
+	for _, state := range []string{"off", "waiting"} {
+		o.Snapshot.TerminalProxy = shellintegration.Status{State: state, Desired: state == "waiting"}
+		sw := o.terminalSwitch()
+		want, canToggle := sw.Intent()
+		if sw.Message != o.Locale.T("network.terminalConfig.authRequired") || canToggle != (state == "waiting") || want {
+			t.Fatalf("incorrect authentication action for %s", state)
+		}
 	}
 }

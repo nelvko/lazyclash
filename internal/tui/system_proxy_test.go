@@ -42,9 +42,10 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	defer m.stopRuntime()
 	m.width, m.height, m.backend, m.focus = 80, 24, b, "network.configure"
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.page != "settings" || m.focus != "network.systemDetails" {
+	if m.page != "settings" || m.focus != "network.terminalDetails" {
 		t.Fatalf("configuration did not open on the desktop row: %s %s", m.page, m.focus)
 	}
+	m.focus = "network.systemDetails"
 	m, _ = update(m, special(tea.KeyEnter))
 	if !m.ports.open || m.ports.focus != "ports.cancel" || !slices.Equal(m.ports.controls, []string{"ports.cancel", "system.enable"}) {
 		t.Fatalf("unexpected desktop controls: %v", m.ports.controls)

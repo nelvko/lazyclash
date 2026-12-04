@@ -557,7 +557,7 @@ func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
 				card := overviewNetworkCard(o, 100)
 				var rows []string
 				for _, line := range card.lines {
-					if text := strings.TrimSpace(ansi.Strip(line)); text != "" {
+					if text := strings.TrimSpace(ansi.Strip(ansi.Cut(line, 50, 100))); text != "" {
 						rows = append(rows, text)
 					}
 				}

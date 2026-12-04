@@ -286,3 +286,85 @@ func TestReadonlyPromptConfigurationDoesNotClaimLoaded(t *testing.T) {
 		})
 	}
 }
+
+func TestHooksRestoreKeepsLaterEditsAndDeletionsAcrossPortChanges(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		t.Run(shell, func(t *testing.T) {
+			script, dir := hookFixture(t, shell)
+			if shell == "fish" {
+				runHookShell(t, shell, fmt.Sprintf(`set -gx HTTPS_PROXY company
+source %s; or exit 1
+set -gx NO_PROXY edited; set -eg all_proxy
+printf '1 2 127.0.0.1 17892\n' > %s/endpoint
+__lazyclash_sync
+test "$HTTPS_PROXY" = http://127.0.0.1:17892; or exit 2
+printf '1 2 0 127.0.0.1 0 0\n' > %s/request
+__lazyclash_sync
+test "$HTTPS_PROXY" = company; and test "$NO_PROXY" = edited; and not set -q all_proxy
+exit $status`, hookQuote(script), hookQuote(dir), hookQuote(dir)))
+			} else {
+				runHookShell(t, shell, fmt.Sprintf(`export HTTPS_PROXY=company
+. %s || exit 1
+export NO_PROXY=edited; unset all_proxy
+printf '1 2 127.0.0.1 17892\n' > %s/endpoint
+__lazyclash_sync
+[ "$HTTPS_PROXY" = http://127.0.0.1:17892 ] || exit 2
+printf '1 2 0 127.0.0.1 0 0\n' > %s/request
+__lazyclash_sync
+[ "$HTTPS_PROXY" = company ] && [ "$NO_PROXY" = edited ] && [ "${all_proxy+x}" != x ]
+exit $?`, hookQuote(script), hookQuote(dir), hookQuote(dir)))
+			}
+		})
+	}
+}
+
+func TestNewShellHooksWaitForLiveDefaultAndStopProbingAfterApply(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		t.Run(shell, func(t *testing.T) {
+			script, dir := hookFixture(t, shell)
+			writes := map[string]string{
+				"request":  "1 1 1 127.0.0.1 0 0\n",
+				"endpoint": "1 1 127.0.0.1 0\n",
+			}
+			for name, contents := range writes {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			binary := filepath.Join(filepath.Dir(dir), "attach")
+			fixture, err := os.ReadFile(binary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixture = append(fixture, []byte("if [ \"$2\" = _ready ]; then\ncd "+hookQuote(dir)+" || exit 1\necho probe >> calls\n[ -e ready ] || exit 1\nprintf '1 2 127.0.0.1 17891\\n' > endpoint\nprintf '1 2 1 127.0.0.1 17891 0\\n' > request\nfi\n")...)
+			if err := os.WriteFile(binary, fixture, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if shell == "fish" {
+				runHookShell(t, shell, fmt.Sprintf(`set -gx HTTPS_PROXY corporate
+source %s
+test "$HTTPS_PROXY" = corporate; or exit 1
+sleep 1
+touch %s/ready
+__lazyclash_sync
+test "$HTTPS_PROXY" = http://127.0.0.1:17891; or exit 2
+__lazyclash_sync
+`, hookQuote(script), hookQuote(dir)))
+			} else {
+				runHookShell(t, shell, fmt.Sprintf(`export HTTPS_PROXY=corporate
+. %s
+[ "$HTTPS_PROXY" = corporate ] || exit 1
+sleep 1
+touch %s/ready
+__lazyclash_sync
+[ "$HTTPS_PROXY" = http://127.0.0.1:17891 ] || exit 2
+__lazyclash_sync
+`, hookQuote(script), hookQuote(dir)))
+			}
+			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+			if err != nil || string(calls) != "probe\nprobe\n" {
+				t.Fatalf("probes %q: %v", calls, err)
+			}
+		})
+	}
+}

@@ -26,6 +26,12 @@ func (m *Manager) pendingPath(owner Identity) string {
 }
 func (m *Manager) sessionDir(id string) string { return filepath.Join(m.StateDir, "sessions", id) }
 func (m *Manager) stateLock() (func(), error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return m.stateLockContext(ctx)
+}
+
+func (m *Manager) stateLockContext(ctx context.Context) (func(), error) {
 	if err := m.ensureState(); err != nil {
 		return nil, err
 	}
@@ -36,8 +42,6 @@ func (m *Manager) stateLock() (func(), error) {
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	return store.Lock(ctx, m.StateDir)
 }
 
@@ -119,7 +123,7 @@ func validEndpoint(endpoint Endpoint, enabled bool) error {
 func (m *Manager) Current() (Status, error) {
 	owner, err := m.currentOwner()
 	if err != nil {
-		return Status{State: "unsupported", Detail: err.Error()}, nil
+		return Status{Shell: owner.Shell, State: "unsupported", Detail: err.Error()}, nil
 	}
 	status := Status{Shell: owner.Shell, State: "off"}
 	if ticket, err := m.findUninstallTicket(owner); err == nil && ticket.SessionID != "" {
@@ -140,6 +144,9 @@ func (m *Manager) Current() (Status, error) {
 		if err != nil {
 			status.Detail, status.Diagnostic = err.Error(), err
 		}
+	}
+	if installation == "outdated" {
+		return status, nil
 	}
 	if record, loaded, loadErr := m.checkedLoadedSession(owner); loadErr != nil {
 		status.State = "error"
@@ -162,6 +169,10 @@ func (m *Manager) Current() (Status, error) {
 		endpoint, err := parseEndpoint(endpointData)
 		if err != nil {
 			return status, err
+		}
+		if request.Enabled && request.Port == 0 {
+			status.State = "waiting"
+			return status, nil
 		}
 		if request.Enabled {
 			if endpoint.Port == 0 {
@@ -196,8 +207,9 @@ func (m *Manager) Current() (Status, error) {
 					status.State = "on"
 					return status, nil
 				}
-				status.State = "error"
-				status.Detail = "proxy environment differs from the last shell acknowledgment"
+				// The hook applied this request successfully. A later edit belongs
+				// to the caller and will be preserved when the proxy is turned off.
+				status.State = "customized"
 				return status, nil
 			}
 		}
@@ -287,7 +299,7 @@ func (m *Manager) Set(enabled bool, endpoint Endpoint) error {
 	}
 	defer unlock()
 	if ticket, err := m.findUninstallTicket(owner); err == nil && ticket.SessionID != "" {
-		return fmt.Errorf("Shell Integration uninstall is pending; retry shell uninstall before changing terminal proxy")
+		return fmt.Errorf("Shell Integration uninstall is pending; finish the pending uninstall before changing the terminal proxy")
 	} else if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -340,6 +352,10 @@ func (m *Manager) Set(enabled bool, endpoint Endpoint) error {
 // Attach runs only while an initialization script is being sourced. The caller
 // passes an existing identifier only when its private in-process state exists.
 func (m *Manager) Attach(shell string, pid int, existingSession ...string) (Attachment, error) {
+	return m.AttachWithDefault(shell, pid, "", existingSession...)
+}
+
+func (m *Manager) AttachWithDefault(shell string, pid int, namespace string, existingSession ...string) (Attachment, error) {
 	owner, err := m.sourceOwner(shell, pid)
 	if err != nil {
 		return Attachment{}, err
@@ -354,7 +370,7 @@ func (m *Manager) Attach(shell string, pid int, existingSession ...string) (Atta
 		if record, err := m.session(owner, existingSession[0]); err == nil {
 			return Attachment{record.SessionID, m.sessionDir(record.SessionID), filepath.Join(m.sessionDir(record.SessionID), "endpoint")}, nil
 		}
-		return Attachment{}, fmt.Errorf("existing shell integration session is no longer valid; keep the current environment and check shell status")
+		return Attachment{}, fmt.Errorf("existing shell integration session is no longer valid; keep the current environment and check terminal proxy settings")
 	}
 	id, err := randomID()
 	if err != nil {
@@ -364,7 +380,11 @@ func (m *Manager) Attach(shell string, pid int, existingSession ...string) (Atta
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Attachment{}, err
 	}
+	waiting := errors.Is(err, os.ErrNotExist) && namespace != ""
 	endpoint := pending.Endpoint
+	if waiting {
+		endpoint.Namespace = namespace
+	}
 	if endpoint.Host == "" {
 		endpoint.Host = "127.0.0.1"
 	}
@@ -386,7 +406,7 @@ func (m *Manager) Attach(shell string, pid int, existingSession ...string) (Atta
 	if err = atomicFile(filepath.Join(dir, "endpoint"), endpointRecord(endpoint)); err != nil {
 		return Attachment{}, err
 	}
-	if err = atomicFile(filepath.Join(dir, "request"), requestBytes(Request{Revision: revision, Enabled: pending.Enabled, Host: endpoint.Host, Port: endpoint.Port})); err != nil {
+	if err = atomicFile(filepath.Join(dir, "request"), requestBytes(Request{Revision: revision, Enabled: pending.Enabled || waiting, Host: endpoint.Host, Port: endpoint.Port})); err != nil {
 		return Attachment{}, err
 	}
 	// The durable intent is retained until the hook ACKs successful synchronization.
@@ -516,7 +536,8 @@ func (m *Manager) PublishEndpoint(endpoint Endpoint) error {
 			if err != nil {
 				return err
 			}
-			if req.Enabled {
+			// A new shell waiting for its first live endpoint keeps its intent.
+			if req.Enabled && req.Port != 0 {
 				req.Enabled, req.Port = false, 0
 				req.Revision++
 				if err := atomicFile(filepath.Join(m.sessionDir(entry.Name()), "request"), requestBytes(req)); err != nil {
@@ -711,4 +732,42 @@ func (m *Manager) isOwnerAlive(owner Identity) bool {
 		return m.alive(owner)
 	}
 	return ownerAlive(owner)
+}
+
+// ResolveDefault commits a live endpoint only while the original wait still exists.
+// An explicit session change takes precedence over an in-flight probe.
+func (m *Manager) ResolveDefault(ctx context.Context, endpoint Endpoint) error {
+	if err := validEndpoint(endpoint, true); err != nil {
+		return err
+	}
+	owner, err := m.currentOwner()
+	if err != nil {
+		return err
+	}
+	unlock, err := m.stateLockContext(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	record, ok, err := m.checkedLoadedSession(owner)
+	if err != nil {
+		return err
+	}
+	if !ok || record.Namespace != endpoint.Namespace {
+		return fmt.Errorf("waiting shell instance changed")
+	}
+	request, err := m.readRequest(record.SessionID)
+	if err != nil {
+		return err
+	}
+	if !request.Enabled || request.Port != 0 || request.Detach {
+		return nil
+	}
+	dir := m.sessionDir(record.SessionID)
+	if err := atomicFile(filepath.Join(dir, "endpoint"), endpointRecord(endpoint)); err != nil {
+		return err
+	}
+	request.Port = endpoint.Port
+	request.Revision++
+	return atomicFile(filepath.Join(dir, "request"), requestBytes(request))
 }

@@ -71,6 +71,7 @@ type fakeBackend struct {
 	getControlSecret    func(context.Context, app.RuntimeSettings) (string, error)
 	bindAddresses       []app.BindAddressOption
 	getProxyAuth        func(context.Context) (app.ProxyAuthSettings, error)
+	getTerminalAddress  func(context.Context, app.ProxyAuthSettings, string, int) (string, error)
 	getProxyAddress     func(context.Context, app.ProxyAuthSettings, string) (string, error)
 	prepareProxyAuth    func(context.Context, app.ProxyAuthSettings, []app.ProxyAuthUser, string) (app.RuntimeSettingsPlan, error)
 	prepareSettings     func(context.Context, app.RuntimeSettings) (app.RuntimeSettingsPlan, error)
@@ -119,6 +120,12 @@ func (f *fakeBackend) GetProxyAuth(ctx context.Context) (app.ProxyAuthSettings, 
 	}
 	return app.ProxyAuthSettings{}, ctx.Err()
 }
+func (f *fakeBackend) GetTerminalProxyAddress(ctx context.Context, original app.ProxyAuthSettings, username string, port int) (string, error) {
+	if f.getTerminalAddress != nil {
+		return f.getTerminalAddress(ctx, original, username, port)
+	}
+	return "", ctx.Err()
+}
 func (f *fakeBackend) GetProxyAddress(ctx context.Context, original app.ProxyAuthSettings, username string) (string, error) {
 	if f.getProxyAddress != nil {
 		return f.getProxyAddress(ctx, original, username)
@@ -144,6 +151,15 @@ func (f *fakeBackend) PrepareRuntimeSettingsEdit(ctx context.Context, current, s
 	restart := active && (accessControllerAddress(current) != accessControllerAddress(settings) || settings.NewSecret != "")
 	return app.RuntimeSettingsPlan{Current: current, Proposed: settings, ControllerHost: host, Active: active, Changed: current != settings, RestartRequired: restart, AppliedProfile: f.snapshot.Applied}, ctx.Err()
 }
+func (f *fakeBackend) ApplyTerminalSettings(ctx context.Context, plan app.RuntimeSettingsPlan, original, next bool) (app.RuntimeSettingsResult, error) {
+	result, err := f.ApplyRuntimeSettings(ctx, plan)
+	if err == nil && original != next {
+		f.snapshot.TerminalDefault = next
+		result.Changed = true
+	}
+	return result, err
+}
+
 func (f *fakeBackend) ApplyRuntimeSettings(ctx context.Context, plan app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {
 	if f.applySettings != nil {
 		return f.applySettings(ctx, plan)

@@ -1,5 +1,8 @@
 {
   "dashboard.status.unsupported": "不支持",
+  "dashboard.network.updateIntegration": "更新集成",
+  "terminal.state.outdated": "集成脚本有更新，可在概览选择「更新集成」",
+  "terminal.integrationUpdated": "集成脚本已更新，新终端将自动加载",
   "dashboard.network.incomplete": "待修复",
   "dashboard.network.conflict": "配置冲突",
   "terminal.state.incomplete": "集成不完整 · 开启时会补齐缺失的脚本或启动引用",
@@ -325,5 +328,5 @@
   "terminal.state.pending": "待激活 · 请加载 Shell Integration",
   "terminal.state.enabling": "正在开启 · 退出 TUI 后生效",
   "terminal.state.disabling": "正在关闭 · 退出 TUI 后恢复",
-  "terminal.state.error": "Shell 同步失败 · 请查看 shell status"
+  "terminal.state.error": "Shell 同步失败 · 请查看终端代理设置"
 }

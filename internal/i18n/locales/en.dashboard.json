@@ -1,5 +1,8 @@
 {
   "dashboard.status.unsupported": "Unsupported",
+  "dashboard.network.updateIntegration": "Update integration",
+  "terminal.state.outdated": "Integration update available · select Update integration in Overview",
+  "terminal.integrationUpdated": "Shell integration updated · new terminals will load it automatically",
   "dashboard.network.incomplete": "Needs repair",
   "dashboard.network.conflict": "Check setup",
   "terminal.state.incomplete": "Integration incomplete · enabling will restore missing files or references",
@@ -325,5 +328,5 @@
   "terminal.state.pending": "Pending activation · load Shell Integration",
   "terminal.state.enabling": "Turning on · applies after leaving the TUI",
   "terminal.state.disabling": "Turning off · restores after leaving the TUI",
-  "terminal.state.error": "Shell synchronization failed · inspect shell status"
+  "terminal.state.error": "Shell synchronization failed · open terminal proxy settings"
 }

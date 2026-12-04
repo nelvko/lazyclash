@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"net/url"
@@ -56,25 +57,61 @@ func (s RuntimeSettings) ProxyAddress(userinfo string) string {
 // GetProxyAddress resolves a password only for an explicit copy action.
 // The generation guard also covers addresses, ports and account changes.
 func (a *App) GetProxyAddress(ctx context.Context, original ProxyAuthSettings, username string) (string, error) {
+	return a.copyProxyAddress(ctx, original, username, 0)
+}
+
+// GetTerminalProxyAddress copies the selected account for the verified, live
+// loopback listener. The displayed port and the account generation must still match.
+func (a *App) GetTerminalProxyAddress(ctx context.Context, original ProxyAuthSettings, username string, port int) (string, error) {
+	if port < 1 || port > 65535 {
+		return "", terminalLoopbackUnavailable()
+	}
+	return a.copyProxyAddress(ctx, original, username, port)
+}
+
+func (a *App) copyProxyAddress(ctx context.Context, original ProxyAuthSettings, username string, terminalPort int) (string, error) {
 	var address string
 	err := a.locked(ctx, func() error {
 		m, generation, err := a.load()
 		if err != nil {
 			return err
 		}
-		if original.revision == generation {
-			for _, record := range m.proxyUsers {
-				name, password, found := strings.Cut(record, ":")
-				if found && name == username {
-					address = manifestSettings(m).ProxyAddress(url.UserPassword(name, password).String())
-					if address != "" {
-						return nil
-					}
-					break
-				}
+		stale := diagnostic.New("diagnostic.settings.proxyAuthStale", "proxy settings changed while editing; reopen the editor")
+		if original.revision != generation {
+			return stale
+		}
+		var user *url.Userinfo
+		for _, record := range m.proxyUsers {
+			name, password, ok := strings.Cut(record, ":")
+			if ok && name == username {
+				user = url.UserPassword(name, password)
+				break
 			}
 		}
-		return diagnostic.New("diagnostic.settings.proxyAuthStale", "proxy settings changed while editing; reopen the editor")
+		if user == nil {
+			return stale
+		}
+		if terminalPort == 0 {
+			address = manifestSettings(m).ProxyAddress(user.String())
+			if address == "" {
+				return stale
+			}
+			return nil
+		}
+		port, err := a.runningLoopbackPortLocked(ctx, false)
+		if err != nil {
+			return err
+		}
+		if port != terminalPort {
+			return stale
+		}
+		if err := a.probeProxy(ctx, port); err == nil {
+			return stale
+		} else if !errors.Is(err, errTerminalAuthRequired) {
+			return err
+		}
+		address = (&url.URL{Scheme: "http", User: user, Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}).String()
+		return nil
 	})
 	return address, err
 }

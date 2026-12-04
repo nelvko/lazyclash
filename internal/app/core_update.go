@@ -90,16 +90,14 @@ func (a *App) observeCoreVersion(ctx context.Context) CoreUpdateCheck {
 		check.Status = mihomo.UpdateNotInstalled
 		return check
 	}
-	for _, name := range []string{"core-pending.json", "apply-pending.json", "install-pending.json", profileEditJournalName} {
-		if _, err := os.Lstat(filepath.Join(a.Home, name)); err == nil {
-			check.InstalledDiagnostic = diagnostic.New("diagnostic.upgrade.recoveryPending", "Installation recovery is pending; inspect status before checking again")
-			check.InstalledError = check.InstalledDiagnostic.Error()
-			return check
-		} else if !errors.Is(err, os.ErrNotExist) {
-			check.InstalledError = err.Error()
-			check.InstalledDiagnostic = err
-			return check
-		}
+	pending, err := a.hasRecoveryJournal()
+	if pending {
+		err = diagnostic.New("diagnostic.upgrade.recoveryPending", "Installation recovery is pending; inspect status before checking again")
+	}
+	if err != nil {
+		check.InstalledDiagnostic = err
+		check.InstalledError = err.Error()
+		return check
 	}
 	m, generation, err := a.load()
 	if err == nil {

@@ -65,7 +65,7 @@ func TestTerminalPortRestartReviewDefaultsToBack(t *testing.T) {
 func TestTerminalSettingsShowShellSyncDiagnostic(t *testing.T) {
 	m := terminalConfigModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	m.snapshot.TerminalProxy.State = "error"
-	m.snapshot.TerminalProxy.Detail = "proxy environment differs from the last shell acknowledgment"
+	m.snapshot.TerminalProxy.Detail = "the shell hook could not apply or restore proxy variables"
 	d := wizardDocument{locale: m.locale, width: 78}
 	m.terminalConfigFields(&d)
 	if !strings.Contains(ansi.Strip(strings.Join(d.lines, "\n")), m.locale.Detail(m.snapshot.TerminalProxy.Detail)) {
@@ -197,5 +197,58 @@ func TestNetworkConfigFloatsCenteredWithVisibleBackground(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestTerminalDefaultWaitsForSaveAndSurvivesReviewBack(t *testing.T) {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
+	m := terminalConfigModel(t, b)
+	defer m.stopRuntime()
+	if cmd := m.portsActivate("terminal.default"); cmd != nil || !m.ports.defaultEnabled || b.snapshot.TerminalDefault {
+		t.Fatal("editing started a preference write")
+	}
+	m.ports.mixed.SetValue("18080")
+	m.closePorts()
+	cmd := m.openNetworkConfig("terminal")
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.ports.defaultEnabled || m.ports.mixed.Value() != "7897" {
+		t.Fatal("cancelling retained part of the draft")
+	}
+	m.portsActivate("terminal.default")
+	cmd = m.portsActivate("ports.review")
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.ports.applyLabel() != "ports.apply" || !strings.Contains(ansi.Strip(m.screen), m.tr("network.terminalConfig.default")) {
+		t.Fatal("preference-only change not shown in review")
+	}
+	m.portsActivate("ports.back")
+	if !m.ports.defaultEnabled || b.snapshot.TerminalDefault {
+		t.Fatal("review back discarded or persisted preference")
+	}
+	cmd = m.preparePorts()
+	m, _ = update(m, actionCmd(t, cmd)())
+	cmd = m.applyPorts()
+	m, _ = update(m, actionCmd(t, cmd)())
+	if !m.ports.applied || !b.snapshot.TerminalDefault || !m.ports.result.Changed {
+		t.Fatal("applying the reviewed preference did not save it")
+	}
+}
+
+func TestTerminalDefaultCanChangeWithDisabledMixedPort(t *testing.T) {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
+	b.getSettings = func(context.Context) (app.RuntimeSettings, error) {
+		return app.RuntimeSettings{ControllerPort: 9097}, nil
+	}
+	m := terminalConfigModel(t, b)
+	defer m.stopRuntime()
+	m.portsActivate("terminal.default")
+	cmd := m.preparePorts()
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.ports.step != "review" || m.ports.plan.Changed {
+		t.Fatal("disabled listener blocked the preference-only save")
+	}
+	cmd = m.applyPorts()
+	m, _ = update(m, actionCmd(t, cmd)())
+	if !m.ports.applied || !b.snapshot.TerminalDefault || m.ports.result.Settings.MixedPort != 0 {
+		t.Fatal("preference change unexpectedly enabled the mixed listener")
 	}
 }

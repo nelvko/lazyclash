@@ -210,7 +210,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
     terminal.wait(words["terminal.title"])
     sections = [("terminal", words["terminal.title"], words["network.terminalConfig.title"])]
     if scenario == "pending":
-        sections.insert(0, ("system", words["dashboard.field.systemProxy"], words["network.systemConfig.title"]))
+        sections.append(("system", words["dashboard.field.systemProxy"], words["network.systemConfig.title"]))
         sections.append(("tun", words["dashboard.network.tun"], words["network.tunConfig.title"]))
     for section, heading, title in sections:
         terminal.settle()
@@ -315,7 +315,7 @@ def inspect_network_card(terminal, outline, words, scenario):
     title = words["dashboard.overview.network"]
     assert any(title in line and edit in line for line in card_rows), "configuration must be in the header"
     assert words["terminal.title"] in card_text, "fixture shell must always remain visible"
-    assert (words["dashboard.network.tun"] in card_text) == (scenario == "pending"), card_text
+    assert words["dashboard.network.tun"] in card_text, card_text
     assert (words["dashboard.field.systemProxy"] in card_text) == (scenario == "pending"), card_text
     for hidden in ("127.0.0.1:", "17897"):
         assert hidden not in card_text, "network summary retained " + hidden
@@ -1135,6 +1135,71 @@ def exercise_profile_state(preview, terminal, output, words, scenario, args):
     print(f"PASS {scenario}: overview title and actions, proxy empty state and navigation", flush=True)
 
 
+def exercise_manual_credentials(preview, terminal, output, words, args):
+    import base64
+
+    setup = words["network.manualConfig.setup"]
+    copy = words["network.manualConfig.copyCredentialHTTP"]
+    receipt = words["terminal.activationCopyRequested"]
+    terminal.wait(setup)
+    terminal.click_text(setup)
+    for width, height in ((160, 45), (40, 24), (40, 16)):
+        terminal.resize(width, height)
+        terminal.settle()
+        terminal.wait(copy)
+        terminal.click_text(copy)
+        terminal.wait("tablet")
+        preview.capture(terminal, output, f"accounts-{width}x{height}", args)
+        offset = len(terminal.raw)
+        terminal.key(b"\x1b")
+        terminal.wait(copy)
+        assert b"\x1b]52;" not in terminal.raw[offset:]
+        terminal.key(b"\r")  # Focus returns to the explicit copy action.
+        terminal.wait("tablet")
+        terminal.click_text("tablet")
+        expected = base64.b64encode(b"http://tablet:pty-fixture@127.0.0.1:17897")
+        terminal.wait_until(lambda: expected in terminal.raw[offset:], "missing credential clipboard command")
+        assert b"\x1b]52;" in terminal.raw[offset:] and b"pty-fixture" not in terminal.raw
+        terminal.wait(receipt)
+        preview.capture(terminal, output, f"requested-{width}x{height}", args)
+    terminal.key(b"\x1b")
+    terminal.exit()
+    print("PASS account selection, cancellation, focus and credential-only OSC 52 at 160x45, 40x24 and 40x16", flush=True)
+
+
+def exercise_manual_commands(preview, terminal, output, words, args):
+    terminal.wait(words["network.manualConfig.setup"])
+    terminal.click_text(words["network.manualConfig.setup"])
+    terminal.wait(words["network.manualConfig.restore"])
+    # From Close, reverse Tab reaches the last command in the scrollable body.
+    for width, height in ((160, 45), (40, 16)):
+        terminal.resize(width, height)
+        terminal.settle()
+        terminal.key(b"\x1b[Z")
+        for which in ("viewApply", "viewRestore"):
+            label = words["network.manualConfig." + which]
+            terminal.wait(label)
+            terminal.settle()
+            preview.capture(terminal, output, f"manual-{which}-{width}x{height}", args)
+            offset = len(terminal.raw)
+            terminal.key(b"\r")
+            prompt = words["network.manualConfig.viewHelp"].encode()
+            terminal.wait_until(lambda: prompt in terminal.raw[offset:], "missing terminal command output", require_complete=False)
+            raw = bytes(terminal.raw[offset:])
+            command = raw.rsplit(b"\x1b[?1049l", 1)[-1].split(prompt, 1)[0]
+            assert b"\x1b[?1049l" in raw and b"\x1b]52;" not in raw and b"manual" in command.lower() and len(command) > 300, "selection must use the normal terminal"
+            terminal.key(b"\r")
+            terminal.wait(words["network.manualConfig.restore"])
+            terminal.key(b"\x1b[Z")
+        # Reverse Tab from the first body action wrapped to Copy apply.
+        terminal.key(b"\t")
+        terminal.key(b"\t")
+        terminal.key(b"\t")
+    terminal.key(b"\x1b")
+    terminal.exit()
+    print("PASS selectable restore/apply commands in native scrollback at 160x45 and 40x16", flush=True)
+
+
 def exercise(preview, binary, output, language, profile, scenario, args):
     output.mkdir(parents=True)
     words = labels(language)
@@ -1152,6 +1217,12 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             fixture = "manage-websites"
     terminal = fixture_terminal(preview, binary, report, language, profile, fixture)
     try:
+        if scenario == "manual-credentials":
+            exercise_manual_credentials(preview, terminal, output, words, args)
+            return
+        if scenario in ("manual-dash", "manual-nu"):
+            exercise_manual_commands(preview, terminal, output, words, args)
+            return
         if scenario in PROFILE_SCENARIOS:
             exercise_profile_state(preview, terminal, output, words, scenario, args)
             return
@@ -1364,7 +1435,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    parser.add_argument("--scenario", choices=["running", "stopped", "unavailable", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", *PROFILE_SCENARIOS], action="append")
+    parser.add_argument("--scenario", choices=["running", "stopped", "unavailable", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", *PROFILE_SCENARIOS], action="append")
     sys.dont_write_bytecode = True
     import pty_driver as preview
     preview.capture_arguments(parser)

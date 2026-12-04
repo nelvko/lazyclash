@@ -139,12 +139,12 @@ def run_scenario(name, shell_name, login_file, installer, output):
                     # Move from a standalone download to the installed binary.
                     download = home / "standalone-lazyclash"
                     shutil.copy2(installer.with_name("lazyclash"), download)
-                    installing.send(shlex.quote(str(download)) + " shell install && printf '\\nLC_STANDALONE\\n'")
+                    installing.send(shlex.quote(str(download)) + " __shell install && printf '\\nLC_STANDALONE\\n'")
                     installing.expect(r"\r?\nLC_STANDALONE\r?\n")
                     download.unlink()
                 installing.send(shlex.quote(str(installer)) + " && printf '\\nLC_INSTALLED\\n'")
                 installing.expect(r"\r?\nLC_INSTALLED\r?\n")
-                installing.send(shlex.quote(str(binary)) + " shell status --json")
+                installing.send(shlex.quote(str(binary)) + " __shell status --json")
                 installing.expect(r'"state":"off","installed":true,"loaded":false[^\r\n]*"pending":false')
             finally:
                 installing.close()
@@ -160,7 +160,7 @@ def run_scenario(name, shell_name, login_file, installer, output):
                 # A second roundtrip proves the existing prompt callback survives.
                 started.send("printf '\\nLC_PROMPTS:%s\\n' \"$LC_USER_PROMPTS\"")
                 started.expect(r"\r?\nLC_PROMPTS:[1-9][0-9]*\r?\n")
-                started.send(shlex.quote(str(binary)) + " shell status --json")
+                started.send(shlex.quote(str(binary)) + " __shell status --json")
                 started.expect(r'"state":"off","installed":true,"loaded":true[^\r\n]*"pending":false')
                 started.send("printf '\\nLC_ORIGINAL:%s\\n' \"$http_proxy\"")
                 started.expect(r"\r?\nLC_ORIGINAL:http://existing.example:8080\r?\n")

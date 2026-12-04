@@ -24,9 +24,9 @@ func TestDesktopProxyRequiresCredentialFreeListener(t *testing.T) {
 			conn, err := listener.Accept()
 			if err == nil {
 				defer conn.Close()
-				var request [3]byte
+				var request [4]byte
 				_, err = io.ReadFull(conn, request[:])
-				if err == nil && request != [3]byte{5, 1, 0} {
+				if err == nil && request != [4]byte{5, 2, 0, 2} {
 					err = errors.New("unexpected SOCKS methods")
 				}
 				if err == nil {
@@ -35,12 +35,12 @@ func TestDesktopProxyRequiresCredentialFreeListener(t *testing.T) {
 			}
 			done <- err
 		}()
-		err = checkDesktopListener(t.Context(), listener.Addr().(*net.TCPAddr).Port)
+		err = checkAnonymousListener(t.Context(), listener.Addr().(*net.TCPAddr).Port)
 		listener.Close()
 		if serverErr := <-done; serverErr != nil {
 			t.Fatal(serverErr)
 		}
-		if (err == nil) != (method == 0) {
+		if (err == nil) != (method == 0) || errors.Is(err, errTerminalAuthRequired) != (method == 2) {
 			t.Fatalf("SOCKS method %d: %v", method, err)
 		}
 	}

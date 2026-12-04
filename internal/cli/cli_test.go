@@ -2,45 +2,11 @@ package cli
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 )
-
-func TestUnsetDoesNotReadDamagedInstallation(t *testing.T) {
-	home := t.TempDir()
-	if err := os.Mkdir(filepath.Join(home, "installation"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	root := New()
-	var out bytes.Buffer
-	root.SetOut(&out)
-	t.Setenv("LAZYCLASH_HOME", home)
-	root.SetArgs([]string{"shell", "env", "--unset"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(out.String()) != Unset {
-		t.Fatal(out.String())
-	}
-}
-func TestUnsetIgnoresInvalidNamespace(t *testing.T) {
-	t.Setenv("LAZYCLASH_HOME", "relative-invalid-home")
-	t.Setenv("LAZYCLASH_SERVICE", "invalid/service")
-	root := New()
-	var out bytes.Buffer
-	root.SetOut(&out)
-	root.SetArgs([]string{"shell", "env", "--unset"})
-	if err := root.Execute(); err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(out.String()) != Unset {
-		t.Fatal(out.String())
-	}
-}
 
 func TestLegacyInitRemoved(t *testing.T) {
 	root := New()
@@ -66,12 +32,8 @@ func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 		}
 		return names
 	}
-	if got := strings.Join(public(root), " "); got != "completion doctor help install restart shell start status stop uninstall upgrade" {
+	if got := strings.Join(public(root), " "); got != "completion doctor help install restart start status stop uninstall upgrade" {
 		t.Fatal("unexpected release commands:", got)
-	}
-	shell, _, _ := root.Find([]string{"shell"})
-	if got := strings.Join(public(shell), " "); got != "env install status uninstall" {
-		t.Fatal("unexpected shell commands:", got)
 	}
 	unit, _, _ := root.Find([]string{"__service"})
 	for _, flag := range []string{"home", "service-name"} {
@@ -81,7 +43,7 @@ func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{}, {"service", "start"}, {"env", "--unset"}, {"install", "check"}, {"install", "upgrade"},
-		{"shell", "instal"}, {"completion", "unknown"}, {"help", "profile"},
+		{"shell"}, {"shell", "install"}, {"completion", "unknown"}, {"help", "profile"},
 		{"install", "--remember-download-settings"}, {"--home", "/example", "status"},
 		{"start", "--service-name", "lazyclash-test"}, {"upgrade"}, {"upgrade", "--check", "--yes"},
 	} {
@@ -94,7 +56,7 @@ func TestPublicCommandTreeAndUsageExitCode(t *testing.T) {
 			t.Errorf("%q: code=%d stdout=%q", args, code, out.String())
 		}
 	}
-	for _, args := range [][]string{{"shell"}, {"completion"}, {"help"}, {"--version"}} {
+	for _, args := range [][]string{{"completion"}, {"help"}, {"--version"}} {
 		cmd := New(args...)
 		var out bytes.Buffer
 		cmd.SetOut(&out)

@@ -113,24 +113,6 @@ func TestCLIErrorOutputStripsTerminalFormattingAndPreservesLines(t *testing.T) {
 	}
 }
 
-func TestCLIUnsettingRemainsIndependentOfLanguage(t *testing.T) {
-	t.Setenv("LAZYCLASH_LANG", "")
-	t.Setenv("LC_ALL", "C")
-	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "preferences.json"), []byte("damaged"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("LAZYCLASH_HOME", home)
-	t.Setenv("LAZYCLASH_SERVICE", "invalid/service")
-	for _, lang := range []string{"en", "zh-Hans"} {
-		out, stderr, err := localizedCLI(t, "--lang", lang, "shell", "env", "--unset")
-		if err != nil || stderr != "" || out != Unset+"\n" {
-			t.Fatalf("lang=%s out=%q stderr=%q err=%v", lang, out, stderr, err)
-		}
-	}
-
-}
-
 func TestCLIBootstrapHonorsTerminatorAndValues(t *testing.T) {
 	root := New()
 	for _, test := range []struct {
@@ -140,7 +122,7 @@ func TestCLIBootstrapHonorsTerminatorAndValues(t *testing.T) {
 		{[]string{"--lang=zh-CN"}, "zh-CN"},
 		{[]string{"install", "--", "--lang", "zh-Hans"}, ""},
 		{[]string{"upgrade", "--acceleration-prefix", "--lang", "en"}, ""},
-		{[]string{"shell", "status", "--lang", "en"}, "en"},
+		{[]string{"status", "--lang", "en"}, "en"},
 	} {
 		if got := bootstrapLanguage(root, test.args); got != test.want {
 			t.Fatalf("args=%q lang=%q", test.args, got)

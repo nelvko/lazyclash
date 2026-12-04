@@ -3,11 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"io"
-	"net"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/nelvko/lazyclash/internal/desktopproxy"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -37,38 +33,11 @@ func (a *App) SetSystemProxy(ctx context.Context, enabled bool) error {
 		if err != nil {
 			return err
 		}
-		if err := checkDesktopListener(ctx, port); err != nil {
+		if err := checkAnonymousListener(ctx, port); err != nil {
 			return err
 		}
 		return desktopproxy.Set(ctx, owner, port, strings.Split(localproxy.Bypass, ","))
 	})
-}
-
-// The desktop publishes no credentials. A local SOCKS negotiation verifies both
-// that the mixed port speaks proxy protocol and accepts this client without auth.
-// No target is contacted.
-func checkDesktopListener(ctx context.Context, port int) error {
-	ctx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
-	defer cancel()
-	invalid := errors.New("the mixed listener must accept local proxy connections without authentication")
-	dial := net.Dialer{}
-	conn, err := dial.DialContext(ctx, "tcp", net.JoinHostPort(localproxy.Host, strconv.Itoa(port)))
-	if err != nil {
-		return invalid
-	}
-	defer conn.Close()
-	deadline, _ := ctx.Deadline()
-	if err := conn.SetDeadline(deadline); err != nil {
-		return err
-	}
-	if _, err := conn.Write([]byte{5, 1, 0}); err != nil {
-		return invalid
-	}
-	var method [2]byte
-	if _, err := io.ReadFull(conn, method[:]); err != nil || method != [2]byte{5, 0} {
-		return invalid
-	}
-	return ctx.Err()
 }
 
 // port is zero for a confirmed stop/disabled loopback listener. A negative value
@@ -86,7 +55,7 @@ func (a *App) observeSystemProxy(ctx context.Context, port int) (Capability, Sys
 	}
 	var listenerErr error
 	if port > 0 {
-		listenerErr = checkDesktopListener(ctx, port)
+		listenerErr = checkAnonymousListener(ctx, port)
 		if listenerErr != nil {
 			port = -1
 		}
@@ -149,7 +118,7 @@ func (a *App) syncRunningDesktopLocked(ctx context.Context) error {
 	}
 	port, err := a.runningLoopbackPortLocked(ctx, true)
 	if err == nil {
-		err = checkDesktopListener(ctx, port)
+		err = checkAnonymousListener(ctx, port)
 	}
 	if err != nil {
 		return diagnostic.New("diagnostic.systemProxy.listener", "core change completed; the desktop proxy listener could not be confirmed: %w", err)

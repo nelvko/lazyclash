@@ -14,7 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
-func TestOverviewNetworkShowsOnlyAvailableControls(t *testing.T) {
+func TestOverviewNetworkShowsTwoPermanentItemsAndGatesActions(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, width := range []int{16, 40, 100} {
 			for _, state := range []string{"", "unsupported", "off", "incomplete", "error"} {
@@ -28,12 +28,11 @@ func TestOverviewNetworkShowsOnlyAvailableControls(t *testing.T) {
 					view := ansi.Strip(strings.Join(card.lines, "\n"))
 					assertCanvas(t, view, width, len(card.lines))
 					assertRegions(t, card.targets, width, len(card.lines))
-					shell := state != "" && state != "unsupported"
-					if hasAction(card.targets, "network.configure") != (shell || tun) {
+					if !hasAction(card.targets, "network.configure") {
 						t.Fatalf("incorrect settings entry for shell=%q TUN=%t:\n%s", state, tun, view)
 					}
-					if width >= 40 && (strings.Contains(view, o.Locale.T("terminal.title")) != shell ||
-						strings.Contains(view, o.Locale.T("dashboard.network.tun")) != tun) {
+					if width >= 40 && (!strings.Contains(view, o.Locale.T("terminal.title")) ||
+						!strings.Contains(view, o.Locale.T("dashboard.network.tun"))) {
 						t.Fatalf("incorrect capability rows for shell=%q TUN=%t:\n%s", state, tun, view)
 					}
 					for _, hidden := range []string{"17890", o.Locale.T("dashboard.field.systemProxy"), "127.0.0.1", "private-user", "private-password", "private-path", "private-token"} {
@@ -150,6 +149,49 @@ func TestNarrowNetworkCardKeepsTUNSummaryReadable(t *testing.T) {
 	}
 }
 
+func TestOverviewTUNStatusAlignment(t *testing.T) {
+	for _, language := range []string{i18n.Chinese, i18n.English} {
+		o := dashboardOptions{Locale: i18n.New(language), Snapshot: hostTUNBackend().snapshot}
+		o.Snapshot.Service = service.Status{Active: true, State: "active"}
+		o.Snapshot.TerminalProxy.State = "on"
+		tr := o.Locale.T
+		title := tr("dashboard.network.tun")
+		for _, tc := range []struct {
+			label         string
+			supported, on bool
+		}{
+			{"● " + tr("dashboard.network.on"), true, true},
+			{"○ " + tr("dashboard.network.off"), true, false},
+			{tr("network.tunConfig.requiresSystem"), false, false},
+		} {
+			o.Snapshot.Capabilities.TUN.Supported = tc.supported
+			o.Snapshot.TUN, o.Snapshot.TUNActual = tc.on, &tc.on
+			for _, width := range []int{27, 36, 37, 80} {
+				card := overviewNetworkCard(o, width)
+				titleY := findAuxiliaryLine(card.lines, title)
+				if titleY < 0 || hasAction(card.targets, "tun.toggle") != tc.supported {
+					t.Fatalf("%s width=%d: missing TUN title or incorrect action for %q", language, width, tc.label)
+				}
+				if width == 36 || width == 37 {
+					// The compact list puts both visible values in the same status column.
+					terminal := listSearchTarget(t, card.targets, "terminal.toggle")
+					want := proxyLabelColumn(t, ansi.Strip(card.lines[terminal.Y]), "● "+tr("dashboard.network.applied"))
+					if x := proxyLabelColumn(t, ansi.Strip(card.lines[titleY]), tc.label); x != want {
+						t.Errorf("%s width=%d: %q starts at column %d, want %d", language, width, tc.label, x, want)
+					}
+					continue
+				}
+				titleX := proxyLabelColumn(t, ansi.Strip(card.lines[titleY]), title)
+				labelX := proxyLabelColumn(t, ansi.Strip(card.lines[titleY+1]), tc.label)
+				delta := 2*(labelX-titleX) + ansi.StringWidth(tc.label) - ansi.StringWidth(title)
+				if delta < -1 || delta > 1 {
+					t.Errorf("%s width=%d: %q at column %d is off-center under %q at column %d", language, width, tc.label, labelX, title, titleX)
+				}
+			}
+		}
+	}
+}
+
 func TestStandaloneNetworkCardFitsContentsAndKeepsVisualFocusOrder(t *testing.T) {
 	actual := false
 	for _, locale := range []string{i18n.English, i18n.Chinese} {
@@ -189,7 +231,7 @@ func TestStandaloneNetworkCardFitsContentsAndKeepsVisualFocusOrder(t *testing.T)
 }
 
 func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
-	for _, size := range [][2]int{{120, 32}, {40, 16}} {
+	for _, size := range [][2]int{{220, 50}, {120, 32}, {40, 16}} {
 		b := hostTUNBackend()
 		b.snapshot.Service = service.Status{State: "active", Active: true}
 		terminal := &b.snapshot.TerminalProxy
@@ -202,19 +244,26 @@ func TestNetworkCardTabVisitsHeaderAndSwitchesInReadingOrder(t *testing.T) {
 		m.layout()
 		tab := special(tea.KeyTab)
 		back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
-		for _, step := range []struct {
-			key tea.KeyPressMsg
-			id  string
-		}{
-			{special(tea.KeyEnter), "network.configure"},
-			{tab, "system.toggle"}, {tab, "terminal.toggle"}, {tab, "terminal.activation"}, {tab, "tun.toggle"},
-			{back, "terminal.activation"}, {back, "terminal.toggle"}, {back, "system.toggle"}, {back, "network.configure"},
-		} {
-			m, _ = update(m, step.key)
-			if m.focus != step.id || m.ports.open || m.form != "" || m.busy {
-				t.Fatalf("%s focused %q, want %q", step.key.String(), m.focus, step.id)
+		m, _ = update(m, special(tea.KeyEnter))
+		actions := []string{"network.configure", "terminal.toggle", "terminal.activation", "system.toggle", "tun.toggle"}
+		if size[0] == 220 {
+			// In columns, every switch is above the optional activation command.
+			actions = []string{"network.configure", "terminal.toggle", "system.toggle", "tun.toggle", "terminal.activation"}
+		}
+		if m.focus != actions[0] {
+			t.Fatal("card entry skipped its configuration action")
+		}
+		for _, key := range []tea.KeyPressMsg{tab, back} {
+			if key.Mod == tea.ModShift {
+				slices.Reverse(actions)
 			}
-			findTarget(t, m, step.id)
+			for _, want := range actions[1:] {
+				m, _ = update(m, key)
+				if m.focus != want || m.ports.open || m.form != "" || m.busy {
+					t.Fatalf("%dx%d %s focused %q, want %q", size[0], size[1], key.String(), m.focus, want)
+				}
+				findTarget(t, m, want)
+			}
 		}
 		m.stopRuntime()
 	}
@@ -252,6 +301,44 @@ func TestNetworkTerminalOnlyShowsAppliedAfterShellAcknowledges(t *testing.T) {
 			view := ansi.Strip(strings.Join(overviewNetworkCard(o, 80).lines, "\n"))
 			if strings.Contains(view, label) != (state == "on") {
 				t.Fatalf("shell observation %q has incorrect applied label:\n%s", state, view)
+			}
+		}
+	}
+}
+
+func TestOverviewTerminalControlsCenteredUnderTitle(t *testing.T) {
+	for _, language := range []string{i18n.Chinese, i18n.English} {
+		o := dashboardOptions{Locale: i18n.New(language)}
+		o.Snapshot.Installed, o.Snapshot.Service.Active = true, true
+		title := o.Locale.T("terminal.title")
+		for _, tc := range []struct {
+			state, id, label string
+			rowBelowTitle    int
+		}{
+			{"on", "terminal.toggle", "● " + o.Locale.T("dashboard.network.applied"), 1},
+			{"off", "terminal.toggle", "○ " + o.Locale.T("dashboard.network.off"), 1},
+			{"pending", "terminal.toggle", "◌ " + o.Locale.T("dashboard.network.pending"), 1},
+			{"pending", "terminal.activation", o.Locale.T("dashboard.network.activationCommand"), 2},
+		} {
+			terminal := &o.Snapshot.TerminalProxy
+			terminal.State, terminal.Pending, terminal.ActivationCommand = tc.state, tc.state == "pending", "source shell-hook"
+			// The narrow cards stack every field. The wider cards put each setting in its own column.
+			for _, width := range []int{27, 28, 80, 82} {
+				for _, focus := range []string{"", tc.id} {
+					o.Focus = focus
+					card := overviewNetworkCard(o, width)
+					hit := listSearchTarget(t, card.targets, tc.id)
+					titleX := proxyLabelColumn(t, ansi.Strip(card.lines[hit.Y-tc.rowBelowTitle]), title)
+					labelX := proxyLabelColumn(t, ansi.Strip(card.lines[hit.Y]), tc.label)
+					labelWidth := ansi.StringWidth(tc.label)
+					if labelX < hit.X || labelX+labelWidth > hit.X+hit.W {
+						t.Fatalf("visible %q falls outside its click target %+v", tc.label, hit)
+					}
+					delta := 2*(labelX-titleX) + labelWidth - ansi.StringWidth(title)
+					if delta < -1 || delta > 1 {
+						t.Errorf("%s %s width=%d focus=%q: %q at column %d is off-center under %q at column %d", language, tc.state, width, focus, tc.label, labelX, title, titleX)
+					}
+				}
 			}
 		}
 	}

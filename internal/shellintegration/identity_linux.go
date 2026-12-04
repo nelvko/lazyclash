@@ -53,14 +53,12 @@ func identity(pid int) (Identity, int, error) {
 		return result, parent, err
 	}
 	shell := filepath.Base(strings.TrimSuffix(executable, " (deleted)"))
-	if shell != "bash" && shell != "zsh" && shell != "fish" {
-		return result, parent, fmt.Errorf("unsupported calling shell: %s", shell)
-	}
+
 	command, err := os.ReadFile(base + "/cmdline")
 	if err != nil {
 		return result, parent, err
 	}
-	if !interactiveInvocation(strings.Split(strings.TrimSuffix(string(command), "\x00"), "\x00")) {
+	if !interactiveInvocation(shell, strings.Split(strings.TrimSuffix(string(command), "\x00"), "\x00")) {
 		return result, parent, fmt.Errorf("calling shell is not an interactive session")
 	}
 	input, err := unix.Open(base+"/fd/0", unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
@@ -71,6 +69,12 @@ func identity(pid int) (Identity, int, error) {
 	_ = unix.Close(input)
 	if !isTerminal {
 		return result, parent, fmt.Errorf("calling shell standard input is not a terminal")
+	}
+	if !installerShell(shell) {
+		if shell == "dash" || shell == "nu" {
+			result.Shell = shell
+		}
+		return result, parent, fmt.Errorf("%w: %s", errUnsupportedShell, shell)
 	}
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
@@ -84,7 +88,7 @@ func identity(pid int) (Identity, int, error) {
 	return result, parent, nil
 }
 
-func interactiveInvocation(args []string) bool {
+func interactiveInvocation(shell string, args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
@@ -101,6 +105,16 @@ func interactiveInvocation(args []string) bool {
 		if arg == "--interactive" {
 			interactive = true
 			continue
+		}
+		if shell == "nu" {
+			if arg == "--commands" || strings.HasPrefix(arg, "--commands=") {
+				return interactive
+			}
+			switch arg {
+			case "--config", "--env-config", "--config-home", "--plugin-config", "--execute", "-e":
+				skip = true
+				continue
+			}
 		}
 		if arg == "--rcfile" || arg == "--init-file" || arg == "--init-command" || arg == "-C" || arg == "-o" || arg == "-O" {
 			skip = true

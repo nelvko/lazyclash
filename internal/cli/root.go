@@ -43,7 +43,6 @@ func New(args ...string) *cobra.Command {
 	root.AddGroup(
 		&cobra.Group{ID: "service", Title: "Service"},
 		&cobra.Group{ID: "core", Title: "Mihomo core"},
-		&cobra.Group{ID: "shell", Title: "Shell integration"},
 		&cobra.Group{ID: "help", Title: "Help and completion"},
 	)
 	add := func(group string, commands ...*cobra.Command) {
@@ -58,17 +57,7 @@ func New(args ...string) *cobra.Command {
 	}
 	add("service", newStatusCommand(current), newDoctorCommand(current))
 	add("core", newInstallCommand(current), newUpgradeCommand(current), newUninstallCommand(current))
-	shell := newShellCommand()
-	shell.GroupID = "shell"
-	env := newEnvCommand(current)
-	env.PreRunE = func(cmd *cobra.Command, args []string) error {
-		if unset, _ := cmd.Flags().GetBool("unset"); unset {
-			return nil
-		}
-		return initialize(cmd, args)
-	}
-	shell.AddCommand(env)
-	root.AddCommand(shell, newLifecycleCommand())
+	root.AddCommand(newShellCommand(), newLifecycleCommand())
 	configurePresentation(root, args)
 	if len(args) > 0 {
 		root.SetArgs(args)

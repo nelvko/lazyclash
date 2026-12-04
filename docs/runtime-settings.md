@@ -22,7 +22,7 @@
 
 提交后刷新概览与代理组。内核重启后，实时监控、规则和日志通过同一 Unix 路径连接新进程。旧进程的异步结果无法覆盖新状态。
 
-TUI 不能修改父 Shell 中已经导出的代理变量。改端口后，`lazyclash shell env` 会输出新地址；需要父 Shell 同步时，明确执行 `eval "$(lazyclash shell env)"`，或重新调用已配置的 Shell helper。LazyClash 不会自动编辑 Shell 配置。
+使用终端代理集成时，由当前交互 Shell 同步新端口。手动模式可在概览的终端代理项复制使用实际端口的应用命令或代理地址。[Shell 集成](shell-integration.md)
 
 
 ## 验证入口
