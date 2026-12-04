@@ -137,7 +137,7 @@ func dashboardGeometry(o dashboardOptions) dashboardLayout {
 	}
 	hasHeaderActions := o.Page != "" && o.Page != "overview" && o.Page != "settings"
 	if o.Page == "profiles" {
-		hasHeaderActions = hasSavedProfiles(o.Snapshot.Profiles)
+		hasHeaderActions = hasSavedProfiles(o.Snapshot.Profiles) && (o.Snapshot.Installed || o.StateUnavailable)
 	}
 	narrowHeader := o.Width < 70 || o.Page == "proxies" && o.Width < sidebarMinWidth
 	if o.Height < 24 && hasHeaderActions && narrowHeader {

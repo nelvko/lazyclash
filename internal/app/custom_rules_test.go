@@ -28,7 +28,9 @@ func customRulesApp(t *testing.T, installed bool) (*App, *fakeService, string) {
 	}
 	path := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, path, []byte(customRulesSource))
-	if err := a.AddSubscription(t.Context(), "saved", path); err != nil {
+	if !installed {
+		seedUnvalidatedProfile(t, a, "saved", path, []byte(customRulesSource))
+	} else if err := a.AddSubscription(t.Context(), "saved", path); err != nil {
 		t.Fatal(err)
 	}
 	return a, svc, path
@@ -129,7 +131,7 @@ func TestCustomRulesPreserveOtherOverridesAndRefreshWithoutLosingEdits(t *testin
 func TestCustomRulesRejectConflictingProfileEditsAndDeletedProfiles(t *testing.T) {
 	for _, mutation := range []string{"overrides", "profile-id", "empty-token", "forged-token", "deleted"} {
 		t.Run(mutation, func(t *testing.T) {
-			a, _, _ := customRulesApp(t, false)
+			a, _, _ := customRulesApp(t, true)
 			draft, err := a.GetCustomRules(t.Context(), "saved")
 			if err != nil {
 				t.Fatal(err)

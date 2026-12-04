@@ -8,7 +8,7 @@ import (
 )
 
 func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	const valid = "rules: ['MATCH,DIRECT']\n"
 	server, response, requests := namingServer(t, namingResponse{title: "Original", body: valid})
 	a.HTTP = server.Client()

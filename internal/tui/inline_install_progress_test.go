@@ -39,6 +39,7 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 				{mihomo.Progress{Stage: "deploy"}, "◌ Installing", "· Installing", "Ready 0/4"},
 				{mihomo.Progress{Stage: "geodata"}, "○ Stopped", "Installed", "Ready 0/4"},
 				{mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 30, Total: 100}, "○ Stopped", "Installed", "Downloading · Ready 0/4"},
+				{mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: mihomo.FileStaged}, "○ Stopped", "Installed", "Downloading · Ready 0/4"},
 				{mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: mihomo.FileComplete}, "○ Stopped", "Installed", "Downloading · Ready 1/4"},
 				{mihomo.Progress{Stage: "geodata", Detail: "ASN.mmdb", FileStatus: mihomo.FileComplete}, "○ Stopped", "Installed", "Downloading · Ready 2/4"},
 				{mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 100, Total: 100}, "○ Stopped", "Installed", "Ready 2/4"},
@@ -59,9 +60,9 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 				t.Fatalf("completed job should show observed status beside its pending result, got %s", status)
 			}
 			body, _ := m.inlineInstallBody(width)
-			title := m.tr("dashboard.overview.service") + "  " + m.tr("dashboard.sidebar.installed")
+			title := m.tr("dashboard.overview.service") + "  " + status
 			if !strings.Contains(ansi.Strip(body), title) {
-				t.Fatalf("expected plain installed status beside the title:\n%s", ansi.Strip(body))
+				t.Fatalf("expected observed status beside the title:\n%s", ansi.Strip(body))
 			}
 			local := wizardState{step: stepInstalling, plan: app.InstallPlan{Local: "/tmp/mihomo"}, progress: mihomo.Progress{Stage: "download"}}
 			for _, tc := range []struct{ lang, downloading, copying string }{{"en", "Downloading", "Copying core"}, {"zh-Hans", "下载中", "正在复制内核"}} {
@@ -94,6 +95,7 @@ func TestInlineInstallationRetainsOverlappingTransfersWhenUpdatesQueueFills(t *t
 		return app.InstallResult{InstalledVersion: testRelease().Version}, nil
 	}}
 	m := ready(b)
+	b.snapshot = onboardingDefaultSnapshot()
 	m.wizard.plan = app.InstallPlan{Release: testRelease()}
 	cmds := commandBatch(t, m.runCoreInstall())
 	result := cmds[0]() // Let the workers outrun rendering, then consume their reports.
@@ -231,6 +233,54 @@ func TestInstallRetryElapsedMeasuresOnlyActiveAttempts(t *testing.T) {
 	}
 }
 
+type delayedInstallReadback struct {
+	*fakeBackend
+	release chan struct{}
+}
+
+func (b *delayedInstallReadback) Snapshot(ctx context.Context) (app.Snapshot, error) {
+	select {
+	case <-b.release:
+		return onboardingDefaultSnapshot(), nil
+	case <-ctx.Done():
+		return app.Snapshot{}, ctx.Err()
+	}
+}
+
+func TestCompletedInstallFreezesElapsedTimeBeforeStatusReadback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &fakeBackend{install: func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+			time.Sleep(2 * time.Second)
+			return app.InstallResult{InstalledVersion: testRelease().Version}, nil
+		}}
+		m := ready(b)
+		release := make(chan struct{})
+		m.backend = &delayedInstallReadback{b, release}
+		m.wizard.plan = app.InstallPlan{Operation: "install", Release: testRelease()}
+		cmds := commandBatch(t, m.runCoreInstall())
+		result := make(chan tea.Msg, 1)
+		go func() { result <- cmds[0]() }()
+		m.focus = "setup.cancel"
+		m, _ = update(m, cmds[1]())
+		time.Sleep(3 * time.Second)
+		body, hits := m.inlineInstallBody(120)
+		if !strings.Contains(ansi.Strip(body), m.tr("dashboard.setup.readingStatus")) || hasAction(hits, "setup.cancel") ||
+			m.focus != "content" || m.wizard.transfers.elapsed(time.Now()) != 2*time.Second {
+			t.Fatalf("incorrect status during readback:\n%s", ansi.Strip(body))
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		m.cancelTask(false) // A late activation from the previous frame.
+		if m.wizard.cancelling || m.opCtx.Err() != nil {
+			t.Fatal("an already completed installation could still be cancelled")
+		}
+		close(release)
+		m, _ = update(m, <-result)
+		if m.completedInstall == nil || m.completedInstall.transfers.elapsed(time.Now()) != 2*time.Second {
+			t.Fatal("the result lost the duration of the installation")
+		}
+	})
+}
+
 func TestInstallTotalTimeRemainsVisibleWhileScrolling(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := &fakeBackend{}
@@ -300,8 +350,8 @@ func TestInstallClockFitsTheCardHeading(t *testing.T) {
 		clock      string
 	}{
 		{"zh-Hans", 128, 1, 2, "已用时 1:23:45"},
-		{"en", 60, 1, 2, "Elapsed 1:23:45"},
-		{"en", 40, 2, 2, "Elapsed 1:23:45"},
+		{"en", 60, 2, 2, "Elapsed 1:23:45"},
+		{"en", 40, 3, 2, "Elapsed 1:23:45"},
 		{"en", 30, 0, 0, "Elapsed 1:23:45"},
 		{"zh-Hans", 18, 1, 0, "已用时 1:23:45"},
 		{"en", 10, 1, 0, "1:23:45"},
@@ -334,7 +384,7 @@ func TestInlineTransferResultsKeepFileOutcomesAndFitAtEveryWidth(t *testing.T) {
 	w.transfers = w.transfers.observe(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 120, Total: 120, FileStatus: mihomo.FileComplete}, now)
 	w.transfers = w.transfers.observe(mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 40, Total: 80, FileStatus: mihomo.FileTimedOut}, now)
 	// The bytes arrived, but this file was not published in the final result.
-	w.transfers = w.transfers.observe(mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", Downloaded: 50, Total: 50, FileStatus: mihomo.FileComplete}, now)
+	w.transfers = w.transfers.observe(mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", Downloaded: 50, Total: 50, FileStatus: mihomo.FileStaged}, now)
 	if row := m.installTransferRow(w, "GeoSite.dat", now); row.detail != m.tr("dashboard.setup.transferTimeout") {
 		t.Fatalf("file-specific timeout was lost: %+v", row)
 	}
@@ -480,5 +530,99 @@ func TestInstallMetersFollowReferenceGrid(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestInstallMetersStayInPlaceAcrossStagesAndTransferUpdates(t *testing.T) {
+	const mib = 1 << 20
+	start := time.Unix(100, 0)
+	files := app.DefaultGeoFiles()
+	for _, lang := range []string{"en", "zh-Hans"} {
+		for _, width := range []int{34, 40, 44, 52, 60, 72, 84, 128} {
+			t.Run(fmt.Sprintf("%s/%d", lang, width), func(t *testing.T) {
+				m := ready(&fakeBackend{})
+				m.locale = i18n.New(lang)
+				m.colorProfile, m.noColor = colorprofile.TrueColor, false
+				m.wizard.step = stepInstalling
+				m.wizard.plan = app.InstallPlan{Operation: "install", Release: testRelease()}
+				m.wizard.transfers.started = start.Add(-9*time.Minute - 59*time.Second)
+				type track struct{ x, y, width int }
+				clockRow := -1
+				measure := func(now time.Time) []track {
+					t.Helper()
+					options := m.navigationOptions()
+					options.Now = now
+					card := m.inlineInstallCard(options, width)
+					if clockRow < 0 {
+						clockRow = card.clock.y
+					} else if card.clock.y != clockRow {
+						t.Fatalf("at %s: clock moved from row %d to %d", m.wizard.progress.Stage, clockRow, card.clock.y)
+					}
+					var tracks []track
+					for y, line := range card.lines {
+						line = ansi.Strip(line)
+						if left, _, found := strings.Cut(line, "▂"); found {
+							tracks = append(tracks, track{ansi.StringWidth(left), y, strings.Count(line, "▂")})
+						}
+					}
+					if len(tracks) != 1+len(files) {
+						t.Fatalf("expected a core track and %d GeoData tracks, got %v", len(files), tracks)
+					}
+					return tracks
+				}
+				waiting := measure(start)
+				for _, stage := range []string{"query", "download", "extract", "done", "verify", "deploy", "geodata"} {
+					m.wizard.progress = mihomo.Progress{Stage: stage}
+					m.wizard.transfers = m.wizard.transfers.observe(m.wizard.progress, start)
+					if got := measure(start); !slices.Equal(got, waiting) {
+						t.Fatalf("at %s: got tracks (x,y,width) %v, waiting %v", stage, got, waiting)
+					}
+					if stage == "download" {
+						m.wizard.cancelling = true
+						if got := measure(start); !slices.Equal(got, waiting) {
+							t.Fatalf("while cancelling: got tracks (x,y,width) %v, waiting %v", got, waiting)
+						}
+						m.wizard.cancelling = false
+					}
+				}
+				if got := measure(start.Add(time.Second)); !slices.Equal(got, waiting) {
+					t.Fatalf("elapsed time changed from 9:59 to 10:00: got tracks (x,y,width) %v, waiting %v", got, waiting)
+				}
+				for _, frame := range []struct {
+					seconds      int
+					file         string
+					bytes, total int64
+					status       mihomo.FileStatus
+				}{
+					{1, files[1], 1023 * 1024, 128 * mib, ""},
+					{2, files[0], 650 * 1024, 0, ""},      // Unknown length.
+					{6, files[1], 2 * mib, 128 * mib, ""}, // Speed and estimate.
+					{7, files[2], mib, mib, mihomo.FileStaged},
+					{20, "", 0, 0, ""},                     // No bytes arrive while the clock ticks.
+					{21, files[1], 3 * mib, 128 * mib, ""}, // Receiving again.
+					{22, files[0], 650 * 1024, 0, mihomo.FileTimedOut},
+					{23, files[3], mib, mib, mihomo.FileComplete},
+					{24, files[1], 128 * mib, 128 * mib, mihomo.FileComplete},
+				} {
+					now := start.Add(time.Duration(frame.seconds) * time.Second)
+					if frame.file != "" {
+						p := mihomo.Progress{Stage: "geodata", Detail: frame.file, Downloaded: frame.bytes, Total: frame.total, FileStatus: frame.status}
+						m.wizard.transfers = m.wizard.transfers.observe(p, now)
+					}
+					if got := measure(now); !slices.Equal(got, waiting) {
+						t.Fatalf("at %ds (%s): got tracks (x,y,width) %v, waiting %v", frame.seconds, frame.file, got, waiting)
+					}
+				}
+				m.wizard.step = stepResult
+				m.wizard.result.GeoData = &app.GeoPreparation{Failed: files[:1], Prepared: files[1:]}
+				if got := measure(start.Add(25 * time.Second)); !slices.Equal(got, waiting) {
+					t.Fatalf("after completion: got tracks (x,y,width) %v, waiting %v", got, waiting)
+				}
+				m.wizard.err = "install failed"
+				if got := measure(start.Add(25 * time.Second)); !slices.Equal(got, waiting) {
+					t.Fatalf("after failure: got tracks (x,y,width) %v, waiting %v", got, waiting)
+				}
+			})
+		}
 	}
 }

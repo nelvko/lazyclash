@@ -37,6 +37,12 @@ func (m *Model) layoutProfiles(width int) profileGridLayout {
 	l.columns = max(1, min(profileMaxColumns, (width+profileColumnGap)/(profileCardMinWidth+profileColumnGap)))
 	l.cardWidth = (width - profileColumnGap*(l.columns-1)) / l.columns
 	l.names = m.profiles()
+	if len(l.names) == 0 && m.profilesNeedCore() {
+		height := dashboardGeometry(m.dashboardOptions()).height
+		l.empty = centerContentBlock(m.profilesInstallNotice(width, true), width, max(1, height-2))
+		l.total = len(l.empty.lines)
+		return l
+	}
 	l.intro = m.profilesIntro(width)
 	if rows := l.rowCount(); rows > 0 {
 		l.total = l.rowY(rows-1) + l.cardH
@@ -88,13 +94,13 @@ func (m *Model) profilesTargets(width int) []hitRegion {
 	l := m.layoutProfiles(width)
 	targets := append([]hitRegion(nil), l.intro.targets...)
 	widths := make(map[string]int, 2)
-	for _, button := range profileCardControls("profiles.refresh.", "profiles.menu.", l.cardWidth) {
+	for _, button := range m.profileCardControls("profiles.refresh.", "profiles.menu.", l.cardWidth) {
 		widths[button.label] = ansi.StringWidth(m.profileButtonView(button, panel))
 	}
 	for i := range l.names {
 		card := l.card(i)
 		index := strconv.Itoa(i)
-		controls := profileCardControls("profiles.refresh."+index, "profiles.menu."+index, card.W)
+		controls := m.profileCardControls("profiles.refresh."+index, "profiles.menu."+index, card.W)
 		targets = append(targets, m.profileCardTargets(card, controls, widths, l.compact)...)
 
 	}

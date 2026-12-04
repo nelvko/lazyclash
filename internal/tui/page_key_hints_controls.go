@@ -27,6 +27,11 @@ func (m *Model) profilesContextHelp() string {
 
 	action := ""
 	switch m.focus {
+	case "profiles.install":
+		action = m.tr("profiles.go_install")
+		if m.width < sidebarMinWidth {
+			action = m.tr("profiles.go_install_short")
+		}
 	case "profiles.url.clear":
 		action = m.tr("navigation.controls.clear")
 	case "profiles.url.paste":
@@ -253,7 +258,10 @@ func (m *Model) settingsContextHelp() string {
 	case "network.returnOverview":
 		label = "dashboard.website.back"
 	case "card.profiles":
-		label = "navigation.controls.openProfiles"
+		label = overviewProfileActionLabel(&m.snapshot)
+		if m.snapshot.Applied != "" {
+			label = "navigation.controls.openProfiles"
+		}
 	case "card.proxies":
 		label = "navigation.controls.openProxies"
 	case overviewRouteGroupTarget:

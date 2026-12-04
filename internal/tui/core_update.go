@@ -21,7 +21,7 @@ func (m *Model) checkCoreUpdate() tea.Cmd {
 }
 
 func (m *Model) checkInstallVersion(operation ...notificationOperation) tea.Cmd {
-	if m.busy {
+	if m.busy || m.installPlatformUnavailable() || m.snapshot.ReleaseDownloadDiagnostic != nil {
 		return nil
 	}
 	w := &m.wizard

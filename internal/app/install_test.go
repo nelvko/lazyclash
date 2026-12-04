@@ -49,7 +49,7 @@ func TestFirstInstallationRegistersValidatedPublishedPathsBeforeCommitting(t *te
 	for _, outcome := range []string{"success", "registration-error", "registration-cancel"} {
 		t.Run(outcome, func(t *testing.T) {
 			a, svc := testApp(t)
-			addFixtureProfile(t, a, "saved")
+			seedUnvalidatedProfile(t, a, "saved", filepath.Join(t.TempDir(), "saved.yaml"), []byte("rules: ['MATCH,DIRECT']\n"))
 			profile := savedSourcePath(t, a, "saved")
 			before := string(read(t, profile))
 			ctx, cancel := context.WithCancel(t.Context())

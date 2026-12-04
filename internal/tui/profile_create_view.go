@@ -81,11 +81,15 @@ func (m *Model) profileFormField(field, width int) dashboardBlock {
 	}
 	heading := themed(m.tr(label), color, modalBackground, false)
 	block := dashboardBlock{lines: []string{heading}}
-	block.append(renderInputField(*m.profileCreate.input(field), inputFieldOptions{
+	options := inputFieldOptions{
 		ID: id, ClearID: id + ".clear", Width: width, Surface: modalBackground,
 		Focused: m.focus == id, Hovered: m.hover == id, Invalid: m.failure != "" && m.focus == id,
 		Disabled: m.busy || m.quitting, ClearHovered: m.hover == id+".clear", ClearFocused: m.focus == id+".clear",
-	}))
+	}
+	if m.profileSourceReadOnly(field) {
+		options.ID, options.ClearID, options.Disabled = "", "", true
+	}
+	block.append(renderInputField(*m.profileCreate.input(field), options))
 	return block
 }
 

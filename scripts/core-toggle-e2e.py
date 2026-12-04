@@ -69,7 +69,7 @@ def core_switch(terminal, label):
     if start:
         left, top = start
         for y, row in enumerate(terminal.screen.cells[top + 1:], top + 1):
-            if "Current Subscription" in "".join(row[left:left + 22]):
+            if "".join(row[left:]).startswith("Subscription"):
                 break
             for x in range(left, min(left + 8, len(row))):
                 if row[x] and "".join(row[x:]).startswith(label):

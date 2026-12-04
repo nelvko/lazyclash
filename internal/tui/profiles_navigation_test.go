@@ -217,7 +217,7 @@ func profileInteractionsModel(b *fakeBackend, width, height int) Model {
 }
 
 func TestProfileURLInputOwnsTextPasteAndFocusKeys(t *testing.T) {
-	m := profileInteractionsModel(&fakeBackend{}, 120, 32)
+	m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 32)
 	m.activate("profiles.url")
 	for _, text := range []string{"https://", "1", "q"} {
 		m, _ = update(m, key(text))
@@ -268,7 +268,7 @@ func TestProfileURLInputOwnsTextPasteAndFocusKeys(t *testing.T) {
 
 func TestProfileURLImportUsesAutomaticNameWithoutModalOrApply(t *testing.T) {
 	addedName, addedURL := "not called", ""
-	b := &fakeBackend{add: func(_ context.Context, name, source string) error {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, add: func(_ context.Context, name, source string) error {
 		addedName, addedURL = name, source
 		return nil
 	}}
@@ -289,7 +289,7 @@ func TestProfileURLImportUsesAutomaticNameWithoutModalOrApply(t *testing.T) {
 
 func TestProfileFailedImportRetainsURLForRetry(t *testing.T) {
 	attempts := 0
-	b := &fakeBackend{add: func(context.Context, string, string) error {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, add: func(context.Context, string, string) error {
 		attempts++
 		if attempts == 1 {
 			return errors.New("subscription download failed")
@@ -355,7 +355,7 @@ func TestProfileRefreshControlsKeepTheCurrentSelection(t *testing.T) {
 }
 
 func TestProfileURLCannotStartAnotherOperationWhileBusy(t *testing.T) {
-	m := profileInteractionsModel(&fakeBackend{}, 120, 32)
+	m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 32)
 	m.focus, m.busy = "profiles.url", true
 	m.profilesUI.url.SetValue("https://example.com/new")
 	before := m.id
@@ -364,7 +364,7 @@ func TestProfileURLCannotStartAnotherOperationWhileBusy(t *testing.T) {
 	if m.form != "" || m.id != before || !m.quitting {
 		t.Fatal("busy URL input opened a second job or swallowed Quit")
 	}
-	m = profileInteractionsModel(&fakeBackend{}, 120, 32)
+	m = profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 32)
 	m.focus = "profiles.url"
 	m.newJob("action")
 	m, _ = update(m, special(tea.KeyEscape))

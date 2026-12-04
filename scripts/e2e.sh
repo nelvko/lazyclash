@@ -280,9 +280,19 @@ import json, sys
 s = json.load(open(sys.argv[1]))
 assert s["Installed"] and s["Applied"] == "", s
 assert s["Version"] == "v1.19.32", s["Version"]
-preimport = next(p for p in s["ProfileDetails"] if p["name"] == "preimport")
-assert preimport["id"] in s["UnvalidatedProfiles"], preimport
-print("Pinned Mihomo installed with valid default configuration")
+assert not s["ProfileDetails"] and not s["UnvalidatedProfiles"], s["Profiles"]
+print("Pinned Mihomo installed with an empty subscription library")
+PY
+printf "rules: ['MATCH,DIRECT']\n" > "$work/stopped-import.yaml"
+fixture profile add "$work/stopped-import.yaml" --name stopped-import
+lp status --json > "$work/status.json"
+python3 - "$work/status.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+profile, = s["ProfileDetails"]
+assert profile["name"] == "stopped-import" and profile["validated"], profile
+assert not s["Service"]["Active"] and not s["Applied"] and not s["UnvalidatedProfiles"]
+print("Stopped Mihomo validated the import without starting or selecting it")
 PY
 # A second --bin install uses a separate unit while both services are stopped.
 # Explicit removal must preserve raw profiles and user preferences.
@@ -293,8 +303,8 @@ local_unit="$unit_dir/$local_name.service"
 [[ $(systemctl --user show "$local_name.service" --property=LoadState --value) == not-found ]]
 local_owned=yes
 # The second installation must remain possible when default ports are occupied:
-# installation does not listen or start the service, and Settings provides a
-# supported way to choose other ports before the first explicit start.
+# installation does not listen. The first explicit start offers a usable
+# replacement without taking over the original fixture's listeners.
 python3 - "$work/default-ports-blocked" <<'PY' &
 from pathlib import Path
 import signal, socket, sys
@@ -317,17 +327,14 @@ for ((attempt=0; attempt<50; attempt++)); do
   sleep 0.1
 done
 [[ -f "$work/default-ports-blocked" ]]
-python3 "$work/pty-smoke.py" --binary "$app" --home "$local_home" --service-name "$local_name" --mode install-local --mihomo-bin "$e2e_home/installation/mihomo" --output "$work/pty-install-local.txt"
+python3 "$work/pty-smoke.py" --binary "$app" --home "$local_home" --service-name "$local_name" --mode install-local-start --conflict-port 7897 --mihomo-bin "$e2e_home/installation/mihomo" --output "$work/pty-install-local.txt"
 for file in "${geo_files[@]}"; do test ! -e "$local_home/installation/runtime/$file"; done
-if LAZYCLASH_HOME="$local_home" LAZYCLASH_SERVICE="$local_name" "$app" start > "$work/blocked-start.log" 2>&1; then
-  printf 'Stopped local service unexpectedly started on occupied default ports\n' >&2
-  exit 1
-fi
+LAZYCLASH_HOME="$local_home" LAZYCLASH_SERVICE="$local_name" "$app" stop
 kill -0 "$port_blocker_pid"
 kill "$port_blocker_pid"
 wait "$port_blocker_pid" 2>/dev/null || true
 port_blocker_pid=
-printf 'First installation accepted occupied defaults; explicit start rejected the conflict\n'
+printf 'First installation kept the configured port; explicit start accepted the suggested replacement\n'
 LAZYCLASH_HOME="$local_home" LAZYCLASH_SERVICE="$local_name" "$app" install --bin "$e2e_home/installation/mihomo" > "$work/local-result.json"
 python3 - "$work/local-result.json" <<'PY'
 import json, sys

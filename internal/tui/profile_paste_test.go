@@ -6,11 +6,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 )
 
 func TestProfilePasteMouseInsertsAtCursor(t *testing.T) {
 	for _, width := range []int{120, 60, 40, 24} {
-		model := profileInteractionsModel(&fakeBackend{}, width, 24)
+		model := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, width, 24)
 		model.activate("profiles.url")
 		model, _ = update(model, tea.PasteMsg{Content: "https://example.invalid/.yaml"})
 		model, _ = update(model, special(tea.KeyEnd))
@@ -47,7 +48,7 @@ func TestProfilePasteMouseInsertsAtCursor(t *testing.T) {
 func TestProfilePasteFailurePreservesDraftAndAllowsTerminalPaste(t *testing.T) {
 	for _, scenario := range []string{"empty reply", "timeout"} {
 		t.Run(scenario, func(t *testing.T) {
-			model := profileInteractionsModel(&fakeBackend{}, 160, 24)
+			model := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 160, 24)
 			model.activate("profiles.url")
 			model, _ = update(model, tea.PasteMsg{Content: "https://example.invalid/"})
 			model, _ = update(model, special(tea.KeyTab))
@@ -79,7 +80,7 @@ func TestProfilePasteFailurePreservesDraftAndAllowsTerminalPaste(t *testing.T) {
 }
 
 func TestProfilePasteDiscardsAbandonedRequest(t *testing.T) {
-	model := profileInteractionsModel(&fakeBackend{}, 120, 24)
+	model := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 24)
 	model, _ = click(model, findTarget(t, model, "profiles.url.paste"))
 	oldDeadline := model.profilesUI.pasteDeadline
 	model, _ = update(model, special(tea.KeyTab))

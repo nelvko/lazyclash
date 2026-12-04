@@ -138,6 +138,8 @@ func overviewCardHeight(o dashboardOptions, block dashboardBlock, width, height 
 	for i := range block.targets {
 		if block.targets[i].Y >= insert {
 			block.targets[i].Y += padding
+		} else if block.targets[i].Y >= block.emptyBodyY {
+			block.targets[i].Y += above
 		}
 	}
 	for i := range block.cards {

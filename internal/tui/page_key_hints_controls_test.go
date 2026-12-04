@@ -61,7 +61,7 @@ func TestOverviewHintsHideActionsOnReadOnlyCardsAndUnavailableToggle(t *testing.
 				t.Fatal("interactive card lost its enter-controls hint")
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.focus != "card.profiles" || !strings.Contains(m.contextHelp(), m.tr("navigation.controls.openProfiles")) {
+			if m.focus != "card.profiles" || !strings.Contains(m.contextHelp(), m.tr("profiles.add_subscription")) {
 				t.Fatal("entering profile card did not expose its page action")
 			}
 			for _, state := range []string{"activating", "deactivating", "unknown"} {

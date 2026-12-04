@@ -11,7 +11,8 @@ import (
 
 func TestBackgroundInstallPhasesShareOneNotification(t *testing.T) {
 	for _, returnToOverview := range []bool{false, true} {
-		m := ready(&fakeBackend{})
+		b := &fakeBackend{}
+		m := ready(b)
 		m, _ = update(m, tea.WindowSizeMsg{Width: 140, Height: 40})
 		m, cmd := activateWizard(m, "install")
 		m, _ = update(m, key("7"))
@@ -24,8 +25,11 @@ func TestBackgroundInstallPhasesShareOneNotification(t *testing.T) {
 			if m.job != phase || m.notification.operation.ID != origin.ID || len(m.notification.items) != 1 || noticeByID(t, m, id).Kind != "working" {
 				t.Fatalf("phase %s lost its installation identity: %+v", phase, m.notification.items)
 			}
-			if phase == "install" && returnToOverview {
-				m, _ = update(m, key("1"))
+			if phase == "install" {
+				b.snapshot = onboardingDefaultSnapshot()
+				if returnToOverview {
+					m, _ = update(m, key("1"))
+				}
 			}
 			m, cmd = update(m, inlineOperationMsg(t, cmd))
 		}

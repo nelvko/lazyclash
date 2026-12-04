@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -304,10 +305,15 @@ func TestInstalledCoreManualReplacementStillReviewsThePlan(t *testing.T) {
 type installFlowPTYBackend struct {
 	*fakeBackend
 	observation atomic.Pointer[app.Snapshot]
+	reread      func(context.Context, app.Snapshot) (app.Snapshot, error)
 }
 
 func (b *installFlowPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error) {
-	return *b.observation.Load(), ctx.Err()
+	snap := *b.observation.Load()
+	if b.reread != nil && snap.Installed {
+		return b.reread(ctx, snap)
+	}
+	return snap, ctx.Err()
 }
 
 // Explicit real-PTY fixture: all backend activity is in memory. No executable,
@@ -317,12 +323,17 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 	if report == "" {
 		t.Skip("explicit PTY report path required")
 	}
-	var checks, resolves, prepares, installs, starts atomic.Int32
+	var checks, resolves, prepares, installs, starts, imports atomic.Int32
 	scenario := os.Getenv("LAZYCLASH_INSTALL_PTY_SCENARIO")
 	b := &installFlowPTYBackend{fakeBackend: &fakeBackend{}}
-	b.observation.Store(&app.Snapshot{
+	initial := app.Snapshot{
 		Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}},
-	})
+	}
+	if scenario == "unsupported" {
+		initial.Capabilities.Runtime = app.Capability{Reason: "Core management requires Linux"}
+		initial.Service.State = "unsupported"
+	}
+	b.observation.Store(&initial)
 	// The PTY driver acknowledges each capture after the frame settles.
 	waitForCapture := func(ctx context.Context, stage string) error {
 		ticker := time.NewTicker(25 * time.Millisecond)
@@ -340,11 +351,48 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 			}
 		}
 	}
+	if scenario == "result-sync" {
+		b.reread = func(ctx context.Context, snap app.Snapshot) (app.Snapshot, error) {
+			if err := waitForCapture(ctx, "refresh"); err != nil {
+				return app.Snapshot{}, err
+			}
+			state, err := os.ReadFile(report + ".service")
+			if err != nil {
+				return app.Snapshot{}, errors.New("fixture status read failed")
+			}
+			switch string(state) {
+			case "active":
+				snap.Service.Active, snap.Service.State, snap.Service.PID = true, "active", 42
+				snap.RunningVersion = snap.Version
+			case "absent":
+				return app.Snapshot{Capabilities: snap.Capabilities}, ctx.Err()
+			}
+			return snap, ctx.Err()
+		}
+		b.runtime = func(ctx context.Context) (app.RuntimeSnapshot, error) {
+			if err := waitForCapture(ctx, "watch"); err != nil {
+				return app.RuntimeSnapshot{}, err
+			}
+			snap, err := b.Snapshot(ctx)
+			state := "stopped"
+			if !snap.Installed {
+				state = "uninstalled"
+			} else if snap.Service.Active {
+				state = "ready"
+			}
+			return app.RuntimeSnapshot{State: state, Service: snap.Service, RunningVersion: snap.RunningVersion}, err
+		}
+	}
 	b.control = func(ctx context.Context, action string) error {
 		if action != "start" {
 			return errors.New("unexpected fixture service action")
 		}
-		if starts.Add(1) == 1 && scenario == "start-retry" {
+		attempt := starts.Add(1)
+		if scenario == "start-port" {
+			return &app.StartPortConflict{CurrentPort: 7897, SuggestedPort: 7898,
+				Err: diagnostic.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", "tcp", "127.0.0.1:7897")}
+		}
+		if attempt == 1 && scenario == "start-retry" {
 			return errors.New("fixture listener occupied")
 		}
 		if err := waitForCapture(ctx, "start"); err != nil {
@@ -353,6 +401,20 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		snap := *b.observation.Load()
 		snap.Service.Active, snap.Service.State = true, "active"
 		snap.Service.PID, snap.RunningVersion = 42, snap.Version
+		b.observation.Store(&snap)
+		return nil
+	}
+	b.createProfile = func(ctx context.Context, draft app.ProfileDraft) error {
+		imports.Add(1)
+		snap := *b.observation.Load()
+		if !snap.Installed || snap.Service.Active || draft.Address != "/tmp/onboarding-subscription.yaml" {
+			return errors.New("fixture expected a local subscription and an installed, stopped core")
+		}
+		if err := waitForCapture(ctx, "import"); err != nil {
+			return err
+		}
+		snap.Profiles = []string{"first"}
+		snap.ProfileDetails = []app.ProfileInfo{{ID: "first", Name: "First subscription"}}
 		b.observation.Store(&snap)
 		return nil
 	}
@@ -371,24 +433,45 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		if channel != mihomo.ChannelStable {
 			return app.CoreUpdateCheck{}, errors.New("fixture expected stable channel")
 		}
-		if scenario == "check-local" || (scenario == "check-retry" && attempt == 1) {
+		if scenario == "check-local" || scenario == "pinned" || (scenario == "check-retry" && attempt == 1) {
 			return app.CoreUpdateCheck{}, errors.New("Fixture version check failed while reading release metadata. Retry when the test mirror publishes its manifest.")
 		}
 		return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: channel, Status: mihomo.UpdateNotInstalled, CheckedAt: time.Now()}, nil
 	}
 	b.resolve = func(ctx context.Context, version string, _ downloadnet.Config) (mihomo.Release, error) {
-		resolves.Add(1)
-		if version != "v1.19.33" {
-			return mihomo.Release{}, errors.New("fixture expected the checked version")
+		if resolves.Add(1) == 1 && scenario == "resolve-retry" {
+			return mihomo.Release{}, errors.New("fixture resolve failed")
 		}
-		return testRelease(), ctx.Err()
+		release := testRelease()
+		if scenario == "pinned" {
+			release.Version = "v1.19.32"
+		}
+		if version != release.Version {
+			return mihomo.Release{}, errors.New("fixture expected the selected version")
+		}
+		return release, ctx.Err()
 	}
 	b.prepare = func(ctx context.Context, release mihomo.Release, local string, _ bool) (app.InstallPlan, error) {
-		prepares.Add(1)
+		attempt := prepares.Add(1)
+		if scenario == "local-retry" {
+			if local != "/opt/mihomo" {
+				return app.InstallPlan{}, errors.New("fixture local path changed")
+			}
+			release = testRelease()
+		}
+		if attempt == 1 && (scenario == "prepare-retry" || scenario == "local-retry") {
+			return app.InstallPlan{}, errors.New("fixture prepare failed")
+		}
 		return app.InstallPlan{Release: release, Local: local, ActualPath: "/tmp/fixture/mihomo", Operation: "install"}, ctx.Err()
 	}
 	b.install = func(ctx context.Context, plan app.InstallPlan, _ downloadnet.Config, progress func(mihomo.Progress)) (app.InstallResult, error) {
 		attempt := installs.Add(1)
+		installed := onboardingDefaultSnapshot()
+		installed.Version = plan.Release.Version
+		if plan.Local != "" {
+			b.observation.Store(&installed)
+			return app.InstallResult{InstalledVersion: installed.Version, Operation: plan.Operation}, ctx.Err()
+		}
 		received := int64(12 << 20)
 		if scenario == "restart" && attempt == 2 {
 			received = 1 << 20
@@ -407,7 +490,16 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 					return app.InstallResult{}, err
 				}
 			}
-			progress(mihomo.Progress{Stage: "deploy", Detail: "Validating configuration and committing the staged installation"})
+			if scenario == "phases" {
+				for _, stage := range []string{"extract", "verify", "deploy"} {
+					progress(mihomo.Progress{Stage: stage})
+					if err := waitForCapture(ctx, stage); err != nil {
+						return app.InstallResult{}, err
+					}
+				}
+			} else {
+				progress(mihomo.Progress{Stage: "deploy", Detail: "Validating configuration and committing the staged installation"})
+			}
 			progress(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 3 << 20, Total: 4 << 20, BytesPerSecond: 1 << 20})
 			if scenario == "geo-cancel" {
 				progress(mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", Downloaded: 728 << 10, Total: 16 << 20, BytesPerSecond: 1 << 20})
@@ -418,7 +510,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 				if err := waitForCapture(ctx, "sample"); err != nil {
 					return app.InstallResult{}, err
 				}
-				progress(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 4 << 20, Total: 4 << 20, FileStatus: mihomo.FileComplete})
+				progress(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 4 << 20, Total: 4 << 20, FileStatus: mihomo.FileStaged})
 				site := mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 2 << 20, Total: 8 << 20, BytesPerSecond: 16 << 10}
 				ticker := time.NewTicker(time.Second)
 				defer ticker.Stop()
@@ -446,6 +538,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 				}
 				geo.Cancelled = true
 			} else {
+				var staged []mihomo.Progress
 				finish := func(name string) {
 					if scenario == "partial" && name == "GeoSite.dat" {
 						progress(mihomo.Progress{Stage: "geodata", Detail: name, Downloaded: 2 << 20, Total: 8 << 20, FileStatus: mihomo.FileTimedOut})
@@ -456,8 +549,9 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 					if name == "GeoSite.dat" {
 						size = 8 << 20
 					}
-					progress(mihomo.Progress{Stage: "geodata", Detail: name, Downloaded: size, Total: size, FileStatus: mihomo.FileComplete})
-					geo.Prepared = append(geo.Prepared, name)
+					file := mihomo.Progress{Stage: "geodata", Detail: name, Downloaded: size, Total: size, FileStatus: mihomo.FileStaged}
+					staged = append(staged, file)
+					progress(file)
 				}
 				var remaining []string
 				for _, name := range app.DefaultGeoFiles() {
@@ -476,9 +570,27 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 				for _, name := range remaining {
 					finish(name)
 				}
+				if scenario == "success" || scenario == "partial" || scenario == "publish-fail" {
+					if err := waitForCapture(ctx, "publish"); err != nil {
+						return app.InstallResult{}, err
+					}
+				}
+				for _, file := range staged {
+					if scenario == "publish-fail" {
+						file.FileStatus = mihomo.FileFailed
+						geo.Failed = append(geo.Failed, file.Detail)
+					} else {
+						file.FileStatus = mihomo.FileComplete
+						geo.Prepared = append(geo.Prepared, file.Detail)
+					}
+					progress(file)
+				}
+				if scenario == "publish-fail" {
+					geo.Diagnostic = diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile; retry the operation")
+					geo.Warning = geo.Diagnostic.Error()
+				}
 			}
-			snap := onboardingDefaultSnapshot()
-			b.observation.Store(&snap)
+			b.observation.Store(&installed)
 			return app.InstallResult{InstalledVersion: plan.Release.Version, Operation: "install",
 				GeoData: geo}, nil
 		}
@@ -490,7 +602,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 	if err := Run(context.Background(), b, language); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(map[string]int32{"checks": checks.Load(), "resolves": resolves.Load(), "prepares": prepares.Load(), "installs": installs.Load(), "starts": starts.Load()})
+	raw, _ := json.Marshal(map[string]int32{"checks": checks.Load(), "resolves": resolves.Load(), "prepares": prepares.Load(), "installs": installs.Load(), "starts": starts.Load(), "imports": imports.Load()})
 	if err := os.WriteFile(report, raw, 0600); err != nil {
 		t.Fatal(err)
 	}

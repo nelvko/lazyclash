@@ -1,8 +1,11 @@
 """Commands targeting an E2E harness's private ordinary-user instance."""
+from contextlib import contextmanager
 from http.client import HTTPConnection
+import json
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 
 
@@ -37,6 +40,23 @@ class UserInstance:
     def product(self, *arguments):
         return ["/usr/bin/env", "LAZYCLASH_HOME=" + str(self.home),
                 "LAZYCLASH_SERVICE=" + self.name, str(self.binary), *arguments]
+
+    @contextmanager
+    def stopped_core(self, mihomo_bin):
+        """Install a local Mihomo in this fresh test instance and remove it on exit."""
+        if not sys.platform.startswith("linux") or not mihomo_bin:
+            raise ValueError("subscription PTY checks require Linux and --mihomo-bin")
+        if (self.home / "installation").exists():
+            raise ValueError("subscription PTY checks require a fresh instance")
+        result = subprocess.check_output(self.product("install", "--bin", str(Path(mihomo_bin).resolve())))
+        if json.loads(result)["Operation"] != "install":
+            raise RuntimeError("expected a new dedicated installation")
+        try:
+            status = json.loads(subprocess.check_output(self.product("status", "--json")))
+            assert status["Installed"] and not status["Service"]["Active"] and not status["Applied"]
+            yield status
+        finally:
+            subprocess.run(self.product("uninstall"), check=True)
 
     def fixture(self, *arguments):
         binary = self.binary.with_name("lazyclash-fixture")

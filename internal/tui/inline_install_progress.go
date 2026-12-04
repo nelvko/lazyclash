@@ -170,17 +170,22 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 		switch {
 		case final != "":
 			outcome = final
-		case geo.Cancelled && (outcome == "" || outcome == mihomo.FileComplete):
+		case geo.Cancelled && (outcome == "" || outcome == mihomo.FileStaged || outcome == mihomo.FileComplete):
 			outcome = mihomo.FileCancelled
-		case outcome == mihomo.FileComplete:
+		case outcome == mihomo.FileStaged || outcome == mihomo.FileComplete:
 			// Transfer finished, but publication did not confirm this asset.
 			row.state = m.tr("dashboard.setup.transferNotReady")
 			return row
 		}
 	}
 	switch outcome {
-	case mihomo.FileComplete:
-		row.state, row.stateColor, row.fraction, row.ready = "✓", success, 1, true
+	case mihomo.FileStaged, mihomo.FileComplete:
+		row.fraction = 1
+		if outcome == mihomo.FileComplete {
+			row.state, row.stateColor, row.ready = "✓", success, true
+		} else {
+			row.state = m.tr("dashboard.setup.transferStaged")
+		}
 		if row.size != "" {
 			row.size = m.wizardByteSize(max(total, f.Downloaded))
 		}
@@ -252,27 +257,30 @@ const (
 
 type installTransferGrid struct {
 	nameWidth, stateWidth, sizeWidth, rateWidth int
-	narrow, inlineETA                           bool
+	narrow, remote                              bool
+	etaWidth                                    int
 	bar                                         progress.Model
 }
 
-func newInstallTransferGrid(d *inlineInstallDocument, rows []installTransferRow, downloading bool) installTransferGrid {
-	g := installTransferGrid{nameWidth: 12, stateWidth: 6, sizeWidth: 21, rateWidth: 12}
-	etaWidth := ansi.StringWidth(d.model.tr("dashboard.setup.etaMinutes", 999))
+func newInstallTransferGrid(d *inlineInstallDocument, rows []installTransferRow, remote bool) installTransferGrid {
+	// Size the grid for all phases, including the result. Live values change
+	// cell contents, never the track width or the choice of stacked layout.
+	g := installTransferGrid{
+		nameWidth: 12, sizeWidth: len("1023.9 KiB / 1023.9 MiB"), rateWidth: len("1023.9 KiB/s"),
+		stateWidth: max(6, ansi.StringWidth(d.model.tr("dashboard.setup.interrupted")),
+			ansi.StringWidth(d.model.tr("dashboard.setup.notStarted"))),
+		remote: remote,
+	}
 	for _, r := range rows {
 		g.nameWidth = max(g.nameWidth, ansi.StringWidth(r.name))
-		g.stateWidth = max(g.stateWidth, ansi.StringWidth(r.state))
-		g.sizeWidth = max(g.sizeWidth, ansi.StringWidth(r.size))
-		g.rateWidth = max(g.rateWidth, ansi.StringWidth(r.rate))
-		etaWidth = max(etaWidth, ansi.StringWidth(r.eta))
 	}
 	contentWidth := d.width - len(installFileIndent)
 	barWidth := contentWidth - g.nameWidth - g.stateWidth - g.sizeWidth - 3*len(installColumnGap)
-	if downloading {
-		// Reserve the columns before the first speed sample so all tracks stay aligned.
+	if remote {
 		barWidth -= len(installColumnGap) + g.rateWidth
+		etaWidth := ansi.StringWidth(d.model.tr("dashboard.setup.etaMinutes", 999))
 		if barWidth-etaWidth-len(installColumnGap) >= 16 {
-			g.inlineETA = true
+			g.etaWidth = etaWidth
 			barWidth -= len(installColumnGap) + etaWidth
 		}
 	}
@@ -296,14 +304,14 @@ func (d *inlineInstallDocument) transferRow(g installTransferGrid, r installTran
 	width := max(1, d.width-len(installFileIndent))
 	detail := r.detail
 	if g.narrow {
-		if ansi.StringWidth(r.name)+1+ansi.StringWidth(status) > width {
+		if g.nameWidth+1+g.stateWidth > width {
 			d.fileLine(r.name, width, text)
 			d.fileLine(profileCardPair("", status, width), width, text)
 		} else {
 			d.fileLine(profileCardPair(r.name, status, width), width, text)
 		}
 		d.fileLine(meter, width, muted)
-		if r.size != "" {
+		if g.remote || r.size != "" {
 			d.fileLine(r.size, width, muted)
 		}
 		if r.rate != "" {
@@ -317,7 +325,7 @@ func (d *inlineInstallDocument) transferRow(g installTransferGrid, r installTran
 			strings.Repeat(" ", g.stateWidth-ansi.StringWidth(status)) + status
 		if r.rate != "" {
 			line += installColumnGap + themed(cellPad(r.size, g.sizeWidth), muted, panel, false) + installColumnGap
-			if r.eta != "" && g.inlineETA {
+			if r.eta != "" && ansi.StringWidth(r.eta) <= g.etaWidth {
 				line += themed(cellPad(r.rate, g.rateWidth)+installColumnGap+r.eta, muted, panel, false)
 			} else {
 				line += themed(r.rate, muted, panel, false)
@@ -329,19 +337,18 @@ func (d *inlineInstallDocument) transferRow(g installTransferGrid, r installTran
 		d.line(line, text)
 	}
 	if detail == "" {
+		if g.remote {
+			d.space()
+		}
 		return
 	}
 	if g.narrow {
 		d.fileLine(detail, width, r.detailColor)
 	} else {
-		for line := range strings.SplitSeq(wrapText(detail, width-g.nameWidth-len(installColumnGap)), "\n") {
-			d.line(profileCardPair("", line, d.width), r.detailColor)
-		}
+		d.line(profileCardPair("", detail, d.width), r.detailColor)
 	}
 }
 
 func (d *inlineInstallDocument) fileLine(value string, width int, color string) {
-	for line := range strings.SplitSeq(wrapText(value, width), "\n") {
-		d.line(installFileIndent+line, color)
-	}
+	d.line(installFileIndent+cellCrop(value, width), color)
 }

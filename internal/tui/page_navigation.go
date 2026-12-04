@@ -229,7 +229,7 @@ func (m *Model) enterContent() {
 	}
 	if m.page == "overview" && m.inlineInstallVisible() {
 		if m.completedInstall != nil {
-			remembered = "setup.start"
+			remembered = m.installResultFocus()
 		} else if m.wizard.step == stepConfirm && m.wizard.focus == "back" {
 			// Preflight may have discovered an existing core while the user was away.
 			remembered = "setup.back"
@@ -264,10 +264,12 @@ func (m *Model) enterContent() {
 			}
 			if m.inlineInstallVisible() {
 				chosen = "setup.install"
-				if m.wizard.step == stepInstalling {
-					chosen = "setup.cancel"
+				if m.wizard.step == stepVersion && m.installPlatformUnavailable() {
+					chosen = "content"
+				} else if m.wizard.step == stepInstalling {
+					chosen, m.scroll = "content", 0
 				} else if m.wizard.step == stepResult {
-					chosen = "setup.start"
+					chosen = m.installResultFocus()
 					if m.wizard.err != "" {
 						chosen = "setup.retry"
 					}
@@ -294,6 +296,9 @@ func (m *Model) enterContent() {
 			profiles := m.profiles()
 			if len(profiles) == 0 && m.snapshotReady {
 				chosen = "profiles.create"
+				if m.profilesNeedCore() {
+					chosen = m.profileInstallFocus()
+				}
 				break
 			}
 			for i, name := range profiles {
@@ -557,11 +562,11 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 		return false
 	}
 	if m.focus == "content" {
-		if m.page == "proxies" || m.page == "rules" || m.page == "connections" {
+		if g.x == 0 || m.page == "proxies" || m.page == "rules" || m.page == "connections" {
 			return
 		}
 		rows := strings.Split(m.screen, "\n")
-		x := max(0, g.x-1)
+		x := g.x - 1
 		if !covered(x, g.y) {
 			putRows(rows, x, g.y, themed("›", focus, bg, false), m.width)
 		}

@@ -1,16 +1,13 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 func TestStoppedCoreStartRejectsMixedUDPConflict(t *testing.T) {
@@ -30,39 +27,104 @@ func TestStoppedCoreStartRejectsMixedUDPConflict(t *testing.T) {
 	}
 	defer listener.Close()
 	before, _ := installationTree(filepath.Join(a.Home, "installation"))
-	if err := a.Control(t.Context(), "start"); err == nil || !strings.Contains(err.Error(), "udp port") {
+	var conflict *StartPortConflict
+	if err := a.Control(t.Context(), "start"); !errors.As(err, &conflict) || conflict.CurrentPort != ports.MixedPort ||
+		conflict.SuggestedPort == 0 || conflict.SuggestedPort == ports.MixedPort || !strings.Contains(err.Error(), "udp port") {
 		t.Fatal("start ignored a UDP-only proxy-port conflict", err)
 	}
 	after, _ := installationTree(filepath.Join(a.Home, "installation"))
 	if svc.active || len(svc.actions) != 0 || !maps.Equal(before, after) {
 		t.Fatal("conflicting start modified installation or reached the service action")
 	}
-}
 
-func TestUDPConflictAllowsStoppedInstallationWithWarning(t *testing.T) {
-	a, svc := testApp(t)
-	ports := availableSettings(t)
-	listener, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", ports.MixedPort))
+	// Another process takes the offered candidate before the user accepts it.
+	occupied, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", conflict.SuggestedPort))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
-	// Map the installer's default-port probe to temporary ports so this test
-	// never reserves or depends on a developer's normal proxy listeners.
-	probe := manifest{Controller: fmt.Sprintf("127.0.0.1:%d", ports.ControllerPort), Port: ports.MixedPort}
-	a.CheckPorts = func(string, int) error { return (&App{}).checkPorts(probe) }
-	local := filepath.Join(t.TempDir(), "mihomo")
-	if err := os.WriteFile(local, []byte("fixture engine"), 0700); err != nil {
+	defer occupied.Close()
+	var replacement *StartPortConflict
+	if err := a.StartWithPort(t.Context(), conflict, conflict.SuggestedPort); !errors.As(err, &replacement) ||
+		replacement.CurrentPort != conflict.SuggestedPort || replacement.SuggestedPort == conflict.SuggestedPort {
+		t.Fatal("stale suggestion did not return a new choice", err)
+	}
+	settings, err := a.GetRuntimeSettings(t.Context())
+	if err != nil || settings.MixedPort != ports.MixedPort || svc.active {
+		t.Fatal("lost the original stopped state after a candidate was taken", settings.MixedPort, err)
+	}
+	if err := a.StartWithPort(t.Context(), replacement, replacement.SuggestedPort); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{}, local, false)
-	if err != nil || plan.BlockedReason != "" || !strings.Contains(strings.Join(plan.Warnings, " "), "change ports in Settings") {
-		t.Fatalf("UDP conflict prevented stopped installation or lost its warning: %+v %v", plan, err)
+	settings, err = a.GetRuntimeSettings(t.Context())
+	if err != nil || settings.MixedPort != replacement.SuggestedPort || !svc.active || len(svc.actions) != 1 || svc.actions[0] != "start" {
+		t.Fatal("confirmed choice was not saved and started exactly once", settings.MixedPort, svc.actions, err)
 	}
-	if _, err := a.InstallCore(t.Context(), plan, downloadnet.Config{}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if svc.active || len(svc.actions) != 0 {
-		t.Fatal("installation started or stopped a service")
+}
+
+func TestManualStartPortHonorsStoppedInstallationReview(t *testing.T) {
+	for _, change := range []string{"manual", "external start", "new generation", "controller conflict"} {
+		t.Run(change, func(t *testing.T) {
+			a, svc := installedApp(t)
+			ports := availableSettings(t)
+			plan, err := a.PrepareRuntimeSettings(t.Context(), ports)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.ApplyRuntimeSettings(t.Context(), plan); err != nil {
+				t.Fatal(err)
+			}
+			a.CheckPorts = nil
+			busy := ports.MixedPort
+			if change == "controller conflict" {
+				busy = ports.ControllerPort
+			}
+			blocker, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", busy))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer blocker.Close()
+			var conflict *StartPortConflict
+			err = a.Control(t.Context(), "start")
+			if change == "controller conflict" {
+				if err == nil || errors.As(err, &conflict) || svc.active {
+					t.Fatal("non-mixed listener produced a mixed port suggestion", err)
+				}
+				return
+			}
+			if !errors.As(err, &conflict) {
+				t.Fatal("expected a mixed-port choice", err)
+			}
+			selected := availableSettings(t).MixedPort
+			wantPort := ports.MixedPort
+			switch change {
+			case "external start":
+				svc.active = true
+			case "new generation":
+				next := ports
+				next.MixedPort = selected
+				edit, err := a.PrepareRuntimeSettings(t.Context(), next)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := a.ApplyRuntimeSettings(t.Context(), edit); err != nil {
+					t.Fatal(err)
+				}
+				wantPort = selected
+				selected = availableSettings(t).MixedPort
+			}
+			err = a.StartWithPort(t.Context(), conflict, selected)
+			if change == "manual" {
+				wantPort = selected
+				if err != nil || !svc.active || len(svc.actions) != 1 || svc.actions[0] != "start" {
+					t.Fatal("manual choice did not start the instance", err, svc.actions)
+				}
+			} else if err == nil || len(svc.actions) != 0 {
+				t.Fatal("superseded review touched the instance", err, svc.actions)
+			}
+			actual, err := a.GetRuntimeSettings(t.Context())
+			if err != nil || actual.MixedPort != wantPort {
+				t.Fatal("unexpected saved mixed port", actual.MixedPort, wantPort, err)
+			}
+		})
 	}
 }

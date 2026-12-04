@@ -137,14 +137,14 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 }
 
 func TestProfileImportRejectsDanglingRoutingBeforeSaving(t *testing.T) {
-	a, svc := testApp(t)
+	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "invalid.yaml")
 	write(t, path, []byte("proxies: [{name: node, type: direct}]\nproxy-groups: [{name: supplier, type: select, proxies: [absent]}]\nrules: ['MATCH,supplier']\n"))
 	if err := a.AddSubscription(t.Context(), "invalid", path); err == nil {
 		t.Fatal("profile accepted a dangling outbound")
 	}
 	assertLibraryEntryMissing(t, a, "invalid")
-	if svc.installs != 0 || len(svc.actions) != 0 {
+	if svc.installs != 1 || len(svc.actions) != 0 {
 		t.Fatal("rejected import affected the service")
 	}
 }

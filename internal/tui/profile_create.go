@@ -62,6 +62,9 @@ func (p *profileCreateState) effectiveUserAgent() string {
 }
 
 func (m *Model) openProfileCreate() tea.Cmd {
+	if m.profilesNeedCore() {
+		return nil
+	}
 	m.openProfileFields("profile-create", profileCreateSource)
 	m.profileCreate.name.Placeholder = m.tr("profiles.create_name_placeholder")
 	return textinput.Blink
@@ -149,11 +152,17 @@ func (p *profileCreateState) scrollBy(rows int) {
 
 func (m *Model) moveProfileField(delta int) {
 	order := m.profileFieldOrder()
+	if m.form == "profile-settings" && m.profilesNeedCore() {
+		order = order[slices.Index(order, profileCreateName):]
+	}
 	i := slices.Index(order, m.profileCreate.field)
 	m.profileCreateSetField(order[(i+delta+len(order))%len(order)])
 }
 
 func (m *Model) profileCreateSetField(field int) {
+	if m.profileSourceReadOnly(field) {
+		return
+	}
 	m.profileCreate.manualScroll = false
 	m.profileCreate.name.Blur()
 	m.profileCreate.description.Blur()
@@ -308,6 +317,10 @@ func (m *Model) submitProfileCreate() tea.Cmd {
 	}
 	if m.form == "profile-settings" {
 		return m.saveProfileSettings()
+	}
+	if m.profilesNeedCore() {
+		m.failure = m.tr("profiles.install_required")
+		return nil
 	}
 	draft := app.ProfileDraft{
 		Name:        strings.TrimSpace(m.profileCreate.name.Value()),

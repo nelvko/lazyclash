@@ -12,7 +12,7 @@ func dashboardTitle(o dashboardOptions, title, page string, width int) string {
 	if width <= 0 {
 		return ""
 	}
-	if dashboardGeometry(o).sidebar {
+	if dashboardGeometry(o).sidebar || o.Header.coreStatusInBody {
 		return cellCrop(title, width)
 	}
 	full, compact, color := headerCoreState(o)

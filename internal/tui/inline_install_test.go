@@ -201,12 +201,8 @@ func TestInlinePendingQueryDoesNotTrapAlternativeSetupShortcuts(t *testing.T) {
 			}
 			switch shortcut {
 			case "a":
-				if m.form != "source" || m.busy {
-					t.Fatal("pending query swallowed the import shortcut")
-				}
-				m, _ = update(m, special(tea.KeyEscape))
-				if !hasAction(m.contentTargets(), "setup.resolve") || m.inlineCanInstall() {
-					t.Fatal("returning from import left no action to resume the cancelled check")
+				if m.page != "profiles" || m.focus != "profiles.install" || m.form != "" || m.busy {
+					t.Fatal("import shortcut did not open the installation guidance")
 				}
 			case "n":
 				if !m.wizard.networkOpen || m.busy {
@@ -261,7 +257,7 @@ func TestInlineInstallKeepsResultUntilUserReturnsToOverview(t *testing.T) {
 		t.Fatal("background installation started the core or changed the current page")
 	}
 	m, _ = update(m, key("1"))
-	if !m.inlineInstallVisible() || m.focus != "setup.start" || hasAction(m.contentTargets(), "core.toggle") {
+	if !m.inlineInstallVisible() || m.focus != "setup.import" || hasAction(m.contentTargets(), "core.toggle") {
 		t.Fatal("returning to the overview lost the pending install result")
 	}
 	m, _ = update(m, resultMsg{id: m.id, hasSnapshot: true, snapshot: b.snapshot})
@@ -480,6 +476,22 @@ func TestInlineCancelWaitsForCleanupAndKeepsNavigation(t *testing.T) {
 	}
 }
 
+func TestInlineInstallCancelRequiresFreshActivation(t *testing.T) {
+	m := ready(&fakeBackend{})
+	ctx := m.newJob("install")
+	m.wizard.step, m.focus = stepInstalling, "setup.cancel"
+	for _, code := range []rune{tea.KeyEnter, tea.KeySpace} {
+		m, _ = update(m, tea.KeyPressMsg{Code: code, IsRepeat: true})
+		if ctx.Err() != nil || m.wizard.cancelling {
+			t.Fatal("repeating the activation key cancelled the installation")
+		}
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if ctx.Err() == nil || !m.wizard.cancelling {
+		t.Fatal("a fresh Enter on the cancel button did not cancel")
+	}
+}
+
 func TestDownloadEditorResumesInterruptedVersionQueryWithCommittedRoute(t *testing.T) {
 	for _, save := range []bool{false, true} {
 		t.Run(fmt.Sprintf("save=%v", save), func(t *testing.T) {
@@ -595,18 +607,22 @@ func TestInlineDownloadMethodChangeInvalidatesPendingInstallation(t *testing.T) 
 	}
 }
 
-func TestInlineSuccessfulInstallFocusesStart(t *testing.T) {
+func TestInlineSuccessfulInstallFocusesSubscriptionImport(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.wizard.step, m.focus = stepInstalling, "setup.cancel"
 	snapshot := onboardingDefaultSnapshot()
 	m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: snapshot, result: app.InstallResult{InstalledVersion: snapshot.Version}})
 	targets := m.contentTargets()
-	if m.focus != "setup.start" || len(targets) != 2 || targets[0].ID != "setup.done" || targets[1].ID != "setup.start" || m.snapshot.Service.Active {
+	if m.focus != "setup.import" || len(targets) != 3 || targets[0].ID != "setup.done" || targets[1].ID != "setup.start" || targets[2].ID != "setup.import" || m.snapshot.Service.Active {
 		t.Fatalf("successful installation offered unexpected focus or actions: %s %+v", m.focus, targets)
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
-	if m.busy || !m.inlineInstallVisible() {
-		t.Fatal("a held key activated the newly focused Start button")
+	if m.busy || m.page != "overview" || !m.inlineInstallVisible() {
+		t.Fatal("a held key activated the newly focused import button")
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.focus != "setup.start" {
+		t.Fatalf("Shift+Tab from Import focused %q", m.focus)
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if m.focus != "setup.done" {
@@ -619,6 +635,42 @@ func TestInlineSuccessfulInstallFocusesStart(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.wizard.step != stepResult || !m.inlineInstallVisible() {
 		t.Fatal("leaving the content area dismissed the install result")
+	}
+}
+
+func TestInlineInstallResultImportsThroughProfileToolbar(t *testing.T) {
+	const source = "/tmp/onboarding.yaml"
+	for _, mouse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mouse=%t", mouse), func(t *testing.T) {
+			var drafts []app.ProfileDraft
+			b := &fakeBackend{createProfile: func(_ context.Context, draft app.ProfileDraft) error {
+				drafts = append(drafts, draft)
+				return nil
+			}, control: func(context.Context, string) error {
+				t.Fatal("import attempted to control the core")
+				return nil
+			}}
+			m := ready(b)
+			m.width, m.height = 80, 24
+			m.wizard.step, m.focus = stepInstalling, "content"
+			b.snapshot = onboardingDefaultSnapshot()
+			m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: b.snapshot,
+				result: app.InstallResult{InstalledVersion: b.snapshot.Version}})
+			if mouse {
+				m, _ = click(m, findTarget(t, m, "setup.import"))
+			} else {
+				m, _ = update(m, special(tea.KeyEnter))
+			}
+			if m.page != "profiles" || m.focus != "profiles.url" || !m.profilesUI.editing || !m.profilesUI.url.Focused() || len(drafts) != 0 {
+				t.Fatalf("import did not open the subscription input: %s %s", m.page, m.focus)
+			}
+			m, _ = update(m, tea.PasteMsg{Content: source})
+			m, cmd := update(m, special(tea.KeyEnter))
+			m = finishProfileJob(t, m, cmd)
+			if len(drafts) != 1 || drafts[0].Address != source || m.snapshot.Service.Active || m.completedInstall != nil {
+				t.Fatalf("unexpected subscription result: drafts=%v, service=%+v", drafts, m.snapshot.Service)
+			}
+		})
 	}
 }
 
@@ -683,7 +735,7 @@ func TestInlineCommittedInstallRemainsAcknowledgableAfterRefreshFailure(t *testi
 	cmds := commandBatch(t, m.runCoreInstall())
 	m, _ = update(m, cmds[0]())
 	body, controls := m.inlineInstallBody(110)
-	if m.completedInstall == nil || !m.snapshotStale || len(controls) != 2 || controls[0].ID != "setup.done" || controls[1].ID != "setup.start" ||
+	if m.completedInstall == nil || !m.snapshotStale || len(controls) != 2 || controls[0].ID != "setup.done" || controls[1].ID != "setup.refresh" ||
 		m.completedInstall.result.InstalledVersion != "v1.19.33" || !strings.Contains(ansi.Strip(body), m.tr("dashboard.setup.refreshFailed")) {
 		t.Fatalf("refresh error hid the committed install or exposed a retry: %s", ansi.Strip(body))
 	}
@@ -698,16 +750,75 @@ func TestInlineCommittedInstallRemainsAcknowledgableAfterRefreshFailure(t *testi
 		b.snapshotErr = errors.New("fixture service snapshot unavailable")
 		return ctx.Err()
 	}
-	m, cmd := click(m, findTarget(t, m, "setup.start"))
+	if m.inlineInstallActivate("setup.start") != nil || m.inlineInstallActivate("setup.import") != nil || m.page != "overview" {
+		t.Fatal("an unconfirmed installation accepted start or import")
+	}
+	m, cmd := click(m, findTarget(t, m, "setup.refresh"))
+	m, _ = update(m, inlineOperationMsg(t, cmd))
+	if starts != 0 || strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.setup.refreshFailed")) || !hasAction(m.contentTargets(), "setup.start") {
+		t.Fatal("refresh did not restore the stopped result and clear the old warning")
+	}
+	m, cmd = click(m, findTarget(t, m, "setup.start"))
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if starts != 1 || !m.inlineInstallVisible() || !m.snapshotStale {
 		t.Fatal("the result was dismissed before actual service state could be confirmed")
 	}
 	b.snapshotErr = nil
-	m, cmd = click(m, findTarget(t, m, "setup.start"))
+	m, cmd = click(m, findTarget(t, m, "setup.refresh"))
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if starts != 1 || !m.snapshot.Service.Active || m.inlineInstallVisible() {
-		t.Fatal("retry did not observe the running core without another service operation")
+	if starts != 1 || !m.snapshot.Service.Active || m.completedInstall == nil || len(m.contentTargets()) != 2 || !hasAction(m.contentTargets(), "setup.done") || !hasAction(m.contentTargets(), "setup.import") || m.completedInstall.startError != "" {
+		t.Fatal("refresh did not retain the completed record and confirm the running core without starting it again")
+	}
+}
+
+func TestInlineInstallResultFollowsExternalServiceChanges(t *testing.T) {
+	b := &fakeBackend{}
+	m := ready(b)
+	m.width, m.height = 120, 32
+	m.wizard.step, m.focus = stepInstalling, "content"
+	b.snapshot = onboardingDefaultSnapshot()
+	m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: b.snapshot,
+		result: app.InstallResult{InstalledVersion: b.snapshot.Version}})
+
+	// The process watcher may confirm a start before the full refresh returns.
+	active := b.snapshot.Service
+	active.State, active.Active = "active", true
+	m, _ = update(m, runtimeResultMsg{generation: m.runtime.generation, events: []app.RuntimeEvent{{
+		Source: app.RuntimeStatus, Instance: 1, Snapshot: app.RuntimeSnapshot{State: "ready", Service: active},
+	}}})
+	if m.focus != "setup.import" || hasAction(m.contentTargets(), "setup.start") || m.completedInstall == nil {
+		t.Fatal("the running result kept the stale start action or discarded the installation record")
+	}
+	if m.inlineInstallActivate("setup.start") != nil {
+		t.Fatal("a stale Start target launched a control task")
+	}
+	body, _ := m.inlineInstallBody(112)
+	if !strings.Contains(ansi.Strip(body), m.tr("dashboard.status.running")) {
+		t.Fatal("the result header did not reflect the running service")
+	}
+	b.snapshot.ServiceObservedAt = time.Now()
+	m, _ = update(m, m.refreshCoreStatus()())
+	if m.focus != "setup.import" || !hasAction(m.contentTargets(), "setup.start") {
+		t.Fatal("the stopped service did not regain Start or moved focus off the user's control")
+	}
+	for _, state := range []string{"activating", "unknown"} {
+		b.snapshot.Service.State, b.snapshot.ServiceObservedAt = state, time.Now()
+		m, _ = update(m, m.refreshCoreStatus()())
+		controls := m.contentTargets()
+		if hasAction(controls, "setup.start") || hasAction(controls, "setup.refresh") != (state == "unknown") {
+			t.Fatalf("result actions do not match service state %s: %+v", state, controls)
+		}
+	}
+
+	m, _ = update(m, key("3"))
+	b.snapshot = app.Snapshot{ServiceObservedAt: time.Now()}
+	m, _ = update(m, m.refreshCoreStatus()())
+	if m.page != "profiles" || m.completedInstall != nil {
+		t.Fatal("confirmed external uninstall retained a historical result or switched pages")
+	}
+	m, _ = click(m, findTarget(t, m, "profiles.install"))
+	if m.page != "overview" || m.wizard.step != stepVersion || !m.wizard.inline || hasAction(m.contentTargets(), "setup.start") {
+		t.Fatal("the subscription installation shortcut returned to the historical result")
 	}
 }
 
@@ -756,7 +867,7 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 			}
 			m, _ = update(m, key("1"))
 			body, controls := m.inlineInstallBody(dashboardBodyWidth(m.dashboardOptions()))
-			if !m.inlineInstallVisible() || len(controls) != 2 || controls[0].ID != "setup.done" || controls[1].ID != "setup.start" || m.focus != "setup.start" ||
+			if !m.inlineInstallVisible() || len(controls) != 3 || controls[0].ID != "setup.done" || controls[1].ID != "setup.start" || controls[2].ID != "setup.import" || m.focus != "setup.import" ||
 				m.completedInstall == nil || m.completedInstall.result.InstalledVersion != result.InstalledVersion ||
 				!strings.Contains(ansi.Strip(body), m.tr("dashboard.setup.installed")) || strings.Contains(ansi.Strip(body), saveError) {
 				t.Fatalf("settings replaced the pending installation result: %s", ansi.Strip(body))

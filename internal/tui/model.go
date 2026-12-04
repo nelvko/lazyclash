@@ -64,6 +64,7 @@ type Backend interface {
 	SetProfileOverrides(context.Context, string, []byte) error
 	Apply(context.Context, string) error
 	Control(context.Context, string) error
+	StartWithPort(context.Context, *app.StartPortConflict, int) error
 	Select(context.Context, string, string) error
 	StreamRuntime(context.Context, func(app.RuntimeEvent)) error
 	CloseObservedConnection(context.Context, string, time.Time) error
@@ -408,6 +409,10 @@ func waitProgress(ctx context.Context, updates <-chan progressMsg) tea.Cmd {
 	}
 }
 func (m *Model) cancelTask(quit bool) {
+	if m.wizard.readingInstallStatus() && m.job == "install" {
+		m.quitting = m.quitting || quit
+		return
+	}
 	m.stopProviders()
 	m.stopProxyTests()
 	m.stopRules()
@@ -690,6 +695,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.logoIntro.used = true
 			}
 		}
+		startCancelled := m.opCtx != nil && m.opCtx.Err() != nil
 		if !m.snapshotReady && v.snapshotErr != nil {
 			m.snapshotReadError = v.snapshotErr
 		}
@@ -768,7 +774,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.failure = ""
 		}
 		m.finishProfileSelection(v)
-		m.finishInstallStart(v)
+		if !m.handleStartPortResult(v, startCancelled) {
+			m.finishInstallStart(v)
+		}
 		if m.quitting && !m.keyHints.pending {
 			return m, tea.Quit
 		}
@@ -811,12 +819,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	case nextProgressMsg:
-		if v.id == m.id && m.busy {
+		if v.id == m.id && m.job == "install" {
 			m.wizard.progress = v.progress
 			m.wizard.transfers = v.transfers
-			m.wizard.logs = append(m.wizard.logs, m.stageLabel(v.progress.Stage)+": "+clean(m.localizeDetail(v.progress.Detail)))
-			if len(m.wizard.logs) > 80 {
-				m.wizard.logs = m.wizard.logs[len(m.wizard.logs)-80:]
+			if m.wizard.readingInstallStatus() {
+				m.message = m.tr("dashboard.setup.readingStatus")
+				if m.page == "overview" && m.focus == "setup.cancel" {
+					m.focus = "content"
+				}
+			} else {
+				m.wizard.logs = append(m.wizard.logs, m.stageLabel(v.progress.Stage)+": "+clean(m.localizeDetail(v.progress.Detail)))
+				if len(m.wizard.logs) > 80 {
+					m.wizard.logs = m.wizard.logs[len(m.wizard.logs)-80:]
+				}
 			}
 			cmd = waitProgress(v.ctx, v.updates)
 		}
@@ -1136,7 +1151,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmd = m.manageGeo()
 				break
 			}
-			if (key == "enter" || key == "space" || key == " ") && m.focus == "key-hints.toggle" {
+			if (key == "enter" || key == "space" || key == " ") && (m.focus == "key-hints.toggle" || m.focus == "profiles.install") {
 				cmd = m.activateControl(m.focus, &v)
 				break
 			}
@@ -1312,6 +1327,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.logs.search, cmd = m.logs.search.Update(msg)
 		}
 	}
+	m.reconcileStartPort()
 	// Publish the preceding result before first-run setup can start its own job.
 	m.syncNotification()
 	inline := m.syncInlineInstall()
@@ -1412,6 +1428,11 @@ func (m *Model) openManagementWizard(local bool) tea.Cmd {
 	return nil
 }
 func (m *Model) openForm() tea.Cmd {
+	if m.profilesNeedCore() {
+		m.navigate("profiles")
+		m.focus = m.profileInstallFocus()
+		return nil
+	}
 	m.form = "source"
 	m.name = ""
 	m.input.Reset()
@@ -1470,6 +1491,10 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if key == "enter" {
+		if m.profilesNeedCore() {
+			m.failure = m.tr("profiles.install_required")
+			return nil
+		}
 		value := strings.TrimSpace(m.input.Value())
 		if value == "" {
 			m.failure = m.tr("model.value_required")
@@ -1601,8 +1626,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case "editor.configure":
 		return m.openEditorPreference()
 	case "card.profiles":
-		m.navigate("profiles")
-		return nil
+		return m.openProfileLibrary()
 	case "page.refresh":
 		if m.page == "profiles" && !m.busy && !m.quitting {
 			return m.refresh()
@@ -1969,8 +1993,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					m.focus = r.ID
 					return m.inlineInstallActivate(r.ID)
 				}
-				// The hint switch and tab strip stay interactive during background jobs.
-				if !m.busy || r.ID == "key-hints.toggle" || strings.HasPrefix(r.ID, "settings.tab.") {
+				if !m.busy || r.ID == "key-hints.toggle" || r.ID == "profiles.install" || strings.HasPrefix(r.ID, "settings.tab.") {
 					if r.ID == "logo" {
 						return m.startLogoPulse()
 					}
@@ -2033,6 +2056,12 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 		card := m.inlineInstallCard(*o, g.width)
 		o.Body, o.BodyTargets = strings.Join(card.lines, "\n"), card.targets
 		o.installClock = card.clock
+		if m.inlineInstallState().step == stepVersion && !m.inlineInstallCompact(g.width) {
+			// The padded card places its status on the second row. Keep a
+			// title badge when the user scrolls that row out of the viewport.
+			scroll := min(o.Scroll, max(0, len(card.lines)-g.height))
+			o.Header.coreStatusInBody = scroll <= 1
+		}
 		return
 	}
 	if m.page == "logs" && o.BodyTopRows > 0 {

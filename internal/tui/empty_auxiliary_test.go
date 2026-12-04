@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -80,7 +81,7 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 
 func TestEmptyProfilesKeepImportControlsAboveCenteredHint(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		m := ready(&fakeBackend{})
+		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 		m.page, m.width, m.height, m.locale = "profiles", 80, 24, i18n.New(language)
 		width := dashboardGeometry(m.dashboardOptions()).width
 		body, targets := m.profilesBody(width)

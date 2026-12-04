@@ -37,6 +37,25 @@ type profilesState struct {
 
 const profilePasteTimeout = 15 * time.Second
 
+func (m *Model) profilesNeedCore() bool {
+	return m.snapshotReady && !m.snapshotStale && !m.snapshot.Installed
+}
+
+func (m *Model) profileInstallFocus() string {
+	if m.installPlatformUnavailable() {
+		return "content"
+	}
+	return "profiles.install"
+}
+
+func profileDownloadControl(id string) bool {
+	switch id {
+	case "profiles.url", "profiles.url.clear", "profiles.url.paste", "profiles.add", "profiles.create", "profiles.update-all":
+		return true
+	}
+	return strings.HasPrefix(id, "profiles.refresh.") || strings.HasPrefix(id, "profiles.update.")
+}
+
 type profilePasteTimeoutMsg struct{ deadline time.Time }
 
 type profileExpiredMsg struct{}
@@ -169,6 +188,10 @@ func (p *profilesState) importSource() string {
 }
 
 func (m *Model) beginProfileURLImport() tea.Cmd {
+	if m.profilesNeedCore() {
+		m.focus = m.profileInstallFocus()
+		return nil
+	}
 	m.profilesUI.pasteDeadline = time.Time{}
 	m.profilesUI.pasteUnavailable = false
 	source := m.profilesUI.importSource()
@@ -227,6 +250,17 @@ func (m *Model) focusProfileControl(id string) {
 // library order. A stale numeric focus must never apply a different profile.
 func (m *Model) reconcileProfiles() {
 	m.reconcileProfileValidation()
+	if m.page == "profiles" && m.form == "" {
+		if m.profilesNeedCore() && profileDownloadControl(m.focus) {
+			m.focus, m.profilesUI.editing = m.profileInstallFocus(), false
+			m.profilesUI.url.Blur()
+		} else if !m.profilesNeedCore() && m.focus == "profiles.install" {
+			m.enterContent()
+		}
+	}
+	if m.profileSourceReadOnly(m.profileCreate.field) {
+		m.profileCreateSetField(profileCreateName)
+	}
 	if m.profilesUI.importSource() == "" {
 		if m.page == "profiles" && m.focus == "profiles.add" {
 			m.focus = "profiles.create"
@@ -282,7 +316,17 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		!strings.HasPrefix(id, "profile.overrides.") && !strings.HasPrefix(id, "profile.delete.") {
 		return false, nil
 	}
+	if id == "profiles.install" {
+		if m.page == "profiles" && m.profilesNeedCore() && !m.quitting {
+			m.navigate("overview")
+		}
+		return true, nil
+	}
 	if m.busy || m.quitting {
+		return true, nil
+	}
+	if m.profilesNeedCore() && profileDownloadControl(id) {
+		m.focus = m.profileInstallFocus()
 		return true, nil
 	}
 	if index, ok := profileActionIndex(id, "profiles.menu.", len(m.profiles())); ok {

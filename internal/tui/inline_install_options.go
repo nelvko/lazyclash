@@ -83,9 +83,6 @@ func (m *Model) applyInstallChoice(trigger, choice string) tea.Cmd {
 	}
 	m.focus = trigger
 	if w.specific {
-		if w.updateCheck.LatestVersion == "" {
-			cmd = m.checkInstallVersion()
-		}
 		m.focus, w.focus = "setup.version-input", "version-input"
 		w.version.Focus()
 	}
@@ -116,6 +113,15 @@ func (parent *inlineInstallDocument) installOptions(o dashboardOptions) {
 	m := parent.model
 	w := &m.wizard
 	d := inlineInstallDocument{model: m, width: min(parent.width, 47)}
+	if reason := installPlatformReason(m.snapshot, m.locale); reason != "" {
+		d.line(reason, warning)
+		parent.append(d.dashboardBlock)
+		return
+	}
+	if err := m.snapshot.ReleaseDownloadDiagnostic; err != nil {
+		d.line(m.localizeError(err), warning)
+		d.space()
+	}
 	release, platform := m.tr("dashboard.setup.release"), m.tr("dashboard.setup.platform")
 	manager, method := m.tr("dashboard.setup.manager"), m.tr("dashboard.setup.downloadMethod")
 	pathLabel, tag := m.tr("dashboard.setup.coreFile"), m.tr("dashboard.setup.tag")
@@ -154,7 +160,7 @@ func (parent *inlineInstallDocument) installOptions(o dashboardOptions) {
 	}
 
 	version := m.installDropdown("setup.version")
-	if w.more {
+	if w.more && m.snapshot.ReleaseDownloadDiagnostic == nil {
 		row(release, selector("setup.version", version))
 	} else {
 		value := version.label()
@@ -170,7 +176,7 @@ func (parent *inlineInstallDocument) installOptions(o dashboardOptions) {
 		}
 		row(release, readout(value))
 	}
-	if !w.localMode {
+	if !w.localMode && !w.specific {
 		pending := m.job == "check-update"
 		failed := w.failedKind == "install-check" && w.err != ""
 		if pending || failed {
@@ -257,6 +263,10 @@ func (parent *inlineInstallDocument) installOptions(o dashboardOptions) {
 	if w.localMode {
 		install = m.tr("dashboard.setup.installLocal")
 	}
-	d.actionFooter(wizardButton{"more", edit}, wizardButton{"install", install})
+	var actions []wizardButton
+	if m.snapshot.ReleaseDownloadDiagnostic == nil {
+		actions = append(actions, wizardButton{"more", edit})
+	}
+	d.actionFooter(append(actions, wizardButton{"install", install})...)
 	parent.append(d.dashboardBlock)
 }

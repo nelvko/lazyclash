@@ -49,7 +49,7 @@ func finishProfileJob(t *testing.T, m Model, cmd tea.Cmd) Model {
 
 func TestProfileSourceInputScrollsLongPathOnOneLine(t *testing.T) {
 	for _, width := range []int{160, 80, 60, 40} {
-		m := ready(&fakeBackend{})
+		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 		m.width, m.height = width, 24
 		m.page = "profiles"
 		m.activate("add")
@@ -65,7 +65,7 @@ func TestProfileSourceInputScrollsLongPathOnOneLine(t *testing.T) {
 
 func TestProfileCreateFormSubmitsRemoteMetadataAndClosesOnSuccess(t *testing.T) {
 	var got app.ProfileDraft
-	b := &fakeBackend{createProfile: func(_ context.Context, draft app.ProfileDraft) error {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(_ context.Context, draft app.ProfileDraft) error {
 		got = draft
 		return nil
 	}}
@@ -98,7 +98,7 @@ func TestProfileCreateFormSubmitsRemoteMetadataAndClosesOnSuccess(t *testing.T) 
 func TestProfileToolbarKeepsSourceForRetryAndClearsItAfterSuccess(t *testing.T) {
 	const source = "/tmp/example.yaml"
 	var drafts []app.ProfileDraft
-	m := profileInteractionsModel(&fakeBackend{createProfile: func(_ context.Context, draft app.ProfileDraft) error {
+	m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(_ context.Context, draft app.ProfileDraft) error {
 		drafts = append(drafts, draft)
 		if len(drafts) == 1 {
 			return errors.New("read failed")
@@ -125,7 +125,7 @@ func TestProfileToolbarKeepsSourceForRetryAndClearsItAfterSuccess(t *testing.T) 
 
 func TestProfileImportFeedbackUsesObservedInstallation(t *testing.T) {
 	for _, installed := range []bool{false, true} {
-		b := &fakeBackend{snapshot: app.Snapshot{Installed: !installed}}
+		b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
 		m := ready(b)
 		m.page = "profiles"
 		b.createProfile = func(context.Context, app.ProfileDraft) error {
@@ -145,7 +145,7 @@ func TestProfileImportFeedbackUsesObservedInstallation(t *testing.T) {
 }
 
 func TestProfileCreateFormRetainsDraftAfterFailure(t *testing.T) {
-	m := ready(&fakeBackend{createProfile: func(context.Context, app.ProfileDraft) error {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(context.Context, app.ProfileDraft) error {
 		return errors.New("create failed")
 	}})
 	m.page = "profiles"
@@ -163,7 +163,7 @@ func TestProfileCreateFormRetainsDraftAfterFailure(t *testing.T) {
 
 func TestProfileCreateFormButtonsUseModalHitTargets(t *testing.T) {
 	called := false
-	m := ready(&fakeBackend{createProfile: func(context.Context, app.ProfileDraft) error {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(context.Context, app.ProfileDraft) error {
 		called = true
 		return nil
 	}})

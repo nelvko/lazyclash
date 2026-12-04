@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Verify Dark theme rendering through an isolated, real controlling PTY.
 
-Requires an already built --binary (absolute path). It does not build, create a
-VM, install a core/service or change system network settings. First-run
-guidance may perform its automatic read-only stable-version check.
+Requires an already built --binary (absolute path). For notification tests, run
+on Linux with --mihomo-bin to install a stopped core in a temporary instance.
+First-run guidance may perform its automatic read-only stable-version check.
 Use --keep-artifacts with --output to export per-profile PTY captures and screen snapshots.
 Pass --notifications-only to exercise feedback, compact layouts and cancellation.
 Pass --colors-only to check the startup palette on the Overview screen.
@@ -292,10 +292,19 @@ def exercise_notifications(terminal, output, profile):
     click_close(terminal, close)
     terminal.wait_absent("Stop service")
     empty_shortcut(terminal, "Settings")
+    terminal.resize(120, 32)
+    terminal.key(b"s")
+    terminal.wait("Start service")  # The same failure can be shown again after closing.
+    terminal.key(b"\x0e")
+    terminal.wait("Notifications")
+    terminal.key(b"x")
+    terminal.wait_absent("Start service")
+    empty_shortcut(terminal, "General")
+
+
+def exercise_profile_forms(terminal, output, profile):
     terminal.key(b"3")
     terminal.wait("Profiles")
-
-    terminal.resize(120, 32)
     terminal.key(b"a")
     terminal.key(b"1243\r")
     validation = "subscription source must be"
@@ -310,13 +319,6 @@ def exercise_notifications(terminal, output, profile):
     terminal.key(b"7")
     terminal.wait("General")
     terminal.wait_absent(validation)
-    terminal.key(b"s")
-    terminal.wait("Start service")  # The same failure can be shown again after closing.
-    terminal.key(b"\x0e")
-    terminal.wait("Notifications")
-    terminal.key(b"x")
-    terminal.wait_absent("Start service")
-    empty_shortcut(terminal, "General")
 
     terminal.key(b"a")
     terminal.wait("Add subscription")
@@ -405,12 +407,15 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     terminal.wait("Update all:")
     terminal.key(b"7")
     terminal.wait("General")
+    # An installed core adds settings rows. Limit the viewport so the full
+    # batch result must expand, even if the underlying settings page is tall.
+    terminal.resize(160, 24)
     terminal.click_text("Details")
     terminal.wait_absent("Details")
     close, content = error_corner(terminal)
     if "Profiles updated: 0. Failed: 18" not in " ".join(" ".join(content).split()):
         raise AssertionError("Details lost the complete update result\n" + terminal.screen.text())
-    save_screen(terminal, output, profile, "notification-detail-160x45")
+    save_screen(terminal, output, profile, "notification-detail-160x24")
     terminal.key(b"\x1b[F")  # End
     terminal.wait("Lab-18")
     if terminal.screen.cells[close[1]][close[0]] != "×":
@@ -481,7 +486,7 @@ def exercise_network(terminal, output, profile):
     terminal.wait("Core Status")
 
 
-def exercise(binary, output, profile, notifications_only, colors_only):
+def exercise(binary, output, profile, notifications_only, colors_only, mihomo_bin):
     terminal = None
     with tempfile.TemporaryDirectory(prefix="lazyclash-theme-pty-") as temporary:
         home = Path(temporary) / "home"
@@ -513,9 +518,13 @@ def exercise(binary, output, profile, notifications_only, colors_only):
             else:
                 terminal.wait("General", after=mark)
                 exercise_notifications(terminal, output, profile)
-                exercise_profile_updates(terminal, output, profile, instance.fixture(), Path(temporary))
-                if not notifications_only:
-                    exercise_network(terminal, output, profile)
+                with instance.stopped_core(mihomo_bin):
+                    terminal.key(b"g")
+                    terminal.wait("Stopped")
+                    exercise_profile_forms(terminal, output, profile)
+                    exercise_profile_updates(terminal, output, profile, instance.fixture(), Path(temporary))
+                    if not notifications_only:
+                        exercise_network(terminal, output, profile)
             terminal.exit()
 
             raw = bytes(terminal.raw)
@@ -532,7 +541,7 @@ def exercise(binary, output, profile, notifications_only, colors_only):
                 if styled:
                     raise AssertionError("NO_COLOR run emitted SGR styling: " + repr(styled[:4]))
             if (home / "installation").exists() or (prefs.read_text() if prefs.exists() else None) != initial_prefs:
-                raise AssertionError("read-only theme exercise installed a core or changed preferences")
+                raise AssertionError("theme exercise left a core installed or changed preferences")
             return {"profile": profile, "status": "passed", "sizes": [(160, 45)] if colors_only else SIZES + [(40, 24), (40, 13)],
                     "notifications_only": notifications_only,
                     "rgb": bool(RGB.search(raw)), "indexed": bool(INDEXED.search(raw))}
@@ -547,6 +556,7 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True, help="Absolute path to an already built lazyclash")
+    parser.add_argument("--mihomo-bin", type=Path, help="Local Mihomo executable for notification tests on Linux")
     parser.add_argument("--profile", choices=("all", "truecolor", "termius", "256", "no-color"), default="all")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--notifications-only", action="store_true", help="Run just the notification checks through the product TUI")
@@ -557,9 +567,11 @@ def main():
 def run_suite(args, parser):
     if not args.binary.is_absolute() or not args.binary.is_file() or not os.access(args.binary, os.X_OK):
         parser.error("--binary must be an absolute path to an executable file")
+    if not args.colors_only and (not sys.platform.startswith("linux") or not args.mihomo_bin):
+        parser.error("notification checks require Linux and --mihomo-bin")
     args.output.mkdir(parents=True, exist_ok=True)
     profiles = ("truecolor", "termius", "256", "no-color") if args.profile == "all" else (args.profile,)
-    results = [exercise(args.binary, args.output, profile, args.notifications_only, args.colors_only) for profile in profiles]
+    results = [exercise(args.binary, args.output, profile, args.notifications_only, args.colors_only, args.mihomo_bin) for profile in profiles]
     (args.output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     for result in results:
         print("Dark theme PTY %s: passed (%s sizes)" % (result["profile"], len(result["sizes"])))

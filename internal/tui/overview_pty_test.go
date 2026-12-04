@@ -106,6 +106,14 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 			s.Proxies[group.Name] = mihomo.Proxy{Name: group.Name, Type: group.Type, Now: group.Now, All: group.All}
 		}
 		s.Proxies["新加坡 02"] = mihomo.Proxy{Name: "新加坡 02", Type: "Trojan"}
+	case "profiles-empty", "profiles-unselected", "profiles-applied":
+		s.Groups, s.Proxies = nil, nil
+		if scenario != "profiles-applied" {
+			s.Applied, s.AppliedName = "", ""
+		}
+		if scenario == "profiles-empty" {
+			s.Profiles, s.ProfileDetails = []string{"default"}, nil
+		}
 	case "stopped":
 		s.Service.Active, s.Service.State, s.Service.PID = false, "inactive", 0
 		s.RunningVersion = ""

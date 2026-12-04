@@ -14,7 +14,7 @@ import (
 )
 
 func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing.T) {
-	m := ready(&fakeBackend{})
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	m.openProfileCreate()
 	if m.focus != "profile-create.source" || !m.profileCreate.source.Focused() {
 		t.Fatalf("initial focus = %s, want editable source", m.focus)
@@ -47,7 +47,7 @@ func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing
 func TestProfileCreateKeepsUserAgentDraftWhenSourceChanges(t *testing.T) {
 	for _, submitRemote := range []bool{true, false} {
 		var got app.ProfileDraft
-		m := ready(&fakeBackend{createProfile: func(_ context.Context, draft app.ProfileDraft) error {
+		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(_ context.Context, draft app.ProfileDraft) error {
 			got = draft
 			return nil
 		}})
@@ -83,7 +83,7 @@ func TestProfileCreateKeepsUserAgentDraftWhenSourceChanges(t *testing.T) {
 
 func TestProfileCreateValidationFocusesSource(t *testing.T) {
 	for _, address := range []string{"", "https://", "~unknown/profile.yaml"} {
-		m := ready(&fakeBackend{})
+		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 		m.openProfileCreate()
 		m.profileCreate.source.SetValue(address)
 		m.profileCreate.name.SetValue("My profile")
@@ -102,7 +102,7 @@ func TestProfileCreateValidationFocusesSource(t *testing.T) {
 
 func TestProfileCreateSubmitsSourceAndMetadataTogether(t *testing.T) {
 	var got app.ProfileDraft
-	m := profileInteractionsModel(&fakeBackend{createProfile: func(_ context.Context, draft app.ProfileDraft) error {
+	m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(_ context.Context, draft app.ProfileDraft) error {
 		got = draft
 		return nil
 	}}, 60, 20)
@@ -122,7 +122,7 @@ func TestProfileCreateSubmitsSourceAndMetadataTogether(t *testing.T) {
 
 func TestProfileCreateSubmitsOnlyOnceAndFreezesDraftUntilResult(t *testing.T) {
 	calls := 0
-	m := ready(&fakeBackend{createProfile: func(context.Context, app.ProfileDraft) error {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(context.Context, app.ProfileDraft) error {
 		calls++
 		return nil
 	}})
@@ -150,7 +150,7 @@ func TestProfileCreateSubmitsOnlyOnceAndFreezesDraftUntilResult(t *testing.T) {
 }
 
 func TestProfileCreateEscapeCancelsWorkAndKeepsDraftForRetry(t *testing.T) {
-	m := ready(&fakeBackend{createProfile: func(ctx context.Context, _ app.ProfileDraft) error {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(ctx context.Context, _ app.ProfileDraft) error {
 		return ctx.Err()
 	}})
 	m.openProfileCreate()
@@ -169,7 +169,7 @@ func TestProfileCreateEscapeCancelsWorkAndKeepsDraftForRetry(t *testing.T) {
 
 func TestProfileCreateClosesCommittedDraftWhenStateRefreshFails(t *testing.T) {
 	calls := 0
-	b := &fakeBackend{createProfile: func(context.Context, app.ProfileDraft) error {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(context.Context, app.ProfileDraft) error {
 		calls++
 		return nil
 	}}
@@ -201,7 +201,7 @@ func TestProfileCreateCompletesLocalFileWithoutSubmitting(t *testing.T) {
 	}
 	var got app.ProfileDraft
 	calls := 0
-	m := ready(&fakeBackend{createProfile: func(_ context.Context, draft app.ProfileDraft) error {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(_ context.Context, draft app.ProfileDraft) error {
 		calls++
 		got = draft
 		return nil
@@ -239,7 +239,7 @@ func TestProfileCreateCompletesLocalFileWithoutSubmitting(t *testing.T) {
 
 func TestProfileCreateResizeKeepsActionsAndErrorsVisible(t *testing.T) {
 	for _, size := range [][2]int{{120, 30}, {80, 24}, {60, 20}, {40, 16}, {40, 14}} {
-		m := ready(&fakeBackend{})
+		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 		m.width, m.height = size[0], size[1]
 		m.openProfileCreate()
 		m.profileCreateSetField(profileCreateSource)

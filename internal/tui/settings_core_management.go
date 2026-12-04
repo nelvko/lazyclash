@@ -50,6 +50,12 @@ func settingsCore(o dashboardOptions, width int) dashboardBlock {
 		})
 	}
 	if !s.Installed {
+		if reason := installPlatformReason(s, o.Locale); reason != "" {
+			return settingsSection(o, width, title, "", []settingsRow{
+				{label: "Mihomo", value: tr("dashboard.status.notInstalled"), note: reason, control: settingsReadOnly},
+				download,
+			})
+		}
 		return settingsSection(o, width, title, "", []settingsRow{
 			{label: "Mihomo", value: tr("dashboard.status.notInstalled"), control: settingsTrailing, rightAlign: true,
 				actions: []overviewControlButton{{id: "install", label: tr("dashboard.action.install"), enabled: !o.Busy, primary: true}}},

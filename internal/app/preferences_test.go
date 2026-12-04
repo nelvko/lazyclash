@@ -172,8 +172,8 @@ func TestSuccessfulFirstRunSurvivesStopAndLaterSessions(t *testing.T) {
 	}
 }
 
-func TestImportBeforeInstallationIsPrivateAndNotAutomaticallyApplied(t *testing.T) {
-	a, _ := testApp(t)
+func TestImportedProfileIsPrivateValidatedAndNotAutomaticallyApplied(t *testing.T) {
+	a, _ := installedApp(t)
 	source := filepath.Join(t.TempDir(), "import.yaml")
 	write(t, source, []byte("proxies: []\nrules: ['MATCH,DIRECT']\n"))
 	if err := a.AddSubscription(t.Context(), "imported", source); err != nil {
@@ -183,18 +183,9 @@ func TestImportBeforeInstallationIsPrivateAndNotAutomaticallyApplied(t *testing.
 	if err := a.AddSubscription(t.Context(), "bad-structure", source); err == nil || strings.Contains(err.Error(), "private-token") {
 		t.Fatalf("invalid Mihomo structure accepted or echoed: %v", err)
 	}
-	write(t, source, []byte("proxies: []\nrules: ['MATCH,DIRECT']\n"))
-	assertMissing(t, filepath.Join(a.Home, "installation"))
 	snapshot, err := a.Snapshot(t.Context())
-	if err != nil || snapshot.Installed || len(snapshot.UnvalidatedProfiles) != 1 || snapshot.UnvalidatedProfiles[0] != "imported" {
-		t.Fatalf("pre-install=%+v err=%v", snapshot, err)
-	}
-	if err := a.Install(t.Context(), "", nil); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err = a.Snapshot(t.Context())
-	if err != nil || snapshot.Applied != "" || !snapshot.ConfigReady || len(snapshot.UnvalidatedProfiles) != 1 {
-		t.Fatalf("after install=%+v err=%v", snapshot, err)
+	if err != nil || snapshot.Applied != "" || !snapshot.ConfigReady || len(snapshot.UnvalidatedProfiles) != 0 {
+		t.Fatalf("after import=%+v err=%v", snapshot, err)
 	}
 	if err := a.Apply(t.Context(), "imported"); err != nil {
 		t.Fatal(err)

@@ -63,7 +63,7 @@ func (m *Model) focusTargets() []hitRegion {
 	}
 	// The install form, empty profile library and proxy search already have
 	// actionable controls. Skip the synthetic list stop when no rows remain.
-	controlsOnly := m.page == "overview" && m.inlineInstallVisible() ||
+	controlsOnly := m.page == "overview" && m.inlineInstallVisible() && m.inlineInstallState().step != stepInstalling ||
 		m.page == "profiles" && m.snapshotReady ||
 		m.page == "proxies" && m.proxySearchVisible()
 	if len(list) == 0 && !controlsOnly || m.focus == "content" {
@@ -250,7 +250,7 @@ func (m *Model) contextHelp() string {
 	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) {
 		return m.connectionsContextHelp()
 	}
-	if m.page == "overview" && m.inlineInstallVisible() && strings.HasPrefix(m.focus, "setup.") {
+	if m.inlineInstallFocused() {
 		return m.inlineInstallHint()
 	}
 	// Editors own Enter, Escape and printable shortcut keys before page actions.

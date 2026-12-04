@@ -40,7 +40,7 @@ func openSettingsForTest(t *testing.T, m Model, id string) Model {
 func TestProfileSettingsSaveTogetherAndRetainFailedEdits(t *testing.T) {
 	original := app.ProfileSettings{ID: "p-id", Name: "Provider name", Description: "old", Address: "https://provider.example/secret", UserAgent: "Previous/1.0"}
 	var saved []app.ProfileSettings
-	b := &fakeBackend{snapshot: app.Snapshot{Profiles: []string{"p-id"}, ProfileDetails: []app.ProfileInfo{{ID: "p-id", Name: original.Name}}},
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: []string{"p-id"}, ProfileDetails: []app.ProfileInfo{{ID: "p-id", Name: original.Name}}},
 		getProfileSettings: func(context.Context, string) (app.ProfileSettings, error) { return original, nil },
 		saveProfileSettings: func(_ context.Context, s app.ProfileSettings) error {
 			saved = append(saved, s)

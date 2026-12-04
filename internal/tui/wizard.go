@@ -103,6 +103,30 @@ func (m *Model) requestInstall() tea.Cmd {
 	return m.resolveVersion(notificationOperation{Key: "install", Context: m.tr("notification.install")})
 }
 
+// A retry keeps the user's selected release and the plan already reviewed.
+// InstallCore revalidates that plan under the instance lock on every attempt.
+func (m *Model) retryInlineInstall() tea.Cmd {
+	w := &m.wizard
+	operation := notificationOperation{Key: "install", Context: m.tr("notification.install")}
+	switch w.failedKind {
+	case "resolve":
+		return m.requestInstall()
+	case "prepare":
+		w.installRequested = true
+		w.step = stepVersion
+		if m.focus == "setup.retry" {
+			m.focus = "setup.install"
+		}
+		return m.preparePlan(operation)
+	case "install":
+		return m.installCore(operation)
+	}
+	if w.installRequested {
+		return m.checkInstallVersion(operation)
+	}
+	return m.checkInstallVersion()
+}
+
 func (m *Model) resolveVersion(operation ...notificationOperation) tea.Cmd {
 	if m.wizard.localMode {
 		return m.preparePlan(operation...)
@@ -169,6 +193,10 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 	upgrading, check := m.wizard.upgrading, m.wizard.updateCheck
 	m.wizard.refreshError = ""
 	m.wizard.step = stepInstalling
+	if m.wizard.inline && m.inlineInstallFocused() {
+		// Start at the active transfer. Tab reaches Cancel when the user chooses it.
+		m.focus, m.scroll = "content", 0
+	}
 	m.wizard.cancelling = false
 	m.wizard.err = ""
 	m.wizard.failedStage = ""
@@ -181,11 +209,7 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 	updates := make(chan progressMsg, 32)
 	var latestMu sync.Mutex
 	latest := progressMsg{id: id, progress: m.wizard.progress, transfers: m.wizard.transfers}
-	report := func(p mihomo.Progress) {
-		latestMu.Lock()
-		defer latestMu.Unlock()
-		latest.progress = p
-		latest.transfers = latest.transfers.observe(p, time.Now())
+	publish := func() {
 		select {
 		case updates <- latest:
 			return
@@ -199,6 +223,14 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 		}
 		updates <- latest
 	}
+	report := func(p mihomo.Progress) {
+		latestMu.Lock()
+		defer latestMu.Unlock()
+		latest.progress = p
+		latest.transfers = latest.transfers.observe(p, time.Now())
+		publish()
+	}
+	inline := m.wizard.inline
 	run := func() tea.Msg {
 		defer close(updates)
 		var result app.InstallResult
@@ -211,7 +243,15 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 		} else {
 			result, err = backend.InstallCore(ctx, plan, cfg, report)
 		}
-		finished := time.Now()
+		latestMu.Lock()
+		latest.transfers.stopped = time.Now()
+		latest.transfers.retryable = err != nil && !errors.Is(err, context.Canceled)
+		if inline {
+			// The readback can take seconds. Publish the stopped clock before it starts.
+			publish()
+		}
+		finalProgress := latest
+		latestMu.Unlock()
 		installCommitted := !upgrading && err == nil
 		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 		defer cancel()
@@ -219,14 +259,13 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 		if se != nil && !upgrading {
 			err = errors.Join(err, diagnostic.New("diagnostic.wizard_refresh", "refresh dashboard: %w", se))
 		}
-		latestMu.Lock()
-		finalProgress := latest
-		latestMu.Unlock()
-		finalProgress.transfers.stopped = finished
-		finalProgress.transfers.retryable = err != nil && !errors.Is(err, context.Canceled)
 		return wizardMsg{id: id, kind: kind, result: result, installCommitted: installCommitted, upgradeResult: upgraded, snapshot: s, hasSnapshot: se == nil, refreshError: se, progress: finalProgress.progress, transfers: finalProgress.transfers, err: err}
 	}
-	return tea.Batch(run, waitProgress(ctx, updates), m.spinner.Tick)
+	return tea.Batch(run, waitProgress(m.ctx, updates), m.spinner.Tick)
+}
+
+func (w wizardState) readingInstallStatus() bool {
+	return w.step == stepInstalling && !w.transfers.stopped.IsZero()
 }
 func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 	w := &m.wizard
@@ -235,7 +274,11 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 		w.transfers = v.transfers
 	}
 	if v.err != nil {
-		w.installRequested = false
+		// A failed startup check was read-only. A check requested by Install
+		// can continue that explicit action if the user chooses Retry.
+		if !(w.inline && v.kind == "install-check") {
+			w.installRequested = false
+		}
 		w.err = clean(m.localizeError(v.err))
 		if v.kind == "save-network" {
 			w.err = m.tr("wizard.preferences_not_saved", w.err)
@@ -256,6 +299,15 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 		}
 		m.message = m.tr("wizard.operation_failed")
 		if v.kind == "install" || v.kind == "upgrade" {
+			if w.inline && v.kind == "install" {
+				var d *diagnostic.Error
+				if errors.As(v.err, &d) {
+					switch d.Code {
+					case "diagnostic.install.preflightChanged", "diagnostic.install.planChanged", "diagnostic.install.localChanged":
+						w.failedKind = "prepare"
+					}
+				}
+			}
 			w.failedStage = w.progress.Stage
 			w.step = stepResult
 			w.focus = "retry"
@@ -333,7 +385,7 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 	case "save-network":
 		cfg := w.cfg.WithRoute(w.draft)
 		failedLookup := w.returnFailed == "install-check" && w.returnErr != ""
-		recheck := failedLookup || w.returnFocus == "method" && !w.localMode
+		recheck := failedLookup || w.returnFocus == "method" && w.returnFailed == "" && !w.localMode && !w.specific
 		if w.inline && recheck && cfg.Normalized() != w.cfg.Normalized() {
 			w.resumeVersionCheck = true
 			if failedLookup && m.page == "overview" && m.focus == "setup.method" {
@@ -440,14 +492,12 @@ func (m *Model) updateWizardInput(msg tea.Msg) tea.Cmd {
 			m.draftChanged()
 		} else {
 			w.installRequested = false
-			if m.busy && !(w.inline && m.job == "check-update") {
+			if m.busy {
 				m.abortLookup()
 			}
 			w.release = mihomo.Release{}
 			w.plan = app.InstallPlan{}
-			if !w.inline || w.failedKind != "install-check" {
-				w.err = ""
-			}
+			w.err, w.failedKind = "", ""
 		}
 	}
 	return cmd
@@ -571,7 +621,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		w.cachedSelection = ""
 		w.release = mihomo.Release{}
 		w.plan = app.InstallPlan{}
-		w.err = ""
+		w.err, w.failedKind = "", ""
 		if w.specific {
 			w.focus = "version-input"
 		} else {
@@ -586,6 +636,9 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		}
 		if w.upgrading || w.updateMode {
 			return m.checkCoreUpdate()
+		}
+		if w.inline {
+			return m.retryInlineInstall()
 		}
 		if w.step == stepResult {
 			w.step = stepVersion

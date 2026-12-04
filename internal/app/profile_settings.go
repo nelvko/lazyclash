@@ -88,10 +88,14 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 		}
 		addressChanged := edited.Address != current.Address
 		if addressChanged || edited.UserAgent != current.UserAgent {
+			m, target, err := a.profileImportTarget()
+			if err != nil {
+				return err
+			}
 			if err := a.readProfileSource(ctx, &lib, id, edited.Address, addressChanged); err != nil {
 				return err
 			}
-			return a.saveProfileEdit(ctx, lib, old, id, previous)
+			return a.commitProfileEdit(ctx, lib, old, id, previous, m, target)
 		}
 		if err := ctx.Err(); err != nil {
 			return err

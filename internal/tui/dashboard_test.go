@@ -347,12 +347,12 @@ func TestInstalledCoreDoesNotRequireGuideOrSubscription(t *testing.T) {
 	o := dashboardOptions{Width: 160, Height: 45, Page: "overview", Snapshot: app.Snapshot{Installed: true, Service: service.Status{State: "inactive"}}}
 	value, targets, _ := renderDashboard(o)
 	plain := ansi.Strip(value)
-	if strings.Contains(plain, "Get Started") || !strings.Contains(plain, "No profile selected") || strings.Contains(plain, "Not applied") {
+	if strings.Contains(plain, "Get Started") || !strings.Contains(plain, o.Locale.T("profiles.add_subscription")) || strings.Contains(plain, "Not applied") {
 		t.Fatal("an installed core with no selection should show the empty subscription card")
 	}
 	o.Snapshot.ConfigReady = true
 	value, targets, _ = renderDashboard(o)
-	if !strings.Contains(ansi.Strip(value), "No profile selected") || !hasAction(targets, "core.toggle") {
+	if !strings.Contains(ansi.Strip(value), o.Locale.T("profiles.add_subscription")) || !hasAction(targets, "core.toggle") {
 		t.Fatal("built-in configuration must be ready for an explicit start")
 	}
 	o.Snapshot.HasRun = true
@@ -375,7 +375,7 @@ func TestDashboardMouseCoordinatesFollowScrolling(t *testing.T) {
 		t.Fatal("short viewport should require scrolling")
 	}
 	lines := strings.Split(value, "\n")
-	labels := map[string]string{"card.profiles": o.Locale.T("dashboard.overview.profilesAction")}
+	labels := map[string]string{"card.profiles": o.Locale.T("profiles.add_subscription")}
 	for _, r := range regions {
 		if label, ok := labels[r.ID]; ok {
 			cells := ansi.Strip(ansi.Cut(lines[r.Y], r.X, r.X+r.W))

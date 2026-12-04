@@ -6,6 +6,28 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+// openProfileLibrary takes an empty-state action directly to its next step.
+func (m *Model) openProfileLibrary() tea.Cmd {
+	if m.busy || m.quitting {
+		return nil
+	}
+	m.navigate("profiles")
+	if m.snapshot.Applied != "" || m.profilesNeedCore() {
+		return nil
+	}
+	if !hasSavedProfiles(m.snapshot.Profiles) {
+		m.scroll = 0
+		_, cmd := m.profileAction("profiles.url")
+		return cmd
+	}
+	if !strings.HasPrefix(m.focus, "profile.") {
+		m.profilesUI.editing = false
+		m.profilesUI.url.Blur()
+		m.focusProfileControl("profile.0")
+	}
+	return nil
+}
+
 // profileGridKey uses the unscrolled card geometry so navigation can reach
 // cards below the viewport and follows the current column count.
 func (m *Model) profileGridKey(k tea.KeyPressMsg) bool {
@@ -30,7 +52,7 @@ func (m *Model) profileGridKey(k tea.KeyPressMsg) bool {
 	if !ok {
 		if key == "down" || key == "j" {
 			switch m.focus {
-			case "profiles.url", "profiles.add", "profiles.create", "add", "profiles.update-all":
+			case "profiles.url", "profiles.add", "profiles.create", "add", "profiles.update-all", "profiles.install":
 				card := layout.card(0)
 				m.focus = card.ID
 				m.revealBodyTarget(card)

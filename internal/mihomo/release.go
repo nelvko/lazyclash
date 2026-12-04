@@ -34,11 +34,12 @@ type Release struct {
 	Platform string `json:"platform"`
 }
 
-// FileStatus reports the outcome of a single transfer while its peers may
-// still be running. An empty status is an ordinary byte-count update.
+// FileStatus reports a file's preparation state. An empty status is an ordinary
+// byte-count update. A staged GEO asset still needs publication into the runtime.
 type FileStatus string
 
 const (
+	FileStaged    FileStatus = "staged"
 	FileComplete  FileStatus = "complete"
 	FileFailed    FileStatus = "failed"
 	FileTimedOut  FileStatus = "timeout"
@@ -80,6 +81,13 @@ func releaseAsset(version, arch string) (string, error) {
 	}
 }
 
+// CheckReleaseArchitecture uses the same asset mapping as the resolver and
+// does not need to contact the release server.
+func CheckReleaseArchitecture(arch string) error {
+	_, err := releaseAsset("", arch)
+	return err
+}
+
 func releaseAssets(version, arch string, amd64Level int) ([]string, error) {
 	asset, err := releaseAsset(version, arch)
 	if err != nil {
@@ -110,6 +118,13 @@ func (r Resolver) client(cfg downloadnet.Config, timeout time.Duration) (*http.C
 func (r Resolver) Resolve(ctx context.Context, selection string, cfg downloadnet.Config) (Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	arch := r.Arch
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
+	if err := CheckReleaseArchitecture(arch); err != nil {
+		return Release{}, err
+	}
 	version := selection
 	if version == "" || version == "latest" {
 		var err error
@@ -123,13 +138,9 @@ func (r Resolver) Resolve(ctx context.Context, selection string, cfg downloadnet
 	if !stableTag.MatchString(version) {
 		return Release{}, diagnostic.New("diagnostic.release.versionChoice", "choose latest or a stable Mihomo version such as v1.19.33")
 	}
-	arch := r.Arch
 	amd64Level := r.AMD64Level
-	if arch == "" {
-		arch = runtime.GOARCH
-		if amd64Level == 0 {
-			amd64Level = nativeAMD64Level()
-		}
+	if r.Arch == "" && amd64Level == 0 {
+		amd64Level = nativeAMD64Level()
 	}
 	candidates, err := releaseAssets(version, arch, amd64Level)
 	if err != nil {

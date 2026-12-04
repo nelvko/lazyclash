@@ -54,6 +54,7 @@ type fakeBackend struct {
 	deleteProfile       func(context.Context, string) error
 	setOverrides        func(context.Context, string, []byte) error
 	control             func(context.Context, string) error
+	startWithPort       func(context.Context, *app.StartPortConflict, int) error
 	autostart           func(context.Context, bool) error
 	setCoreSetting      func(context.Context, string, string) error
 	mode                func(context.Context, string) error
@@ -604,7 +605,8 @@ func expectQuit(t *testing.T, cmd tea.Cmd) {
 }
 
 func TestInitialOverviewAndExplicitInstallFlow(t *testing.T) {
-	m := ready(&fakeBackend{})
+	b := &fakeBackend{}
+	m := ready(b)
 	if m.page != "overview" || m.wizard.open || m.wizard.networkOpen {
 		t.Fatal("startup must leave the dashboard browsable")
 	}
@@ -625,12 +627,15 @@ func TestInitialOverviewAndExplicitInstallFlow(t *testing.T) {
 		if !m.busy || m.job != stage || m.wizard.step == stepConfirm {
 			t.Fatalf("explicit install did not continue automatically through %s: step=%s job=%s", stage, m.wizard.step, m.job)
 		}
+		if stage == "install" {
+			b.snapshot = onboardingDefaultSnapshot()
+		}
 		m, cmd = update(m, actionCmd(t, cmd)())
 	}
 	if m.wizard.step != stepResult || m.wizard.result.InstalledVersion != "v1.19.33" || m.busy {
 		t.Fatal("verified result not shown")
 	}
-	m, _ = activateWizard(m, "done")
+	m, _ = click(m, findTarget(t, m, "setup.done"))
 	if m.wizard.open || m.page != "overview" {
 		t.Fatal("Done did not return to Overview")
 	}
@@ -991,7 +996,7 @@ func TestFailedInstallSurvivesNetworkBackAndDraftEdits(t *testing.T) {
 }
 
 func TestTextInputOwnsQAndDigitsAndSourceEditingIsVisible(t *testing.T) {
-	m := ready(&fakeBackend{})
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	m.openManagementWizard(false)
 	m.layout()
 	m.wizard.step = stepVersion

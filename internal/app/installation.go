@@ -91,6 +91,12 @@ func installedCoreOS(binary string) string {
 	return ""
 }
 
+// A missing file inside an installation identifies a damaged installation.
+func (a *App) installationAbsent(err error) bool {
+	var pathErr *os.PathError
+	return errors.Is(err, os.ErrNotExist) && errors.As(err, &pathErr) && pathErr.Path == filepath.Join(a.Home, "installation")
+}
+
 func (a *App) load() (manifest, string, error) {
 	dir := filepath.Join(a.Home, "installation")
 	if _, err := os.Lstat(dir); err != nil {

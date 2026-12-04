@@ -61,7 +61,7 @@ func TestRelocateProfilePersistsOrderWithoutChangingSelection(t *testing.T) {
 }
 
 func TestRelocateProfileOrderFollowsImportsAndDeletes(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	for _, id := range []string{"a", "b", "c"} {
 		addFixtureProfile(t, a, id)
 	}

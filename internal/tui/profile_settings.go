@@ -72,6 +72,10 @@ func (m *Model) profileSettingsDirty() bool {
 		m.profileCreate.effectiveUserAgent() != record.UserAgent)
 }
 
+func (m *Model) profileSourceReadOnly(field int) bool {
+	return m.form == "profile-settings" && (field == profileCreateSource || field == profileCreateUserAgent) && m.profilesNeedCore()
+}
+
 func (m *Model) saveProfileSettings() tea.Cmd {
 	if m.profileCreate.settings == nil {
 		return nil
@@ -85,6 +89,10 @@ func (m *Model) saveProfileSettings() tea.Cmd {
 	values.Description = m.profileCreate.description.Value()
 	values.UserAgent = m.profileCreate.effectiveUserAgent()
 	address := strings.TrimSpace(m.profileCreate.source.Value())
+	if m.profilesNeedCore() && (address != values.Address || values.UserAgent != m.profileCreate.settings.UserAgent) {
+		m.failure = m.tr("profiles.install_required")
+		return nil
+	}
 	if address != values.Address {
 		normalized, err := resolveLocalPath(address)
 		if err == nil {

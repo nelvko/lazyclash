@@ -72,11 +72,13 @@ func themeSample(name string) Model {
 		} else if name == "notification-details" || name == "notification-details-end" {
 			m.notification.panel.show(3)
 		} else if name == "notification-profile-error" {
+			m.snapshot.Installed = true
 			m.page, m.focus = "profiles", "profiles.add"
 			m.profilesUI.url.SetValue("https://example.invalid/subscription")
 			m.notification.items = m.notification.items[1:2]
 		}
 	case "notification-profile-validation":
+		m.snapshot.Installed = true
 		m.locale = i18n.New(i18n.English)
 		m.page, m.focus = "profiles", "profiles.url"
 		m.profilesUI.url.SetValue("1243")

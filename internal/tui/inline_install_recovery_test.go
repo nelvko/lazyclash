@@ -3,12 +3,14 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -234,29 +236,153 @@ func TestPendingInstallLookupShowsStatusAndKeepsLocalOptionAvailable(t *testing.
 	}
 }
 
-func TestSpecificInstallVersionRespectsPendingOrFailedLookup(t *testing.T) {
-	m := startFailedInlineLookup(t, &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+func TestSpecificInstallVersionIsIndependentOfLatestLookup(t *testing.T) {
+	var tags []string
+	b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
 		return app.CoreUpdateCheck{}, errors.New("unreachable")
-	}}, 120)
+	}, resolve: func(_ context.Context, tag string, _ downloadnet.Config) (mihomo.Release, error) {
+		tags = append(tags, tag)
+		return mihomo.Release{}, errors.New("unknown tag")
+	}}
+	m := startFailedInlineLookup(t, b, 120)
+	m, query := click(m, findTarget(t, m, "setup.resolve"))
+	late := inlineOperationMsg(t, query)
 	m, _ = click(m, findTarget(t, m, "setup.more"))
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyDown))
-	m, check := update(m, special(tea.KeyEnter))
-	if !m.wizard.specific || m.focus != "setup.version-input" || m.job != "check-update" {
-		t.Fatal("expected the version editor with a fresh check in progress")
+	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, late)
+	if !m.wizard.specific || m.focus != "setup.version-input" || m.busy || m.wizard.err != "" {
+		t.Fatal("selected tag inherited the latest version lookup")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "v1.19.33"})
-	if !m.busy || m.inlineCanInstall() {
-		t.Fatal("typing a tag cancelled the lookup or enabled installation")
+	if !m.inlineCanInstall() || hasAction(m.contentTargets(), "setup.resolve") {
+		t.Fatal("tag installation still requires latest version discovery")
 	}
-	m, _ = update(m, inlineOperationMsg(t, check))
+	m, resolve := update(m, special(tea.KeyEnter))
+	if m.job != "resolve" || !m.wizard.installRequested {
+		t.Fatal("submitting a tag did not resolve that release")
+	}
+	m, _ = update(m, inlineOperationMsg(t, resolve))
+	m, _ = update(m, special(tea.KeyBackspace))
 	m, _ = update(m, key("4"))
-	if m.inlineCanInstall() || m.wizard.err == "" || !hasAction(m.contentTargets(), "setup.resolve") {
-		t.Fatal("editing the version number cleared its lookup failure")
+	if !m.inlineCanInstall() || m.wizard.failedKind != "" {
+		t.Fatal("editing the failed tag did not enable the new selection")
 	}
-	m, _ = click(m, findTarget(t, m, "setup.resolve"))
-	if m.job != "check-update" || m.wizard.installRequested {
-		t.Fatal("Retry began a specific-version installation instead of checking availability")
+	m, resolve = update(m, special(tea.KeyEnter))
+	m, _ = update(m, inlineOperationMsg(t, resolve))
+	if !slices.Equal(tags, []string{"v1.19.33", "v1.19.34"}) {
+		t.Fatalf("resolution reused a stale tag: %v", tags)
 	}
-	m.abortLookup()
+}
+
+func TestInlineInstallRetriesOnlyFailedStep(t *testing.T) {
+	for _, tc := range []struct {
+		failed             string
+		local, changeRoute bool
+		want               []string
+	}{
+		{"check", false, false, []string{"check", "check", "resolve", "prepare", "install"}},
+		{"resolve", false, false, []string{"resolve", "resolve", "prepare", "install"}},
+		{"prepare", false, false, []string{"resolve", "prepare", "prepare", "install"}},
+		{"prepare", true, false, []string{"prepare", "prepare", "install"}},
+		{"install", false, true, []string{"resolve", "prepare", "install", "install"}},
+	} {
+		t.Run(strings.Join(tc.want, "-"), func(t *testing.T) {
+			var calls []string
+			record := func(stage string) error {
+				first := !slices.Contains(calls, stage)
+				calls = append(calls, stage)
+				if stage == tc.failed && first {
+					return errors.New("fixture unavailable")
+				}
+				return nil
+			}
+			r := testRelease()
+			b := &fakeBackend{}
+			b.checkUpdate = func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+				return app.CoreUpdateCheck{LatestVersion: r.Version}, record("check")
+			}
+			b.resolve = func(_ context.Context, tag string, _ downloadnet.Config) (mihomo.Release, error) {
+				if tag != r.Version {
+					t.Fatalf("resolved %q, want pinned %q", tag, r.Version)
+				}
+				return r, record("resolve")
+			}
+			b.prepare = func(_ context.Context, release mihomo.Release, path string, _ bool) (app.InstallPlan, error) {
+				if tc.local && path != "/tmp/mihomo" || !tc.local && release != r {
+					t.Fatalf("lost the selected source: %+v, %q", release, path)
+				}
+				return app.InstallPlan{Operation: "install", Release: r, Local: path}, record("prepare")
+			}
+			b.install = func(_ context.Context, p app.InstallPlan, cfg downloadnet.Config, _ func(mihomo.Progress)) (app.InstallResult, error) {
+				if tc.changeRoute && slices.Contains(calls, "install") && cfg.Method != downloadnet.MethodProxy {
+					t.Fatalf("retry used stale route %q", cfg.Method)
+				}
+				err := record("install")
+				b.snapshot.Installed = err == nil
+				return app.InstallResult{InstalledVersion: p.Release.Version}, err
+			}
+			m := ready(b)
+			m.wizard.localMode = tc.local
+			m.wizard.local.SetValue("/tmp/mihomo")
+			m.wizard.updateCheck.LatestVersion = r.Version
+			if tc.failed == "check" {
+				m.wizard.updateCheck.LatestVersion = ""
+			}
+			// Exercise explicit installation even when it needs version discovery.
+			cmd := m.requestInstall()
+			for m.busy {
+				m, cmd = update(m, inlineOperationMsg(t, cmd))
+			}
+			if m.wizard.err == "" {
+				t.Fatal("expected the injected failure")
+			}
+			action := "setup.resolve"
+			if m.wizard.step == stepResult {
+				action = "setup.retry"
+			}
+			if tc.changeRoute {
+				m.inlineInstallActivate("setup.job-route")
+				m.wizard.draft = downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "http://localhost:3128"}
+				m, cmd = activateWizard(m, "save-network")
+				m, _ = update(m, inlineOperationMsg(t, cmd))
+				if m.busy || m.wizard.step != stepResult || m.wizard.failedKind != "install" {
+					t.Fatal("saving the route forgot the failed step or began installation")
+				}
+			}
+			cmd = m.inlineInstallActivate(action)
+			for m.busy {
+				m, cmd = update(m, inlineOperationMsg(t, cmd))
+			}
+			if !slices.Equal(calls, tc.want) || m.completedInstall == nil {
+				t.Fatalf("calls %v, want %v; finished at %s", calls, tc.want, m.wizard.step)
+			}
+		})
+	}
+}
+
+func TestInstallRetryRechecksChangedPlanBeforeReplacement(t *testing.T) {
+	b := &fakeBackend{}
+	m := ready(b)
+	m.wizard.release = testRelease()
+	m.wizard.plan = app.InstallPlan{Release: m.wizard.release, Operation: "install"}
+	m.wizard.step, m.focus = stepInstalling, "content"
+	updated := onboardingDefaultSnapshot()
+	b.prepare = func(_ context.Context, release mihomo.Release, _ string, _ bool) (app.InstallPlan, error) {
+		if release != testRelease() {
+			t.Fatalf("preflight lost the selected release: %+v", release)
+		}
+		return app.InstallPlan{Release: release, ExistingVersion: updated.Version, Operation: "update"}, nil
+	}
+	m, _ = update(m, wizardMsg{id: m.id, kind: "install", snapshot: updated, hasSnapshot: true,
+		err: diagnostic.New("diagnostic.install.preflightChanged", "installation changed")})
+	cmd := m.inlineInstallActivate("setup.retry")
+	if m.job != "prepare" || !m.inlineInstallVisible() {
+		t.Fatalf("changed plan reused after retry: job %q", m.job)
+	}
+	m, _ = update(m, inlineOperationMsg(t, cmd))
+	if m.busy || !m.inlineInstallVisible() || m.wizard.step != stepConfirm || m.focus != "setup.back" {
+		t.Fatalf("external installation lost its review: step %s, focus %q", m.wizard.step, m.focus)
+	}
 }

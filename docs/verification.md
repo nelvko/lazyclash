@@ -37,9 +37,15 @@ TX 的 Linux/amd64 服务器部署修复版后，用户分别用 Windows Termina
 
 例如，`python3 scripts/overview-pty.py --lang en --profile truecolor` 会临时构建 TUI 测试程序，结束后自动回收。已有测试程序可通过 `--binary` 复用。需要交付截图时，加上 `--png --keep-artifacts --output 目标目录`，成功后将证据导出到指定目录；单独传入 `--output` 只导出摘要。手动导出的材料和旧版脚本的历史记录由使用者保管。
 
+## 订阅导入的安装门槛
+
+首次安装前，从订阅页选择「前往安装」进入概览。若首页正在查询版本，仍可使用键盘或鼠标导航。卸载后已有订阅继续显示，重新安装后可更新来源。
+
+在 Linux/arm64 的隔离实例用 Mihomo v1.19.33 和回环 HTTP 订阅验证了安装前请求数为零、服务停止时导入 Base64 YAML、内核拒绝无效更新时保留原订阅，以及卸载后的查看和删除。订阅和通知 PTY 脚本中需要导入的场景在 Linux 普通用户下通过 `--mihomo-bin` 指定本地内核，`--colors-only` 可单独检查未安装页面。[未安装，80×24](../.test-artifacts/profile-install-gate/uninstalled-80x24.png) · [已停止，120×32](../.test-artifacts/profile-install-gate/stopped-120x32.png) · [卸载后，80×24](../.test-artifacts/profile-install-gate/retained-80x24.png)
+
 ## 订阅卡片拖拽排序
 
-将 `lazyclash-fixture` 构建到产品二进制同目录，用 `python3 scripts/profiles-pty.py --drag-only --binary /absolute/path/to/lazyclash` 在隔离数据目录复验。macOS 真彩 PTY 在 160×40 核对六点与名称之间的一格间距、斜向箭头、Esc 取消和横向释放，在 80×24 核对单列纵向排序。横向测试在目标卡片的更新按钮上松开，检查保存只修改卡片顺序。关闭并重开后检查顺序仍与保存结果一致。[六点把手](../.test-artifacts/profile-grip-spaced/profiles-drag-hover-160x40.png) · [单列拖拽](../.test-artifacts/profile-grip-spaced/profiles-drag-vertical-80x24.png)
+将 `lazyclash-fixture` 构建到产品二进制同目录，用 `python3 scripts/profiles-pty.py --drag-only --binary /absolute/path/to/lazyclash --mihomo-bin /absolute/path/to/mihomo` 在隔离数据目录复验。macOS 真彩 PTY 在 160×40 核对六点与名称之间的一格间距、斜向箭头、Esc 取消和横向释放，在 80×24 核对单列纵向排序。横向测试在目标卡片的更新按钮上松开，检查保存只修改卡片顺序。关闭并重开后检查顺序仍与保存结果一致。[六点把手](../.test-artifacts/profile-grip-spaced/profiles-drag-hover-160x40.png) · [单列拖拽](../.test-artifacts/profile-grip-spaced/profiles-drag-vertical-80x24.png)
 
 去掉 `--drag-only` 可跑完整订阅流程。重复导入用例从设置页直接进入订阅页，等来源输入框获得焦点后提交。macOS 全流程通过，检查同名订阅获得独立 ID 与 `(1)` 后缀，且只请求一次对应来源。整轮共发送 15 次本地 HTTP 请求。
 
@@ -135,7 +141,7 @@ Go 用例覆盖 114 与 115 列的切换边界、极窄正文中节点名的显�
 
 在 Debian/arm64 专用 VM 中使用 Mihomo v1.19.33、两个独立的 systemd 用户服务和临时端口验证订阅切换。160×45 下，内核运行和停止时均只显示“已选用订阅「Maruko」”和关闭按钮。40×24 下，长订阅名截断时出现详情，点击可读到名字末尾，按 Esc 返回订阅页。运行态从控制 API 读回规则，停止态确认 PID 保持为零，验收后已卸载两个服务。[运行时](../.test-artifacts/concise-notifications/zh-Hans-running-wide-160x45.png) · [停止时](../.test-artifacts/concise-notifications/zh-Hans-stopped-wide-160x45.png) · [窄屏预览](../.test-artifacts/concise-notifications/zh-Hans-stopped-narrow-40x24.png) · [窄屏全文](../.test-artifacts/concise-notifications/zh-Hans-stopped-detail-40x24.png)
 
-运行 `make build` 后，可用 `python3 scripts/theme-pty.py --notifications-only --binary "$PWD/bin/lazyclash" --output .test-artifacts/concise-notifications/pty` 复验。脚本在隔离目录中检查普通成功、独立错误和多行诊断，使用键盘和鼠标核对卡片的关闭、详情、滚动和焦点恢复。macOS 和 Debian/arm64 均通过真彩、256 色和无色终端的七种尺寸验证。[macOS 记录](../.test-artifacts/concise-notifications/macos/results.json) · [Linux 记录](../.test-artifacts/concise-notifications/linux/results.json) · [宽屏多条通知](../.test-artifacts/concise-notifications/zh-Hans-stack-160x45.png) · [窄屏多条通知](../.test-artifacts/concise-notifications/zh-Hans-stack-40x24.png)
+运行 `make build` 后，可用 `python3 scripts/theme-pty.py --notifications-only --binary "$PWD/bin/lazyclash" --mihomo-bin /absolute/path/to/mihomo --output .test-artifacts/concise-notifications/pty` 复验。脚本在隔离目录中检查普通成功、独立错误和多行诊断，使用键盘和鼠标核对卡片的关闭、详情、滚动和焦点恢复。macOS 和 Debian/arm64 均通过真彩、256 色和无色终端的七种尺寸验证。[macOS 记录](../.test-artifacts/concise-notifications/macos/results.json) · [Linux 记录](../.test-artifacts/concise-notifications/linux/results.json) · [宽屏多条通知](../.test-artifacts/concise-notifications/zh-Hans-stack-160x45.png) · [窄屏多条通知](../.test-artifacts/concise-notifications/zh-Hans-stack-40x24.png)
 
 ## 右上角通知卡片（2026-11-25，简化正文前）
 
@@ -147,7 +153,7 @@ Go 用例覆盖 114 与 115 列的切换边界、极窄正文中节点名的显�
 
 中英文真实 PTY 各验证两种状态。160×45 下切换后能看到订阅名和“内核运行中”，40×24 下单行摘要保留订阅名，打开详情可读到“下次启动内核时生效”。四组测试使用内存后端，并核对每次只提交一次目标订阅 ID。图片由实际终端字符格重绘。[中文宽屏](../.test-artifacts/notification-refactor/zh-Hans-160x45.png) · [中文窄屏](../.test-artifacts/notification-refactor/zh-Hans-40x24.png) · [英文宽屏](../.test-artifacts/notification-refactor/en-160x45.png) · [英文窄屏](../.test-artifacts/notification-refactor/en-40x24.png)
 
-运行 `make build` 后，可用 `python3 scripts/theme-pty.py --notifications-only --binary "$PWD/bin/lazyclash" --output .test-artifacts/notification-refactor/pty` 复验通知交互。macOS 和 Linux 的产品二进制均在真彩、256 色和无色模式下覆盖六种尺寸，验证折叠摘要、关闭指定通知、跨页保留及取消未提交表单。Go 回归另覆盖跨安装阶段的进度替换、遮挡和溢出时暂停计时，以及批量更新的部分成功和回滚异常。[macOS PTY 结果](../.test-artifacts/notification-refactor/macos-theme-pty.json) · [Linux PTY 结果](../.test-artifacts/notification-refactor/linux-theme-pty.json)
+运行 `make build` 后，可用 `python3 scripts/theme-pty.py --notifications-only --binary "$PWD/bin/lazyclash" --mihomo-bin /absolute/path/to/mihomo --output .test-artifacts/notification-refactor/pty` 复验通知交互。macOS 和 Linux 的产品二进制均在真彩、256 色和无色模式下覆盖六种尺寸，验证折叠摘要、关闭指定通知、跨页保留及取消未提交表单。Go 回归另覆盖跨安装阶段的进度替换、遮挡和溢出时暂停计时，以及批量更新的部分成功和回滚异常。[macOS PTY 结果](../.test-artifacts/notification-refactor/macos-theme-pty.json) · [Linux PTY 结果](../.test-artifacts/notification-refactor/linux-theme-pty.json)
 
 在专用 Debian/arm64 VM 中另用产品二进制、Mihomo v1.19.33、独立 systemd 服务和非默认端口，先后选用两个本地订阅。服务停止时，两次通知均提示下次启动生效，PID 保持 0，生成配置与清单一致。服务运行时，两次通知均显示“内核运行中”，随后从控制 API 读到各自订阅的规则。测试结束后已清理服务和临时目录。完整安装 E2E 通过了空实例与下载网络的 PTY 检查，在下载官方发布包时超时。[停止时验收](../.test-artifacts/notification-refactor/linux-stopped-profile-switch.json) · [运行时验收](../.test-artifacts/notification-refactor/linux-running-profile-switch.json)
 
@@ -1502,7 +1508,7 @@ orb -m "$VM" sh -c 'id; uname -m; ps -p 1 -o comm=; systemctl --user is-system-r
 python3 scripts/pty-smoke.py --help
 ```
 
-`empty` 模式仅操作专用的未安装数据目录，检查概览内安装区、下载方式草稿的编辑与放弃、安装前导入、宽窄布局、安装阶段取消和 SIGTERM。`download-network` 模式按明确选择的 direct/environment 方式，在未安装实例中真实查询版本和探测安装包，再放弃草稿，断言没有创建安装或服务。`install-local` 模式通过 TUI 内联安装明确的本地 Mihomo 二进制并确认未启动服务；`installed` 模式使用已启动的专用服务，以鼠标和键盘切换 PROXY 节点，并通过实际 API 回读确认。`runtime` 模式使用专用流量连接，验证实时卡片、按 UUID 搜索/详情/确认关闭、缩放和停止/启动后的自动恢复。`runtime-settings` 模式验证端口输入、取消草稿、占用后的纠正、确认重启、宽窄切换及各控制 API 页面的重新连接。完整的目录、服务、前置检查和清理由下一入口安排，建议通过它执行全部模式。
+`empty` 模式仅操作专用的未安装数据目录，检查订阅页的安装引导、导入快捷键的安装门槛、概览内安装区、下载方式草稿的编辑与放弃、宽窄布局、安装阶段取消和 SIGTERM。`download-network` 模式按明确选择的 direct/environment 方式，在未安装实例中真实查询版本和探测安装包，再放弃草稿，断言没有创建安装或服务。`install-local` 模式通过 TUI 内联安装明确的本地 Mihomo 二进制并确认未启动服务；`installed` 模式使用已启动的专用服务，以鼠标和键盘切换 PROXY 节点，并通过实际 API 回读确认。`runtime` 模式使用专用流量连接，验证实时卡片、按 UUID 搜索/详情/确认关闭、缩放和停止/启动后的自动恢复。`runtime-settings` 模式验证端口输入、取消草稿、占用后的纠正、确认重启、宽窄切换及各控制 API 页面的重新连接。完整的目录、服务、前置检查和清理由下一入口安排，建议通过它执行全部模式。
 
 ## 4. 真实 Mihomo + systemd 端到端
 

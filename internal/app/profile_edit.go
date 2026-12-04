@@ -32,6 +32,10 @@ func (a *App) saveProfileEdit(ctx context.Context, lib configuration.Library, ol
 	if err != nil {
 		return err
 	}
+	return a.commitProfileEdit(ctx, lib, old, id, previous, m, target)
+}
+
+func (a *App) commitProfileEdit(ctx context.Context, lib configuration.Library, old []byte, id string, previous configuration.ProfileRecord, m manifest, target string) error {
 	cfg, recipe, err := a.buildProfile(ctx, lib, id, m, false)
 	if err != nil {
 		return err

@@ -14,6 +14,64 @@ func (m *Model) startingInstalledCore() bool {
 	return m.busy && m.completedInstall != nil && m.completedInstall.startRequest == m.id
 }
 
+// Keep the completed transfer record, but choose the next action from the
+// latest service observation. Start rechecks the same switch before acting.
+func (m *Model) installResultAction() string {
+	if m.startingInstalledCore() {
+		return "start"
+	}
+	if !m.snapshotReady || m.snapshotStale || m.snapshot.ServiceError != "" {
+		return "refresh"
+	}
+	core, status := (dashboardOptions{Snapshot: m.snapshot, Locale: m.locale}).coreStatus()
+	if status == "?" {
+		return "refresh"
+	}
+	if core.Enabled() && !core.On {
+		return "start"
+	}
+	return "done"
+}
+
+func (m *Model) canImportAfterInstall() bool {
+	return m.snapshotReady && !m.snapshotStale && m.snapshot.Installed
+}
+
+func (m *Model) installResultFocus() string {
+	if m.canImportAfterInstall() {
+		return "setup.import"
+	}
+	return "setup." + m.installResultAction()
+}
+
+func (m *Model) reconcileInstallResult() {
+	if m.completedInstall == nil {
+		return
+	}
+	focused := m.inlineInstallFocused() && !m.feedbackDialogOpen()
+	if m.snapshotReady && !m.snapshotStale && !m.snapshot.Installed {
+		m.completedInstall = nil
+		if focused {
+			m.focus, m.scroll = "setup.install", 0
+		}
+		return
+	}
+	if !m.snapshotStale && m.snapshot.ServiceError == "" && m.snapshot.Service.Active && m.snapshot.Service.State == "active" {
+		m.completedInstall.startError = ""
+	}
+	if focused && m.focus == "setup.import" && !m.canImportAfterInstall() {
+		m.focus = m.installResultFocus()
+		m.revealContentFocus()
+	}
+	if focused && (m.focus == "setup.start" || m.focus == "setup.refresh") {
+		action := "setup." + m.installResultAction()
+		if m.focus != action {
+			m.focus = action
+			m.revealContentFocus()
+		}
+	}
+}
+
 func (m *Model) dismissInstallResult() {
 	m.completedInstall = nil
 	if m.page == "overview" && !m.feedbackDialogOpen() {
@@ -30,8 +88,9 @@ func (m *Model) finishInstallStart(v resultMsg) {
 		return
 	}
 	w.startRequest = 0
-	if v.hasSnapshot {
-		w.refreshError = ""
+	if v.actionSucceeded && v.snapshotErr != nil {
+		// The result card already shows the failed read until a fresh status arrives.
+		return
 	}
 	if v.err != nil {
 		w.startError = m.localizeError(v.err)
@@ -100,20 +159,26 @@ func (d *inlineInstallDocument) installHeader(w wizardState, o dashboardOptions,
 	m := d.model
 	status, _, _ := headerCoreState(o)
 	switch {
-	case w.coreInstalled():
+	case w.step == stepInstalling && w.coreInstalled():
 		status = m.tr("dashboard.sidebar.installed")
+	case w.readingInstallStatus():
+		status = m.tr("model.refreshing")
 	case w.step == stepInstalling:
 		status = m.inlineInstallPhase(w)
 		if !w.cancelling {
 			status = themed("·", warning, surface, false) + " " + status
 		}
-	case w.step == stepResult:
+	case w.step == stepResult && w.err != "":
 		status = themed("×", errorColor, surface, false) + " " + m.tr("wizard.incomplete")
 	}
-	d.heading(lipgloss.NewStyle().Bold(true).Render(title)+"  "+themed(status, muted, surface, false), surface, w, o.Now)
+	d.heading(lipgloss.NewStyle().Bold(true).Render(title), themed(status, muted, surface, false), surface, w, o.Now)
 }
 
-func (d *inlineInstallDocument) heading(left, surface string, w wizardState, now time.Time) {
+func (d *inlineInstallDocument) heading(title, status, surface string, w wizardState, now time.Time) {
+	left := title
+	if status != "" {
+		left += "  " + status
+	}
 	left = themed(left, text, surface, false)
 	if w.step != stepInstalling && w.step != stepResult {
 		d.lines = append(d.lines, strings.Split(wrapText(left, d.width), "\n")...)
@@ -121,8 +186,28 @@ func (d *inlineInstallDocument) heading(left, surface string, w wizardState, now
 	}
 	clock := d.model.installElapsed(w, now, d.width)
 	x := d.width - ansi.StringWidth(clock)
-	if ansi.StringWidth(left)+2 > x {
-		d.lines = append(d.lines, strings.Split(wrapText(left, d.width), "\n")...)
+	clockWidth := max(ansi.StringWidth(clock), ansi.StringWidth(d.model.tr("dashboard.setup.elapsed", "99:59:59")))
+	// Reserve the wrapped rows before the clock for the whole transfer. These
+	// are the longest phase, cancellation and result headings in the supported locales.
+	headings := []string{left}
+	if surface == panel {
+		headings = append(headings,
+			title+"  · "+d.model.stageLabel("extract"),
+			title+"  "+d.model.tr("wizard.cancelling_progress"),
+			title+"  × "+d.model.tr("wizard.incomplete"))
+	}
+	rows := 0
+	for _, heading := range headings {
+		if ansi.StringWidth(heading)+2+clockWidth > d.width {
+			rows = max(rows, 1+strings.Count(wrapText(heading, d.width), "\n"))
+		}
+	}
+	if rows > 0 {
+		lines := strings.Split(wrapText(left, d.width), "\n")
+		d.lines = append(d.lines, lines...)
+		for n := len(lines); n < rows; n++ {
+			d.space()
+		}
 		left = ""
 	}
 	d.clock = inlineInstallClock{x: x, y: len(d.lines), label: clock}
@@ -156,27 +241,26 @@ func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (miss
 			ready++
 		}
 	}
-	grid := newInstallTransferGrid(d, rows, w.step == stepInstalling && !w.localMode && w.plan.Local == "")
+	grid := newInstallTransferGrid(d, rows, !w.localMode && w.plan.Local == "")
 	d.transferRow(grid, rows[0])
 	files := rows[1:]
 	if len(files) == 0 {
 		return false
 	}
 
-	d.space()
 	title := lipgloss.NewStyle().Bold(true).Render("GeoData")
 	summary := d.model.tr("dashboard.setup.geoReady", ready, len(files))
 	if w.step == stepInstalling && !w.cancelling && slices.ContainsFunc(w.transfers.files, func(f installFile) bool {
 		return f.Stage == "geodata" && f.FileStatus == "" && (f.Total <= 0 || f.Downloaded < f.Total)
 	}) {
-		summary = d.model.tr("dashboard.setup.downloading") + " · " + summary
+		active := d.model.tr("dashboard.setup.downloading") + " · " + summary
+		if ansi.StringWidth(title+"  "+active) <= d.width {
+			summary = active
+		}
 	}
 	d.line(title+"  "+themed(summary, muted, panel, false), text)
 	d.space()
-	for i, file := range files {
-		if i > 0 {
-			d.space()
-		}
+	for _, file := range files {
 		d.transferRow(grid, file)
 	}
 	return ready < len(files)
@@ -187,6 +271,11 @@ func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
 	missingGeo := d.transferRows(w, now)
 	var actions []wizardButton
 	switch {
+	case w.readingInstallStatus():
+		d.space()
+		d.line(strings.Repeat("─", d.width), divider)
+		d.line(m.tr("dashboard.setup.readingStatus"), muted)
+		return
 	case w.step == stepInstalling:
 		actions = []wizardButton{{"cancel", m.installCancelLabel(w)}}
 	case w.err != "":
@@ -203,7 +292,7 @@ func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
 			d.space()
 			d.line(m.tr("dashboard.setup.installed"), text)
 		}
-		if geo != nil && len(geo.Failed) == 0 && !geo.Cancelled && geo.Warning != "" {
+		if geo != nil && geo.Warning != "" {
 			d.space()
 			d.line(clean(m.locale.Diagnostic(geo.Warning, geo.Diagnostic)), warning)
 		}
@@ -211,19 +300,28 @@ func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
 			d.space()
 			d.line(m.tr("dashboard.setup.geoIncomplete"), muted)
 		}
-		if w.refreshError != "" {
+		if !m.snapshotReady || m.snapshotStale {
 			d.space()
-			d.line(w.refreshError, warning)
+			d.line(m.tr("dashboard.setup.refreshFailed"), warning)
 		}
 		if w.startError != "" {
 			d.space()
 			d.line(clean(w.startError), warning)
 		}
-		start := m.tr("dashboard.action.start")
-		if m.startingInstalledCore() {
-			start = m.tr("dashboard.status.starting")
+		actions = []wizardButton{{"done", m.tr("dashboard.setup.viewOverview")}}
+		switch m.installResultAction() {
+		case "start":
+			label := m.tr("dashboard.action.start")
+			if m.startingInstalledCore() {
+				label = m.tr("dashboard.status.starting")
+			}
+			actions = append(actions, wizardButton{"start", label})
+		case "refresh":
+			actions = append(actions, wizardButton{"refresh", m.tr("header.refresh")})
 		}
-		actions = []wizardButton{{"done", m.tr("dashboard.setup.viewOverview")}, {"start", start}}
+		if m.canImportAfterInstall() {
+			actions = append(actions, wizardButton{"import", m.tr("dashboard.setup.importSubscription")})
+		}
 	}
 
 	d.space()

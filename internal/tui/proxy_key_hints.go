@@ -8,6 +8,9 @@ import (
 
 func (m *Model) proxiesContextHelp() string {
 	tr := m.tr
+	if m.focus == "proxies.profiles" {
+		return m.controlActionHelp(tr("proxies.open_profiles"))
+	}
 	if m.focus == "proxies.retry" && !m.proxiesReady() {
 		return m.controlActionHelp(tr("empty.retry"))
 	}

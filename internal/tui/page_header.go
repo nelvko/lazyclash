@@ -12,11 +12,12 @@ type headerAction struct {
 }
 
 type pageHeader struct {
-	summary        string
-	compactSummary string
-	titleAction    headerAction
-	modeTabs       TextTabs
-	actions        []headerAction
+	coreStatusInBody bool
+	summary          string
+	compactSummary   string
+	titleAction      headerAction
+	modeTabs         TextTabs
+	actions          []headerAction
 }
 
 func (h pageHeader) owns(id string) bool {
@@ -72,7 +73,7 @@ func (m *Model) pageHeader() pageHeader {
 		}
 		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providerProxies)})
 	case "profiles":
-		if hasSavedProfiles(m.snapshot.Profiles) {
+		if hasSavedProfiles(m.snapshot.Profiles) && !m.profilesNeedCore() {
 			h.actions = []headerAction{{"profiles.update-all", tr("header.updateAll"), "↻", true}}
 		}
 	case "connections":

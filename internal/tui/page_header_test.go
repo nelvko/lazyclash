@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -247,6 +248,39 @@ func TestPageCountsRequireAvailableObservations(t *testing.T) {
 func headerText(m Model) string {
 	g := dashboardGeometry(m.dashboardOptions())
 	return ansi.Strip(strings.Join(strings.Split(m.screen, "\n")[:g.headerHeight], "\n"))
+}
+
+func TestNarrowOverviewShowsFirstInstallStatusOnce(t *testing.T) {
+	for _, language := range []string{i18n.Chinese, i18n.English} {
+		t.Run(language, func(t *testing.T) {
+			m := ready(&fakeBackend{})
+			m.locale = i18n.New(language)
+			m, _ = update(m, tea.WindowSizeMsg{Width: 48, Height: 20})
+			status := m.tr("dashboard.status.notInstalled")
+			if strings.Contains(headerText(m), status) || strings.Count(ansi.Strip(m.screen), status) != 1 {
+				t.Fatalf("expected the first-install card to own %q:\n%s", status, ansi.Strip(m.screen))
+			}
+			m, _ = click(m, findTarget(t, m, "menu"))
+			if !m.sidebarOpen || !hasAction(m.targets, "nav.settings") {
+				t.Fatal("narrow menu did not open")
+			}
+			m, _ = click(m, findTarget(t, m, "nav.settings"))
+			if !strings.Contains(headerText(m), status) {
+				t.Fatal("settings lost the compact header state")
+			}
+			m, _ = update(m, key("1"))
+			m, _ = update(m, tea.WindowSizeMsg{Width: 48, Height: 11})
+			m.scroll = 4
+			m.layout()
+			if m.scroll < 2 || !strings.Contains(headerText(m), status) {
+				t.Fatalf("scrolling the card title out of view hid the status:\n%s", ansi.Strip(m.screen))
+			}
+			m, _ = update(m, tea.WindowSizeMsg{Width: 48, Height: 7})
+			if !strings.Contains(headerText(m), status) {
+				t.Fatal("compact install fallback lost the header state")
+			}
+		})
+	}
 }
 
 func TestRulesFailureRetryUsesExistingReader(t *testing.T) {

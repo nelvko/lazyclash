@@ -64,7 +64,7 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 			default:
 				return false, nil
 			}
-			if m.busy || m.quitting || m.profileCreate.submitting {
+			if m.busy || m.quitting || m.profileCreate.submitting || m.profileSourceReadOnly(selected) {
 				return true, nil
 			}
 			m.profileCreateSetField(selected)
@@ -96,7 +96,7 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 		return true, nil
 	}
 	if m.page == "profiles" && field == "profiles.url" {
-		if m.busy || m.quitting {
+		if m.busy || m.quitting || m.profilesNeedCore() {
 			return true, nil
 		}
 		m.focus, m.profilesUI.editing = field, true

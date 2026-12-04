@@ -90,7 +90,7 @@ func TestAutomaticProfileNamesShareTheDownloadResponse(t *testing.T) {
 		{name: "empty headers use URL", title: "   ", disposition: `attachment; filename=" "`, path: "/folder/%E8%8A%82%E7%82%B9.yaml///?token=not-a-name#not-a-name", expected: "节点", source: "url"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, svc := testApp(t)
+			a, svc := installedApp(t)
 			body := "rules: ['MATCH,DIRECT']\n"
 			server, _, requests := namingServer(t, namingResponse{title: tc.title, disposition: tc.disposition, body: body})
 			a.HTTP = server.Client()
@@ -99,7 +99,7 @@ func TestAutomaticProfileNamesShareTheDownloadResponse(t *testing.T) {
 			}
 			profile := namedProfile(t, a, tc.expected)
 			requireProfileName(t, a, profile.ID, tc.expected, tc.source, tc.expected)
-			if requests.Load() != 1 || len(svc.actions) != 0 || svc.installs != 0 {
+			if requests.Load() != 1 || len(svc.actions) != 0 || svc.installs != 1 {
 				t.Fatal("name discovery downloaded twice or changed core lifecycle")
 			}
 			path := savedSourcePath(t, a, profile.ID)
@@ -111,7 +111,7 @@ func TestAutomaticProfileNamesShareTheDownloadResponse(t *testing.T) {
 }
 
 func TestAutomaticProfileNameLifecycleAndCustomProtection(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	body := "rules: ['MATCH,DIRECT']\n"
 	server, update, requests := namingServer(t, namingResponse{body: body})
 	a.HTTP = server.Client()
@@ -152,7 +152,7 @@ func TestAutomaticProfileNameLifecycleAndCustomProtection(t *testing.T) {
 }
 
 func TestDuplicateAutomaticProfileNamesDoNotAccumulateSuffixes(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	server, update, _ := namingServer(t, namingResponse{title: "机场 A", body: "rules: ['MATCH,DIRECT']\n"})
 	a.HTTP = server.Client()
 	for range 2 {
@@ -280,7 +280,7 @@ func TestProfileNameAndSourceRefreshFailuresCommitNeither(t *testing.T) {
 func TestProfileAddressChangesRespectNameOwnershipAndOtherProfiles(t *testing.T) {
 	for _, custom := range []bool{false, true} {
 		t.Run(map[bool]string{false: "automatic", true: "custom"}[custom], func(t *testing.T) {
-			a, svc := testApp(t)
+			a, svc := installedApp(t)
 			server, update, requests := namingServer(t, namingResponse{title: "旧机场", body: "proxies: [{name: NODE, type: direct}]\nrules: ['MATCH,DIRECT']\n"})
 			a.HTTP = server.Client()
 			explicit := ""
@@ -319,7 +319,7 @@ func TestProfileAddressChangesRespectNameOwnershipAndOtherProfiles(t *testing.T)
 			if afterProfile.ID != profile.ID || !reflect.DeepEqual(after.Profiles["other"], before.Profiles["other"]) {
 				t.Fatal("editing one profile's address changed its ID or another profile")
 			}
-			if after.Profiles[profile.ID].Address != address || requests.Load() != 3 || svc.installs != 0 || len(svc.actions) != 0 {
+			if after.Profiles[profile.ID].Address != address || requests.Load() != 3 || svc.installs != 1 || len(svc.actions) != 0 {
 				t.Fatal("address edit downloaded twice, lost its address, or affected core lifecycle")
 			}
 			index := filepath.Join(a.Home, "configuration", "library.json")

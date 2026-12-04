@@ -205,7 +205,7 @@ func TestRefreshAllProfilesPreservesCancellationAfterSourceWasSaved(t *testing.T
 }
 
 func TestRefreshAllProfilesSkipsDeletedProfilesAndLeavesNoSourceRecords(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	var visibleRequests, deletedRequests atomic.Int64
 	var content atomic.Value
 	content.Store("rules: ['MATCH,DIRECT']\n")

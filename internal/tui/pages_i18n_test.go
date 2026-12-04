@@ -18,7 +18,7 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 	} {
 		t.Run(language.code, func(t *testing.T) {
 			profiles := ready(&fakeBackend{snapshot: app.Snapshot{
-				Profiles: []string{"work"},
+				Installed: true, Profiles: []string{"work"},
 				ProfileDetails: []app.ProfileInfo{
 					{ID: "default", Name: "default", Validated: true},
 					{ID: "work", Name: "Ready", Origin: "https://Active.example", Validated: true},

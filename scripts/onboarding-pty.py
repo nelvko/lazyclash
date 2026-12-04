@@ -35,6 +35,7 @@ PREVIEW_SPEC = importlib.util.spec_from_file_location("lazyclash_onboarding_prev
 PREVIEW = importlib.util.module_from_spec(PREVIEW_SPEC)
 PREVIEW_SPEC.loader.exec_module(PREVIEW)
 SIZES = [(160, 45), (120, 32), (80, 24), (60, 20), (120, 18)]
+FIRST_INSTALL_CASES = ("unsupported", "start-port", "resolve-retry", "prepare-retry", "local-retry", "pinned", "import")
 WRAPPER = """import fcntl, os, struct, sys, termios
 for key in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE'):
     os.environ.pop(key, None)
@@ -340,10 +341,28 @@ def check_group_heading(terminal, labels, ready, *, downloading=False):
         assert bars[0][0] == 0, bars
 
 
-def check_installed_core(terminal, labels, profile):
+def check_staged_files(terminal, labels, scenario, language):
+    staged = "已下载" if language == "zh-Hans" else "Downloaded"
+    terminal.wait(staged)
+    # The worker has finished the last transfer before publication can start.
+    reveal_install_text(terminal, "ASN.mmdb")
+    deadline = time.monotonic() + 3
+    while not re.search(r"ASN\.mmdb[^\n]*" + staged, terminal.screen.text()):
+        if time.monotonic() > deadline:
+            raise AssertionError("Last transfer never reached staging\n" + terminal.screen.text())
+        terminal.read(0.1)
+    check_group_heading(terminal, labels, 0)
+    for filename in ("geoip.metadb", "GeoSite.dat", "GeoIP.dat", "ASN.mmdb"):
+        if scenario == "partial" and filename == "GeoSite.dat":
+            continue
+        reveal_install_text(terminal, filename)
+        assert re.search(re.escape(filename) + r"[^\n]*" + staged, terminal.screen.text()), terminal.screen.text()
+
+
+def check_installed_core(terminal, labels, profile, status="installed"):
     lines = terminal.screen.text().splitlines()
     title = next(line for line in lines if labels["core"] in line)
-    assert labels["core"] + "  " + labels["installed"] in title and "✓" not in title, title
+    assert labels[status] in title and "✓" not in title, title
     row = next(i for i, line in enumerate(lines) if "Mihomo" in line)
     assert "✓" in lines[row], lines[row]
     if profile != "no-color":
@@ -366,6 +385,23 @@ def check_transfer_metrics(terminal, filename, percent, size, rate, eta=None):
         assert re.search(r"[▂━─]{3,}", row) and row.index(percent) < row.index(size) < row.index(rate), row
         if eta and terminal.screen.columns >= 160:
             assert row.index(rate) < row.index(eta), row
+
+
+def visible_tracks(screen):
+    lines = screen.text().splitlines()
+    tracks = {}
+    for filename in ("Mihomo", "geoip.metadb", "GeoSite.dat", "GeoIP.dat", "ASN.mmdb"):
+        for i, line in enumerate(lines):
+            if filename not in line:
+                continue
+            for row in range(i, min(i + 2, len(lines))):
+                bar = re.search(r"[▂━─]{3,}", lines[row])
+                if bar:
+                    tracks[filename] = (row + 1, SMOKE.cell_width(lines[row][:bar.start()]) + 1, len(bar.group()))
+                    break
+            break
+    assert "Mihomo" in tracks, screen.text()
+    return tracks
 
 
 def elapsed_seconds(terminal, label):
@@ -391,7 +427,14 @@ def check_clock_position(terminal, labels, placement):
         assert row < 3 and labels["core"] not in terminal.screen.text(), terminal.screen.text()
     else:
         title_row = next(i for i, line in enumerate(lines) if labels["core"] in line)
-        assert row == title_row + int(placement == "wrapped"), terminal.screen.text()
+        if placement == "wrapped":
+            assert row > title_row, terminal.screen.text()
+        elif columns >= 80:
+            assert row == title_row, terminal.screen.text()
+        else:
+            mihomo = next(i for i, line in enumerate(lines) if "Mihomo" in line)
+            assert title_row <= row < mihomo, terminal.screen.text()
+    return row
 
 
 def words(language):
@@ -406,7 +449,10 @@ def words(language):
              "check_failed": "版本查询失败", "change_method": "更改下载方式", "specify_file": "填写内核路径",
              "choices": ("直连", "GitHub 加速", "指定代理"), "retry": "重试", "view": "查看概览",
              "start": "启动内核", "starting": "正在启动", "running": "运行中",
-             "save": "保存", "proxy": "代理服务器地址"}
+             "refresh_failed": "服务状态刷新失败", "refresh": "刷新", "reading": "正在读取内核状态", "go_install": "前往安装",
+             "save": "保存", "proxy": "代理服务器地址", "stable": "稳定版", "import": "导入订阅",
+             "url": "订阅链接或本地文件路径", "conflict": "启动端口冲突", "manual_port": "手动修改",
+             "start_port": "使用该端口启动", "cancel": "取消"}
             if language == "zh-Hans" else
             {"overview": "Overview", "core": "Core Status", "absent": "Not installed", "stopped": "Stopped", "network_card": "Network Settings",
              "install": "Download and install", "elapsed": "Elapsed", "cancelled": "Installation canceled.",
@@ -419,7 +465,64 @@ def words(language):
              "check_failed": "Version check failed", "change_method": "Change download method", "specify_file": "Enter core path",
              "choices": ("Direct", "GitHub acceleration", "Custom proxy"), "retry": "Retry", "view": "View overview",
              "start": "Start core", "starting": "Starting", "running": "Running",
-             "save": "Save", "proxy": "Proxy server address"})
+             "refresh_failed": "Could not refresh the service status", "refresh": "Refresh", "reading": "Reading core status", "go_install": "Go to installation",
+             "save": "Save", "proxy": "Proxy server address", "stable": "Stable", "import": "Import subscription",
+             "url": "Subscription URL or local file path", "conflict": "Start port conflict", "manual_port": "Edit manually",
+             "start_port": "Use this port and start", "cancel": "Cancel"})
+
+
+def check_delayed_refresh(terminal, output, name, labels, report, args):
+    reveal_install_text(terminal, labels["reading"])
+    screen = terminal.screen.text()
+    assert labels["stopped"] not in screen and labels["downloading"] not in screen, screen
+    assert "Cancel GeoData download" not in screen and "取消 GeoData 下载" not in screen, screen
+    finished = elapsed_seconds(terminal, labels["elapsed"])
+    terminal.key(b"\x1b")  # The backend has already finished the installation.
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        terminal.read(0.15)
+    assert elapsed_seconds(terminal, labels["elapsed"]) == finished, terminal.screen.text()
+    capture(terminal, output, name + "-reading-status", args)
+    Path(str(report) + ".refresh").touch()
+    reveal_install_text(terminal, labels["refresh_failed"])
+    focus_control(terminal, labels["refresh"])
+    assert labels["start"] not in terminal.screen.text(), terminal.screen.text()
+    capture(terminal, output, name + "-status-unknown", args)
+    terminal.key(b"\x1b[H")  # A notification may cover the pinned clock on short screens.
+    terminal.wait(labels["core"])
+    terminal.wait(labels["elapsed"])
+    assert elapsed_seconds(terminal, labels["elapsed"]) == finished, terminal.screen.text()
+    Path(str(report) + ".service").write_text("inactive")
+    focus_control(terminal, labels["refresh"])
+    terminal.key(b"\r")
+    terminal.wait(labels["start"])
+    terminal.wait_absent(labels["refresh_failed"])
+    if "×" in terminal.screen.text():  # The failure notification can cover the pinned clock.
+        terminal.click_text("×")
+        terminal.wait_absent("×")
+
+
+def check_external_changes(terminal, output, name, labels, report, args):
+    service = Path(str(report) + ".service")
+    service.write_text("active")
+    Path(str(report) + ".watch").touch()
+    terminal.wait(labels["running"])
+    reveal_install_text(terminal, labels["view"])
+    terminal.wait_absent(labels["start"])
+    capture(terminal, output, name + "-externally-started", args)
+    service.write_text("inactive")
+    terminal.wait(labels["start"])
+    capture(terminal, output, name + "-externally-stopped", args)
+    terminal.key(b"3")
+    terminal.wait_absent(labels["view"])
+    service.write_text("absent")
+    terminal.key(b"g")
+    terminal.wait(labels["go_install"])
+    terminal.click_text(labels["go_install"])
+    terminal.wait(labels["install"])
+    terminal.wait("v1.19.33")
+    terminal.wait_absent(labels["start"])
+    capture(terminal, output, name + "-externally-uninstalled", args)
 
 
 def exercise_options(terminal, output, name, labels, args):
@@ -509,6 +612,97 @@ def exercise_options(terminal, output, name, labels, args):
     terminal.key(b"\x1b")
 
 
+def exercise_first_install(terminal, output, name, labels, args, report, scenario, expected):
+    if scenario == "unsupported":
+        for key in (b"i", b"b", b"\t", b"\r"):
+            terminal.key(key)
+            settle(terminal)
+            screen = terminal.screen.text()
+            assert labels["checking"] not in screen and labels["install"] not in screen, screen
+        terminal.key(b"\x1b")
+        terminal.key(b"1")
+        expected["checks"] = 0
+        return
+    if scenario == "start-port":
+        screen = terminal.screen.text()
+        assert "127.0.0.1:7897" not in screen and labels["conflict"] not in screen, screen
+    if scenario == "local-retry":
+        terminal.key(b"b")
+        terminal.wait(labels["path"])
+        terminal.key(b"/opt/mihomo")
+        terminal.wait("/opt/mihomo")
+    elif scenario == "pinned":
+        terminal.click_text(labels["more"])
+        reveal_install_text(terminal, labels["stable"])
+        terminal.click_text(labels["stable"])
+        terminal.wait(labels["specific"])
+        terminal.key(b"\x1b[B")
+        terminal.key(b"\r")
+        terminal.wait(labels["identifier"])
+        terminal.key(b"v1.19.32")
+        terminal.wait("v1.19.32")
+        capture(terminal, output, name + "-specific", args)
+    else:
+        focus_control(terminal, labels["install"])
+    # No transfer checkpoint is needed for these interaction cases.
+    for stage in ("download", "geo"):
+        Path(str(report) + "." + stage).touch()
+    terminal.key(b"\r")
+    expected.update(resolves=int(scenario != "local-retry"), prepares=1, installs=1)
+    if scenario in ("resolve-retry", "prepare-retry", "local-retry"):
+        failed = "resolve" if scenario == "resolve-retry" else "prepare"
+        terminal.wait("fixture " + failed + " failed")
+        capture(terminal, output, name + "-failed-stage", args)
+        focus_control(terminal, labels["retry"])
+        terminal.key(b"\r")
+        expected[failed + "s"] += 1
+    terminal.wait(labels["import"])
+    settle(terminal)
+    screen = terminal.screen.text()
+    assert re.search(r"›\s*(?:\[\s*)?" + re.escape(labels["import"]), screen), screen
+    middle = labels["start"]
+    assert screen.index(labels["view"]) < screen.index(middle) < screen.index(labels["import"]), screen
+    capture(terminal, output, name + "-result", args)
+    terminal.key(b"\x1b[Z")
+    settle(terminal)
+    assert re.search(r"›\s*(?:\[\s*)?" + re.escape(middle), terminal.screen.text()), terminal.screen.text()
+    if scenario == "start-port":
+        assert "127.0.0.1:7897" not in screen and labels["conflict"] not in screen, screen
+        terminal.key(b"\r")
+        expected["starts"] = 1
+        terminal.wait(labels["conflict"])
+        terminal.wait("7898")
+        terminal.wait(labels["manual_port"])
+        terminal.wait(labels["start_port"])
+        settle(terminal)
+        screen = terminal.screen.text()
+        assert re.search(r"›\s*(?:\[\s*)?" + re.escape(labels["cancel"]), screen), screen
+        capture(terminal, output, name + "-conflict", args)
+        terminal.key(b"\r")
+        terminal.wait_absent(labels["conflict"])
+        terminal.wait(labels["import"])
+        focus_control(terminal, labels["view"])
+        terminal.key(b"\r")
+    elif scenario == "import":
+        terminal.key(b"\t")
+        terminal.key(b"\r")
+        terminal.wait(labels["url"])
+        capture(terminal, output, name + "-input", args)
+        terminal.key(b"/tmp/onboarding-subscription.yaml")
+        terminal.wait("onboarding-subscription.yaml")
+        terminal.key(b"\r\r")  # Both submissions precede the validation result.
+        Path(str(report) + ".import").touch()
+        terminal.wait("First subscription")
+        capture(terminal, output, name + "-imported", args)
+        expected["imports"] = 1
+        terminal.key(b"1")
+        terminal.wait(labels["stopped"])
+    else:
+        focus_control(terminal, labels["view"])
+        terminal.key(b"\r")
+        terminal.wait(labels["stopped"])
+
+
 def run(binary, output, language, profile, sizes, args, scenario):
     labels = words(language)
     with tempfile.TemporaryDirectory(prefix="lazyclash-onboarding-pty-") as temporary:
@@ -527,11 +721,13 @@ def run(binary, output, language, profile, sizes, args, scenario):
             command = [sys.executable, "-c", wrapper, str(columns), str(rows), profile, language, *arguments]
             terminal = SMOKE.Terminal(command)
             terminal.screen = StyledScreen(columns, rows)
-            expected = {"checks": 1, "resolves": 0, "prepares": 0, "installs": 0, "starts": 0}
+            expected = {"checks": 1, "resolves": 0, "prepares": 0, "installs": 0, "starts": 0, "imports": 0}
             try:
                 terminal.wait(labels["core"])
                 terminal.wait(labels["absent"])
-                if scenario in ("check-retry", "check-local"):
+                if scenario == "unsupported":
+                    terminal.wait("Linux")
+                elif scenario in ("check-retry", "check-local", "pinned"):
                     actions = [labels[key] for key in ("change_method", "specify_file", "retry")]
                     if scenario == "check-local":
                         terminal.wait(labels["checking"])
@@ -557,7 +753,9 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     raise AssertionError("Fresh overview displayed an installed-only card")
                 if labels["quit"] not in screen.splitlines()[-1]:
                     raise AssertionError("Quit hint is not in the final terminal row")
-                if scenario == "options":
+                if scenario in FIRST_INSTALL_CASES:
+                    exercise_first_install(terminal, output, name, labels, args, report, scenario, expected)
+                elif scenario == "options":
                     exercise_options(terminal, output, name, labels, args)
                     expected["checks"] = 2
                 elif scenario == "check-local":
@@ -595,18 +793,28 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         expected["checks"] = 2
                         capture(terminal, output, name + "-retried", args)
                         focus_control(terminal, labels["install"])
-                    terminal.click_text(labels["install"])
+                    if scenario == "phases":
+                        focus_control(terminal, labels["install"])
+                        terminal.key(b"\r")
+                    else:
+                        terminal.click_text(labels["install"])
                     terminal.wait(labels["elapsed"])
-                    check_group_heading(terminal, labels, 0)
+                    # Verify the default viewport before any Home or scrolling.
                     terminal.wait("60%")
+                    settle(terminal)
+                    check_transfer_metrics(terminal, "Mihomo", "60%", "12.0 / 20.0 MiB", "2.0 MiB/s")
+                    check_group_heading(terminal, labels, 0)
                     download_heading = labels["core"] + "  · " + labels["downloading"]
                     terminal.wait(download_heading)
-                    check_clock_position(terminal, labels, "header")
+                    clock_row = check_clock_position(terminal, labels, "header")
                     if scenario == "slow-stall" and elapsed_seconds(terminal, labels["elapsed"]) == 0:
                         terminal.wait(labels["elapsed"] + " 0:01")
                     core_elapsed = elapsed_seconds(terminal, labels["elapsed"])
-                    check_transfer_metrics(terminal, "Mihomo", "60%", "12.0 / 20.0 MiB", "2.0 MiB/s")
                     capture(terminal, output, name + "-download", args)
+                    if scenario == "phases":
+                        tracks = visible_tracks(terminal.screen)
+                        # Kitty identifies repeats; legacy terminals send ordinary CRs.
+                        terminal.key(b"\x1b[13;1:2u\r\r")
                     if scenario == "success" and (columns, rows) == (60, 20):
                         for small_width in (38, 20):
                             terminal.resize(small_width, rows)
@@ -621,22 +829,33 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     expected.update(resolves=1, prepares=1, installs=1)
                     if scenario != "cancel":
                         Path(str(report) + ".download").touch()
+                        if scenario == "phases":
+                            titles = (("正在解压", "正在检查可执行文件", "安装中") if language == "zh-Hans"
+                                      else ("Extracting", "Checking executable", "Installing"))
+                            for stage, label in zip(("extract", "verify", "deploy"), titles):
+                                terminal.wait(label)
+                                capture(terminal, output, name + "-" + stage, args)
+                                assert visible_tracks(terminal.screen) == tracks, terminal.screen.text()
+                                assert check_clock_position(terminal, labels, "header") == clock_row
+                                Path(str(report) + "." + stage).touch()
                         if scenario in ("resume", "restart"):
                             terminal.wait("Mihomo 安装包下载中断" if language == "zh-Hans" else "Mihomo package download interrupted")
                             for label in (labels["change_method"], labels["retry"]):
                                 terminal.wait(label)
                             capture(terminal, output, name + "-interrupted", args)
                             terminal.click_text(labels["retry"])
-                            terminal.wait("取消安装" if language == "zh-Hans" else "Cancel installation")
-                            reveal_install_text(terminal, "60%" if scenario == "resume" else "5%")
+                            terminal.wait(labels["core"] + "  · " + labels["downloading"])
+                            terminal.wait("60%" if scenario == "resume" else "5%")
                             capture(terminal, output, name + "-retry-transfer", args)
-                            expected.update(resolves=2, prepares=2, installs=2)
+                            expected["installs"] = 2
                             Path(str(report) + ".retry").touch()
                         terminal.key(b"\x1b[H")
                         terminal.wait("75%")
                         check_group_heading(terminal, labels, 0, downloading=True)
                         check_installed_core(terminal, labels, profile)
-                        check_clock_position(terminal, labels, "header")
+                        assert check_clock_position(terminal, labels, "header") == clock_row
+                        if scenario == "phases":
+                            assert visible_tracks(terminal.screen) == tracks, terminal.screen.text()
                         geo_elapsed = elapsed_seconds(terminal, labels["elapsed"])
                         assert geo_elapsed >= core_elapsed, terminal.screen.text()
                         reveal_install_text(terminal, "25%")
@@ -702,7 +921,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         if scenario in ("success", "partial"):
                             terminal.key(b"\x1b[F")
                             terminal.wait("50%")
-                            check_group_heading(terminal, labels, 2 if scenario == "success" else 1, downloading=True)
+                            check_group_heading(terminal, labels, 0, downloading=True)
                             check_installed_core(terminal, labels, profile)
                             terminal.key(b"\x1b[F")
                             terminal.wait("50%")
@@ -710,6 +929,12 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             for filename in ("GeoIP.dat", "ASN.mmdb"):
                                 assert re.search(re.escape(filename) + r"[^\n]*50%", terminal.screen.text()), terminal.screen.text()
                             Path(str(report) + ".geo-remaining").touch()
+                        if scenario in ("success", "partial", "publish-fail"):
+                            check_staged_files(terminal, labels, scenario, language)
+                            capture(terminal, output, name + "-staged", args)
+                            Path(str(report) + ".publish").touch()
+                        if scenario == "result-sync":
+                            check_delayed_refresh(terminal, output, name, labels, report, args)
                         if scenario == "check-retry":
                             terminal.wait(labels["stopped"])
                             assert labels["core"] not in terminal.screen.text(), "Background completion switched pages"
@@ -727,19 +952,22 @@ def run(binary, output, language, profile, sizes, args, scenario):
                                 terminal.read(0.15)
                             settle(terminal)
                             assert elapsed_seconds(terminal, labels["elapsed"]) == finished, terminal.screen.text()
-                        if scenario in ("partial", "geo-cancel"):
+                        if scenario in ("partial", "geo-cancel", "publish-fail"):
                             terminal.wait(labels["missing"])
                         else:
                             assert labels["missing"] not in terminal.screen.text(), terminal.screen.text()
-                        check_group_heading(terminal, labels, {"geo-cancel": 0, "partial": 3}.get(scenario, 4))
+                        check_group_heading(terminal, labels, {"geo-cancel": 0, "partial": 3, "publish-fail": 0}.get(scenario, 4))
                         check_clock_position(terminal, labels, "header")
-                        check_installed_core(terminal, labels, profile)
+                        check_installed_core(terminal, labels, profile, "stopped")
                         capture(terminal, output, name + "-result-files", args)
                         if scenario == "partial":
                             reveal_install_text(terminal, labels["timeout"])
                             reveal_install_text(terminal, "2.0 / 8.0 MiB")
                         elif scenario == "geo-cancel":
                             reveal_install_text(terminal, "712.0 KiB / 9.0 MiB")
+                        elif scenario == "publish-fail":
+                            reveal_install_text(terminal, "服务在校验配置时发生变化" if language == "zh-Hans" else "service changed while validating")
+                            capture(terminal, output, name + "-publication-error", args)
                         # Allow a snapshot refresh, then navigate away and back.
                         # Neither background completion nor re-entry acknowledges the result.
                         terminal.key(b"3")
@@ -750,7 +978,10 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         screen = terminal.screen.text()
                         assert screen.index(labels["view"]) < screen.index(labels["start"]), screen
                         capture(terminal, output, name + "-success", args)
-                        if scenario in ("start", "start-retry"):
+                        if scenario == "result-sync":
+                            check_external_changes(terminal, output, name, labels, report, args)
+                            expected["checks"] += 1
+                        elif scenario in ("start", "start-retry"):
                             terminal.click_text(labels["start"])
                             if scenario == "start-retry":
                                 terminal.wait("fixture listener occupied")
@@ -769,7 +1000,8 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             terminal.key(b"\r")
                             terminal.wait(labels["stopped"])
                         terminal.wait_absent(labels["view"])
-                        terminal.wait(labels["network_card"])
+                        if scenario != "result-sync":
+                            terminal.wait(labels["network_card"])
                     else:
                         terminal.key(b"\x1b")
                         terminal.wait(labels["cancelled"])
@@ -841,7 +1073,7 @@ def main():
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append", help="Repeat to select languages; default: both")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append", help="Repeat to select capabilities; default: all")
     parser.add_argument("--size", action="append", help="Repeat COLSxROWS; default: 160x45,120x32,80x24,60x20,120x18")
-    parser.add_argument("--scenario", choices=["cancel", "success", "start", "start-retry", "check-retry", "check-local", "options", "partial", "geo-cancel", "resume", "restart", "slow-stall"], action="append", help="Fixture case (default: cancel). Additional cases require --test-binary")
+    parser.add_argument("--scenario", choices=["cancel", "success", "start", "start-retry", "check-retry", "check-local", "options", "partial", "geo-cancel", "resume", "restart", "slow-stall", "phases", "publish-fail", "result-sync", *FIRST_INSTALL_CASES], action="append", help="Default: cancel (unsupported on non-Linux product builds). Other cases require --test-binary")
     capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite)
 
@@ -857,8 +1089,9 @@ def run_suite(args, parser):
         except ValueError:
             parser.error("--size must be COLSxROWS with both dimensions at least 12")
     configure_fonts(parser, args)
-    if not args.test_binary and any(scenario != "cancel" for scenario in args.scenario or []):
-        parser.error("extra --scenario cases require --test-binary")
+    default_scenario = "unsupported" if not args.test_binary and sys.platform != "linux" else "cancel"
+    if not args.test_binary and any(scenario != default_scenario for scenario in args.scenario or []):
+        parser.error(f"the product binary on this platform supports --scenario {default_scenario}")
     binary = args.binary.resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error("--binary must select an already built executable")
@@ -866,7 +1099,7 @@ def run_suite(args, parser):
     output.mkdir(parents=True)
     for language in args.lang or ["en", "zh-Hans"]:
         for profile in args.profile or ["truecolor", "256", "no-color"]:
-            for scenario in args.scenario or ["cancel"]:
+            for scenario in args.scenario or [default_scenario]:
                 run(binary, output, language, profile, sizes or SIZES, args, scenario)
 
 

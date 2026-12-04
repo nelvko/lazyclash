@@ -11,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/service"
 )
 
 // Serve the subscription through its real HTTP fixture while observing the
@@ -164,31 +166,120 @@ func TestRefreshFailureNeverCommitsCandidateIndexOrControlsService(t *testing.T)
 	}
 }
 
-func TestRefreshBeforeInstallationDoesNotClaimEngineValidation(t *testing.T) {
+// Seed a record saved by a version that allowed imports before installation.
+func seedUnvalidatedProfile(t *testing.T, a *App, name, address string, raw []byte) {
+	t.Helper()
+	lib, old, err := a.library().Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision, err := a.library().Put(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib.Profiles[name] = configuration.ProfileRecord{
+		Spec:    configuration.Profile{Core: "mihomo", Revision: revision},
+		Address: address, Name: name, NameBase: name, NameSource: configuration.NameCustom,
+	}
+	if err := a.library().Save(lib, old); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T) {
 	a, _ := testApp(t)
+	ctx := t.Context()
+	const remote = "https://unit.invalid/subscription"
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("requested a subscription before core installation")
+		return nil, errors.New("unexpected request")
+	})}
+	requireInstall := func(err error) {
+		t.Helper()
+		var detail *diagnostic.Error
+		if !errors.As(err, &detail) || detail.Code != "diagnostic.profile.installForImport" {
+			t.Fatalf("expected installation requirement, got %v", err)
+		}
+	}
 	source := filepath.Join(t.TempDir(), "source.yaml")
-	write(t, source, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "saved", source); err != nil {
+	requireInstall(a.AddSubscription(ctx, "remote", remote))
+	requireInstall(a.AddSubscription(ctx, "local", source))
+	summary, err := a.RefreshAllProfiles(ctx)
+	requireInstall(err)
+	if summary != (ProfileRefreshSummary{}) {
+		t.Fatalf("refresh attempted profiles before installation: %+v", summary)
+	}
+	assertMissing(t, a.library().Root)
+
+	seedUnvalidatedProfile(t, a, "saved", source, []byte("rules: ['MATCH,DIRECT']\n"))
+	seedUnvalidatedProfile(t, a, "remote", remote, []byte("rules: ['MATCH,DIRECT']\n"))
+	lib, before, err := a.library().Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireInstall(a.Refresh(ctx, "saved"))
+	requireInstall(a.Refresh(ctx, "remote"))
+	summary, err = a.RefreshAllProfiles(ctx)
+	requireInstall(err)
+	if summary != (ProfileRefreshSummary{}) {
+		t.Fatalf("refresh attempted profiles before installation: %+v", summary)
+	}
+	requireInstall(a.UpdateProfileAddress(ctx, "saved", remote))
+	settings, err := a.GetProfileSettings(ctx, "remote")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := settings
+	edited.UserAgent = "Custom/1.0"
+	requireInstall(a.SaveProfileSettings(ctx, edited))
+	edited = settings
+	edited.Address = source
+	requireInstall(a.SaveProfileSettings(ctx, edited))
+	if _, after, err := a.library().Load(); err != nil || string(before) != string(after) || lib.Profiles["saved"].Validated {
+		t.Fatal("blocked import changed the library", err)
+	}
+	edited = settings
+	edited.Description = "Offline edit"
+	if err := a.SaveProfileSettings(ctx, edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.DeleteProfile(ctx, "remote"); err != nil {
 		t.Fatal(err)
 	}
 	write(t, source, []byte("rules: ['MATCH,REJECT']\n"))
-	if err := a.Refresh(t.Context(), "saved"); err != nil {
+	if err := a.Install(ctx, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	lib, _, _ := a.library().Load()
-	if lib.Profiles["saved"].Validated {
-		t.Fatal("claimed engine validation without an installed core")
-	}
-	if err := a.Install(t.Context(), "", nil); err != nil {
+	if err := a.Refresh(ctx, "saved"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Refresh(t.Context(), "saved"); err != nil {
+	lib, _, err = a.library().Load()
+	if err != nil || !lib.Profiles["saved"].Validated {
+		t.Fatal("refresh with a stopped core did not record engine validation", err)
+	}
+}
+
+func TestImportPreservesIncompleteInstallationErrorBeforeDownload(t *testing.T) {
+	a, _ := installedApp(t)
+	if err := os.Remove(filepath.Join(a.Home, "installation", service.InstanceFile)); err != nil {
 		t.Fatal(err)
 	}
-	lib, _, _ = a.library().Load()
-	if !lib.Profiles["saved"].Validated {
-		t.Fatal("successful engine validation was not recorded")
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("downloaded a subscription with a damaged installation")
+		return nil, errors.New("unexpected request")
+	})}
+	_, _, expected := a.load()
+	if !errors.Is(expected, os.ErrNotExist) {
+		t.Fatalf("expected missing instance file, got %v", expected)
 	}
+	if _, err := a.Snapshot(t.Context()); err == nil || err.Error() != expected.Error() {
+		t.Fatalf("snapshot lost damaged installation error %v, got %v", expected, err)
+	}
+	err := a.AddSubscription(t.Context(), "saved", "https://unit.invalid/subscription")
+	if err == nil || err.Error() != expected.Error() {
+		t.Fatalf("expected damaged installation error %v, got %v", expected, err)
+	}
+	assertMissing(t, a.library().Root)
 }
 
 func TestSubscriptionErrorsWithholdSourceCredentials(t *testing.T) {

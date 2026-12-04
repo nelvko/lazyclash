@@ -105,11 +105,7 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 	}
 	groups := m.visibleProxyGroups()
 	if len(groups) == 0 {
-		state := emptyStateOptions{Title: m.tr("proxies.no_groups")}
-		if m.proxySearchQuery() != "" && m.proxyGroupsForMode() > 0 {
-			state.Title = m.tr("proxies.search_no_match")
-		}
-		return finishEmpty(state)
+		return finishEmpty(m.proxyEmptyDirectory())
 	}
 	compactGroups := m.compactProxyCards()
 	spacedDirectory := m.proxiesNarrow() && m.proxies.activeGroup == "" && m.height > proxyCompactMaxHeight
@@ -423,6 +419,26 @@ func (m *Model) proxyGroupRows(gi, width int, grid proxyGridLayout, indices []in
 	}
 	return b
 }
+func (m *Model) proxyEmptyDirectory() emptyStateOptions {
+	if m.proxySearchQuery() != "" && m.proxyGroupsForMode() > 0 {
+		return emptyStateOptions{Title: m.tr("proxies.search_no_match")}
+	}
+	if m.snapshot.Mode.Actual == "global" && len(m.snapshot.Groups) > 0 {
+		return emptyStateOptions{Title: m.tr("proxies.no_groups_for_mode")}
+	}
+	if m.snapshot.Applied != "" {
+		return emptyStateOptions{Title: m.tr("proxies.no_groups")}
+	}
+	title := m.tr("proxies.no_profiles")
+	if hasSavedProfiles(m.snapshot.Profiles) {
+		title = m.tr("dashboard.profile.unselected")
+	}
+	return emptyStateOptions{
+		Title: title, ActionID: "proxies.profiles", ActionLabel: m.tr("proxies.open_profiles"),
+		Disabled: m.snapshotStale,
+	}
+}
+
 func (m *Model) proxyEmptyMembers(gi int) emptyStateOptions {
 	state := emptyStateOptions{Title: m.tr("proxies.empty_group")}
 	if len(m.snapshot.Groups[gi].All) > 0 && m.proxySearchQuery() != "" {

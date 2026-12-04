@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"syscall"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -291,24 +292,35 @@ func checkRuntimePorts(ctx context.Context, current manifest, next RuntimeSettin
 		if active && slices.ContainsFunc(owned, endpoint.Conflicts) {
 			continue
 		}
-		var closer io.Closer
-		var err error
-		if endpoint.Network == "udp" {
-			closer, err = net.ListenPacket("udp", endpoint.Address)
-		} else {
-			closer, err = net.Listen("tcp", endpoint.Address)
-		}
-		if err != nil {
-			if errors.Is(err, os.ErrPermission) {
-				return diagnostic.New("diagnostic.settings.portPermission", "permission denied binding local %s listener %s", endpoint.Network, endpoint.Address)
-			}
-			return diagnostic.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", endpoint.Network, endpoint.Address)
-		}
-		if err := closer.Close(); err != nil {
-			return diagnostic.New("diagnostic.settings.probeCleanup", "port check could not release its temporary socket")
+		if err := probeListener(endpoint); err != nil {
+			return err
 		}
 	}
 	return ctx.Err()
+}
+
+func probeListener(endpoint mihomo.ListenerEndpoint) error {
+	var closer io.Closer
+	var err error
+	if endpoint.Network == "udp" {
+		closer, err = net.ListenPacket("udp", endpoint.Address)
+	} else {
+		closer, err = net.Listen("tcp", endpoint.Address)
+	}
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return diagnostic.New("diagnostic.settings.portPermission", "permission denied binding local %s listener %s", endpoint.Network, endpoint.Address)
+		}
+		unavailable := diagnostic.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", endpoint.Network, endpoint.Address)
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return &occupiedListener{endpoint: endpoint, err: unavailable}
+		}
+		return unavailable
+	}
+	if err := closer.Close(); err != nil {
+		return diagnostic.New("diagnostic.settings.probeCleanup", "port check could not release its temporary socket")
+	}
+	return nil
 }
 
 // ApplyRuntimeSettings accepts only a reviewed, unchanged plan. The persistent
@@ -329,111 +341,115 @@ func (a *App) ApplyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 		if fresh.guard != plan.guard {
 			return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 		}
-		controller := fresh.Proposed.controller()
-		if !fresh.Changed {
-			result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controller}
-			return nil
-		}
-		oldManifest := m
-		m.Controller, m.Port, m.Listeners = controller, fresh.Proposed.MixedPort, fresh.Proposed.ListenerOptions
-		if fresh.SecretChanged {
-			m.Secret = fresh.replacementSecret()
-			m.SecretRevision = randomID()
-			fresh.Proposed.secretRevision = m.SecretRevision
-		}
-		base := filepath.Join(a.Home, "installation")
-		next, err := a.writeGeneration(base, m, config)
-		if err != nil {
-			return err
-		}
-		keep := false
-		defer func() {
-			if !keep {
-				_ = os.RemoveAll(filepath.Join(base, next))
-			}
-		}()
-		oldGuard, err := a.generationGuard(old)
-		if err != nil {
-			return err
-		}
-		newGuard, err := a.generationGuard(next)
-		if err != nil {
-			return err
-		}
-		// Validation may be slow; inspect again immediately before authorizing
-		// the stop. A different running process needs a new user review.
-		status, err := a.Service.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		identity, _ := json.Marshal([]any{a.Home, a.Name, old, oldGuard, m.BinarySHA, status.Active, status.State, status.PID})
-		if digest(identity) != fresh.guard {
-			return diagnostic.New("diagnostic.settings.checkChanged", "service changed while checking the settings; review them again")
-		}
-		bin, activeConfig, data := a.paths()
-		if err := a.Service.Verify(ctx, bin, activeConfig, data); err != nil {
-			return err
-		}
-		p := pending{Old: old, New: next, Active: fresh.Active, OldGuard: oldGuard, NewGuard: newGuard}
-		raw, _ := json.Marshal(p)
-		journal := filepath.Join(a.Home, "apply-pending.json")
-		if err := store.Replace(journal, raw, nil, 0600); err != nil {
-			return err
-		}
-		rollback := func(cause error) error {
-			cleanup, cancel := cleanupContext()
-			defer cancel()
-			recoveryErr := a.recover(cleanup)
-			keep = recoveryErr != nil
-			return errors.Join(cause, recoveryErr)
-		}
-		if fresh.Active {
-			if err := a.Service.Action(ctx, "stop"); err != nil {
-				return rollback(err)
-			}
-			stopped, err := a.Service.Inspect(ctx)
-			if err != nil || stopped.Active {
-				return rollback(errors.Join(diagnostic.New("diagnostic.settings.stopRequired", "managed service did not stop before changing ports"), err))
-			}
-		}
-		if err := a.checkListenerFiles(ctx, fresh.Proposed); err != nil {
-			return rollback(err)
-		}
-		if err := checkRuntimePorts(ctx, m, fresh.Proposed, false); err != nil {
-			return rollback(err)
-		}
-		if err := store.Switch(filepath.Join(base, "current"), next, old); err != nil {
-			return rollback(err)
-		}
-		if fresh.Active {
-			if err := a.restartReady(ctx, m); err != nil {
-				return rollback(err)
-			}
-			if err := a.client(m, 0).ConfirmProxyPorts(ctx, changedProxyPorts(oldManifest, m)); err != nil {
-				return rollback(err)
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			return rollback(err)
-		}
-		if err := os.Remove(journal); err != nil {
-			return rollback(err)
-		}
-		keep = true
-		result = RuntimeSettingsResult{Settings: fresh.Proposed, Controller: controller, Restarted: fresh.Active, Changed: true}
-		port := result.Settings.LoopbackMixedPort()
-		var desktopErr error
-		if !fresh.Active || port == 0 {
-			desktopErr = a.reconcileManagedDesktop(ctx, 0)
-		} else {
-			desktopErr = a.syncRunningDesktopLocked(ctx)
-		}
-		if publishErr := a.publishTerminalEndpoint(port); publishErr != nil {
-			return errors.Join(desktopErr, diagnostic.New("diagnostic.settings.endpointPublish", "ports were saved, but terminal proxy endpoint could not be published: %w", publishErr))
-		}
-		return desktopErr
+		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, m, old, config, &result)
 	})
 	return result, err
+}
+
+func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, config []byte, result *RuntimeSettingsResult) error {
+	controller := fresh.Proposed.controller()
+	if !fresh.Changed {
+		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controller}
+		return nil
+	}
+	oldManifest := m
+	m.Controller, m.Port, m.Listeners = controller, fresh.Proposed.MixedPort, fresh.Proposed.ListenerOptions
+	if fresh.SecretChanged {
+		m.Secret = fresh.replacementSecret()
+		m.SecretRevision = randomID()
+		fresh.Proposed.secretRevision = m.SecretRevision
+	}
+	base := filepath.Join(a.Home, "installation")
+	next, err := a.writeGeneration(base, m, config)
+	if err != nil {
+		return err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.RemoveAll(filepath.Join(base, next))
+		}
+	}()
+	oldGuard, err := a.generationGuard(old)
+	if err != nil {
+		return err
+	}
+	newGuard, err := a.generationGuard(next)
+	if err != nil {
+		return err
+	}
+	// Validation may be slow; inspect again immediately before authorizing
+	// the stop. A different running process needs a new user review.
+	status, err := a.Service.Inspect(ctx)
+	if err != nil {
+		return err
+	}
+	identity, _ := json.Marshal([]any{a.Home, a.Name, old, oldGuard, m.BinarySHA, status.Active, status.State, status.PID})
+	if digest(identity) != fresh.guard {
+		return diagnostic.New("diagnostic.settings.checkChanged", "service changed while checking the settings; review them again")
+	}
+	bin, activeConfig, data := a.paths()
+	if err := a.Service.Verify(ctx, bin, activeConfig, data); err != nil {
+		return err
+	}
+	p := pending{Old: old, New: next, Active: fresh.Active, OldGuard: oldGuard, NewGuard: newGuard}
+	raw, _ := json.Marshal(p)
+	journal := filepath.Join(a.Home, "apply-pending.json")
+	if err := store.Replace(journal, raw, nil, 0600); err != nil {
+		return err
+	}
+	rollback := func(cause error) error {
+		cleanup, cancel := cleanupContext()
+		defer cancel()
+		recoveryErr := a.recover(cleanup)
+		keep = recoveryErr != nil
+		return errors.Join(cause, recoveryErr)
+	}
+	if fresh.Active {
+		if err := a.Service.Action(ctx, "stop"); err != nil {
+			return rollback(err)
+		}
+		stopped, err := a.Service.Inspect(ctx)
+		if err != nil || stopped.Active {
+			return rollback(errors.Join(diagnostic.New("diagnostic.settings.stopRequired", "managed service did not stop before changing ports"), err))
+		}
+	}
+	if err := a.checkListenerFiles(ctx, fresh.Proposed); err != nil {
+		return rollback(err)
+	}
+	if err := checkRuntimePorts(ctx, m, fresh.Proposed, false); err != nil {
+		return rollback(err)
+	}
+	if err := store.Switch(filepath.Join(base, "current"), next, old); err != nil {
+		return rollback(err)
+	}
+	if fresh.Active {
+		if err := a.restartReady(ctx, m); err != nil {
+			return rollback(err)
+		}
+		if err := a.client(m, 0).ConfirmProxyPorts(ctx, changedProxyPorts(oldManifest, m)); err != nil {
+			return rollback(err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return rollback(err)
+	}
+	if err := os.Remove(journal); err != nil {
+		return rollback(err)
+	}
+	keep = true
+	*result = RuntimeSettingsResult{Settings: fresh.Proposed, Controller: controller, Restarted: fresh.Active, Changed: true}
+	port := result.Settings.LoopbackMixedPort()
+	var desktopErr error
+	if !fresh.Active || port == 0 {
+		desktopErr = a.reconcileManagedDesktop(ctx, 0)
+	} else {
+		desktopErr = a.syncRunningDesktopLocked(ctx)
+	}
+	if publishErr := a.publishTerminalEndpoint(port); publishErr != nil {
+		return errors.Join(desktopErr, diagnostic.New("diagnostic.settings.endpointPublish", "ports were saved, but terminal proxy endpoint could not be published: %w", publishErr))
+	}
+	return desktopErr
 }
 
 func changedProxyPorts(old, next manifest) map[string]int {

@@ -34,7 +34,7 @@ func TestImportPathCompletionSelectsWithoutSubmittingAndNavigatesFolders(t *test
 		t.Fatal(err)
 	}
 	calls, imported := 0, ""
-	m := ready(&fakeBackend{add: func(_ context.Context, name, source string) error {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, add: func(_ context.Context, name, source string) error {
 		calls++
 		imported = source
 		if name != "" {
@@ -71,7 +71,7 @@ func TestImportPathCompletionSelectsWithoutSubmittingAndNavigatesFolders(t *test
 
 func TestImportCompletionUsesSelectedMatchAndRejectsClosedResults(t *testing.T) {
 	dir := completionDirectory(t)
-	m := ready(&fakeBackend{})
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	m.openForm()
 	m, _ = update(m, tea.PasteMsg{Content: dir + "/config"})
 	m = acceptPathMatches(t, m)
@@ -106,7 +106,7 @@ func TestRelativePathImportAndOverrideResolveBeforeCallingBackend(t *testing.T) 
 	}
 	imports, overrides := 0, 0
 	m := ready(&fakeBackend{
-		snapshot: app.Snapshot{Profiles: []string{"default", "work"}, ProfileDetails: profileFixtures("default", "work")},
+		snapshot: app.Snapshot{Installed: true, Profiles: []string{"default", "work"}, ProfileDetails: profileFixtures("default", "work")},
 		add: func(_ context.Context, _, path string) error {
 			imports++
 			if path != file {
@@ -138,7 +138,7 @@ func TestRelativePathImportAndOverrideResolveBeforeCallingBackend(t *testing.T) 
 func TestImportCompletionFitsNarrowAndShortTerminals(t *testing.T) {
 	dir := completionDirectory(t)
 	for _, size := range [][2]int{{120, 32}, {60, 20}, {30, 12}, {24, 7}, {20, 7}, {8, 4}} {
-		m := ready(&fakeBackend{})
+		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 		m.openForm()
 		m, _ = update(m, tea.PasteMsg{Content: dir + "/"})
 		m = acceptPathMatches(t, m)

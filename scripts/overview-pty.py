@@ -18,6 +18,8 @@ from tui_layout import sidebar_visible
 
 
 SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
+PROFILE_NAME = "日常订阅 · 工作与生活.yaml"
+PROFILE_SCENARIOS = ("profiles-empty", "profiles-unselected", "profiles-applied")
 WEBSITE_TEST_ICON = "⚡︎"
 WEBSITE_SPINNER_FRAMES = frozenset("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
@@ -339,7 +341,7 @@ def inspect_network_card(terminal, outline, words, scenario):
 
 def inspect_row_cards(preview, terminal, output, width, height, words, profile, scenario, args):
     names = ("service", "profile", "network", "route", "websites", "ipInfo", "traffic")
-    titles = [words["dashboard.profile.title"] if name == "profile" else
+    titles = [PROFILE_NAME if name == "profile" else
               words["dashboard.website.title"] if name == "websites" else
               words["dashboard.overview." + name] for name in names]
     initial_positions = [text_point(terminal, title) for title in titles]
@@ -1093,6 +1095,61 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     print("PASS fixed website grid, full-list single and batch tests, drag to overview, stable surrounding cards", flush=True)
 
 
+def exercise_profile_state(preview, terminal, output, words, scenario, args):
+    empty = scenario == "profiles-empty"
+    applied = scenario == "profiles-applied"
+    action_key, proxy_key = {
+        "profiles-empty": ("profiles.add_subscription", "proxies.no_profiles"),
+        "profiles-unselected": ("dashboard.profile.choose", "dashboard.profile.unselected"),
+        "profiles-applied": ("dashboard.overview.profilesAction", "proxies.no_groups"),
+    }[scenario]
+    action = words[action_key]
+
+    def check_profile_link(label):
+        terminal.click_text(label)
+        terminal.wait(words["profiles.create"])
+        if empty:
+            terminal.key(b"\x15https://input.example/")
+            terminal.wait("input.example")
+            terminal.key(b"\x1b")
+            terminal.settle()
+        elif not applied:
+            terminal.wait(PROFILE_NAME)
+            terminal.key(b"\r")
+            terminal.wait(words["profile_settings.title"])
+            terminal.key(b"\x1b")
+            terminal.wait_absent(words["profile_settings.title"])
+        else:
+            terminal.wait(PROFILE_NAME)
+
+    terminal.wait(action)
+    terminal.wait(words["dashboard.groups.empty"])
+    for width, height in ((160, 45), (80, 24)):
+        terminal.resize(width, height)
+        terminal.settle()
+        terminal.wait(action)
+        screen = terminal.screen.text()
+        if applied:
+            assert screen.count(PROFILE_NAME) == 1 and "subscription.example" in screen, screen
+        else:
+            assert words["dashboard.overview.profilesAction"] not in screen, screen
+            assert (words["dashboard.profile.unselected"] in screen) == (not empty), screen
+        preview.capture(terminal, output, f"overview-{width}x{height}", args)
+        check_profile_link(action)
+        terminal.key(b"2")
+        terminal.wait(words[proxy_key])
+        preview.capture(terminal, output, f"proxies-{width}x{height}", args)
+        link = words["proxies.open_profiles"]
+        if applied:
+            assert link not in terminal.screen.text()
+        else:
+            check_profile_link(link)
+        terminal.key(b"1")
+        terminal.wait(action)
+    terminal.exit()
+    print(f"PASS {scenario}: overview title and actions, proxy empty state and navigation", flush=True)
+
+
 def exercise(preview, binary, output, language, profile, scenario, args):
     output.mkdir(parents=True)
     words = labels(language)
@@ -1110,6 +1167,9 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             fixture = "manage-websites"
     terminal = fixture_terminal(preview, binary, report, language, profile, fixture)
     try:
+        if scenario in PROFILE_SCENARIOS:
+            exercise_profile_state(preview, terminal, output, words, scenario, args)
+            return
         if scenario == "website-list":
             exercise_website_list(preview, terminal, output, words, report, profile, args)
             return
@@ -1146,10 +1206,10 @@ def exercise(preview, binary, output, language, profile, scenario, args):
             assert "香港 01" not in screen, "Direct retained a stale selected node"
         else:
             assert "12.0 KiB/s" not in screen, "unavailable observation retained live metrics"
-        profile_name = text_point(terminal, "日常订阅 · 工作与生活.yaml")
+        profile_name = text_point(terminal, PROFILE_NAME)
         source = text_point(terminal, "subscription.example")
         assert profile_name and source, "profile card omitted the applied name or its source"
-        assert source[1] == profile_name[1] + (2 if scenario in ("pending", "unavailable") else 1), \
+        assert source[1] == profile_name[1] + (3 if scenario in ("pending", "unavailable") else 2), \
             "unexpected status rows between the applied name and source"
         expiry = subscription_allowance(terminal)
         assert "17897" not in screen, "the saved mixed port belongs in its editor"
@@ -1322,7 +1382,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    parser.add_argument("--scenario", choices=["running", "stopped", "unavailable", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list"], action="append")
+    parser.add_argument("--scenario", choices=["running", "stopped", "unavailable", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", *PROFILE_SCENARIOS], action="append")
     sys.dont_write_bytecode = True
     spec = importlib.util.spec_from_file_location("overview_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
     preview = importlib.util.module_from_spec(spec)

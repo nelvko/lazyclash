@@ -44,6 +44,10 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (string, er
 	}
 	var displayName string
 	err = a.locked(ctx, func() error {
+		m, _, err := a.profileImportTarget()
+		if err != nil {
+			return err
+		}
 		lib, old, err := a.library().Load()
 		if err != nil {
 			return err
@@ -66,11 +70,7 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (string, er
 		}
 		lib.Profiles[id] = entry
 		nameProfile(&lib, id, configuration.ResolveName(draft.Name, headers, draft.Address))
-		m, installed, err := a.buildContext()
-		if err != nil {
-			return err
-		}
-		if err := a.validateProfile(ctx, &lib, id, m, installed); err != nil {
+		if err := a.validateProfile(ctx, &lib, id, m); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {
@@ -87,6 +87,15 @@ func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (string, er
 
 func (a *App) AddSubscription(ctx context.Context, name, address string) error {
 	return a.CreateProfile(ctx, ProfileDraft{Name: name, Address: address})
+}
+
+// Called under the instance lock, before reading or downloading a source.
+func (a *App) profileImportTarget() (manifest, string, error) {
+	m, target, err := a.load()
+	if a.installationAbsent(err) {
+		return manifest{}, "", diagnostic.New("diagnostic.profile.installForImport", "Install Mihomo before importing or refreshing a subscription.")
+	}
+	return m, target, err
 }
 
 // fetchProfileRevision snapshots the YAML used by the editor and builder.
@@ -123,6 +132,10 @@ func (a *App) UpdateProfileAddress(ctx context.Context, reference, address strin
 
 func (a *App) updateProfile(ctx context.Context, reference, address string, changeAddress bool) error {
 	return a.locked(ctx, func() error {
+		m, target, err := a.profileImportTarget()
+		if err != nil {
+			return err
+		}
 		lib, old, err := a.library().Load()
 		if err != nil {
 			return err
@@ -142,18 +155,14 @@ func (a *App) updateProfile(ctx context.Context, reference, address string, chan
 			return err
 		}
 		if changeAddress {
-			return a.saveProfileEdit(ctx, lib, old, id, entry)
-		}
-		m, target, err := a.buildTarget()
-		if err != nil {
-			return err
+			return a.commitProfileEdit(ctx, lib, old, id, entry, m, target)
 		}
 		var cfg []byte
 		var candidate *geoCandidate
 		if m.Applied == id {
 			cfg, candidate, err = a.prepareSelectedRefresh(ctx, &lib, id, &m)
 		} else {
-			err = a.validateProfile(ctx, &lib, id, m, target != "")
+			err = a.validateProfile(ctx, &lib, id, m)
 		}
 		if err != nil {
 			return err
@@ -243,21 +252,29 @@ type ProfileRefreshSummary struct {
 // downloads if another fails. Cancellation stops the remaining downloads.
 func (a *App) RefreshAllProfiles(ctx context.Context) (ProfileRefreshSummary, error) {
 	var summary ProfileRefreshSummary
-	profiles, err := a.ListProfiles(ctx)
+	var lib configuration.Library
+	err := a.locked(ctx, func() error {
+		if _, _, err := a.profileImportTarget(); err != nil {
+			return err
+		}
+		var err error
+		lib, _, err = a.library().Load()
+		return err
+	})
 	if err != nil {
 		return summary, err
 	}
 	var failures []error
-	for _, profile := range profiles {
+	for _, id := range lib.OrderedProfileIDs() {
 		if err := ctx.Err(); err != nil {
 			return summary, errors.Join(append(failures, err)...)
 		}
-		if err := a.Refresh(ctx, profile.ID); err != nil {
+		if err := a.Refresh(ctx, id); err != nil {
 			if ctx.Err() != nil && diagnostic.CancellationOnly(err) {
 				return summary, errors.Join(append(failures, err)...)
 			}
 			summary.Failed++
-			failures = append(failures, diagnostic.New("diagnostic.profile.namedError", "%s: %w", configuration.DisplayName(profile.Name, profile.ID), err))
+			failures = append(failures, diagnostic.New("diagnostic.profile.namedError", "%s: %w", configuration.DisplayName(lib.Profiles[id].Name, id), err))
 		} else {
 			summary.Updated++
 		}
@@ -268,12 +285,12 @@ func (a *App) RefreshAllProfiles(ctx context.Context) (ProfileRefreshSummary, er
 	return summary, nil
 }
 
-func (a *App) validateProfile(ctx context.Context, lib *configuration.Library, id string, m manifest, installed bool) error {
-	if _, _, err := a.buildProfile(ctx, *lib, id, m, installed); err != nil {
+func (a *App) validateProfile(ctx context.Context, lib *configuration.Library, id string, m manifest) error {
+	if _, _, err := a.buildProfile(ctx, *lib, id, m, true); err != nil {
 		return err
 	}
 	entry := lib.Profiles[id]
-	entry.Validated = installed
+	entry.Validated = true
 	lib.Profiles[id] = entry
 	return nil
 }

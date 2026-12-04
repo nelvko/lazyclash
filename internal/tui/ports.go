@@ -20,6 +20,7 @@ import (
 type portsState struct {
 	open, cancelling, applied bool
 	kind                      string
+	startConflict             *app.StartPortConflict
 	access                    accessDraft
 	tunOriginal, tunEnabled   bool
 	step, focus, returnFocus  string
@@ -323,6 +324,7 @@ func (m *Model) closePorts() {
 		return
 	}
 	m.ports.open = false
+	m.ports.startConflict = nil
 	m.ports.access = accessDraft{}
 	m.ports.plan = app.RuntimeSettingsPlan{}
 	m.focus = m.ports.returnFocus
@@ -350,6 +352,9 @@ func (m *Model) portsActivate(id string) tea.Cmd {
 			m.cancelTask(false)
 		}
 		return nil
+	}
+	if m.ports.startConflict != nil {
+		return m.startPortAction(id)
 	}
 	if m.ports.kind == "copyProxy" && strings.HasPrefix(id, "ports.copyUser.") {
 		return m.chooseProxyCopyAccount(id)
@@ -513,6 +518,9 @@ func (m *Model) portsKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch key {
 	case "esc":
+		if p.startConflict != nil && p.step == "edit" {
+			return m.startPortAction("ports.back")
+		}
 		if p.step == "review" {
 			return m.portsActivate(p.reviewExit())
 		}
@@ -534,6 +542,14 @@ func (m *Model) portsKey(k tea.KeyPressMsg) tea.Cmd {
 			p.reveal = true
 		}
 	case "enter":
+		if p.startConflict != nil {
+			if k.IsRepeat {
+				return nil
+			}
+			if p.step == "edit" && p.focus == "ports.mixed" {
+				return m.startPortAction("ports.start")
+			}
+		}
 		if p.step == "edit" && p.field(p.focus) != nil {
 			return m.preparePorts()
 		}
@@ -592,6 +608,10 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 		return m.networkTUNDocument(width)
 	}
 	d := wizardDocument{locale: m.locale, width: width, hover: m.hover, plain: m.buttonPlain(), busy: m.busy}
+	if p.startConflict != nil {
+		buttons := m.startPortDocument(&d)
+		return d, buttons, ""
+	}
 	if p.kind == "system" {
 		buttons := m.systemProxyDocument(&d)
 		return d, buttons, ""
@@ -792,7 +812,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	var footerHits []hitRegion
 	leadingWidth := 0
 	leadingID := "ports.back"
-	if p.kind == "rules" && p.step == "edit" {
+	if p.kind == "rules" && p.step == "edit" || p.startConflict != nil && p.step != "edit" {
 		leadingID = "ports.cancel"
 	}
 	line := ""
@@ -801,7 +821,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		if !blocked {
 			p.controls = append(p.controls, button.ID)
 		}
-		primary := p.kind == "system" && button.ID != "ports.cancel" || button.ID == "terminal.copyActivation" || button.ID == "tun.save" || button.ID == "ports.review" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
+		primary := button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "terminal.copyActivation" || button.ID == "tun.save" || button.ID == "ports.review" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
 		kind := buttonSecondary
 		if primary {
 			kind = buttonPrimary
@@ -817,7 +837,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 			Focused: p.focus == button.ID, Hovered: !access && m.hover == button.ID,
 			Disabled: blocked && !m.busy, Busy: blocked && m.busy, Plain: m.buttonPlain()})
 		width := min(inner, ansi.StringWidth(value))
-		if access && button.ID == leadingID {
+		if (access || p.startConflict != nil) && button.ID == leadingID {
 			leadingWidth = width
 		}
 		if line != "" && ansi.StringWidth(line)+width > inner {
@@ -851,7 +871,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		if h < 24 {
 			bodyY = 3
 		}
-	} else if p.kind == "activation" {
+	} else if p.kind == "activation" || p.startConflict != nil {
 		bodyY = 3
 	} else if h < 30 {
 		bodyY = 2
@@ -907,7 +927,9 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	p.viewport.SetYOffset(p.viewport.YOffset())
 	surface := m.newModalSurface(w, h)
 	title := "ports.title"
-	if p.kind == "activation" {
+	if p.startConflict != nil {
+		title = "ports.startConflict.title"
+	} else if p.kind == "activation" {
 		title = "terminal.activationTitle"
 	} else if access {
 		title = "access." + p.kind + "Title"

@@ -79,17 +79,31 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, size := range [][2]int{{80, 24}, {60, 18}} {
-			for _, state := range []string{"empty", "no matches", "uninstalled", "stopped", "failed service", "failed", "direct", "empty group"} {
+			for _, state := range []string{"empty", "no profiles", "unselected", "other mode", "no matches", "uninstalled", "stopped", "failed service", "failed", "direct", "empty group"} {
 				t.Run(fmt.Sprintf("%s/%v/%s", language, size, state), func(t *testing.T) {
 					m, backend := proxiesModel(t, size[0], size[1])
 					m.locale = i18n.New(language)
 					m.proxies.activeGroup, m.proxies.history = "", nil
 					m.proxies.expanded = map[string]bool{}
+					m.snapshot.Applied, m.snapshot.Profiles = "", nil
 					want := "proxies.no_groups"
 					switch state {
 					case "empty":
+						m.snapshot.Applied = "work"
 						m.snapshot.Groups = nil
 						m.proxies.search.SetValue("unmatched query")
+					case "no profiles", "unselected":
+						m.snapshot.Profiles = []string{"default"}
+						m.snapshot.Groups = []mihomo.Group{{Name: "GLOBAL", Type: "Selector"}}
+						want = "proxies.no_profiles"
+						if state == "unselected" {
+							m.snapshot.Profiles = append(m.snapshot.Profiles, "work")
+							want = "dashboard.profile.unselected"
+						}
+					case "other mode":
+						m.snapshot.Groups = []mihomo.Group{{Name: "PROXY", Type: "Selector"}}
+						m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "global", "global"
+						want = "proxies.no_groups_for_mode"
 					case "no matches":
 						m.proxies.search.SetValue("unmatched query")
 						want = "proxies.search_no_match"
@@ -122,6 +136,10 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 					if state == "no matches" && (strings.TrimSpace(plain) != m.tr(want) || len(hits) != 0) {
 						t.Fatalf("no-match directory should only show its message: body=%q targets=%+v", plain, hits)
 					}
+					wantLink := state == "no profiles" || state == "unselected"
+					if hasAction(hits, "proxies.profiles") != wantLink {
+						t.Fatalf("unexpected subscription link for %s: %+v", state, hits)
+					}
 					if hasAction(hits, "card.install") || hasAction(hits, "core.start") {
 						t.Fatalf("unexpected core action in proxy directory: %+v", hits)
 					}
@@ -140,6 +158,45 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestProxyEmptyProfileLinkOpensRelevantControl(t *testing.T) {
+	for _, tc := range []struct {
+		input, profile, focus string
+	}{
+		{"keyboard", "", "profiles.url"},
+		{"mouse", "work", "profile.0"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			m, backend := proxiesModel(t, 40, 16)
+			m.snapshot.Groups, m.snapshot.Applied = nil, ""
+			m.snapshot.Profiles = nil
+			if tc.profile != "" {
+				m.snapshot.Profiles = []string{tc.profile}
+			}
+			setProxyTestGroup(&m, "")
+			m.focus = "content"
+			m.layout()
+			hit := findTarget(t, m, "proxies.profiles")
+			if tc.input == "mouse" {
+				m, _ = update(m, tea.MouseClickMsg{X: hit.X + hit.W/2, Y: hit.Y, Button: tea.MouseLeft})
+			} else {
+				for range len(m.focusTargets()) {
+					m, _ = update(m, special(tea.KeyTab))
+					if m.focus == hit.ID {
+						break
+					}
+				}
+				if m.focus != hit.ID || m.contextHelp() != m.controlActionHelp(m.tr("proxies.open_profiles")) {
+					t.Fatalf("keyboard subscription link unavailable: %s %s", m.focus, m.contextHelp())
+				}
+				m, _ = update(m, special(tea.KeyEnter))
+			}
+			if m.page != "profiles" || m.focus != tc.focus || backend.selections != 0 {
+				t.Fatalf("subscription link opened %s at %s", m.page, m.focus)
+			}
+		})
 	}
 }
 

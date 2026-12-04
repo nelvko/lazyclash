@@ -12,7 +12,7 @@ import (
 )
 
 func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	const agent = "Fixture/1.0 (profile)"
 	var custom, standard atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +63,7 @@ func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t 
 }
 
 func TestChangingSubscriptionUserAgentValidatesTheResponseBeforeSaving(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)

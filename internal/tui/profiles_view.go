@@ -60,8 +60,50 @@ func (m *Model) paintProfileRow(layout profileGridLayout, first int) dashboardBl
 	return row
 }
 
+// The same installation shortcut appears in the empty library and above saved cards.
+func (m *Model) profilesInstallNotice(width int, empty bool) dashboardBlock {
+	var notice dashboardBlock
+	message := m.tr("profiles.install_required")
+	if empty {
+		title := wrapText(m.tr("empty.profiles.none"), width)
+		bold := lipgloss.NewStyle().Bold(true)
+		for _, line := range strings.Split(title, "\n") {
+			notice.lines = append(notice.lines, themed(bold.Render(line), text, bg, false))
+		}
+	} else {
+		for _, line := range strings.Split(wrapText(message, width), "\n") {
+			notice.lines = append(notice.lines, themed(line, muted, bg, false))
+		}
+	}
+	if reason := installPlatformReason(m.snapshot, m.locale); reason != "" {
+		notice.lines = append(notice.lines, strings.Split(wrapText(themed(reason, warning, bg, false), width), "\n")...)
+		return notice
+	}
+	options := buttonOptions{Kind: buttonPrimary, Surface: bg,
+		Focused: m.focus == "profiles.install", Hovered: m.hover == "profiles.install", Disabled: m.quitting, Plain: m.buttonPlain()}
+	label := renderButton(m.tr("profiles.go_install"), options)
+	if ansi.StringWidth(label) > width {
+		label = renderButton(m.tr("profiles.go_install_short"), options)
+	}
+	button := dashboardBlock{lines: []string{cellCrop(label, width)}}
+	if !m.quitting {
+		button.targets = []hitRegion{{ID: "profiles.install", W: min(width, ansi.StringWidth(label)), H: 1}}
+	}
+	if !empty && ansi.StringWidth(message)+1+ansi.StringWidth(label) <= width {
+		return joinDashboardBlocks(1, notice, button)
+	}
+	if empty {
+		notice.blank()
+	}
+	notice.append(button)
+	return notice
+}
+
 func (m *Model) profilesToolbar(width int) dashboardBlock {
 	var body dashboardBlock
+	if m.profilesNeedCore() {
+		return m.profilesInstallNotice(width, false)
+	}
 	input := m.profilesUI.url
 	input.Placeholder = m.tr("profiles.url_placeholder")
 	importID := "profiles.add"
@@ -216,7 +258,7 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 	}
 	inner := max(1, width-4)
 	draggable := reorderable && m.profileDragAvailable()
-	controls := profileCardControls(refreshID, menuID, width)
+	controls := m.profileCardControls(refreshID, menuID, width)
 	controlViews := make([]string, len(controls))
 	controlsWidth := 0
 	widths := make(map[string]int, len(controls))
@@ -268,9 +310,9 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 	return dashboardBlock{lines: picture, targets: append(targets, m.profileCardTargets(parent, controls, widths, compact)...)}
 }
 
-func profileCardControls(refreshID, menuID string, width int) []profileButton {
+func (m *Model) profileCardControls(refreshID, menuID string, width int) []profileButton {
 	var controls []profileButton
-	if width >= 16 {
+	if width >= 16 && !m.profilesNeedCore() {
 		controls = append(controls, profileButton{id: refreshID, label: "↻"})
 	}
 	if width >= 12 {

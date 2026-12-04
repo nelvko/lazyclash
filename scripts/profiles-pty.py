@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Exercise Profiles through a real PTY in a disposable, uninstalled home.
+"""Exercise Profiles in an isolated Linux instance with a stopped Mihomo core.
 
-Uses only a loopback HTTP fixture and the existing stdlib terminal emulator.
-Does not install a core or modify system services, proxy settings or user data.
+Uses a loopback subscription fixture and the existing stdlib terminal emulator.
 """
 import argparse
+from contextlib import ExitStack
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
@@ -186,11 +186,20 @@ def header_row(terminal, label):
     return rows[0]
 
 
+def assert_still_stopped(instance, initial):
+    current = json.loads(subprocess.check_output(instance.product("status", "--json")))
+    assert current["Installed"] and not current["Service"]["Active"], "subscription operation changed service state"
+    assert current["Generation"] == initial["Generation"] and current["Applied"] == initial["Applied"], (
+        "subscription operation changed the applied configuration"
+    )
+
+
 def main():
     import test_artifacts
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--mihomo-bin", required=True, type=Path, help="Local Mihomo executable for the dedicated Linux instance")
     parser.add_argument("--drag-only", action="store_true", help="Verify drag sorting with saved local subscriptions")
     sys.dont_write_bytecode = True
     spec = importlib.util.spec_from_file_location("profiles_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
@@ -248,7 +257,7 @@ def run_suite(args, parser, preview):
     thread.start()
     terminals = []
     try:
-        with tempfile.TemporaryDirectory(prefix="lazyclash-profiles-pty-") as workspace:
+        with tempfile.TemporaryDirectory(prefix="lazyclash-profiles-pty-") as workspace, ExitStack() as services:
             base = Path(workspace)
             home = base / "home"
             home.mkdir(mode=0o700)
@@ -274,23 +283,32 @@ def run_suite(args, parser, preview):
             def revision():
                 return primary_profile().get("spec", {}).get("revision")
 
+            uninstalled = smoke.Terminal(command)
+            terminals.append(uninstalled)
+            uninstalled.wait("No saved profiles")
+            uninstalled.wait("Go to installation")
+            assert "Update all" not in uninstalled.screen.text()
+            (output / "profiles-before-install.txt").write_text(uninstalled.screen.text())
+            uninstalled.exit()
+            initial = services.enter_context(instance.stopped_core(args.mihomo_bin))
+
             terminal = smoke.Terminal(command)
             terminals.append(terminal)
             terminal.wait("No saved profiles")
             terminal.resize(160, 40)
             assert_saved_cards(terminal, 0)
-            header_row(terminal, "Update all")
+            assert "Update all" not in terminal.screen.text()
             (output / "profiles-empty.txt").write_text(terminal.screen.text())
             assert "Sources (" not in terminal.screen.text(), "source management remained in the Profiles header"
             terminal.click_text("Subscription URL or local file path")
             terminal.key(b"\r")
-            assert not library_path.exists(), "empty import created a profile"
+            assert not library().get("profiles"), "empty import created a profile"
             secret = "pty-private-token-q1234567"
             address = "http://127.0.0.1:%d/%s?token=%s" % (server.server_port, secret, secret)
             paste(terminal, address)
             terminal.wait(secret)
             terminal.wait("Enter Import")
-            assert not library_path.exists(), "editing a URL unexpectedly saved a profile"
+            assert not library().get("profiles"), "editing a URL unexpectedly saved a profile"
             terminal.key(b"\r")
             wait_until(terminal, lambda: revision() == hashlib.sha256(payload[0]).hexdigest(), "automatic subscription was not persisted")
             terminal.wait_absent("Fetching and validating")
@@ -301,7 +319,7 @@ def run_suite(args, parser, preview):
             update_row = header_row(terminal, "Update all")
             assert_saved_cards(terminal, 1)
             assert primary_profile()["address"] == address
-            assert not (home / "installation").exists(), "Add created runtime installation state"
+            assert_still_stopped(instance, initial)
             for columns, rows in [(60, 20), (160, 40)]:
                 terminal.resize(columns, rows)
                 terminal.wait("7.0 GiB / 10.0 GiB")
@@ -319,11 +337,11 @@ def run_suite(args, parser, preview):
             before = len(requests)
             mouse_text(terminal, "pty-airport", button=2)
             terminal.wait("Settings…")
-            terminal.wait("Install core first")
+            terminal.wait("Edit configuration…")
             menu_rows = [line.split("│")[1].strip(" ›") for line in terminal.screen.text().splitlines() if line.count("│") == 2]
-            first = menu_rows.index("Use · Install core first")
+            first = menu_rows.index("Use")
             assert menu_rows[first:first + 6] == [
-                "Use · Install core first", "Edit configuration…", "Edit overrides…",
+                "Use", "Edit configuration…", "Edit overrides…",
                 "Update", "Settings…", "Delete…",
             ], "remote profile actions were missing, separated, or out of order"
             (output / "profiles-menu-160x40.txt").write_text(terminal.screen.text())
@@ -349,7 +367,7 @@ def run_suite(args, parser, preview):
             terminal.key(b"\x1b")
             terminal.wait_absent("Settings…")
             assert len(requests) == before, "opening or dismissing a menu downloaded a subscription"
-            assert not (home / "installation").exists(), "opening a menu applied runtime state"
+            assert_still_stopped(instance, initial)
             terminal.key(b"a")
             terminal.key(b"\x1b")
 
@@ -361,7 +379,7 @@ def run_suite(args, parser, preview):
             terminal.wait(secret)  # address is populated only after the private settings read
             assert_stacked_profile_fields(terminal)
             assert "Deactivate" not in terminal.screen.text()
-            assert not (home / "installation").exists(), "opening Settings applied a profile"
+            assert_still_stopped(instance, initial)
             memo = "Description only"
             terminal.key(b"\t")  # display name -> description
             paste(terminal, memo)
@@ -388,7 +406,7 @@ def run_suite(args, parser, preview):
             mouse_text(terminal, "Update", occurrence=1)  # skip the fixed Update all header
             wait_until(terminal, lambda: revision() == hashlib.sha256(payload[0]).hexdigest(), "menu Update did not persist a profile revision")
             terminal.wait_absent("Updating profile")
-            assert not (home / "installation").exists(), "Update applied a runtime configuration"
+            assert_still_stopped(instance, initial)
             terminal.wait("pty-updated")
             terminal.wait("4.0 GiB / 10.0 GiB")
             terminal.wait_absent("7.0 GiB / 10.0 GiB")
@@ -448,7 +466,7 @@ def run_suite(args, parser, preview):
             for columns, rows in [(60, 20), (40, 16), (20, 12)]:
                 terminal.resize(columns, rows)
                 terminal.wait("Settings…")
-                assert not (home / "installation").exists(), "resizing a menu applied a profile"
+                assert_still_stopped(instance, initial)
                 (output / ("profiles-menu-%dx%d.txt" % (columns, rows))).write_text(terminal.screen.text())
             terminal.key(b"\x1b")
             terminal.wait_absent("Settings…")
@@ -510,7 +528,7 @@ def run_suite(args, parser, preview):
             assert local_record["address"] == str(local), "new local profile did not retain its source for updates"
             assert local_record["name_source"] == "url", "empty optional name was treated as a custom name"
             assert not local_record.get("description"), "empty optional description was not left empty"
-            assert not (home / "installation").exists(), "new local profile applied runtime state"
+            assert_still_stopped(instance, initial)
 
             # Use the two saved cards to check horizontal navigation. Their
             # order comes from the rendered grid, independent of generated IDs.
@@ -538,7 +556,7 @@ def run_suite(args, parser, preview):
             terminal.wait_absent("Settings…")
             assert len(requests) == before, "local Update sent an HTTP request"
             assert profile_id("pty-local") == local_id, "local refresh changed its stable profile ID"
-            assert not (home / "installation").exists(), "local menu Update applied runtime state"
+            assert_still_stopped(instance, initial)
 
             # The second toolbar action also creates a named remote profile.
             # Hold its response to exercise the busy form without racing the
@@ -584,7 +602,7 @@ def run_suite(args, parser, preview):
             assert remote_record["address"] == remote_address, "New profile lost its remote refresh source"
             assert remote_record["spec"]["revision"] == hashlib.sha256(payload[0]).hexdigest()
             assert "busy-input-must-not-edit" not in terminal.screen.text(), "busy form input leaked into the page"
-            assert not (home / "installation").exists(), "new remote profile applied runtime state"
+            assert_still_stopped(instance, initial)
             (output / "profiles-created.txt").write_text(terminal.screen.text())
 
             terminal.key(b"a")
@@ -599,7 +617,7 @@ def run_suite(args, parser, preview):
             terminal.click_text("[Update all]")
             wait_until(terminal, lambda: revision() == hashlib.sha256(payload[0]).hexdigest(), "fixed header Update all did not refresh while scrolled")
             terminal.wait_absent("Updating profiles")
-            assert not (home / "installation").exists(), "fixed header update applied runtime state"
+            assert_still_stopped(instance, initial)
             assert header_row(terminal, "Update all") == update_row
             terminal.resize(20, 12)
             header_row(terminal, "Update all")
@@ -674,7 +692,7 @@ def run_suite(args, parser, preview):
             assert reopened_remote["description"] == remote_description and reopened_remote["address"] == remote_address
             assert library()["profiles"][local_id]["address"] == str(local)
             assert secret not in terminal.text()
-            assert not (home / "installation").exists()
+            assert_still_stopped(instance, initial)
             (output / "profiles-reopened.txt").write_text(terminal.screen.text())
             before = len(requests)
             mouse_text(terminal, "pty-delete", button=2)
@@ -682,7 +700,7 @@ def run_suite(args, parser, preview):
             menu = terminal.screen.text().split("[Update all]", 1)[-1]
             assert "Reload from file" in menu, "local profile omitted its reload action"
             assert len(requests) == before, "opening the local profile menu sent a download request"
-            assert not (home / "installation").exists(), "menu applied runtime state"
+            assert_still_stopped(instance, initial)
             terminal.key(b"\x1b")
             terminal.wait_absent("Settings…")
             mouse_text(terminal, "pty-delete", button=2)
@@ -725,7 +743,7 @@ def run_suite(args, parser, preview):
                 "menu_dimensions": [[160, 40], [60, 20], [40, 16], [20, 12]],
                 "delete_scenarios": ["default Enter cancels", "no name input or validation", "confirmation owns typed and pasted text", "confirmation stays visible from 120x32 to 24x7", "explicit mouse confirmation deletes once"],
                 "http_requests": len(requests),
-                "limitations": "No installed core; actual Apply/systemd integration is covered separately, not by this UI smoke test.",
+                "limitations": "Subscriptions are validated using an installed, stopped Mihomo. Running-core Apply is exercised separately.",
             }
             (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
             print(json.dumps(result, ensure_ascii=False))
@@ -739,7 +757,7 @@ def run_suite(args, parser, preview):
 
 
 def run_drag_suite(binary, output, preview, args):
-    with tempfile.TemporaryDirectory(prefix="lazyclash-profiles-drag-") as workspace:
+    with tempfile.TemporaryDirectory(prefix="lazyclash-profiles-drag-") as workspace, ExitStack() as services:
         base = Path(workspace)
         home = base / "home"
         home.mkdir(mode=0o700)
@@ -747,6 +765,7 @@ def run_drag_suite(binary, output, preview, args):
             "HasRun": True, "GuideDismissed": True, "StartPage": "profiles",
         }))
         instance = UserInstance(binary, home, "lazyclash-profiles-drag-" + uuid.uuid4().hex[:12])
+        initial = services.enter_context(instance.stopped_core(args.mihomo_bin))
         command = [sys.executable, "-c", preview.WRAPPER, "160", "40", "truecolor", "en",
                    *instance.product("--lang", "en")]
         names = ["Home", "Work", "Travel", "Backup"]
@@ -769,7 +788,7 @@ def run_drag_suite(binary, output, preview, args):
             saved = json.loads(library.read_text())
             assert saved["profile_order"] == [ids[name] for name in order], "saved drag order differs from grid"
             assert saved["profiles"] == original["profiles"], "sorting changed subscription records"
-            assert not (home / "installation").exists(), "sorting applied a runtime profile"
+            assert_still_stopped(instance, initial)
             terminal.exit()
         finally:
             terminal.cleanup()

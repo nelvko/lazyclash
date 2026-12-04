@@ -36,6 +36,8 @@ type InstallPlan struct {
 	reinstall         bool
 }
 
+const defaultMixedPort = 7897
+
 type InstallResult struct {
 	InstalledVersion string
 	RunningVersion   string
@@ -127,9 +129,6 @@ func (a *App) prepareInstallLocked(ctx context.Context, release mihomo.Release, 
 		block(a.checkControlSocketLength())
 		if a.Service != nil {
 			block(a.Service.Available(ctx))
-		}
-		if err := a.checkPorts(manifest{Port: 7897}); err != nil {
-			p.Warnings = append(p.Warnings, "Default runtime ports are unavailable. Installation keeps the service stopped; change ports in Settings before starting it.")
 		}
 	} else if err != nil {
 		block(err)

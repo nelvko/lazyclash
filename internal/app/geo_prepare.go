@@ -87,6 +87,8 @@ type geoSeedResult struct {
 	present bool
 	skipped bool
 	err     error
+	hash    string
+	file    mihomo.Progress
 }
 
 func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Config, progress func(mihomo.Progress)) (GeoPreparation, error) {
@@ -159,19 +161,26 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Confi
 				file.Downloaded, file.Total, file.BytesPerSecond = p.Downloaded, p.Total, p.BytesPerSecond
 				report(file)
 			}
-			outcomes[i] = a.stageGeoSeed(ctx, asset.Kind, asset.Filename, live, stage, before, m.GeoSources[asset.Kind] == sources[asset.Kind], cfg, observe)
+			outcome := a.stageGeoSeed(ctx, asset.Kind, asset.Filename, live, stage, before, m.GeoSources[asset.Kind] == sources[asset.Kind], cfg, observe)
+			if outcome.err == nil && !outcome.present {
+				outcome.hash, outcome.err = fileDigest(filepath.Join(stage, outcome.name))
+			}
 			var transport *downloadnet.Error
 			switch {
-			case errors.Is(outcomes[i].err, context.Canceled):
+			case errors.Is(outcome.err, context.Canceled):
 				file.FileStatus = mihomo.FileCancelled
-			case errors.Is(outcomes[i].err, context.DeadlineExceeded), errors.As(outcomes[i].err, &transport) && transport.Kind == "timeout":
+			case errors.Is(outcome.err, context.DeadlineExceeded), errors.As(outcome.err, &transport) && transport.Kind == "timeout":
 				file.FileStatus = mihomo.FileTimedOut
-			case outcomes[i].err != nil:
+			case outcome.err != nil:
 				file.FileStatus = mihomo.FileFailed
-			default:
+			case outcome.present:
 				file.FileStatus = mihomo.FileComplete
+			default:
+				file.FileStatus = mihomo.FileStaged
 			}
 			file.BytesPerSecond = 0
+			outcome.file = file
+			outcomes[i] = outcome
 			report(file)
 		})
 	}
@@ -193,16 +202,12 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Confi
 		case outcome.present:
 			result.Present = append(result.Present, outcome.name)
 		default:
-			hash, err := fileDigest(filepath.Join(stage, outcome.name))
-			if err != nil {
-				return result, err
-			}
 			for name := range c.After {
 				if geoFileKind(name) == asset.Kind {
 					delete(c.After, name)
 				}
 			}
-			c.After[outcome.name] = hash
+			c.After[outcome.name] = outcome.hash
 			c.Sources[asset.Kind] = sources[asset.Kind]
 			completed = append(completed, outcome.name)
 		}
@@ -212,12 +217,23 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Confi
 		// already completed is independently published and reported.
 		publishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
-		if err := a.publishPreparedGeo(publishCtx, current, m, config, status, c); err != nil {
+		err := a.publishPreparedGeo(publishCtx, current, m, config, status, c)
+		final := mihomo.FileComplete
+		if err != nil {
+			final = mihomo.FileFailed
 			result.Failed = append(result.Failed, completed...)
 			slices.Sort(result.Failed)
-			return result, errors.Join(err, ctx.Err())
+			// Preserve the transaction diagnostic ahead of individual transfer errors.
+			failures = append([]error{err}, failures...)
+		} else {
+			result.Prepared = completed
 		}
-		result.Prepared = completed
+		for _, outcome := range outcomes {
+			if outcome.file.FileStatus == mihomo.FileStaged {
+				outcome.file.FileStatus = final
+				report(outcome.file)
+			}
+		}
 	}
 	return result, errors.Join(append(failures, ctx.Err())...)
 }

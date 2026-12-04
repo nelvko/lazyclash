@@ -8,12 +8,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 func TestImportRequiresNonblankSource(t *testing.T) {
 	for _, width := range []int{60, 160} {
-		m := profileInteractionsModel(&fakeBackend{}, width, 32)
+		m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, width, 32)
 		m.noColor = true
 		m.activate("profiles.url")
 		m, _ = update(m, tea.PasteMsg{Content: "　 "})
@@ -45,7 +46,7 @@ func TestProfileAddressValidationStaysWithEditableInput(t *testing.T) {
 		for _, source := range []string{"1243", "ftp://example.com/sub", "https://", "https://example.com/%zz"} {
 			t.Run(language+"/"+source, func(t *testing.T) {
 				calls := 0
-				m := profileInteractionsModel(&fakeBackend{add: func(context.Context, string, string) error {
+				m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}, add: func(context.Context, string, string) error {
 					calls++
 					return nil
 				}}, 120, 32)
@@ -75,7 +76,7 @@ func TestProfileAddressValidationStaysWithEditableInput(t *testing.T) {
 func TestProfileAddressValidationLeavesToolbarTargetsAccurate(t *testing.T) {
 	for _, width := range []int{18, 25, 40, 69, 70, 86, 112} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			m := profileInteractionsModel(&fakeBackend{}, max(40, width), 24)
+			m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, max(40, width), 24)
 			m.profilesUI.url.SetValue("1243")
 			m.beginProfileURLImport()
 			block := m.profilesToolbar(width)
@@ -97,7 +98,7 @@ func TestProfileAddressValidationLeavesToolbarTargetsAccurate(t *testing.T) {
 }
 
 func TestProfileAddressValidationClearsWhenLeavingPage(t *testing.T) {
-	m := profileInteractionsModel(&fakeBackend{}, 120, 32)
+	m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 32)
 	m.profilesUI.url.SetValue("1243")
 	m.beginProfileURLImport()
 	m.navigate("settings")

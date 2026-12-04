@@ -37,6 +37,17 @@ func fixtureResponse(r *http.Request, status int, media string, body []byte) *ht
 	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(body)), Header: headers, Request: r, ContentLength: int64(len(body))}
 }
 
+func TestUnsupportedReleaseArchitectureRejectsLatestBeforeNetwork(t *testing.T) {
+	resolver := Resolver{Arch: "riscv64", HTTP: &http.Client{Transport: downloadTransportFunc(func(*http.Request) (*http.Response, error) {
+		t.Fatal("unsupported architecture made a release request")
+		return nil, nil
+	})}}
+	_, err := resolver.Resolve(t.Context(), "latest", downloadnet.Config{})
+	if err == nil || !strings.Contains(err.Error(), "riscv64") {
+		t.Fatal("missing download architecture diagnostic", err)
+	}
+}
+
 func TestResolveLatestAndSpecificUseOnlySelectedVersionAndFileRoutes(t *testing.T) {
 	expected, archive := releaseFixture(t, "v1.2.3")
 	for _, cfg := range []downloadnet.Config{{}, {Method: downloadnet.MethodEnvironment}, {Method: downloadnet.MethodAccelerated, Prefix: "https://accelerator.invalid/"}} {

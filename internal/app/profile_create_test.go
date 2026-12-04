@@ -63,8 +63,8 @@ func TestCreateHTTPSProfileKeepsMetadataAndRunningGenerationSeparate(t *testing.
 	}
 }
 
-func TestCreateLocalProfileAutomaticallyNamesLiteralFileBeforeInstallation(t *testing.T) {
-	a, svc := testApp(t)
+func TestCreateLocalProfileAutomaticallyNamesLiteralFileWithStoppedCore(t *testing.T) {
+	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "配置 #1? literal%20.yaml")
 	body := []byte("rules: ['MATCH,DIRECT']\n")
 	write(t, path, body)
@@ -74,7 +74,7 @@ func TestCreateLocalProfileAutomaticallyNamesLiteralFileBeforeInstallation(t *te
 		t.Fatal(err)
 	}
 	profile := namedProfile(t, a, "配置 #1? literal%20")
-	if profile.NameSource != configuration.NameURL || profile.NameBase != profile.Name || profile.Description != "本地 配置" || profile.Kind != "local" || profile.Validated {
+	if profile.NameSource != configuration.NameURL || profile.NameBase != profile.Name || profile.Description != "本地 配置" || profile.Kind != "local" || !profile.Validated {
 		t.Fatalf("local profile metadata is incorrect: %+v", profile)
 	}
 	lib, _, err := a.library().Load()
@@ -85,8 +85,7 @@ func TestCreateLocalProfileAutomaticallyNamesLiteralFileBeforeInstallation(t *te
 	if filepath.Base(snapshotPath) != configuration.Hash(body)+".yaml" || !bytes.Equal(read(t, snapshotPath), body) || !bytes.Equal(read(t, path), body) {
 		t.Fatal("local creation used the display name as storage or altered its source")
 	}
-	assertMissing(t, filepath.Join(a.Home, "installation"))
-	if svc.installs != 0 || len(svc.actions) != 0 {
+	if svc.active || svc.installs != 1 || len(svc.actions) != 0 {
 		t.Fatal("creating a local profile installed or started the core")
 	}
 }

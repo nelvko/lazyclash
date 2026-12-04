@@ -6,12 +6,13 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 func TestInstallResultShowsCommittedCoreAfterPartialGeoCancellation(t *testing.T) {
 	for _, lang := range []string{"en", "zh-Hans"} {
-		m := ready(&fakeBackend{})
+		m := ready(&fakeBackend{snapshot: onboardingDefaultSnapshot()})
 		m.locale = i18n.New(lang)
 		m.width, m.height = 140, 40
 		result := app.InstallResult{
@@ -41,6 +42,7 @@ func TestInstallResultShowsCommittedCoreAfterPartialGeoCancellation(t *testing.T
 
 func TestInlineInstallRuleDataReadinessAndHint(t *testing.T) {
 	files := app.DefaultGeoFiles()
+	changed := diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile; retry the operation")
 	for _, tc := range []struct {
 		name     string
 		geo      app.GeoPreparation
@@ -49,6 +51,7 @@ func TestInlineInstallRuleDataReadinessAndHint(t *testing.T) {
 	}{
 		{"cancelled", app.GeoPreparation{Cancelled: true}, 0, true},
 		{"partial failure", app.GeoPreparation{Prepared: files[:2], Present: files[2:3], Failed: files[3:]}, 3, true},
+		{"publication failed", app.GeoPreparation{Failed: files, Warning: changed.Error(), Diagnostic: changed}, 0, true},
 		{"complete using existing MMDB", app.GeoPreparation{Present: []string{"Country.mmdb", files[1]}, Prepared: files[2:]}, 4, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,6 +65,9 @@ func TestInlineInstallRuleDataReadinessAndHint(t *testing.T) {
 			if !strings.Contains(screen, count) || strings.Contains(screen, m.tr("dashboard.setup.geoIncomplete")) != tc.showHint ||
 				strings.Contains(screen, m.tr("dashboard.setup.installed")) {
 				t.Fatalf("rule data result:\n%s", screen)
+			}
+			if tc.geo.Diagnostic != nil && !strings.Contains(screen, m.locale.Diagnostic(tc.geo.Warning, tc.geo.Diagnostic)) {
+				t.Fatalf("missing reason for failed publication:\n%s", screen)
 			}
 			for _, name := range files {
 				if strings.Count(screen, name) != 1 {

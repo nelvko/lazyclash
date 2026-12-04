@@ -108,6 +108,9 @@ func TestProfileMenuOnlyOffersSupportedActions(t *testing.T) {
 			present := map[string]bool{}
 			for index, item := range m.menu.items {
 				present[item.ID] = true
+				if item.ID == "refresh" && (item.DisabledReason != "") == tc.installed {
+					t.Fatalf("unexpected refresh availability for installed=%t", tc.installed)
+				}
 				if item.ID == "apply" && !tc.installed {
 					if item.DisabledReason == "" {
 						t.Fatal("Use must explain that installation is required")

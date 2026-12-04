@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -51,7 +52,7 @@ func TestNavigationShellConnectionConfirmationOwnsPageShortcuts(t *testing.T) {
 func TestNavigationShellTextInputsOwnQuestionMarks(t *testing.T) {
 	for _, page := range []string{"profiles", "connections", "rules", "logs"} {
 		t.Run(page, func(t *testing.T) {
-			m := ready(&fakeBackend{})
+			m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: page == "profiles"}})
 			m.page = page
 			if page == "profiles" {
 				m.focus = "profiles.url"

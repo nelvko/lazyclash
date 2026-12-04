@@ -118,7 +118,9 @@ func (m *Model) syncNotification() {
 		return
 	}
 	kind, message := "done", source.message
-	if source.busy {
+	if source.busy && m.wizard.readingInstallStatus() {
+		kind = "info"
+	} else if source.busy {
 		kind = "working"
 	} else if source.failure != "" {
 		kind, message = "error", source.failure
@@ -413,6 +415,9 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	}
 	o := dashboardOptions{settingsTab: m.settingsTab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden || m.wizard.open || m.wizard.networkOpen, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible(), BodyRange: m.page == "proxies" && m.proxiesReady() && !m.proxiesDirect() && m.hasExpandedProxyGroups()}
 	o.Snapshot = m.snapshot
+	if m.page == "profiles" {
+		o.StateUnavailable = !m.snapshotReady || m.snapshotStale
+	}
 	o.KeyHintsPending = m.keyHints.pending
 	if m.busy {
 		o.PendingOperation = m.notification.operation.Key
@@ -443,7 +448,9 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		o.CoreAction = strings.TrimPrefix(o.PendingOperation, "service.")
 	} else if m.job == "install" && m.wizard.inline && (m.wizard.plan.Operation == "install" || !m.snapshot.Installed) {
 		o.CoreAction = "install"
-		if m.wizard.transfers.geoStarted || (m.wizard.plan.Local != "" && m.wizard.progress.Stage == "done") {
+		if m.wizard.readingInstallStatus() {
+			o.StateUnavailable = true
+		} else if m.wizard.transfers.geoStarted || (m.wizard.plan.Local != "" && m.wizard.progress.Stage == "done") {
 			o.CoreAction = "finish-install"
 		} else if m.wizard.downloadingCore() && !m.wizard.cancelling {
 			o.CoreAction = "download-core"

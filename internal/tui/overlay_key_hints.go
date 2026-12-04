@@ -57,9 +57,15 @@ func (m *Model) portsContextHelp() string {
 		label = m.tr(m.ports.focus)
 	case "terminal.copyActivation":
 		label = m.tr("terminal.activationCopy")
+	case "ports.manual":
+		label = m.tr("ports.startConflict.manual")
+	case "ports.start":
+		label = m.startPortLabel()
 	case "ports.mixed", "ports.review":
 		label = m.tr("ports.review")
-		if m.ports.kind == "terminal" {
+		if m.ports.startConflict != nil {
+			label = m.startPortLabel()
+		} else if m.ports.kind == "terminal" {
 			label = m.tr("network.terminalConfig.save")
 		}
 	case "ports.cancel", "ports.done", "ports.back":

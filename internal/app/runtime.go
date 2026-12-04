@@ -63,11 +63,11 @@ func (a *App) client(m manifest, pid int) mihomo.Client {
 	}
 }
 
-func (a *App) checkPorts(m manifest) error {
+func (a *App) checkPorts(ctx context.Context, m manifest) error {
 	if a.CheckPorts != nil {
 		return a.CheckPorts(m.Controller, m.Port)
 	}
-	return checkRuntimePorts(context.Background(), m, manifestSettings(m), false)
+	return checkRuntimePorts(ctx, m, manifestSettings(m), false)
 }
 
 func (a *App) probeProxy(ctx context.Context, port int) error {
@@ -183,6 +183,10 @@ func (a *App) Control(ctx context.Context, action string) error {
 	if err := a.recover(ctx); err != nil {
 		return err
 	}
+	return a.startOrRestartLocked(ctx, action)
+}
+
+func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	m, target, err := a.load()
 	if err != nil {
 		return err
@@ -201,6 +205,13 @@ func (a *App) Control(ctx context.Context, action string) error {
 	if m.TUN {
 		if err := a.checkTUNConflict(ctx, m); err != nil {
 			return err
+		}
+	}
+	// Report a known conflict before preparing any missing GeoData. Probe again
+	// after preparation because another process may have taken a socket meanwhile.
+	if action == "start" && stoppedForPortSelection(status) {
+		if err := a.checkPorts(ctx, m); err != nil {
+			return a.suggestStartPort(ctx, m, target, m.Port, err)
 		}
 	}
 	configBytes, err := store.Read(config)
@@ -223,7 +234,10 @@ func (a *App) Control(ctx context.Context, action string) error {
 		return err
 	}
 	if !status.Active && status.State != "activating" {
-		if err := a.checkPorts(m); err != nil {
+		if err := a.checkPorts(ctx, m); err != nil {
+			if action == "start" && stoppedForPortSelection(status) {
+				return a.suggestStartPort(ctx, m, target, m.Port, err)
+			}
 			return err
 		}
 	}

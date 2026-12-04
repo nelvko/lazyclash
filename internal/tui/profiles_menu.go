@@ -31,7 +31,11 @@ func (m *Model) profileMenuItems(id string) []menuItem {
 	if info.Kind == "local" {
 		label = m.tr("profile_menu.reload_file")
 	}
-	items = append(items, menuItem{ID: "refresh", Label: label})
+	refresh := menuItem{ID: "refresh", Label: label}
+	if m.profilesNeedCore() {
+		refresh.DisabledReason = m.tr("profiles.install_required")
+	}
+	items = append(items, refresh)
 	return append(items,
 		menuItem{ID: "settings", Label: m.tr("profile_menu.settings")},
 		menuItem{ID: "delete", Label: m.tr("profile_menu.delete"), Danger: true},

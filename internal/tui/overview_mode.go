@@ -102,7 +102,7 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 		index, canChoose := o.overviewRouteGroup()
 		if index >= 0 {
 			route = overviewGroupSelection(o, s.Groups[index], canChoose && !o.Busy, inner, bodyHeight-len(content.lines))
-		} else if s.Mode.Actual == "global" {
+		} else if s.Mode.Actual == "global" && len(s.Groups) > 0 {
 			route = notice(tr("dashboard.overview.selectionUnavailable"), muted)
 		} else {
 			route = notice(tr("dashboard.groups.empty"), muted)

@@ -20,7 +20,6 @@ func TestOverviewEmptyMessagesCenterWithinTheirFinalCardBodies(t *testing.T) {
 				}}
 				layout := overviewLayout(o, width)
 				for _, tc := range []struct{ title, headerAction, message string }{
-					{"dashboard.profile.title", "›", "profiles.none_selected"},
 					{"dashboard.website.title", "⚡", "dashboard.website.empty"},
 					{"dashboard.overview.ipInfo", "↻", "dashboard.ip.afterStart"},
 				} {
@@ -43,6 +42,74 @@ func TestOverviewEmptyMessagesCenterWithinTheirFinalCardBodies(t *testing.T) {
 					assertCenteredCardMessage(t, rows[headerEnd+2:len(rows)-1], o.Locale.T(tc.message))
 				}
 			})
+		}
+	}
+}
+
+// The center action moves with its card body when a taller neighbor dictates the row height.
+func TestOverviewProfileEmptyActionsFollowTheirRenderedLabels(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, width := range []int{152, 72, 24, 16} {
+			for _, saved := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%d/saved=%v", language, width, saved), func(t *testing.T) {
+					o := dashboardOptions{Locale: i18n.New(language), Snapshot: app.Snapshot{
+						Installed: true, Profiles: []string{"default"}, Service: service.Status{State: "inactive"},
+					}}
+					key := "profiles.add_subscription"
+					if saved {
+						o.Snapshot.Profiles = append(o.Snapshot.Profiles, "travel")
+						key = "dashboard.profile.choose"
+					}
+					layout := overviewLayout(o, width)
+					card := findTarget(t, Model{targets: layout.cards}, "overview.card.dashboard.profile.title")
+					row := func(y int) string {
+						return ansi.Strip(ansi.Cut(layout.lines[y], card.X, card.X+card.W))
+					}
+					if got := strings.TrimSpace(row(card.Y + 1)); got != o.Locale.T("dashboard.profile.title") {
+						t.Fatalf("empty heading = %q", got)
+					}
+					var label, otherText strings.Builder
+					first, last := -1, -1
+					for y := card.Y + 3; y < card.Y+card.H-1; y++ {
+						if strings.TrimSpace(row(y)) == "" {
+							continue
+						}
+						if first == -1 {
+							first = y
+						}
+						last = y
+						actionRow := false
+						for _, hit := range layout.targets {
+							if hit.ID != "card.profiles" || hit.Y != y {
+								continue
+							}
+							actionRow = true
+							left, right := hit.X-card.X, card.X+card.W-(hit.X+hit.W)
+							if max(left-right, right-left) > 1 {
+								t.Errorf("button off center: %+v in %+v", hit, card)
+							}
+							label.WriteString(ansi.Strip(ansi.Cut(layout.lines[y], hit.X, hit.X+hit.W)))
+						}
+						if !actionRow {
+							otherText.WriteString(row(y))
+						}
+					}
+					joined := func(s string) string { return strings.Join(strings.Fields(s), "") }
+					if joined(label.String()) != joined(o.Locale.T(key)) {
+						t.Errorf("button text under hit regions: %q", label.String())
+					}
+					message := ""
+					if saved {
+						message = o.Locale.T("dashboard.profile.unselected")
+					}
+					if joined(otherText.String()) != joined(message) {
+						t.Errorf("unexpected empty-state text %q", otherText.String())
+					}
+					if above, below := first-(card.Y+3), card.Y+card.H-2-last; max(above-below, below-above) > 1 {
+						t.Errorf("body has %d/%d rows above/below its contents", above, below)
+					}
+				})
+			}
 		}
 	}
 }

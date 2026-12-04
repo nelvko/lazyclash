@@ -221,6 +221,7 @@ func TestNotificationOverflowStartsClockOnlyWhenExpandedAndVisible(t *testing.T)
 
 func TestNotificationDialogsHidePreviousItemsWithoutReplayingValidation(t *testing.T) {
 	m := noticeModel()
+	m.snapshot.Installed = true
 	id := publishNotice(&m, "previous", "error", "previous failure")
 	m.openForm()
 	m.prepareNotification("dialog", "Import")

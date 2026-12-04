@@ -385,10 +385,10 @@ func TestOverviewAlignedVersionsAndModesCollapseOnlyConfirmedState(t *testing.T)
 }
 
 func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
-	for _, lang := range []struct{ id, title string }{{i18n.English, "Current Subscription"}, {i18n.Chinese, "当前订阅"}} {
-		t.Run(lang.id, func(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		t.Run(language, func(t *testing.T) {
 			m := profilesPreview(false)
-			m.locale = i18n.New(lang.id)
+			m.locale = i18n.New(language)
 			m.snapshot.Applied, m.snapshot.ProfilePending = "Travel", false
 			info := &m.snapshot.ProfileDetails[3]
 			info.Kind, info.Origin, info.Description = "remote", "travel.example", "Business trips"
@@ -411,7 +411,7 @@ func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
 						t.Errorf("width %d: missing shared field %q:\noverview:\n%s\nprofiles:\n%s", width, field, card, profile)
 					}
 				}
-				if !strings.Contains(card, lang.title) || len(block.targets) != 1 || block.targets[0].ID != "card.profiles" {
+				if !strings.HasPrefix(ansi.Strip(block.lines[1]), "  "+info.Name) || strings.Count(card, info.Name) != 1 || len(block.targets) != 1 || block.targets[0].ID != "card.profiles" {
 					t.Errorf("width %d: incorrect overview heading or navigation: %s\n%+v", width, card, block.targets)
 				}
 				for _, hidden := range []string{info.Origin, "Everyday", "⋯", "↻", "▌"} {
@@ -445,7 +445,7 @@ func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
 				}
 			}
 			m.snapshot.Applied = ""
-			if view := card(); !strings.Contains(view, m.tr("profiles.none_selected")) || strings.Contains(view, info.Name) {
+			if view := card(); !strings.Contains(view, m.tr("dashboard.profile.unselected")) || !strings.Contains(view, m.tr("dashboard.profile.choose")) || strings.Contains(view, info.Name) {
 				t.Errorf("empty selection displayed a saved subscription: %s", view)
 			}
 		})
@@ -585,13 +585,14 @@ func TestOverviewModeUsesActualModeAndDoesNotExposeStaleNodeSelection(t *testing
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, state := range []struct {
 			name, desired, actual, serviceError, apiError, modeError, want string
-			missingGlobal, unsupported, stopped, unreadable                bool
+			missingGlobal, noGroups, unsupported, stopped, unreadable      bool
 		}{
 			{name: "rule", desired: "rule", actual: "rule", want: "proxy-node"},
 			{name: "global ignores stale group selection", desired: "global", actual: "global", want: "global-node"},
 			{name: "saved direct does not hide actual rule", desired: "direct", actual: "rule", want: "proxy-node"},
 			{name: "actual direct hides old node", desired: "rule", actual: "direct"},
 			{name: "missing global does not use rule proxy", desired: "global", actual: "global", missingGlobal: true},
+			{name: "global with empty group list", desired: "global", actual: "global", noGroups: true},
 			{name: "unknown mode", desired: "rule"},
 			{name: "service unavailable", desired: "rule", actual: "rule", serviceError: "fixture service unavailable"},
 			{name: "API unavailable", desired: "rule", actual: "rule", apiError: "fixture API unavailable"},
@@ -610,6 +611,8 @@ func TestOverviewModeUsesActualModeAndDoesNotExposeStaleNodeSelection(t *testing
 				}}
 				if state.missingGlobal {
 					o.Snapshot.Groups = o.Snapshot.Groups[:1]
+				} else if state.noGroups {
+					o.Snapshot.Groups = nil
 				}
 				block := overviewModeCard(o, 72)
 				plain := ansi.Strip(strings.Join(block.lines, "\n"))
@@ -620,6 +623,9 @@ func TestOverviewModeUsesActualModeAndDoesNotExposeStaleNodeSelection(t *testing
 				}
 				if state.actual == "direct" && (!strings.Contains(plain, o.Locale.T("dashboard.overview.modeDirect")) || hasAction(block.targets, overviewRouteGroupTarget)) {
 					t.Fatal("confirmed Direct should explain that traffic connects directly and hide group selection")
+				}
+				if state.noGroups && !strings.Contains(plain, o.Locale.T("dashboard.groups.empty")) {
+					t.Fatal("empty global directory should show the no-groups message")
 				}
 				if (state.missingGlobal || state.unreadable) && !strings.Contains(plain, o.Locale.T("dashboard.overview.selectionUnavailable")) {
 					t.Fatal("missing group selection should be reported as unavailable")

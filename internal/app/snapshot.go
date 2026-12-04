@@ -2,9 +2,8 @@ package app
 
 import (
 	"context"
-	"errors"
-	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"time"
 
@@ -54,6 +53,8 @@ type Snapshot struct {
 	Drift               string
 	Mode                ModeStatus
 	Capabilities        Capabilities
+
+	ReleaseDownloadDiagnostic error `json:"-"`
 }
 
 func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
@@ -62,6 +63,9 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 	var terminalPublicationError error
 	err := a.locked(ctx, func() error {
 		out.Capabilities = a.serviceCapabilities()
+		if out.Capabilities.Runtime.Supported {
+			out.ReleaseDownloadDiagnostic = mihomo.CheckReleaseArchitecture(runtime.GOARCH)
+		}
 		prefs, _, err := a.loadPreferencesLocked()
 		if err != nil {
 			return err
@@ -69,7 +73,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		out.HasRun = prefs.HasRun
 		out.GuideDismissed = prefs.GuideDismissed
 		m, generation, err := a.load()
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err != nil && !a.installationAbsent(err) {
 			return err
 		}
 		if err == nil {
@@ -131,6 +135,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 				out.ServiceDiagnostic = err
 			}
 		}
+		stopped := !out.Service.Active && out.Service.PID == 0 && (out.Service.State == "inactive" || out.Service.State == "failed" || out.Service.State == "not-found")
 		lib, _, err := a.library().Load()
 		if err != nil {
 			return err
@@ -205,8 +210,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		terminalPort, desktopPort := out.RuntimeSettings.observedLoopbackPorts(observed)
 		if terminalPort >= 0 {
 			terminalPublicationError = a.publishTerminalEndpoint(terminalPort)
-		} else if !out.Installed || out.ServiceError == "" && !out.Service.Active && out.Service.PID == 0 &&
-			(out.Service.State == "inactive" || out.Service.State == "failed" || out.Service.State == "not-found") {
+		} else if !out.Installed || out.ServiceError == "" && stopped {
 			desktopPort = 0
 		}
 		out.Capabilities.SystemProxy, out.SystemProxy = a.observeSystemProxy(ctx, desktopPort)

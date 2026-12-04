@@ -55,7 +55,7 @@ func TestStartPageBeforeInstallKeepsGuideOnOverview(t *testing.T) {
 	m := New(t.Context(), b, "en")
 	directionCleanup(t, &m)
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	if m.page != "profiles" || m.focus != "profiles.create" || m.wizard.inline || m.busy {
+	if m.page != "profiles" || m.focus != "profiles.install" || m.wizard.inline || m.busy {
 		t.Fatalf("start before install: page=%s focus=%s job=%s", m.page, m.focus, m.job)
 	}
 	m, _ = update(m, key("1"))

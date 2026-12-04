@@ -16,7 +16,7 @@ import (
 func TestDocumentSourceEditingUsesOriginalOrPrivateRevision(t *testing.T) {
 	for _, kind := range []string{"local", "remote"} {
 		t.Run(kind, func(t *testing.T) {
-			a, svc := testApp(t)
+			a, svc := installedApp(t)
 			const source = "rules: ['MATCH,DIRECT']\n"
 			const updated = "rules: ['MATCH,REJECT']\n"
 			initial := []byte(source)
@@ -147,7 +147,7 @@ func TestDocumentEffectiveEqualityDoesNotContactService(t *testing.T) {
 }
 
 func TestLocalDocumentRejectsManagedAliasesAndHardLinks(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	path := filepath.Join(t.TempDir(), "source.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
 	if err := a.AddSubscription(t.Context(), "work", path); err != nil {
@@ -174,7 +174,7 @@ func TestLocalDocumentRejectsManagedAliasesAndHardLinks(t *testing.T) {
 }
 
 func TestLocalDocumentAllowsUserSubscriptionsInsideHome(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	dir := filepath.Join(a.Home, "subscriptions")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestInterruptedProfileEditsReconcileIndexToConfirmedGeneration(t *testing.T
 }
 
 func TestEditorRejectsInvalidAndOversizedEditsWithoutPublishing(t *testing.T) {
-	a, _ := testApp(t)
+	a, _ := installedApp(t)
 	addFixtureProfile(t, a, "work")
 	for _, kind := range []ProfileDocumentKind{ProfileConfiguration, ProfileOverrides} {
 		doc, err := a.GetProfileDocument(t.Context(), "work", kind)

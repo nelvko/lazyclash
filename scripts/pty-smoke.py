@@ -390,6 +390,51 @@ class Terminal:
         os.close(self.fd)
 
 
+def start_with_port_conflict(terminal, instance, occupied_port, manual_port):
+    def status():
+        return json.loads(subprocess.check_output(instance.product("status", "--json"), timeout=15))
+
+    terminal.click_text("Start core")
+    terminal.wait("Start port conflict")
+    terminal.wait(str(occupied_port))
+    terminal.wait("Use this port and start")
+    terminal.settle()
+    if not re.search(r"›\s*(?:\[\s*)?Cancel\b", terminal.screen.text()):
+        raise AssertionError("Start conflict did not focus Cancel\n" + terminal.screen.text())
+    terminal.key(b"\r")
+    terminal.wait_absent("Start port conflict")
+    observed = status()
+    if observed["MixedPort"] != occupied_port or observed["Service"]["Active"]:
+        raise AssertionError("Cancel changed the stored port or started the service")
+
+    # The CLI remains non-interactive while the operator has made no choice.
+    blocked = subprocess.run(instance.product("start"), capture_output=True, timeout=30)
+    if not blocked.returncode or str(occupied_port).encode() not in blocked.stderr:
+        raise AssertionError("CLI start did not report the occupied port")
+
+    terminal.click_text("Start core")
+    terminal.wait("Use this port and start")
+    if manual_port:
+        terminal.click_text("Edit manually")
+        terminal.wait("Save and start")
+        terminal.key(b"\x05\x15" + str(manual_port).encode("ascii"))
+        terminal.wait(str(manual_port))
+        expected = manual_port
+        terminal.click_text("Save and start")
+    else:
+        screen = terminal.screen.text()
+        match = re.search(r"Available port:[ \t]*(\d+)", screen)
+        if not match:
+            raise AssertionError("Missing port recommendation\n" + screen)
+        expected = int(match.group(1))
+        terminal.click_text("Use this port and start")
+    terminal.wait("Running", timeout=30)
+    observed = status()
+    if (not observed["Service"]["Active"] or observed["Service"]["PID"] <= 0
+            or observed["MixedPort"] != expected or expected == occupied_port):
+        raise AssertionError("Started service or stored port did not match the selected port")
+
+
 def main():
     from e2e_instance import UserInstance
 
@@ -403,9 +448,9 @@ def main():
     parser.add_argument("--mihomo-bin")
     parser.add_argument("--fixture-port", type=int, help="Dedicated loopback HTTP fixture port for live log events")
     parser.add_argument("--connection-id", help="Dedicated active fixture connection UUID for runtime mode")
-    parser.add_argument("--mixed-port", type=int, help="Dedicated free replacement proxy port for runtime-settings mode")
+    parser.add_argument("--mixed-port", type=int, help="Dedicated free proxy port for manual start or runtime settings")
     parser.add_argument("--controller-port", type=int, help="Dedicated free replacement API port for runtime-settings mode")
-    parser.add_argument("--conflict-port", type=int, help="Occupied dedicated TCP fixture port for runtime-settings mode")
+    parser.add_argument("--conflict-port", type=int, help="Occupied fixture port for installation or runtime-settings checks")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
     home = Path(args.home)
@@ -421,11 +466,22 @@ def main():
         terminal.wait("q Quit")
         if args.mode == "empty":
             terminal.wait("Download and install")
+            terminal.key(b"3")
+            terminal.wait("Go to installation")
+            for columns, rows in [(80, 24), (120, 32)]:
+                terminal.resize(columns, rows)
+                terminal.wait("Go to installation")
+                terminal.settle()
+                if "Subscription URL or local file path" in terminal.screen.text():
+                    raise AssertionError("uninstalled profile page exposed a source input")
+            terminal.click_text("Go to installation")
+            terminal.wait("Download and install")
             terminal.key(b"a")
-            terminal.wait("Subscription URL or local YAML path")
-            terminal.key(b"\x1b")
-            terminal.wait_absent("Import configuration")
-            terminal.wait_absent("Input canceled")
+            terminal.settle()
+            if "Subscription URL or local YAML path" in terminal.screen.text():
+                raise AssertionError("overview shortcut opened import without a core")
+            if (home / "configuration" / "library.json").exists() or (home / "installation").exists():
+                raise AssertionError("installation navigation created a subscription or installed Mihomo")
 
             # Download method is one choice. The acceleration prefix is visible
             # and does not permit embedded credentials; Esc discards the draft.
@@ -438,20 +494,6 @@ def main():
             terminal.replace_default_acceleration_url("https://accelerator.example.invalid/")
             terminal.key(b"\x1b")
             terminal.wait_absent("Acceleration URL")
-
-            # Import works before installing a core and remains explicitly
-            # unvalidated by the engine until a later successful application.
-            config = home.parent / "preimport.yaml"
-            config.write_text("proxies: []\nrules: ['MATCH,DIRECT']\n")
-            terminal.key(b"a")
-            terminal.wait("Subscription URL or local YAML path")
-            terminal.key(os.fsencode(config) + b"\r")
-            terminal.wait("Profile created: “preimport”")
-            imported = subprocess.run(instance.fixture("profile", "show", "preimport"),
-                                      check=True, capture_output=True, timeout=15)
-            saved = json.loads(imported.stdout)
-            if saved["name"] != "preimport" or saved["validated"]:
-                raise AssertionError("pre-install import was not saved as awaiting engine validation")
 
             terminal.key(b"i")
             terminal.resize(24, 8)
@@ -520,18 +562,27 @@ def main():
         elif args.mode in ("install-local", "install-local-start"):
             if not args.mihomo_bin:
                 parser.error("--mihomo-bin is required for a local installation")
-            if args.mode == "install-local-start" and not (args.mixed_port and 1024 <= args.mixed_port <= 65535):
-                parser.error("install-local-start requires a dedicated --mixed-port")
+            if args.mode == "install-local-start" and not (args.conflict_port or args.mixed_port):
+                parser.error("install-local-start requires --conflict-port or --mixed-port")
+            if args.mixed_port is not None and not 1024 <= args.mixed_port <= 65535:
+                parser.error("--mixed-port must be a dedicated port between 1024 and 65535")
             terminal.local_ready(args.mihomo_bin)
             mark = len(terminal.text())
             terminal.key(b"\r")
             terminal.wait("is installed and verified", after=mark)
             terminal.wait("View overview")
+            terminal.wait("Import subscription")
             terminal.wait("Start core")
+            if args.conflict_port:
+                for unexpected in (f"127.0.0.1:{args.conflict_port} is unavailable", "Start port conflict", "Change port"):
+                    if unexpected in terminal.text():
+                        raise AssertionError("Installation reported a port issue before explicit Start: " + unexpected)
             terminal.key(b"3")
             terminal.wait_absent("View overview")
             terminal.key(b"1")
-            if args.mode == "install-local-start":
+            if args.mode == "install-local-start" and args.conflict_port:
+                start_with_port_conflict(terminal, instance, args.conflict_port, args.mixed_port)
+            elif args.mode == "install-local-start":
                 subprocess.run(instance.fixture("settings", "ports", "--mixed-port", str(args.mixed_port)), check=True,
                                capture_output=True, timeout=30)
 

@@ -828,6 +828,13 @@ func (m *Model) selectProxyMember(group mihomo.Group, node string) tea.Cmd {
 }
 
 func (m *Model) proxyActivate(id string) tea.Cmd {
+	if id == "proxies.profiles" {
+		if m.page == "proxies" && m.proxiesReady() && !m.snapshotStale && !m.proxiesDirect() &&
+			len(m.visibleProxyGroups()) == 0 && m.proxyEmptyDirectory().ActionID == id {
+			return m.openProfileLibrary()
+		}
+		return nil
+	}
 	if id == "proxies.retry" {
 		state, _ := m.corePageState()
 		if m.snapshotReady && state == "" && !m.proxiesReady() && !m.busy && !m.quitting {

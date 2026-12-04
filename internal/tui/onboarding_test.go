@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -113,6 +114,68 @@ func TestOnboardingUnknownInstallationDoesNotSuggestFreshSetup(t *testing.T) {
 	}
 }
 
+func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
+	for _, tc := range []struct {
+		lang          string
+		width, height int
+	}{{"zh-Hans", 60, 20}, {"en", 80, 24}} {
+		t.Run(tc.lang, func(t *testing.T) {
+			m := onboardingReady(t, &fakeBackend{}, tc.lang)
+			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+			m, cmd := update(m, special(tea.KeyEnter))
+			m, cmd = update(m, inlineOperationMsg(t, cmd)) // resolve release
+			m, _ = update(m, inlineOperationMsg(t, cmd))   // prepare install
+			if m.job != "install" || m.focus != "content" || m.scroll != 0 {
+				t.Fatalf("install opened at focus=%s scroll=%d job=%s", m.focus, m.scroll, m.job)
+			}
+			transfer := func(downloaded int64) {
+				p := mihomo.Progress{Stage: "download", Downloaded: downloaded, Total: 20 << 20, BytesPerSecond: 2 << 20}
+				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, time.Now())}})
+			}
+			transfer(12 << 20)
+			screen := ansi.Strip(m.View().Content)
+			for _, want := range []string{"Mihomo", "60%", "12.0 / 20.0 MiB", "2.0 MiB/s"} {
+				if !strings.Contains(screen, want) {
+					t.Fatalf("default viewport lacks %q:\n%s", want, screen)
+				}
+			}
+			if strings.Contains(m.contextHelp(), "Enter") {
+				t.Fatalf("transfer view suggests activating a control: %s", m.contextHelp())
+			}
+			for _, width := range []int{38, 20, tc.width} {
+				m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: tc.height})
+				if !strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.overview.service")) {
+					t.Fatalf("%d-column transfer view obscured its heading:\n%s", width, ansi.Strip(m.screen))
+				}
+			}
+			m, _ = update(m, special(tea.KeyEnter)) // repeated Enter in a legacy terminal
+			if m.wizard.cancelling {
+				t.Fatal("Enter on the progress view cancelled the install")
+			}
+			m, _ = update(m, special(tea.KeyEnd))
+			scrolled := m.scroll
+			transfer(14 << 20)
+			m, _ = update(m, key("3"))
+			m, _ = update(m, key("1"))
+			if scrolled == 0 || m.scroll != scrolled || m.focus != "content" {
+				t.Fatalf("manual scroll %d was lost: scroll=%d focus=%s", scrolled, m.scroll, m.focus)
+			}
+			m, _ = update(m, special(tea.KeyTab))
+			if m.focus != "setup.cancel" || !hasAction(m.targets, "setup.cancel") {
+				t.Fatal("Tab failed to focus and reveal the cancel button")
+			}
+			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			if m.focus != "content" {
+				t.Fatal("Shift+Tab did not return to the progress view")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if !m.wizard.cancelling || m.opCtx.Err() == nil {
+				t.Fatal("Esc did not cancel from the progress view")
+			}
+		})
+	}
+}
+
 func TestOnboardingLateInitialSnapshotPreservesUserNavigation(t *testing.T) {
 	m := New(t.Context(), &fakeBackend{}, "en")
 	initial := m.snapshotCmd(m.id, m.opCtx, true)()
@@ -167,7 +230,7 @@ func TestOnboardingDefaultConfigurationNeedsNoSubscriptionOrGuideCompletion(t *t
 			m.layout()
 			body, actions := overviewContent(m.navigationOptions(), dashboardBodyWidth(m.dashboardOptions()))
 			plain := ansi.Strip(body)
-			if label := m.tr("profiles.none_selected"); !strings.Contains(plain, label) {
+			if label := m.tr("profiles.add_subscription"); !strings.Contains(plain, label) {
 				t.Fatalf("overview did not show the empty selection: missing %q\n%s", label, plain)
 			}
 			if !hasAction(actions, "card.profiles") {

@@ -84,7 +84,7 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 				}},
 			} {
 				t.Run(fmt.Sprintf("%s/%s/plain=%v", sample.name, language, plain), func(t *testing.T) {
-					m := ready(&fakeBackend{snapshot: app.Snapshot{Profiles: []string{"work"}, ProfileDetails: profileFixtures("default", "work")}})
+					m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: sample.name != "core-install", Profiles: []string{"work"}, ProfileDetails: profileFixtures("default", "work")}})
 					m.locale, m.noColor = i18n.New(language), plain
 					m.width, m.height = 160, 45
 					screen, hits := sample.render(&m)

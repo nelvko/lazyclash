@@ -21,7 +21,7 @@ func TestSevenPageKeysDoNotEscapeInputs(t *testing.T) {
 	}
 	for _, state := range []string{"form", "wizard", "connection-search", "rule-search", "log-search"} {
 		t.Run(state, func(t *testing.T) {
-			m := ready(&fakeBackend{})
+			m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: state == "form"}})
 			switch state {
 			case "form":
 				m.openForm()
