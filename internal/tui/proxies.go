@@ -3,14 +3,12 @@ package tui
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -35,19 +33,7 @@ type proxiesState struct {
 	directReturn              *proxyDirectReturn
 	source                    string
 	mode                      string
-	results                   map[string]proxyMeasurement
-	generation                uint64
-	testing                   bool
-	cancel                    context.CancelFunc
-	testCtx                   context.Context
-	queue                     []proxyTestTarget
-	inflight                  map[string]bool
-	inflightPaths             map[string]string
-	nodeTests                 proxyNodeTests
-	completed, total          int
-	timeouts, failures        int
-	testGroup                 string
-	canceledVisible           bool
+	latency                   proxyLatencyState
 	pendingGroup, pendingNode string
 }
 
@@ -65,33 +51,23 @@ type proxyDirectReturn struct {
 	location    proxyLocation
 	mode, scope string
 }
-type proxyTestTarget struct{ group, node, path string }
-type proxyMeasurement struct {
-	result mihomo.ProxyDelay
-	path   string
-}
-type proxyDelayMsg struct {
-	generation uint64
-	target     proxyTestTarget
-	result     mihomo.ProxyDelay
-	err        error
-}
-type proxyTestCanceledExpiredMsg struct{ generation uint64 }
-type proxyDelayBackend interface {
-	TestProxyDelay(context.Context, string, string) (mihomo.ProxyDelay, error)
-}
 
 func newProxiesState() proxiesState {
 	search := textinput.New()
 	search.CharLimit = 512
 	search.SetVirtualCursor(false)
 	styleInput(&search, inputBackground, false)
-	return proxiesState{search: search, expanded: make(map[string]bool), sorts: make(map[string]string), order: make(map[string][]string), results: make(map[string]proxyMeasurement)}
+	return proxiesState{search: search, expanded: make(map[string]bool), sorts: make(map[string]string), order: make(map[string][]string)}
 }
 
 func (m *Model) proxiesReady() bool {
 	state, _ := m.corePageState()
 	return state == "" && m.snapshotReady && m.snapshot.Installed && m.snapshot.Service.Active && m.snapshot.ServiceError == "" && m.snapshot.APIError == ""
+}
+func (m *Model) proxyMembersNeedRetry() bool {
+	mode := m.snapshot.Mode.Actual
+	return m.snapshot.ProxyMembersDiagnostic != nil && (mode == "rule" || mode == "global") &&
+		m.proxiesReady() && m.proxyGroupsForMode() > 0
 }
 func (m *Model) proxiesDirect() bool { return m.snapshot.Mode.Actual == "direct" }
 func (m *Model) proxiesNarrow() bool { return m.width < sidebarMinWidth }
@@ -368,31 +344,6 @@ func (m *Model) proxyNodeMeta(group, node string) (metadata, currentMember strin
 	}
 	return meta, ""
 }
-func (m *Model) proxyTestable(group, node string) bool {
-	return m.proxyRoute(group, node).testable
-}
-func proxyResultKey(group, node string) string { return group + "\x00" + node }
-func (m *Model) proxyDelay(group, node string) proxyMeasurement {
-	if r, ok := m.proxies.results[proxyResultKey(group, node)]; ok && r.path == m.proxyPathKey(group, node) {
-		return r
-	}
-	member, _ := m.proxyMember(group, node)
-	p := member.Proxy
-	// Core history does not identify the selected route at measurement time.
-	// A group's old observation cannot describe its newly selected outbound.
-	if p.IsGroup() {
-		return proxyMeasurement{}
-	}
-	if len(p.History) > 0 {
-		last := p.History[len(p.History)-1]
-		state := "success"
-		if last.Delay == 0 {
-			state = "failed"
-		}
-		return proxyMeasurement{result: mihomo.ProxyDelay{State: state, Delay: last.Delay}}
-	}
-	return proxyMeasurement{}
-}
 func (m *Model) proxyGroupInMode(name string) bool {
 	return (m.snapshot.Mode.Actual == "global") == (name == "GLOBAL")
 }
@@ -457,14 +408,28 @@ func (m *Model) sortProxies(order string) {
 	delete(m.proxies.order, g.Name)
 	if order == "delay" {
 		names := append([]string(nil), g.All...)
-		value := func(n string) int {
-			r := m.proxyDelay(g.Name, n).result
-			if r.State == "success" {
-				return r.Delay
+		type latencyOrder struct{ source, delay int }
+		values := make(map[string]latencyOrder, len(names))
+		for _, name := range names {
+			result := m.proxyDelay(g.Name, name).result
+			if result.State != "success" {
+				values[name] = latencyOrder{source: 2}
+				continue
 			}
-			return int(^uint(0) >> 1)
+			// The controller's generic history does not identify the test URL.
+			// Keep comparable manual observations ahead of historical samples.
+			source := 1
+			if target, ok := m.proxyDelayTarget(g.Name, name); ok {
+				if _, measured := m.proxies.latency.samples[target.Key()]; measured {
+					source = 0
+				}
+			}
+			values[name] = latencyOrder{source: source, delay: result.Delay}
 		}
-		sort.SliceStable(names, func(i, j int) bool { return value(names[i]) < value(names[j]) })
+		sort.SliceStable(names, func(i, j int) bool {
+			a, b := values[names[i]], values[names[j]]
+			return a.source < b.source || a.source == b.source && a.delay < b.delay
+		})
 		m.proxies.order[g.Name] = names
 	}
 	m.revealContentFocus()
@@ -837,7 +802,8 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 	}
 	if id == "proxies.retry" {
 		state, _ := m.corePageState()
-		if m.snapshotReady && state == "" && !m.proxiesReady() && !m.busy && !m.quitting {
+		if m.snapshotReady && state == "" && !m.busy && !m.quitting &&
+			(!m.proxiesReady() || m.proxyMembersNeedRetry()) {
 			return m.refresh()
 		}
 		return nil
@@ -935,30 +901,6 @@ func indexOf(values []string, value string) int {
 	return -1
 }
 
-func (m *Model) proxyTestsRunning() bool {
-	return m.page == "proxies" && !m.busy && !m.quitting &&
-		(len(m.proxies.inflight) > 0 || len(m.proxies.nodeTests.running) > 0)
-}
-
-func (m *Model) stopProxyTests() {
-	m.stopProxyGroupTests()
-	m.stopProxyNodeTests("")
-}
-
-func (m *Model) stopProxyGroupTests() {
-	m.proxies.canceledVisible = false
-	if m.proxies.cancel != nil {
-		m.proxies.cancel()
-		m.proxies.cancel = nil
-	}
-	if m.proxies.testing {
-		m.proxies.generation++
-	}
-	m.proxies.testing = false
-	m.proxies.queue = nil
-	m.proxies.inflight = nil
-	m.proxies.inflightPaths = nil
-}
 func (m *Model) syncProxies() tea.Cmd {
 	if m.proxies.editing && (m.page != "proxies" || m.focus != "proxies.search" || m.proxiesDirect() || !m.proxiesReady()) {
 		m.proxies.editing = false
@@ -1021,12 +963,13 @@ func (m *Model) syncProxies() tea.Cmd {
 		m.proxies.sorts = make(map[string]string)
 		m.proxies.order = make(map[string][]string)
 	}
-	if m.page != "proxies" || m.proxiesDirect() || m.busy || m.quitting || !m.proxiesReady() {
+	if m.page != "proxies" || m.proxiesDirect() || m.quitting || !m.proxiesReady() {
 		m.stopProxyTests()
 	}
 	if sourceChanged {
 		m.stopProxyTests()
-		m.proxies.results = make(map[string]proxyMeasurement)
+		m.proxies.latency.directory = nil
+		m.proxies.latency.samples = nil
 		m.proxies.source = source
 	}
 	m.pruneProxyGroups()
@@ -1045,15 +988,7 @@ func (m *Model) syncProxies() tea.Cmd {
 			}
 		}
 	}
-	for key, r := range m.proxies.results {
-		parts := strings.SplitN(key, "\x00", 2)
-		_, g, ok := m.proxyGroup(parts[0])
-		if !ok || len(parts) != 2 || indexOf(g.All, parts[1]) < 0 || r.path != m.proxyPathKey(g.Name, parts[1]) {
-			delete(m.proxies.results, key)
-		}
-	}
-	m.pruneProxyNodeTests()
-	return m.nextProxyNodeTests()
+	return m.syncProxyDelayDirectory()
 }
 func (m *Model) pruneProxyGroups() {
 	m.pruneProxyExpansion()
@@ -1087,157 +1022,4 @@ func (m *Model) pruneProxyExpansion() {
 			delete(m.proxies.rootOpenScroll, name)
 		}
 	}
-}
-func (m *Model) testProxyGroup() tea.Cmd {
-	if m.proxiesDirect() {
-		m.stopProxyTests()
-		return nil
-	}
-	gi, g, _, ok := m.proxyAtFocus()
-	if !ok {
-		return nil
-	}
-	if m.proxies.testing && m.proxies.testGroup == g.Name {
-		m.stopProxyGroupTests()
-		return m.showProxyTestCanceled()
-	}
-	backend, ok := m.backend.(proxyDelayBackend)
-	if !ok || !m.proxiesReady() || m.busy || m.quitting {
-		return nil
-	}
-	var targets []proxyTestTarget
-	seen := make(map[string]bool)
-	for _, node := range g.All {
-		if seen[node] {
-			continue
-		}
-		seen[node] = true
-		if route := m.proxyRoute(g.Name, node); route.testable {
-			targets = append(targets, proxyTestTarget{g.Name, node, route.key()})
-		}
-	}
-	if len(targets) == 0 {
-		return nil
-	}
-	if !m.proxyGroupExpanded(g.Name) {
-		m.openRootProxyGroup(gi)
-	}
-	m.stopProxyGroupTests()
-	m.stopProxyNodeTests(g.Name)
-	m.proxies.generation++
-	m.proxies.testCtx, m.proxies.cancel = context.WithCancel(m.ctx)
-	m.proxies.queue = targets
-	m.proxies.inflight = make(map[string]bool)
-	m.proxies.inflightPaths = make(map[string]string)
-	m.proxies.total, m.proxies.completed = len(m.proxies.queue), 0
-	m.proxies.timeouts, m.proxies.failures = 0, 0
-	m.proxies.testGroup = g.Name
-	m.proxies.testing = true
-	var commands []tea.Cmd
-	for range min(4, len(m.proxies.queue)) {
-		commands = append(commands, m.nextProxyTest(backend))
-	}
-	return tea.Batch(append(commands, m.nextProxyNodeTests())...)
-}
-func (m *Model) nextProxyTest(backend proxyDelayBackend) tea.Cmd {
-	if m.proxiesDirect() {
-		m.stopProxyTests()
-		return nil
-	}
-	for len(m.proxies.queue) > 0 {
-		target := m.proxies.queue[0]
-		m.proxies.queue = m.proxies.queue[1:]
-		if !m.proxyTestTargetValid(target) {
-			m.proxies.total--
-			continue
-		}
-		key := proxyResultKey(target.group, target.node)
-		m.proxies.inflight[key] = true
-		m.proxies.inflightPaths[key] = target.path
-		ctx, id := m.proxies.testCtx, m.proxies.generation
-		return func() tea.Msg {
-			result, err := backend.TestProxyDelay(ctx, target.group, target.node)
-			return proxyDelayMsg{id, target, result, err}
-		}
-	}
-	return nil
-}
-func (m *Model) acceptProxyDelay(msg proxyDelayMsg) tea.Cmd {
-	if m.proxiesDirect() {
-		m.stopProxyTests()
-		return nil
-	}
-	if !m.proxies.testing || msg.generation != m.proxies.generation || m.page != "proxies" {
-		return nil
-	}
-	key := proxyResultKey(msg.target.group, msg.target.node)
-	if !m.proxies.inflight[key] {
-		return nil
-	}
-	delete(m.proxies.inflight, key)
-	delete(m.proxies.inflightPaths, key)
-	if !errors.Is(msg.err, context.Canceled) && m.proxyTestTargetValid(msg.target) {
-		if msg.err != nil {
-			msg.result = mihomo.ProxyDelay{State: "failed"}
-		}
-		m.proxies.results[key] = proxyMeasurement{result: msg.result, path: msg.target.path}
-		switch msg.result.State {
-		case "timeout":
-			m.proxies.timeouts++
-		case "failed":
-			m.proxies.failures++
-		}
-	}
-	m.proxies.completed++
-	if len(m.proxies.queue) > 0 {
-		if next := m.nextProxyTest(m.backend.(proxyDelayBackend)); next != nil {
-			return next
-		}
-	}
-	if len(m.proxies.inflight) == 0 {
-		m.proxies.testing = false
-		if m.proxies.cancel != nil {
-			m.proxies.cancel()
-			m.proxies.cancel = nil
-		}
-		m.notifyProxyTestIssues()
-	}
-	return nil
-}
-
-func (m *Model) notifyProxyTestIssues() {
-	p := &m.proxies
-	key := notificationKey("proxy.group-test", m.snapshot.Applied+"\x00"+p.testGroup)
-	n := &m.notification
-	index := slices.IndexFunc(n.items, func(item notificationItem) bool { return item.Key == key })
-	if p.total == 0 || p.timeouts+p.failures != p.total {
-		if index >= 0 {
-			m.dismissNotificationID(n.items[index].ID)
-		}
-		return
-	}
-	var issues []string
-	if p.timeouts > 0 {
-		issues = append(issues, m.tr("proxies.test.timeouts", p.timeouts))
-	}
-	if p.failures > 0 {
-		issues = append(issues, m.tr("proxies.test.failures", p.failures))
-	}
-	n.nextOperation++
-	n.publish(notificationItem{
-		Operation: n.nextOperation, Key: key, Page: "proxies", Kind: "info", groupTestIssues: true,
-		Message:   m.tr("proxies.test.no_latency", clean(p.testGroup)) + "\n" + strings.Join(issues, " · "),
-		remaining: 4 * time.Second,
-	}, index)
-}
-
-func (m *Model) showProxyTestCanceled() tea.Cmd {
-	if m.proxiesDirect() || m.proxies.total == 0 {
-		return nil
-	}
-	m.proxies.canceledVisible = true
-	generation := m.proxies.generation
-	return tea.Tick(2*time.Second, func(time.Time) tea.Msg {
-		return proxyTestCanceledExpiredMsg{generation: generation}
-	})
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -47,6 +48,9 @@ type Snapshot struct {
 	Groups              []mihomo.Group
 	Proxies             map[string]mihomo.Proxy
 	ProxyMembers        mihomo.ProxyMembers `json:"-"`
+	ProxyDelaySource    ProxyDelaySource    `json:"-"`
+	proxyDelayRevisions map[proxyDelayScope]proxyDelayRevision
+	proxyDelayPartial   bool
 	APIError            string
 	APIDiagnostic       error `json:"-"`
 	Desired             DesiredState
@@ -56,6 +60,7 @@ type Snapshot struct {
 	Capabilities        Capabilities
 
 	ReleaseDownloadDiagnostic error `json:"-"`
+	ProxyMembersDiagnostic    error `json:"-"`
 }
 
 func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
@@ -164,6 +169,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		if out.Installed && out.ServiceError != "" {
 			out.APIError = "Managed service is unavailable; resolve the service diagnostic first"
 		} else if out.Installed && out.Service.Active {
+			revisions := a.proxyDelayRevisions()
 			client, closeReads := a.client(m, out.Service.PID).ReadSession()
 			defer closeReads()
 			out.RunningVersion, err = client.Version(ctx)
@@ -186,8 +192,12 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 				out.Groups = mihomo.ProxyGroups(out.Proxies)
 				if len(out.Groups) > 0 {
 					// The group directory remains usable if supplemental metadata is unavailable.
-					out.ProxyMembers, _ = readProxyMembers(ctx, client, out.Proxies)
+					out.ProxyMembers, err = readProxyMembers(ctx, client, out.Proxies)
+					out.ProxyMembersDiagnostic = err
 				}
+				out.ProxyDelaySource = proxyDelaySource(runtimeIdentity{installation: m.ID, pid: out.Service.PID, started: out.Service.StartTimestampMonotonic}, generation, revisions)
+				out.proxyDelayRevisions = revisions
+				out.proxyDelayPartial = !maps.Equal(revisions, a.proxyDelayRevisions())
 			}
 			out.Mode.Running = true
 			cfg, err := client.Configuration(ctx)

@@ -26,6 +26,7 @@ LOCATE_CURRENT_ICON = "⌖"
 SORT_GROUP_ICONS = {"default": "≡", "delay": "ms", "name": "A-Z"}
 TEST_GROUP_ICON = "⚡︎"
 MINI_DOT_SPINNER_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+QUEUED_DELAY_MARKER = "·"
 GROUP_ICONS = DISCLOSURE_COLLAPSED + DISCLOSURE_EXPANDED
 CARD_INSET = 2
 CARD_ICON_WIDTH = 2
@@ -361,17 +362,16 @@ def group_progress(terminal, words, name, total):
 
 
 def wait_group_finished(terminal, words, name):
-    # Inspect the first finished frame. Waiting for the bolt alone would also
-    # pass if an intermediate summary replaced the action for a few seconds.
+    # An incremental frame can paint the bolt before its variation selector,
+    # or restore one group header while still redrawing another group's cards.
     def finished():
         try:
             line = group_action_line(terminal, name)[1]
         except AssertionError:
             return False
-        if words["proxies.cancel_test"] in line:
+        if words["proxies.cancel_test"] in line or TEST_GROUP_ICON not in line:
             return False
-        assert TEST_GROUP_ICON in line and not re.search(r"\d+/\d+", line), "finished group did not restore its test action: " + line
-        return True
+        return not re.search(r"\d+/\d+", line)
 
     wait_until(terminal, finished, "group test did not finish: " + name)
 
@@ -503,7 +503,7 @@ def delay_position(terminal, name, label):
     left, y, right = card_bounds(terminal, name)
     row = terminal.screen.cells[y]
     start, end = left + CARD_INSET, right - CARD_INSET
-    if label.isdecimal() or (len(label) == 1 and label in MINI_DOT_SPINNER_FRAMES):
+    if label.isdecimal() or (label and label[0] in MINI_DOT_SPINNER_FRAMES + QUEUED_DELAY_MARKER):
         end -= CARD_ICON_WIDTH - 1
     cells = row[start:end]
     line = "".join(cells)
@@ -515,6 +515,8 @@ def delay_position(terminal, name, label):
 
 
 def assert_delay_color(terminal, name, label, expected):
+    if len(label) == 1 and label in MINI_DOT_SPINNER_FRAMES:
+        label = delay_spinner_label(terminal, name, label)
     left, y, right = delay_position(terminal, name, label)
     foregrounds = {terminal.screen.styles[y][x][0] for x in range(left, right) if terminal.screen.cells[y][x].strip()}
     assert foregrounds == {expected}, "%s delay %r has colors %r, expected %r" % (name, label, foregrounds, expected)
@@ -530,12 +532,20 @@ def wait_delay(terminal, name, expected):
     wait_until(terminal, ready, "delay did not become %r for %s" % (expected, name))
 
 
-def delay_spinner_frame(terminal, name):
+def delay_spinner_label(terminal, name, frame=None):
     _, y, right = card_bounds(terminal, name)
-    frame = terminal.screen.cells[y][right - CARD_INSET - CARD_ICON_WIDTH]
-    assert len(frame) == 1 and frame in MINI_DOT_SPINNER_FRAMES, "%s has no MiniDot spinner: %r" % (name, frame)
-    delay_position(terminal, name, frame)
-    return frame
+    end = right - CARD_INSET - CARD_ICON_WIDTH + 1
+    value = "".join(terminal.screen.cells[y][end - 7:end])
+    pattern = "([" + re.escape("".join(MINI_DOT_SPINNER_FRAMES)) + r"])(?: [0-9]+)?$"
+    match = re.search(pattern, value)
+    assert match and (frame is None or match.group(1) == frame), (
+        "%s has no matching MiniDot spinner: %r" % (name, value))
+    delay_position(terminal, name, match[0])
+    return match[0]
+
+
+def delay_spinner_frame(terminal, name):
+    return delay_spinner_label(terminal, name)[0]
 
 
 def wait_delay_spinner(terminal, name, previous=None, *, shared_with=()):
@@ -552,6 +562,18 @@ def wait_delay_spinner(terminal, name, previous=None, *, shared_with=()):
     names = ", ".join((name, *shared_with))
     wait_until(terminal, ready, "%s did not display the expected MiniDot spinner frame" % names, timeout=3)
     return frame
+
+
+def wait_delay_spinner_color(terminal, name, color):
+    def ready():
+        try:
+            label = delay_spinner_label(terminal, name)
+            assert_delay_color(terminal, name, label, color)
+        except AssertionError:
+            return False
+        return True
+
+    wait_until(terminal, ready, "%s did not enter its active spinner state" % name, timeout=3)
 
 
 def click_delay(terminal, name, label):
@@ -882,12 +904,14 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"\x1b[H\x1b[B")  # Focus the first member before starting its group.
         terminal.key(b"T")
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "missing inline progress after retry")
+        wait_delay(terminal, "HK 01", QUEUED_DELAY_MARKER + " 42")
+        preview.capture(terminal, output, "measurement-queued", args)
         first_frame = wait_delay_spinner(terminal, "HK 01", shared_with=("HK 02", "DIRECT"))
-        frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame, shared_with=("HK 02", "DIRECT"))
+        wait_delay_spinner(terminal, "HK 01", previous=first_frame, shared_with=("HK 02", "DIRECT"))
         if profile != "no-color":
-            assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
-            assert_delay_color(terminal, "HK 02", frame, terminal_color(preview, profile, "b8cfec", 153))
-            assert_delay_color(terminal, "DIRECT", frame, terminal_color(preview, profile, "a9afbc", 249))
+            active = terminal_color(preview, profile, "b8cfec", 153)
+            for name in ("HK 01", "HK 02", "DIRECT"):
+                wait_delay_spinner_color(terminal, name, active)
         preview.capture(terminal, output, "measurement-running", args)
         wait_group_finished(terminal, words, "PROXY")
         wait_delay(terminal, "US 01", "211")
@@ -1042,8 +1066,7 @@ def exercise(preview, binary, output, language, profile, args):
         calls = json.loads(report.read_text())
         assert calls["selections"] == 3 and calls["selected"]["PROXY"] == "HK 01", calls
         assert calls["modes"] == 3, calls
-        assert calls["canceled"] > 0 and calls["tests"] > calls["canceled"], calls
-        assert 1 <= calls["max_tests"] <= 4, calls
+        assert calls["tests"] > calls["canceled"] and 1 <= calls["max_tests"] <= 10, calls
         raw = bytes(terminal.raw)
         check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
@@ -1333,9 +1356,15 @@ def exercise_groups(preview, binary, output, args):
         group_action(terminal, "PROXY", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "PROXY", 7), "PROXY test did not start")
         group_action(terminal, "AUTO", TEST_GROUP_ICON)
-        wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4) and not group_progress(terminal, words, "PROXY", 7), "cross-group testing did not transfer the active round")
+        wait_until(terminal, lambda: group_progress(terminal, words, "AUTO", 4) and group_progress(terminal, words, "PROXY", 7),
+                   "both test groups did not remain active")
         preview.capture(terminal, output, "cross-group-testing", args)
+        group_action(terminal, "PROXY", words["proxies.cancel_test"])
+        wait_until(terminal, lambda: not group_progress(terminal, words, "PROXY", 7)
+                   and group_progress(terminal, words, "AUTO", 4),
+                   "canceling PROXY also canceled AUTO")
         wait_group_finished(terminal, words, "AUTO")
+        wait_group_finished(terminal, words, "PROXY")
         terminal.settle()
         assert not re.search(r"(?<!\S)777(?!\S)", terminal.screen.text()), "old group test generation published a late result"
 
@@ -1367,10 +1396,9 @@ def exercise_groups(preview, binary, output, args):
         terminal.exit()
         calls = json.loads(report.read_text())
         assert calls["selections"] == 0 and calls["modes"] == 0, calls
-        # Canceled fixture calls deliberately return 80 ms late, so callbacks
-        # from two generations can overlap. The six isolated runs retain the
-        # four-request assertion for a single generation.
-        assert calls["tests"] >= 14 and calls["canceled"] > 0 and calls["max_tests"] <= 8, calls
+        # Four 7-target rounds plus the final 4-target AUTO round. The
+        # overlapping AUTO run joins four of PROXY's existing requests.
+        assert calls["tests"] == 32 and calls["max_tests"] == 7, calls
         assert calls["selected"]["PROXY"] == "AUTO", calls
         (output / "pty.raw").write_bytes(terminal.raw)
         print("PASS independent multi-group fixture: interactive pinned header, narrow group context, sort, cross-group cancellation/stale isolation, collapse-all preserves testing; " + json.dumps(calls, ensure_ascii=False), flush=True)
@@ -1471,7 +1499,9 @@ def exercise_node_delay(preview, binary, output, args):
             else:
                 click_delay(terminal, "HK 01", values["HK 01"])
             first_frame = wait_delay_spinner(terminal, "HK 01")
-            spinner_x, _, _ = delay_position(terminal, "HK 01", first_frame)
+            spinner_label = delay_spinner_label(terminal, "HK 01", first_frame)
+            assert spinner_label.endswith(" " + values["HK 01"]), "retest hid the last valid sample"
+            _, _, spinner_right = delay_position(terminal, "HK 01", spinner_label)
             if expected == "45":
                 frame = wait_delay_spinner(terminal, "HK 01", previous=first_frame)
                 assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
@@ -1479,7 +1509,7 @@ def exercise_node_delay(preview, binary, output, args):
                 preview.capture(terminal, output, "individual-test-spinner", args)
             wait_delay(terminal, "HK 01", expected)
             _, _, right = delay_position(terminal, "HK 01", expected)
-            assert right - 1 == spinner_x, "completed latency shifted right of the spinner"
+            assert right == spinner_right, "completed latency moved the last digit"
             values["HK 01"] = expected
         hover_cell(terminal, *candidate_position(terminal, "US 01"))
         click_delay(terminal, "US 01", TEST_GROUP_ICON)
@@ -1513,24 +1543,24 @@ def exercise_node_delay(preview, binary, output, args):
             delay_position(terminal, name, label)
         preview.capture(terminal, output, "edge-aligned-retested-values-failed-reference", args)
 
-        # Four individual requests run concurrently. The selected reference and
-        # the ordinary DIRECT card wait behind them on different surfaces.
+        # Individually started tests share the same animation. Successful
+        # samples remain visible while the same targets are tested again.
         for name in ("HK 01", "HK 02", "JP 01", "US 01", "AUTO", "DIRECT"):
             x, y, right = delay_position(terminal, name, values[name])
             click_cell(terminal, (x + right) // 2, y)
         hover_cell(terminal, 0, 0)
         frame = wait_delay_spinner(terminal, "DIRECT", shared_with=("AUTO", "HK 01"))
         assert_delay_color(terminal, "HK 01", frame, terminal_color(preview, profile, "b8cfec", 153))
-        assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "cfd5df", 188))
-        assert_delay_color(terminal, "DIRECT", frame, terminal_color(preview, profile, "a9afbc", 249))
-        preview.capture(terminal, output, "individual-tests-queued", args)
+        assert_delay_color(terminal, "AUTO", frame, terminal_color(preview, profile, "b8cfec", 153))
+        assert_delay_color(terminal, "DIRECT", frame, terminal_color(preview, profile, "b8cfec", 153))
+        preview.capture(terminal, output, "individual-tests-running", args)
         wait_delay(terminal, "DIRECT", "24")
         wait_delay(terminal, "AUTO", failed)
         assert_delay_color(terminal, "AUTO", failed, terminal_color(preview, profile, "f8b5b8", 224))
         terminal.exit()
         calls = json.loads(report.read_text())
         assert calls["requests"] == {"PROXY/HK 01": 3, "PROXY/HK 02": 1, "PROXY/JP 01": 1, "PROXY/US 01": 2, "PROXY/AUTO": 3, "PROXY/DIRECT": 2}, calls
-        assert calls["tests"] == 12 and calls["canceled"] == 0 and calls["max_tests"] == 4, calls
+        assert calls["tests"] == 12 and calls["canceled"] == 0 and calls["max_tests"] == 6, calls
         assert calls["selections"] == 0 and calls["modes"] == 0 and calls["selected"]["PROXY"] == "AUTO", calls
         (output / "pty.raw").write_bytes(terminal.raw)
         print("PASS independent node-delay fixture: edge-aligned values/statuses, lightning and animated spinner, repeat test, failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)

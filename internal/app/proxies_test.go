@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -29,6 +30,30 @@ func proxyTestResponse(r *http.Request, body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header), Request: r}
 }
 
+func proxyObservationResponse(r *http.Request, directory string) *http.Response {
+	name, ok := strings.CutPrefix(r.URL.Path, "/proxies/")
+	if !ok || strings.HasSuffix(name, "/delay") {
+		return nil
+	}
+	var raw struct{ Proxies map[string]json.RawMessage }
+	if json.Unmarshal([]byte(directory), &raw) != nil || raw.Proxies[name] == nil {
+		return nil
+	}
+	return proxyTestResponse(r, string(raw.Proxies[name]))
+}
+
+func testProxyDelay(ctx context.Context, a *App, group, node string) (mihomo.ProxyDelay, error) {
+	prepared := a.prepareProxyDelay(ctx, ProxyDelaySource{})
+	if prepared.err != nil {
+		return mihomo.ProxyDelay{}, prepared.err
+	}
+	target, ok := prepared.directory.Target(group, node)
+	if !ok {
+		return mihomo.ProxyDelay{}, proxyNodeUnavailable()
+	}
+	return a.executeProxyDelay(ctx, prepared.client, target)
+}
+
 const providerDelayProxyFixture = `{"proxies":{
 	"MAIN":{"type":"Selector","now":"AUTO","all":["AUTO","remote / node","ambiguous"]},
 	"AUTO":{"type":"URLTest","now":"remote / node","all":["remote / node"]}
@@ -53,6 +78,9 @@ func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
 		if r.URL.Path == "/providers/proxies" {
 			return proxyTestResponse(r, `{"providers":{}}`), nil
 		}
+		if response := proxyObservationResponse(r, delayProxyFixture); response != nil {
+			return response, nil
+		}
 		delayPath = r.URL.Path
 		if r.Method != http.MethodGet {
 			t.Errorf("unexpected mutation or request: %s %s", r.Method, r.URL)
@@ -70,7 +98,7 @@ func TestProxyDelayValidatesLiveMembersAndAutomaticReferences(t *testing.T) {
 	} {
 		t.Run(tt.group+"/"+tt.node, func(t *testing.T) {
 			delayPath = ""
-			result, err := a.TestProxyDelay(t.Context(), tt.group, tt.node)
+			result, err := testProxyDelay(t.Context(), a, tt.group, tt.node)
 			if (err == nil) != tt.ok {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
@@ -104,7 +132,7 @@ func TestProxyDelayRejectsEmptyAndNonmemberSelectedReferences(t *testing.T) {
 				delayCalls++
 				return proxyTestResponse(r, `{"delay":32}`), nil
 			})}
-			if _, err := a.TestProxyDelay(t.Context(), "MAIN", "AUTO"); err == nil || delayCalls != 0 {
+			if _, err := testProxyDelay(t.Context(), a, "MAIN", "AUTO"); err == nil || delayCalls != 0 {
 				t.Fatalf("invalid selected reference reached delay endpoint: calls=%d err=%v", delayCalls, err)
 			}
 		})
@@ -123,6 +151,9 @@ func TestProxyDelayUsesLiveProviderSourceAndPreservesGroupRoute(t *testing.T) {
 		case "/providers/proxies":
 			return proxyTestResponse(r, directory), nil
 		default:
+			if response := proxyObservationResponse(r, providerDelayProxyFixture); response != nil {
+				return response, nil
+			}
 			tested = r.URL.EscapedPath()
 			return proxyTestResponse(r, `{"delay":32}`), nil
 		}
@@ -135,14 +166,14 @@ func TestProxyDelayUsesLiveProviderSourceAndPreservesGroupRoute(t *testing.T) {
 	} {
 		t.Run(tt.group+"/"+tt.node, func(t *testing.T) {
 			tested = ""
-			result, err := a.TestProxyDelay(t.Context(), tt.group, tt.node)
+			result, err := testProxyDelay(t.Context(), a, tt.group, tt.node)
 			if tested != tt.route || (err == nil) != (tt.route != "") || (err == nil && result.Delay != 32) {
 				t.Fatalf("route=%q result=%+v err=%v", tested, result, err)
 			}
 		})
 	}
 	directory = `{"providers":{}}`
-	if _, err := a.TestProxyDelay(t.Context(), "MAIN", "remote / node"); err == nil || tested != "" {
+	if _, err := testProxyDelay(t.Context(), a, "MAIN", "remote / node"); err == nil || tested != "" {
 		t.Fatalf("removed provider node reached delay endpoint: route=%q err=%v", tested, err)
 	}
 }
@@ -187,7 +218,7 @@ func testProxyDelayChangedCore(t *testing.T, change string) {
 	})}
 	done := make(chan error, 1)
 	go func() {
-		_, err := a.TestProxyDelay(t.Context(), "MAIN", "HK")
+		_, err := testProxyDelay(t.Context(), a, "MAIN", "HK")
 		done <- err
 	}()
 	select {
@@ -248,7 +279,7 @@ func TestProxyDelayUnavailableOwnershipAndCancellation(t *testing.T) {
 			})}
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
 			defer cancel()
-			result, err := a.TestProxyDelay(ctx, "MAIN", "HK")
+			result, err := testProxyDelay(ctx, a, "MAIN", "HK")
 			if err == nil || result.State != "" {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
@@ -315,7 +346,8 @@ func TestSnapshotIncludesLiveProviderMembers(t *testing.T) {
 	}
 	directory = `{"invalid":"provider response"}`
 	snapshot, err = a.Snapshot(t.Context())
-	if err != nil || snapshot.APIError != "" || len(snapshot.Groups) != 2 || len(snapshot.ProxyMembers) != 0 {
+	if err != nil || snapshot.APIError != "" || len(snapshot.Groups) != 2 || len(snapshot.ProxyMembers) != 0 ||
+		snapshot.ProxyMembersDiagnostic == nil || NewProxyDelayDirectory(snapshot).Complete() {
 		t.Fatalf("bad provider response disabled the group directory: %+v, err=%v", snapshot, err)
 	}
 }

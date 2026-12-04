@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -14,15 +15,37 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
-// Proxy contains the display metadata returned by the core. Connection settings
-// and credentials are deliberately absent from this model.
+// Proxy contains display metadata and observed references returned by the core.
+// Connection endpoints and credentials are deliberately absent.
 type Proxy struct {
-	Name    string         `json:"name"`
-	Type    string         `json:"type"`
-	Now     string         `json:"now"`
-	All     []string       `json:"all"`
-	UDP     bool           `json:"udp"`
-	History []ProxyHistory `json:"history"`
+	Name          string         `json:"name"`
+	Type          string         `json:"type"`
+	Now           string         `json:"now"`
+	All           []string       `json:"all"`
+	UDP           bool           `json:"udp"`
+	History       []ProxyHistory `json:"history"`
+	ID            string         `json:"-"`
+	DialerProxy   string         `json:"-"`
+	emptyFallback string         `json:"-"`
+}
+
+func (p *Proxy) UnmarshalJSON(raw []byte) error {
+	type display Proxy
+	var observed struct {
+		display
+		ID            json.RawMessage `json:"id"`
+		DialerProxy   json.RawMessage `json:"dialer-proxy"`
+		EmptyFallback json.RawMessage `json:"emptyFallback"`
+	}
+	if err := json.Unmarshal(raw, &observed); err != nil {
+		return err
+	}
+	*p = Proxy(observed.display)
+	// Missing or unrecognized identity metadata leaves the display usable.
+	_ = json.Unmarshal(observed.ID, &p.ID)
+	_ = json.Unmarshal(observed.DialerProxy, &p.DialerProxy)
+	_ = json.Unmarshal(observed.EmptyFallback, &p.emptyFallback)
+	return nil
 }
 
 type ProxyHistory struct {
@@ -98,18 +121,80 @@ func (c Client) TestProxyDelay(ctx context.Context, node string) (ProxyDelay, er
 	if node == "" {
 		return ProxyDelay{URL: DefaultProxyDelayURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
-	return c.testProxyDelay(ctx, "/proxies/"+url.PathEscape(node)+"/delay")
+	return c.testProxyDelay(ctx, proxyControllerPath("", node)+"/delay")
 }
 
 func (c Client) TestProviderProxyDelay(ctx context.Context, provider, node string) (ProxyDelay, error) {
 	if strings.TrimSpace(provider) == "" || node == "" {
 		return ProxyDelay{URL: DefaultProxyDelayURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
-	return c.testProxyDelay(ctx, "/providers/proxies/"+url.PathEscape(provider)+"/"+url.PathEscape(node)+"/healthcheck")
+	return c.testProxyDelay(ctx, proxyControllerPath(provider, node)+"/healthcheck")
+}
+
+// ProxyDelayObject reads the live metadata of an adapter by name.
+func (c Client) ProxyDelayObject(ctx context.Context, provider, node string) (Proxy, error) {
+	if node == "" || (provider != "" && strings.TrimSpace(provider) == "") {
+		return Proxy{}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+	}
+	c.delayRequest = true
+	path := proxyControllerPath(provider, node)
+	if provider != "" && node == "healthcheck" {
+		// The bare path is the whole-provider health check. The member's
+		// nested router also accepts a trailing slash for its metadata GET.
+		path += "/"
+	}
+	raw, err := c.request(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return Proxy{}, err
+	}
+	var proxy *Proxy
+	if err := json.Unmarshal(raw, &proxy); err != nil || proxy == nil || (proxy.Name != "" && proxy.Name != node) {
+		return Proxy{}, diagnostic.New("diagnostic.api.proxyResponse", "invalid Mihomo proxy response")
+	}
+	proxy.Name = node
+	return *proxy, nil
+}
+
+func proxyControllerPath(provider, node string) string {
+	if provider != "" {
+		return "/providers/proxies/" + escapeProxyControllerName(provider) + "/" + escapeProxyControllerName(node)
+	}
+	return "/proxies/" + escapeProxyControllerName(node)
+}
+
+func escapeProxyControllerName(name string) string {
+	if percent := strings.IndexByte(name, '%'); percent >= 0 {
+		if _, err := url.PathUnescape(name); err == nil {
+			// Mihomo unescapes route parameters. Also escape one hex digit
+			// so Chi sees the raw segment and passes it through intact.
+			return url.PathEscape(name[:percent+1]) + fmt.Sprintf("%%%02X", name[percent+1]) + url.PathEscape(name[percent+2:])
+		}
+		// An invalid escape makes Mihomo preserve the whole parameter.
+	}
+	return url.PathEscape(name)
+}
+
+// ProxyDelayControllerUnavailable reports failures to reach or verify the
+// controller serving a delay operation.
+func ProxyDelayControllerUnavailable(err error) bool {
+	var problem *diagnostic.Error
+	if !errors.As(err, &problem) {
+		return false
+	}
+	switch problem.Code {
+	case "diagnostic.api.socketPeer", "diagnostic.api.socketUnreachable", "diagnostic.api.unreachable", "diagnostic.api.httpCredentials":
+		return true
+	default:
+		return false
+	}
 }
 
 func (c Client) testProxyDelay(ctx context.Context, path string) (ProxyDelay, error) {
 	result := ProxyDelay{URL: DefaultProxyDelayURL}
+	// A delay GET changes core history. Use a fresh connection so the
+	// transport cannot replay it after an error on a reused read connection.
+	c.readSession = nil
+	c.delayRequest = true
 	// Allow the core's five-second timer to produce its authoritative HTTP 504
 	// before our bounded HTTP request expires. Preserve the caller's deadline.
 	client := &http.Client{}

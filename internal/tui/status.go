@@ -84,8 +84,10 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 		searchFocus = m.proxyFocusIdentity()
 	}
 	latest := m.runtime.observed[app.RuntimeStatus]
+	configurationObsolete := false
 	if !snapshot.ServiceObservedAt.IsZero() && latest.After(snapshot.ServiceObservedAt) {
 		runtime := &m.runtime.snapshot
+		configurationObsolete = runtime.Generation != "" && runtime.Generation != snapshot.Generation
 		retainRunningVersion(runtime, &snapshot)
 		if runtime.Service.State != "" {
 			snapshot.Service = runtime.Service
@@ -110,6 +112,8 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 		m.clearOverviewLookups()
 	}
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
+	m.proxies.latency.directory = nil
+	m.proxies.latency.obsolete = configurationObsolete
 	m.snapshotReadError = nil
 	if d := m.profilesUI.drag; d.active() && !slices.Equal(d.order, m.profiles()) {
 		m.cancelProfileDrag()

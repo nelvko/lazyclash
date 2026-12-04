@@ -220,6 +220,8 @@ func (a *App) trackedReload(ctx context.Context, expected service.Status, p *pen
 	if err := a.setReloadProcess(p, raw, &target); err != nil {
 		return err
 	}
+	finishDelayChange := a.beginProxyDelayChange(proxyDelayCore)
+	defer finishDelayChange()
 	replied, err := request()
 	if replied {
 		if journalErr := a.setReloadProcess(p, raw, nil); journalErr != nil {

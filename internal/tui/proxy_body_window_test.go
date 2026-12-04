@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"github.com/nelvko/lazyclash/internal/app"
 	"reflect"
 	"strings"
 	"testing"
@@ -133,7 +134,7 @@ func TestProxyKeyboardTargetsMatchMouseGeometry(t *testing.T) {
 				t.Fatal("reference delay test did not start")
 			}
 			assertGeometry("testing")
-			m.acceptProxyNodeDelay(proxyNodeTestMessage(t, m, "PROXY", "AUTO", 123))
+			m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{proxyNodeTestResult(t, &m, "PROXY", "AUTO", 123)})
 			assertGeometry("result")
 		})
 	}

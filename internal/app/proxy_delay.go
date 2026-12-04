@@ -1,0 +1,277 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
+)
+
+const proxyDelayPreparationTimeout = 9 * time.Second
+
+type proxyDelayPreparation struct {
+	source    ProxyDelaySource
+	observed  time.Time
+	client    mihomo.Client
+	directory *ProxyDelayDirectory
+	err       error
+}
+
+type proxyDelaySession struct {
+	app      *App
+	mu       sync.Mutex
+	loading  chan struct{}
+	prepared proxyDelayPreparation
+}
+
+func (a *App) NewProxyDelaySession(ctx context.Context) *ProxyDelayScheduler {
+	session := &proxyDelaySession{app: a}
+	var scheduler *ProxyDelayScheduler
+	scheduler = NewProxyDelayScheduler(ctx, func(ctx context.Context, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+		result, err := session.execute(ctx, target)
+		var runtimeFailure proxyDelayRuntimeError
+		if mihomo.ProxyDelayControllerUnavailable(err) || errors.As(err, &runtimeFailure) {
+			scheduler.abortCurrent(ctx, err)
+		}
+		return result, err
+	})
+	return scheduler
+}
+
+var errProxyDelayTargetChanged = errors.New("proxy delay target changed")
+
+type proxyDelayRuntimeError struct{ error }
+
+func (e proxyDelayRuntimeError) Unwrap() error { return e.error }
+
+func proxyDelayCoreChanged() error {
+	return proxyDelayRuntimeError{diagnostic.New("diagnostic.runtime.delayCoreChanged", "core changed during the delay test; retry after it is ready")}
+}
+
+func proxyDelayTargetChanged() error {
+	return errors.Join(proxyNodeUnavailable(), errProxyDelayTargetChanged)
+}
+
+func proxyDelaySource(id runtimeIdentity, generation string, revisions map[proxyDelayScope]proxyDelayRevision) ProxyDelaySource {
+	return ProxyDelaySource{Installation: id.installation, Generation: generation, PID: id.pid,
+		Started: id.started, Revision: revisions[proxyDelayCore].version}
+}
+
+// All workers from a submitted run share one directory read. Concurrent runs
+// share a read started near their admission; a later submission can refresh it.
+func (s *proxyDelaySession) prepare(ctx context.Context, target ProxyDelayTarget) proxyDelayPreparation {
+	for ctx.Err() == nil {
+		s.mu.Lock()
+		current := s.prepared
+		withinRun := !current.observed.Before(target.submittedAt)
+		shared := current.err == nil && current.directory != nil && current.directory.Contains(target.key) &&
+			!current.observed.Before(target.submittedAt.Add(-250*time.Millisecond))
+		if current.source == target.key.Source && (withinRun || shared) {
+			s.mu.Unlock()
+			return current
+		}
+		if pending := s.loading; pending != nil {
+			s.mu.Unlock()
+			select {
+			case <-ctx.Done():
+			case <-pending:
+			}
+			continue
+		}
+		s.loading = make(chan struct{})
+		s.mu.Unlock()
+
+		prepared := s.app.prepareProxyDelay(ctx, target.key.Source)
+		s.mu.Lock()
+		s.prepared = prepared
+		close(s.loading)
+		s.loading = nil
+		s.mu.Unlock()
+		return prepared
+	}
+	return proxyDelayPreparation{err: ctx.Err()}
+}
+
+func (a *App) prepareProxyDelay(ctx context.Context, source ProxyDelaySource) proxyDelayPreparation {
+	prepared := proxyDelayPreparation{source: source, observed: time.Now()}
+	ctx, cancel := context.WithTimeout(ctx, proxyDelayPreparationTimeout)
+	defer cancel()
+	var snapshot Snapshot
+	prepared.err = a.locked(ctx, func() error {
+		state, client, id, err := a.inspectRuntimeLocked(ctx)
+		if err != nil {
+			return err
+		}
+		if state.State != "ready" {
+			return proxyRuntimeError(state)
+		}
+		revisions := a.proxyDelayRevisions()
+		current := proxyDelaySource(id, state.Generation, revisions)
+		if source.Installation != "" && source != current || revisions[proxyDelayCore].changes > 0 {
+			return proxyDelayCoreChanged()
+		}
+		prepared.client = client
+		snapshot.ProxyDelaySource = current
+		snapshot.Generation, snapshot.Service, snapshot.proxyDelayRevisions = state.Generation, state.Service, revisions
+		return nil
+	})
+	if prepared.err != nil {
+		return prepared
+	}
+	client, closeReads := prepared.client.ReadSession()
+	defer closeReads()
+	snapshot.Proxies, prepared.err = client.Proxies(ctx)
+	if prepared.err != nil {
+		return prepared
+	}
+	snapshot.Groups = mihomo.ProxyGroups(snapshot.Proxies)
+	if len(snapshot.Groups) > 0 {
+		snapshot.ProxyMembers, prepared.err = readProxyMembers(ctx, client, snapshot.Proxies)
+		if prepared.err != nil {
+			return prepared
+		}
+	}
+	prepared.directory = NewProxyDelayDirectory(snapshot)
+	return prepared
+}
+
+func (s *proxyDelaySession) execute(ctx context.Context, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+	if err := s.app.checkProxyDelayTarget(target); err != nil {
+		return mihomo.ProxyDelay{}, err
+	}
+	prepared := s.prepare(ctx, target)
+	if prepared.err != nil {
+		// Discovery is shared by this configuration. No node was probed.
+		return mihomo.ProxyDelay{}, proxyDelayRuntimeError{prepared.err}
+	}
+	if !prepared.directory.Contains(target.key) {
+		return mihomo.ProxyDelay{}, proxyDelayTargetChanged()
+	}
+	return s.app.executeProxyDelay(ctx, prepared.client, target)
+}
+
+func (a *App) executeProxyDelay(ctx context.Context, client mihomo.Client, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+	if err := proxyDelayRequestAllowed(ctx); err != nil {
+		return mihomo.ProxyDelay{}, err
+	}
+	if err := checkProxyDelayObjects(ctx, client, target); err != nil {
+		return mihomo.ProxyDelay{}, err
+	}
+	if err := a.checkProxyDelayProcess(ctx, target); err != nil {
+		return mihomo.ProxyDelay{}, err
+	}
+	if err := proxyDelayRequestAllowed(ctx); err != nil {
+		return mihomo.ProxyDelay{}, err
+	}
+	var result mihomo.ProxyDelay
+	var err error
+	if provider := target.key.Provider; provider != "" {
+		result, err = client.TestProviderProxyDelay(ctx, provider, target.Name)
+	} else {
+		result, err = client.TestProxyDelay(ctx, target.Name)
+	}
+	if ctx.Err() != nil {
+		return mihomo.ProxyDelay{}, ctx.Err()
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if checkErr := a.checkProxyDelayProcess(checkCtx, target); checkErr != nil {
+		return mihomo.ProxyDelay{}, checkErr
+	}
+	if err != nil {
+		return mihomo.ProxyDelay{}, err
+	}
+	if err := checkProxyDelayObjects(checkCtx, client, target); err != nil {
+		return mihomo.ProxyDelay{}, err
+	}
+	if err := a.checkProxyDelayTarget(target); err != nil {
+		return mihomo.ProxyDelay{}, err
+	}
+	return result, nil
+}
+
+func (a *App) checkProxyDelayProcess(ctx context.Context, target ProxyDelayTarget) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	inspect := a.Service.Inspect
+	if process, ok := a.Service.(interface {
+		InspectProcess(context.Context) (service.Status, error)
+	}); ok {
+		inspect = process.InspectProcess
+	}
+	state, err := inspect(ctx)
+	if err != nil {
+		return proxyDelayRuntimeError{err}
+	}
+	if !state.Active {
+		return proxyDelayRuntimeError{proxyRuntimeError(RuntimeSnapshot{State: "stopped"})}
+	}
+	if source := target.key.Source; state.PID != source.PID || state.StartTimestampMonotonic != source.Started {
+		return proxyDelayCoreChanged()
+	}
+	return a.checkProxyDelayTarget(target)
+}
+
+func (a *App) checkProxyDelayTarget(target ProxyDelayTarget) error {
+	source := target.key.Source
+	generation, err := os.Readlink(filepath.Join(a.Home, "installation", "current"))
+	if err != nil || source.Installation == "" || generation != source.Generation {
+		return proxyDelayCoreChanged()
+	}
+	m := &a.proxyDelayMutations
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if revision := m.sources[proxyDelayCore]; revision.changes != 0 || revision.version != source.Revision {
+		return proxyDelayCoreChanged()
+	}
+	for _, hop := range target.path {
+		if hop.Provider != "" {
+			revision := m.sources[proxyDelayScope{"provider", hop.Provider}]
+			if revision.changes != 0 || revision.version != hop.ProviderRevision {
+				return proxyDelayTargetChanged()
+			}
+		}
+		if hop.Reference {
+			revision := m.sources[proxyDelayScope{"selection", hop.Name}]
+			if revision.changes != 0 || revision.version != hop.SelectionRevision {
+				return proxyDelayTargetChanged()
+			}
+		}
+	}
+	return nil
+}
+
+func checkProxyDelayObjects(ctx context.Context, client mihomo.Client, target ProxyDelayTarget) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	reads, closeReads := client.ReadSession()
+	defer closeReads()
+	for _, hop := range target.path {
+		if hop.Provider != "" && hop.ID == "" && !hop.Updated.IsZero() {
+			updated, err := reads.ProxyProviderUpdatedAt(ctx, hop.Provider)
+			if err != nil {
+				return err
+			}
+			if !updated.Equal(hop.Updated) {
+				return proxyDelayTargetChanged()
+			}
+		}
+		if !hop.Reference && hop.Dialer == "" && hop.ID == "" {
+			continue
+		}
+		object, err := reads.ProxyDelayObject(ctx, hop.Provider, hop.Name)
+		if err != nil {
+			return err
+		}
+		if hop.ID != "" && object.ID != hop.ID || hop.Reference && object.Now != hop.Now || object.DialerProxy != hop.Dialer {
+			return proxyDelayTargetChanged()
+		}
+	}
+	return nil
+}

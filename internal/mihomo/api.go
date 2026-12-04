@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -20,8 +19,9 @@ type Client struct {
 	Secret  string
 	HTTP    *http.Client
 	// UnixSocket selects a Unix connection for local HTTP requests and streams.
-	UnixSocket  string
-	readSession *http.Client
+	UnixSocket   string
+	readSession  *http.Client
+	delayRequest bool
 	// VerifyUnixPeer can check the identity of each connected Unix peer before
 	// sending a request or WebSocket handshake.
 	VerifyUnixPeer func(context.Context, *net.UnixConn) error
@@ -109,6 +109,9 @@ func (c Client) request(ctx context.Context, method, path string, body []byte) (
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if timeout := c.proxyDelayTimeout(err); timeout != nil {
+			return nil, timeout
+		}
 		return nil, diagnostic.New("diagnostic.api.readResponse", "cannot read Mihomo API response")
 	}
 	if len(data) > MaxConfigSize {
@@ -168,7 +171,7 @@ func (c Client) Select(ctx context.Context, group, node string) error {
 		return diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
 	payload, _ := json.Marshal(map[string]string{"name": node})
-	_, err = c.request(ctx, http.MethodPut, "/proxies/"+url.PathEscape(group), payload)
+	_, err = c.request(ctx, http.MethodPut, proxyControllerPath("", group), payload)
 	if err != nil {
 		return err
 	}

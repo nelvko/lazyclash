@@ -1,0 +1,10 @@
+{
+  "diagnostic.api.requestTimeout": "Mihomo 控制请求超时",
+  "diagnostic.proxyDelay.capacity": "等待测速的任务过多，请稍候或取消一轮测速。",
+  "diagnostic.proxyDelay.closed": "测速会话已结束。",
+  "diagnostic.proxyDelay.empty": "没有可测速的节点。",
+  "diagnostic.proxyDelay.oversized": "本组节点数量超过单次测速容量。",
+  "diagnostic.proxyDelay.result": "测速返回了无效结果。",
+  "proxies.delay_members_unavailable": "测速暂不可用",
+  "proxies.test_error": "请求失败"
+}

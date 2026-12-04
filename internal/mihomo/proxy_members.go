@@ -3,12 +3,14 @@ package mihomo
 import (
 	"slices"
 	"strings"
+	"time"
 )
 
 // ProxyMember identifies a group member and, for a provider node, its source.
 type ProxyMember struct {
-	Proxy    Proxy
-	Provider string
+	Proxy             Proxy
+	Provider          string
+	ProviderUpdatedAt time.Time `json:"-"`
 }
 
 // ProxyMembers records the group-specific overrides to the /proxies directory.
@@ -43,7 +45,11 @@ func ResolveProxyMembers(proxies map[string]Proxy, providers []ProxyProvider) Pr
 				continue
 			}
 			seen[proxy.Name] = true
-			candidates[proxy.Name] = append(candidates[proxy.Name], ProxyMember{Proxy: proxy, Provider: provider.Name})
+			candidates[proxy.Name] = append(candidates[proxy.Name], ProxyMember{
+				Proxy:             proxy,
+				Provider:          provider.Name,
+				ProviderUpdatedAt: provider.UpdatedAt,
+			})
 		}
 	}
 	if len(candidates) == 0 {
@@ -81,7 +87,9 @@ func ResolveProxyMembers(proxies map[string]Proxy, providers []ProxyProvider) Pr
 				if occurrences > otherTypes {
 					continue
 				}
-			} else if len(sources) == 1 {
+			} else if len(sources) == 1 && (len(group.All) != 1 || group.emptyFallback != node) {
+				// An empty or fully filtered group reports only its fallback name.
+				// A same-named node from an unrelated Provider is not evidence.
 				member = sources[0]
 			}
 			if members[name] == nil {

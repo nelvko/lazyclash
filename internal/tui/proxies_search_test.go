@@ -141,8 +141,7 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 				m.expandProxyGroup(group.Name)
 			}
 			m.focus = "node.0.1"
-			m.proxies.testGroup, m.proxies.testing = "PROXY", true
-			m.proxies.completed, m.proxies.total = 3, 6
+			setProxyTestProgress(&m, "PROXY", 3, 6, true, false)
 			g := dashboardGeometry(m.dashboardOptions())
 			hits := m.contentTargets()
 			headingRow := func(y int) string {

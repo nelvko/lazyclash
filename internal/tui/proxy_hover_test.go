@@ -119,6 +119,7 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 			m.snapshot.Groups[0].All[2] = fits
 			m.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks"}
 			m.snapshot.Proxies[fits] = mihomo.Proxy{Name: fits, Type: "Shadowsocks"}
+			prepareProxyTestDirectory(&m)
 			m.focus = "node.0.0"
 			m.colorProfile, m.noColor = colorprofile.TrueColor, false
 			m.layout()

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +21,23 @@ type ProxyProvider struct {
 	ProxyCount  int       `json:"proxyCount"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 	Proxies     []Proxy   `json:"-"`
+}
+
+// ProxyProviderUpdatedAt is a fallback for cores whose members omit an adapter ID.
+func (c Client) ProxyProviderUpdatedAt(ctx context.Context, name string) (time.Time, error) {
+	c.delayRequest = true
+	raw, err := c.request(ctx, http.MethodGet, "/providers/proxies/"+escapeProxyControllerName(name), nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var provider struct {
+		Name      string    `json:"name"`
+		UpdatedAt time.Time `json:"updatedAt"`
+	}
+	if err := json.Unmarshal(raw, &provider); err != nil || provider.Name != name {
+		return time.Time{}, diagnostic.New("diagnostic.api.proxyProvidersResponse", "invalid Mihomo proxy providers response")
+	}
+	return provider.UpdatedAt, nil
 }
 
 func (c Client) ProxyProviders(ctx context.Context) ([]ProxyProvider, error) {
@@ -93,6 +109,6 @@ func (c Client) UpdateProxyProvider(ctx context.Context, name string) error {
 		}
 	}
 	c.HTTP = client
-	_, err := c.request(ctx, http.MethodPut, "/providers/proxies/"+url.PathEscape(name), nil)
+	_, err := c.request(ctx, http.MethodPut, "/providers/proxies/"+escapeProxyControllerName(name), nil)
 	return err
 }

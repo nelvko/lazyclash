@@ -124,6 +124,8 @@ func (a *App) stopLocked(ctx context.Context) error {
 	if err := a.verifyForStop(ctx, bin, config, data); err != nil {
 		return err
 	}
+	finishDelayChange := a.beginProxyDelayChange(proxyDelayCore)
+	defer finishDelayChange()
 	markerErr := a.rememberStop()
 	m, _, stateErr := a.load()
 	if stateErr != nil && markerErr == nil {

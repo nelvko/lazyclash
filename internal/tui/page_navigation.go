@@ -620,7 +620,7 @@ func (m *Model) requestQuit() tea.Cmd {
 	m.ipInfo.stop()
 	m.websiteTests.clear()
 	m.stopProviders()
-	m.stopProxyTests()
+	m.closeProxyTests()
 	m.stopRuntime()
 	m.stopRules()
 	m.stopCoreStatus()

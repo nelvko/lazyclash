@@ -149,8 +149,8 @@ func TestProxiesHintsDescribeFocusedAction(t *testing.T) {
 				t.Fatalf("%s %s width %d advertises the wrong action: %q", language, tc.focus, tc.width, got)
 			}
 		}
-		m.focus, m.proxies.testing = "proxies.test.0", true
-		m.proxies.testGroup = "PROXY"
+		m.focus = "proxies.test.0"
+		setProxyTestProgress(&m, "PROXY", 0, 7, true, false)
 		if !strings.HasPrefix(m.contextHelp(), m.tr("navigation.proxies.action.cancelTest")) {
 			t.Fatal("running group test did not advertise cancellation")
 		}
@@ -195,7 +195,7 @@ func TestProxiesFooterShowsAvailableTestShortcuts(t *testing.T) {
 			m, _ = update(m, key("T"))
 			check(false, false, true)
 			m.focus = "node.1.0"
-			check(true, true, false)
+			check(false, true, false)
 			m.focus = "group.0"
 			m, _ = update(m, key("T"))
 			check(false, true, false)

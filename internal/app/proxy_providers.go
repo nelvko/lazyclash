@@ -44,7 +44,12 @@ func (a *App) UpdateProxyProvider(ctx context.Context, name string) error {
 		}
 		return diagnostic.New("diagnostic.api.proxyProviderUnavailable", "proxy provider is no longer available; reopen the provider list")
 	}
-	return updateProvider(a, ctx, discover, func(client mihomo.Client, ctx context.Context) error { return client.UpdateProxyProvider(ctx, name) }, proxyProviderRuntimeError, diagnostic.New("diagnostic.runtime.proxyProviderChanged", "core changed during the proxy provider update; reopen and retry"))
+	update := func(client mihomo.Client, ctx context.Context) error {
+		finishDelayChange := a.beginProxyDelayChange(proxyDelayScope{"provider", name})
+		defer finishDelayChange()
+		return client.UpdateProxyProvider(ctx, name)
+	}
+	return updateProvider(a, ctx, discover, update, proxyProviderRuntimeError, diagnostic.New("diagnostic.runtime.proxyProviderChanged", "core changed during the proxy provider update; reopen and retry"))
 }
 
 func proxyProviderRuntimeError(s RuntimeSnapshot) error {

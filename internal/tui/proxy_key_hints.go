@@ -11,7 +11,7 @@ func (m *Model) proxiesContextHelp() string {
 	if m.focus == "proxies.profiles" {
 		return m.controlActionHelp(tr("proxies.open_profiles"))
 	}
-	if m.focus == "proxies.retry" && !m.proxiesReady() {
+	if m.focus == "proxies.retry" && (!m.proxiesReady() || m.proxyMembersNeedRetry()) {
 		return m.controlActionHelp(tr("empty.retry"))
 	}
 	if m.proxiesDirect() || !m.proxiesReady() {
@@ -54,7 +54,7 @@ func (m *Model) proxiesContextHelp() string {
 	}
 	if ok && isProxyGroupFocus(m.focus) {
 		switch {
-		case m.proxies.testing && m.proxies.testGroup == group.Name:
+		case m.proxyGroupTesting(group.Name):
 			testHints = append(testHints, tr("navigation.proxies.cancelTestKey"))
 			if control == "testGroup" {
 				control = "cancelTest"
@@ -117,21 +117,14 @@ func (m *Model) proxyGroupHasTestAction(group mihomo.Group) bool {
 	if _, supported := m.backend.(proxyDelayBackend); !supported {
 		return false
 	}
-	for _, node := range group.All {
-		if m.proxyTestable(group.Name, node) {
-			return true
-		}
-	}
-	return false
+	directory := m.proxies.latency.directory
+	return directory != nil && len(directory.Group(group.Name)) > 0
 }
 
 func (m *Model) proxyNodeHasTestAction(group, node string) bool {
-	if _, supported := m.backend.(proxyDelayBackend); !supported || !m.proxyTestable(group, node) {
+	if _, supported := m.backend.(proxyDelayBackend); !supported {
 		return false
 	}
-	if m.proxyNodeTestState(group, node) != "" {
-		return false
-	}
-	key := proxyResultKey(group, node)
-	return !m.proxies.testing || m.proxies.testGroup != group || !m.proxies.inflight[key] || m.proxies.inflightPaths[key] != m.proxyPathKey(group, node)
+	target, ok := m.proxyDelayTarget(group, node)
+	return ok && m.proxies.latency.interactive[target.Key()] == 0 && m.proxyNodeTestState(group, node) != "testing"
 }

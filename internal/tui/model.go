@@ -275,8 +275,15 @@ func Run(ctx context.Context, backend Backend, languages ...string) error {
 	defer cancel()
 	last, err := tea.NewProgram(New(runCtx, backend, languages...),
 		tea.WithEnvironment(terminalColorEnvironment(os.Environ())), tea.WithoutSignalHandler()).Run()
-	if m, ok := last.(Model); ok && m.profileEditor.tempDir != "" {
-		fmt.Fprintln(os.Stderr, m.tr("profile_editor.recovery_file", clean(m.profileEditor.path)))
+	cancel()
+	if m, ok := last.(Model); ok {
+		if session := m.proxies.latency.session; session != nil {
+			session.Close()
+			session.Wait()
+		}
+		if m.profileEditor.tempDir != "" {
+			fmt.Fprintln(os.Stderr, m.tr("profile_editor.recovery_file", clean(m.profileEditor.path)))
+		}
 	}
 	return err
 }
@@ -323,7 +330,10 @@ func (m *Model) snapshotCmd(id uint64, ctx context.Context, initial bool) tea.Cm
 	}
 }
 func (m *Model) newJob(kind string, operations ...notificationOperation) context.Context {
-	m.stopProxyTests()
+	if kind == "install" || kind == "ports-apply" || len(operations) > 0 &&
+		(strings.HasPrefix(operations[0].Key, "service.") || strings.HasPrefix(operations[0].Key, "mode.")) {
+		m.stopProxyTests()
+	}
 	m.stopRules()
 	m.stopProviders()
 	m.stopCoreStatus()
@@ -428,9 +438,9 @@ func (m *Model) cancelTask(quit bool) {
 		return
 	}
 	m.stopProviders()
-	m.stopProxyTests()
 	m.stopRules()
 	if quit {
+		m.closeProxyTests()
 		m.stopRuntime()
 	}
 	m.stopCoreStatus()
@@ -503,14 +513,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.finishProfileEditor(v)
 	case profileSettingsLoadedMsg:
 		cmd = m.acceptProfileSettings(v)
-	case proxyDelayMsg:
-		cmd = m.acceptProxyDelay(v)
-	case proxyNodeDelayMsg:
-		cmd = m.acceptProxyNodeDelay(v)
+	case proxyDelayWakeMsg:
+		cmd = m.acceptProxyDelayWake(v)
 	case proxyTestCanceledExpiredMsg:
-		if v.generation == m.proxies.generation && !m.proxies.testing {
-			m.proxies.canceledVisible = false
-		}
+		m.expireProxyTestCanceled(v)
 	case keyHintsSavedMsg:
 		cmd = m.acceptKeyHintsSaved(v)
 	case startPageSavedMsg:
@@ -653,7 +659,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case parentCanceledMsg:
 		m.ipInfo.stop()
 		m.websiteTests.clear()
-		m.stopProxyTests()
+		m.closeProxyTests()
 		m.stopRuntime()
 		m.stopRules()
 		m.stopProviders()

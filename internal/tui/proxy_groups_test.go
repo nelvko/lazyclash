@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"reflect"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -263,8 +263,7 @@ func TestProxiesGroupActionsUseEquallySpacedCenteredFaces(t *testing.T) {
 			}
 
 			idle := m.proxyGroupHeader(0, bodyWidth, columns)
-			m.proxies.testGroup, m.proxies.testing = "PROXY", true
-			m.proxies.completed, m.proxies.total = 123, 964
+			setProxyTestProgress(&m, "PROXY", 123, 964, true, false)
 			running := m.proxyGroupHeader(0, bodyWidth, columns)
 			for _, id := range []string{proxyLocatePrefix + "0", "proxies.sort.0"} {
 				want := listSearchTarget(t, idle.targets, id)
@@ -334,9 +333,9 @@ func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 			}
 			m, cmd := click(m, test)
 			defer m.stopProxyTests()
-			if cmd == nil || !m.proxies.testing || m.proxies.testGroup != "AUTO" ||
+			if cmd == nil || !m.proxyGroupTesting("AUTO") ||
 				!m.proxyGroupExpanded("AUTO") || !hasAction(m.targets, "node.1.0") || backend.selections != 0 {
-				t.Fatalf("starting the test did not open the owning group: group=%s focus=%s", m.proxies.testGroup, m.focus)
+				t.Fatalf("starting the test did not open the owning group: focus=%s", m.focus)
 			}
 			if m.proxiesNarrow() {
 				if m.focus != "node.1.1" || hasAction(m.targets, "group.0") || !hasAction(m.targets, "proxies.directory") {
@@ -347,8 +346,12 @@ func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 			}
 
 			m, _ = click(m, findTarget(t, m, heading.ID))
-			m, _ = update(m, proxyTestMessage(m, "AUTO", "HK 01", 44))
-			if !m.proxies.testing || m.hasExpandedProxyGroups() || hasAction(m.targets, "node.1.0") {
+			group := m.proxies.latency.groups["AUTO"]
+			result := proxyTestResult(t, &m, "AUTO", "HK 01", group.id, 44)
+			result.Total, result.Completed = 4, 1
+			m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{result})
+			m.layout()
+			if !m.proxyGroupTesting("AUTO") || m.hasExpandedProxyGroups() || hasAction(m.targets, "node.1.0") {
 				t.Fatal("a result interrupted testing or reopened the manually collapsed group")
 			}
 			cancel := findTarget(t, m, test.ID)
@@ -357,7 +360,7 @@ func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 				t.Fatal("collapsed test button did not show the updated progress")
 			}
 			m, _ = click(m, cancel)
-			if m.proxies.testing || !m.proxies.canceledVisible || m.hasExpandedProxyGroups() {
+			if m.proxyGroupTesting("AUTO") || !m.proxies.latency.groups["AUTO"].canceled || m.hasExpandedProxyGroups() {
 				t.Fatal("clicking cancel did not stop the test in the collapsed directory")
 			}
 		})
@@ -376,7 +379,7 @@ func TestProxiesTestShortcutOpensCollapsedSearchResult(t *testing.T) {
 	}
 	m, _ = update(m, key("T"))
 	defer m.stopProxyTests()
-	if !m.proxies.testing || !m.proxyGroupExpanded("AUTO") || !hasAction(m.targets, "node.1.0") {
+	if !m.proxyGroupTesting("AUTO") || !m.proxyGroupExpanded("AUTO") || !hasAction(m.targets, "node.1.0") {
 		t.Fatal("test shortcut did not reveal the collapsed search result")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
@@ -385,31 +388,35 @@ func TestProxiesTestShortcutOpensCollapsedSearchResult(t *testing.T) {
 	}
 }
 
-func TestProxiesTestButtonsBindTheOwnerAndCancelPreviousGroup(t *testing.T) {
+func TestProxiesTestButtonsBindTheOwnerAndKeepOtherGroupsRunning(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 70)
 	m.expandProxyGroup("AUTO")
 	m.focus = "group.0"
 	m.layout()
 	before := cloneProxyExpansion(m.proxies.expanded)
 	m, cmd := click(m, findTarget(t, m, "proxies.test.1"))
-	if cmd == nil || !m.proxies.testing || m.proxies.testGroup != "AUTO" || !reflect.DeepEqual(m.proxies.expanded, before) {
-		t.Fatalf("test button used the previously active group: testing=%t group=%s expanded=%+v", m.proxies.testing, m.proxies.testGroup, m.proxies.expanded)
+	if cmd == nil || !m.proxyGroupTesting("AUTO") || m.proxyGroupTesting("PROXY") || !reflect.DeepEqual(m.proxies.expanded, before) {
+		t.Fatal("test button used the previously active group")
 	}
 	defer m.stopProxyTests()
-	oldContext, generation := m.proxies.testCtx, m.proxies.generation
-	late := proxyTestMessage(m, "AUTO", "HK 01", 777)
+	oldID := m.proxies.latency.groups["AUTO"].id
+	m, _ = click(m, findTarget(t, m, "proxies.test.0"))
+	if !m.proxyGroupTesting("AUTO") || !m.proxyGroupTesting("PROXY") || !reflect.DeepEqual(m.proxies.expanded, before) {
+		t.Fatal("starting another test replaced existing work or changed browsing")
+	}
 	for _, gi := range []int{0, 1} {
 		header := ansi.Strip(strings.Join(m.proxyGroupHeader(gi, dashboardBodyWidth(m.dashboardOptions()), m.proxyHeaderColumns()).lines, "\n"))
-		if strings.Contains(header, m.tr("proxies.cancel_test")) != (gi == 1) {
-			t.Fatalf("group %d displayed another group's cancellation action: %q", gi, header)
+		if !strings.Contains(header, m.tr("proxies.cancel_test")) {
+			t.Fatalf("group %d lost its cancellation action: %q", gi, header)
 		}
 	}
-	m, cmd = click(m, findTarget(t, m, "proxies.test.0"))
-	if cmd == nil || oldContext.Err() != context.Canceled || !m.proxies.testing || m.proxies.testGroup != "PROXY" || m.proxies.generation <= generation || !reflect.DeepEqual(m.proxies.expanded, before) {
-		t.Fatalf("testing a different group did not replace the previous run: group=%s generation=%d oldError=%v", m.proxies.testGroup, m.proxies.generation, oldContext.Err())
+	m, _ = click(m, findTarget(t, m, "proxies.test.1"))
+	if m.proxyGroupTesting("AUTO") || !m.proxyGroupTesting("PROXY") {
+		t.Fatal("canceling one group affected another")
 	}
-	m.acceptProxyDelay(late)
-	if _, exists := m.proxies.results[proxyResultKey("AUTO", "HK 01")]; exists {
+	late := proxyTestResult(t, &m, "AUTO", "HK 01", oldID, 777)
+	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{late})
+	if len(m.proxies.latency.samples) != 0 {
 		t.Fatal("a canceled group's late measurement reached the new run")
 	}
 }
@@ -442,10 +449,7 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 					{"canceled", 123, 964},
 					{"done", 964, 964},
 				} {
-					m.proxies.testGroup = "PROXY"
-					m.proxies.completed, m.proxies.total = state.done, state.total
-					m.proxies.testing = state.status == "testing"
-					m.proxies.canceledVisible = state.status == "canceled"
+					setProxyTestProgress(&m, "PROXY", state.done, state.total, state.status == "testing", state.status == "canceled")
 					body, hits := m.proxiesBody(bodyWidth)
 					assertRegions(t, hits, bodyWidth, rows+1)
 					firstNow := listSearchTarget(t, hits, first.ID)
@@ -504,11 +508,9 @@ func TestWideProxyHeaderFitsLocalizedProgressForLargeGroups(t *testing.T) {
 					return ansi.Strip(header.lines[m.proxyHeaderPadding()])
 				}
 				typeX := proxyLabelColumn(t, headerLine(), group.Type)
-				m.proxies.testGroup, m.proxies.total = group.Name, total
 				for _, completed := range []int{99, 100, 10000} {
-					m.proxies.completed = completed
 					for _, canceled := range []bool{false, true} {
-						m.proxies.testing, m.proxies.canceledVisible = !canceled, canceled
+						setProxyTestProgress(&m, group.Name, completed, total, !canceled, canceled)
 						want := fmt.Sprintf("%s %d/%d", m.tr("proxies.cancel_test"), completed, total)
 						if canceled {
 							want = m.tr("proxies.test.canceled", completed, total)
@@ -528,36 +530,29 @@ func TestProxiesGroupIssuesCountOnlyAcceptedResultsFromThisRun(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.testProxyGroup()
 	defer m.stopProxyTests()
-	stale := proxyTestMessage(m, "PROXY", "HK 01", 0)
-	stale.result.State = "timeout"
-	for _, node := range m.snapshot.Groups[0].All {
-		msg := proxyTestMessage(m, "PROXY", node, 55)
-		switch node {
-		case "AUTO":
-			m.snapshot.Groups[1].Now = "HK 01" // drop the result for the previous route
-			msg.result.State = "failed"
+	group := m.proxies.latency.groups["PROXY"]
+	stale := proxyTestResult(t, &m, "PROXY", "HK 01", group.id-1, 0)
+	stale.Targets[0].State = app.ProxyDelayTimeout
+	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{stale})
+	nodes := m.proxies.latency.directory.Group("PROXY")
+	for i, target := range nodes {
+		result := proxyTestResult(t, &m, "PROXY", target.Name, group.id, 55)
+		switch target.Name {
 		case "HK 01":
-			msg.result.State = "timeout"
+			result.Targets[0].State = app.ProxyDelayTimeout
 		case "HK 02":
-			msg.result.State = "failed"
+			result.Targets[0].State = app.ProxyDelayFailed
 		case "JP 01":
-			msg.err = fmt.Errorf("test backend unavailable")
+			result.Targets[0].State = app.ProxyDelayError
 		case "SG 01":
-			msg.err = context.Canceled
+			result.Targets[0].State = app.ProxyDelayCancelled
 		}
-		m.acceptProxyDelay(msg)
-		m.acceptProxyDelay(msg) // duplicate delivery must count once
+		result.Total, result.Completed, result.Done = group.total, i+1, i == len(nodes)-1
+		m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{result})
 	}
-	if m.proxies.timeouts != 1 || m.proxies.failures != 2 || len(m.notification.items) != 0 {
+	group = m.proxies.latency.groups["PROXY"]
+	if group.timeouts != 1 || group.failures != 1 || len(m.notification.items) != 0 {
 		t.Fatalf("unexpected issue counts or mixed-result notification: %+v", m.notification.items)
-	}
-	m.testProxyGroup()
-	m.acceptProxyDelay(stale)
-	for _, node := range m.snapshot.Groups[0].All {
-		m.acceptProxyDelay(proxyTestMessage(m, "PROXY", node, 55))
-	}
-	if len(m.notification.items) != 0 {
-		t.Fatalf("successful retry produced a notification: %+v", m.notification.items)
 	}
 }
 
@@ -577,15 +572,20 @@ func TestProxyGroupToastRequiresAnIssueForEveryTestedNode(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
 			group := &m.snapshot.Groups[0]
 			group.All = []string{"HK 01", "HK 02", "REJECT"}
+			prepareProxyTestDirectory(&m)
 			m.testProxyGroup()
 			defer m.stopProxyTests()
+			id := m.proxies.latency.groups[group.Name].id
 			for i, state := range tc.nodes {
-				msg := proxyTestMessage(m, group.Name, group.All[i], 42)
-				msg.result.State = state
-				if state == "canceled" {
-					msg.err = context.Canceled
+				event := proxyTestResult(t, &m, group.Name, group.All[i], id, 42)
+				switch state {
+				case "canceled":
+					event.Targets[0].State = app.ProxyDelayCancelled
+				default:
+					event.Targets[0].State = app.ProxyDelayState(state)
 				}
-				m.acceptProxyDelay(msg)
+				event.Total, event.Completed, event.Done = len(tc.nodes), i+1, i == len(tc.nodes)-1
+				m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{event})
 			}
 			if tc.want == "" {
 				if len(m.notification.items) != 0 {
@@ -613,6 +613,7 @@ func TestProxiesGroupHidesInapplicableTools(t *testing.T) {
 	g := &m.snapshot.Groups[0]
 	for _, members := range [][]string{nil, {"REJECT"}, {"DIRECT"}, {"DIRECT", "REJECT"}} {
 		g.All = members
+		prepareProxyTestDirectory(&m)
 		header := m.proxyGroupHeader(0, 130, m.proxyHeaderColumns())
 		if hasAction(header.targets, "proxies.test.0") != (indexOf(members, "DIRECT") >= 0) || hasAction(header.targets, "proxies.sort.0") != (len(members) > 1) {
 			t.Fatalf("wrong group actions for %v: %+v", members, header.targets)
@@ -634,20 +635,21 @@ func TestProxiesUntestableGroupShortcutPreservesRunningTest(t *testing.T) {
 	m.focus = "node.0.1"
 	shiftT := tea.KeyPressMsg{Code: 't', Mod: tea.ModShift}
 	m, cmd := update(m, shiftT)
-	if cmd == nil || !m.proxies.testing || m.proxies.testGroup != "PROXY" {
+	if cmd == nil || !m.proxyGroupTesting("PROXY") {
 		t.Fatal("T did not start a group test from its focused member")
 	}
 	defer m.stopProxyTests()
-	ctx, generation := m.proxies.testCtx, m.proxies.generation
+	id := m.proxies.latency.groups["PROXY"].id
 	shiftT.Text, shiftT.IsRepeat = "T", true
 	m, _ = update(m, shiftT)
-	if ctx.Err() != nil || !m.proxies.testing {
+	if !m.proxyGroupTesting("PROXY") {
 		t.Fatal("repeating T canceled the just-started group test")
 	}
 	m.snapshot.Groups[1].All = []string{"REJECT"}
+	prepareProxyTestDirectory(&m)
 	m.focus = "group.1"
 	m, _ = update(m, key("T"))
-	if ctx.Err() != nil || !m.proxies.testing || m.proxies.testGroup != "PROXY" || m.proxies.generation != generation {
+	if !m.proxyGroupTesting("PROXY") || m.proxies.latency.groups["PROXY"].id != id {
 		t.Fatal("attempting to test an ineligible group canceled the active group")
 	}
 	if m.proxyGroupExpanded("AUTO") {
@@ -655,7 +657,7 @@ func TestProxiesUntestableGroupShortcutPreservesRunningTest(t *testing.T) {
 	}
 	m.focus = "group.0"
 	m, _ = update(m, key("T"))
-	if ctx.Err() != context.Canceled || m.proxies.testing {
+	if m.proxyGroupTesting("PROXY") {
 		t.Fatal("the running group could not cancel its own test")
 	}
 }

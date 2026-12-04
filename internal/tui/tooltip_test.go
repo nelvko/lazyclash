@@ -103,7 +103,7 @@ func TestFocusedGroupTestTooltipDismissalAndActivation(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	defer m.stopProxyTests()
-	if !m.proxies.testing || m.tooltip.open != "" || m.tooltip.bounds.W != 0 {
+	if !m.proxyGroupTesting("PROXY") || m.tooltip.open != "" || m.tooltip.bounds.W != 0 {
 		t.Fatal("Enter must start the group test and hide its tooltip")
 	}
 }

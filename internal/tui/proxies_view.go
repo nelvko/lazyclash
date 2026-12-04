@@ -98,6 +98,12 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 	if m.proxiesDirect() {
 		return finishEmpty(emptyStateOptions{Title: m.tr("proxies.direct.description")})
 	}
+	if m.proxyMembersNeedRetry() {
+		b.append(m.emptyState(width, 4, emptyStateOptions{
+			Title: m.tr("proxies.delay_members_unavailable"), Detail: m.localizeError(m.snapshot.ProxyMembersDiagnostic),
+			Error: true, ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), InlineAction: true,
+		}))
+	}
 	if len(m.proxies.history) > 0 {
 		button("proxies.back", m.tr("proxies.back"))
 	} else if m.proxyMemberGroup() != "" {
@@ -249,8 +255,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		}
 		return renderButton(label, options)
 	}
-	testing := m.proxies.testGroup == g.Name && m.proxies.testing
-	showCanceled := m.proxies.testGroup == g.Name && m.proxies.canceledVisible
+	progress := m.proxies.latency.groups[g.Name]
+	testing, showCanceled := progress.testing, progress.canceled
 	testOptions := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
 	testOptions.Kind, testOptions.Disabled = buttonInlineIcon, m.busy || m.quitting
 	if testing || showCanceled || m.proxyGroupHasTestAction(g) {
@@ -301,13 +307,13 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	if testing || showCanceled {
 		testBudget := actionBudget - locateWidth - sortWidth
 		testOptions.Kind, testOptions.Compact = buttonText, width < 52
-		label := m.proxyTestProgressLabel(m.proxies.completed, m.proxies.total, showCanceled)
+		label := m.proxyTestProgressLabel(progress.completed, progress.total, showCanceled)
 		if showCanceled {
 			testOptions.TextColor = muted
 		}
 		testValue = renderButton(label, testOptions)
 		if ansi.StringWidth(testValue) > testBudget {
-			count := fmt.Sprintf("%d/%d", m.proxies.completed, m.proxies.total)
+			count := fmt.Sprintf("%d/%d", progress.completed, progress.total)
 			testValue = renderButton(count, testOptions)
 			if buttonWidth := ansi.StringWidth(testValue); buttonWidth > testBudget {
 				// Trim the button padding before clipping any of the progress count.
@@ -476,24 +482,19 @@ func (m *Model) proxyDelayLabel(group, node string) (label, foreground string, a
 	if !m.proxyTestable(group, node) {
 		return "—", muted, false
 	}
-	switch m.proxyNodeTestState(group, node) {
-	case "testing":
-		return m.latencySpinner.View(), proxyNodeEmphasizedBlue, true
-	case "queued":
-		return m.latencySpinner.View(), muted, true
-	}
-	if m.proxies.testing {
-		key, path := proxyResultKey(group, node), m.proxyPathKey(group, node)
-		if m.proxies.inflight[key] && m.proxies.inflightPaths[key] == path {
-			return m.latencySpinner.View(), proxyNodeEmphasizedBlue, true
+	sample := m.proxyDelay(group, node)
+	switch state := m.proxyNodeTestState(group, node); state {
+	case "testing", "queued":
+		label, foreground := iconProxyDelayQueued, muted
+		if state == "testing" {
+			label, foreground = m.latencySpinner.View(), proxyNodeEmphasizedBlue
 		}
-		for _, target := range m.proxies.queue {
-			if target.group == group && target.node == node && target.path == path {
-				return m.latencySpinner.View(), muted, true
-			}
+		if sample.last.Delay > 0 {
+			label += " " + strconv.Itoa(sample.last.Delay)
 		}
+		return label, foreground, true
 	}
-	r := m.proxyDelay(group, node).result
+	r := sample.result
 	switch r.State {
 	case "success":
 		color := success
@@ -505,6 +506,8 @@ func (m *Model) proxyDelayLabel(group, node string) (label, foreground string, a
 		return m.tr("proxies.timeout"), errorColor, false
 	case "failed":
 		return m.tr("proxies.test_failed"), errorColor, false
+	case "error":
+		return m.tr("proxies.test_error"), warning, false
 	default:
 		return iconTestAll, muted, false
 	}

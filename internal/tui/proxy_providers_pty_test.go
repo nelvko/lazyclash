@@ -190,6 +190,12 @@ func (b *proxyProvidersPTYBackend) UpdateProxyProvider(ctx context.Context, name
 	return fmt.Errorf("unknown fixture provider %q", name)
 }
 
+func (b *proxyProvidersPTYBackend) NewProxyDelaySession(ctx context.Context) *app.ProxyDelayScheduler {
+	return app.NewProxyDelayScheduler(ctx, func(ctx context.Context, target app.ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+		return b.TestProxyDelay(ctx, target.Group, target.Name)
+	})
+}
+
 func (b *proxyProvidersPTYBackend) TestProxyDelay(ctx context.Context, group, node string) (mihomo.ProxyDelay, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

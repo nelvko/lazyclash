@@ -3,10 +3,12 @@ package mihomo
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -111,8 +113,38 @@ func (c Client) controllerError(ctx context.Context, err error) error {
 	if errors.Is(err, errControllerPeer) {
 		return diagnostic.New("diagnostic.api.socketPeer", "the Mihomo control socket is not served by the managed process")
 	}
+	if timeout := c.proxyDelayTimeout(err); timeout != nil {
+		return timeout
+	}
+	if c.delayRequest && controllerResponseInterrupted(err) {
+		return diagnostic.New("diagnostic.api.readResponse", "cannot read Mihomo API response")
+	}
 	if c.UnixSocket != "" {
 		return diagnostic.New("diagnostic.api.socketUnreachable", "cannot reach local Mihomo API; check the service and control socket")
 	}
 	return diagnostic.New("diagnostic.api.unreachable", "cannot reach local Mihomo API; check the service and controller port")
+}
+
+func controllerResponseInterrupted(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	// A dial failure can affect an entire run. A reset or broken pipe after
+	// connection establishment only establishes that this request was lost.
+	var op *net.OpError
+	if !errors.As(err, &op) || op.Op != "read" && op.Op != "write" {
+		return false
+	}
+	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EPIPE)
+}
+
+func (c Client) proxyDelayTimeout(err error) error {
+	if !c.delayRequest {
+		return nil
+	}
+	var timeout net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()) {
+		return diagnostic.New("diagnostic.api.requestTimeout", "Mihomo controller request timed out")
+	}
+	return nil
 }

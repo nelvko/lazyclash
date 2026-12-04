@@ -28,6 +28,7 @@ func TestMihomoProxyProviderAPIIntegration(t *testing.T) {
 		t.Fatal("cannot inspect integration core executable")
 	}
 	var revision, requests atomic.Int32
+	var percentRequests, slashRequests atomic.Int32
 	unreachable, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal("cannot reserve local SOCKS failure fixture")
@@ -46,18 +47,40 @@ func TestMihomoProxyProviderAPIIntegration(t *testing.T) {
 	const sourceSecret = "synthetic-provider-source-secret"
 	const sourcePath = "/private-fixture-provider"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != sourcePath || r.Header.Get("Authorization") != "Bearer "+sourceSecret {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+sourceSecret {
 			t.Error("provider download differed from the synthetic source request")
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		requests.Add(1)
 		w.Header().Set("Content-Type", "application/yaml")
-		if revision.Load() == 0 {
-			_, _ = fmt.Fprintf(w, "proxies: [{name: old-node, type: socks5, server: 127.0.0.1, port: %d, udp: true}]\n", failedSOCKSPort)
+		switch r.URL.Path {
+		case sourcePath + "/percent":
+			percentRequests.Add(1)
+			_, _ = fmt.Fprintln(w, "proxies: [{name: percent-provider-node, type: socks5, server: 127.0.0.1, port: 1}]")
+			return
+		case sourcePath + "/slash":
+			slashRequests.Add(1)
+			_, _ = fmt.Fprintln(w, "proxies: [{name: slash-provider-node, type: socks5, server: 127.0.0.1, port: 1}]")
+			return
+		case sourcePath:
+			requests.Add(1)
+		default:
+			t.Error("unexpected provider source request path")
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		_, _ = fmt.Fprint(w, "proxies: [{name: new-node-a, type: socks5, server: 127.0.0.1, port: 1}, {name: new-node-b, type: socks5, server: 127.0.0.1, port: 2}]\n")
+		if revision.Load() == 0 {
+			_, _ = fmt.Fprintf(w, `proxies:
+  - {name: old-node, type: socks5, server: 127.0.0.1, port: %d, udp: true}
+  - {name: retained-node, type: socks5, server: 127.0.0.1, port: 1}
+`, failedSOCKSPort)
+			return
+		}
+		_, _ = fmt.Fprint(w, `proxies:
+  - {name: new-node-a, type: socks5, server: 127.0.0.1, port: 1}
+  - {name: new-node-b, type: socks5, server: 127.0.0.1, port: 2}
+  - {name: retained-node, type: socks5, server: 127.0.0.1, port: 2}
+`)
 	}))
 	t.Cleanup(server.Close)
 	reserve := func() (net.Listener, int) {
@@ -79,16 +102,44 @@ func TestMihomoProxyProviderAPIIntegration(t *testing.T) {
 proxy-providers:
   remote:
     type: http
-    url: '%s%s'
+    url: '%[1]s%[2]s'
     interval: 3600
-    header: {Authorization: ['Bearer %s']}
+    header: {Authorization: ['Bearer %[3]s']}
     health-check: {enable: false}
   local-inline:
     type: inline
-    payload: [{name: inline-node, type: socks5, server: 127.0.0.1, port: 1}]
+    payload:
+      - {name: inline-node, type: socks5, server: 127.0.0.1, port: 1}
+      - {name: healthcheck, type: socks5, server: 127.0.0.1, port: 1}
+      - {name: escape%%2Fnode, type: socks5, server: 127.0.0.1, port: 1}
+      - {name: escape/node, type: socks5, server: 127.0.0.1, port: 2}
+    health-check: {enable: false}
+  escape%%2Fprovider:
+    type: inline
+    payload: [{name: escaped-source-node, type: socks5, server: 127.0.0.1, port: 1}]
+    health-check: {enable: false}
+  remote%%2Ffixture:
+    type: http
+    url: '%[1]s%[2]s/percent'
+    proxy: DIRECT
+    interval: 3600
+    header: {Authorization: ['Bearer %[3]s']}
+    health-check: {enable: false}
+  remote/fixture:
+    type: http
+    url: '%[1]s%[2]s/slash'
+    proxy: DIRECT
+    interval: 3600
+    header: {Authorization: ['Bearer %[3]s']}
     health-check: {enable: false}
 proxy-groups:
-  - {name: PROXY, type: select, proxies: [DIRECT, static-node], use: [remote, local-inline]}
+  - name: PROXY
+    type: select
+    proxies: [DIRECT, static-node]
+    use: [remote, local-inline, escape%%2Fprovider, remote%%2Ffixture, remote/fixture]
+  - {name: group%%2Ffixture, type: select, proxies: [DIRECT, static-node]}
+  - {name: group/fixture, type: select, proxies: [DIRECT, static-node]}
+  - {name: mixed%%2F%%oops, type: select, proxies: [DIRECT, static-node]}
 rules: ['MATCH,PROXY']
 `, server.URL, sourcePath, sourceSecret)
 	raw, err := Build(BuildOptions{Base: []byte(source), Controller: controller, Secret: controllerSecret, MixedPort: mixedPort})
@@ -160,7 +211,11 @@ rules: ['MATCH,PROXY']
 			}
 		}
 	}
-	initial, proxies := observe(1, []string{"old-node", "inline-node", "static-node"}, nil)
+	retainedMembers := []string{
+		"retained-node", "inline-node", "healthcheck", "escape%2Fnode", "escape/node", "escaped-source-node",
+		"percent-provider-node", "slash-provider-node", "static-node",
+	}
+	initial, proxies := observe(2, append([]string{"old-node"}, retainedMembers...), nil)
 	members := ResolveProxyMembers(proxies, initial)
 	checkMember := func(node, provider string) ProxyMember {
 		t.Helper()
@@ -174,7 +229,24 @@ rules: ['MATCH,PROXY']
 		t.Fatal("provider node's UDP metadata was lost")
 	}
 	checkMember("inline-node", "local-inline")
-	checkMember("static-node", "")
+	checkObject := func(node, provider string) Proxy {
+		t.Helper()
+		member := checkMember(node, provider)
+		proxy, err := client.ProxyDelayObject(ctx, provider, node)
+		if err != nil || proxy.Name != member.Proxy.Name || proxy.Type != member.Proxy.Type || proxy.ID != member.Proxy.ID {
+			t.Fatalf("real controller returned the wrong named proxy metadata for %s/%s: %v", provider, node, err)
+		}
+		return proxy
+	}
+	checkObject("healthcheck", "local-inline")
+	checkObject("escape%2Fnode", "local-inline")
+	checkObject("escape/node", "local-inline")
+	checkObject("escaped-source-node", "escape%2Fprovider")
+	if _, err := client.ProxyProviderUpdatedAt(ctx, "escape%2Fprovider"); err != nil {
+		t.Fatalf("could not read metadata for the escaped Provider name: %v", err)
+	}
+	checkObject("static-node", "")
+	initialRetained := checkObject("retained-node", "remote")
 	_, err = client.TestProxyDelay(ctx, "old-node")
 	var status *apiHTTPError
 	if !errors.As(err, &status) || status.status != http.StatusNotFound {
@@ -191,7 +263,7 @@ rules: ['MATCH,PROXY']
 			before = provider.UpdatedAt
 		}
 		compatible = compatible || provider.VehicleType == "Compatible"
-		inline = inline || (provider.Name == "local-inline" && provider.VehicleType == "Inline" && provider.ProxyCount == 1)
+		inline = inline || (provider.Name == "local-inline" && provider.VehicleType == "Inline" && provider.ProxyCount == 4)
 	}
 	if !compatible || !inline {
 		t.Fatal("real core did not expose Compatible and Inline provider metadata")
@@ -214,10 +286,13 @@ rules: ['MATCH,PROXY']
 	if err := client.UpdateProxyProvider(ctx, "remote"); err != nil {
 		t.Fatal("real proxy provider update failed (response withheld)")
 	}
-	fresh, proxies := observe(2, []string{"new-node-a", "new-node-b", "inline-node", "static-node"}, []string{"old-node"})
+	fresh, proxies := observe(3, append([]string{"new-node-a", "new-node-b"}, retainedMembers...), []string{"old-node"})
 	members = ResolveProxyMembers(proxies, fresh)
 	checkMember("new-node-a", "remote")
 	checkMember("new-node-b", "remote")
+	if replaced := checkObject("retained-node", "remote"); initialRetained.ID != "" && (replaced.ID == "" || replaced.ID == initialRetained.ID) {
+		t.Fatal("same-name provider replacement did not expose a new adapter identity")
+	}
 	if _, ok := members.Lookup(proxies, "PROXY", "old-node"); ok {
 		t.Fatal("removed node still has group metadata after the provider refresh")
 	}
@@ -234,4 +309,27 @@ rules: ['MATCH,PROXY']
 	if err != nil || settings.TUN {
 		t.Fatal("isolated provider test did not retain TUN disabled")
 	}
+	t.Run("escaped selector", func(t *testing.T) {
+		if err := client.Select(ctx, "group%2Ffixture", "static-node"); err != nil {
+			t.Fatalf("could not select on the literal percent group: %v", err)
+		}
+		observed, err := client.Proxies(ctx)
+		if err != nil || observed["group%2Ffixture"].Now != "static-node" || observed["group/fixture"].Now != "DIRECT" {
+			t.Fatalf("selection did not stay on the requested group: %v", err)
+		}
+		for _, name := range []string{"PROXY", "group/fixture", "mixed%2F%oops"} {
+			if err := client.Select(ctx, name, "static-node"); err != nil {
+				t.Fatalf("could not select on the named group %q: %v", name, err)
+			}
+		}
+	})
+	t.Run("escaped Provider update", func(t *testing.T) {
+		beforePercent, beforeSlash := percentRequests.Load(), slashRequests.Load()
+		if err := client.UpdateProxyProvider(ctx, "remote%2Ffixture"); err != nil {
+			t.Fatalf("could not update the literal percent Provider (percent=%d slash=%d): %v", percentRequests.Load()-beforePercent, slashRequests.Load()-beforeSlash, err)
+		}
+		if percentRequests.Load() != beforePercent+1 || slashRequests.Load() != beforeSlash {
+			t.Fatalf("update fetched the wrong Provider: percent=%d slash=%d", percentRequests.Load()-beforePercent, slashRequests.Load()-beforeSlash)
+		}
+	})
 }

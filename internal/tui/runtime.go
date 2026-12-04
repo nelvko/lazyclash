@@ -294,6 +294,13 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		}
 		retainRunningVersion(&current, &m.snapshot)
 		changed := event.Instance != m.runtime.instance
+		instanceChanged := changed && m.runtime.instance != 0
+		configurationChanged := current.Generation != "" && current.Generation != m.snapshot.Generation
+		if instanceChanged || configurationChanged {
+			m.stopProxyTests()
+			m.proxies.latency.directory = nil
+			m.proxies.latency.obsolete = true
+		}
 		idle := current.State == "stopped" || current.State == "uninstalled"
 		if changed || idle {
 			m.logs.resetConnection()
@@ -306,6 +313,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 			m.observeConnections(at)
 		} else {
 			s.State, s.Service, s.Error, s.Diagnostic = current.State, current.Service, current.Error, current.Diagnostic
+			s.Generation = current.Generation
 			if current.RunningVersion != "" {
 				s.RunningVersion = current.RunningVersion
 			}
@@ -351,7 +359,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		// differences must not trigger a full profile/settings read every second.
 		currentService := m.snapshot.Service
 		previousService.StartedAt, currentService.StartedAt = time.Time{}, time.Time{}
-		return previous.State != current.State || previousService != currentService
+		return instanceChanged || configurationChanged || previous.State != current.State || previousService != currentService
 	case app.RuntimeVersion:
 		if event.Err == nil {
 			s.RunningVersion = event.Snapshot.RunningVersion

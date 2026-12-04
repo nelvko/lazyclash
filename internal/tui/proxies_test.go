@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"reflect"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -40,8 +40,57 @@ func proxiesModel(t *testing.T, width, height int) (Model, *proxiesPTYBackend) {
 	return m, b
 }
 
-func proxyTestMessage(m Model, group, node string, delay int) proxyDelayMsg {
-	return proxyDelayMsg{generation: m.proxies.generation, target: proxyTestTarget{group: group, node: node, path: m.proxyPathKey(group, node)}, result: mihomo.ProxyDelay{State: "success", Delay: delay, Time: time.Now(), URL: mihomo.DefaultProxyDelayURL}}
+func proxyTestTarget(t *testing.T, m *Model, group, node string) app.ProxyDelayTarget {
+	t.Helper()
+	target, ok := m.proxyDelayTarget(group, node)
+	if !ok {
+		t.Fatalf("unresolved delay target %s/%s", group, node)
+	}
+	return target
+}
+
+func setProxyTestMeasurement(t *testing.T, m *Model, group, node string, result mihomo.ProxyDelay) {
+	t.Helper()
+	target := proxyTestTarget(t, m, group, node)
+	if m.proxies.latency.samples == nil {
+		m.proxies.latency.samples = make(map[app.ProxyDelayKey]proxyMeasurement)
+	}
+	sample := proxyMeasurement{result: result}
+	if result.State == "success" {
+		sample.last = result
+	}
+	m.proxies.latency.samples[target.Key()] = sample
+}
+
+func setProxyTestProgress(m *Model, group string, completed, total int, testing, canceled bool) {
+	if m.proxies.latency.groups == nil {
+		m.proxies.latency.groups = make(map[string]proxyLatencyGroup)
+	}
+	m.proxies.latency.groups[group] = proxyLatencyGroup{completed: completed, total: total, testing: testing, canceled: canceled}
+}
+
+func setProxyTestPending(t *testing.T, m *Model, group, node string, state app.ProxyDelayState) {
+	t.Helper()
+	if m.proxies.latency.pending == nil {
+		m.proxies.latency.pending = make(map[app.ProxyDelayKey]proxyDelayPending)
+	}
+	m.applyProxyDelayTarget(1, app.ProxyDelayTargetUpdate{Target: proxyTestTarget(t, m, group, node), State: state})
+}
+
+func prepareProxyTestDirectory(m *Model) {
+	m.proxies.latency.directory = nil
+	m.syncProxies()
+}
+
+func proxyTestResult(t *testing.T, m *Model, group, node string, id app.ProxyDelayRunID, delay int) app.ProxyDelayRunUpdate {
+	t.Helper()
+	target := proxyTestTarget(t, m, group, node)
+	return app.ProxyDelayRunUpdate{
+		ID: id, Targets: []app.ProxyDelayTargetUpdate{{
+			Target: target, State: app.ProxyDelaySuccess,
+			Result: mihomo.ProxyDelay{State: "success", Delay: delay, Time: time.Now(), URL: mihomo.DefaultProxyDelayURL},
+		}},
+	}
 }
 
 func TestProxiesFocusAndObservedSelectionRemainIndependent(t *testing.T) {
@@ -505,14 +554,11 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 							expected = " "
 						}
 					case "testing":
-						m.testProxyNode("PROXY", "AUTO")
+						setProxyTestPending(t, &m, "PROXY", "AUTO", app.ProxyDelayRunning)
 						t.Cleanup(m.stopProxyTests)
 						expected = m.latencySpinner.View()
 					case "result":
-						m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{
-							result: mihomo.ProxyDelay{State: "success", Delay: 127},
-							path:   m.proxyPathKey("PROXY", "AUTO"),
-						}
+						setProxyTestMeasurement(t, &m, "PROXY", "AUTO", mihomo.ProxyDelay{State: "success", Delay: 127})
 						expected = "7"
 					}
 					card := m.proxyNode(0, 0, width)
@@ -771,7 +817,7 @@ func TestProxiesExpandedWideGroupHeaderAlignsNameTypeAndSummary(t *testing.T) {
 				}
 				m, _ = click(m, test)
 				defer m.stopProxyTests()
-				if !m.proxies.testing || m.proxies.activeGroup != "PROXY" {
+				if !m.proxyGroupTesting("PROXY") || m.proxies.activeGroup != "PROXY" {
 					t.Fatal("clicking the group test action did not test its group")
 				}
 			})
@@ -932,34 +978,31 @@ func TestProxiesCanceledStatusExpiresWithoutAffectingNewWork(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.testProxyGroup()
 	expiry := m.testProxyGroup()
-	if expiry == nil || !m.proxies.canceledVisible || m.proxies.testing {
-		t.Fatalf("finished test did not expose a transient result: %+v", m.proxies)
+	progress := m.proxies.latency.groups["PROXY"]
+	if expiry == nil || !progress.canceled || progress.testing {
+		t.Fatalf("finished test did not expose a transient result: %+v", progress)
 	}
-	generation, completed, measurements := m.proxies.generation, m.proxies.completed, len(m.proxies.results)
-	fraction := fmt.Sprintf("%d/%d", completed, m.proxies.total)
+	fraction := fmt.Sprintf("%d/%d", progress.completed, progress.total)
 	body, _ := m.proxiesBody(dashboardBodyWidth(m.dashboardOptions()))
 	if !strings.Contains(ansi.Strip(body), fraction) {
 		t.Fatal("transient test result was not visible in its group")
 	}
-	m, _ = update(m, proxyTestCanceledExpiredMsg{generation: generation - 1})
-	if !m.proxies.canceledVisible {
+	m, _ = update(m, proxyTestCanceledExpiredMsg{group: "PROXY", id: progress.id - 1})
+	if !m.proxies.latency.groups["PROXY"].canceled {
 		t.Fatal("stale expiry cleared a newer result")
 	}
-	m, _ = update(m, proxyTestCanceledExpiredMsg{generation: generation})
-	if m.proxies.canceledVisible || m.proxies.completed != completed || len(m.proxies.results) != measurements {
-		t.Fatal("expiry removed measurements instead of only the visible status")
-	}
+	m, _ = update(m, proxyTestCanceledExpiredMsg{group: "PROXY", id: progress.id})
 	body, _ = m.proxiesBody(dashboardBodyWidth(m.dashboardOptions()))
-	if strings.Contains(ansi.Strip(body), fraction) {
+	if m.proxies.latency.groups["PROXY"].canceled || strings.Contains(ansi.Strip(body), fraction) {
 		t.Fatal("expired test status remained visible")
 	}
 	m.testProxyGroup()
-	m, _ = update(m, proxyTestCanceledExpiredMsg{generation: generation})
-	if !m.proxies.testing {
+	m, _ = update(m, proxyTestCanceledExpiredMsg{group: "PROXY", id: progress.id})
+	if !m.proxyGroupTesting("PROXY") {
 		t.Fatal("old expiry canceled a newly started test")
 	}
 	m.stopProxyTests()
-	if m.proxies.canceledVisible {
+	if m.proxies.latency.groups["PROXY"].canceled {
 		t.Fatal("system cancellation exposed a stale result")
 	}
 }
@@ -1054,11 +1097,20 @@ func TestProxiesVisibleRangeFooterStaysAboveKeyHints(t *testing.T) {
 	}
 }
 
+func TestProxiesDelaySortSeparatesManualSamplesFromCoreHistory(t *testing.T) {
+	m, _ := proxiesModel(t, 160, 40)
+	setProxyTestMeasurement(t, &m, "PROXY", "US 01", mihomo.ProxyDelay{State: "success", Delay: 4000})
+	m.sortProxies("delay")
+	if names := m.proxies.order["PROXY"]; len(names) == 0 || names[0] != "US 01" {
+		t.Fatalf("manual sample mixed with unlike history: %v", names)
+	}
+}
+
 func TestProxiesDelaySortFreezesUntilExplicitResort(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.sortProxies("delay")
 	before := m.proxyMembers(m.snapshot.Groups[0])
-	m.proxies.results[proxyResultKey("PROXY", "US 01")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 1}, path: m.proxyPathKey("PROXY", "US 01")}
+	setProxyTestMeasurement(t, &m, "PROXY", "US 01", mihomo.ProxyDelay{State: "success", Delay: 1})
 	if after := m.proxyMembers(m.snapshot.Groups[0]); !reflect.DeepEqual(after, before) {
 		t.Fatal("incoming delay sample reordered the focused list")
 	}
@@ -1075,14 +1127,14 @@ func TestProxiesReferencedGroupHistoryDoesNotSurviveRouteChanges(t *testing.T) {
 	auto := m.snapshot.Proxies["AUTO"]
 	auto.History = []mihomo.ProxyHistory{{Time: observed, Delay: 40}}
 	m.snapshot.Proxies["AUTO"] = auto
-	m.proxies.results[proxyResultKey("PROXY", "AUTO")] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 40, Time: observed, URL: mihomo.DefaultProxyDelayURL}, path: m.proxyPathKey("PROXY", "AUTO")}
+	setProxyTestMeasurement(t, &m, "PROXY", "AUTO", mihomo.ProxyDelay{State: "success", Delay: 40, Time: observed, URL: mihomo.DefaultProxyDelayURL})
 	if result := m.proxyDelay("PROXY", "AUTO").result; result.State != "success" || result.Delay != 40 {
 		t.Fatal("current path-bound group observation was unavailable")
 	}
 	m.snapshot.Groups[1].Now = "HK 01"
 	auto.Now = "HK 01"
 	m.snapshot.Proxies["AUTO"] = auto
-	m.syncProxies()
+	prepareProxyTestDirectory(&m)
 	if result := m.proxyDelay("PROXY", "AUTO").result; result.State != "" {
 		t.Fatalf("old core group history described a newly selected route: %+v", result)
 	}
@@ -1165,29 +1217,24 @@ func TestProxiesCyclingSortKeepsItsButtonAndScroll(t *testing.T) {
 	}
 }
 
-func TestProxiesDelaySchedulerIsBoundedAndKeepsFocus(t *testing.T) {
+func TestProxiesGroupDelayCompletionKeepsFocusAndSelection(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.focus = "node.0.1"
-	cmd := m.testProxyGroup()
-	if cmd == nil || !m.proxies.testing || len(m.proxies.inflight) != 4 || len(m.proxies.queue) != 3 || m.proxies.total != 7 {
-		t.Fatalf("unexpected bounded test queue: inflight=%d queue=%d total=%d", len(m.proxies.inflight), len(m.proxies.queue), m.proxies.total)
+	if cmd := m.testProxyGroup(); cmd == nil || !m.proxyGroupTesting("PROXY") {
+		t.Fatal("group did not start")
 	}
-	for m.proxies.testing {
-		var node string
-		for key := range m.proxies.inflight {
-			node = strings.SplitN(key, "\x00", 2)[1]
-			break
-		}
-		if node == "" {
-			t.Fatal("testing stalled without an in-flight request")
-		}
-		m.acceptProxyDelay(proxyTestMessage(m, "PROXY", node, 44))
-		if len(m.proxies.inflight) > 4 || m.focus != "node.0.1" || m.snapshot.Groups[0].Now != "AUTO" {
-			t.Fatal("delay completion exceeded concurrency or changed focus/selection")
-		}
+	group := m.proxies.latency.groups["PROXY"]
+	targets := m.proxies.latency.directory.Group("PROXY")
+	if group.total != 7 || len(targets) != 7 {
+		t.Fatalf("unexpected group total: %+v", group)
 	}
-	if m.proxies.completed != 7 || m.proxies.testing || m.proxies.cancel != nil || len(m.proxies.results) != 7 {
-		t.Fatalf("batch did not finish cleanly: %+v", m.proxies)
+	for i, target := range targets {
+		event := proxyTestResult(t, &m, target.Group, target.Name, group.id, 44)
+		event.Total, event.Completed, event.Done = group.total, i+1, i == len(targets)-1
+		m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{event})
+	}
+	if m.proxyGroupTesting("PROXY") || m.focus != "node.0.1" || m.snapshot.Groups[0].Now != "AUTO" {
+		t.Fatal("latency completion moved focus or changed selection")
 	}
 	if label, _, _ := m.proxyDelayLabel("PROXY", "DIRECT"); label != "44" {
 		t.Fatalf("group test left DIRECT with delay %q", label)
@@ -1199,32 +1246,26 @@ func TestProxiesCanceledOrChangedTestsCannotPublishLateResults(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
 			m.testProxyGroup()
-			ctx := m.proxies.testCtx
-			msg := proxyTestMessage(m, "PROXY", "AUTO", 777)
+			id := m.proxies.latency.groups["PROXY"].id
+			event := proxyTestResult(t, &m, "PROXY", "AUTO", id, 777)
 			switch action {
 			case "cancel":
-				m.stopProxyTests()
+				m.testProxyGroup()
 			case "page":
 				m.navigate("profiles")
 			case "configuration":
 				m.snapshot.Generation = "new-generation"
-				m.syncProxies()
 			case "core":
 				m.snapshot.Service.PID++
-				m.syncProxies()
 			case "path":
 				m.snapshot.Groups[1].Now = "HK 01"
-				m.syncProxies()
 			case "member":
 				m.snapshot.Groups[0].All = m.snapshot.Groups[0].All[1:]
-				m.syncProxies()
 			}
-			m, _ = update(m, msg)
-			if _, exists := m.proxies.results[proxyResultKey("PROXY", "AUTO")]; exists {
-				t.Fatal("late test result reached a new or removed route")
-			}
-			if action != "path" && action != "member" && ctx.Err() != context.Canceled {
-				t.Fatal("cancelled test retained a live context")
+			prepareProxyTestDirectory(&m)
+			m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{event})
+			if m.proxyDelay("PROXY", "AUTO").result.Delay == 777 {
+				t.Fatal("late test result reached an obsolete route")
 			}
 			m.stopProxyTests()
 		})
@@ -1240,14 +1281,17 @@ func TestProxiesUntestableRoutesAndHistoricalFailuresStayHonest(t *testing.T) {
 	}
 	m.snapshot.Groups[1].All = append(m.snapshot.Groups[1].All, "DIRECT")
 	m.snapshot.Groups[1].Now = "DIRECT"
+	prepareProxyTestDirectory(&m)
 	if !m.proxyTestable("PROXY", "AUTO") {
 		t.Fatal("a group pointing to its DIRECT member was not testable")
 	}
 	m.snapshot.Groups[1].Now = "AUTO"
+	prepareProxyTestDirectory(&m)
 	if m.proxyTestable("PROXY", "AUTO") {
 		t.Fatal("a cyclic route was testable")
 	}
 	m.snapshot.Groups[1].Now = "US 01"
+	prepareProxyTestDirectory(&m)
 	if m.proxyTestable("PROXY", "AUTO") {
 		t.Fatal("a selector's nonmember current route was testable")
 	}
@@ -1259,11 +1303,11 @@ func TestProxiesUntestableRoutesAndHistoricalFailuresStayHonest(t *testing.T) {
 	}
 	setProxyTestGroup(&m, "EMPTY")
 	m.focus = "group.7"
-	if cmd := m.testProxyGroup(); cmd != nil || m.proxies.testing || m.proxies.cancel != nil {
+	if cmd := m.testProxyGroup(); cmd != nil || len(m.proxies.latency.runs) != 0 {
 		t.Fatal("an empty test group retained work or its cancellation context")
 	}
 	body, _ := m.proxiesBody(dashboardBodyWidth(m.dashboardOptions()))
-	if m.proxies.canceledVisible || strings.Contains(ansi.Strip(body), "0/0") {
+	if strings.Contains(ansi.Strip(body), "0/0") {
 		t.Fatal("an untestable group retained an idle progress status")
 	}
 }

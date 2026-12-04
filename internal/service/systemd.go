@@ -209,7 +209,7 @@ func (s *Systemd) Available(ctx context.Context) error {
 }
 
 func (s *Systemd) Inspect(ctx context.Context) (Status, error) {
-	status, err := s.inspect(ctx)
+	status, err := s.InspectProcess(ctx)
 	if err != nil {
 		return status, err
 	}
@@ -217,11 +217,12 @@ func (s *Systemd) Inspect(ctx context.Context) (Status, error) {
 	if s.Scope != System {
 		status.LingerKnown, status.Linger = s.linger(ctx)
 	}
-	status.Scope = s.scope()
 	return status, ctx.Err()
 }
 
-func (s *Systemd) inspect(ctx context.Context) (Status, error) {
+// InspectProcess observes the unit and its current main process in one
+// systemctl query. Inspect also reads the user manager's linger state.
+func (s *Systemd) InspectProcess(ctx context.Context) (Status, error) {
 	name, err := s.unit()
 	if err != nil {
 		return Status{}, err
@@ -230,7 +231,7 @@ func (s *Systemd) inspect(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, diagnostic.New("diagnostic.service.inspect", "inspect service: %w", err)
 	}
-	status := Status{State: "unknown"}
+	status := Status{Scope: s.scope(), State: "unknown"}
 	load := ""
 	for line := range strings.SplitSeq(string(out), "\n") {
 		key, value, ok := strings.Cut(line, "=")
@@ -573,7 +574,7 @@ func (s *Systemd) Action(ctx context.Context, action string) error {
 		waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		for {
-			status, err := s.inspect(waitCtx)
+			status, err := s.InspectProcess(waitCtx)
 			if err != nil {
 				return diagnostic.New("diagnostic.service.confirmStop", "confirm service stop: %w", err)
 			}
@@ -681,7 +682,7 @@ func (s *Systemd) SetEnabled(ctx context.Context, enabled bool) error {
 	if _, err := s.command(ctx, "systemctl", "--user", action, name); err != nil {
 		return diagnostic.New("diagnostic.service.activation", "%s service activation: %w", action, err)
 	}
-	status, err := s.inspect(ctx)
+	status, err := s.InspectProcess(ctx)
 	if err != nil {
 		return err
 	}

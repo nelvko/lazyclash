@@ -144,6 +144,8 @@ func (a *App) restartReady(ctx context.Context, m manifest) error {
 	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
 		return err
 	}
+	finishDelayChange := a.beginProxyDelayChange(proxyDelayCore)
+	defer finishDelayChange()
 	if err := a.Service.Action(ctx, "restart"); err != nil {
 		return err
 	}
@@ -183,6 +185,8 @@ func (a *App) Control(ctx context.Context, action string) error {
 	if err := a.recover(ctx); err != nil {
 		return err
 	}
+	finishDelayChange := a.beginProxyDelayChange(proxyDelayCore)
+	defer finishDelayChange()
 	return a.startOrRestartLocked(ctx, action)
 }
 
@@ -300,6 +304,8 @@ func (a *App) Select(ctx context.Context, group, node string) error {
 		if !status.Active {
 			return diagnostic.New("diagnostic.runtime.selectStopped", "start the managed service before selecting a node")
 		}
+		finishDelayChange := a.beginProxyDelayChange(proxyDelayScope{"selection", group})
+		defer finishDelayChange()
 		return a.client(m, status.PID).Select(ctx, group, node)
 	})
 }

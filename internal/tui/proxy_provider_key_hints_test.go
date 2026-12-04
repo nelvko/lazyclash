@@ -35,7 +35,7 @@ func TestProxyHintsTrackSelectedNodesAndRunningGroup(t *testing.T) {
 			t.Fatal("unselected selector member lost its selection hint")
 		}
 		m.focus = "proxies.test.0"
-		if m.testProxyGroup() == nil || !m.proxies.testing {
+		if m.testProxyGroup() == nil || !m.proxyGroupTesting("PROXY") {
 			t.Fatal("group test did not start")
 		}
 		if !strings.Contains(m.proxiesContextHelp(), m.tr("navigation.proxies.action.cancelTest")) {
@@ -45,8 +45,9 @@ func TestProxyHintsTrackSelectedNodesAndRunningGroup(t *testing.T) {
 		if hint := m.proxiesContextHelp(); !strings.Contains(hint, m.tr("navigation.proxies.action.testGroup")) || strings.Contains(hint, m.tr("navigation.proxies.action.cancelTest")) {
 			t.Fatalf("different group advertised cancellation instead of testing: %s", hint)
 		}
-		if m.testProxyGroup() == nil || m.proxies.testGroup != "AUTO" || !m.proxies.testing {
-			t.Fatal("different group's test did not replace the running group")
+		m.testProxyGroup()
+		if !m.proxyGroupTesting("AUTO") || !m.proxyGroupTesting("PROXY") {
+			t.Fatal("different group's test did not preserve both runs")
 		}
 		m.focus = "node.1.0"
 		if hint := m.proxiesContextHelp(); !strings.Contains(hint, m.tr("navigation.proxies.cancelTestKey")) ||

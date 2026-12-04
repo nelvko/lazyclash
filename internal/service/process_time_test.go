@@ -81,3 +81,26 @@ func TestInspectBindsProcessStartToActiveCurrentPIDInTheExistingQuery(t *testing
 		})
 	}
 }
+
+func TestInspectProcessSkipsLingerAndPreservesProcessIdentity(t *testing.T) {
+	s, _ := testManager(t)
+	var commands []string
+	s.run = func(_ context.Context, command string, _ ...string) ([]byte, error) {
+		commands = append(commands, command)
+		if command == "loginctl" {
+			return []byte("Linger=yes\n"), nil
+		}
+		return []byte("LoadState=loaded\nActiveState=active\nMainPID=4321\nExecMainPID=4321\nExecMainStartTimestampMonotonic=1\n"), nil
+	}
+	process, err := s.InspectProcess(t.Context())
+	if err != nil || !process.Active || process.PID != 4321 || process.Scope != User || process.LingerKnown || process.Linger || !slices.Equal(commands, []string{"systemctl"}) {
+		t.Fatalf("process inspection: %+v / %v / %v", process, err, commands)
+	}
+	full, err := s.Inspect(t.Context())
+	if err != nil || !full.LingerKnown || !full.Linger || !slices.Equal(commands, []string{"systemctl", "systemctl", "loginctl"}) {
+		t.Fatalf("full inspection: %+v / %v / %v", full, err, commands)
+	}
+	if full.Active != process.Active || full.PID != process.PID || full.StartTimestampMonotonic != process.StartTimestampMonotonic || full.StartedAt.IsZero() != process.StartedAt.IsZero() {
+		t.Fatalf("process identity differs: %+v / %+v", process, full)
+	}
+}

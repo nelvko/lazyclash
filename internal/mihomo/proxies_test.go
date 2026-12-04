@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
 func TestProxyMetadataAndEmptyGroups(t *testing.T) {
@@ -19,8 +22,8 @@ func TestProxyMetadataAndEmptyGroups(t *testing.T) {
 			"MAIN":{"name":"incorrect","type":"Selector","now":"AUTO","all":["AUTO","HK"]},
 			"AUTO":{"type":"URLTest","now":"HK","all":["HK"]},
 			"EMPTY":{"type":"Selector","all":[]},
-			"FUTURE":{"type":"FutureGroup","all":[]},
-			"HK":{"type":"Shadowsocks","udp":true,"history":[{"time":"2026-11-03T01:02:03Z","delay":41}],"server":"do-not-retain"}
+			"FUTURE":{"type":"FutureGroup","all":[],"id":42,"dialer-proxy":false},
+			"HK":{"type":"Shadowsocks","udp":true,"history":[{"time":"2026-11-03T01:02:03Z","delay":41}],"server":"do-not-retain","id":"adapter-object","dialer-proxy":"AUTO"}
 		}}`))
 	}))
 	defer server.Close()
@@ -31,6 +34,12 @@ func TestProxyMetadataAndEmptyGroups(t *testing.T) {
 	if proxies["MAIN"].Name != "MAIN" || proxies["MAIN"].Now != "AUTO" || proxies["HK"].IsGroup() || !proxies["HK"].UDP || len(proxies["HK"].History) != 1 || proxies["HK"].History[0].Delay != 41 {
 		t.Fatalf("metadata=%+v", proxies)
 	}
+	if got := proxies["HK"]; got.ID != "adapter-object" || got.DialerProxy != "AUTO" {
+		t.Fatalf("route identity missing: %+v", got)
+	}
+	if got := proxies["FUTURE"]; got.ID != "" || got.DialerProxy != "" {
+		t.Fatalf("unsupported route identity retained: %+v", got)
+	}
 	groups := ProxyGroups(proxies)
 	names := make([]string, len(groups))
 	for i, g := range groups {
@@ -40,7 +49,8 @@ func TestProxyMetadataAndEmptyGroups(t *testing.T) {
 		t.Fatalf("groups=%+v", groups)
 	}
 	raw, err := json.Marshal(proxies)
-	if err != nil || strings.Contains(string(raw), "do-not-retain") || strings.Contains(string(raw), "server") {
+	if err != nil || strings.Contains(string(raw), "do-not-retain") || strings.Contains(string(raw), "server") ||
+		strings.Contains(string(raw), "adapter-object") || strings.Contains(string(raw), "dialer-proxy") {
 		t.Fatalf("connection settings retained: %s %v", raw, err)
 	}
 }
@@ -65,14 +75,16 @@ func TestProxyDelayRequestAndResultStates(t *testing.T) {
 		},
 	}
 	for _, tt := range []struct {
-		name, body, state string
-		status, delay     int
-		wantError         bool
+		name, body, state             string
+		status, delay                 int
+		wantError, controllerUnusable bool
 	}{
 		{name: "success", status: 200, body: `{"delay":87}`, state: "success", delay: 87},
 		{name: "timeout", status: 504, body: `{"message":"private-error"}`, state: "timeout"},
 		{name: "failed", status: 503, body: `{"message":"private-error"}`, state: "failed"},
 		{name: "gone", status: 404, body: `{"message":"private-error"}`, wantError: true},
+		{name: "unauthorized", status: 401, body: `{"message":"private-error"}`, wantError: true, controllerUnusable: true},
+		{name: "forbidden", status: 403, body: `{"message":"private-error"}`, wantError: true, controllerUnusable: true},
 		{name: "invalid", status: 200, body: `{"delay":0}`, wantError: true},
 		{name: "missing", status: 200, body: `{}`, wantError: true},
 		{name: "oversize", status: 200, body: `{"delay":65536}`, wantError: true},
@@ -94,11 +106,94 @@ func TestProxyDelayRequestAndResultStates(t *testing.T) {
 				if (err != nil) != tt.wantError || result.State != tt.state || result.Delay != tt.delay || result.URL != DefaultProxyDelayURL || result.Time.IsZero() {
 					t.Fatalf("result=%+v err=%v", result, err)
 				}
+				if got := ProxyDelayControllerUnavailable(err); got != tt.controllerUnusable {
+					t.Fatalf("controller availability classified as %v for %v", got, err)
+				}
 				if err != nil && (strings.Contains(err.Error(), "private-") || strings.Contains(err.Error(), "secret")) {
 					t.Fatalf("unsafe error: %v", err)
 				}
 			})
 		}
+	}
+}
+
+func TestProxyDelayObjectUsesEscapedNamedRoutes(t *testing.T) {
+	node, provider := " HK /?中文 ", "集合 /#% 1"
+	for _, tt := range []struct {
+		name, provider, node, path, body string
+		wantID, wantNow                  string
+		status                           int
+		wantError                        bool
+	}{
+		{"top-level", "", node, "/proxies/" + url.PathEscape(node), `{"id":"observed-id","now":"selected"}`, "observed-id", "selected", 200, false},
+		{"provider", provider, node, "/providers/proxies/" + url.PathEscape(provider) + "/" + url.PathEscape(node), `{"id":"provider-id"}`, "provider-id", "", 200, false},
+		{"healthcheck member", provider, "healthcheck", "/providers/proxies/" + url.PathEscape(provider) + "/healthcheck/", `{"id":"member-id"}`, "member-id", "", 200, false},
+		{"missing ID", "", node, "/proxies/" + url.PathEscape(node), `{"type":"Socks5"}`, "", "", 200, false},
+		{"wrong name", "", node, "/proxies/" + url.PathEscape(node), `{"id":"observed-id","name":"private-other-node"}`, "", "", 200, true},
+		{"malformed", "", node, "/proxies/" + url.PathEscape(node), `["private-invalid"]`, "", "", 200, true},
+		{"gone", "", node, "/proxies/" + url.PathEscape(node), `{"message":"private-error"}`, "", "", 404, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.EscapedPath() != tt.path || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "Bearer test-secret" {
+					t.Errorf("unexpected identity request: %s %s", r.Method, r.URL)
+				}
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+			proxy, err := (Client{BaseURL: server.URL, Secret: "test-secret"}).ProxyDelayObject(t.Context(), tt.provider, tt.node)
+			if proxy.ID != tt.wantID || proxy.Now != tt.wantNow || (err != nil) != tt.wantError || (err != nil && strings.Contains(err.Error(), "private-")) {
+				t.Fatalf("proxy=%+v err=%v", proxy, err)
+			}
+		})
+	}
+}
+
+func TestProxyControllerNamesSurviveMihomoRouteDecoding(t *testing.T) {
+	names := []string{"ordinary", "node/fixture", "node%2Ffixture", "node%2F%oops", "node%oops%2F", "node%"}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, proxyControllerPath("", name), nil)
+			// Chi prefers RawPath, then the Mihomo route unescapes the segment.
+			path := request.URL.RawPath
+			if path == "" {
+				path = request.URL.Path
+			}
+			segment := strings.TrimPrefix(path, "/proxies/")
+			if got, err := url.PathUnescape(segment); err == nil {
+				segment = got
+			}
+			if segment != name {
+				t.Fatalf("the controller would resolve %q, want %q", segment, name)
+			}
+		})
+	}
+}
+
+func TestProxyDelayTransportTimeoutIsNotControllerUnavailable(t *testing.T) {
+	client := Client{BaseURL: "http://127.0.0.1:9090", HTTP: &http.Client{
+		Transport: downloadTransportFunc(func(*http.Request) (*http.Response, error) {
+			return nil, fmt.Errorf("private-transport-detail: %w", context.DeadlineExceeded)
+		}),
+	}}
+	for _, tt := range []struct {
+		name        string
+		call        func() error
+		code        string
+		unavailable bool
+	}{
+		{"delay", func() error { _, err := client.TestProxyDelay(t.Context(), "private-node"); return err }, "diagnostic.api.requestTimeout", false},
+		{"metadata", func() error { _, err := client.ProxyDelayObject(t.Context(), "source", "private-node"); return err }, "diagnostic.api.requestTimeout", false},
+		{"ordinary controller call", func() error { return client.Ping(t.Context()) }, "diagnostic.api.unreachable", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.call()
+			var problem *diagnostic.Error
+			if !errors.As(err, &problem) || problem.Code != tt.code || ProxyDelayControllerUnavailable(err) != tt.unavailable || strings.Contains(err.Error(), "private-") {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
 	}
 }
 
@@ -108,7 +203,7 @@ func TestProxyDelayCancellationDoesNotBecomeTimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
 	result, err := (Client{BaseURL: server.URL}).TestProxyDelay(ctx, "HK")
-	if !errors.Is(err, context.DeadlineExceeded) || result.State != "" {
+	if !errors.Is(err, context.DeadlineExceeded) || result.State != "" || ProxyDelayControllerUnavailable(err) {
 		t.Fatalf("caller deadline became test result: %+v %v", result, err)
 	}
 }

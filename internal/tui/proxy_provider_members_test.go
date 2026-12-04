@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -24,6 +25,7 @@ func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
 					History: []mihomo.ProxyHistory{{Time: time.Now(), Delay: 42}},
 				}},
 			}}
+			prepareProxyTestDirectory(&m)
 			m.proxies.search.SetValue("wireguard")
 			matches := m.proxyMembers(m.snapshot.Groups[0])
 			if len(matches) != 1 || matches[0] != 1 {
@@ -43,7 +45,10 @@ func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
 			}
 			m, cmd := click(m, findTarget(t, m, delayID))
 			defer m.stopProxyTests()
-			m, _ = update(m, runProxyNodeDelayCommand(t, cmd))
+			if cmd == nil {
+				t.Fatal("provider test did not start")
+			}
+			completeProxyNodeFixture(t, &m, backend)
 			if len(backend.calls) != 1 || backend.calls[0].group != group || backend.calls[0].node != node || backend.selections != 0 {
 				t.Fatalf("unexpected provider actions: %+v, selections=%d", backend.calls, backend.selections)
 			}
@@ -68,22 +73,22 @@ func TestProxyProviderMemberDoesNotInheritSameNameGroupOrItsMeasurements(t *test
 	if got := m.restoredContentFocus(pageViewState{group: group, node: node, focus: "proxies.reference.0.0"}); got != "node.0.0" {
 		t.Fatalf("obsolete reference focus restored to %q", got)
 	}
-	key := proxyResultKey(group, node)
+	prepareProxyTestDirectory(&m)
 	path := m.proxyPathKey(group, node)
 	nestedPath := m.proxyPathKey("ChatGPT", group)
-	m.proxies.results[key] = proxyMeasurement{result: mihomo.ProxyDelay{State: "success", Delay: 30}, path: path}
+	setProxyTestMeasurement(t, &m, group, node, mihomo.ProxyDelay{State: "success", Delay: 30})
 	if m.testProxyNode(group, node) == nil {
 		t.Fatal("provider member was not independently testable")
 	}
 	defer m.stopProxyTests()
-	late := proxyNodeTestMessage(t, m, group, node, 70)
+	late := proxyNodeTestResult(t, &m, group, node, 70)
 	member.Provider = "second"
 	m.snapshot.ProxyMembers[group][node] = member
-	m.syncProxies()
+	prepareProxyTestDirectory(&m)
 	if m.proxyPathKey(group, node) == path || m.proxyPathKey("ChatGPT", group) == nestedPath {
 		t.Fatal("source change did not invalidate both direct and indirect routes")
 	}
-	m, _ = update(m, late)
+	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{late})
 	if result := m.proxyDelay(group, node).result; result.State != "" {
 		t.Fatalf("an old provider's result reached a same-name node: %+v", result)
 	}
@@ -99,17 +104,17 @@ func TestProxyProviderGroupTestsEachResolvedNameOnce(t *testing.T) {
 		node:    {Provider: "remote", Proxy: mihomo.Proxy{Name: node, Type: "Trojan"}},
 		"HK 01": {},
 	}}
+	prepareProxyTestDirectory(&m)
 	cmd := m.testProxyGroup()
 	defer m.stopProxyTests()
-	if cmd == nil || m.proxies.total != 1 || len(m.proxies.inflight) != 1 || len(m.proxies.queue) != 0 {
-		t.Fatalf("batch did not schedule just the resolved provider node: %+v", m.proxies)
+	if cmd == nil || m.proxies.latency.groups[group].total != 1 {
+		t.Fatal("batch did not schedule just the resolved provider node")
 	}
-	msg, ok := cmd().(proxyDelayMsg)
-	if !ok || len(backend.calls) != 1 || backend.calls[0].group != group || backend.calls[0].node != node {
+	completeProxyNodeFixture(t, &m, backend)
+	if len(backend.calls) != 1 || backend.calls[0].group != group || backend.calls[0].node != node {
 		t.Fatalf("batch requested unexpected nodes: %+v", backend.calls)
 	}
-	m.acceptProxyDelay(msg)
-	if m.proxies.testing || m.proxies.completed != 1 || m.proxyDelay(group, node).result.Delay != 57 {
+	if m.proxyGroupTesting(group) || m.proxyDelay(group, node).result.Delay != 57 {
 		t.Fatal("the batch did not finish with the provider measurement")
 	}
 }

@@ -53,6 +53,7 @@ func TestProxyGridKeepsUnicodeCardsInsideTheirSlots(t *testing.T) {
 			}
 			m.snapshot.Groups[0].All = append([]string{}, names...)
 			m.snapshot.Groups[0].Now = names[1]
+			prepareProxyTestDirectory(&m)
 			m.focus = "node.0.2"
 			m.rememberPageView()
 			m.layout()

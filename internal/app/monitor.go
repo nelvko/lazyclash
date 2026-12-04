@@ -19,6 +19,7 @@ type RuntimeSnapshot struct {
 	State                 string
 	Service               service.Status
 	RunningVersion        string
+	Generation            string `json:"-"`
 	ObservedAt            time.Time
 	Traffic               *mihomo.Traffic
 	Connections           *mihomo.ConnectionSnapshot
@@ -45,7 +46,7 @@ type runtimeIdentity struct {
 // The caller holds the application lock; no metric stream is opened here.
 func (a *App) inspectRuntimeLocked(ctx context.Context) (RuntimeSnapshot, mihomo.Client, runtimeIdentity, error) {
 	s := RuntimeSnapshot{State: "uninstalled", ObservedAt: time.Now()}
-	m, _, err := a.load()
+	m, generation, err := a.load()
 	if errors.Is(err, os.ErrNotExist) {
 		return s, mihomo.Client{}, runtimeIdentity{}, nil
 	}
@@ -74,6 +75,7 @@ func (a *App) inspectRuntimeLocked(ctx context.Context) (RuntimeSnapshot, mihomo
 		return s, mihomo.Client{}, runtimeIdentity{}, nil
 	}
 	s.State = "ready"
+	s.Generation = generation
 	id := runtimeIdentity{installation: m.ID, pid: s.Service.PID, started: s.Service.StartTimestampMonotonic}
 	return s, a.client(m, s.Service.PID), id, nil
 }

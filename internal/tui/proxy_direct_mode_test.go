@@ -11,7 +11,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 type proxyDirectBackend struct{ *proxiesPTYBackend }
@@ -319,8 +318,7 @@ func TestProxiesDirectModeRejectsStaleBrowsingActionsAndTests(t *testing.T) {
 			t.Fatalf("stale %s changed the suspended browsing context", id)
 		}
 	}
-	if m.testProxyGroup() != nil || m.testProxyNode("PROXY", "HK 01") != nil || m.proxies.testing ||
-		len(m.proxies.nodeTests.running) != 0 || b.selections != 0 || b.tests != 0 {
+	if m.testProxyGroup() != nil || m.testProxyNode("PROXY", "HK 01") != nil || len(m.proxies.latency.runs) != 0 || b.selections != 0 || b.tests != 0 {
 		t.Fatal("Direct mode allowed node selection or a latency test")
 	}
 }
@@ -328,32 +326,28 @@ func TestProxiesDirectModeRejectsStaleBrowsingActionsAndTests(t *testing.T) {
 func TestProxiesDirectModeCancelsPendingTestsAndRejectsTheirResults(t *testing.T) {
 	m, _ := proxyDirectModel(t, 160)
 	m.focus = "group.0"
-	if cmd := m.testProxyGroup(); cmd == nil || !m.proxies.testing {
+	m.testProxyGroup()
+	group := m.proxies.latency.groups["PROXY"]
+	if !group.testing {
 		t.Fatal("fixture did not start the group test")
 	}
-	groupContext := m.proxies.testCtx
-	groupResult := proxyTestMessage(m, "PROXY", "HK 01", 777)
-	if cmd := m.testProxyNode("AUTO", "HK 01"); cmd == nil {
-		t.Fatal("fixture did not start the independent node test")
+	groupResult := proxyTestResult(t, &m, "PROXY", "HK 01", group.id, 777)
+	m.testProxyNode("AUTO", "HK 01")
+	target := proxyTestTarget(t, &m, "AUTO", "HK 01")
+	nodeID := m.proxies.latency.interactive[target.Key()]
+	if nodeID == 0 {
+		t.Fatal("fixture did not join the in-flight target")
 	}
-	request := m.proxies.nodeTests.running[proxyResultKey("AUTO", "HK 01")]
-	nodeResult := proxyNodeDelayMsg{
-		generation: request.generation, target: request.target,
-		result: mihomo.ProxyDelay{State: "success", Delay: 888},
-	}
+	nodeResult := proxyTestResult(t, &m, "AUTO", "HK 01", nodeID, 888)
 	// A mode change observed from another client must cancel work too.
 	m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "direct", "direct"
 	m.syncProxies()
-	if groupContext.Err() != context.Canceled || m.proxies.testing ||
-		len(m.proxies.nodeTests.running) != 0 || len(m.proxies.nodeTests.queue) != 0 {
+	if len(m.proxies.latency.runs) != 0 || len(m.proxies.latency.pending) != 0 {
 		t.Fatal("observed Direct mode retained pending latency tests")
 	}
-	m, _ = update(m, groupResult)
-	m, _ = update(m, nodeResult)
-	for _, key := range []string{proxyResultKey("PROXY", "HK 01"), proxyResultKey("AUTO", "HK 01")} {
-		if _, exists := m.proxies.results[key]; exists {
-			t.Fatalf("Direct mode accepted a cancelled latency result: %q", key)
-		}
+	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{groupResult, nodeResult})
+	if len(m.proxies.latency.samples) > 0 {
+		t.Fatal("Direct mode accepted canceled latency results")
 	}
 }
 

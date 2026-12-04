@@ -37,20 +37,21 @@ type App struct {
 	Service       Services
 	PlatformError error
 	// Replacements are narrow seams for deterministic business/HTTP tests.
-	Download        func(context.Context, string, func(string)) error
-	Version         func(context.Context, string) (string, error)
-	Validate        func(context.Context, string, string, string) error
-	HTTP            *http.Client
-	controlClient   func(manifest) mihomo.Client
-	CheckPorts      func(controller string, mixedPort int) error
-	ProbeProxy      func(context.Context, int) error
-	ProbeUDP        func(int, []int) bool
-	Resolve         func(context.Context, string, downloadnet.Config) (mihomo.Release, error)
-	QueryLatest     func(context.Context, mihomo.Channel, downloadnet.Config) (string, error)
-	DownloadRelease func(context.Context, string, mihomo.Release, downloadnet.Config, func(mihomo.Progress)) error
-	DownloadGeo     func(context.Context, string, string, downloadnet.Config, func(mihomo.Progress)) error
-	TestFile        func(context.Context, mihomo.Release, downloadnet.Config) error
-	DiskSpace       func(string) (uint64, error)
+	Download            func(context.Context, string, func(string)) error
+	Version             func(context.Context, string) (string, error)
+	Validate            func(context.Context, string, string, string) error
+	HTTP                *http.Client
+	controlClient       func(manifest) mihomo.Client
+	proxyDelayMutations proxyDelayMutations
+	CheckPorts          func(controller string, mixedPort int) error
+	ProbeProxy          func(context.Context, int) error
+	ProbeUDP            func(int, []int) bool
+	Resolve             func(context.Context, string, downloadnet.Config) (mihomo.Release, error)
+	QueryLatest         func(context.Context, mihomo.Channel, downloadnet.Config) (string, error)
+	DownloadRelease     func(context.Context, string, mihomo.Release, downloadnet.Config, func(mihomo.Progress)) error
+	DownloadGeo         func(context.Context, string, string, downloadnet.Config, func(mihomo.Progress)) error
+	TestFile            func(context.Context, mihomo.Release, downloadnet.Config) error
+	DiskSpace           func(string) (uint64, error)
 }
 
 func New(home, name string) (*App, error) {

@@ -176,6 +176,12 @@ func (b *proxiesPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, e
 	return app.RuntimeSnapshot{State: "ready", Service: b.snapshot.Service, RunningVersion: b.snapshot.RunningVersion}, ctx.Err()
 }
 
+func (b *proxiesPTYBackend) NewProxyDelaySession(ctx context.Context) *app.ProxyDelayScheduler {
+	return app.NewProxyDelayScheduler(ctx, func(ctx context.Context, target app.ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+		return b.TestProxyDelay(ctx, target.Group, target.Name)
+	})
+}
+
 func (b *proxiesPTYBackend) TestProxyDelay(ctx context.Context, group, node string) (mihomo.ProxyDelay, error) {
 	b.mu.Lock()
 	b.tests++
