@@ -381,6 +381,8 @@ func (m *Model) portsActivate(id string) tea.Cmd {
 			return textinput.Blink
 		}
 		switch id {
+		case "ports.copyHTTPControl", "ports.copyHTTPSControl", "ports.copyControlSecret":
+			return m.requestControlCopy(id)
 		case "ports.tlsSection", "ports.corsSection", "ports.advancedSection":
 			p.access.sections[id] = !p.access.sections[id]
 			p.focus, p.reveal = id, true
@@ -474,6 +476,7 @@ func (m *Model) updatePortsInput(msg tea.Msg) tea.Cmd {
 		input.CursorEnd()
 	}
 	if input.Value() != before {
+		m.ports.access.copiedControl = ""
 		if m.ports.focus == bindAddressID {
 			m.ports.access.bindMenu.dismiss()
 		}

@@ -76,6 +76,7 @@ func TestRuntimeSettingsPreserveAppliedConfigurationAndSources(t *testing.T) {
 	libraryPath := filepath.Join(a.Home, "configuration", "library.json")
 	libraryBefore := read(t, libraryPath)
 	proposed := availableSettings(t)
+	proposed.installationID = before.ID
 	plan, err := a.PrepareRuntimeSettings(t.Context(), proposed)
 	if err != nil {
 		t.Fatal(err)
@@ -259,6 +260,7 @@ func TestActiveRuntimeSettingsSwapOwnedPortsWithoutStoppingForeignUDP(t *testing
 			defer controllerTCP.Close()
 			svc.active = true
 			next := initial
+			next.installationID = plan.Current.installationID
 			next.MixedPort, next.ControllerPort = initial.ControllerPort, initial.MixedPort
 			serveConfigReadback(a, fmt.Sprintf(`{"mixed-port":%d}`, next.MixedPort))
 			if conflict {
@@ -334,6 +336,7 @@ func TestActiveRuntimeSettingsRestartAndFailureRecovery(t *testing.T) {
 			svc.active = true
 			before, old, _ := a.load()
 			proposed := availableSettings(t)
+			proposed.installationID = before.ID
 			serveConfigReadback(a, fmt.Sprintf(`{"mixed-port":%d}`, proposed.MixedPort))
 			plan, err := a.PrepareRuntimeSettings(t.Context(), proposed)
 			if err != nil {

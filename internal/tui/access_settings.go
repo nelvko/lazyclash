@@ -20,6 +20,7 @@ var proxyFields = []string{"ports.mixed", "ports.http", "ports.socks", "ports.re
 var controllerFields = []string{"ports.address", "ports.secret", "ports.https", "ports.cert", "ports.key", "ports.origins", "ports.private", "ports.mark", "ports.doh"}
 
 type accessDraft struct {
+	copiedControl          string
 	inputs                 map[string]*textinput.Model
 	sections               map[string]bool
 	areas                  map[string]*textarea.Model

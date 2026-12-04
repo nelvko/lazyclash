@@ -708,7 +708,9 @@ def main():
 
             http_value = f"127.0.0.1:{initial['controller_port']}" if initial["controller_port"] else "Disabled"
             open_editor("External control", "Edit external control", "HTTP listen address", http_value)
-            terminal.wait("Local control socket")
+            terminal.wait("Copy saved API secret")
+            if "Local control socket" in terminal.screen.text() or "control.sock" in terminal.screen.text():
+                raise AssertionError("External control exposed the private management socket")
             replace_input("127.0.0.1:%d" % args.controller_port)
             review_then_apply(proxy_applied, restart=True)
             expected = dict(proxy_applied, controller_port=args.controller_port)

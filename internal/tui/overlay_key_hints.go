@@ -53,6 +53,8 @@ func (m *Model) portsContextHelp() string {
 		}
 	case "tun.policy", "ports.private":
 		label = m.tr("network.tunConfig.toggle")
+	case "ports.copyHTTPControl", "ports.copyHTTPSControl", "ports.copyControlSecret":
+		label = m.tr(accessKey(m.ports.focus))
 	case "ports.rulesReset":
 		label = m.tr("access.rulesReset")
 	case bindAllID:

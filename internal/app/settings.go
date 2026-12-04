@@ -23,6 +23,7 @@ import (
 type RuntimeSettings struct {
 	mihomo.ListenerOptions
 	mihomo.AccessRules
+	installationID string // Bind explicit credential copies to the saved installation.
 	secretRevision string // Detect concurrent rotations without exposing credentials.
 	ControllerHost string `json:"controller_host,omitempty"` // Empty selects 127.0.0.1.
 	NewSecret      string `json:"-"`                         // Write-only. Empty preserves the existing credential.
@@ -60,7 +61,7 @@ func manifestSettings(m manifest) RuntimeSettings {
 		host = ""
 	}
 	controllerPort, _ := strconv.Atoi(port)
-	return RuntimeSettings{secretRevision: m.SecretRevision, ListenerOptions: m.Listeners, AccessRules: m.accessRules, ControllerHost: host, MixedPort: m.Port, ControllerPort: controllerPort, ProxyUserCount: len(m.proxyUsers)}
+	return RuntimeSettings{installationID: m.ID, secretRevision: m.SecretRevision, ListenerOptions: m.Listeners, AccessRules: m.accessRules, ControllerHost: host, MixedPort: m.Port, ControllerPort: controllerPort, ProxyUserCount: len(m.proxyUsers)}
 }
 
 func (a *App) GetRuntimeSettings(ctx context.Context) (RuntimeSettings, error) {
@@ -130,14 +131,23 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	if err != nil {
 		return plan, m, target, nil, err
 	}
-	if original != nil && *original != manifestSettings(m) {
-		return plan, m, target, nil, diagnostic.New("diagnostic.settings.editChanged", "listener settings changed while editing; reopen the editor")
+	current := manifestSettings(m)
+	if original != nil {
+		// Value-based edit callers can supply their previously applied settings.
+		// A snapshot from the app additionally identifies its installation.
+		expected := current
+		if original.installationID == "" {
+			expected.installationID = ""
+		}
+		if *original != expected {
+			return plan, m, target, nil, diagnostic.New("diagnostic.settings.editChanged", "listener settings changed while editing; reopen the editor")
+		}
 	}
 	users := m.managedProxyUsers()
 	rules := m.AccessOverrides
 	authChanged := false
 	if auth != nil {
-		proposed = manifestSettings(m)
+		proposed = current
 		draft, err := auth.resolve(m.proxyUsers, target)
 		if err != nil {
 			return plan, m, target, nil, err
@@ -217,8 +227,8 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 		secret = proposed.NewSecret
 	}
 	proposed.NewSecret = ""
-	proposed.secretRevision = m.SecretRevision
-	plan = RuntimeSettingsPlan{Current: manifestSettings(m), Proposed: proposed, ControllerHost: host, Active: status.Active, AppliedProfile: m.selectedProfile(), SecretChanged: secret != m.Secret}
+	proposed.installationID, proposed.secretRevision = current.installationID, current.secretRevision
+	plan = RuntimeSettingsPlan{Current: current, Proposed: proposed, ControllerHost: host, Active: status.Active, AppliedProfile: m.selectedProfile(), SecretChanged: secret != m.Secret}
 	if plan.SecretChanged {
 		plan.replacement = func() string { return secret }
 	}

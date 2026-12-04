@@ -71,6 +71,8 @@ type Backend interface {
 	CloseAllConnections(context.Context) error
 	Rules(context.Context) (app.RuleSnapshot, error)
 	GetRuntimeSettings(context.Context) (app.RuntimeSettings, error)
+	GetControllerAddress(context.Context, app.RuntimeSettings, bool) (string, error)
+	GetControllerSecret(context.Context, app.RuntimeSettings) (string, error)
 	BindAddressOptions(context.Context) []app.BindAddressOption
 	GetProxyAuth(context.Context) (app.ProxyAuthSettings, error)
 	PrepareProxyAuthRules(context.Context, app.ProxyAuthSettings, []app.ProxyAuthUser, string) (app.RuntimeSettingsPlan, error)
@@ -592,6 +594,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.quitting && !m.busy && !m.keyHints.pending {
 			return m, tea.Quit
 		}
+	case controlCopyMsg:
+		cmd = m.acceptControlCopy(v)
 	case proxyCopyMsg:
 		cmd = m.acceptProxyCopy(v)
 	case coreStatusMsg:

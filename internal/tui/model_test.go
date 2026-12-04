@@ -67,6 +67,8 @@ type fakeBackend struct {
 	closeConnection     func(context.Context, string, time.Time) error
 	closeAllConnections func(context.Context) error
 	getSettings         func(context.Context) (app.RuntimeSettings, error)
+	getControlAddress   func(context.Context, app.RuntimeSettings, bool) (string, error)
+	getControlSecret    func(context.Context, app.RuntimeSettings) (string, error)
 	bindAddresses       []app.BindAddressOption
 	getProxyAuth        func(context.Context) (app.ProxyAuthSettings, error)
 	getProxyAddress     func(context.Context, app.ProxyAuthSettings, string) (string, error)
@@ -98,6 +100,18 @@ func (f *fakeBackend) GetRuntimeSettings(ctx context.Context) (app.RuntimeSettin
 		return f.getSettings(ctx)
 	}
 	return app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}, ctx.Err()
+}
+func (f *fakeBackend) GetControllerAddress(ctx context.Context, saved app.RuntimeSettings, https bool) (string, error) {
+	if f.getControlAddress == nil {
+		return "", errors.New("unexpected controller address read")
+	}
+	return f.getControlAddress(ctx, saved, https)
+}
+func (f *fakeBackend) GetControllerSecret(ctx context.Context, saved app.RuntimeSettings) (string, error) {
+	if f.getControlSecret == nil {
+		return "", errors.New("unexpected controller secret read")
+	}
+	return f.getControlSecret(ctx, saved)
 }
 func (f *fakeBackend) GetProxyAuth(ctx context.Context) (app.ProxyAuthSettings, error) {
 	if f.getProxyAuth != nil {

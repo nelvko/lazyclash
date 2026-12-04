@@ -114,17 +114,40 @@ func TestAccessPortFormAlignsFiveRowsAtAllSizes(t *testing.T) {
 func TestAccessControllerFormGroupsAndResponsiveTargets(t *testing.T) {
 	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	m.ports.kind = "control"
+	m.snapshot.ControlSocket = "/fixtures/private/control.sock"
+	m.ports.current.ControllerPort = 9090
+	m.ports.current.HTTPSAddress = "[::1]:9443"
 	m.initAccessDraft()
-	for _, width := range []int{30, 72} {
-		d, _, _ := m.portsDocument(width)
-		view := Model{targets: d.targets}
-		address, secret := findTarget(t, view, "ports.address"), findTarget(t, view, "ports.secret")
-		if (address.Y == secret.Y) != (width == 72) {
-			t.Fatalf("width %d: controller address and API secret did not reflow", width)
-		}
-		for _, id := range []string{"ports.tlsSection", "ports.corsSection", "ports.advancedSection"} {
-			if hit := findTarget(t, view, id); hit.X != 0 || hit.W != width {
-				t.Fatalf("width %d: %s disclosure did not cover its full row", width, id)
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		m.locale = i18n.New(language)
+		for _, width := range []int{28, 72} {
+			m.ports.access.sections["ports.tlsSection"] = false
+			d, _, _ := m.portsDocument(width)
+			rendered := ansi.Strip(strings.Join(d.lines, "\n"))
+			if strings.Contains(rendered, m.snapshot.ControlSocket) || strings.Contains(rendered, m.tr("access.controlSocket")) ||
+				strings.Contains(rendered, m.tr("access.copyHTTPSControl")) || hasAction(d.targets, "ports.copyHTTPSControl") {
+				t.Fatalf("%s width %d: collapsed controller form shows hidden fields", language, width)
+			}
+			m.ports.access.sections["ports.tlsSection"] = true
+			d, _, _ = m.portsDocument(width)
+			view := Model{targets: d.targets}
+			for _, pair := range [][2]string{
+				{"ports.address", "ports.copyHTTPControl"}, {"ports.secret", "ports.copyControlSecret"}, {"ports.https", "ports.copyHTTPSControl"},
+			} {
+				field, button := findTarget(t, view, pair[0]), findTarget(t, view, pair[1])
+				if width == 72 && (button.Y != field.Y+1 || button.X <= field.X+field.W) ||
+					width == 28 && (button.Y != field.Y+field.H || button.X != field.X) {
+					t.Fatalf("%s width %d: %s not adjacent to its field: %+v, %+v", language, width, pair[1], field, button)
+				}
+				action := ansi.Strip(ansi.Cut(d.lines[button.Y], button.X, button.X+button.W))
+				if !strings.Contains(action, m.tr(accessKey(pair[1]))) {
+					t.Fatalf("%s width %d: copy label is clipped: %q", language, width, action)
+				}
+			}
+			for _, id := range []string{"ports.tlsSection", "ports.corsSection", "ports.advancedSection"} {
+				if hit := findTarget(t, view, id); hit.X != 0 || hit.W != width {
+					t.Fatalf("width %d: %s disclosure did not cover its full row", width, id)
+				}
 			}
 		}
 	}
@@ -133,6 +156,37 @@ func TestAccessControllerFormGroupsAndResponsiveTargets(t *testing.T) {
 	hit := findTarget(t, Model{targets: d.targets}, "ports.origins")
 	if hit.H != 5 || ansi.StringWidth(d.lines[hit.Y]) != hit.W {
 		t.Fatalf("CORS editor frame does not surround its three text rows: %+v", hit)
+	}
+}
+
+func TestControlCopyTargetsFollowSavedValues(t *testing.T) {
+	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	m.ports.kind = "control"
+	m.ports.current.ControllerPort = 0
+	m.ports.current.HTTPSAddress = ""
+	m.initAccessDraft()
+	m.ports.access.sections["ports.tlsSection"] = true
+	d, _, _ := m.portsDocument(72)
+	if hasAction(d.targets, "ports.copyHTTPControl") || hasAction(d.targets, "ports.copyHTTPSControl") {
+		t.Fatal("a disabled listener offered an address to copy")
+	}
+	secret := findTarget(t, Model{targets: d.targets}, "ports.copyControlSecret")
+	m.ports.access.copiedControl = secret.ID
+	d, _, _ = m.portsDocument(72)
+	if now := findTarget(t, Model{targets: d.targets}, secret.ID); now != secret ||
+		!strings.Contains(ansi.Strip(d.lines[secret.Y]), m.tr("access.controlCopyRequested")) {
+		t.Fatal("copy receipt moved its button or did not appear beside the secret")
+	}
+	m.ports.current.ControllerPort = 9090
+	m.ports.current.HTTPSAddress = "[::1]:9443"
+	m.initAccessDraft()
+	m.ports.access.sections["ports.tlsSection"] = true
+	m.ports.field("ports.address").SetValue("127.0.0.1:9091")
+	m.ports.field("ports.secret").SetValue("unsaved")
+	d, _, _ = m.portsDocument(72)
+	if hasAction(d.targets, "ports.copyHTTPControl") || hasAction(d.targets, "ports.copyControlSecret") ||
+		!hasAction(d.targets, "ports.copyHTTPSControl") {
+		t.Fatal("changing a field should only remove the corresponding saved-value action")
 	}
 }
 

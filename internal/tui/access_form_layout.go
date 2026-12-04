@@ -185,13 +185,10 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 		return m.accessSection(d, m.tr(accessKey(id)), id)
 	}
 	m.accessSection(d, m.tr("access.baseSection"), "")
-	pair("ports.address", "ports.secret")
-	if m.snapshot.ControlSocket != "" {
-		d.line(themed(m.tr("access.controlSocket"), muted, modalBackground, false))
-		d.line(themed(clean(m.snapshot.ControlSocket), text, modalBackground, false))
-	}
+	m.accessControlCopyField(d, "ports.address", "ports.copyHTTPControl")
+	m.accessControlCopyField(d, "ports.secret", "ports.copyControlSecret")
 	if section("ports.tlsSection") {
-		appendAccessFields(d, 0, field("ports.https", d.width))
+		m.accessControlCopyField(d, "ports.https", "ports.copyHTTPSControl")
 		appendAccessFields(d, 0, field("ports.cert", d.width))
 		appendAccessFields(d, 0, field("ports.key", d.width))
 	}
@@ -208,6 +205,37 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 		pair("ports.mark", "ports.doh")
 		d.line(themed(m.tr("access.localHint"), muted, modalBackground, false))
 	}
+}
+
+func (m *Model) accessControlCopyField(d *wizardDocument, fieldID, copyID string) {
+	d.line(themed(m.tr(accessKey(fieldID)), text, modalBackground, false))
+	label := m.tr(accessKey(copyID))
+	receipt := m.tr("access.controlCopyRequested")
+	enabled := !m.busy && m.ports.canCopyControl(copyID)
+	options := buttonOptions{
+		Kind: buttonSecondary, Surface: modalBackground, Compact: true, Plain: m.buttonPlain(),
+		Focused: m.ports.focus == copyID, Disabled: !enabled,
+		Width: max(ansi.StringWidth(label), ansi.StringWidth(receipt)),
+	}
+	if enabled && m.ports.access.copiedControl == copyID {
+		label = receipt
+	}
+	button := renderButton(label, options)
+	buttonWidth := ansi.StringWidth(button)
+	action := dashboardBlock{lines: []string{cellCrop(button, d.width)}}
+	if enabled {
+		action.targets = []hitRegion{{ID: copyID, W: min(buttonWidth, d.width), H: 1}}
+	}
+	const gap = 1
+	if inputWidth := d.width - gap - buttonWidth; inputWidth >= 24 {
+		var centered dashboardBlock
+		centered.blank()
+		centered.append(action)
+		appendAccessFields(d, gap, m.accessInputBlock(fieldID, inputWidth, false), centered)
+		return
+	}
+	appendAccessFields(d, 0, m.accessInputBlock(fieldID, d.width, false))
+	appendAccessFields(d, 0, action)
 }
 
 func newAccessTextarea(value, placeholder string, height int) *textarea.Model {

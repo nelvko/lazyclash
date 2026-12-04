@@ -661,8 +661,8 @@ func TestExternalControlCanDisableHTTPWhileKeepingLocalSocketAndHTTPS(t *testing
 	m, _ = update(m, actionCmd(t, cmd)())
 	doc, _, _ := m.portsDocument(78)
 	body := ansi.Strip(strings.Join(doc.lines, "\n"))
-	if !strings.Contains(body, socket) || hasAction(m.targets, "ports.unix") || m.ports.field("ports.unix") != nil {
-		t.Fatalf("local socket missing or editable: %s", body)
+	if strings.Contains(body, socket) || strings.Contains(body, m.tr("access.controlSocket")) {
+		t.Fatal("external control editor exposed the private management socket")
 	}
 	m.ports.field("ports.address").SetValue("")
 	m.layout()
