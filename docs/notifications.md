@@ -43,4 +43,4 @@
 
 订阅地址为空、格式不正确等局部校验紧贴 Profiles 输入框显示，保留输入，修改或离页后清除。来源和地址编辑弹窗在提交前校验，错误继续留在弹窗中。下载、校验和保存等异步失败进入全局通知，切换页面后仍可查看原因。不会为了自动关闭 Toast 而给所有页面添加重复错误面板。
 
-验证入口见 [verification.md](verification.md)，真实终端场景由 `scripts/theme-pty.py` 的通知检查覆盖。
+在 Linux 上为 `scripts/theme-pty.py` 提供本地 Mihomo 路径，并加上 `--notifications-only`，即可在隔离实例中验证通知。[主题 PTY 用法](theme-mariana.md#验证与页面预览)

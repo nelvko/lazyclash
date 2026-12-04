@@ -1,5 +1,7 @@
 # lazyclash 工程质量审计 · 2026-11-26
 
+> 本文归档了 2026 年 11 月 26 日工作树的发现。当前验证入口见[验证指南](../verification.md)。
+
 **建议优先修三处会改变用户结果的错误。** 同一份订阅经过配置构建后，真实 Mihomo 向另一台 DNS 服务器发出了查询。两个成功的设置操作可以相互覆盖用户未指定的端口。配置恢复日志发布后的单次目录同步失败，则会让下一次管理操作因缺少候选代而中止。下文分别给出触发顺序、证据、影响和验收条件。
 
 本轮列出 **3 项高、11 项中、5 项低**。高表示正常输入产生静默的配置或运行结果错误，或一次故障即可使安装脱离自动恢复。中表示有条件的正确性、可用性、交互性能或验证问题。低表示影响局限、有直接绕行办法，或文档与实现不一致。编号同时用于实施路线图。[关键问题的复现附录](engineering-quality-audit-2026-11-26-repro.md)
@@ -8,7 +10,7 @@
 
 - 基线为北京时间 11:24:32、HEAD `584354a6a6c46dac04397afab93f06fbeab1e6f1` 上的**实际工作树**，包括 93 项已修改或未跟踪的路径，当时暂存区为空。主模块含 230 个实现 Go 文件、288 个测试 Go 文件，分别为 43,193 和 60,200 行，含注释和空行，排除第三方副本。检查范围还包括安装与打包脚本、PTY 和 Linux 验证入口、双语资源、文档及被替换的 Ultraviolet 依赖。
 - 三个子代理分别检查生命周期与存储、CLI/TUI、内核和下载。我交叉检查了关键代码、Shell Integration、测试运行器、覆盖率及外部实现。实验使用独立目录、回环 fixture、编译期 Go overlay 或真实独立 Mihomo。磁盘同步故障和特定 systemd 失败由受控替身注入。性能数据来自 Apple M4 Pro、Go 1.27.1，表示相应函数的工作量；表中的 MB 是累计分配，MiB 是二进制大小。
-- 审计期间其他会话继续修改工作树。11:28:48 又冻结了一份源码并复跑验证，单列已获修正的问题。以下位置按第一份快照的行号和函数名给出。两份源码的汇总 SHA-256 分别为 `465facd6b970ae80c422f51ea18cb96e9b76d44862a1caa3c97bb885cdab8fa8` 和 `08733d969fe0d5245a12213757b8c1ad2229a97487704a86c7d7ae78e890e04a`，计算范围是 `internal/`、`scripts/`、`third_party/`（排除 Python 缓存）及根目录的 `main.go`、`Makefile`、`go.mod`、`go.sum`。本地证据目录保留两份指纹清单，并提供可直接解压以复跑附录的第一份源码。[冻结源码包](../.test-artifacts/engineering-audit-2026-11-26/source-baseline.tar.gz) · [本机审计证据](../.test-artifacts/engineering-audit-2026-11-26/)
+- 审计期间其他会话继续修改工作树。11:28:48 又冻结了一份源码并复跑验证，单列已获修正的问题。以下位置按第一份快照的行号和函数名给出。两份源码的汇总 SHA-256 分别为 `465facd6b970ae80c422f51ea18cb96e9b76d44862a1caa3c97bb885cdab8fa8` 和 `08733d969fe0d5245a12213757b8c1ad2229a97487704a86c7d7ae78e890e04a`，计算范围是 `internal/`、`scripts/`、`third_party/`（排除 Python 缓存）及根目录的 `main.go`、`Makefile`、`go.mod`、`go.sum`。本地证据目录保留两份指纹清单，并提供可直接解压以复跑附录的第一份源码。冻结源码包（`.test-artifacts/engineering-audit-2026-11-26/source-baseline.tar.gz`） · 本机审计证据（`.test-artifacts/engineering-audit-2026-11-26/`）
 
 ## 高优先级
 
@@ -176,4 +178,4 @@
 | 4　减少空闲与重绘成本 | 先修每秒发生的 F10，再按工作负载选择 F11 连接页、F12 日志页、F13 代理结果。沿用本文相同数据和尺寸做改前改后对照。 | 稳定心跳避免重复完整 hash；屏外行数增加不再引起等比例的布局分配；单条日志可复用旧排版；无关事件不再扫描已测速大组。复跑既有控制、搜索、暂停、缩放和取消测试。 |
 | 5　完成发布前验收 | 独立修 F17 版本文本和 F19 文档；在专用空闲端口环境运行全生命周期与 host TUN 双作用域脚本，再做 Linux/amd64 原生抽验。 | 发布记录分列宿主单测、定向 race、真实内核、两种服务作用域、PTY 和实际 CPU 架构；保留脚本失败或跳过项。 |
 
-[复现附录](engineering-quality-audit-2026-11-26-repro.md) 中的实验可在对应源码 checkout 重建。本机忽略目录另存经核对的命令输出、主要夹具、基准及首次冻结的源码；它们不随审计文档提交。[测试与构建结果](../.test-artifacts/engineering-audit-2026-11-26/validation/) · [应用生命周期证据](../.test-artifacts/engineering-audit-2026-11-26/lifecycle/) · [DNS、下载与连接资源证据](../.test-artifacts/engineering-audit-2026-11-26/core/) · [CLI/TUI 实验](../.test-artifacts/engineering-audit-2026-11-26/ui/) · [Shell 实验](../.test-artifacts/engineering-audit-2026-11-26/shell/)
+[复现附录](engineering-quality-audit-2026-11-26-repro.md) 中的实验可在对应源码 checkout 重建。本机忽略目录另存经核对的命令输出、主要夹具、基准及首次冻结的源码；它们不随审计文档提交。测试与构建结果（`.test-artifacts/engineering-audit-2026-11-26/validation/`） · 应用生命周期证据（`.test-artifacts/engineering-audit-2026-11-26/lifecycle/`） · DNS、下载与连接资源证据（`.test-artifacts/engineering-audit-2026-11-26/core/`） · CLI/TUI 实验（`.test-artifacts/engineering-audit-2026-11-26/ui/`） · Shell 实验（`.test-artifacts/engineering-audit-2026-11-26/shell/`）

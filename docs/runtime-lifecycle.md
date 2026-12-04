@@ -19,7 +19,7 @@ sudo /usr/local/bin/lazyclash start
 sudo /usr/local/bin/lazyclash status
 ```
 
-安装只发布内核、默认配置与托管定义，保持停止，不 enable、不修改 linger。systemd 普通用户的 Start/Restart/Enable 要求 user manager 可用且 linger 已明确启用；root 通过系统 manager 操作，不依赖用户 bus 或 linger。内置托管从停止状态手动启动。systemd 设置页的开机自启开关只改变当前 unit 的自启动，不启动或停止现有进程。
+首次安装发布内核、默认配置和托管定义，内核保持停止。systemd 用户服务启动、重启和启用自启前需明确配置 linger。root 的系统服务通过系统 manager 操作，内置托管从停止状态手动启动。systemd 设置页的开机自启开关只改变当前 unit 的自启设置。
 
 手动 Stop 保持当前服务停止，直到显式 Start 或已启用的服务在下次 manager/机器启动时运行；希望开机后也停止时同时 Disable。用户实例使用 `$XDG_DATA_HOME/lazyclash` 或 `~/.local/share/lazyclash`，root 默认 `/var/lib/lazyclash/<service-name>`。自定义实例需同时隔离数据、unit 与端口，不能通过同名或 sudo 推断其他实例归属。[loginctl](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
 
@@ -28,7 +28,7 @@ systemd unit 使用 `Restart=on-failure`、两秒重试、60 秒内最多五次�
 ## 状态与管理事务
 
 - **期望状态**：`runtime-state.json` 绑定安装 ID 与服务名，记录运行意图、自启动偏好及最近操作状态。缺少可信记录时为 unknown，不从一次观察伪造意图。
-- **实际状态**：托管后端提供 ActiveState/SubState/PID、退出结果和重启次数。内置后端另外报告监护 PID，systemd 提供自启动状态；认证 Mihomo API 提供运行版本、模式、TUN 和代理组。保存的配置与当前运行值分开显示，差异报告为 Drift 或 TUN 状态异常。
+- **实际状态**来自托管后端的进程状态、PID、退出结果和重启次数。内置后端另外报告监护 PID，systemd 报告自启状态。应用通过实例私有 Unix socket 核对内核 PID 后，读取运行版本、模式、TUN 和代理组。保存的策略和实际值不同时，界面显示对应差异。
 - **操作结果**：启动先检查归属、配置、端口和当前作用域条件，保存意图并提交 job，再等待进程、API 与代理监听就绪。job 被接受不代表业务成功；观察被取消不撤回已托管进程。
 
 配置、内核与 TUN 变更在应用锁和持久 journal 下执行。普通错误或取消尽力恢复旧配置、权限与先前运行状态，失败保留记录并明确报告。进程强制终止后，下次应用调用才核对并恢复遗留 journal；没有脱离客户端的事务执行器承诺立即完成未结束的管理操作。两种后端对已启动内核的监督和退出钩子均可独立运行。
@@ -53,19 +53,12 @@ system unit 的 `ExecStartPre`、`ExecStartPost`、`ExecStopPost` 调用受保�
 
 同一实例的所有订阅共用 Mihomo 的运行目录 `installation/runtime`。启用选择缓存时，如果另一份订阅中有同名策略组，而且组内仍有已保存的节点，Mihomo 可能恢复这个选择。[Mihomo 缓存配置](https://wiki.metacubex.one/en/config/general/#cache)
 
-在订阅页导入、更新或选用 Profile。首次导入自动选用，随后导入保留当前选择。切换配置优先热加载，需更换 GEO 来源或活动库时受控重启。内核原本停止时保持停止。更新当前订阅时，有效配置发生变化会自动重载，失败会保留原有内容和运行配置。卸载前在内核管理中关闭开机自启，再运行 `lazyclash stop` 和 `lazyclash uninstall`。卸载会保留用户订阅和偏好。
+首次导入会自动选用，内核已停止时保持停止。后续导入和刷新其他订阅只更新资料库。切换订阅优先在原进程热加载，需要更换 GEO 来源或数据库时受控重启。刷新当前订阅时，下载或校验失败会保留旧记录。校验成功后先保存新内容，再更新运行配置。有效配置变化时，运行中的实例热加载，替换活动 GeoData 时受控重启。运行更新失败会尝试恢复上一运行代，资料库保留新版，再次刷新可重试。已停止的实例准备下次启动配置。[订阅设计](subscription-design.md)
+
+卸载前，已启用 systemd 自启的实例需先在内核管理中关闭自启。运行 `lazyclash stop` 和 `lazyclash uninstall` 可以卸载内核并保留订阅及偏好。
 
 在 Dash 或 Nushell 中使用手动终端代理后，可从概览复制恢复命令，在同一终端恢复原值。内核停止后仍可恢复。
 
-## 可重复验收
+## 运行验证
 
-```sh
-make check
-make race
-make package VERSION=dev
-./scripts/verify-linux.sh YOUR_DEDICATED_VM
-./scripts/e2e.sh YOUR_DEDICATED_VM --download-method environment
-./scripts/service-scopes-e2e.sh YOUR_DEDICATED_VM /absolute/packaged/lazyclash /absolute/vm/mihomo
-```
-
-普通用户代理、root 系统部署与 host TUN 使用各自的真实测试入口，隔离数据目录、服务名和端口，检查并清理自有资源。双作用域完整验收仍需真实 Mihomo、设备、IPv4/IPv6 路由、DNS、失败恢复与 Stop 清理，当前运行进度和已通过范围见 [验证记录](verification.md)。SSH 最后会话注销、机器重启和其他平台分别验证；PTY SIGHUP、linger 检查、单元测试或交叉编译均不能代替这些结论。
+Linux 全包、systemd 用户服务、双作用域 host TUN 和内置托管分别使用隔离的实例验证。具体入口、参数和 Mihomo 依赖见[验证说明](verification.md)。

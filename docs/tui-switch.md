@@ -44,6 +44,4 @@ python3 scripts/switch-pty.py --keep-artifacts --output .test-artifacts/switch/p
 
 PTY 夹具同时展示滑块与状态文字，覆盖键盘、鼠标、失败回读、重复输入、过期结果以及不同终端宽度与颜色模式。[真实终端测试](../scripts/switch-pty.py)
 
-中文和英文的真彩色、256 色和无色 PTY 均验证了设置页在 160×45 和 80×24 下的开关操作。模拟底部提示栏保存失败时，底栏仍然可见；重试成功后才隐藏。独立组件夹具另覆盖 40×16 缩放和恢复。[设置页](../.test-artifacts/switch-variants/settings-focused/20261127-172337-dc625e/zh-Hans/truecolor/settings-switches-160x45.png) · [保存中](../.test-artifacts/switch-variants/settings-focused/20261127-172337-dc625e/zh-Hans/truecolor/preference-save-pending.png) · [40×16 组件](../.test-artifacts/switch-variants/component/20261127-172027-3e9c1d/zh-Hans/truecolor/switch-40x16.png)
-
-专用 Linux VM 上的真实 Mihomo 和 systemd 验证了点击启动、键盘停止、端口冲突后的状态回读和外部启停同步。[概览 80×24](../.test-artifacts/switch-variants/overview/20261127-172027-2a267d/zh-Hans/truecolor/running/overview-80x24.png) · [服务验证记录](../.test-artifacts/switch-variants/linux-service/result.json)
+运行实际内核的启停、端口冲突与状态回读场景见[验证说明](verification.md)。

@@ -19,7 +19,7 @@ lazyclash 在 Linux 上提供两个独立作用域：普通用户管理自己的
 
 默认服务名均为 `lazyclash-mihomo`。同名 user/system unit 属于不同 manager，各用自己的配置、密钥、安装记录和 `installation/runtime/control.sock`。运行目录由内核账户持有，权限为 `0700`。root 可进入系统实例的运行目录，同一 UID 的进程可进入对应的用户实例目录。CLI 和 TUI 会通过 Unix 对端凭据核对连接来自本实例的内核主进程。并存实例仍需为代理和显式启用的外部控制分配各自的监听端口。发现端口占用时会报告并保留其他实例。
 
-systemd 后端会确认当前 scope 的管理器可访问，`SystemState=degraded` 不会阻止安装。属性查询读取带名称的输出，不依赖 `--value`；服务名必须明确返回 `LoadState=not-found` 才视为空闲。系统管理器连接失败不会提示用户会话或 `XDG_RUNTIME_DIR`。这些查询已修正旧版工具的选项问题，但 systemd 219 的完整安装、unit 与生命周期尚未实测，版本范围及实际验证见 [验证说明](verification.md)。
+systemd 后端确认当前作用域的管理器可访问，并读取具名属性。`SystemState=degraded` 仍可安装，只有服务名明确返回 `LoadState=not-found` 时才视为空闲。
 
 普通用户可用 `LAZYCLASH_HOME` 和 `LAZYCLASH_SERVICE` 隔离实例。root 忽略这两个用户环境变量，也不根据 `SUDO_USER` 选择数据。发行程序的系统实例使用 `/var/lib/lazyclash/lazyclash-mihomo`。自定义系统路径必须位于受保护、服务账号可遍历的目录下，祖先须 root 所有且不可由其他账号改写。`/tmp`、`/var/tmp`、`/home`、`/root`、`/run/user` 及其子目录会被 unit 文件系统沙箱隐藏，因此明确禁止；请使用 `/var/lib/lazyclash` 下的独立目录。符号链接或不安全的现存文件也会被拒绝。
 
@@ -39,7 +39,7 @@ sudo /usr/local/bin/lazyclash status
 sudo /usr/local/bin/lazyclash start
 ```
 
-TUI 的系统环境卡显示 system scope、已保存 TUN 状态和主机范围。开启弹窗说明路由、DNS 及其他用户和服务的影响，默认选择取消。普通用户实例显示只读的「虚拟网卡 · 需系统实例」，可从设置页查看独立系统实例的说明。
+系统实例在概览「网络设置」中提供主机 TUN 开关，设置页可查看已保存策略和实际状态。开启时弹窗说明路由、DNS 以及对其他用户和服务的影响，默认聚焦取消。普通用户实例显示只读的「虚拟网卡 · 需系统实例」，可从设置页查看独立系统实例的说明。
 
 ## 系统部署与执行权限
 
@@ -73,4 +73,4 @@ CLI/TUI 直接调用共享应用用例，安装、更新、配置和 TUN 变更�
 
 `make package VERSION=dev` 在 `bin/packages/` 生成 Linux/amd64、Linux/arm64 的发行归档与 SHA256SUMS。每个归档包含 lazyclash 程序、当前用户安装脚本 `install.sh` 和 README。Mihomo 由安装用例下载或从明确选择的本地文件安装。
 
-本轮已通过宿主 check/race、Linux 全包测试、root 身份/数据权限回归，以及打包产物的双作用域、真实 TUN HTTP/DNS、崩溃恢复、损坏配置停止清理和显式交接端到端验收。root TUI 在 120×36、80×24 验证确认与默认取消，120×36 另实际确认启用 TUN。实际结果与限制统一记录在 [验证说明](verification.md)。执行入口为 `scripts/service-scopes-e2e.sh VM /absolute/packaged/lazyclash /absolute/vm/mihomo`，使用隔离目录、专用 unit 和受控网络 fixture。SSH 最后会话注销、机器重启及未实测平台分别验收，不能用编译或配置校验推断通过。
+双作用域验收使用 `scripts/service-scopes-e2e.sh VM /absolute/packaged/lazyclash /absolute/vm/mihomo`。测试在专用 VM 中隔离目录、服务名和端口，验证真实 TUN 的 HTTP/DNS、异常恢复和停止清理。内置托管另有 Linux 验收入口。[验证说明](verification.md)

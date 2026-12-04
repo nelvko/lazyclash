@@ -26,7 +26,6 @@ Linux 上把 Redirect 端口交给 mixed 或 SOCKS 时，其他进程的 IPv6 �
 
 使用终端代理集成时，由当前交互 Shell 同步新端口。手动模式可在概览的终端代理项复制使用实际端口的应用命令或代理地址。[Shell 集成](shell-integration.md)
 
-
 ## 验证入口
 
 在支持非特权用户命名空间的 Linux 上，可用真实 Mihomo 复测 IPv4/IPv6 端口交接。将同版 `lazyclash-fixture` 放在 `lazyclash` 旁，在仓库根目录运行以下命令。脚本在临时网络命名空间内验证切换和回滚。
@@ -35,8 +34,10 @@ Linux 上把 Redirect 端口交给 mixed 或 SOCKS 时，其他进程的 IPv6 �
 python3 scripts/redir-handoff-e2e.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO"
 ```
 
-- `make check`、`make race`、`make build`：普通测试和构建，不创建 VM、不安装服务。
-- `scripts/verify-linux.sh VM`：在显式选择的 Linux VM 中执行测试二进制。
-- `scripts/e2e.sh VM --download-method environment`：使用独立临时目录和随机服务，验证真实 Mihomo 与 systemd，包含 runtime-settings PTY 场景；所有监听先检查冲突，结束后清理。
+在开发机运行端口配置、冲突和回滚的定向测试。
 
-新增端口 E2E 会动态寻找并跟踪测试端口，分别验证 TCP/UDP 冲突、运行与停止状态、原始 profile 和控制密钥保留、profile 应用、Shell 导出及 TUI 各主要控制 API 页面的重新连接。该入口不读取开发者现有代理配置。
+```sh
+./scripts/project-go test ./internal/app ./internal/tui -run 'RuntimeSettings|RuntimePorts|TestOccupiedDefaultPorts' -count=1
+```
+
+真实 Mihomo 与 systemd 用户实例的端口场景由 `scripts/e2e.sh VM --download-method environment` 运行。`VM` 为专用 OrbStack Linux VM 名称。脚本在隔离实例中检查代理监听热应用、外部控制重启、TCP/UDP 冲突、停止时保存、订阅与密钥保留，以及控制 API 和代理监听的连通性。[验证说明](verification.md)

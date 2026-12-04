@@ -15,9 +15,9 @@ lazyclash is a Go 1.26+ Mihomo proxy manager with a TUI-first interface.
 - `make build`: build `bin/lazyclash`; `go run .`: run locally.
 - `make package VERSION=dev`: produce Linux amd64/arm64 archives and SHA256SUMS in `bin/packages/`.
 - `make test`: run all Go tests.
-- `make check`: run Go tests and `go vet ./...`.
+- `make check`: run tests and vet for the main module and the pinned Ultraviolet dependency.
 - `make race`: run tests with the race detector.
-- `python3 -m unittest discover -s scripts -p 'test_*.py'`: test terminal-screen parsing.
+- `python3 -m unittest discover -s scripts -p 'test_*.py'`: test terminal-screen parsing, download auditing, build caching, and test artifact retention.
 - `./scripts/dev.sh VM_NAME`: enter an existing dedicated OrbStack Linux VM; each `lazyclash` invocation cross-builds the latest code on macOS before running.
 
 ## Coding Style & Naming Conventions

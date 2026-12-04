@@ -1,6 +1,6 @@
 # Mihomo 版本检查与升级
 
-当前支持 Linux/systemd 用户和系统服务中的 Mihomo，下载平台为 arm64 与 amd64。安装、只读检查、确认升级分别是独立用例；CLI 与 TUI 都直接调用 `internal/app`，不互相启动命令。
+在 Linux/arm64 和 Linux/amd64 上，普通用户管理用户实例，root 管理系统实例。首次安装根据宿主机选择 systemd 或内置托管，升级沿用该实例已绑定的管理器。安装、只读检查、确认升级分别是独立用例；CLI 与 TUI 都直接调用 `internal/app`，不互相启动命令。
 
 ## 使用
 
@@ -27,7 +27,7 @@ lazyclash upgrade --yes --download-method environment
 
 ### 在线首装的 GeoData
 
-首次在线安装先安装内核与 systemd 服务，再沿用本次下载方式准备以下四份官方数据库。
+首次在线安装先部署内核和实例的托管定义，再沿用本次下载方式准备以下四份官方数据库。
 
 | `geox-url` 项 | 本地文件 | 用途 |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ lazyclash upgrade --yes --download-method environment
 
 ## 查询与比较
 
-检查请求以下官方文本地址，统一使用直连、使用环境代理或 GitHub 加速中的一种。加速方式为版本文本和安装包的完整 URL 添加同一个 HTTP(S) 前缀；直连与加速均忽略环境代理，没有静默回退。安装和升级也不请求 GitHub Release API。
+检查从下列官方地址读取版本文本。下载设置支持直连、环境代理、指定代理和 GitHub 加速。CLI 可用 `--download-method proxy --download-proxy URL` 指定代理。GitHub 加速为版本文本和安装包的完整 URL 添加同一个 HTTP(S) 前缀。直连与加速均忽略环境代理，失败时报告当前方式的错误。
 
 - 正式版：<https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt>
 - Alpha：<https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/version.txt>
@@ -74,10 +74,10 @@ lazyclash upgrade --yes --download-method environment
 2. 按确定标签及现有设备能力选择构造 `https://github.com/MetaCubeX/mihomo/releases/download/{version}/{asset}`。使用不超过 4 KiB 的 Range 请求探测候选；仅 HTTP 404/410 尝试下一个兼容构建，其他错误直接失败。HTTP 总长度已知时保存在安装计划中，未知时允许继续并按压缩包上限预留磁盘。
 3. 复用现有下载管线：5 分钟网络超时、64 MiB 压缩包与 128 MiB 二进制上限、HTTP 长度一致性、gzip 完整解压及 CRC、最小执行权限、同步暂存文件、执行 `-v` 精确核对目标。用户下载为 0700；系统下载保持 root 所有、服务组 0750，版本与配置检查均降至专用服务账号。HTTPS 证书验证保持开启，临时目录位于数据目录中，与发布路径同文件系统。没有上游预期摘要或独立签名验证；响应长度、gzip CRC 及执行版本检查都不能代替它们。
 4. 使用新内核验证现有配置；hard link 保留旧 inode，写入包含双方摘要、旧/新代际和原运行状态的 `core-pending.json` 并同步目录；随后 rename 原子发布二进制、切换配置代际。旧进程的二进制从不被原地写入。
-5. 原先运行时，通过验证所属关系的 systemd unit 执行 restart，等待服务 active、认证 API 与 mixed 监听就绪，并核对实际运行版本。原先停止时只安排下次启动使用新版本。
-6. 上述步骤成功后才持久化 committed，再清理备份与 journal。失败或取消使用独立的有界清理上下文恢复旧文件、代际和原运行状态。恢复旧服务前对已确认所属的 unit 执行 `reset-failed`，避免新版本反复崩溃触发的 start-limit 阻止旧版本启动；恢复后也核对实际版本。恢复启动失败会组合报告原错误和恢复错误，并保留 journal/备份供下一次恢复，避免把失败当成功。
+5. 原先运行时，通过绑定的管理器验证实例归属并重启，等待服务进入 active、私有控制 API 和已配置的监听就绪，再核对实际运行版本。原先停止时只安排下次启动使用新版本。
+6. 上述步骤成功后才持久化 committed，再清理备份与 journal。失败或取消使用独立的有界清理上下文恢复旧文件、代际和原运行状态。systemd 实例恢复旧服务前对已确认所属的 unit 执行 `reset-failed`，避免新版本反复崩溃触发的 start-limit 阻止旧版本启动；恢复后也核对实际版本。恢复启动失败会组合报告原错误和恢复错误，并保留 journal/备份供下一次恢复，避免把失败当成功。
 
-进程被强行终止时，未提交事务在下一次会触发恢复的应用调用中回滚。只读检查本身不触发恢复。显式 Stop 的持久标记优先，恢复不会越过用户停止意图重启。恢复前核对文件/代际摘要和 unit 所属关系，发现用户修改则保留现场并报错。没有常驻恢复进程；机器断电或客户端被 SIGKILL 后无法承诺立即恢复服务。
+进程被强行终止时，未提交事务在下一次会触发恢复的应用调用中回滚。只读检查本身不触发恢复。显式 Stop 的持久标记优先，恢复不会越过用户停止意图重启。恢复前核对文件与代际摘要及实例归属，发现用户修改则保留现场并报错。没有常驻恢复进程；机器断电或客户端被 SIGKILL 后无法承诺立即恢复服务。
 
 ## 上游依据与取舍（2026-11-03）
 
@@ -92,5 +92,3 @@ lazyclash upgrade --yes --download-method environment
 参考 [Clash Verge Rev v2.5.9 core_upgrade.rs](https://github.com/clash-verge-rev/clash-verge-rev/blob/v2.5.9/src-tauri/src/feat/core_upgrade.rs) 的版本文本、资源命名、有限下载和执行版本验证策略。本项目保留已有 CPU 能力选择、独立只读检查、明确确认升级、文件锁、下载器、安装记录和恢复日志。Verge 的构建脚本随 Tauri sidecar 打包内核与应用内升级属于不同链路；本次没有为 lazyclash 内置内核，也没有引入 Tauri 应用更新签名。
 
 安装后计算的本地 SHA256 只用于后续文件修改检测、事务保护与恢复材料身份核对，不作为独立的上游真实性证明。gzip CRC 检查传输/压缩内容的自洽性，`-v` 检查可执行文件自报的版本；不将它们描述为官方摘要或签名校验。
-
-未来扩展记录在 [TODO](../TODO.md)，没有为未支持的平台或其他内核增加空接口。
