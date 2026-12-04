@@ -25,10 +25,12 @@ func (b *profileBackend) Apply(context.Context, string) error {
 	return nil
 }
 
-func finishProfileJob(t *testing.T, m Model, cmd tea.Cmd) Model {
+func profileJobMessage(t *testing.T, cmd tea.Cmd) tea.Msg {
 	t.Helper()
-	batch := commandBatch(t, cmd)
-	msg := batch[0]()
+	if cmd == nil {
+		t.Fatal("missing profile command")
+	}
+	msg := cmd()
 	// Update may batch an operation together with runtime or notification
 	// subscriptions. Run the operation through those wrappers before updating
 	// the model; a BatchMsg itself does not execute any backend work.
@@ -42,10 +44,22 @@ func finishProfileJob(t *testing.T, m Model, cmd tea.Cmd) Model {
 		}
 		msg = nested[0]()
 	}
-	if _, ok := msg.(resultMsg); !ok {
+	return msg
+}
+
+func profileJobResult(t *testing.T, cmd tea.Cmd) resultMsg {
+	t.Helper()
+	msg := profileJobMessage(t, cmd)
+	result, ok := msg.(resultMsg)
+	if !ok {
 		t.Fatalf("profile operation produced %T instead of a result", msg)
 	}
-	m, _ = update(m, msg)
+	return result
+}
+
+func finishProfileJob(t *testing.T, m Model, cmd tea.Cmd) Model {
+	t.Helper()
+	m, _ = update(m, profileJobResult(t, cmd))
 	return m
 }
 
@@ -125,51 +139,23 @@ func TestProfileToolbarKeepsSourceForRetryAndClearsItAfterSuccess(t *testing.T) 
 	}
 }
 
-func TestProfileImportFeedbackUsesObservedInstallation(t *testing.T) {
-	for _, installed := range []bool{false, true} {
-		b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
-		m := ready(b)
-		m.page = "profiles"
-		b.createProfile = func(context.Context, app.ProfileDraft) error {
-			b.snapshot.Installed = installed
+func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
+	for _, form := range []bool{false, true} {
+		saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "first", Name: "Work", Description: "Example"}, AutoActivate: true}
+		b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "default"}, saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) {
+			return saved, nil
+		}}
+		calls := 0
+		b.activateFirst = func(_ context.Context, got app.ProfileSaveResult) error {
+			calls++
+			if got != saved {
+				t.Fatal("activation lost the saved profile receipt")
+			}
+			b.snapshot.Applied, b.snapshot.Profiles = saved.ID, []string{saved.ID}
+			b.snapshot.ProfileDetails = []app.ProfileInfo{saved.ProfileInfo}
+			b.snapshot.Service = service.Status{State: "inactive"}
 			return nil
 		}
-		cmd := m.beginProfileImport(app.ProfileDraft{Name: "Work", Address: "/tmp/work.yaml"}, "profile.add", m.tr("profiles.fetching"))
-		m = finishProfileJob(t, m, cmd)
-		key := "feedback.profile_install_to_use"
-		if installed {
-			key = "feedback.profile_ready_to_use"
-		}
-		if want := m.tr(key, m.tr("feedback.profile_created", "Work")); m.message != want {
-			t.Errorf("installed=%t: import message = %q, want %q", installed, m.message, want)
-		}
-	}
-}
-
-func TestFirstImportConfirmsSelectionForNextStart(t *testing.T) {
-	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
-	m := ready(b)
-	m.page = "profiles"
-	b.importProfile = func(context.Context, app.ProfileDraft) (app.ProfileImportResult, error) {
-		b.snapshot.Applied, b.snapshot.AppliedName = "first-id", "Work"
-		b.snapshot.Service = service.Status{State: "inactive"}
-		b.snapshot.ProfileDetails = []app.ProfileInfo{{ID: "first-id", Name: "Work"}}
-		return app.ProfileImportResult{ID: "first-id", Name: "Work", Selected: true}, nil
-	}
-	m.profilesUI.url.SetValue("/tmp/work.yaml")
-	cmd := m.beginProfileURLImport()
-	m = finishProfileJob(t, m, cmd)
-	want := m.tr("feedback.selected", "Work") + "\n" + m.tr("feedback.next_start")
-	if m.message != want || m.profilesUI.url.Value() != "" {
-		t.Fatalf("first import message = %q, source = %q", m.message, m.profilesUI.url.Value())
-	}
-}
-
-func TestSavedFirstImportClearsDraftWhenSelectionFails(t *testing.T) {
-	for _, form := range []bool{false, true} {
-		b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, importProfile: func(context.Context, app.ProfileDraft) (app.ProfileImportResult, error) {
-			return app.ProfileImportResult{Name: "Work"}, diagnostic.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved: %w", "Work", context.Canceled)
-		}}
 		m := ready(b)
 		m.page = "profiles"
 		var cmd tea.Cmd
@@ -181,24 +167,136 @@ func TestSavedFirstImportClearsDraftWhenSelectionFails(t *testing.T) {
 			m.profilesUI.url.SetValue("/tmp/work.yaml")
 			cmd = m.beginProfileURLImport()
 		}
+		result := profileJobResult(t, cmd)
+		oldGeneration := m.statusGeneration
+		m, cmd = update(m, result)
+		if calls != 0 || !m.busy || m.form != "" || m.profilesUI.url.Value() != "" ||
+			len(m.snapshot.ProfileDetails) != 1 || m.snapshot.ProfileDetails[0] != saved.ProfileInfo || m.snapshot.Applied != "default" {
+			t.Fatalf("form=%t: saved card missing or activation shown prematurely", form)
+		}
+		items := m.notification.items
+		if len(items) != 2 || items[0].Kind != "done" || items[0].Message != m.tr("feedback.profile_created", saved.Name) ||
+			items[1].Kind != "working" || items[1].Message != m.tr("profiles.activating", saved.Name) || items[0].Operation == items[1].Operation {
+			t.Fatalf("form=%t: missing independent save/activation feedback: %+v", form, items)
+		}
+		// Late arrivals from the save or an earlier full read cannot remove the card or restart activation.
+		m, _ = update(m, result)
+		m, _ = update(m, coreStatusMsg{generation: oldGeneration, snapshot: b.snapshot})
+		if len(m.snapshot.ProfileDetails) != 1 || m.snapshot.Profiles[0] != saved.ID {
+			t.Fatal("late result changed the saved card")
+		}
 		m = finishProfileJob(t, m, cmd)
-		if m.form != "" || m.profilesUI.url.Value() != "" || !m.notification.critical || !strings.Contains(m.failure, "Work") {
-			t.Fatalf("form=%v: saved import remained editable or failure was hidden: %q, %q, %q", form, m.form, m.profilesUI.url.Value(), m.failure)
+		want := m.tr("feedback.selected", saved.Name) + "\n" + m.tr("feedback.next_start")
+		if calls != 1 || m.busy || len(m.notification.items) != 2 || m.notification.items[1].Kind != "done" || m.message != want {
+			t.Fatalf("form=%t: first activation feedback = %q, notifications = %+v", form, m.message, m.notification.items)
 		}
 	}
 }
 
-func TestFirstImportFeedbackObservesAConcurrentSelection(t *testing.T) {
-	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
+func TestCommittedImportDoesNotStartCanceledOrUnrequestedActivation(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "saved", Name: "Work"}, AutoActivate: canceled}
+		b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) {
+			return saved, nil
+		}}
+		m := ready(b)
+		m.profilesUI.url.SetValue("/tmp/work.yaml")
+		cmd := m.beginProfileURLImport()
+		result := profileJobResult(t, cmd)
+		if canceled {
+			m.cancelTask(false) // The write has committed but its message has not yet arrived.
+		}
+		m, _ = update(m, result)
+		m, _ = update(m, result)
+		want := m.tr("feedback.profile_created", saved.Name)
+		if canceled {
+			want += "\n" + m.tr("profiles.activation_canceled")
+		}
+		if m.busy || len(m.snapshot.Profiles) != 1 || m.snapshot.Profiles[0] != saved.ID || m.profilesUI.url.Value() != "" ||
+			len(m.notification.items) != 1 || m.notification.items[0].Message != want {
+			t.Fatalf("canceled=%t: lost saved outcome or started activation", canceled)
+		}
+	}
+}
+
+func TestSavedProfileRefreshFailureKeepsReceiptAndIndependentFeedback(t *testing.T) {
+	saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "work", Name: "New name", Origin: "new.example"}}
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: []string{saved.ID}, ProfileDetails: profileFixtures(saved.ID)},
+		saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) { return saved, nil }}
 	m := ready(b)
 	m.page = "profiles"
-	b.importProfile = func(context.Context, app.ProfileDraft) (app.ProfileImportResult, error) {
-		b.snapshot.Applied = "other"
-		b.snapshot.ProfileDetails = []app.ProfileInfo{{ID: "other", Name: "Other"}}
-		return app.ProfileImportResult{ID: "first", Name: "Work", Selected: true}, nil
+	m.openProfileCreate()
+	m.profileCreate.source.SetValue("/tmp/work.yaml")
+	cmd := m.submitProfileCreate()
+	b.snapshotErr = errors.New("snapshot read interrupted")
+	m, cmd = update(m, profileJobResult(t, cmd))
+	if m.busy || m.form != "" || len(m.snapshot.Profiles) != 1 || len(m.snapshot.ProfileDetails) != 1 ||
+		m.snapshot.ProfileDetails[0] != saved.ProfileInfo || len(m.snapshot.UnvalidatedProfiles) != 1 || m.snapshot.UnvalidatedProfiles[0] != saved.ID {
+		t.Fatal("the saved receipt did not immediately replace the obsolete card")
 	}
+	failedRead := profileJobMessage(t, cmd)
+	m, _ = update(m, failedRead)
+	if !m.snapshotStale || len(m.notification.items) != 2 || m.notification.items[0].Kind != "done" || m.notification.items[0].Message != m.tr("feedback.profile_created", saved.Name) ||
+		m.notification.items[1].Kind != "error" || !m.notification.items[1].Critical || !strings.Contains(m.notification.items[1].Details, b.snapshotErr.Error()) {
+		t.Fatalf("save and subsequent observation failure = %+v; stale = %v", m.notification.items, m.snapshotStale)
+	}
+	b.snapshotErr = nil
+	b.snapshot.ProfileDetails[0] = saved.ProfileInfo
+	cmd = m.refreshCoreStatus()
+	m, _ = update(m, profileJobMessage(t, cmd))
+	m, _ = update(m, failedRead)
+	if m.snapshotStale || len(m.notification.items) != 1 || m.notification.items[0].Kind != "done" || m.snapshot.ProfileDetails[0] != saved.ProfileInfo {
+		t.Fatal("recovered observation did not clear its own error or was overwritten by its stale predecessor")
+	}
+}
+
+func TestFailedFirstActivationKeepsSavedProfileAvailable(t *testing.T) {
+	saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "first", Name: "Work"}, AutoActivate: true}
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "default"}, saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) {
+		return saved, nil
+	}}
+	b.activateFirst = func(ctx context.Context, _ app.ProfileSaveResult) error {
+		b.snapshot.Profiles = []string{saved.ID}
+		b.snapshot.ProfileDetails = []app.ProfileInfo{saved.ProfileInfo}
+		return diagnostic.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed. If it is not selected, choose Use to retry: %w", saved.Name, ctx.Err())
+	}
+	m := ready(b)
+	m.page = "profiles"
 	m.profilesUI.url.SetValue("/tmp/work.yaml")
 	cmd := m.beginProfileURLImport()
+	m, cmd = update(m, profileJobResult(t, cmd))
+	m.cancelTask(false)
+	m = finishProfileJob(t, m, cmd)
+	if m.busy || m.snapshot.Applied != "default" || len(m.profiles()) != 1 || m.profiles()[0] != saved.ID ||
+		!m.notification.critical || !strings.Contains(m.failure, "choose Use to retry") || m.notification.items[0].Kind != "done" {
+		t.Fatalf("saved import or actionable activation failure was hidden: %q, %+v", m.failure, m.notification.items)
+	}
+	failedID := m.notification.items[1].ID
+	b.snapshot.Applied = saved.ID
+	b.snapshot.Service.State = "inactive"
+	cmd = m.applyProfile(saved.ID)
+	m = finishProfileJob(t, m, cmd)
+	if len(m.notification.items) != 2 || m.notification.items[1].ID != failedID || m.notification.items[1].Kind != "done" ||
+		m.message != m.tr("feedback.selected", saved.Name) || m.failure != "" {
+		t.Fatalf("manual Use did not replace the activation failure: %+v", m.notification.items)
+	}
+}
+
+func TestFirstImportFeedbackObservesAConcurrentSelection(t *testing.T) {
+	saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "first", Name: "Work"}, AutoActivate: true}
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) {
+		return saved, nil
+	}}
+	b.activateFirst = func(context.Context, app.ProfileSaveResult) error {
+		b.snapshot.Applied = "other"
+		b.snapshot.ProfileDetails = []app.ProfileInfo{{ID: "other", Name: "Other"}}
+		return nil
+	}
+	m := ready(b)
+	m.page = "profiles"
+	m.profilesUI.url.SetValue("/tmp/work.yaml")
+	cmd := m.beginProfileURLImport()
+	m, cmd = update(m, profileJobResult(t, cmd))
 	m = finishProfileJob(t, m, cmd)
 	if want := m.tr("feedback.selection_changed", m.tr("feedback.current", "Other")); m.failure != want || m.profilesUI.url.Value() != "" {
 		t.Fatalf("concurrent selection: failure = %q, source = %q", m.failure, m.profilesUI.url.Value())

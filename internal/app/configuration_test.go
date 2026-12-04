@@ -138,16 +138,21 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 	}
 }
 
-func TestProfileImportRejectsDanglingRoutingBeforeSaving(t *testing.T) {
+func TestFirstProfileSavesDanglingRoutingButRejectsActivation(t *testing.T) {
 	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "invalid.yaml")
 	write(t, path, []byte("proxies: [{name: node, type: direct}]\nproxy-groups: [{name: supplier, type: select, proxies: [absent]}]\nrules: ['MATCH,supplier']\n"))
-	if err := a.AddSubscription(t.Context(), "invalid", path); err == nil {
-		t.Fatal("profile accepted a dangling outbound")
+	result, err := a.ImportProfile(t.Context(), ProfileDraft{Name: "invalid", Address: path})
+	if err == nil || result.ID != "invalid" || result.Selected {
+		t.Fatalf("expected a saved profile with a failed selection: %+v, %v", result, err)
 	}
-	assertLibraryEntryMissing(t, a, "invalid")
-	if svc.installs != 1 || len(svc.actions) != 0 {
-		t.Fatal("rejected import affected the service")
+	info, err := a.ProfileDetails(t.Context(), result.ID)
+	if err != nil || info.Validated {
+		t.Fatalf("partially checked source not retained: %+v, %v", info, err)
+	}
+	m, _, err := a.load()
+	if err != nil || m.Applied != "default" || svc.installs != 1 || len(svc.actions) != 0 {
+		t.Fatal("rejected selection affected the service", err)
 	}
 }
 

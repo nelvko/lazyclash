@@ -2,7 +2,10 @@ package app
 
 import (
 	"bytes"
+	"context"
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/nelvko/lazyclash/internal/configuration"
 )
@@ -106,5 +109,32 @@ func TestProfileSettingsInvalidSourcePreservesAllFieldsAndAllowsRetry(t *testing
 	info := requireProfileName(t, a, id, "Private", configuration.NameCustom, "Private")
 	if info.Pending || info.Description != "Keep draft" {
 		t.Fatal("valid metadata and source were not saved together")
+	}
+}
+
+func TestReplacementSourceDoesNotOverwriteSettingsEditedDuringDownload(t *testing.T) {
+	a, _ := installedApp(t)
+	addFixtureProfile(t, a, "work")
+	current, err := a.GetProfileSettings(t.Context(), "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := current
+	edited.Address = "http://fixture.invalid/new"
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		current.Description = "Saved while downloading"
+		if err := a.SaveProfileSettings(ctx, current); err != nil {
+			t.Fatalf("independent edit blocked: %v", err)
+		}
+		return proxyTestResponse(r, "rules: ['MATCH,REJECT']"), nil
+	})}
+	if err := a.SaveProfileSettings(t.Context(), edited); err == nil {
+		t.Fatal("stale edit accepted")
+	}
+	saved, err := a.GetProfileSettings(t.Context(), "work")
+	if err != nil || saved.Description != current.Description || saved.Address != current.Address {
+		t.Fatalf("concurrent edit lost: description=%q addressChanged=%t error=%v", saved.Description, saved.Address != current.Address, err)
 	}
 }

@@ -169,9 +169,9 @@ func TestProfileCreateEscapeCancelsWorkAndKeepsDraftForRetry(t *testing.T) {
 
 func TestProfileCreateClosesCommittedDraftWhenStateRefreshFails(t *testing.T) {
 	calls := 0
-	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(context.Context, app.ProfileDraft) error {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) {
 		calls++
-		return nil
+		return app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "work", Name: "Work"}, AutoActivate: true}, nil
 	}}
 	m := ready(b)
 	m.openProfileCreate()
@@ -179,17 +179,18 @@ func TestProfileCreateClosesCommittedDraftWhenStateRefreshFails(t *testing.T) {
 	m.profileCreateSetField(profileCreateSource)
 	b.snapshotErr = errors.New("state read unavailable")
 	m, cmd := update(m, special(tea.KeyEnter))
+	m, cmd = update(m, profileJobResult(t, cmd))
 	m = finishProfileJob(t, m, cmd)
 	if calls != 1 || m.form != "" || m.profileCreate.source.Value() != "" {
 		t.Fatal("committed creation remained ready to be submitted again")
 	}
-	if len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" ||
-		!strings.Contains(m.notification.items[0].Message, "Profile created") ||
-		!strings.Contains(m.notification.items[0].Details, "state read unavailable") {
+	if len(m.notification.items) != 2 || m.notification.items[0].Kind != "done" ||
+		m.notification.items[0].Message != m.tr("feedback.profile_created", "Work") || m.notification.items[1].Kind != "error" ||
+		!strings.Contains(m.notification.items[1].Details, "state read unavailable") {
 		t.Fatalf("notification omitted the creation outcome or observation error: %+v", m.notification.items)
 	}
-	if !strings.Contains(m.message, "Profile created") || !strings.Contains(m.failure, "state read unavailable") {
-		t.Fatalf("outcome did not distinguish creation from refresh: %q, %q", m.message, m.failure)
+	if !m.snapshotStale || len(m.profiles()) != 1 || m.profiles()[0] != "work" || !strings.Contains(m.failure, "state read unavailable") {
+		t.Fatalf("failed observation lost the committed card: %q, %q", m.message, m.failure)
 	}
 }
 

@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -50,7 +49,7 @@ func TestCreateHTTPSProfileKeepsMetadataAndRunningGenerationSeparate(t *testing.
 				t.Fatal("unexpected import result", imported)
 			}
 			requireProfileName(t, a, profile.ID, tc.want, tc.source, tc.want)
-			if profile.Description != "日常 路由 说明" || profile.Kind != "remote" || !profile.Validated || profile.Pending {
+			if profile.Description != "日常 路由 说明" || profile.Kind != "remote" || profile.Validated || profile.Pending {
 				t.Fatalf("remote profile metadata is incomplete: %+v", profile)
 			}
 			lib, _, err := a.library().Load()
@@ -96,7 +95,7 @@ func TestCreateLocalProfileAutomaticallyNamesLiteralFileWithStoppedCore(t *testi
 }
 
 func TestFailedProfileCreationPublishesNeitherMetadataNorRuntime(t *testing.T) {
-	for _, scenario := range []string{"download failure", "invalid configuration", "core rejection", "cancelled validation"} {
+	for _, scenario := range []string{"download failure", "invalid configuration"} {
 		t.Run(scenario, func(t *testing.T) {
 			a, svc := installedApp(t)
 			original := filepath.Join(t.TempDir(), "original.yaml")
@@ -111,8 +110,6 @@ func TestFailedProfileCreationPublishesNeitherMetadataNorRuntime(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
 			var requests atomic.Int64
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				requests.Add(1)
@@ -128,20 +125,11 @@ func TestFailedProfileCreationPublishesNeitherMetadataNorRuntime(t *testing.T) {
 			}))
 			defer server.Close()
 			a.HTTP = server.Client()
-			switch scenario {
-			case "core rejection":
-				a.Validate = func(context.Context, string, string, string) error { return errors.New("core rejected candidate") }
-			case "cancelled validation":
-				a.Validate = func(context.Context, string, string, string) error { cancel(); return context.Canceled }
-			}
-			err = a.CreateProfile(ctx, ProfileDraft{
+			err = a.CreateProfile(t.Context(), ProfileDraft{
 				Description: "Unpublished description", Address: server.URL + "/config?token=private-fixture-token",
 			})
 			if err == nil || strings.Contains(err.Error(), "private-fixture-token") || strings.Contains(err.Error(), server.URL) {
 				t.Fatalf("failed creation succeeded or exposed its address: %v", err)
-			}
-			if scenario == "cancelled validation" && !errors.Is(err, context.Canceled) {
-				t.Fatalf("creation lost cancellation: %v", err)
 			}
 			afterRuntime, treeErr := installationTree(filepath.Join(a.Home, "installation"))
 			if treeErr != nil || !bytes.Equal(beforeIndex, read(t, indexPath)) || !maps.Equal(beforeRuntime, afterRuntime) || !svc.active || len(svc.actions) != 0 || requests.Load() != 1 {

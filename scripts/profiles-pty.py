@@ -36,6 +36,16 @@ def mouse_text(terminal, label, button=0, first_row=0):
     terminal.click(*point, button=button)
 
 
+def dismiss_notifications(terminal):
+    def notices_closed():
+        close = terminal.screen.find_text("×")
+        if close:
+            terminal.click(*close)
+        return close is None
+
+    wait_until(terminal, notices_closed, "could not dismiss the completed subscription notifications")
+
+
 def assert_saved_cards(terminal, count):
     terminal.settle()
     screen = terminal.screen.text()
@@ -187,6 +197,7 @@ def main():
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--mihomo-bin", required=True, type=Path, help="Local Mihomo executable for the dedicated Linux instance")
     parser.add_argument("--drag-only", action="store_true", help="Verify drag sorting with saved local subscriptions")
+    parser.add_argument("--activation-only", action="store_true", help="Verify saving and activating subscriptions with real GeoSite validation")
     sys.dont_write_bytecode = True
     import pty_driver as preview
     preview.capture_arguments(parser)
@@ -200,6 +211,9 @@ def run_suite(args, parser, preview):
     smoke = preview
     if args.drag_only:
         run_drag_suite(binary, output, preview, args)
+        return
+    run_activation_suite(binary, output, preview, args)
+    if args.activation_only:
         return
     payload = [b"rules: ['MATCH,DIRECT']\n"]
     provider_name = ["pty-airport"]
@@ -296,8 +310,8 @@ def run_suite(args, parser, preview):
             assert not library().get("profiles"), "editing a URL unexpectedly saved a profile"
             terminal.key(b"\r")
             wait_until(terminal, lambda: revision() == hashlib.sha256(payload[0]).hexdigest(), "automatic subscription was not persisted")
-            terminal.wait_absent("Fetching and validating")
-            terminal.wait("pty-airport")
+            terminal.wait("Takes effect at the next core start")
+            dismiss_notifications(terminal)
             primary_id[0] = profile_id("pty-airport")
             assert primary_id[0] and library()["profiles"][primary_id[0]]["name_source"] == "provider"
             terminal.wait_absent(secret)
@@ -740,6 +754,78 @@ def run_suite(args, parser, preview):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def run_activation_suite(binary, output, preview, args):
+    from geodata_e2e import geosite, local_sources
+
+    with tempfile.TemporaryDirectory(prefix="lazyclash-activation-") as workspace, local_sources() as source, ExitStack() as cleanup:
+        home = Path(workspace)
+        (home / "preferences.json").write_text(json.dumps({
+            "HasRun": True, "GuideDismissed": True, "StartPage": "profiles",
+        }))
+        instance = UserInstance(binary, home, "lazyclash-activation-" + uuid.uuid4().hex[:12])
+        cleanup.enter_context(instance.stopped_core(args.mihomo_bin))
+        url = f"http://127.0.0.1:{source.server_port}"
+        for name in ("Office", "Travel"):
+            source.content[f"/{name}.yaml"] = (
+                f"geox-url: {{geosite: {url}/db-{name}}}\n"
+                "rules: ['GEOSITE,cn,DIRECT', 'MATCH,REJECT']\n"
+            ).encode()
+        terminal = preview.Terminal(instance.product("--lang", "en"), columns=120, rows=32,
+                                    screen_type=preview.StyledScreen,
+                                    environment={"NO_COLOR": None, "COLORTERM": "truecolor"})
+        cleanup.callback(terminal.cleanup)
+        cleanup.callback(source.release.set)
+        terminal.wait("No saved profiles")
+
+        def import_from_page(name):
+            terminal.click_text("Subscription URL or local file path")
+            terminal.paste(f"{url}/{name}.yaml")
+            terminal.wait("Enter Import")
+            terminal.key(b"\r")
+
+        def saved(name):
+            library = json.loads((home / "configuration/library.json").read_text())
+            return next((pid, record) for pid, record in library["profiles"].items() if record["name"] == name)
+
+        def use(name):
+            # A notification may cover the right-hand card or contain its name.
+            dismiss_notifications(terminal)
+            mouse_text(terminal, name, button=2, first_row=4)
+            terminal.wait("Edit configuration…")
+            terminal.key(b"\r")  # Use is the first action for an inactive card.
+            terminal.wait(f"Selected subscription “{name}”")
+            assert_still_stopped(instance, saved(name)[0])
+
+        # Hold the first core validation while its card and notifications appear.
+        source.held = "/db-Office"
+        import_from_page("Office")
+        wait_until(terminal, source.entered.is_set, "first subscription did not start GeoSite validation")
+        terminal.wait("Activating “Office”")
+        terminal.wait("Saved subscription “Office”")
+        terminal.wait("Engine validation pending")
+        assert not saved("Office")[1]["validated"]
+        preview.capture(terminal, output, "profiles-saved-activating-120x32", args)
+        source.release.set()  # No database yet: the core rejects the candidate.
+        terminal.wait("Use to retry")
+        assert not json.loads(subprocess.check_output(instance.product("status", "--json")))["Applied"]
+        preview.capture(terminal, output, "profiles-activation-failed-120x32", args)
+        source.content["/db-Office"] = geosite("office.fixture.invalid")
+        use("Office")
+        assert source.requests.count("/Office.yaml") == 1, "retry downloaded the saved subscription again"
+
+        source.content["/db-Travel"] = geosite("travel.fixture.invalid")
+        import_from_page("Travel")
+        terminal.wait("Saved subscription “Travel”")
+        assert not saved("Travel")[1]["validated"] and "/db-Travel" not in source.requests
+        assert_still_stopped(instance, saved("Office")[0])
+        preview.capture(terminal, output, "profiles-saved-inactive-120x32", args)
+        use("Travel")
+        assert "/db-Travel" in source.requests and saved("Travel")[1]["validated"]
+        preview.capture(terminal, output, "profiles-manual-selection-120x32", args)
+        terminal.exit()
+    print("PASS first subscription saved before activation, retained after failure, manual retry and later selection")
 
 
 def run_drag_suite(binary, output, preview, args):

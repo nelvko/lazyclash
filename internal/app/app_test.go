@@ -307,7 +307,7 @@ func TestInstallRecoveryPreservesNewUserFiles(t *testing.T) {
 	}
 }
 
-func TestAdditionalHTTPSubscriptionValidatesBeforeSavingAndPreservesSelection(t *testing.T) {
+func TestAdditionalHTTPSubscriptionDefersCoreValidationUntilSelection(t *testing.T) {
 	a, s := installedApp(t)
 	addFixtureProfile(t, a, "current")
 	before := read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))
@@ -340,16 +340,19 @@ func TestAdditionalHTTPSubscriptionValidatesBeforeSavingAndPreservesSelection(t 
 		t.Fatalf("unsafe invalid YAML error: %v", err)
 	}
 	assertLibraryEntryMissing(t, a, "bad-yaml")
-	fixture.Store([]byte("mode: reject-engine\n"))
-	if err := a.AddSubscription(t.Context(), "bad-engine", server.URL); err == nil {
-		t.Fatal("invalid engine configuration saved")
+	fixture.Store([]byte("x-test: reject-engine\nrules: ['MATCH,REJECT']"))
+	if err := a.AddSubscription(t.Context(), "bad-engine", server.URL); err != nil {
+		t.Fatal(err)
 	}
-	assertLibraryEntryMissing(t, a, "bad-engine")
-	if validations != 2 {
-		t.Fatalf("validator count=%d", validations)
+	if validations != 0 {
+		t.Fatalf("saving additional subscriptions ran the core %d times", validations)
 	}
-	if err := a.AddSubscription(t.Context(), "good", server.URL); err == nil {
-		t.Fatal("existing profile overwritten")
+	if err := a.Apply(t.Context(), "bad-engine"); err == nil || validations != 1 {
+		t.Fatalf("selecting rejected profile: err=%v validations=%d", err, validations)
+	}
+	info, err := a.ProfileDetails(t.Context(), "bad-engine")
+	if err != nil || info.Validated || !bytes.Equal(before, read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))) {
+		t.Fatalf("rejected selection changed profile state: %+v, %v", info, err)
 	}
 }
 

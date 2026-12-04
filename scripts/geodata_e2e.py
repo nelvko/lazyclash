@@ -301,10 +301,11 @@ def verify_geodata(instances, work, run, wait):
             expect_live('a')
             original, pid = generation(), svc.process()[0]
             add('beta', 'b')
-            assert '/db-b' in source.requests and original == generation()
+            assert '/db-b' not in source.requests and original == generation(), 'inactive import fetched GEO data or changed generation'
             expect_live('a')
             source.content.pop('/db-b')
             svc.use_case('profile', 'apply', 'beta', success=False)
+            assert '/db-b' in source.requests, 'selecting an inactive profile skipped core validation'
             assert svc.process()[0] == pid and generation() == original, 'failed validation replaced the running process'
             expect_live('a')
             source.content['/db-b'] = databases['b']

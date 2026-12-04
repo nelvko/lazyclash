@@ -62,7 +62,8 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 		return err
 	}
 	edited.UserAgent = userAgent
-	return a.locked(ctx, func() error {
+	var request *profileSourceUpdate
+	err = a.locked(ctx, func() error {
 		lib, old, err := a.library().Load()
 		if err != nil {
 			return err
@@ -74,32 +75,45 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 		}
 		current := profileSettings(id, entry)
 		if current.reviewed != edited.reviewed {
-			return diagnostic.New("diagnostic.profile.settingsChanged", "Profile settings changed. Reopen settings to edit the latest values.")
+			return profileSettingsChanged()
 		}
 		if current == edited {
 			return nil
 		}
-		previous := entry
-		entry.Description = edited.Description
-		entry.UserAgent = edited.UserAgent
-		lib.Profiles[id] = entry
-		if edited.Name != current.Name {
-			nameProfile(&lib, id, configuration.NameCandidate{Name: edited.Name, Source: configuration.NameCustom})
-		}
 		addressChanged := edited.Address != current.Address
 		if addressChanged || edited.UserAgent != current.UserAgent {
-			m, target, err := a.profileImportTarget()
+			m, _, err := a.profileImportTarget()
 			if err != nil {
 				return err
 			}
-			if err := a.readProfileSource(ctx, &lib, id, edited.Address, addressChanged); err != nil {
-				return err
+			request = &profileSourceUpdate{
+				target: downloadTarget(m.ID, id, entry), address: edited.Address, userAgent: edited.UserAgent,
+				changeAddress: addressChanged, settings: &edited,
 			}
-			return a.commitProfileEdit(ctx, lib, old, id, previous, m, target)
+			_, err = a.library().Read(entry.Spec.Revision)
+			return err
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		edited.applyMetadata(&lib)
 		return a.library().Save(lib, old)
 	})
+	if err != nil || request == nil {
+		return err
+	}
+	return a.downloadProfileUpdate(ctx, *request)
+}
+
+func (s ProfileSettings) applyMetadata(lib *configuration.Library) {
+	entry := lib.Profiles[s.ID]
+	entry.Description = s.Description
+	lib.Profiles[s.ID] = entry
+	if s.Name != entry.Name {
+		nameProfile(lib, s.ID, configuration.NameCandidate{Name: s.Name, Source: configuration.NameCustom})
+	}
+}
+
+func profileSettingsChanged() error {
+	return diagnostic.New("diagnostic.profile.settingsChanged", "Profile settings changed. Reopen settings to edit the latest values.")
 }

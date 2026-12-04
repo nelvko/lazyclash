@@ -11,9 +11,10 @@ import (
 )
 
 type coreStatusMsg struct {
-	generation uint64
-	snapshot   app.Snapshot
-	err        error
+	generation   uint64
+	snapshot     app.Snapshot
+	err          error
+	savedProfile string
 }
 
 func (m *Model) stopCoreStatus() {
@@ -27,6 +28,12 @@ func (m *Model) stopCoreStatus() {
 // A failed log stream does not establish whether the process stopped. Read the
 // shared snapshot without turning a background check into a blocking UI job.
 func (m *Model) refreshCoreStatus() tea.Cmd {
+	return m.readBackgroundSnapshot("")
+}
+
+// After a profile save, a failed observation needs its own notice while the
+// foreground already shows the committed card and accepts new input.
+func (m *Model) readBackgroundSnapshot(savedProfile string) tea.Cmd {
 	m.stopCoreStatus()
 	ctx, cancel := context.WithTimeout(m.ctx, 8*time.Second)
 	m.statusCancel = cancel
@@ -34,7 +41,7 @@ func (m *Model) refreshCoreStatus() tea.Cmd {
 	return func() tea.Msg {
 		defer cancel()
 		s, err := backend.Snapshot(ctx)
-		return coreStatusMsg{generation: id, snapshot: s, err: err}
+		return coreStatusMsg{generation: id, snapshot: s, err: err, savedProfile: savedProfile}
 	}
 }
 
@@ -78,6 +85,7 @@ func retainRunningVersion(runtime *app.RuntimeSnapshot, observed *app.Snapshot) 
 // A full settings/profile read can finish after a newer live ownership check.
 // Merge that newer process observation while keeping the read's profile data.
 func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
+	m.resolveNotificationIssue(savedProfileObservationKey)
 	var searchFocus pageViewState
 	if m.page == "proxies" && m.proxies.searchReturn != nil {
 		// The temporary result list does not update the remembered page focus.

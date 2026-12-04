@@ -52,7 +52,8 @@ type Backend interface {
 	TestReleaseFile(context.Context, mihomo.Release, downloadnet.Config) error
 	PrepareInstall(context.Context, mihomo.Release, string, bool) (app.InstallPlan, error)
 	InstallCore(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error)
-	ImportProfile(context.Context, app.ProfileDraft) (app.ProfileImportResult, error)
+	SaveProfile(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error)
+	ActivateFirstProfile(context.Context, app.ProfileSaveResult) error
 	GetProfileDocument(context.Context, string, app.ProfileDocumentKind) (app.ProfileDocument, error)
 	SaveProfileDocument(context.Context, app.ProfileDocument, []byte) error
 	GetProfileSettings(context.Context, string) (app.ProfileSettings, error)
@@ -98,7 +99,8 @@ type resultMsg struct {
 	// actionSucceeded tracks the mutation separately from the following read.
 	// A refresh failure must not leave a committed creation ready to submit again.
 	actionSucceeded   bool
-	profileImport     app.ProfileImportResult
+	savedProfile      *app.ProfileSaveResult
+	firstActivation   bool
 	previousProfile   string
 	err               error
 	success           string
@@ -411,6 +413,11 @@ func (m *Model) beginAction(label string, work func(context.Context) resultMsg, 
 		result := work(ctx)
 		result.id, result.previousProfile = id, previousProfile
 		result.actionSucceeded = result.err == nil
+		if result.savedProfile != nil {
+			// The receipt contains the committed card. Publish it before activation
+			// or a full state refresh can hold up the import feedback.
+			return result
+		}
 		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 		defer cancel()
 		result.snapshot, result.snapshotErr = backend.Snapshot(refreshCtx)
@@ -620,7 +627,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if v.err == nil {
 				m.adoptSnapshot(v.snapshot)
 			} else if !errors.Is(v.err, context.Canceled) {
-				m.snapshot.ServiceError = "Service status unavailable; refresh or check doctor"
+				if v.savedProfile != "" {
+					m.reportSavedProfileObservationError(v.savedProfile, v.err)
+				} else {
+					m.snapshot.ServiceError = "Service status unavailable; refresh or check doctor"
+				}
 			}
 		}
 	case tea.ColorProfileMsg:
@@ -714,8 +725,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.revealContentFocus()
 	case resultMsg:
 		m.connections.finishCloseRequest(v)
-		if v.id != m.id {
+		if v.id != m.id || v.savedProfile != nil && !m.busy {
 			return m, nil
+		}
+		if v.firstActivation {
+			// A background observation started during activation may still
+			// describe the previous selected profile.
+			m.stopCoreStatus()
 		}
 		if v.id == 1 {
 			m.logoIntro.loaded = true
@@ -743,7 +759,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.adoptSnapshot(v.snapshot)
 		}
 		if m.profilesUI.importing {
-			if v.profileImport.Name != "" {
+			if v.savedProfile != nil {
 				m.profilesUI.url.Reset()
 			}
 			m.profilesUI.importing = false
@@ -758,7 +774,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.profileFieldsForm() && m.profileCreate.submitting {
 			m.profileCreate.submitting = false
-			if v.actionSucceeded || v.profileImport.Name != "" {
+			if v.actionSucceeded {
 				if m.form == "profile-create" {
 					m.notification.operation.Dialog = false
 				}
@@ -808,6 +824,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.quitting && !m.keyHints.pending {
 			return m, tea.Quit
+		}
+		if v.savedProfile != nil {
+			cmd = m.finishProfileSave(*v.savedProfile, startCancelled)
 		}
 	case wizardMsg:
 		if v.id != m.id {

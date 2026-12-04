@@ -240,11 +240,11 @@ func (a *App) DeleteProfileWithReplacement(ctx context.Context, id, replacementI
 		if !ok {
 			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
 		}
-		m, installed, err := a.buildContext()
+		m, target, err := a.buildTarget()
 		if err != nil {
 			return err
 		}
-		if !installed || m.Applied != id {
+		if target == "" || m.Applied != id {
 			if replacementID != "" {
 				return diagnostic.New("diagnostic.profile.deleteSelectionChanged", "the profile is no longer selected; review the deletion again")
 			}
@@ -262,7 +262,7 @@ func (a *App) DeleteProfileWithReplacement(ctx context.Context, id, replacementI
 		if id == replacementID {
 			return diagnostic.New("diagnostic.profile.deleteSame", "choose a different replacement profile")
 		}
-		if err := a.applyProfileLocked(ctx, lib, replacementID); err != nil {
+		if err := a.applyProfileLocked(ctx, lib, replacementID, m, target); err != nil {
 			return err
 		}
 		// Apply may have marked the replacement's revision validated.

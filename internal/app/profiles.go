@@ -52,7 +52,14 @@ func (a *App) Apply(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		return a.applyProfileLocked(ctx, lib, id)
+		if err := a.requireService(); err != nil {
+			return err
+		}
+		m, target, err := a.load()
+		if err != nil {
+			return err
+		}
+		return a.applyProfileLocked(ctx, lib, id, m, target)
 	})
 }
 
@@ -60,25 +67,18 @@ func (a *App) Apply(ctx context.Context, name string) error {
 // An empty expectedID deliberately addresses whichever profile is selected.
 func (a *App) DeactivateProfile(ctx context.Context, expectedID string) error {
 	return a.locked(ctx, func() error {
-		m, installed, err := a.buildContext()
-		if err != nil || !installed || m.selectedProfile() == "" {
+		m, target, err := a.buildTarget()
+		if err != nil || target == "" || m.selectedProfile() == "" {
 			return err
 		}
 		if expectedID != "" && expectedID != m.Applied {
 			return diagnostic.New("diagnostic.profile.deactivateSelectionChanged", "the selected profile changed; review the selection before deactivating it")
 		}
-		return a.applyProfileLocked(ctx, configuration.Library{}, "default")
+		return a.applyProfileLocked(ctx, configuration.Library{}, "default", m, target)
 	})
 }
 
-func (a *App) applyProfileLocked(ctx context.Context, lib configuration.Library, name string) error {
-	if err := a.requireService(); err != nil {
-		return err
-	}
-	m, old, err := a.load()
-	if err != nil {
-		return err
-	}
+func (a *App) applyProfileLocked(ctx context.Context, lib configuration.Library, name string, m manifest, target string) error {
 	status, err := a.profileServiceStatus(ctx)
 	if err != nil {
 		return err
@@ -92,13 +92,14 @@ func (a *App) applyProfileLocked(ctx context.Context, lib configuration.Library,
 		return err
 	}
 	defer candidate.Close()
-	if err := a.publishProfileSelection(ctx, old, m, cfg, inputs, status, candidate); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// Engine validation is complete even when the subsequent reload fails.
 	if err := a.markProfileValidated(name); err != nil {
-		return diagnostic.New("diagnostic.profile.metadataSave", "configuration applied, but profile validation metadata could not be saved: %w", err)
+		return err
 	}
-	return nil
+	return a.publishProfileSelection(ctx, target, m, cfg, inputs, status, candidate)
 }
 
 // Publish the validated selection even when its effective YAML matches the

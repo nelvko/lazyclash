@@ -30,14 +30,6 @@ func (m *Model) controlCompletion(result resultMsg) (string, bool) {
 	s, message := result.snapshot, result.success
 	key := m.notification.operation.Key
 	switch {
-	case strings.HasPrefix(key, "profile.add:"), strings.HasPrefix(key, "profile.create:"):
-		if result.profileImport.Selected {
-			return message, false
-		}
-		if !s.Installed {
-			return m.tr("feedback.profile_install_to_use", message), false
-		}
-		return m.tr("feedback.profile_ready_to_use", message), false
 	case key == "terminal-proxy" && pendingActivationCommand(s.TerminalProxy) != "":
 		return m.tr("terminal.savedActivation"), true
 	case strings.HasPrefix(key, "system-proxy:"):

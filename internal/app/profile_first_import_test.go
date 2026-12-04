@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
@@ -55,6 +56,112 @@ func TestFirstImportSelectsValidatedCandidateAndPreservesServiceState(t *testing
 			_, after, err := a.load()
 			if err != nil || after != target || *reloads != wantReloads || len(svc.actions) != 0 {
 				t.Fatalf("subsequent import changed deployment: %q, %v, %v", after, svc.actions, err)
+			}
+		})
+	}
+}
+
+func TestSaveProfilePublishesBeforeCoreValidationAndKeepsRejectedSnapshot(t *testing.T) {
+	a, _ := installedApp(t)
+	path := filepath.Join(t.TempDir(), "first.yaml")
+	write(t, path, []byte("rules: ['MATCH,REJECT']"))
+	validations := 0
+	a.Validate = func(context.Context, string, string, string) error {
+		validations++
+		return errors.New("core rejected the profile")
+	}
+	first, err := a.SaveProfile(t.Context(), ProfileDraft{Name: "First", Address: path})
+	if err != nil || !first.AutoActivate || first.Validated || first.Kind != "local" || first.Name != "First" || validations != 0 {
+		t.Fatalf("save returned %+v, validations=%d, err=%v", first, validations, err)
+	}
+	if info, err := a.ProfileDetails(t.Context(), first.ID); err != nil || info != first.ProfileInfo {
+		t.Fatal("saved card unavailable before activation", err)
+	}
+	second, err := a.SaveProfile(t.Context(), ProfileDraft{Name: "Second", Address: path})
+	if err != nil || second.AutoActivate || validations != 0 {
+		t.Fatal("second save claimed first activation or ran validation", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := a.ActivateFirstProfile(cancelled, first); !errors.Is(err, context.Canceled) || validations != 0 {
+		t.Fatalf("cancelled activation called the engine: %v", err)
+	}
+	err = a.ActivateFirstProfile(t.Context(), first)
+	if err == nil || !strings.Contains(err.Error(), "core rejected the profile") || validations != 1 {
+		t.Fatalf("validation error=%v validations=%d", err, validations)
+	}
+	if info, err := a.ProfileDetails(t.Context(), first.ID); err != nil || info != first.ProfileInfo {
+		t.Fatal("failed validation changed the saved profile", err)
+	}
+	if m, _, err := a.load(); err != nil || m.Applied != "default" {
+		t.Fatalf("rejected profile changed selection: %s %v", m.Applied, err)
+	}
+	a.Validate = func(context.Context, string, string, string) error { return nil }
+	if err := a.Apply(t.Context(), first.ID); err != nil {
+		t.Fatal("could not use saved snapshot", err)
+	}
+}
+
+func TestActivateFirstProfileRejectsSupersededSave(t *testing.T) {
+	for _, change := range []string{"selection", "selected then deactivated", "edit", "delete and recreate", "reinstall"} {
+		t.Run(change, func(t *testing.T) {
+			a, _ := installedApp(t)
+			ctx := t.Context()
+			path := filepath.Join(t.TempDir(), "first.yaml")
+			write(t, path, []byte("rules: ['MATCH,DIRECT']"))
+			draft := ProfileDraft{Name: "First", Address: path}
+			saved, err := a.SaveProfile(ctx, draft)
+			if err != nil || !saved.AutoActivate {
+				t.Fatal(err)
+			}
+			switch change {
+			case "selection", "selected then deactivated":
+				addFixtureProfile(t, a, "other")
+				if err := a.Apply(ctx, "other"); err != nil {
+					t.Fatal(err)
+				}
+				if change == "selected then deactivated" {
+					if err := a.DeactivateProfile(ctx, "other"); err != nil {
+						t.Fatal(err)
+					}
+				}
+			case "edit":
+				if err := a.UpdateProfileDescription(ctx, saved.ID, "updated"); err != nil {
+					t.Fatal(err)
+				}
+			case "delete and recreate":
+				if err := a.DeleteProfile(ctx, saved.ID); err != nil {
+					t.Fatal(err)
+				}
+				if replacement, err := a.SaveProfile(ctx, draft); err != nil || replacement.ID != saved.ID {
+					t.Fatal("could not recreate the same ID", err)
+				}
+			case "reinstall":
+				if err := a.RemoveCore(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := a.Install(ctx, "", nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, before, err := a.load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.Validate = func(context.Context, string, string, string) error {
+				t.Fatal("stale activation ran the validator")
+				return nil
+			}
+			err = a.ActivateFirstProfile(ctx, saved)
+			var cause *diagnostic.Error
+			if !errors.As(errors.Unwrap(err), &cause) || cause.Code != "diagnostic.profile.activationChanged" {
+				t.Fatalf("expected stale activation, got %v", err)
+			}
+			if _, after, err := a.load(); err != nil || before != after {
+				t.Fatal("stale activation published a generation", err)
 			}
 		})
 	}
@@ -170,5 +277,33 @@ func TestFirstImportReturnsSavedNameWhenSelectionFails(t *testing.T) {
 	}
 	if err := a.Apply(t.Context(), p.ID); err != nil {
 		t.Fatalf("selecting saved snapshot with unavailable source failed: %v", err)
+	}
+}
+
+func TestFirstImportDiscardsResponseAfterReinstall(t *testing.T) {
+	a, svc := installedApp(t)
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		if err := a.RemoveCore(ctx); err != nil {
+			t.Fatalf("remove during download: %v", err)
+		}
+		if err := a.Install(ctx, "", nil); err != nil {
+			t.Fatalf("reinstall during download: %v", err)
+		}
+		return proxyTestResponse(r, "rules: ['MATCH,REJECT']"), nil
+	})}
+	got, err := a.ImportProfile(t.Context(), ProfileDraft{Name: "delayed", Address: "http://fixture.invalid/source"})
+	if err == nil || got != (ProfileImportResult{}) {
+		t.Fatalf("response applied to replacement installation: %+v %v", got, err)
+	}
+	lib, index, err := a.library().Load()
+	if err != nil || index != nil || len(lib.Profiles) != 0 || svc.active {
+		t.Fatalf("unexpected imported profile or running service: %v", err)
+	}
+	addFixtureProfile(t, a, "fresh")
+	m, _, err := a.load()
+	if err != nil || m.Applied != "fresh" {
+		t.Fatalf("replacement lost first import selection: %s %v", m.Applied, err)
 	}
 }
