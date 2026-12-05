@@ -107,7 +107,7 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Confi
 	if err != nil {
 		return result, err
 	}
-	if status.Active || status.PID != 0 || (status.State != "inactive" && status.State != "failed") {
+	if !serviceStopped(status) {
 		return result, diagnostic.New("diagnostic.geo.requireStopped", "stop the service before preparing default GEO data")
 	}
 	config, err := a.readGenerationConfig(current, m.SHA)

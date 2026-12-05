@@ -1,5 +1,4 @@
 {
-  "geo.loader.inherit": "跟随配置",
   "geo.action.prepare": "补齐默认 GeoData",
   "geo.action.update": "更新使用中的 GeoData",
   "geo.action.cancelPreparation": "取消准备",

@@ -119,6 +119,36 @@ func processOwnsTCPListener(pid int, address string) bool {
 	return err == nil && slices.ContainsFunc(listeners, func(s processListener) bool { return s.owned && s.matches(ep) })
 }
 
+// Redir UDP is optional. Its owned socket can mask whether the new listener
+// will bind successfully until Mihomo releases the old one.
+func redirOwnsUDPConflict(pid int, old mihomo.ListenerOptions, target mihomo.ListenerEndpoint) bool {
+	port := old.SupportedListeners().RedirPort
+	redir := mihomo.ListenerEndpoint{Network: "udp", Address: old.ProxyListenAddress(port)}
+	if port == 0 || !target.Conflicts(redir) {
+		return false
+	}
+	sockets, err := processListeners(pid, map[int]bool{port: true})
+	if err != nil {
+		return false
+	}
+	host, _, _ := net.SplitHostPort(target.Address)
+	ip, _ := netip.ParseAddr(host)
+	targetIPv4 := host == "" || ip.Unmap().Is4()
+	found := false
+	for _, socket := range sockets {
+		if socket.owned && socket.matches(redir) {
+			found = true
+		}
+		// /proc omits IPV6_V6ONLY. A wildcard in the other family may
+		// coexist with the target. Let the actual bind settle that case.
+		if !socket.owned && socket.address.Addr().Is4() == targetIPv4 &&
+			target.Conflicts(mihomo.ListenerEndpoint{Network: socket.network, Address: socket.address.String()}) {
+			return false
+		}
+	}
+	return found
+}
+
 func processHasUDPListeners(pid int, ports []int) bool {
 	missing := make(map[int]bool)
 	for _, port := range ports {
@@ -161,28 +191,23 @@ func (a *App) confirmListenerSockets(pid int, old, next manifest) error {
 	if err != nil {
 		return diagnostic.New("diagnostic.settings.listenerInspect", "could not inspect the managed Mihomo process sockets: %w", err)
 	}
+	var missing error
 	for _, ep := range required {
-		owned, foreign := false, false
-		for _, s := range listeners {
-			if s.owned {
-				if s.matches(ep) {
-					owned = true
-					break
-				}
-			} else if ep.Conflicts(mihomo.ListenerEndpoint{Network: s.network, Address: s.address.String()}) {
-				foreign = true
-			}
+		if slices.ContainsFunc(listeners, func(s processListener) bool { return s.owned && s.matches(ep) }) {
+			continue
 		}
-		if !owned {
-			if foreign {
-				// /proc doesn't report IPV6_V6ONLY. An overlapping wildcard
-				// might leave the other family free. Use the actual bind result.
-				if err := probeListener(ep); err != nil {
-					return err
-				}
-			}
-			return diagnostic.New("diagnostic.settings.listenerSocketMissing", "the managed Mihomo process does not own the expected %s listener at %s", ep.Network, ep.Address)
+		// Mixed and SOCKS close TCP when their UDP bind fails. Check every
+		// missing endpoint for the actual bind error before reporting one
+		// that is merely absent. A successful probe does not prove ownership.
+		if err := probeListener(ep); err != nil {
+			return err
 		}
+		if missing == nil {
+			missing = diagnostic.New("diagnostic.settings.listenerSocketMissing", "the managed Mihomo process does not own the expected %s listener at %s", ep.Network, ep.Address)
+		}
+	}
+	if missing != nil {
+		return missing
 	}
 	for _, s := range listeners {
 		if s.owned && slices.ContainsFunc(oldEndpoints, s.matches) && !slices.ContainsFunc(permitted, s.matches) {

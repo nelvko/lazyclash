@@ -21,6 +21,8 @@ type portsState struct {
 	open, cancelling, applied       bool
 	kind                            string
 	startConflict                   *app.StartPortConflict
+	lanExposure                     bool
+	keepAlive                       *keepAliveReview
 	access                          accessDraft
 	tunOriginal, tunEnabled         bool
 	step, focus, returnFocus        string
@@ -52,19 +54,29 @@ type portsMsg struct {
 	refreshError error
 }
 
+func (p *portsState) settingsReview() bool {
+	return p.kind == "lan" || p.kind == "keepalive"
+}
+
 func (p *portsState) reviewExit() string {
-	if p.accessEditor() {
+	if p.settingsReview() || p.accessEditor() {
 		return "ports.cancel"
 	}
 	return "ports.back"
 }
 
 func (p *portsState) applyLabel() string {
+	if p.keepAlive != nil {
+		return "ports.apply_restart"
+	}
 	if !p.plan.Changed && p.defaultOriginal == p.defaultEnabled {
 		return "ports.keep_current"
 	}
 	if p.plan.RestartRequired {
 		return "ports.apply_restart"
+	}
+	if p.kind == "lan" {
+		return "access.enableLAN"
 	}
 	return "ports.apply"
 }
@@ -289,7 +301,8 @@ func (m *Model) acceptPorts(msg portsMsg) {
 			p.err = m.tr("access.unchanged")
 		} else if msg.err == nil {
 			p.plan, p.step, p.focus = msg.plan, "review", "ports.apply"
-			if p.plan.Changed && p.plan.Active {
+			p.lanExposure = hasOpenLANProxy(p.plan.Proposed) && !hasOpenLANProxy(p.plan.Current)
+			if p.lanExposure || p.plan.Changed && p.plan.Active {
 				p.focus = p.reviewExit()
 			}
 			p.viewport.GotoTop()
@@ -358,6 +371,7 @@ func (m *Model) closePorts() {
 	}
 	m.ports.open = false
 	m.ports.startConflict = nil
+	m.ports.keepAlive = nil
 	m.ports.access = accessDraft{}
 	m.ports.plan = app.RuntimeSettingsPlan{}
 	m.focus = m.ports.returnFocus
@@ -462,6 +476,12 @@ func (m *Model) portsActivate(id string) tea.Cmd {
 	case "ports.review":
 		return m.preparePorts()
 	case "ports.apply":
+		if m.ports.keepAlive != nil {
+			return m.applyReviewedKeepAlive()
+		}
+		if m.ports.kind == "lan" {
+			return m.applyReviewedLAN()
+		}
 		return m.applyPorts()
 	case "ports.back":
 		m.ports.step, m.ports.focus, m.ports.reveal = "edit", m.ports.firstField(), true
@@ -683,6 +703,22 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 		m.proxyCopyAccounts(&d)
 		return d, buttons, ""
 	}
+	if p.settingsReview() {
+		if p.lanExposure {
+			m.reviewLANExposure(&d)
+		}
+		if review := p.keepAlive; review != nil {
+			d.pair(m.tr(review.setting), m.keepAliveReviewValue(review))
+			d.space()
+		}
+		if p.keepAlive != nil || p.plan.RestartRequired {
+			d.line(themed(m.tr("ports.restart_warning"), warning, modalBackground, false))
+		} else if !p.plan.Active {
+			d.line(m.tr("ports.stopped_boundary"))
+		}
+		buttons = append(buttons, wizardButton{"ports.apply", m.tr(p.applyLabel())})
+		return d, buttons, m.tr("ports.reviewed")
+	}
 	subtitle := m.tr("ports.edit")
 	switch p.step {
 	case "loading":
@@ -716,6 +752,10 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 		buttons = append(buttons, wizardButton{"ports.review", m.tr("network.terminalConfig.save")})
 	case "review":
 		subtitle = m.tr("ports.review")
+		if p.lanExposure {
+			m.reviewLANExposure(&d)
+			d.space()
+		}
 		if p.accessEditor() {
 			d.line(themed(m.tr("ports.reviewed"), accent, modalBackground, false))
 			m.accessReview(&d)
@@ -742,10 +782,13 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 			d.line(m.tr("ports.stopped_boundary"))
 		}
 		d.space()
-		buttons = []wizardButton{{"ports.back", m.tr("ports.back")}}
-		if p.accessEditor() {
-			buttons = append(buttons, wizardButton{"ports.cancel", m.tr("ports.cancel")})
+		back := wizardButton{"ports.back", m.tr("ports.back")}
+		if p.accessEditor() && p.lanExposure {
+			buttons = append(buttons, back)
+		} else if p.accessEditor() {
+			buttons = append([]wizardButton{back}, buttons...)
 		} else {
+			buttons = []wizardButton{back}
 			d.line(m.tr("ports.preserved"))
 			if m.snapshot.SystemProxy.State == "on" {
 				d.line(m.tr("system.portChange"))
@@ -823,7 +866,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	p.access.bindMenu.bounds = hitRegion{}
 	w, h := m.width, m.height
 	modal := m.canFloatDocument()
-	access := p.accessEditor() || p.kind == "copyProxy"
+	access := p.accessEditor() || p.kind == "copyProxy" || p.settingsReview()
 	if p.kind != "" {
 		// Network configurations float over the entire dashboard, including
 		// the sidebar. Even the narrow layout keeps a visible gutter.
@@ -887,7 +930,9 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	var footerHits []hitRegion
 	leadingWidth := 0
 	leadingID := "ports.back"
-	if p.kind == "rules" && p.step == "edit" || p.startConflict != nil && p.step != "edit" {
+	if p.step == "review" && len(buttons) > 0 {
+		leadingID = buttons[0].ID
+	} else if p.kind == "rules" && p.step == "edit" || p.startConflict != nil && p.step != "edit" {
 		leadingID = "ports.cancel"
 	}
 	line := ""
@@ -898,7 +943,9 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		}
 		primary := button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "terminal.copyActivation" || button.ID == "terminal.copyApply" || button.ID == "tun.save" || button.ID == "ports.review" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
 		kind := buttonSecondary
-		if primary {
+		if (p.lanExposure || p.keepAlive != nil) && button.ID == "ports.apply" {
+			kind = buttonDangerConfirm
+		} else if primary {
 			kind = buttonPrimary
 		} else if access && (button.ID == "ports.back" || button.ID == "ports.rulesReset") {
 			kind = buttonText
@@ -1004,6 +1051,10 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	title := "ports.title"
 	if p.startConflict != nil {
 		title = "ports.startConflict.title"
+	} else if p.kind == "lan" {
+		title = "access.enableLANTitle"
+	} else if p.kind == "keepalive" {
+		title = "settings.keepAliveRestartTitle"
 	} else if p.kind == "activation" {
 		title = "terminal.activationTitle"
 	} else if access {

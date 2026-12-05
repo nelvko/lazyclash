@@ -32,12 +32,10 @@ type manifest struct {
 	Secret             string                 `json:"secret"`
 	Port               int                    `json:"mixed_port"`
 	Applied            string                 `json:"applied"`
-	Mode               string                 `json:"mode,omitempty"`
+	Mode               string                 `json:"mode"`
 	SecretRevision     string                 `json:"secret_revision,omitempty"`
 	Listeners          mihomo.ListenerOptions `json:"listeners"`
-	ManagedProxyAuth   bool                   `json:"managed_proxy_auth,omitempty"`
-	AccessOverrides    mihomo.AccessOverrides `json:"access_overrides,omitzero"`
-	accessRules        mihomo.AccessRules     // Effective lists, including inherited subscription values.
+	accessRules        mihomo.AccessRules     // Instance policy read from the verified config.
 	proxyUsers         []string               // Read from the verified config; never duplicate passwords in the manifest.
 	CoreSettings       mihomo.GeneralSettings `json:"core_settings"`
 	GeoScheduleAtStart *runningGeoSchedule    `json:"geo_schedule_at_start,omitempty"`
@@ -160,6 +158,12 @@ func (a *App) loadGeneration(target string) (manifest, string, error) {
 	m.proxyUsers, m.accessRules, err = mihomo.ConfigProxyAccess(cfg)
 	if err != nil {
 		return m, "", err
+	}
+	if m.Mode == "" {
+		m.Mode, err = mihomo.ConfigMode(cfg)
+		if err != nil {
+			return m, "", err
+		}
 	}
 	m.CoreSettings, err = m.CoreSettings.ResolveApplied(cfg)
 	if err != nil {

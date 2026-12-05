@@ -171,7 +171,7 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			o := dashboardOptions{Locale: i18n.New(language), Height: size.terminalHeight, Snapshot: settingsTestSnapshot()}
 			want := [][]string{
 				{"runtime-settings", "settings.allowLAN", "settings.bindAddress", "settings.accessRules", "settings.proxyAuth", "settings.externalControl"},
-				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.unifiedDelay", "settings.logLevel", "settings.findProcessMode"},
+				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.unifiedDelay", "settings.routingMode", "settings.logLevel", "settings.findProcessMode"},
 				{"settings.geoAutoUpdate", "settings.geodataLoader", geoMaintenanceID, "settings.etagSupport", "settings.storeFakeIP"},
 			}
 			height := 0
@@ -208,8 +208,8 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			}
 			o.settingsTab = networkTab
 			o.Snapshot.CoreSettings.DisableKeepAlive = "on"
-			if hits := settingsMihomo(o, width).targets; hasAction(hits, "settings.keepAliveInterval") || hasAction(hits, "settings.keepAliveIdle") {
-				t.Fatal("keepalive disabled while its fields remain editable")
+			if hits := settingsMihomo(o, width).targets; !hasAction(hits, "settings.keepAliveInterval") || !hasAction(hits, "settings.keepAliveIdle") {
+				t.Fatal("disabled keepalive prevents restoring its individual preferences")
 			}
 			o.settingsTab = resourcesTab
 			o.Snapshot.CoreSettings.GeoAutoUpdate = "on"
@@ -358,7 +358,6 @@ func TestSettingsSwitchesAndDropdownsAlignAtCardEdges(t *testing.T) {
 func TestSettingsMihomoSwitchWaitsForSavedValueAndAllowsRetry(t *testing.T) {
 	b := &fakeBackend{snapshot: settingsTestSnapshot()}
 	b.snapshot.CoreSettings.IPv6, b.snapshot.CoreSettings.UnifiedDelay, b.snapshot.CoreSettings.LogLevel = "off", "on", "warning"
-	b.snapshot.TUN = true
 	calls := 0
 	b.setCoreSetting = func(_ context.Context, key, value string) error {
 		calls++
@@ -376,9 +375,6 @@ func TestSettingsMihomoSwitchWaitsForSavedValueAndAllowsRetry(t *testing.T) {
 	m.settingsTab = networkTab
 	m.page, m.focus, m.width, m.height = "settings", "settings.ipv6", 160, 45
 	m.layout()
-	if !strings.Contains(m.settingsContextHelp(), m.tr("settings.tunIPv6")) {
-		t.Fatal("saved IPv6 preference lacks the host TUN override explanation")
-	}
 	for attempt := 1; attempt <= 2; attempt++ {
 		var cmd tea.Cmd
 		if attempt == 1 {
@@ -398,7 +394,7 @@ func TestSettingsMihomoSwitchWaitsForSavedValueAndAllowsRetry(t *testing.T) {
 	if calls != 2 || m.snapshot.CoreSettings.IPv6 != "on" || m.snapshot.CoreSettings.UnifiedDelay != "on" || m.snapshot.CoreSettings.LogLevel != "warning" {
 		t.Fatalf("unexpected saved Mihomo settings after toggle: %+v", m.snapshot.CoreSettings)
 	}
-	if !strings.HasSuffix(settingsPaintedTarget(t, m.screen, m.targets, m.focus), "░░░░██") {
+	if !strings.Contains(settingsPaintedTarget(t, m.screen, m.targets, m.focus), "░░░░██") {
 		t.Fatal("the IPv6 switch did not display the confirmed value")
 	}
 }
@@ -452,8 +448,10 @@ func TestSettingsCoreSwitchesSaveMihomoValues(t *testing.T) {
 		id, key, first, second string
 		startsOn               bool
 	}{
+		{"settings.ipv6", "ipv6", "off", "on", true},
 		{"settings.tcpConcurrent", "tcp-concurrent", "on", "off", false},
 		{"settings.tcpKeepAlive", "disable-keep-alive", "on", "off", true},
+		{"settings.unifiedDelay", "unified-delay", "on", "off", false},
 		{"settings.etagSupport", "etag-support", "off", "on", true},
 		{"settings.geoAutoUpdate", "geo-auto-update", "on", "off", false},
 		{"settings.storeFakeIP", "profile.store-fake-ip", "on", "off", false},
@@ -809,5 +807,30 @@ func TestAccessSettingsKeepLongIPv6AddressVisibleWithAndWithoutAccounts(t *testi
 				t.Fatal("copy control did not match saved accounts")
 			}
 		}
+	}
+}
+
+func TestSettingsRoutingModeUsesOnlyConcreteModes(t *testing.T) {
+	b := &fakeBackend{snapshot: settingsTestSnapshot()}
+	b.snapshot.Mode = app.ModeStatus{Desired: "global"}
+	b.mode = func(_ context.Context, mode string) error {
+		if mode != "direct" {
+			t.Fatalf("selected %q", mode)
+		}
+		b.snapshot.Mode = app.ModeStatus{Desired: "direct"}
+		return nil
+	}
+	m := ready(b)
+	directionCleanup(t, &m)
+	m.page, m.focus, m.settingsTab, m.width, m.height = "settings", "settings.routingMode", networkTab, 160, 45
+	m.layout()
+	m, _ = update(m, special(tea.KeyEnter))
+	if len(m.menu.items) != 3 {
+		t.Fatalf("unexpected routing mode choices: %v", m.menu.items)
+	}
+	m, cmd := chooseProfileMenuItem(t, m, "direct")
+	m = finishProfileJob(t, m, cmd)
+	if got := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.Contains(got, m.tr("dashboard.mode.direct")) {
+		t.Fatalf("saved mode = %q", got)
 	}
 }

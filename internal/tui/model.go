@@ -42,6 +42,8 @@ type Backend interface {
 	SetAutostart(context.Context, bool) error
 	RemoveInstalledCore(context.Context, app.RuntimeSettings) error
 	SetCoreSetting(context.Context, string, string) error
+	SetKeepAliveSetting(context.Context, string, string) (*app.KeepAliveRestartConfirmation, error)
+	ConfirmKeepAliveSetting(context.Context, app.KeepAliveRestartConfirmation) error
 	UpdateActiveGeo(context.Context) error
 	PrepareDefaultGeo(context.Context, downloadnet.Config, func(mihomo.Progress)) (app.GeoPreparation, error)
 	SetMode(context.Context, string) error
@@ -101,6 +103,8 @@ type resultMsg struct {
 	actionSucceeded   bool
 	savedProfile      *app.ProfileSaveResult
 	firstActivation   bool
+	lanReview         *app.RuntimeSettingsPlan
+	keepAliveReview   *keepAliveReview
 	previousProfile   string
 	err               error
 	success           string
@@ -817,6 +821,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.message = v.success
 			m.messageTransient = v.transient
 			m.failure = ""
+		}
+		if v.err == nil && (v.lanReview != nil || v.keepAliveReview != nil) {
+			m.reviewSettingChange(v, startCancelled)
 		}
 		m.finishProfileSelection(v)
 		if !m.handleStartPortResult(v, startCancelled) {
@@ -1665,7 +1672,8 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		return m.openCoreNumber(id)
 	case geoMaintenanceID:
 		return m.manageGeo()
-	case "settings.language", "settings.startPage", "settings.theme", "settings.logLevel", "settings.findProcessMode", "settings.geodataLoader":
+	case "settings.language", "settings.startPage", "settings.theme", "settings.logLevel", "settings.routingMode",
+		"settings.findProcessMode", "settings.geodataLoader":
 		m.openPageSelectionMenu("settings", id, m.navigationOptions().settingsDropdown(id))
 		return nil
 	case "editor.configure":

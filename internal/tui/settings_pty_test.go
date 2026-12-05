@@ -76,6 +76,7 @@ type settingsPTYBackend struct {
 	coreSettings                                     mihomo.GeneralSettings
 	runtimeSettings                                  app.RuntimeSettings
 	coreChanges                                      [][2]string
+	pendingKeepAlive                                 [2]string
 	authUsers, pendingAuthUsers                      []app.ProxyAuthUser
 	authCounts                                       []int
 	languages, hints, themes, portReads, portApplies atomic.Int64
@@ -105,6 +106,24 @@ func (b *settingsPTYBackend) SetCoreSetting(ctx context.Context, key, value stri
 	b.coreSettings = settings
 	b.coreChanges = append(b.coreChanges, [2]string{key, value})
 	return nil
+}
+
+func (b *settingsPTYBackend) SetKeepAliveSetting(ctx context.Context, key, value string) (*app.KeepAliveRestartConfirmation, error) {
+	if os.Getenv("LAZYCLASH_SETTINGS_PTY_KEEPALIVE_RESTART") != "1" {
+		return nil, b.SetCoreSetting(ctx, key, value)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.pendingKeepAlive = [2]string{key, value}
+	return &app.KeepAliveRestartConfirmation{}, nil
+}
+
+func (b *settingsPTYBackend) ConfirmKeepAliveSetting(ctx context.Context, _ app.KeepAliveRestartConfirmation) error {
+	b.mu.Lock()
+	proposal := b.pendingKeepAlive
+	b.pendingKeepAlive = [2]string{}
+	b.mu.Unlock()
+	return b.SetCoreSetting(ctx, proposal[0], proposal[1])
 }
 
 func (b *settingsPTYBackend) ReadPreferences(ctx context.Context) (app.Preferences, error) {

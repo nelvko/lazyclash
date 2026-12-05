@@ -196,6 +196,7 @@ func (a *App) stageFreshInstallation(ctx context.Context, m manifest, local stri
 		return stagedInstallation{}, err
 	}
 	m.Build = &buildRecord{Profile: "default"}
+	m.Mode = mihomo.DefaultMode
 	m.CoreSettings = mihomo.DefaultGeneralSettings()
 	cfg, err := mihomo.Default(m.Controller, m.Secret, m.Port)
 	if err != nil {

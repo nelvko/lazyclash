@@ -15,7 +15,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/oschwald/maxminddb-golang"
 	"golang.org/x/sys/unix"
 )
 
@@ -107,14 +106,7 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 	if err := os.WriteFile(filepath.Join(stage, "owner"), []byte(geoStageOwner), 0600); err != nil {
 		return nil, err
 	}
-	config := filepath.Join(stage, "config.yaml")
-	if err := os.WriteFile(config, cfg, 0600); err != nil {
-		return nil, err
-	}
 	if err := os.Mkdir(c.Data, 0700); err != nil {
-		return nil, err
-	}
-	if err := a.systemFile(config, 0640); err != nil {
 		return nil, err
 	}
 	if err := a.systemRuntime(c.Data); err != nil {
@@ -151,7 +143,7 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 	if err := mihomo.CopyValidationAssets(probe, paths, c.Data); err != nil {
 		return nil, err
 	}
-	if err := checkValidationLinks(c.Data); err != nil {
+	if err := prepareValidationLinks(live, c.Data); err != nil {
 		return nil, err
 	}
 	copied, err := hashGeoFiles(ctx, c.Data)
@@ -174,7 +166,7 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 			}
 		}
 	}
-	if err := a.Validate(probe, bin, config, c.Data); err != nil {
+	if err := a.validateGeoCandidateConfig(ctx, bin, cfg, c); err != nil {
 		return nil, err
 	}
 	c.After, err = inspectGeoFiles(ctx, c.Data, true)
@@ -185,26 +177,83 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 	return c, nil
 }
 
-// cp -P preserves relative local assets. An absolute link could point back to
-// the running instance. Use Root.Stat to check the complete chain, including
-// linked parent directories, before allowing the core to follow it.
-func checkValidationLinks(dir string) error {
+// Use the same candidate-relative configuration for the incoming core and
+// any second pass that checks whether rollback can use these exact files.
+func (a *App) validateGeoCandidateConfig(ctx context.Context, bin string, cfg []byte, c *geoCandidate) error {
+	_, _, live := a.paths()
+	raw, err := mihomo.ValidationConfig(cfg, live)
+	if err != nil {
+		return err
+	}
+	config := filepath.Join(c.stage, "config.yaml")
+	if err := os.WriteFile(config, raw, 0600); err != nil {
+		return err
+	}
+	if err := a.systemFile(config, 0640); err != nil {
+		return err
+	}
+	return a.validateBinaryConfig(ctx, bin, config, c.Data)
+}
+
+// cp -P preserves links without following them. Rebase links to the original
+// runtime before checking chains, since an earlier link can refer to a later one.
+func prepareValidationLinks(live, dir string) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+	var links []string
+	err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if entry.Type() == os.ModeSymlink {
-			if _, err := root.Stat(path); err != nil {
-				return diagnostic.New("diagnostic.geo.assetLink", "a runtime asset link cannot be resolved inside the isolated validation directory")
+		if entry.Type() != os.ModeSymlink {
+			return nil
+		}
+		target, err := root.Readlink(path)
+		if err != nil {
+			return err
+		}
+		if filepath.IsAbs(target) {
+			rel, err := filepath.Rel(live, target)
+			if err != nil || !filepath.IsLocal(rel) {
+				return invalidValidationLink()
+			}
+			target, err = filepath.Rel(filepath.Dir(path), rel)
+			if err != nil {
+				return err
+			}
+			if err := root.Remove(path); err != nil {
+				return err
+			}
+			if err := root.Symlink(target, path); err != nil {
+				return err
 			}
 		}
+		links = append(links, path)
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		_, err := root.Stat(link)
+		if errors.Is(err, fs.ErrNotExist) {
+			// The target may be an optional asset from a previous profile. The
+			// candidate must still fail if Mihomo tries to open the missing input.
+			if err := root.Remove(link); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return invalidValidationLink()
+		}
+	}
+	return nil
+}
+
+func invalidValidationLink() error {
+	return diagnostic.New("diagnostic.geo.assetLink", "a runtime asset link cannot be resolved inside the isolated validation directory")
 }
 
 func hashGeoFiles(ctx context.Context, data string) (map[string]string, error) {
@@ -237,11 +286,13 @@ func inspectGeoFiles(ctx context.Context, data string, verify bool) (map[string]
 	return hashes, ctx.Err()
 }
 
+var errInvalidGeoDAT = errors.New("invalid GEO database entries")
+
 var errInvalidGeoMMDB = diagnostic.New("diagnostic.geo.mmdb", "invalid or oversized GEO MaxMind database")
 
 // GEO files are direct children of a directory anchored by the private
 // installation or stage parent. Reject the final symlink at open time.
-func inspectGeoFile(ctx context.Context, dir, name string, verifyMMDB bool) (string, error) {
+func inspectGeoFile(ctx context.Context, dir, name string, verify bool) (string, error) {
 	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return "", diagnostic.New("diagnostic.geo.file", "GEO assets must be regular files without links")
@@ -257,7 +308,7 @@ func inspectGeoFile(ctx context.Context, dir, name string, verifyMMDB bool) (str
 	}
 	h := sha256.New()
 	reader := geoContextReader{ctx, f}
-	if verifyMMDB {
+	if verify {
 		// The core may report success after downloading an invalid MMDB on
 		// its second initialization attempt. Open these bytes independently.
 		const limit = 256 << 20
@@ -271,11 +322,20 @@ func inspectGeoFile(ctx context.Context, dir, name string, verifyMMDB bool) (str
 		if len(raw) > limit {
 			return "", errInvalidGeoMMDB
 		}
-		db, err := maxminddb.FromBytes(raw)
-		if err != nil {
+		kind := geoFileKind(name)
+		if kind == "geosite" || kind == "geoip" {
+			if !mihomo.ValidGeoDAT(ctx, kind, raw) {
+				if ctx.Err() != nil {
+					return "", ctx.Err()
+				}
+				return "", errInvalidGeoDAT
+			}
+		} else if !mihomo.ValidGeoMMDB(ctx, kind, raw) {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
 			return "", errInvalidGeoMMDB
 		}
-		db.Close()
 	} else if _, err := io.Copy(h, reader); err != nil {
 		return "", err
 	}

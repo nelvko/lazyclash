@@ -272,7 +272,7 @@ func (m *Model) proxyAuthReview(d *wizardDocument) {
 			d.accessReviewRow(m.tr("access.authRemoved"), clean(name))
 		}
 	}
-	if count == 0 && len(draft.current.Usernames) != 0 {
+	if count == 0 && len(draft.current.Usernames) != 0 && !m.ports.lanExposure {
 		d.line(m.tr("access.authDisabled"))
 	}
 	current := strings.Fields(draft.current.SkipAuthPrefixes)

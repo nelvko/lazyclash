@@ -8,10 +8,34 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
-func TestAccessRulesOverrideOnlyEditedNetworksAcrossProfileUpdates(t *testing.T) {
+// Write a deployed generation as produced by an earlier release. Its effective
+// accounts and rules become the local policy even if they came from a profile.
+func seedDeployedAccess(t *testing.T, a *App, users []string, rules mihomo.AccessRules) {
+	t.Helper()
+	m, old, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, config, _ := a.paths()
+	cfg, err := mihomo.EffectiveListeners(read(t, config), m.Controller, m.Secret, m.Port, m.Listeners, users, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(a.Home, "installation")
+	next, err := a.writeGeneration(base, m, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Switch(filepath.Join(base, "current"), next, old); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstanceAccessPolicySurvivesProfileUpdates(t *testing.T) {
 	a, _ := installedApp(t)
 	ctx := t.Context()
 	source := filepath.Join(t.TempDir(), "access.yaml")
@@ -46,7 +70,12 @@ func TestAccessRulesOverrideOnlyEditedNetworksAcrossProfileUpdates(t *testing.T)
 		}
 	}
 	current := get()
+	if current.AccessRules.LANAllowedIPs != mihomo.DefaultLANAllowedIPs || current.ProxyUserCount != 0 || current.LANDisallowedIPs != "" || current.SkipAuthPrefixes != "" {
+		t.Fatalf("profile changed fresh instance access rules: %+v", current.AccessRules)
+	}
 	want := mihomo.AccessRules{LANAllowedIPs: "192.0.2.0/24", LANDisallowedIPs: "192.0.2.7/32", SkipAuthPrefixes: "192.0.2.9/32"}
+	seedDeployedAccess(t, a, []string{"one:fixture"}, want)
+	current = get()
 	if current.AccessRules != want || current.ProxyUserCount != 1 || current.AllowLAN {
 		t.Fatalf("inherited ACL = %+v", current.AccessRules)
 	}
@@ -86,7 +115,7 @@ func TestAccessRulesOverrideOnlyEditedNetworksAcrossProfileUpdates(t *testing.T)
 		t.Fatal(err)
 	}
 	current = get()
-	if current.LANAllowedIPs != "" || current.LANDisallowedIPs != "203.0.113.3/32" || current.SkipAuthPrefixes != "203.0.113.4/32" {
+	if current.LANAllowedIPs != "" || current.LANDisallowedIPs != want.LANDisallowedIPs || current.SkipAuthPrefixes != want.SkipAuthPrefixes {
 		t.Fatalf("unexpected ACL after refresh: %+v", current.AccessRules)
 	}
 	next = current
@@ -96,12 +125,12 @@ func TestAccessRulesOverrideOnlyEditedNetworksAcrossProfileUpdates(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Listeners.ConfiguredBindAddress() != "[::1]" || m.Listeners.ProxyListenHost() != "127.0.0.1" || m.AccessOverrides.LANAllowedIPs == nil || *m.AccessOverrides.LANAllowedIPs != "" || m.AccessOverrides.LANDisallowedIPs != nil || m.AccessOverrides.SkipAuthPrefixes != nil || len(m.proxyUsers) != 1 || m.proxyUsers[0] != "one:changed-fixture" {
+	if m.Listeners.ConfiguredBindAddress() != "[::1]" || m.Listeners.ProxyListenHost() != "127.0.0.1" || m.accessRules != current.AccessRules || len(m.proxyUsers) != 1 || m.proxyUsers[0] != "one:changed-fixture" {
 		t.Fatal("toggling LAN or editing accounts changed unrelated overrides")
 	}
 }
 
-func TestExemptionOnlyEditPreservesInheritedAccounts(t *testing.T) {
+func TestExemptionOnlyEditPreservesInstanceAccounts(t *testing.T) {
 	a, _ := installedApp(t)
 	ctx := t.Context()
 	source := filepath.Join(t.TempDir(), "users.yaml")
@@ -121,6 +150,7 @@ func TestExemptionOnlyEditPreservesInheritedAccounts(t *testing.T) {
 	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
 		t.Fatal(err)
 	}
+	seedDeployedAccess(t, a, []string{"one:fixture"}, mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs})
 	original, err := a.GetProxyAuth(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -140,8 +170,8 @@ func TestExemptionOnlyEditPreservesInheritedAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _, err := a.load()
-	if err != nil || m.ManagedProxyAuth || len(m.proxyUsers) != 1 || m.proxyUsers[0] != "two:updated" || m.accessRules.SkipAuthPrefixes != "::1/128" {
-		t.Fatal("source account was pinned during exemption-only edit", err)
+	if err != nil || len(m.proxyUsers) != 1 || m.proxyUsers[0] != "one:fixture" || m.accessRules.SkipAuthPrefixes != "::1/128" {
+		t.Fatal("profile update replaced the instance account or exemption", err)
 	}
 	if _, err := a.PrepareProxyAuthRules(ctx, original, nil, ""); err == nil {
 		t.Fatal("stale exemption edit accepted")
@@ -156,17 +186,17 @@ func TestActiveWildcardDoesNotMaskInvalidNewBindAddress(t *testing.T) {
 		ln.Close()
 		t.Skip("reserved documentation IP assigned to this machine")
 	}
-	if err := checkRuntimePorts(t.Context(), current, next, true); err == nil || !strings.Contains(err.Error(), "cannot bind") {
+	if err := checkRuntimePorts(t.Context(), current, next, service.Status{Active: true}); err == nil || !strings.Contains(err.Error(), "cannot bind") {
 		t.Fatalf("invalid active wildcard-to-specific bind accepted: %v", err)
 	}
 }
 
-func TestAppliedProfileDistinguishesMissingAndEmptyAllowedIPs(t *testing.T) {
+func TestInstanceIgnoresMissingEmptyAndNullSubscriptionACL(t *testing.T) {
 	a, _ := installedApp(t)
 	for _, tc := range []struct{ name, field, want string }{
 		{"default", "", mihomo.DefaultLANAllowedIPs},
-		{"empty", "lan-allowed-ips: []", ""},
-		{"null", "lan-allowed-ips: null", ""},
+		{"empty", "lan-allowed-ips: []", mihomo.DefaultLANAllowedIPs},
+		{"null", "lan-allowed-ips: null", mihomo.DefaultLANAllowedIPs},
 	} {
 		path := filepath.Join(t.TempDir(), tc.name+".yaml")
 		write(t, path, []byte("rules: ['MATCH,DIRECT']\n"+tc.field+"\n"))
@@ -190,7 +220,7 @@ func TestAppliedProfileDistinguishesMissingAndEmptyAllowedIPs(t *testing.T) {
 	}
 }
 
-func TestLANToggleUsesDeployedAuthenticationUntilProfileRefresh(t *testing.T) {
+func TestLANToggleAndRefreshKeepEmptyInstanceAccounts(t *testing.T) {
 	a, _ := installedApp(t)
 	ctx := t.Context()
 	source := filepath.Join(t.TempDir(), "accounts.yaml")
@@ -199,25 +229,6 @@ func TestLANToggleUsesDeployedAuthenticationUntilProfileRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := a.Apply(ctx, "accounts"); err != nil {
-		t.Fatal(err)
-	}
-	// An older loopback generation may already have stripped inherited accounts.
-	// Simulate it without altering the pinned or current subscription bytes.
-	m, original, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, config, _ := a.paths()
-	stripped, err := mihomo.EffectiveListeners(read(t, config), m.Controller, m.Secret, m.Port, m.Listeners, []string{}, m.AccessOverrides)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := filepath.Join(a.Home, "installation")
-	target, err := a.writeGeneration(base, m, stripped)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Switch(filepath.Join(base, "current"), target, original); err != nil {
 		t.Fatal(err)
 	}
 	write(t, source, []byte("rules: ['MATCH,DIRECT']\nauthentication: [fresh:fixture]\n"))
@@ -243,13 +254,13 @@ func TestLANToggleUsesDeployedAuthenticationUntilProfileRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	current, err := a.GetProxyAuth(ctx)
-	if err != nil || !slices.Equal(current.Usernames, []string{"fresh"}) {
-		t.Fatal("refreshed profile did not restore newly applied accounts while LAN was off", err)
+	if err != nil || len(current.Usernames) != 0 {
+		t.Fatal("refresh installed unreviewed accounts while LAN was off", err)
 	}
 	for _, enabled := range []bool{true, false} {
 		ports.AllowLAN = enabled
 		plan, err := a.PrepareRuntimeSettings(ctx, ports)
-		if err != nil || plan.Proposed.ProxyUserCount != 1 {
+		if err != nil || plan.Proposed.ProxyUserCount != 0 {
 			t.Fatal("LAN toggle altered inherited account count", err)
 		}
 		if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {

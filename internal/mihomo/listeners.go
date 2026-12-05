@@ -57,10 +57,7 @@ func (o ListenerOptions) apply(cfg map[string]any, controller, secret string, mi
 	cfg["external-controller-routing-mark"], cfg["external-doh-server"] = o.RoutingMark, o.DoHPath
 	cfg["mixed-port"], cfg["port"], cfg["socks-port"], cfg["redir-port"], cfg["tproxy-port"] = mixedPort, o.HTTPPort, o.SOCKSPort, o.RedirPort, o.TProxyPort
 	cfg["allow-lan"], cfg["bind-address"] = o.AllowLAN, o.ConfiguredBindAddress()
-	// Account ownership is independent of source-network exemptions.
-	if proxyUsers != nil {
-		cfg["authentication"] = proxyUsers
-	}
+	cfg["authentication"] = proxyUsers
 	cfg["routing-mark"] = 0
 	for _, key := range []string{"external-controller-pipe", "external-ui", "external-ui-name", "external-ui-url", "ss-config", "vmess-config", "interface-name"} {
 		cfg[key] = ""

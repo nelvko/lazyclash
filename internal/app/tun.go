@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -111,8 +112,59 @@ func (a *App) SetTUN(ctx context.Context, enabled bool) error {
 		if err != nil {
 			return err
 		}
-		if err := a.validateConfig(ctx, m, nextConfig); err != nil {
+		candidate, err := a.prepareGeoCandidate(ctx, bin, m, nextConfig)
+		if err != nil {
 			return err
+		}
+		defer candidate.Close()
+		if geoCandidateNeedsPublication(candidate, m) {
+			// Repair the old configuration first. A rejected TUN permission change
+			// can then restore that generation without downloading its GEO inputs.
+			deployed, err := a.readGenerationConfig(old, m.SHA)
+			if err != nil {
+				return err
+			}
+			sources, err := mihomo.GeoSources(deployed)
+			if err != nil {
+				return err
+			}
+			if !maps.Equal(sources, candidate.Sources) {
+				return diagnostic.New("diagnostic.geo.tunSources", "GEO data sources changed; apply the profile before changing TUN")
+			}
+			if err := a.validateGeoCandidateConfig(ctx, bin, deployed, candidate); err != nil {
+				return err
+			}
+			after, err := inspectGeoFiles(ctx, candidate.Data, true)
+			if err != nil {
+				return err
+			}
+			// The previous DNS policy may initialize another database. Confirm
+			// that the proposed policy also accepts the resulting files.
+			if !maps.Equal(after, candidate.After) {
+				if err := a.validateGeoCandidateConfig(ctx, bin, nextConfig, candidate); err != nil {
+					return err
+				}
+				stable, err := hashGeoFiles(ctx, candidate.Data)
+				if err != nil {
+					return err
+				}
+				if !maps.Equal(stable, after) {
+					return diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation; retry the operation")
+				}
+				candidate.After = after
+			}
+			if err := a.publishPreparedGeo(ctx, old, m, deployed, status, candidate); err != nil {
+				return err
+			}
+			m, old, err = a.load()
+			if err != nil {
+				return err
+			}
+			nextManifest.GeoSources = m.GeoSources
+			status, err = a.profileServiceStatus(ctx)
+			if err != nil {
+				return err
+			}
 		}
 		base := filepath.Join(a.Home, "installation")
 		next, err := a.writeGeneration(base, nextManifest, nextConfig)

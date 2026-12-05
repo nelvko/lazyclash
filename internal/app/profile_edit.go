@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -78,7 +79,7 @@ func (a *App) commitProfileEdit(ctx context.Context, lib configuration.Library, 
 		return errors.Join(err, a.recoverProfileEdit())
 	}
 	m.Build = &recipe
-	if err = a.publishProfileRefreshCandidate(ctx, target, m, cfg, candidate); err != nil {
+	if err = a.publishProfileRefreshCandidate(ctx, target, m, cfg, candidate, mihomo.Client.Reload); err != nil {
 		// If generation recovery itself failed it must finish first. Every normal
 		// invocation settles it before attempting to restore the library entry.
 		if _, journalErr := os.Lstat(filepath.Join(a.Home, "apply-pending.json")); !errors.Is(journalErr, os.ErrNotExist) {

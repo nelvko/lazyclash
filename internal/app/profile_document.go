@@ -164,6 +164,9 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 			if len(edited) > configuration.MaxDocumentSize {
 				return diagnostic.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB")
 			}
+			if err := mihomo.CheckNewOverrideAccess(edited); err != nil {
+				return err
+			}
 			entry.Spec.Overrides = string(edited)
 		default:
 			return invalidDocumentKind()

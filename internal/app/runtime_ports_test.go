@@ -128,3 +128,44 @@ func TestManualStartPortHonorsStoppedInstallationReview(t *testing.T) {
 		})
 	}
 }
+
+func TestStoppedAccountEditWithOccupiedMixedPort(t *testing.T) {
+	a, svc := installedApp(t)
+	ctx := t.Context()
+	ports := availableSettings(t)
+	plan, err := a.PrepareRuntimeSettings(ctx, ports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.ApplyRuntimeSettings(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	busy, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", ports.MixedPort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	current, err := a.GetProxyAuth(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err = a.PrepareProxyAuth(ctx, current, []ProxyAuthUser{{Username: "local", Password: "fixture"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := a.GetProxyAuth(ctx)
+	if err != nil || len(saved.Usernames) != 1 || saved.Usernames[0] != "local" {
+		t.Fatalf("saved accounts %v, error %v", saved.Usernames, err)
+	}
+	a.CheckPorts = nil
+	var conflict *StartPortConflict
+	if err := a.Control(ctx, "start"); !errors.As(err, &conflict) || conflict.CurrentPort != ports.MixedPort {
+		t.Fatalf("start ignored occupied port: %v", err)
+	}
+	if svc.active || len(svc.actions) != 0 {
+		t.Fatalf("service actions: %v", svc.actions)
+	}
+}

@@ -147,12 +147,12 @@ func TestGeoCandidateRejectsCorruptDownloadAndUnsafeLinks(t *testing.T) {
 	if string(read(t, filepath.Join(live, "country.mmdb"))) != "old corrupt file" {
 		t.Fatal("live file was modified")
 	}
-	if err := os.Symlink(filepath.Join(live, "country.mmdb"), filepath.Join(live, "asset")); err != nil {
+	if err := os.Symlink(filepath.Join(t.TempDir(), "external.mmdb"), filepath.Join(live, "asset")); err != nil {
 		t.Fatal(err)
 	}
 	a.Validate = func(context.Context, string, string, string) error { t.Fatal("followed an unsafe link"); return nil }
 	if _, err := a.prepareGeoCandidate(t.Context(), bin, m, cfg); err == nil {
-		t.Fatal("accepted absolute link into running directory")
+		t.Fatal("accepted absolute link outside the runtime")
 	}
 	if err := os.Symlink("country.mmdb", filepath.Join(live, "ASN.mmdb")); err != nil {
 		t.Fatal(err)
@@ -183,5 +183,32 @@ func TestOrphanedGeoCandidateCleanup(t *testing.T) {
 	assertMissing(t, c.stage)
 	if _, err := os.Stat(foreign); err != nil {
 		t.Fatal("removed unrelated directory")
+	}
+}
+
+func TestGeoCandidateRejectsWrongMMDBRole(t *testing.T) {
+	a, _ := installedApp(t)
+	m, _, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, _, live := a.paths()
+	cfg := []byte("rules: ['GEOIP,CN,DIRECT','MATCH,REJECT']\n")
+	m.GeoSources, err = mihomo.GeoSources(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := testfixture.ASNMMDB()
+	write(t, filepath.Join(live, "geoip.metadb"), wrong)
+	a.Validate = func(_ context.Context, _, _, data string) error {
+		assertMissing(t, filepath.Join(data, "geoip.metadb"))
+		// Mihomo -t succeeds when the source serves a valid ASN database as the country database.
+		return os.WriteFile(filepath.Join(data, "geoip.metadb"), wrong, 0600)
+	}
+	if _, err := a.prepareGeoCandidate(t.Context(), bin, m, cfg); !errors.Is(err, errInvalidGeoMMDB) {
+		t.Fatalf("accepted wrong-role source: %v", err)
+	}
+	if !bytes.Equal(read(t, filepath.Join(live, "geoip.metadb")), wrong) {
+		t.Fatal("candidate validation changed the running database")
 	}
 }

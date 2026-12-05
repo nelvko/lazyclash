@@ -6,6 +6,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -103,10 +104,10 @@ func (a *App) applyProfileLocked(ctx context.Context, lib configuration.Library,
 }
 
 // Publish the validated selection even when its effective YAML matches the
-// previous one. The running process reloads in place unless GEO needs a restart.
+// previous one. The publisher chooses how to apply it to a running service.
 func (a *App) publishProfileSelection(ctx context.Context, old string, m manifest, cfg []byte, recipe buildRecord, status service.Status, candidate *geoCandidate) error {
 	m.Applied, m.Build = recipe.Profile, &recipe
-	return a.publishProfileGeneration(ctx, old, m, cfg, status, true, candidate)
+	return a.publishProfileGeneration(ctx, old, m, cfg, status, generationUpdate{apply: mihomo.Client.Reload}, candidate)
 }
 
 func (a *App) profileServiceStatus(ctx context.Context) (service.Status, error) {

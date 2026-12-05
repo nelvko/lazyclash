@@ -151,3 +151,67 @@ func TestValidateDefaultGeoRejectsWrongFamilyAndCorruption(t *testing.T) {
 		}
 	}
 }
+
+func TestGeoMMDBUsesMihomoRecordTypes(t *testing.T) {
+	// Field prefixes encode the tiny fixture's MaxMind UTF-8 keys and values.
+	const country = "\xe1\x47country\xe1\x48iso_code\x42CN"
+	const number = "\xe1\x58autonomous_system_number\xc2\xfc\x00"
+	const ipinfo = "\xe1\x43asn\x47AS64512"
+	for _, tc := range []struct {
+		kind, dbType, record string
+		want                 bool
+	}{
+		{"mmdb", "Meta-geoip0", "\x42cn", true},
+		{"mmdb", "Meta-geoip0", "\x02\x04\x42cn\x42us", true}, // array of two strings
+		{"mmdb", "sing-geoip", "\x42cn", true},
+		{"mmdb", "GeoLite2-City", country, true},
+		{"mmdb", "custom-country", country, true},
+		{"mmdb", "custom-country", "\x42cn", false},
+		{"mmdb", "Meta-geoip0", country, false},
+		{"mmdb", "sing-geoip", "\x02\x04\x42cn\x42us", false},
+		{"mmdb", "GeoLite2-ASN", number, false},
+		{"asn", "GeoLite2-ASN", number, true},
+		{"asn", "DBIP-ASN-Lite (compat=GeoLite2-ASN)", number, true},
+		{"asn", "ipinfo generic_asn_free.mmdb", ipinfo, true},
+		{"asn", "ipinfo generic_asn_free.mmdb", "\xe1\x43asn\x41A", false},
+		{"asn", "custom-asn", number, false},
+		{"asn", "Meta-geoip0", "\x42cn", false},
+	} {
+		t.Run(tc.kind+"/"+tc.dbType, func(t *testing.T) {
+			// Replace both variable-length values in the one-node country fixture.
+			// MMDB strings of length 29..284 store the excess after the control byte.
+			typ := []byte{0x40 + byte(len(tc.dbType))}
+			if len(tc.dbType) >= 29 {
+				typ = []byte{0x5d, byte(len(tc.dbType) - 29)}
+			}
+			raw := bytes.Replace(testfixture.CountryMMDB(), []byte("\x42cn"), []byte(tc.record), 1)
+			raw = bytes.Replace(raw, []byte("\x4bMeta-geoip0"), append(typ, tc.dbType...), 1)
+			if got := ValidGeoMMDB(t.Context(), tc.kind, raw); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDefaultGeoSiteChecksMatcherTypeAndRegex(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		matcher byte
+		value   string
+		want    bool
+	}{
+		{"plain", 0, "a[", true}, {"root", 2, "example.com", true}, {"full", 3, "example.com", true},
+		{"regexp", 1, "(?i)^www[0-9]+\\.example$", true}, {"invalid regexp", 1, "a[", false},
+		{"unknown", 4, "example.com", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			domain := []byte{8, tc.matcher, 18, byte(len(tc.value))}
+			domain = append(domain, tc.value...)
+			entry := append([]byte{10, 2, 'C', 'N', 18, byte(len(domain))}, domain...)
+			raw := append([]byte{10, byte(len(entry))}, entry...)
+			if got := validDefaultGeoDAT(t.Context(), "geosite", raw); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

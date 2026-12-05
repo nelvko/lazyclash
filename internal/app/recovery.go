@@ -27,6 +27,7 @@ type pending struct {
 	PreviousTerminalDefault *bool          `json:"previous_terminal_default,omitempty"`
 	Geo                     *geoTransition `json:"geo,omitempty"`
 	Reloading               *reloadProcess `json:"reloading,omitempty"`
+	ModePatch               bool           `json:"mode_patch,omitempty"`
 	ListenerPatch           bool           `json:"listener_patch,omitempty"`
 	HotReload               bool           `json:"hot_reload,omitempty"`
 	TUNChange               *tunTransition `json:"tun_change,omitempty"`
@@ -99,13 +100,13 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 	if p.Reloading != nil && (!p.HotReload || p.Reloading.PID < 0) {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
-	if p.ListenerPatch && (!p.HotReload || !p.Active) {
+	if (p.ListenerPatch || p.ModePatch) && (!p.HotReload || !p.Active || p.ListenerPatch && p.ModePatch) {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if p.HotReload && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
-	if p.PreviousTerminalDefault != nil && (p.Geo != nil || p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
+	if p.PreviousTerminalDefault != nil && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
 	if p.TUNChange != nil && (p.OldGuard == "" || p.NewGuard == "") {
@@ -157,7 +158,27 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 			}
 			return a.finishGeoJournal(p, raw)
 		}
-		if err := a.restoreGeo(ctx, p, current, target); err != nil {
+		// No fence or live write preceded failure during backup. In particular
+		// do not restart a core that is concurrently completing its own update.
+		if !p.Geo.Ready && target == p.Old {
+			if !p.Geo.BackupReady || !p.Active {
+				return a.finishGeoJournal(p, raw)
+			}
+			currentStatus, err := a.Service.Inspect(ctx)
+			if err != nil {
+				return err
+			}
+			if currentStatus.Active {
+				oldManifest, _, err := a.loadGeneration(p.Old)
+				if err != nil {
+					return err
+				}
+				if a.waitReady(ctx, oldManifest) == nil {
+					return a.finishGeoJournal(p, raw)
+				}
+			}
+		}
+		if err := a.restoreGeo(ctx, p, current, target, false); err != nil {
 			return err
 		}
 		target = p.Old
@@ -188,35 +209,43 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 	} else if stopped == nil && p.Active && (!intent.Desired.Known || intent.Desired.Running) {
 		readyErr := a.restartReady(ctx, m)
 		if readyErr != nil && p.Geo != nil {
-			// A boot attempt while the pointer was fenced can exhaust the start
-			// limit. Only a failed, loaded unit needs reset-failed.
-			status, inspectErr := a.Service.Inspect(ctx)
-			if inspectErr == nil && status.State == "failed" && status.Result == "start-limit-hit" {
-				if s, ok := a.Service.(interface {
-					ResetFailedOwned(context.Context, string, string, string) error
-				}); ok {
-					bin, config, data := a.paths()
-					if err := s.ResetFailedOwned(ctx, bin, config, data); err != nil {
-						return errors.Join(readyErr, err)
-					}
-					readyErr = a.restartReady(ctx, m)
-				}
-			}
+			readyErr = a.retryGeoStartLimit(ctx, m, readyErr)
+		}
+		if readyErr != nil && p.Geo != nil && p.Geo.BackupReady && !p.Geo.Ready {
+			readyErr = a.retryGeoBackup(ctx, p, current, m, readyErr)
 		}
 		if readyErr != nil {
 			return diagnostic.New("diagnostic.recovery.serviceFailed", "configuration restored but service recovery failed: %w", readyErr)
 		}
-	}
-	if p.Geo != nil {
-		return a.finishGeoJournal(p, raw)
 	}
 	if p.PreviousTerminalDefault != nil {
 		if err := a.saveTerminalDefaultLocked(ctx, *p.PreviousTerminalDefault); err != nil {
 			return err
 		}
 	}
+	if p.Geo != nil {
+		return a.finishGeoJournal(p, raw)
+	}
 	return store.Remove(path, raw)
 }
+func (a *App) retryGeoStartLimit(ctx context.Context, m manifest, readyErr error) error {
+	// A boot attempt while the pointer was fenced can exhaust the start
+	// limit. Only a failed, loaded unit needs reset-failed.
+	status, inspectErr := a.Service.Inspect(ctx)
+	if inspectErr == nil && status.State == "failed" && status.Result == "start-limit-hit" {
+		if s, ok := a.Service.(interface {
+			ResetFailedOwned(context.Context, string, string, string) error
+		}); ok {
+			bin, config, data := a.paths()
+			if err := s.ResetFailedOwned(ctx, bin, config, data); err != nil {
+				return errors.Join(readyErr, err)
+			}
+			readyErr = a.restartReady(ctx, m)
+		}
+	}
+	return readyErr
+}
+
 func (a *App) recoverInstall(ctx context.Context) error {
 	path := filepath.Join(a.Home, "install-pending.json")
 	raw, err := store.Read(path)

@@ -37,11 +37,9 @@ func TestMihomoProxyAuthIntegration(t *testing.T) {
 		return ln.Addr().(*net.TCPAddr)
 	}
 	controller, mixed, httpPort, socks := reserve(), reserve(), reserve(), reserve()
-	noBypass := ""
 	opts := BuildOptions{
-		AccessOverrides: AccessOverrides{SkipAuthPrefixes: &noBypass},
-		Base:            []byte("rules: ['MATCH,DIRECT']\nauthentication: ['inherited:discarded']\nskip-auth-prefixes: ['127.0.0.0/8']\n"),
-		Controller:      controller.String(), Secret: "test-controller", MixedPort: mixed.Port,
+		Base:       []byte("rules: ['MATCH,DIRECT']\nauthentication: ['inherited:discarded']\nskip-auth-prefixes: ['127.0.0.0/8']\n"),
+		Controller: controller.String(), Secret: "test-controller", MixedPort: mixed.Port,
 		Listeners:  ListenerOptions{HTTPPort: httpPort.Port, SOCKSPort: socks.Port},
 		ProxyUsers: []string{"test-one:first:password", "test-two:second-password"},
 	}
@@ -153,8 +151,8 @@ func TestMihomoProxyAuthIntegration(t *testing.T) {
 		t.Fatal("an explicitly empty skip list bypassed required credentials")
 	}
 
-	// Apply a subscription with its own accounts while LAN is disabled.
-	opts.ProxyUsers = nil
+	// Reload with a new instance account while the subscription supplies a different account.
+	opts.ProxyUsers = []string{"local:reviewed"}
 	raw, err = Build(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -167,14 +165,14 @@ func TestMihomoProxyAuthIntegration(t *testing.T) {
 	}
 	current := readConfig()
 	var names []string
-	if string(current["allow-lan"]) != "false" || json.Unmarshal(current["authentication"], &names) != nil || !slices.Equal(names, []string{"inherited"}) {
-		t.Fatal("runtime did not apply the subscription account with LAN disabled")
+	if string(current["allow-lan"]) != "false" || json.Unmarshal(current["authentication"], &names) != nil || !slices.Equal(names, []string{"local"}) {
+		t.Fatal("runtime did not apply the instance account with LAN disabled")
 	}
-	inherited := &url.URL{Scheme: "http", Host: httpPort.String(), User: url.UserPassword("inherited", "discarded")}
-	if status := request(inherited, origin.URL); status != http.StatusNoContent {
-		t.Fatalf("loopback subscription credentials did not authenticate: HTTP %d", status)
+	local := &url.URL{Scheme: "http", Host: httpPort.String(), User: url.UserPassword("local", "reviewed")}
+	if status := request(local, origin.URL); status != http.StatusNoContent {
+		t.Fatalf("loopback instance credentials did not authenticate: HTTP %d", status)
 	}
 	if status := request(anonymous, origin.URL); status == http.StatusNoContent {
-		t.Fatal("loopback subscription credentials were optional")
+		t.Fatal("loopback instance credentials were optional")
 	}
 }

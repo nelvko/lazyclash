@@ -175,7 +175,7 @@ func (a *App) observeTerminalDefault(ctx context.Context) (enabled, retry bool) 
 		if json.Unmarshal(raw, &entry) != nil || !generationName.MatchString(entry.Old) || !generationName.MatchString(entry.New) {
 			return false, false
 		}
-		if entry.PreviousTerminalDefault != nil {
+		if entry.PreviousTerminalDefault != nil && (entry.Geo == nil || !entry.Geo.Committed) {
 			enabled = *entry.PreviousTerminalDefault
 		}
 	case !errors.Is(err, os.ErrNotExist):

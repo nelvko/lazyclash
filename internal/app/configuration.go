@@ -35,7 +35,7 @@ func (a *App) buildContext() (manifest, bool, error) {
 func (a *App) buildTarget() (manifest, string, error) {
 	m, target, err := a.load()
 	if errors.Is(err, os.ErrNotExist) {
-		return manifest{Secret: "structure-validation-only", Port: 7897}, "", nil
+		return manifest{Secret: "structure-validation-only", Port: 7897, accessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}}, "", nil
 	}
 	return m, target, err
 }
@@ -82,9 +82,9 @@ func (a *App) buildAppliedRecipe(m manifest) ([]byte, error) {
 func (a *App) buildRecipe(record buildRecord, m manifest) ([]byte, error) {
 	opts := mihomo.BuildOptions{
 		Controller: m.Controller, Secret: m.Secret, MixedPort: m.Port, Listeners: m.Listeners,
-		ProxyUsers:      m.managedProxyUsers(),
-		AccessOverrides: m.AccessOverrides,
-		General:         m.CoreSettings, Mode: m.Mode, TUN: m.TUN, ServiceName: a.Name,
+		ProxyUsers:  m.proxyUsers,
+		AccessRules: &m.accessRules,
+		General:     m.CoreSettings, Mode: m.Mode, TUN: m.TUN, ServiceName: a.Name,
 	}
 	if record.Profile == "default" {
 		opts.Base = []byte(mihomo.DefaultProfile)
@@ -214,6 +214,9 @@ func (a *App) SetProfileOverrides(ctx context.Context, name string, raw []byte) 
 		entry, ok := lib.Profiles[name]
 		if !ok {
 			return diagnostic.New("diagnostic.profile.chooseOverrides", "choose a saved profile to edit overrides")
+		}
+		if err := mihomo.CheckNewOverrideAccess(raw); err != nil {
+			return err
 		}
 		previous := entry
 		entry.Spec.Overrides = string(raw)

@@ -343,7 +343,7 @@ func (a *App) downloadProfileUpdate(ctx context.Context, request profileSourceUp
 			return err
 		}
 		if cfg != nil {
-			if err := a.publishProfileRefreshCandidate(ctx, target, m, cfg, candidate); err != nil {
+			if err := a.publishProfileRefreshCandidate(ctx, target, m, cfg, candidate, mihomo.Client.Reload); err != nil {
 				return diagnostic.New("diagnostic.profile.refreshNotApplied", "subscription saved; refresh again to retry the runtime update: %w", err)
 			}
 		}

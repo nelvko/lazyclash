@@ -324,7 +324,7 @@ func TestUnixControllerRESTAndWebSocket(t *testing.T) {
 	if version, err := client.Version(t.Context()); err != nil || version != "v1.19.33" {
 		t.Fatalf("version=%q error=%v", version, err)
 	}
-	if err := client.SetMode(t.Context(), "global"); err != nil {
+	if _, err := client.SetMode(t.Context(), "global"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)

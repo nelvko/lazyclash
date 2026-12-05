@@ -19,22 +19,54 @@ type AccessRules struct {
 	SkipAuthPrefixes string `json:"skip_auth_prefixes"`
 }
 
-// AccessOverrides pins explicitly edited fields across subscription generations.
-// A non-nil empty string represents an explicitly empty list.
-type AccessOverrides struct {
-	LANAllowedIPs    *string `json:"lan_allowed_ips,omitempty"`
-	LANDisallowedIPs *string `json:"lan_disallowed_ips,omitempty"`
-	SkipAuthPrefixes *string `json:"skip_auth_prefixes,omitempty"`
+// AllowsAllSources reports whether the source-address policy admits every
+// IPv4 and IPv6 address. Authentication and listener bindings are separate.
+func (r AccessRules) AllowsAllSources() bool {
+	return strings.TrimSpace(r.LANDisallowedIPs) == "" && coversAllSources(r.LANAllowedIPs)
 }
 
-func (o AccessOverrides) apply(cfg map[string]any) {
-	for key, value := range map[string]*string{
-		"lan-allowed-ips": o.LANAllowedIPs, "lan-disallowed-ips": o.LANDisallowedIPs, "skip-auth-prefixes": o.SkipAuthPrefixes,
-	} {
-		if value != nil {
-			cfg[key] = prefixLines(*value)
+// SkipsAuthForAllSources reports whether the exceptions cover both IP families.
+func (r AccessRules) SkipsAuthForAllSources() bool {
+	return coversAllSources(r.SkipAuthPrefixes)
+}
+
+func coversAllSources(networks string) bool {
+	var allowed []netip.Prefix
+	for raw := range strings.FieldsSeq(networks) {
+		prefix, err := netip.ParsePrefix(raw)
+		if err != nil {
+			return false
 		}
+		allowed = append(allowed, prefix.Masked())
 	}
+	slices.SortFunc(allowed, netip.Prefix.Compare)
+
+	// Numeric order places containing prefixes before their children and
+	// siblings next to each other. Merge complete sibling pairs up to /0.
+	covered := allowed[:0]
+	for _, prefix := range allowed {
+		if n := len(covered); n > 0 && covered[n-1].Contains(prefix.Addr()) {
+			continue
+		}
+		for len(covered) > 0 && prefix.Bits() > 0 {
+			last := covered[len(covered)-1]
+			parent := netip.PrefixFrom(prefix.Addr(), prefix.Bits()-1).Masked()
+			if last.Bits() != prefix.Bits() || !parent.Contains(last.Addr()) {
+				break
+			}
+			covered = covered[:len(covered)-1]
+			prefix = parent
+		}
+		covered = append(covered, prefix)
+	}
+	return len(covered) == 2 && covered[0].Bits() == 0 && covered[1].Bits() == 0
+}
+
+// apply writes the instance's complete access policy, including intentionally empty lists.
+func (r AccessRules) apply(cfg map[string]any) {
+	cfg["lan-allowed-ips"] = prefixLines(r.LANAllowedIPs)
+	cfg["lan-disallowed-ips"] = prefixLines(r.LANDisallowedIPs)
+	cfg["skip-auth-prefixes"] = prefixLines(r.SkipAuthPrefixes)
 }
 
 func prefixLines(s string) []string {

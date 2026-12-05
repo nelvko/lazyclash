@@ -23,6 +23,10 @@ func (s *runningGeoSchedule) pending(status service.Status, desired mihomo.Gener
 // SetCoreSetting updates one instance preference under the lock so concurrent
 // edits to different settings compose.
 func (a *App) SetCoreSetting(ctx context.Context, key, value string) error {
+	return a.setCoreSetting(ctx, key, value, nil)
+}
+
+func (a *App) setCoreSetting(ctx context.Context, key, value string, review *keepAliveReview) error {
 	return a.locked(ctx, func() error {
 		m, target, err := a.load()
 		if err != nil {
@@ -33,7 +37,7 @@ func (a *App) SetCoreSetting(ctx context.Context, key, value string) error {
 			return err
 		}
 		if next == m.CoreSettings {
-			return nil
+			return review.withoutRestart()
 		}
 		deployed, err := a.readGenerationConfig(target, m.SHA)
 		if err != nil {
@@ -41,18 +45,7 @@ func (a *App) SetCoreSetting(ctx context.Context, key, value string) error {
 		}
 		previous := m.CoreSettings
 		m.CoreSettings = next
-		var cfg []byte
-		if key == "geodata-loader" && value == "inherit" {
-			// The deployed YAML contains the explicit override. Recover this one
-			// field from the generation's immutable source and profile overrides.
-			pinned, buildErr := a.buildAppliedRecipe(m)
-			if buildErr != nil {
-				return buildErr
-			}
-			cfg, err = mihomo.WithProfileGeodataLoader(deployed, pinned)
-		} else {
-			cfg, err = mihomo.WithGeneralSettings(deployed, next, m.TUN)
-		}
+		cfg, err := mihomo.WithGeneralSettings(deployed, next, m.TUN)
 		if err != nil {
 			return err
 		}
@@ -76,8 +69,21 @@ func (a *App) SetCoreSetting(ctx context.Context, key, value string) error {
 			if !m.GeoScheduleAtStart.pending(status, next) {
 				m.GeoScheduleAtStart = nil
 			}
-			return a.publishProfileGeneration(ctx, target, m, cfg, status, true, candidate)
+			return a.publishProfileGeneration(ctx, target, m, cfg, status, generationUpdate{apply: mihomo.Client.Reload}, candidate)
 		}
-		return a.publishProfileRefreshCandidate(ctx, target, m, cfg, candidate)
+		update, err := mihomo.ConfigUpdateForSetting(key, cfg)
+		if err != nil {
+			return err
+		}
+		change := generationUpdate{apply: update}
+		if review != nil {
+			change.authorize = func(status service.Status, restart bool) (bool, error) {
+				if !restart {
+					return true, review.withoutRestart()
+				}
+				return review.authorize(a, target, cfg, status, candidate)
+			}
+		}
+		return a.publishProfileRefreshUpdate(ctx, target, m, cfg, candidate, change)
 	})
 }

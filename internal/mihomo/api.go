@@ -306,20 +306,20 @@ func (c Client) applyConfigRequest(ctx context.Context, method, path string, pay
 	return true, nil
 }
 
-func (c Client) SetMode(ctx context.Context, mode string) error {
+func (c Client) SetMode(ctx context.Context, mode string) (bool, error) {
 	if !ValidMode(mode) {
-		return diagnostic.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
+		return true, diagnostic.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
 	}
 	payload, _ := json.Marshal(map[string]string{"mode": mode})
-	if _, err := c.request(ctx, http.MethodPatch, "/configs", payload); err != nil {
-		return err
+	if replied, err := c.applyConfigRequest(ctx, http.MethodPatch, "/configs", payload); err != nil {
+		return replied, errors.Join(err, ctx.Err())
 	}
 	cfg, err := c.Configuration(ctx)
 	if err != nil {
-		return diagnostic.New("diagnostic.api.modeConfirm", "mode update was accepted but could not be confirmed: %w", err)
+		return true, diagnostic.New("diagnostic.api.modeConfirm", "mode update was accepted but could not be confirmed: %w", err)
 	}
 	if cfg.Mode != mode {
-		return diagnostic.New("diagnostic.api.modeUnapplied", "Mihomo did not apply the requested mode")
+		return true, diagnostic.New("diagnostic.api.modeUnapplied", "Mihomo did not apply the requested mode")
 	}
-	return nil
+	return true, nil
 }

@@ -67,7 +67,7 @@ func (a *App) checkPorts(ctx context.Context, m manifest) error {
 	if a.CheckPorts != nil {
 		return a.CheckPorts(m.Controller, m.Port)
 	}
-	return checkRuntimePorts(ctx, m, manifestSettings(m), false)
+	return checkRuntimePorts(ctx, manifest{}, manifestSettings(m), service.Status{})
 }
 
 func (a *App) probeProxy(ctx context.Context, port int) error {
@@ -193,6 +193,12 @@ func (a *App) Control(ctx context.Context, action string) error {
 	return a.startOrRestartLocked(ctx, action)
 }
 
+// Between attempts the built-in supervisor can own the instance without a core PID.
+func serviceStopped(status service.Status) bool {
+	return !status.Active && status.PID == 0 && status.SupervisorPID == 0 &&
+		(status.State == "inactive" || status.State == "failed")
+}
+
 func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	m, target, err := a.load()
 	if err != nil {
@@ -216,7 +222,7 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	}
 	// Report a known conflict before preparing any missing GeoData. Probe again
 	// after preparation because another process may have taken a socket meanwhile.
-	if action == "start" && stoppedForPortSelection(status) {
+	if action == "start" && serviceStopped(status) {
 		if err := a.checkPorts(ctx, m); err != nil {
 			return a.suggestStartPort(ctx, m, target, m.Port, err)
 		}
@@ -234,7 +240,8 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	if err != nil {
 		return err
 	}
-	if status.State == "deactivating" || status.State == "reloading" {
+	needsGeo := geoCandidateNeedsPublication(candidate, m)
+	if status.State == "deactivating" || status.State == "reloading" || (needsGeo && !status.Active && !serviceStopped(status)) {
 		return diagnostic.New("diagnostic.runtime.serviceChanging", "service is changing state; wait before starting or restarting it")
 	}
 	if err := a.checkListenerFiles(ctx, manifestSettings(m)); err != nil {
@@ -242,7 +249,7 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	}
 	if !status.Active && status.State != "activating" {
 		if err := a.checkPorts(ctx, m); err != nil {
-			if action == "start" && stoppedForPortSelection(status) {
+			if action == "start" && serviceStopped(status) {
 				return a.suggestStartPort(ctx, m, target, m.Port, err)
 			}
 			return err
@@ -264,13 +271,12 @@ func (a *App) startOrRestartLocked(ctx context.Context, action string) error {
 	if err := a.clearStop(); err != nil {
 		return a.finishOperation(r, raw, err)
 	}
-	published := geoCandidateNeedsPublication(candidate, m)
-	if published {
+	if needsGeo {
 		if err := a.publishPreparedGeo(ctx, target, m, configBytes, status, candidate); err != nil {
 			return a.finishOperation(r, raw, err)
 		}
 	}
-	if !published || !status.Active {
+	if !needsGeo || !status.Active {
 		if err := a.Service.Action(ctx, action); err != nil {
 			return a.finishOperation(r, raw, err)
 		}

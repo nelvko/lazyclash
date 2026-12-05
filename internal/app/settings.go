@@ -114,14 +114,23 @@ func (a *App) PrepareRuntimeSettingsEdit(ctx context.Context, original, proposed
 func (a *App) prepareRuntimeSettings(ctx context.Context, original *RuntimeSettings, proposed RuntimeSettings, auth *proxyAuthEdit) (RuntimeSettingsPlan, error) {
 	var plan RuntimeSettingsPlan
 	err := a.locked(ctx, func() error {
+		var checked *checkedRuntimeSettings
 		var err error
-		plan, _, _, _, err = a.prepareRuntimeSettingsLocked(ctx, original, proposed, auth)
+		plan, _, _, checked, err = a.prepareRuntimeSettingsLocked(ctx, original, proposed, auth)
+		if err == nil {
+			checked.geo.Close()
+		}
 		return err
 	})
 	return plan, err
 }
 
-func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *RuntimeSettings, proposed RuntimeSettings, auth *proxyAuthEdit) (RuntimeSettingsPlan, manifest, string, []byte, error) {
+type checkedRuntimeSettings struct {
+	config []byte
+	geo    *geoCandidate
+}
+
+func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *RuntimeSettings, proposed RuntimeSettings, auth *proxyAuthEdit) (RuntimeSettingsPlan, manifest, string, *checkedRuntimeSettings, error) {
 	var plan RuntimeSettingsPlan
 
 	if err := a.requireService(); err != nil {
@@ -143,8 +152,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 			return plan, m, target, nil, diagnostic.New("diagnostic.settings.editChanged", "listener settings changed while editing; reopen the editor")
 		}
 	}
-	users := m.managedProxyUsers()
-	rules := m.AccessOverrides
+	users := m.proxyUsers
 	authChanged := false
 	if auth != nil {
 		proposed = current
@@ -160,9 +168,6 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 		if err != nil {
 			return plan, m, target, nil, err
 		}
-		if proposed.SkipAuthPrefixes != m.accessRules.SkipAuthPrefixes {
-			rules.SkipAuthPrefixes = &proposed.SkipAuthPrefixes
-		}
 	} else {
 		if original == nil {
 			// Existing callers of PrepareRuntimeSettings replace listeners without editing source access.
@@ -176,12 +181,6 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 		proposed.LANDisallowedIPs, err = mihomo.NormalizePrefixes(proposed.LANDisallowedIPs)
 		if err != nil {
 			return plan, m, target, nil, err
-		}
-		if proposed.LANAllowedIPs != m.accessRules.LANAllowedIPs {
-			rules.LANAllowedIPs = &proposed.LANAllowedIPs
-		}
-		if proposed.LANDisallowedIPs != m.accessRules.LANDisallowedIPs {
-			rules.LANDisallowedIPs = &proposed.LANDisallowedIPs
 		}
 	}
 	proposed.BindAddress, err = mihomo.NormalizeBindAddress(proposed.ConfiguredBindAddress())
@@ -242,7 +241,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	if err != nil {
 		return plan, m, target, nil, err
 	}
-	effective, err := mihomo.EffectiveListeners(raw, controller, secret, proposed.MixedPort, proposed.ListenerOptions, users, rules)
+	effective, err := mihomo.EffectiveListeners(raw, controller, secret, proposed.MixedPort, proposed.ListenerOptions, users, proposed.AccessRules)
 	if err != nil {
 		return plan, m, target, nil, err
 	}
@@ -255,38 +254,44 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	if authChanged {
 		plan.Proposed.ProxyUserCount = len(users)
 	}
-	if plan.Changed {
-		if err := a.checkListenerFiles(ctx, proposed); err != nil {
-			return plan, m, target, nil, err
-		}
-		if err := checkRuntimePorts(ctx, m, proposed, status.Active); err != nil {
-			return plan, m, target, nil, err
-		}
-		if err := a.validateConfig(ctx, m, effective); err != nil {
-			return plan, m, target, nil, err
-		}
-	}
 	guard, err := a.generationGuard(target)
 	if err != nil {
 		return plan, m, target, nil, err
 	}
 	identity, _ := json.Marshal([]any{a.Home, a.Name, target, guard, m.BinarySHA, status.Active, status.State, profileProcess(status)})
 	plan.guard = digest(identity)
-	plan.seal = runtimeSettingsSeal(plan)
-	m.AccessOverrides = rules
-	m.accessRules = proposed.AccessRules
-	if authChanged {
-		m.ManagedProxyAuth = true
+	checked := &checkedRuntimeSettings{config: effective}
+	if plan.Changed {
+		if err := a.checkListenerFiles(ctx, proposed); err != nil {
+			return plan, m, target, nil, err
+		}
+		if err := checkRuntimePorts(ctx, m, proposed, status); err != nil {
+			return plan, m, target, nil, err
+		}
+		checked.geo, err = a.prepareGeoCandidate(ctx, bin, m, effective)
+		if err != nil {
+			return plan, m, target, nil, err
+		}
+		if status.Active && geoCandidateNeedsPublication(checked.geo, m) {
+			plan.RestartRequired = true
+		}
 	}
-	return plan, m, target, effective, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		checked.geo.Close()
+		return plan, m, target, nil, err
+	}
+	plan.seal = runtimeSettingsSeal(plan)
+	m.accessRules = proposed.AccessRules
+	return plan, m, target, checked, nil
 }
 
-// Preflight skips overlapping sockets of the running instance. Hot apply verifies
+// A stopped settings edit probes newly configured sockets. A start passes an
+// empty current manifest to probe every socket. For a running instance, hot apply verifies
 // the resulting sockets against the managed PID after Mihomo has rebound them.
-func checkRuntimePorts(ctx context.Context, current manifest, next RuntimeSettings, active bool) error {
+func checkRuntimePorts(ctx context.Context, current manifest, next RuntimeSettings, status service.Status) error {
 	owned := current.Listeners.Endpoints(current.Controller, current.Port)
 	endpoints := next.Endpoints(next.controller(), next.MixedPort)
-	if active && next.AllowLAN && current.Listeners.ProxyListenHost() != next.ProxyListenHost() {
+	if status.Active && next.AllowLAN && current.Listeners.ProxyListenHost() != next.ProxyListenHost() {
 		// A previous wildcard socket can overlap a nonexistent local IP. Verify
 		// the new address separately before skipping occupied, owned ports.
 		host := next.ProxyListenHost()
@@ -306,10 +311,17 @@ func checkRuntimePorts(ctx context.Context, current manifest, next RuntimeSettin
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if active && slices.ContainsFunc(owned, endpoint.Conflicts) {
+		if !status.Active && slices.Contains(owned, endpoint) {
+			continue
+		}
+		if status.Active && slices.ContainsFunc(owned, endpoint.Conflicts) {
 			continue
 		}
 		if err := probeListener(endpoint); err != nil {
+			var occupied *occupiedListener
+			if status.Active && errors.As(err, &occupied) && redirOwnsUDPConflict(status.PID, current.Listeners, endpoint) {
+				continue
+			}
 			return err
 		}
 	}
@@ -328,11 +340,10 @@ func probeListener(endpoint mihomo.ListenerEndpoint) error {
 		if errors.Is(err, os.ErrPermission) {
 			return diagnostic.New("diagnostic.settings.portPermission", "permission denied binding local %s listener %s", endpoint.Network, endpoint.Address)
 		}
-		unavailable := diagnostic.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", endpoint.Network, endpoint.Address)
 		if errors.Is(err, syscall.EADDRINUSE) {
-			return &occupiedListener{endpoint: endpoint, err: unavailable}
+			return &occupiedListener{endpoint: endpoint, err: diagnostic.New("diagnostic.settings.portInUse", "local %s port %s is unavailable (address already in use)", endpoint.Network, endpoint.Address)}
 		}
-		return unavailable
+		return diagnostic.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", endpoint.Network, endpoint.Address)
 	}
 	if err := closer.Close(); err != nil {
 		return diagnostic.New("diagnostic.settings.probeCleanup", "port check could not release its temporary socket")
@@ -364,11 +375,12 @@ func (a *App) applyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 		}
 		proposed := plan.Proposed
 		proposed.NewSecret = plan.replacementSecret()
-		fresh, m, old, config, err := a.prepareRuntimeSettingsLocked(ctx, &plan.Current, proposed, plan.proxyAuth)
+		fresh, m, old, checked, err := a.prepareRuntimeSettingsLocked(ctx, &plan.Current, proposed, plan.proxyAuth)
 		if err != nil {
 			return err
 		}
-		if fresh.guard != plan.guard {
+		defer checked.geo.Close()
+		if fresh.guard != plan.guard || fresh.RestartRequired && !plan.RestartRequired {
 			return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 		}
 		if originalDefault != nil {
@@ -385,12 +397,12 @@ func (a *App) applyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 				}
 			}
 		}
-		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, m, old, config, originalDefault, &result)
+		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, m, old, checked, originalDefault, &result)
 	})
 	return result, err
 }
 
-func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, config []byte, originalDefault *bool, result *RuntimeSettingsResult) error {
+func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, checked *checkedRuntimeSettings, originalDefault *bool, result *RuntimeSettingsResult) error {
 	controller := fresh.Proposed.controller()
 	if !fresh.Changed {
 		if originalDefault != nil {
@@ -409,8 +421,10 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		m.SecretRevision = randomID()
 		fresh.Proposed.secretRevision = m.SecretRevision
 	}
+	change := planGeoTransition(m.GeoSources, checked.geo)
+	m.GeoSources = checked.geo.Sources
 	base := filepath.Join(a.Home, "installation")
-	next, err := a.writeGeneration(base, m, config)
+	next, err := a.writeGeneration(base, m, checked.config)
 	if err != nil {
 		return err
 	}
@@ -443,7 +457,10 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		return err
 	}
 	hot := fresh.Active && !fresh.RestartRequired
-	p := pending{Old: old, New: next, PreviousTerminalDefault: originalDefault, Active: fresh.Active, OldGuard: oldGuard, NewGuard: newGuard, HotReload: hot, ListenerPatch: hot && !fresh.accountsChanged}
+	p := pending{Old: old, New: next, PreviousTerminalDefault: originalDefault, Active: fresh.Active, OldGuard: oldGuard, NewGuard: newGuard, HotReload: hot, ListenerPatch: hot && !fresh.accountsChanged, Geo: change}
+	if err := a.checkGeoUndoDestination(p); err != nil {
+		return err
+	}
 	raw, _ := json.Marshal(p)
 	journal := filepath.Join(a.Home, "apply-pending.json")
 	if err := store.Replace(journal, raw, nil, 0600); err != nil {
@@ -471,10 +488,18 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		}
 		return cause
 	}
-	if fresh.RestartRequired {
+	current, previous := filepath.Join(base, "current"), old
+	if change != nil {
+		if err := a.installGeoCandidate(ctx, current, &p, &raw, checked.geo); err != nil {
+			return rollback(err)
+		}
+		previous = geoBarrier(old)
+	} else if fresh.RestartRequired {
 		if err := a.Service.Action(ctx, "stop"); err != nil {
 			return rollback(err)
 		}
+	}
+	if fresh.RestartRequired {
 		stopped, err := a.Service.Inspect(ctx)
 		if err != nil || stopped.Active {
 			return rollback(errors.Join(diagnostic.New("diagnostic.settings.stopRequired", "managed service did not stop before changing ports"), err))
@@ -483,7 +508,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 		if err := a.checkListenerFiles(ctx, fresh.Proposed); err != nil {
 			return rollback(err)
 		}
-		if err := checkRuntimePorts(ctx, oldManifest, fresh.Proposed, false); err != nil {
+		if err := checkRuntimePorts(ctx, manifest{}, fresh.Proposed, service.Status{}); err != nil {
 			return rollback(err)
 		}
 	}
@@ -492,12 +517,12 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 			return rollback(err)
 		}
 	}
-	if err := store.Switch(filepath.Join(base, "current"), next, old); err != nil {
+	if err := store.Switch(current, next, previous); err != nil {
 		return rollback(err)
 	}
 	switch {
 	case hot && fresh.accountsChanged:
-		if err := a.reloadProfileReady(ctx, m, status, &p, &raw); err != nil {
+		if err := a.applyProfileReady(ctx, m, status, &p, &raw, mihomo.Client.Reload); err != nil {
 			return rollback(err)
 		}
 		if err := a.confirmSettings(ctx, oldManifest, m, status); err != nil {
@@ -525,7 +550,11 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 			return rollback(err)
 		}
 	}
-	if err := store.Remove(journal, raw); err != nil {
+	if change != nil {
+		if err := a.commitGeoJournal(&p, &raw); err != nil {
+			return err
+		}
+	} else if err := store.Remove(journal, raw); err != nil {
 		return rollback(err)
 	}
 	*result = RuntimeSettingsResult{Settings: fresh.Proposed, Controller: controller, Restarted: fresh.RestartRequired, HotApplied: hot, Changed: true}

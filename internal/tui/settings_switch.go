@@ -45,13 +45,13 @@ func (o dashboardOptions) settingsSwitch(id string) (Switch, bool) {
 		control.Disabled = control.Disabled || runtimeStopIssue(s, o.Locale) != "" || !autostartStateKnown(s)
 	case "settings.allowLAN":
 		control.On = s.RuntimeSettings.AllowLAN
-	default:
+	case "settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay",
+		"settings.geoAutoUpdate", "settings.etagSupport", "settings.storeFakeIP":
 		setting := coreBool(s.CoreSettings, id)
-		if setting.key == "" {
-			return Switch{}, false
-		}
 		control.On = (setting.current == "on") != setting.inverted
-		control.Disabled = control.Disabled || (setting.current != "on" && setting.current != "off")
+		control.Disabled = control.Disabled || (setting.current != "on" && setting.current != "off") || (id == "settings.ipv6" && s.TUN)
+	default:
+		return Switch{}, false
 	}
 	return control, true
 }

@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-func TestCoreNumberValidatesSavesAndClearsInPlace(t *testing.T) {
+func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
 	b := &fakeBackend{snapshot: settingsTestSnapshot()}
 	m := ready(b)
 	directionCleanup(t, &m)
@@ -22,6 +22,7 @@ func TestCoreNumberValidatesSavesAndClearsInPlace(t *testing.T) {
 	}
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	hit := findTarget(t, m, "settings.keepAliveIdle")
 	if m.form != "" || hit.InputWidth == 0 || m.coreNumber.id != m.focus {
 		t.Fatal("expected an editable field in the row")
@@ -35,24 +36,22 @@ func TestCoreNumberValidatesSavesAndClearsInPlace(t *testing.T) {
 	if m.coreNumber.id != "" || m.focus != "settings.keepAliveIdle" {
 		t.Fatal("cancel lost focus")
 	}
-	for _, edit := range []struct{ input, want string }{{"0033", "33"}, {"", "default"}} {
-		m, _ = update(m, special(tea.KeyEnter))
-		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-		m, _ = update(m, tea.PasteMsg{Content: edit.input})
-		var cmd tea.Cmd
-		m, cmd = update(m, special(tea.KeyEnter))
-		if !m.busy || m.coreNumber.id != "" {
-			t.Fatal("edit did not submit")
-		}
-		m = finishProfileJob(t, m, cmd)
-		if m.snapshot.CoreSettings.KeepAliveIdle != edit.want {
-			t.Fatalf("saved %q", m.snapshot.CoreSettings.KeepAliveIdle)
-		}
+	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	m, _ = update(m, tea.PasteMsg{Content: "0033"})
+	m, cmd := update(m, special(tea.KeyEnter))
+	m = finishProfileJob(t, m, cmd)
+	if got := m.snapshot.CoreSettings.KeepAliveIdle; got != "33" {
+		t.Fatalf("saved %q", got)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
+	if got := m.coreNumber.input.Value(); got != "33" {
+		t.Fatalf("editor opened with %q", got)
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.PasteMsg{Content: "19"})
 	tab := findTarget(t, m, "settings.tab.resources")
-	m, cmd := update(m, tea.MouseClickMsg{X: tab.X, Y: tab.Y, Button: tea.MouseLeft})
+	m, cmd = update(m, tea.MouseClickMsg{X: tab.X, Y: tab.Y, Button: tea.MouseLeft})
 	if m.settingsTab != resourcesTab || m.coreNumber.id != "" || !m.busy {
 		t.Fatal("clicking another tab should save the valid draft and switch tabs")
 	}
@@ -61,7 +60,30 @@ func TestCoreNumberValidatesSavesAndClearsInPlace(t *testing.T) {
 		t.Fatal("switching tabs lost the draft")
 	}
 	m.snapshot.CoreSettings.DisableKeepAlive = "on"
-	if m.openCoreNumber("settings.keepAliveIdle") != nil || m.coreNumber.id != "" {
-		t.Fatal("disabled field opened")
+	m.openCoreNumber("settings.keepAliveIdle")
+	if m.coreNumber.id == "" {
+		t.Fatal("could not edit saved time with keepalive disabled")
+	}
+}
+
+func TestLeavingEmptyKeepAlivePreservesSavedSeconds(t *testing.T) {
+	for _, id := range []string{"settings.keepAliveIdle", "settings.keepAliveInterval"} {
+		t.Run(id, func(t *testing.T) {
+			b := &fakeBackend{snapshot: settingsTestSnapshot()}
+			m := ready(b)
+			directionCleanup(t, &m)
+			m.page, m.focus, m.settingsTab, m.width, m.height = "settings", id, networkTab, 160, 45
+			m.snapshot.CoreSettings.KeepAliveIdle, m.snapshot.CoreSettings.KeepAliveInterval = "45", "9"
+			_, before, _ := coreNumberSetting(id, m.snapshot.CoreSettings)
+			m.layout()
+			m, _ = update(m, special(tea.KeyEnter))
+			m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+			tab := findTarget(t, m, "settings.tab.resources")
+			m, _ = update(m, tea.MouseClickMsg{X: tab.X, Y: tab.Y, Button: tea.MouseLeft})
+			_, value, _ := coreNumberSetting(id, m.snapshot.CoreSettings)
+			if m.busy || m.coreNumber.id != "" || m.settingsTab != resourcesTab || value != before {
+				t.Fatalf("leaving empty editor: busy=%t, editor=%q, tab=%v, value=%q", m.busy, m.coreNumber.id, m.settingsTab, value)
+			}
+		})
 	}
 }

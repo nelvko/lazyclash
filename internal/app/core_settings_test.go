@@ -11,13 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
-	"github.com/nelvko/lazyclash/internal/store"
 	"gopkg.in/yaml.v3"
 )
 
@@ -35,7 +35,8 @@ func TestInstanceCoreSettingsSurviveProfileSwitchRefreshAndReopen(t *testing.T) 
 	a, service := installedApp(t)
 	ctx := t.Context()
 	first, second := filepath.Join(t.TempDir(), "one.yaml"), filepath.Join(t.TempDir(), "two.yaml")
-	source := []byte(`ipv6: false
+	source := []byte(`mode: direct
+ipv6: false
 unified-delay: true
 log-level: error
 tcp-concurrent: true
@@ -130,114 +131,6 @@ rules: ['MATCH,DIRECT']
 	}
 }
 
-func TestInheritedGeodataLoaderRestoresOnlyThePinnedField(t *testing.T) {
-	a, _ := installedApp(t)
-	ctx := t.Context()
-	if got := appliedConfigFields(t, a)["geodata-loader"]; got != nil {
-		t.Fatalf("fresh install materialized a loader: %v", got)
-	}
-	path := filepath.Join(t.TempDir(), "source.yaml")
-	source := []byte("geodata-loader: standard\nrules: ['MATCH,DIRECT']\n")
-	write(t, path, source)
-	if err := a.AddSubscription(ctx, "source", path); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(ctx, "source"); err != nil {
-		t.Fatal(err)
-	}
-	if got := appliedConfigFields(t, a)["geodata-loader"]; got != "standard" {
-		t.Fatalf("subscription loader = %v", got)
-	}
-	if err := a.SetProfileOverrides(ctx, "source", []byte("set: {geodata-loader: memc}\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetCoreSetting(ctx, "geodata-loader", "standard"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetMode(ctx, "global"); err != nil {
-		t.Fatal(err)
-	}
-	// The library can have a newer source after a refresh failed to reload.
-	// This must use the generation's pinned recipe, including its override.
-	lib, old, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := lib.Profiles["source"]
-	record.Spec.Revision, err = a.library().Put([]byte("geodata-loader: memconservative\nrules: ['MATCH,REJECT']\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	record.Spec.Overrides = ""
-	lib.Profiles["source"] = record
-	if err := a.library().Save(lib, old); err != nil {
-		t.Fatal(err)
-	}
-	m, target, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Preserve effective runtime fields that the recipe does not own.
-	want := appliedConfigFields(t, a)
-	want["tcp-fast-open"] = true
-	cfg, err := yaml.Marshal(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := filepath.Join(a.Home, "installation")
-	next, err := a.writeGeneration(base, m, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Switch(filepath.Join(base, "current"), next, target); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetCoreSetting(ctx, "geodata-loader", "inherit"); err != nil {
-		t.Fatal(err)
-	}
-	want["geodata-loader"] = "memc"
-	if got := appliedConfigFields(t, a); !reflect.DeepEqual(got, want) {
-		t.Fatalf("switch to inherited loader changed other settings or used a newer source: %+v", got)
-	}
-	if err := a.DeactivateProfile(ctx, "source"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetCoreSetting(ctx, "geodata-loader", "standard"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetCoreSetting(ctx, "geodata-loader", "inherit"); err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := appliedConfigFields(t, a)["geodata-loader"]; exists {
-		t.Fatal("profile omitted loader, but former override was retained")
-	}
-}
-
-func TestInheritedGeodataLoaderRequiresItsPinnedRecipe(t *testing.T) {
-	a, _ := installedApp(t)
-	addFixtureProfile(t, a, "source")
-	if err := a.Apply(t.Context(), "source"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetCoreSetting(t.Context(), "geodata-loader", "standard"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(savedSourcePath(t, a, "source")); err != nil {
-		t.Fatal(err)
-	}
-	_, before, err := a.load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.SetCoreSetting(t.Context(), "geodata-loader", "inherit"); err == nil {
-		t.Fatal("silently erased a loader without a pinned input")
-	}
-	m, current, err := a.load()
-	if err != nil || current != before || m.CoreSettings.GeodataLoader != "standard" || appliedConfigFields(t, a)["geodata-loader"] != "standard" {
-		t.Fatalf("failed loader edit changed state, current = %s, err = %v", current, err)
-	}
-}
-
 func TestCoreSettingsChangeOnRunningServiceCommitsOnlyAfterReload(t *testing.T) {
 	for _, reject := range []bool{false, true} {
 		a, svc := installedApp(t)
@@ -257,7 +150,7 @@ func TestCoreSettingsChangeOnRunningServiceCommitsOnlyAfterReload(t *testing.T) 
 			}
 			return &http.Response{StatusCode: code, Header: make(http.Header), Request: r, Body: io.NopCloser(strings.NewReader(`{"version":"v1.19.33"}`))}, nil
 		})}
-		err = a.SetCoreSetting(t.Context(), "log-level", "debug")
+		err = a.SetCoreSetting(t.Context(), "ipv6", "off")
 		m, current, loadErr := a.load()
 		if loadErr != nil || !svc.active || len(svc.actions) != 0 {
 			t.Fatal("reload should preserve the service process", loadErr)
@@ -266,9 +159,119 @@ func TestCoreSettingsChangeOnRunningServiceCommitsOnlyAfterReload(t *testing.T) 
 			if err == nil || current != old || m.CoreSettings != mihomo.DefaultGeneralSettings() || requests != 2 {
 				t.Fatal("rejected reload failed to restore the old generation", err, requests)
 			}
-		} else if err != nil || current == old || m.CoreSettings.LogLevel != "debug" || requests != 1 {
+		} else if err != nil || current == old || m.CoreSettings.IPv6 != "off" || requests != 1 {
 			t.Fatal("successful hot reload failed to commit the new generation", err, requests)
 		}
+	}
+}
+
+func TestCoreSettingPatchConfirmsLiveValue(t *testing.T) {
+	a, svc := installedApp(t)
+	svc.active = true
+	for _, tc := range []struct {
+		key, value string
+		want       any
+	}{
+		{"log-level", "debug", "debug"},
+		{"tcp-concurrent", "on", true}, {"tcp-concurrent", "off", false},
+		{"find-process-mode", "always", "always"}, {"find-process-mode", "strict", "strict"},
+	} {
+		t.Run(tc.key+"-"+tc.value, func(t *testing.T) {
+			var methods []string
+			a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/version" {
+					return proxyTestResponse(req, `{"version":"v1.19.33"}`), nil
+				}
+				if req.URL.Path != "/configs" {
+					t.Fatalf("unexpected %s %s", req.Method, req.URL.Path)
+				}
+				methods = append(methods, req.Method)
+				want := map[string]any{tc.key: tc.want}
+				if req.Method == http.MethodPatch {
+					var body map[string]any
+					if err := json.NewDecoder(req.Body).Decode(&body); err != nil || !reflect.DeepEqual(want, body) {
+						t.Fatalf("PATCH body = %v, want %v (%v)", body, want, err)
+					}
+				}
+				raw, _ := json.Marshal(want)
+				return proxyTestResponse(req, string(raw)), nil
+			})}
+			if err := a.SetCoreSetting(t.Context(), tc.key, tc.value); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(methods, []string{"PATCH", "GET"}) || len(svc.actions) != 0 {
+				t.Fatalf("controller methods %v, service actions %v", methods, svc.actions)
+			}
+			m, _, err := a.load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch tc.key {
+			case "log-level":
+				if m.CoreSettings.LogLevel != tc.value {
+					t.Fatal(m.CoreSettings)
+				}
+			case "tcp-concurrent":
+				if m.CoreSettings.TCPConcurrent != tc.value {
+					t.Fatal(m.CoreSettings)
+				}
+			case "find-process-mode":
+				if m.CoreSettings.FindProcessMode != tc.value {
+					t.Fatal(m.CoreSettings)
+				}
+			}
+		})
+	}
+}
+
+func TestCoreSettingPatchFallbackAndRollback(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		code     int
+		readback string
+		success  bool
+		methods  []string
+	}{
+		{"unsupported", 405, `{"log-level":"debug"}`, true, []string{"PATCH", "PUT", "GET"}},
+		{"rejected", 400, "", false, []string{"PATCH", "PUT"}},
+		{"ignored", 204, `{"log-level":"info"}`, false, []string{"PATCH", "GET", "PUT"}},
+		{"unreported", 204, `{}`, false, []string{"PATCH", "GET", "PUT"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, svc := installedApp(t)
+			svc.active = true
+			_, old, err := a.load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var methods []string
+			a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/version" {
+					return proxyTestResponse(req, `{"version":"v1.19.33"}`), nil
+				}
+				methods = append(methods, req.Method)
+				resp := proxyTestResponse(req, tc.readback)
+				switch req.Method {
+				case http.MethodPatch:
+					resp.StatusCode = tc.code
+				case http.MethodPut:
+					_, current, err := a.load()
+					if err != nil || (current != old) != tc.success {
+						t.Fatalf("full reload used wrong generation %q (%v)", current, err)
+					}
+				}
+				return resp, nil
+			})}
+			err = a.SetCoreSetting(t.Context(), "log-level", "debug")
+			m, current, loadErr := a.load()
+			if (err == nil) != tc.success || loadErr != nil || (current != old) != tc.success || (m.CoreSettings.LogLevel == "debug") != tc.success {
+				t.Fatalf("publication: generation=%q, level=%q, errors=%v/%v", current, m.CoreSettings.LogLevel, err, loadErr)
+			}
+			if !slices.Equal(methods, tc.methods) || len(svc.actions) != 0 {
+				t.Fatalf("controller methods %v, service actions %v", methods, svc.actions)
+			}
+			assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
+		})
 	}
 }
 
@@ -311,7 +314,7 @@ func assertInstanceSettings(t *testing.T, a *App, want mihomo.GeneralSettings) {
 	}
 	cfg := appliedConfigFields(t, a)
 	for key, value := range map[string]string{"keep-alive-idle": want.KeepAliveIdle, "keep-alive-interval": want.KeepAliveInterval} {
-		if value == "default" && cfg[key] != nil || value != "default" && fmt.Sprint(cfg[key]) != value {
+		if fmt.Sprint(cfg[key]) != value {
 			t.Fatalf("applied %s = %v, want %v", key, cfg[key], value)
 		}
 	}
@@ -319,16 +322,24 @@ func assertInstanceSettings(t *testing.T, a *App, want mihomo.GeneralSettings) {
 	if _, selected := profile["store-selected"]; selected || profile["store-fake-ip"] != (want.StoreFakeIP == "on") {
 		t.Fatal("unexpected profile cache settings", profile)
 	}
-	if want.GeodataLoader != "inherit" && cfg["geodata-loader"] != want.GeodataLoader {
+	if cfg["geodata-loader"] != want.GeodataLoader {
 		t.Fatalf("effective loader = %v, want %s", cfg["geodata-loader"], want.GeodataLoader)
 	}
 	interval, _ := strconv.Atoi(want.GeoUpdateInterval)
-	for key, value := range map[string]any{
-		"geo-auto-update": want.GeoAutoUpdate == "on", "geo-update-interval": interval,
-		"ipv6": m.TUN || want.IPv6 == "on", "unified-delay": want.UnifiedDelay == "on", "log-level": want.LogLevel,
-		"tcp-concurrent": want.TCPConcurrent == "on", "disable-keep-alive": want.DisableKeepAlive == "on",
-		"find-process-mode": want.FindProcessMode, "etag-support": want.ETagSupport == "on",
+	if cfg["geo-update-interval"] != interval {
+		t.Fatalf("geo-update-interval = %v, want %d", cfg["geo-update-interval"], interval)
+	}
+	for key, selection := range map[string]string{
+		"geo-auto-update": want.GeoAutoUpdate, "ipv6": want.IPv6, "unified-delay": want.UnifiedDelay, "log-level": want.LogLevel,
+		"tcp-concurrent": want.TCPConcurrent, "disable-keep-alive": want.DisableKeepAlive, "find-process-mode": want.FindProcessMode, "etag-support": want.ETagSupport,
 	} {
+		if key == "ipv6" && m.TUN {
+			selection = "on"
+		}
+		var value any = selection
+		if key != "find-process-mode" && (selection == "on" || selection == "off") {
+			value = selection == "on"
+		}
 		if cfg[key] != value {
 			t.Fatalf("applied %s = %v, want %v", key, cfg[key], value)
 		}
@@ -338,8 +349,6 @@ func assertInstanceSettings(t *testing.T, a *App, want mihomo.GeneralSettings) {
 func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 	omitted := mihomo.DefaultGeneralSettings()
 	omitted.LogLevel = "warning"
-	alias := omitted
-	alias.GeodataLoader = "memconservative"
 	pinned := mihomo.GeneralSettings{
 		IPv6: "off", UnifiedDelay: "on", LogLevel: "debug",
 		TCPConcurrent: "on", DisableKeepAlive: "on", FindProcessMode: "always", ETagSupport: "off",
@@ -357,7 +366,10 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 		want    mihomo.GeneralSettings
 	}{
 		{"omitted fields", nil, map[string]any{"log-level": "warning"}, omitted},
-		{"applied loader alias and inactive schedule", nil, map[string]any{"log-level": "warning", "geodata-loader": "memc", "geo-auto-update": true, "geo-update-interval": 0}, alias},
+		{"applied loader alias and inactive schedule", nil, map[string]any{"log-level": "warning", "geodata-loader": "memc", "geo-auto-update": true, "geo-update-interval": 0}, omitted},
+		{"profile selections", map[string]string{"ipv6": "inherit", "keep_alive_idle": "inherit", "find_process_mode": "inherit", "geodata_loader": "inherit"}, applied, pinned},
+		{"core default timers", map[string]string{"keep_alive_idle": "default", "keep_alive_interval": "default"}, map[string]any{"log-level": "warning"}, omitted},
+		{"nonpositive timers", nil, map[string]any{"log-level": "warning", "keep-alive-idle": -1, "keep-alive-interval": 0}, omitted},
 		{"partly pinned", map[string]string{"log_level": "debug"}, applied, pinned},
 		{"three saved fields", map[string]string{"ipv6": "off", "unified_delay": "on", "log_level": "debug"}, applied, pinned},
 	} {
@@ -377,6 +389,7 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 					cfg[key] = value
 				}
 			}
+			cfg["mode"] = "direct"
 			cfgBytes, err := yaml.Marshal(cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -386,6 +399,7 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 			if err := json.Unmarshal(read(t, manifestPath), &disk); err != nil {
 				t.Fatal(err)
 			}
+			delete(disk, "mode")
 			disk["config_sha256"] = digest(cfgBytes)
 			if tc.saved == nil {
 				delete(disk, "core_settings")
@@ -398,7 +412,7 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 			}
 			write(t, manifestPath, rawManifest)
 			snap, err := a.Snapshot(t.Context())
-			if err != nil || snap.CoreSettings != tc.want {
+			if err != nil || snap.CoreSettings != tc.want || snap.Mode.Desired != "direct" {
 				t.Fatalf("resolved settings = %+v, want %+v, err = %v", snap.CoreSettings, tc.want, err)
 			}
 			if _, target, err := a.load(); err != nil || target != current || !bytes.Equal(rawManifest, read(t, manifestPath)) {
@@ -408,6 +422,9 @@ func TestUnsetCoreSettingsUseDeployedGenerationUntilNextWrite(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertInstanceSettings(t, a, tc.want)
+			if mode := appliedConfigFields(t, a)["mode"]; mode != "direct" {
+				t.Fatalf("switch lost the deployed mode: %v", mode)
+			}
 		})
 	}
 }
@@ -419,7 +436,7 @@ func TestCoreSettingsValidationAndNoopPreserveGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, value := range map[string]string{
-		"log-level": "verbose", "ipv6": "auto", "allow-lan": "on", "unified-delay": "inherit",
+		"log-level": "verbose", "ipv6": "auto", "allow-lan": "on", "unified-delay": "invalid",
 		"tcp-concurrent": "true", "disable-keep-alive": "auto", "find-process-mode": "on", "etag-support": "true",
 		"keep-alive-idle": "0", "keep-alive-interval": "-2", "geo-update-interval": "999999999999999999", "geo-auto-update": "auto", "geodata-loader": "fast", "profile.store-fake-ip": "yes",
 	} {
@@ -427,9 +444,11 @@ func TestCoreSettingsValidationAndNoopPreserveGeneration(t *testing.T) {
 			t.Fatalf("accepted %s=%s", key, value)
 		}
 	}
-	for _, key := range []string{"ipv6", "unified-delay", "log-level", "tcp-concurrent", "disable-keep-alive", "find-process-mode", "etag-support"} {
-		if err := a.SetCoreSetting(t.Context(), key, ""); err == nil {
-			t.Fatalf("accepted empty %s", key)
+	for _, key := range []string{"ipv6", "unified-delay", "log-level", "tcp-concurrent", "disable-keep-alive", "find-process-mode", "etag-support", "keep-alive-idle", "keep-alive-interval", "geodata-loader"} {
+		for _, value := range []string{"", "inherit", "default"} {
+			if err := a.SetCoreSetting(t.Context(), key, value); err == nil {
+				t.Fatalf("accepted %s=%q", key, value)
+			}
 		}
 	}
 	a.Validate = func(context.Context, string, string, string) error { return errors.New("core rejected settings") }

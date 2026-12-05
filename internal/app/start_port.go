@@ -7,7 +7,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/service"
 )
 
 type occupiedListener struct {
@@ -30,10 +29,6 @@ type StartPortConflict struct {
 func (e *StartPortConflict) Error() string     { return e.Err.Error() }
 func (e *StartPortConflict) Unwrap() error     { return e.Err }
 func (e *StartPortConflict) Diagnostic() error { return e.Err }
-
-func stoppedForPortSelection(status service.Status) bool {
-	return !status.Active && status.PID == 0 && (status.State == "inactive" || status.State == "failed")
-}
 
 func (a *App) suggestStartPort(ctx context.Context, m manifest, target string, attempted int, cause error) error {
 	// A failed settings rollback must remain visible even if its original
@@ -116,20 +111,21 @@ func (a *App) StartWithPort(ctx context.Context, conflict *StartPortConflict, po
 		if err != nil {
 			return err
 		}
-		if !stoppedForPortSelection(status) {
+		if !serviceStopped(status) {
 			return changedStartPortReview()
 		}
 		settings := manifestSettings(m)
 		settings.MixedPort = port
-		plan, updated, old, config, err := a.prepareRuntimeSettingsLocked(ctx, nil, settings, nil)
+		plan, updated, old, checked, err := a.prepareRuntimeSettingsLocked(ctx, nil, settings, nil)
 		if err != nil {
 			return a.suggestStartPort(ctx, m, target, port, err)
 		}
+		defer checked.geo.Close()
 		if plan.Active {
 			return changedStartPortReview()
 		}
 		var result RuntimeSettingsResult
-		if err := a.applyCheckedRuntimeSettingsLocked(ctx, plan, updated, old, config, nil, &result); err != nil {
+		if err := a.applyCheckedRuntimeSettingsLocked(ctx, plan, updated, old, checked, nil, &result); err != nil {
 			return a.suggestStartPort(ctx, m, target, port, err)
 		}
 		return a.startOrRestartLocked(ctx, "start")

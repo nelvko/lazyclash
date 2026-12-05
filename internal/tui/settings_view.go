@@ -64,9 +64,14 @@ func (o dashboardOptions) settingsDropdown(id string) dropdown {
 		return dropdown{Items: themeMenuItems(o.Locale), Value: cmp.Or(o.Theme, app.ThemeDark)}
 	case "settings.logLevel":
 		return dropdown{Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
+	case "settings.routingMode":
+		return dropdown{Value: o.Snapshot.Mode.Desired, Items: []menuItem{
+			{ID: "rule", Label: o.Locale.T("dashboard.mode.rule")},
+			{ID: "global", Label: o.Locale.T("dashboard.mode.global")},
+			{ID: "direct", Label: o.Locale.T("dashboard.mode.direct")},
+		}}
 	case "settings.geodataLoader":
 		return dropdown{Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []menuItem{
-			{ID: "inherit", Label: o.Locale.T("geo.loader.inherit")},
 			{ID: "memconservative", Label: o.Locale.T("settings.loaderMemory")},
 			{ID: "standard", Label: o.Locale.T("settings.loaderStandard")},
 		}}

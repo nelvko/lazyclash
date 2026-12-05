@@ -1,6 +1,8 @@
 package mihomo
 
 import (
+	"cmp"
+	"errors"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -17,8 +19,8 @@ type BuildOptions struct {
 	Controller, Secret string
 	MixedPort          int
 	Listeners          ListenerOptions
-	ProxyUsers         []string // nil inherits the profile accounts; an empty list explicitly disables authentication.
-	AccessOverrides    AccessOverrides
+	ProxyUsers         []string
+	AccessRules        *AccessRules // nil uses the fresh instance policy.
 	Mode               string
 	General            GeneralSettings
 	TUN                bool
@@ -37,6 +39,16 @@ func Build(opts BuildOptions) ([]byte, error) {
 			return nil, err
 		}
 	}
+	// A malformed mode in a profile or override must still fail validation
+	// before the instance's routing mode is applied.
+	if _, err := configMode(cfg); err != nil {
+		return nil, err
+	}
+	mode := cmp.Or(opts.Mode, DefaultMode)
+	if !ValidMode(mode) {
+		return nil, diagnostic.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
+	}
+	cfg["mode"] = mode
 	if opts.General == (GeneralSettings{}) {
 		opts.General = DefaultGeneralSettings()
 	}
@@ -59,15 +71,13 @@ func Build(opts BuildOptions) ([]byte, error) {
 	if err != nil {
 		return nil, diagnostic.New("diagnostic.config.buildEncoding", "cannot encode Mihomo build inputs")
 	}
-	out, err := EffectiveListeners(raw, opts.Controller, opts.Secret, opts.MixedPort, opts.Listeners, opts.ProxyUsers, opts.AccessOverrides)
+	rules := AccessRules{LANAllowedIPs: DefaultLANAllowedIPs}
+	if opts.AccessRules != nil {
+		rules = *opts.AccessRules
+	}
+	out, err := EffectiveListeners(raw, opts.Controller, opts.Secret, opts.MixedPort, opts.Listeners, opts.ProxyUsers, rules)
 	if err != nil {
 		return nil, err
-	}
-	if opts.Mode != "" {
-		out, err = WithMode(out, opts.Mode)
-		if err != nil {
-			return nil, err
-		}
 	}
 	if opts.TUN {
 		return WithTUN(out, true, opts.ServiceName)
@@ -218,7 +228,7 @@ func invalidEntryError(key string, index int) error {
 // These settings belong to lazyclash's listener/permission policy. A patch must
 // fail explicitly rather than appear successful while Effective discards it.
 var managedOverrideFields = map[string]bool{
-	"external-controller": true, "secret": true, "mixed-port": true, "mode": true,
+	"external-controller": true, "secret": true, "mixed-port": true,
 	"allow-lan": true, "bind-address": true, "authentication": true,
 	"port": true, "socks-port": true, "redir-port": true, "tproxy-port": true,
 	"routing-mark": true, "external-controller-routing-mark": true,
@@ -230,10 +240,45 @@ var managedOverrideFields = map[string]bool{
 	"tuic-server": true, "iptables": true, "ntp": true,
 }
 
-func applyOverrides(cfg map[string]any, raw []byte) error {
+func decodeOverrides(raw []byte) (map[string]any, error) {
 	patch, err := decodeConfig(raw)
 	if err != nil {
-		return diagnostic.New("diagnostic.config.overridesMapping", "invalid profile overrides: expected one YAML mapping with unique keys")
+		return nil, diagnostic.New("diagnostic.config.overridesMapping", "invalid profile overrides: expected one YAML mapping with unique keys")
+	}
+	return patch, nil
+}
+
+// CheckNewOverrideAccess rejects access policy in a user-supplied override.
+// Rebuilding a saved recipe still accepts these keys and applies the instance policy.
+func CheckNewOverrideAccess(raw []byte) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	patch, err := decodeOverrides(raw)
+	if err != nil {
+		return err
+	}
+	fields, _ := patch["set"].(map[string]any)
+	var accessKeys []string
+	for _, key := range []string{"lan-allowed-ips", "lan-disallowed-ips"} {
+		if _, exists := fields[key]; exists {
+			accessKeys = append(accessKeys, key)
+		}
+	}
+	var issues []error
+	if len(accessKeys) > 0 {
+		issues = append(issues, diagnostic.New("diagnostic.config.overrideAccessRules", "profile overrides cannot set %s. Use Core Settings → Ports & access → Access rules", strings.Join(accessKeys, ", ")))
+	}
+	if _, exists := fields["skip-auth-prefixes"]; exists {
+		issues = append(issues, diagnostic.New("diagnostic.config.overrideAuthExceptions", "profile overrides cannot set skip-auth-prefixes. Use Core Settings → Ports & access → User authentication → Exceptions"))
+	}
+	return errors.Join(issues...)
+}
+
+func applyOverrides(cfg map[string]any, raw []byte) error {
+	patch, err := decodeOverrides(raw)
+	if err != nil {
+		return err
 	}
 	for key := range patch {
 		if key != "set" && key != "prepend-rules" && key != "append-rules" {

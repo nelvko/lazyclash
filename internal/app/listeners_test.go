@@ -13,7 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestReviewedListenersPersistWithPinnedProfileACLAndWriteOnlySecret(t *testing.T) {
+func TestReviewedListenersPersistWithInstanceACLAndWriteOnlySecret(t *testing.T) {
 	a, _ := installedApp(t)
 	ctx := t.Context()
 	source := filepath.Join(t.TempDir(), "acl.yaml")
@@ -25,6 +25,7 @@ func TestReviewedListenersPersistWithPinnedProfileACLAndWriteOnlySecret(t *testi
 		t.Fatal(err)
 	}
 	write(t, source, []byte("rules: [MATCH,DIRECT]\nauthentication: [fixture:new]\n"))
+	seedDeployedAccess(t, a, []string{"fixture:original"}, mihomo.AccessRules{LANAllowedIPs: "192.0.2.0/24", LANDisallowedIPs: "192.0.2.1/32"})
 	original, err := a.GetRuntimeSettings(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +83,7 @@ func TestReviewedListenersPersistWithPinnedProfileACLAndWriteOnlySecret(t *testi
 	if err := a.DeactivateProfile(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	check("")
+	check("[fixture:original]")
 }
 
 func TestReviewRejectsForeignSocketsAndUDPConflicts(t *testing.T) {

@@ -39,6 +39,8 @@ func (m *Model) applyMenuResult(result menuResult) tea.Cmd {
 					return m.changeStartPage(result.Action)
 				case "settings.theme":
 					return m.changeTheme(result.Action)
+				case "settings.routingMode":
+					return m.activateMode("mode." + result.Action)
 				case "settings.logLevel":
 					return m.saveCoreSetting(m.menu.anchor.ID, "log-level", m.snapshot.CoreSettings.LogLevel, result.Action)
 				case "settings.geodataLoader":

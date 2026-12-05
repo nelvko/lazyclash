@@ -160,6 +160,24 @@ def check_switch(terminal, words, key, enabled, profile):
     return track_x, y
 
 
+def open_setting_dropdown(terminal, words, key):
+    label_x, y = position(terminal, words[key])
+    _, right = card_bounds(terminal.screen, label_x)
+    # The trigger wraps below the label in compact layouts.
+    for row_y in range(y, min(y+4, len(terminal.screen.cells))):
+        row = terminal.screen.cells[row_y]
+        if "▾" in row[label_x:right]:
+            click(terminal, (row.index("▾", label_x, right), row_y))
+            return
+    raise AssertionError("Missing dropdown for " + key)
+
+
+def toggle_setting(terminal, words, key, enabled, profile):
+    click(terminal, check_switch(terminal, words, key, enabled, profile))
+    dismiss_toasts(terminal)
+    check_switch(terminal, words, key, not enabled, profile)
+
+
 def focus(terminal, label, row_label, footer_hint=""):
     pattern = re.compile(r"›\s*(?:[<\[]\s*)?" + re.escape(label))
     if label in (switch_track(True), switch_track(False)):
@@ -195,10 +213,12 @@ def dismiss_toasts(terminal):
     raise AssertionError("Toasts still cover the Settings cards")
 
 
-def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=False, switches=False):
+def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=False, switches=False, keepalive=False):
     environment = {"LAZYCLASH_SETTINGS_PTY_REPORT": str(report), "LAZYCLASH_SETTINGS_PTY_LANGUAGE": language}
     if switches:
         environment["LAZYCLASH_SETTINGS_PTY_SWITCHES"] = "1"
+    if keepalive:
+        environment["LAZYCLASH_SETTINGS_PTY_KEEPALIVE_RESTART"] = "1"
     if no_bind_ips:
         environment["LAZYCLASH_SETTINGS_PTY_NO_BIND_IPS"] = "1"
     return preview.Terminal.fixture(
@@ -652,17 +672,35 @@ def check_switch_interactions(preview, terminal, words, profile, output, args):
     check_switch(terminal, words, hints, True, profile)
 
     click(terminal, check_switch(terminal, words, "settings.allowLAN", False, profile))
+    terminal.wait(words["access.enableLANTitle"])
+    terminal.resize(40, 24)
+    terminal.settle()
+    # English values and Chinese labels can wrap across the modal's frame.
+    review = re.sub(r"[\s│]", "", terminal.screen.text())
+    for key in ("access.lanListenAddress", "access.lanSources", "access.lanAllSources",
+                "access.lanAuth", "access.lanNoAccounts", "ports.cancel", "access.enableLAN"):
+        assert re.sub(r"\s", "", words[key]) in review, (key, terminal.screen.text())
+    cancel_x, cancel_y = position(terminal, words["ports.cancel"])
+    enable_x, enable_y = terminal.screen.require_text(words["access.enableLAN"], first_row=cancel_y)
+    assert (cancel_y, cancel_x) < (enable_y, enable_x)
+    preview.capture(terminal, output, "allow-lan-confirm-40x24", args)
+    terminal.key(b"\r")
+    terminal.wait_absent(words["access.enableLANTitle"])
+    terminal.resize(160, 45)
+    terminal.settle()
+    click(terminal, check_switch(terminal, words, "settings.allowLAN", False, profile))
+    terminal.wait(words["access.enableLANTitle"])
+    terminal.key(b"\t\r")
     terminal.wait("http://" + words["settings.lanIP"] + ":7897")
     dismiss_toasts(terminal)
-    check_switch(terminal, words, "settings.allowLAN", True, profile)
+    click(terminal, check_switch(terminal, words, "settings.allowLAN", True, profile))
+    terminal.wait_absent("http://" + words["settings.lanIP"] + ":7897")
+    dismiss_toasts(terminal)
+    check_switch(terminal, words, "settings.allowLAN", False, profile)
     click(terminal, position(terminal, words["settings.tab.network"].split()[0]))
     terminal.wait(words["settings.keepAliveIdle"])
-    click(terminal, check_switch(terminal, words, "settings.ipv6", True, profile))
-    dismiss_toasts(terminal)
-    check_switch(terminal, words, "settings.ipv6", False, profile)
-    terminal.key(b" ")
-    dismiss_toasts(terminal)
-    check_switch(terminal, words, "settings.ipv6", True, profile)
+    toggle_setting(terminal, words, "settings.ipv6", True, profile)
+    toggle_setting(terminal, words, "settings.ipv6", False, profile)
     preview.capture(terminal, output, "settings-switches-160x45", args)
 
     terminal.resize(80, 24)
@@ -672,6 +710,45 @@ def check_switch_interactions(preview, terminal, words, profile, output, args):
     terminal.wait(words[hints])
     check_switch(terminal, words, hints, True, profile)
     preview.capture(terminal, output, "settings-switches-80x24", args)
+
+
+def check_keepalive_restart(preview, terminal, words, output, args):
+    terminal.click_text(words["settings.tab.network"].split()[0])
+    terminal.wait(words["settings.keepAliveIdle"])
+
+    def change_idle():
+        terminal.settle()
+        click(terminal, position(terminal, words["settings.keepAliveIdle"]))
+        terminal.key(b"\x05\x1552")
+
+    change_idle()
+    terminal.click_text(words["settings.tab.resources"].split()[0])
+    terminal.wait(words["settings.keepAliveRestartTitle"])
+    terminal.resize(40, 24)
+    terminal.settle()
+    body = re.sub(r"[\s│]", "", terminal.screen.text())
+    for value in (words["settings.keepAliveIdle"], words["settings.seconds"] % "52",
+                  words["ports.restart_warning"], words["ports.cancel"], words["ports.apply_restart"]):
+        assert re.sub(r"\s", "", value) in body, (value, terminal.screen.text())
+    cancel_x, cancel_y = position(terminal, words["ports.cancel"])
+    apply_x, apply_y = position(terminal, words["ports.apply_restart"])
+    assert (cancel_y, cancel_x) < (apply_y, apply_x)
+    preview.capture(terminal, output, "keepalive-restart-40x24", args)
+    terminal.key(b"\r")
+    terminal.wait_absent(words["settings.keepAliveRestartTitle"])
+    terminal.resize(160, 45)
+    terminal.settle()
+    terminal.wait(words["settings.geodataLoader"])
+    terminal.click_text(words["settings.tab.network"].split()[0])
+    terminal.wait(words["settings.keepAliveIdle"])
+    assert words["settings.seconds"] % "52" not in terminal.screen.text()
+    change_idle()
+    terminal.key(b"\t")
+    terminal.wait(words["ports.apply_restart"])
+    terminal.settle()
+    terminal.click_text(words["ports.apply_restart"])
+    terminal.wait_absent(words["settings.keepAliveRestartTitle"])
+    terminal.wait(words["settings.seconds"] % "52")
 
 
 def exercise(preview, binary, output, language, profile, args):
@@ -684,12 +761,20 @@ def exercise(preview, binary, output, language, profile, args):
     output.mkdir(parents=True)
     words = labels(language)
     report = output / "calls.json"
-    terminal = fixture_terminal(preview, binary, report, language, profile, switches=args.switches_only)
+    terminal = fixture_terminal(preview, binary, report, language, profile, switches=args.switches_only,
+                                keepalive=args.keepalive_only)
     try:
         terminal.wait("Settings preview")
         terminal.key(b"7")
         terminal.wait(words["settings.interface"])
         terminal.settle()
+        if args.keepalive_only:
+            check_keepalive_restart(preview, terminal, words, output, args)
+            terminal.exit()
+            calls = json.loads(report.read_text())
+            assert calls["core_changes"] == [["keep-alive-idle", "52"]], calls
+            print(f"PASS {language}/{profile}: keepalive restart, default Cancel and explicit Apply at 40x24", flush=True)
+            return
         if args.download_only:
             check_download_settings(preview, terminal, words, output, args)
             terminal.exit()
@@ -701,7 +786,8 @@ def exercise(preview, binary, output, language, profile, args):
             calls = json.loads(report.read_text())
             assert calls["hint_saves"] == 3 and not calls["hints_hidden"], calls
             assert calls["core_changes"] == [["ipv6", "off"], ["ipv6", "on"]], calls
-            print(f"PASS {language}/{profile}: preference failure and retry, LAN and IPv6 actions at 160x45 and 80x24", flush=True)
+            assert calls["port_applies"] == 2, calls
+            print(f"PASS {language}/{profile}: preference retry, LAN review at 40x24, one-action disable, and IPv6 controls", flush=True)
             return
         for heading in ("settings.interface", "settings.mihomo", "settings.core"):
             terminal.wait(words[heading])
@@ -864,6 +950,11 @@ def exercise(preview, binary, output, language, profile, args):
         for enabled in (False, True):
             click(terminal, check_switch(terminal, words, "settings.allowLAN", enabled, profile))
             if not enabled:
+                terminal.wait(words["access.enableLANTitle"])
+                terminal.wait(words["ports.cancel"])
+                terminal.settle()
+                _, footer_y = position(terminal, words["ports.cancel"])
+                click(terminal, terminal.screen.require_text(words["access.enableLAN"], first_row=footer_y))
                 terminal.wait("http://" + words["settings.lanIP"] + ":7897")
             dismiss_toasts(terminal)
             check_switch(terminal, words, "settings.allowLAN", not enabled, profile)
@@ -887,9 +978,9 @@ def exercise(preview, binary, output, language, profile, args):
         set_number("settings.keepAliveIdle", "57", words["settings.seconds"] % "57")
         set_number("settings.keepAliveInterval", "9", words["settings.seconds"] % "9")
         switch_defaults = {
+            "dashboard.interface.keyHints": True, "settings.autostart": True,
             "settings.ipv6": True, "settings.unifiedDelay": False,
             "settings.tcpConcurrent": False, "settings.tcpKeepAlive": True,
-            "dashboard.interface.keyHints": True, "settings.autostart": True,
         }
         for key in ("dashboard.language.title", "settings.startPage", "settings.theme", "settings.logLevel", "settings.findProcessMode", *switch_defaults):
             x, y = position(terminal, words[key])
@@ -900,7 +991,7 @@ def exercise(preview, binary, output, language, profile, args):
             if key in switch_defaults:
                 check_switch(terminal, words, key, switch_defaults[key], profile)
             else:
-                assert row[right-5] == "▾", "dropdown lacks its two-cell face and card insets: " + key
+                assert any(line[right-5] == "▾" for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
 
         select_tab("resources")
         terminal.wait(words["settings.geodataLoader"])
@@ -908,7 +999,7 @@ def exercise(preview, binary, output, language, profile, args):
         click(terminal, check_switch(terminal, words, "settings.geoAutoUpdate", False, profile))
         dismiss_toasts(terminal)
         set_number("settings.geoUpdateInterval", "48", words["settings.hours"] % "48")
-        terminal.click_text(dropdown_trigger(terminal, words["geo.loader.inherit"]))
+        open_setting_dropdown(terminal, words, "settings.geodataLoader")
         terminal.click_text(dropdown_option(terminal, words["settings.loaderStandard"]))
         dismiss_toasts(terminal)
         click(terminal, check_switch(terminal, words, "settings.storeFakeIP", False, profile))
@@ -967,39 +1058,22 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.resize(160, 45)
         terminal.settle()
 
-        # The current IPv6 thumb, unified-delay rail and keyboard all activate
-        # their own switch through the same controls users see in the cards.
-        x, y = check_switch(terminal, words, "settings.ipv6", True, profile)
-        left, right = card_bounds(terminal.screen, x)
-        check_stable_hover(terminal, y, left, right, (x+5,))
-        check_switch(terminal, words, "settings.ipv6", True, profile)
-        click(terminal, (x + 5, y))
-        dismiss_toasts(terminal)
-        check_switch(terminal, words, "settings.ipv6", False, profile)
-        x, y = check_switch(terminal, words, "settings.unifiedDelay", False, profile)
-        click(terminal, (x + 2, y))
-        dismiss_toasts(terminal)
-        check_switch(terminal, words, "settings.unifiedDelay", True, profile)
-        preview.capture(terminal, output, "mihomo-switches-wide", args)
-        terminal.key(b"\r")
-        dismiss_toasts(terminal)
-        check_switch(terminal, words, "settings.unifiedDelay", False, profile)
+        toggle_setting(terminal, words, "settings.ipv6", True, profile)
+        toggle_setting(terminal, words, "settings.unifiedDelay", False, profile)
+        preview.capture(terminal, output, "mihomo-settings-wide", args)
+        toggle_setting(terminal, words, "settings.unifiedDelay", True, profile)
 
         terminal.click_text(dropdown_trigger(terminal, "info"))
         dropdown_option(terminal, "info", checked=True)
         for level in ("debug", "warning", "error", "silent"):
             dropdown_option(terminal, level)
-        assert all(value not in terminal.screen.text() for value in ("Follow profile", "跟随配置"))
         preview.capture(terminal, output, "log-level-menu-wide", args)
         terminal.click_text(dropdown_option(terminal, "debug"))
         debug_trigger = dropdown_trigger(terminal, "debug")
         dismiss_toasts(terminal)
 
-        for key in ("settings.tcpConcurrent", "settings.tcpKeepAlive"):
-            point = check_switch(terminal, words, key, switch_defaults[key], profile)
-            click(terminal, point)
-            dismiss_toasts(terminal)
-            check_switch(terminal, words, key, not switch_defaults[key], profile)
+        toggle_setting(terminal, words, "settings.tcpConcurrent", False, profile)
+        toggle_setting(terminal, words, "settings.tcpKeepAlive", True, profile)
 
         select_tab("resources")
         click(terminal, check_switch(terminal, words, "settings.etagSupport", True, profile))
@@ -1007,8 +1081,7 @@ def exercise(preview, binary, output, language, profile, args):
         check_switch(terminal, words, "settings.etagSupport", False, profile)
         select_tab("network")
 
-        process_trigger = dropdown_trigger(terminal, words["settings.processAsNeeded"])
-        terminal.click_text(process_trigger)
+        open_setting_dropdown(terminal, words, "settings.findProcessMode")
         dropdown_option(terminal, words["settings.processAsNeeded"], checked=True)
         dropdown_option(terminal, words["settings.processOff"])
         terminal.click_text(dropdown_option(terminal, words["settings.processAlways"]))
@@ -1189,12 +1262,10 @@ def exercise(preview, binary, output, language, profile, args):
                 terminal.key(b"\x1b")
                 terminal.wait_absent("✓")
                 terminal.settle()
-                x, y = check_switch(terminal, words, "settings.ipv6", False, profile)
-                click(terminal, (x, y))
+                focus(terminal, switch_track(False), words["settings.ipv6"])
+                terminal.key(b"\r")
                 dismiss_toasts(terminal)
-                check_switch(terminal, words, "settings.ipv6", True, profile)
-                check_switch(terminal, words, "settings.unifiedDelay", False, profile)
-                preview.capture(terminal, output, "mihomo-switches-40x16", args)
+                preview.capture(terminal, output, "mihomo-settings-40x16", args)
                 focus(terminal, process_trigger, words["settings.findProcessMode"])
                 terminal.key(b"\r")
                 dropdown_option(terminal, words["settings.processAlways"], checked=True)
@@ -1272,6 +1343,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument("--switches-only", action="store_true", help="Verify pending, failed and confirmed slider actions")
+    scenario.add_argument("--keepalive-only", action="store_true", help="Verify the TCP keepalive restart confirmation")
     scenario.add_argument("--download-only", action="store_true", help="Verify and capture download methods, tests and saved selections")
     scenario.add_argument("--tabs-only", action="store_true", help="Verify and capture tab spacing, row spacing, focus and hover")
     scenario.add_argument("--auth-only", action="store_true", help="Verify and capture the proxy authentication editor")

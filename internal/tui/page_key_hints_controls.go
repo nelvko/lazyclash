@@ -199,10 +199,6 @@ func (m *Model) settingsContextHelp() string {
 	if m.page == "settings" {
 		hint := ""
 		switch m.focus {
-		case "settings.ipv6":
-			if m.snapshot.TUN {
-				hint = "settings.tunIPv6"
-			}
 		case "settings.geoAutoUpdate", "settings.geoUpdateInterval":
 			hint = "settings.geoRestart"
 		case "settings.storeFakeIP":
@@ -231,9 +227,9 @@ func (m *Model) settingsContextHelp() string {
 		label = "settings.chooseTheme"
 	case "editor.configure":
 		label = "settings.editEditor"
-	case "settings.ipv6", "settings.unifiedDelay", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.etagSupport":
+	case "settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay", "settings.etagSupport":
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(m.focus)))
-	case "settings.logLevel", "settings.findProcessMode", "settings.geodataLoader":
+	case "settings.logLevel", "settings.findProcessMode", "settings.geodataLoader", "settings.routingMode":
 		return m.controlActionHelp(m.tr("settings.chooseCoreSetting", m.tr(m.focus)))
 	case "key-hints.toggle":
 		if m.keyHints.pending {

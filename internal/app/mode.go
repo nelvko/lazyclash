@@ -1,14 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -34,14 +32,7 @@ func (a *App) GetMode(ctx context.Context) (ModeStatus, error) {
 		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
 			return err
 		}
-		raw, err := store.Read(config)
-		if err != nil {
-			return err
-		}
-		out.Desired, err = mihomo.ConfigMode(raw)
-		if err != nil {
-			return err
-		}
+		out.Desired = m.Mode
 		status, err := a.Service.Inspect(ctx)
 		if err != nil {
 			return err
@@ -90,6 +81,8 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 		if err != nil {
 			return err
 		}
+		previous := m.Mode
+		m.Mode = mode
 		nextConfig, err := mihomo.WithMode(raw, mode)
 		if err != nil {
 			return err
@@ -100,73 +93,44 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 		}
 		defer candidate.Close()
 		if geoCandidateNeedsPublication(candidate, m) {
-			m.Mode = mode
 			return a.publishPreparedGeo(ctx, old, m, nextConfig, status, candidate)
 		}
-		if m.Mode == mode && string(raw) == string(nextConfig) {
-			if status.Active {
-				return a.client(m, status.PID).SetMode(ctx, mode)
+		if previous == m.Mode && bytes.Equal(raw, nextConfig) {
+			if !status.Active {
+				return nil
 			}
-			return nil
-		}
-		m.Mode = mode
-		base := filepath.Join(a.Home, "installation")
-		next, err := a.writeGeneration(base, m, nextConfig)
-		if err != nil {
-			return err
-		}
-		keep := false
-		defer func() {
-			if !keep {
-				_ = os.RemoveAll(filepath.Join(base, next))
+			actual, err := a.client(m, status.PID).Configuration(ctx)
+			if err != nil {
+				return err
 			}
-		}()
-		oldGuard, err := a.generationGuard(old)
-		if err != nil {
-			return err
-		}
-		newGuard, err := a.generationGuard(next)
-		if err != nil {
-			return err
-		}
-		observed, err := a.Service.Inspect(ctx)
-		if err != nil {
-			return err
-		}
-		if status.Active != observed.Active || status.State != observed.State || profileProcess(status) != profileProcess(observed) {
-			return diagnostic.New("diagnostic.runtime.modeServiceChanged", "service changed while validating the proxy mode; retry the operation")
-		}
-		if err := a.Service.Verify(ctx, bin, config, data); err != nil {
-			return err
-		}
-		p := pending{Old: old, New: next, Active: status.Active, OldGuard: oldGuard, NewGuard: newGuard}
-		journal := filepath.Join(a.Home, "apply-pending.json")
-		encoded, _ := json.Marshal(p)
-		if err := store.Replace(journal, encoded, nil, 0600); err != nil {
-			return err
-		}
-		rollback := func(cause error) error {
-			cleanup, cancel := cleanupContext()
-			defer cancel()
-			recoveryErr := a.recover(cleanup)
-			keep = recoveryErr != nil
-			return errors.Join(cause, recoveryErr)
-		}
-		if err := store.Switch(filepath.Join(base, "current"), next, old); err != nil {
-			return rollback(err)
-		}
-		if status.Active {
-			if err := a.client(m, status.PID).SetMode(ctx, mode); err != nil {
-				return rollback(err)
+			if actual.Mode == mode {
+				return a.checkProfileProcess(ctx, status)
 			}
 		}
-		if err := ctx.Err(); err != nil {
-			return rollback(err)
-		}
-		if err := os.Remove(journal); err != nil {
-			return rollback(err)
-		}
-		keep = true
-		return nil
+		return a.publishProfileGeneration(ctx, old, m, nextConfig, status, generationUpdate{apply: patchMode(mode), modePatch: true}, candidate)
 	})
+}
+
+func patchMode(mode string) mihomo.ConfigUpdate {
+	return func(client mihomo.Client, ctx context.Context) (bool, error) {
+		return client.SetMode(ctx, mode)
+	}
+}
+
+// Recovery has switched current back to the guarded old generation. A completed
+// request that left its mode untouched needs no compensating write to Mihomo.
+func (a *App) restoreRunningMode(ctx context.Context, m manifest, status service.Status, p *pending, raw *[]byte) error {
+	config, err := a.readGenerationConfig(p.Old, m.SHA)
+	if err != nil {
+		return err
+	}
+	mode, err := mihomo.ConfigMode(config)
+	if err != nil {
+		return err
+	}
+	actual, err := a.client(m, status.PID).Configuration(ctx)
+	if err == nil && actual.Mode == mode {
+		return a.checkProfileProcess(ctx, status)
+	}
+	return a.applyProfileReady(ctx, m, status, p, raw, patchMode(mode))
 }

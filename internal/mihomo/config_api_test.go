@@ -37,7 +37,7 @@ func TestModeRequiresObservedAPIState(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{"mode": mode, "tun": map[string]bool{"enable": false}})
 			}))
 			defer server.Close()
-			err := (Client{BaseURL: server.URL}).SetMode(t.Context(), "direct")
+			_, err := (Client{BaseURL: server.URL}).SetMode(t.Context(), "direct")
 			if (err == nil) != (scenario == "success") {
 				t.Fatalf("incorrect confirmation result: %v", err)
 			}

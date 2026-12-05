@@ -77,9 +77,9 @@ func customRulesPatch(raw []byte) (map[string]any, error) {
 	if len(raw) == 0 {
 		return map[string]any{}, nil
 	}
-	patch, err := decodeConfig(raw)
+	patch, err := decodeOverrides(raw)
 	if err != nil {
-		return nil, diagnostic.New("diagnostic.config.overridesMapping", "invalid profile overrides: expected one YAML mapping with unique keys")
+		return nil, err
 	}
 	if fields, ok := patch["set"].(map[string]any); ok {
 		if _, exists := fields["rules"]; exists {

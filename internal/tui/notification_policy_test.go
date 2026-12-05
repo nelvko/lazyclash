@@ -144,3 +144,35 @@ func TestControlNotificationReportsUnconfirmedModeAndShellActivation(t *testing.
 		t.Fatalf("pending shell activation: %+v", item)
 	}
 }
+
+func TestModeNotificationConfirmsSavedChoiceAndRunningMode(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		active          bool
+		desired, actual string
+		warn            bool
+	}{
+		{"stopped", false, "direct", "", false},
+		{"running", true, "direct", "direct", false},
+		{"choice not saved", true, "rule", "rule", true},
+		{"running mode differs", true, "direct", "global", true},
+		{"missing mode", false, "", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := noticeModel()
+			m.begin("Changing mode", "Mode saved", func(context.Context) error { return nil }, notificationOperation{Key: "mode.direct"})
+			s := m.snapshot
+			s.Service.Active = tc.active
+			s.Mode.Desired, s.Mode.Actual = tc.desired, tc.actual
+			m, _ = update(m, resultMsg{id: m.id, success: "Mode saved", snapshot: s, actionSucceeded: true, hasSnapshot: true})
+			item := m.notification.items[0]
+			if tc.warn {
+				if item.Kind != "warning" || item.Message != m.tr("notification.modeUnconfirmed") || item.Silent {
+					t.Fatalf("expected visible warning, got %+v", item)
+				}
+			} else if item.Kind != "done" || !item.Silent {
+				t.Fatalf("expected confirmed mode, got %+v", item)
+			}
+		})
+	}
+}

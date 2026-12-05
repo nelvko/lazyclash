@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
@@ -50,76 +52,223 @@ func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
 	if string(read(t, cache)) != "engine-owned-persistent-cache" {
 		t.Fatal("profile switch modified the engine-owned cache")
 	}
+	again.Validate = a.Validate
+	if err := again.SetProfileOverrides(t.Context(), "saved", []byte("set: {mode: rule}")); err != nil {
+		t.Fatal(err)
+	}
+	if err := again.SetMode(t.Context(), "inherit"); err == nil {
+		t.Fatal("accepted a non-concrete routing mode")
+	}
+	actual, err = again.GetMode(t.Context())
+	if err != nil || actual.Desired != "global" || len(svc.actions) != 0 {
+		t.Fatalf("profile override changed the instance mode: %+v (%v)", actual, err)
+	}
+}
+
+func runningDirectMode(t *testing.T) (*App, *fakeService, *profileLifecycleService, string) {
+	t.Helper()
+	a, svc := installedApp(t)
+	if err := a.SetMode(t.Context(), "direct"); err != nil {
+		t.Fatal(err)
+	}
+	_, old, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := &profileLifecycleService{Services: svc, status: service.Status{Active: true, State: "active", PID: 42, StartTimestampMonotonic: 1234}}
+	a.Service = unit
+	return a, svc, unit, old
 }
 
 func TestModeLiveApplyAndRollback(t *testing.T) {
-	for _, scenario := range []string{"success", "patch-failure", "ignored-patch", "cancel-patch", "readback-failure"} {
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"success", []string{"PATCH global", "GET"}},
+		{"rejected", []string{"PATCH global", "GET"}},
+		{"ignored", []string{"PATCH global", "GET", "GET"}},
+		{"readback-failure", []string{"PATCH global", "GET", "GET", "PATCH direct", "GET"}},
+		{"restore-rejected", []string{"PATCH global", "GET", "GET", "PATCH direct"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, svc, unit, old := runningDirectMode(t)
+			before := unit.status
+			ctx := t.Context()
+			actual := "direct"
+			journal := filepath.Join(a.Home, "apply-pending.json")
+			var requests []string
+			failRead := tc.name == "readback-failure" || tc.name == "restore-rejected"
+			rejectRestore := tc.name == "restore-rejected"
+			a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/version" {
+					return proxyTestResponse(req, `{"version":"v1.19.33"}`), nil
+				}
+				if req.URL.Path != "/configs" {
+					t.Fatalf("unexpected %s %s", req.Method, req.URL.Path)
+				}
+				code := http.StatusOK
+				switch req.Method {
+				case http.MethodGet:
+					requests = append(requests, "GET")
+					if failRead && actual == "global" {
+						code, failRead = http.StatusServiceUnavailable, false
+					}
+				case http.MethodPatch:
+					var payload struct{ Mode string }
+					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+						t.Fatal(err)
+					}
+					requests = append(requests, "PATCH "+payload.Mode)
+					if tc.name == "rejected" || (payload.Mode == "direct" && rejectRestore) {
+						code = http.StatusBadRequest
+					} else if tc.name != "ignored" {
+						actual = payload.Mode
+					}
+				default:
+					t.Fatalf("unexpected controller method %s", req.Method)
+				}
+				resp := proxyTestResponse(req, `{"mode":"`+actual+`","tun":{"enable":false}}`)
+				resp.StatusCode = code
+				return resp, nil
+			})}
+			err := a.SetMode(ctx, "global")
+			m, current, loadErr := a.load()
+			if loadErr != nil || unit.status != before || len(svc.actions) != 0 {
+				t.Fatalf("mode edit disturbed the running process: actions=%v status=%v err=%v", svc.actions, unit.status, loadErr)
+			}
+			if !slices.Equal(requests, tc.want) {
+				t.Fatalf("controller requests = %v, want %v, error = %v", requests, tc.want, err)
+			}
+			if tc.name == "success" {
+				if err != nil || current == old || m.Mode != "global" || actual != "global" {
+					t.Fatalf("mode was not committed: generation=%q saved=%q actual=%q error=%v", current, m.Mode, actual, err)
+				}
+				if err := a.SetMode(ctx, "direct"); err != nil {
+					t.Fatal(err)
+				}
+				mode, err := a.GetMode(ctx)
+				if err != nil || !mode.Running || mode.Desired != "direct" || mode.Actual != "direct" || len(svc.actions) != 0 {
+					t.Fatalf("switching back to direct: %+v actions=%v error=%v", mode, svc.actions, err)
+				}
+			} else {
+				if err == nil || current != old || m.Mode != "direct" {
+					t.Fatalf("mode edit did not restore old selection: generation=%q mode=%q error=%v", current, m.Mode, err)
+				}
+				if rejectRestore {
+					_ = read(t, journal)
+					rejectRestore = false
+					if err := a.locked(ctx, func() error { return nil }); err != nil {
+						t.Fatal("retry of reverse mode change failed", err)
+					}
+				}
+				if actual != "direct" || unit.status != before || len(svc.actions) != 0 {
+					t.Fatalf("running rollback: actual=%s status=%v actions=%v", actual, unit.status, svc.actions)
+				}
+			}
+			assertMissing(t, journal)
+		})
+	}
+}
+
+func TestLostModePatchReplyFencesOnlyItsRunningProcess(t *testing.T) {
+	for _, scenario := range []string{"lost-reply", "canceled", "stop-requested", "process-stopped", "replaced-process", "same-selection-drift"} {
 		t.Run(scenario, func(t *testing.T) {
-			a, svc := installedApp(t)
-			svc.active = true
-			_, old, _ := a.load()
-			observedMode := "rule"
+			a, svc, unit, old := runningDirectMode(t)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			patched := false
-			a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
-				code := 200
-				body := `{"version":"v1.19.33"}`
-				if r.URL.Path == "/configs" && r.Method == http.MethodPatch {
-					patched = true
-					if scenario == "patch-failure" {
-						code = 500
-					} else if scenario != "ignored-patch" {
-						var payload map[string]string
-						if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			original := profileProcess(unit.status)
+			requested, actual := "global", "direct"
+			if scenario == "same-selection-drift" {
+				requested, actual = "direct", "rule"
+			}
+			journal := filepath.Join(a.Home, "apply-pending.json")
+			patches := 0
+			svc.actionHook = func(_ context.Context, action string) error {
+				_, current, err := a.load()
+				if action != "try-restart" || current != old || err != nil || profileProcess(unit.status) != original {
+					t.Fatalf("unexpected recovery action=%q generation=%q status=%v err=%v", action, current, unit.status, err)
+				}
+				unit.status.PID++
+				unit.status.StartTimestampMonotonic++
+				actual = "direct"
+				return nil
+			}
+			a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
+				switch req.Method + " " + req.URL.Path {
+				case "GET /version":
+					return proxyTestResponse(req, `{"version":"v1.19.33"}`), nil
+				case "GET /configs":
+					return proxyTestResponse(req, `{"mode":"`+actual+`","tun":{"enable":false}}`), nil
+				case "PATCH /configs":
+					patches++
+					var payload struct{ Mode string }
+					if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+						t.Fatal(err)
+					}
+					if patches != 1 {
+						if scenario != "replaced-process" || profileProcess(unit.status) == original || patches != 2 || payload.Mode != "direct" {
+							t.Fatal("unexpected reverse PATCH after losing the first reply")
+						}
+						actual = payload.Mode
+						return proxyTestResponse(req, ""), nil
+					}
+					actual = payload.Mode
+					var p pending
+					if err := json.Unmarshal(read(t, journal), &p); err != nil || p.Reloading == nil || *p.Reloading != original {
+						t.Fatalf("request sent without durable process identity: %+v, %v", p.Reloading, err)
+					}
+					switch scenario {
+					case "stop-requested":
+						if err := a.rememberStop(); err != nil {
 							t.Fatal(err)
 						}
-						observedMode = payload["mode"]
-					}
-					if scenario == "cancel-patch" {
+					case "process-stopped":
+						unit.status = service.Status{State: "inactive"}
+					case "replaced-process":
+						unit.status.StartTimestampMonotonic++
+					case "canceled":
 						cancel()
 						return nil, context.Canceled
 					}
+					return nil, io.ErrUnexpectedEOF
+				default:
+					t.Fatalf("unexpected %s %s", req.Method, req.URL.Path)
+					return nil, nil
 				}
-				if r.URL.Path == "/configs" && r.Method == http.MethodGet {
-					body = `{"mode":"` + observedMode + `","tun":{"enable":false}}`
-					if patched && scenario == "readback-failure" {
-						code = 503
-					}
-				}
-				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header), Request: r}, nil
 			})}
-			svc.actionHook = func(_ context.Context, action string) error {
-				if action == "restart" {
-					_, config, _ := a.paths()
-					var err error
-					observedMode, err = mihomo.ConfigMode(read(t, config))
-					return err
-				}
-				return nil
+			err := a.SetMode(ctx, requested)
+			wantPatches := 1
+			if scenario == "replaced-process" {
+				wantPatches = 2
 			}
-			err := a.SetMode(ctx, "direct")
-			m, current, loadErr := a.load()
-			if loadErr != nil {
-				t.Fatal(loadErr)
+			if err == nil || patches != wantPatches || scenario == "canceled" && !errors.Is(err, context.Canceled) {
+				t.Fatalf("lost PATCH reply: patches=%d error=%v", patches, err)
 			}
-			if scenario == "success" {
-				if err != nil || observedMode != "direct" || current == old || m.Mode != "direct" || len(svc.actions) != 0 {
-					t.Fatalf("live mode did not commit without restart: %v %+v %v", err, m, svc.actions)
+			if _, current, err := a.load(); err != nil || current != old {
+				t.Fatalf("previous generation not restored: %s %v", current, err)
+			}
+			switch scenario {
+			case "stop-requested":
+				var p pending
+				if err := json.Unmarshal(read(t, journal), &p); err != nil || p.Reloading == nil || *p.Reloading != original {
+					t.Fatal("pending request lost before the service stopped", err)
 				}
-				mode, err := a.GetMode(t.Context())
-				if err != nil || mode.Desired != "direct" || mode.Actual != "direct" || !mode.Running {
-					t.Fatalf("readback did not expose desired and actual state: %+v %v", mode, err)
+				unit.status = service.Status{State: "inactive"}
+				if err := a.recover(t.Context()); err != nil {
+					t.Fatal(err)
 				}
-			} else {
-				if err == nil || current != old || m.Mode != "" || observedMode != "rule" || !reflect.DeepEqual(svc.actions, []string{"restart"}) {
-					t.Fatalf("failed mode was not rolled back: %v %+v %v", err, m, svc.actions)
+				fallthrough
+			case "process-stopped", "replaced-process":
+				if len(svc.actions) != 0 {
+					t.Fatalf("interfered with stopped or replacement process: %v", svc.actions)
 				}
-				if scenario == "cancel-patch" && !errors.Is(err, context.Canceled) {
-					t.Fatal("cancellation lost", err)
+			default:
+				if !slices.Equal(svc.actions, []string{"try-restart"}) || profileProcess(unit.status) == original || actual != "direct" {
+					t.Fatalf("did not fence outstanding mode request: %v %v mode=%q", svc.actions, unit.status, actual)
 				}
 			}
-			assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
+			assertMissing(t, journal)
 		})
 	}
 }

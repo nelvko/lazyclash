@@ -383,7 +383,7 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 		}
 		// Repair the deployed generation first. Its old binary must also accept
 		// these exact files, since the binary replacement may still roll back.
-		if err := a.validateBinaryConfig(ctx, bin, config, candidate.Data); err != nil {
+		if err := a.validateGeoCandidateConfig(ctx, bin, cfg, candidate); err != nil {
 			return err
 		}
 		if err := a.publishPreparedGeo(ctx, old, m, cfg, status, candidate); err != nil {

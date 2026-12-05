@@ -135,12 +135,7 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab) []settingsRow {
 		return settingsRow{label: label, control: settingsLink, actions: []overviewControlButton{{id: id, label: value, enabled: enabled && available}}}
 	}
 	number := func(id, value, unit string, available bool) settingsRow {
-		if value == "" || value == "default" {
-			value = tr("settings.coreDefault")
-		} else {
-			value = tr(unit, value)
-		}
-		return link(id, "  "+tr(id), value, available)
+		return link(id, "  "+tr(id), tr(unit, value), available)
 	}
 	rows := []settingsRow{{control: settingsTabStrip}}
 	switch tab {
@@ -193,13 +188,16 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab) []settingsRow {
 		}
 		rows = append(rows, group("settings.controlAPI"), link("settings.externalControl", tr("settings.externalControl"), externalControl+" "+settingsDetailChevron, true))
 	case networkTab:
-		keepAlive := p.DisableKeepAlive == "off"
-		rows = append(rows, group("settings.networkGroup"), toggle("settings.ipv6"),
+		ipv6 := toggle("settings.ipv6")
+		if s.TUN {
+			ipv6 = settingsRow{label: tr("settings.ipv6"), control: settingsReadOnly, value: tr("settings.tunIPv6On")}
+		}
+		rows = append(rows, group("settings.networkGroup"), ipv6,
 			toggleWithTip("settings.tcpConcurrent"), toggle("settings.tcpKeepAlive"),
-			number("settings.keepAliveIdle", p.KeepAliveIdle, "settings.seconds", keepAlive),
-			number("settings.keepAliveInterval", p.KeepAliveInterval, "settings.seconds", keepAlive),
+			number("settings.keepAliveIdle", p.KeepAliveIdle, "settings.seconds", true),
+			number("settings.keepAliveInterval", p.KeepAliveInterval, "settings.seconds", true),
 			toggleWithTip("settings.unifiedDelay"), group("settings.runtimeGroup"),
-			selectRow("settings.logLevel"), selectRow("settings.findProcessMode"))
+			selectRow("settings.routingMode"), selectRow("settings.logLevel"), selectRow("settings.findProcessMode"))
 	case resourcesTab:
 		rows = append(rows, group("settings.geoGroup"), toggle("settings.geoAutoUpdate"),
 			number("settings.geoUpdateInterval", p.GeoUpdateInterval, "settings.hours", p.GeoAutoUpdate == "on"),
@@ -225,8 +223,23 @@ func (m *Model) saveCoreSetting(id, key, current, value string) tea.Cmd {
 		return nil
 	}
 	label := m.tr("settings.coreSaving", m.tr(id))
+	saved := m.tr("settings.coreSaved", m.tr(id))
 	backend := m.backend
-	return m.begin(label, m.tr("settings.coreSaved", m.tr(id)), func(ctx context.Context) error {
+	op := notificationOperation{Key: id, Context: m.tr(id)}
+	switch key {
+	case "disable-keep-alive", "keep-alive-idle", "keep-alive-interval":
+		return m.beginAction(label, func(ctx context.Context) resultMsg {
+			review, err := backend.SetKeepAliveSetting(ctx, key, value)
+			if err != nil {
+				return resultMsg{err: err}
+			}
+			if review != nil {
+				return resultMsg{keepAliveReview: &keepAliveReview{setting: id, value: value, confirmation: *review}}
+			}
+			return resultMsg{success: saved}
+		}, op)
+	}
+	return m.begin(label, saved, func(ctx context.Context) error {
 		return backend.SetCoreSetting(ctx, key, value)
-	}, notificationOperation{Key: id, Context: m.tr(id)})
+	}, op)
 }

@@ -18,14 +18,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Before records every original alias in a family being replaced. An omitted
-// alias was absent, which is also part of the rollback state.
+// Before includes unrelated active databases: stopping the core can interrupt its
+// in-place updater even for a family the candidate does not replace.
 type geoTransition struct {
-	Untracked map[string]bool   `json:"untracked,omitempty"` // Old resources with no source record.
-	Kinds     map[string]bool   `json:"kinds"`
-	Before    map[string]string `json:"before"`
-	Ready     bool              `json:"ready,omitempty"`
-	Committed bool              `json:"committed,omitempty"`
+	Untracked   map[string]bool   `json:"untracked,omitempty"` // Old resources with no source record.
+	Kinds       map[string]bool   `json:"kinds"`
+	Before      map[string]string `json:"before"`
+	BackupReady bool              `json:"backup_ready,omitempty"` // Undo files are durable before fencing the core.
+	Ready       bool              `json:"ready,omitempty"`        // Candidate writes may have started.
+	Committed   bool              `json:"committed,omitempty"`
 }
 
 func planGeoTransition(oldSources map[string]string, c *geoCandidate) *geoTransition {
@@ -48,10 +49,10 @@ func planGeoTransition(oldSources map[string]string, c *geoCandidate) *geoTransi
 	if len(kinds) == 0 {
 		return nil
 	}
-	g := &geoTransition{Kinds: kinds, Before: selectedGeoFiles(c.Before, kinds)}
+	g := &geoTransition{Kinds: kinds, Before: maps.Clone(c.Before)}
 	for name := range g.Before {
 		kind := geoFileKind(name)
-		if oldSources[kind] == "" {
+		if kinds[kind] && oldSources[kind] == "" {
 			if g.Untracked == nil {
 				g.Untracked = make(map[string]bool)
 			}
@@ -87,7 +88,7 @@ func (g *geoTransition) valid() bool {
 	}
 	for name, hash := range g.Before {
 		b, err := hex.DecodeString(hash)
-		if err != nil || len(b) != sha256.Size || !g.Kinds[geoFileKind(name)] {
+		if err != nil || len(b) != sha256.Size || geoFileKind(name) == "" {
 			return false
 		}
 	}
@@ -117,7 +118,16 @@ func (a *App) prepareProfileCandidate(ctx context.Context, profile string, m man
 }
 
 func (a *App) publishPreparedGeo(ctx context.Context, old string, m manifest, cfg []byte, status service.Status, candidate *geoCandidate) error {
-	return a.publishProfileGeneration(ctx, old, m, cfg, status, false, candidate)
+	return a.publishProfileGeneration(ctx, old, m, cfg, status, generationUpdate{}, candidate)
+}
+
+func (a *App) checkGeoUndoDestination(p pending) error {
+	if p.Geo != nil {
+		if _, err := os.Lstat(a.geoUndoDirectory(p)); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("GEO rollback directory already exists or cannot be inspected")
+		}
+	}
+	return nil
 }
 
 func (a *App) saveGeoJournal(p *pending, raw *[]byte) error {
@@ -130,6 +140,14 @@ func (a *App) saveGeoJournal(p *pending, raw *[]byte) error {
 	}
 	*raw = next
 	return nil
+}
+
+func (a *App) commitGeoJournal(p *pending, raw *[]byte) error {
+	p.Geo.Committed = true
+	if err := a.saveGeoJournal(p, raw); err != nil {
+		return err
+	}
+	return a.finishGeoJournal(*p, *raw)
 }
 
 func (a *App) finishGeoJournal(p pending, raw []byte) error {
@@ -162,22 +180,7 @@ func (a *App) finishGeoJournal(p pending, raw []byte) error {
 }
 
 func (a *App) installGeoCandidate(ctx context.Context, current string, p *pending, raw *[]byte, c *geoCandidate) error {
-	if err := store.Switch(current, geoBarrier(p.Old), p.Old); err != nil {
-		return err
-	}
-	// A stop job also drains a start/automatic restart already queued before
-	// the barrier was published. It does not change the user's desired state.
-	if err := a.stopGeoService(ctx); err != nil {
-		return err
-	}
 	_, _, runtime := a.paths()
-	snapshot, err := hashGeoFiles(ctx, runtime)
-	if err != nil {
-		return err
-	}
-	if !maps.Equal(snapshot, c.Before) {
-		return errors.New("GEO data changed during configuration validation; retry with the updated files")
-	}
 	undo := a.geoUndoDirectory(*p)
 	if err := os.Mkdir(undo, 0700); err != nil {
 		return err
@@ -193,6 +196,25 @@ func (a *App) installGeoCandidate(ctx context.Context, current string, p *pendin
 	if err := store.SyncDir(undo); err != nil {
 		return err
 	}
+	p.Geo.BackupReady = true
+	if err := a.saveGeoJournal(p, raw); err != nil {
+		return err
+	}
+	if err := store.Switch(current, geoBarrier(p.Old), p.Old); err != nil {
+		return err
+	}
+	// A stop job also drains a start/automatic restart already queued before
+	// the barrier was published. It does not change the user's desired state.
+	if err := a.stopGeoService(ctx, p.Active); err != nil {
+		return err
+	}
+	snapshot, err := hashGeoFiles(ctx, runtime)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(snapshot, c.Before) {
+		return errors.New("GEO data changed during configuration validation; retry with the updated files")
+	}
 	p.Geo.Ready = true
 	if err := a.saveGeoJournal(p, raw); err != nil {
 		return err
@@ -204,14 +226,6 @@ func (a *App) installGeoCandidate(ctx context.Context, current string, p *pendin
 // the manager's private backup directory, outside the service-writable runtime.
 func (a *App) placeGeoFiles(ctx context.Context, undo, source string, target map[string]string, kinds map[string]bool) error {
 	_, _, runtime := a.paths()
-	uid, gid := -1, -1
-	if s := a.systemService(); s != nil {
-		var err error
-		uid, gid, err = s.Identity()
-		if err != nil {
-			return err
-		}
-	}
 	files, err := os.ReadDir(runtime)
 	if err != nil {
 		return err
@@ -225,6 +239,19 @@ func (a *App) placeGeoFiles(ctx context.Context, undo, source string, target map
 			return errors.New("refusing to remove a non-regular GEO database")
 		}
 		if err := os.Remove(filepath.Join(runtime, name)); err != nil {
+			return err
+		}
+	}
+	return a.copyGeoToRuntime(ctx, undo, source, target)
+}
+
+func (a *App) copyGeoToRuntime(ctx context.Context, undo, source string, target map[string]string) error {
+	_, _, runtime := a.paths()
+	uid, gid := -1, -1
+	if s := a.systemService(); s != nil {
+		var err error
+		uid, gid, err = s.Identity()
+		if err != nil {
 			return err
 		}
 	}
@@ -293,13 +320,16 @@ func copyGeoForSwitch(ctx context.Context, srcDir, stageDir, dstDir, name, wantH
 
 // Once the invalid -f pointer is durable, a future start cannot see the old
 // configuration. Only an already running or transitioning unit needs a stop job.
-func (a *App) stopGeoService(ctx context.Context) error {
+func (a *App) stopGeoService(ctx context.Context, allowStop bool) error {
 	status, err := a.Service.Inspect(ctx)
 	if err != nil {
 		return err
 	}
-	if !status.Active && status.PID == 0 && (status.State == "inactive" || status.State == "failed") {
+	if serviceStopped(status) {
 		return nil
+	}
+	if !allowStop {
+		return diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile; retry the operation")
 	}
 	return a.Service.Action(ctx, "stop")
 }
@@ -307,11 +337,16 @@ func (a *App) stopGeoService(ctx context.Context) error {
 // Called only after both configuration generations and the loaded unit have
 // been verified. Rollback remains repeatable until the original pointer is
 // durable; ready=false means the forward operation never touched a database.
-func (a *App) restoreGeo(ctx context.Context, p pending, current, target string) error {
+func (a *App) restoreGeo(ctx context.Context, p pending, current, target string, requireOriginal bool) error {
 	if target == p.Old {
 		return nil
 	}
 	barrier := geoBarrier(p.Old)
+	if target == barrier && !p.Active && !p.Geo.Ready {
+		// Only the backup was touched. A concurrent start may already be
+		// using the original databases, so release the fence without a stop.
+		return store.Switch(current, p.Old, barrier)
+	}
 	if target == p.New {
 		if !p.Geo.Ready {
 			return errors.New("GEO rollback backup was not committed")
@@ -320,10 +355,10 @@ func (a *App) restoreGeo(ctx context.Context, p pending, current, target string)
 			return err
 		}
 	}
-	if err := a.stopGeoService(ctx); err != nil {
+	if err := a.stopGeoService(ctx, true); err != nil {
 		return err
 	}
-	if p.Geo.Ready {
+	if p.Geo.BackupReady || p.Geo.Ready {
 		undo := a.geoUndoDirectory(p)
 		if err := existingDir(undo); err != nil {
 			return err
@@ -340,9 +375,73 @@ func (a *App) restoreGeo(ctx context.Context, p pending, current, target string)
 		if !maps.Equal(before, p.Geo.Before) {
 			return errors.New("GEO rollback backup changed; preserving files for inspection")
 		}
-		if err := a.placeGeoFiles(ctx, undo, undo, p.Geo.Before, p.Geo.Kinds); err != nil {
+		if p.Geo.Ready {
+			if err := a.placeGeoFiles(ctx, undo, undo, selectedGeoFiles(before, p.Geo.Kinds), p.Geo.Kinds); err != nil {
+				return err
+			}
+		}
+		// A stop can interrupt updates even for a family we did not replace.
+		// Keep complete updates, and repair interrupted in-place writes.
+		if err := a.restoreInterruptedGeoWrites(ctx, undo, before, requireOriginal); err != nil {
 			return err
 		}
 	}
 	return store.Switch(current, p.Old, barrier)
+}
+
+// restoreInterruptedGeoWrites runs with the old generation fenced and the core
+// stopped. Only a missing or unreadable-format database gets its old bytes back.
+func (a *App) restoreInterruptedGeoWrites(ctx context.Context, undo string, before map[string]string, requireOriginal bool) error {
+	_, _, runtime := a.paths()
+	now, err := hashGeoFiles(ctx, runtime)
+	if err != nil {
+		return err
+	}
+	repairs := make(map[string]string)
+	for name, hash := range before {
+		if now[name] == hash {
+			continue
+		}
+		if !requireOriginal && now[name] != "" {
+			_, err := inspectGeoFile(ctx, runtime, name, true)
+			if err == nil {
+				continue
+			}
+			if !errors.Is(err, errInvalidGeoMMDB) && !errors.Is(err, errInvalidGeoDAT) {
+				return err
+			}
+		}
+		repairs[name] = hash
+	}
+	if len(repairs) == 0 {
+		return nil
+	}
+	return a.copyGeoToRuntime(ctx, undo, undo, repairs)
+}
+
+// A DAT interrupted exactly between lists can still be well-formed but lack
+// a list referenced by the old configuration. Give complete concurrent
+// updates the first start; fall back to the captured set only if startup fails.
+func (a *App) retryGeoBackup(ctx context.Context, p pending, current string, m manifest, startErr error) error {
+	_, _, runtime := a.paths()
+	now, err := hashGeoFiles(ctx, runtime)
+	if err != nil {
+		return errors.Join(startErr, err)
+	}
+	for name, hash := range p.Geo.Before {
+		if now[name] != hash {
+			barrier := geoBarrier(p.Old)
+			if err := store.Switch(current, barrier, p.Old); err != nil {
+				return errors.Join(startErr, err)
+			}
+			if err := a.restoreGeo(ctx, p, current, barrier, true); err != nil {
+				return errors.Join(startErr, err)
+			}
+			if err := a.restartReady(ctx, m); err != nil {
+				return a.retryGeoStartLimit(ctx, m, err)
+			}
+			return nil
+		}
+	}
+	return startErr
 }

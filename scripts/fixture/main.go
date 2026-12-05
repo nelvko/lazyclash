@@ -134,6 +134,9 @@ func run(ctx context.Context, a *app.App, args []string) error {
 			return profile(ctx, a, args[1:])
 		}
 	case "settings":
+		if len(args) == 4 && args[1] == "core" {
+			return a.SetCoreSetting(ctx, args[2], args[3])
+		}
 		if len(args) == 2 && args[1] == "proxy-auth" {
 			var accounts map[string]string
 			if err := json.NewDecoder(os.Stdin).Decode(&accounts); err != nil {
@@ -234,6 +237,8 @@ func ports(ctx context.Context, a *app.App, args []string) error {
 	proposed := old
 	flags := pflag.NewFlagSet("ports", pflag.ContinueOnError)
 	flags.IntVar(&proposed.MixedPort, "mixed-port", old.MixedPort, "")
+	flags.IntVar(&proposed.SOCKSPort, "socks-port", old.SOCKSPort, "")
+	flags.IntVar(&proposed.RedirPort, "redir-port", old.RedirPort, "")
 	flags.IntVar(&proposed.ControllerPort, "controller-port", old.ControllerPort, "")
 	flags.BoolVar(&proposed.AllowLAN, "allow-lan", old.AllowLAN, "")
 	flags.StringVar(&proposed.BindAddress, "bind-address", old.BindAddress, "")

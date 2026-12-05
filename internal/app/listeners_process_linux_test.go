@@ -9,10 +9,77 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 )
+
+func TestCheckRuntimePortsTransfersOnlyOwnedRedirUDP(t *testing.T) {
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := udp.LocalAddr().(*net.UDPAddr).Port
+	fd, err := udp.File()
+	_ = udp.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Give the child sole ownership of the outgoing Redir UDP socket.
+	core := exec.Command("sleep", "30")
+	core.ExtraFiles = []*os.File{fd}
+	err = core.Start()
+	_ = fd.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = core.Process.Kill()
+		_ = core.Wait()
+	})
+	running := service.Status{Active: true, PID: core.Process.Pid}
+	current := manifest{Listeners: mihomo.ListenerOptions{CoreOS: "linux", RedirPort: port}}
+	t.Run("IPv6-only wildcard leaves IPv4 handoff available", func(t *testing.T) {
+		foreign, err := net.ListenPacket("udp6", net.JoinHostPort("::", strconv.Itoa(port)))
+		if errors.Is(err, syscall.EAFNOSUPPORT) {
+			t.Skip("IPv6 unavailable")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer foreign.Close()
+		if err := checkRuntimePorts(t.Context(), current, RuntimeSettings{MixedPort: port}, running); err != nil {
+			t.Fatalf("IPv6-only socket blocked IPv4 handoff: %v", err)
+		}
+	})
+	for name, next := range map[string]RuntimeSettings{
+		"mixed":  {MixedPort: port},
+		"socks":  {ListenerOptions: mihomo.ListenerOptions{SOCKSPort: port}},
+		"tproxy": {ListenerOptions: mihomo.ListenerOptions{TProxyPort: port}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := checkRuntimePorts(t.Context(), current, next, running); err != nil {
+				t.Fatalf("managed Redir UDP prevented port transfer: %v", err)
+			}
+			var occupied *occupiedListener
+			if err := checkRuntimePorts(t.Context(), current, next, service.Status{Active: true, PID: os.Getpid()}); !errors.As(err, &occupied) || occupied.endpoint.Network != "udp" {
+				t.Fatalf("foreign UDP bind was not reported: %v", err)
+			}
+		})
+	}
+	foreign, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2), Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer foreign.Close()
+	widened := RuntimeSettings{ListenerOptions: mihomo.ListenerOptions{AllowLAN: true}, MixedPort: port}
+	var occupied *occupiedListener
+	if err := checkRuntimePorts(t.Context(), current, widened, running); !errors.As(err, &occupied) || occupied.endpoint.Network != "udp" {
+		t.Fatalf("managed Redir UDP masked another process's bind on the new wildcard: %v", err)
+	}
+}
 
 func TestConfirmListenerSocketsIncludesScopeUDPAndStaleBindings(t *testing.T) {
 	a := &App{Service: &service.Systemd{}}
@@ -126,4 +193,27 @@ func TestConfirmListenerSocketsDiagnosesOverlappingForeignBinds(t *testing.T) {
 			}
 		})
 	}
+	t.Run("missing mixed listener reports conflict on UDP", func(t *testing.T) {
+		foreign, err := net.ListenPacket("udp6", "[::]:0")
+		if errors.Is(err, syscall.EAFNOSUPPORT) {
+			t.Skip("IPv6 unavailable")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer foreign.Close()
+		mixed := manifest{Port: foreign.LocalAddr().(*net.UDPAddr).Port}
+		// With both endpoints missing, IPv4 is still free and a dual-stack UDP
+		// wildcard is occupied. Only the latter should report a bind conflict.
+		err = a.confirmListenerSockets(other.Process.Pid, manifest{}, mixed)
+		var conflict *occupiedListener
+		if err == nil || errors.As(err, &conflict) {
+			t.Fatalf("expected a missing IPv4 listener, got %v", err)
+		}
+		mixed.Listeners.AllowLAN = true
+		err = a.confirmListenerSockets(other.Process.Pid, manifest{}, mixed)
+		if !errors.As(err, &conflict) || conflict.endpoint.Network != "udp" || !strings.Contains(err.Error(), "already in use") {
+			t.Fatalf("expected a UDP bind conflict, got %v", err)
+		}
+	})
 }

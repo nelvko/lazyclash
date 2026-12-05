@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"gopkg.in/yaml.v3"
 )
 
@@ -39,6 +40,7 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 		}
 		return open
 	}
+	seedDeployedAccess(t, a, []string{"source:inherited-fixture"}, mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs, SkipAuthPrefixes: "0.0.0.0/0"})
 	current := editor()
 	if !slices.Equal(current.Usernames, []string{"source"}) {
 		t.Fatal("missing current inherited account")

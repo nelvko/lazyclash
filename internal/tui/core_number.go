@@ -18,9 +18,9 @@ type coreNumberEditor struct {
 func coreNumberSetting(id string, s mihomo.GeneralSettings) (key, value string, enabled bool) {
 	switch id {
 	case "settings.keepAliveIdle":
-		return "keep-alive-idle", s.KeepAliveIdle, s.DisableKeepAlive == "off"
+		return "keep-alive-idle", s.KeepAliveIdle, true
 	case "settings.keepAliveInterval":
-		return "keep-alive-interval", s.KeepAliveInterval, s.DisableKeepAlive == "off"
+		return "keep-alive-interval", s.KeepAliveInterval, true
 	case "settings.geoUpdateInterval":
 		return "geo-update-interval", s.GeoUpdateInterval, s.GeoAutoUpdate == "on"
 	}
@@ -34,11 +34,8 @@ func (m *Model) openCoreNumber(id string) tea.Cmd {
 	}
 	input := textinput.New()
 	input.Prompt = ""
-	if value != "default" {
-		input.SetValue(value)
-	} else {
-		input.Placeholder = m.tr("settings.coreDefault")
-	}
+	input.SetValue(value)
+	input.CursorEnd()
 	m.coreNumber = coreNumberEditor{id: id, input: input}
 	m.focus = id
 	return m.coreNumber.input.Focus()
@@ -51,7 +48,13 @@ func (m *Model) saveCoreNumber() tea.Cmd {
 		m.coreNumber = coreNumberEditor{}
 		return nil
 	}
-	next, err := m.snapshot.CoreSettings.With(key, strings.TrimSpace(e.input.Value()))
+	draft := strings.TrimSpace(e.input.Value())
+	if draft == "" && (key == "keep-alive-idle" || key == "keep-alive-interval") {
+		// Leaving an empty keepalive field preserves the saved duration.
+		m.coreNumber = coreNumberEditor{}
+		return nil
+	}
+	next, err := m.snapshot.CoreSettings.With(key, draft)
 	if err != nil {
 		e.invalid = true
 		return nil

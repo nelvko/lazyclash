@@ -15,7 +15,7 @@ from threading import Thread
 import time
 import uuid
 
-from e2e_instance import UserInstance
+from e2e_instance import UnixHTTPConnection, UserInstance
 
 
 @contextmanager
@@ -41,6 +41,42 @@ def subscription(path):
         finally:
             server.shutdown()
             worker.join()
+
+
+@contextmanager
+def accepted_mixed_connection(port):
+    with socket.create_connection(('127.0.0.1', port), timeout=3) as client:
+        client.sendall(b'\x05\x01\x00')
+        assert client.recv(2, socket.MSG_WAITALL) == b'\x05\x00', 'SOCKS listener did not accept the connection'
+        yield client
+
+
+def inbound_keepalive_timer(port):
+    """Read the server-side timer of a fresh SOCKS connection accepted on the mixed port."""
+    with accepted_mixed_connection(port) as client:
+        remote = client.getsockname()[1]
+        for name in ('tcp', 'tcp6'):
+            for row in (Path('/proc/net') / name).read_text().splitlines()[1:]:
+                fields = row.split()
+                if (fields[3] == '01' and int(fields[1].split(':')[1], 16) == port
+                        and int(fields[2].split(':')[1], 16) == remote):
+                    timer, remaining = fields[5].split(':')
+                    if timer == '00':
+                        return None
+                    assert timer == '02', f'unexpected inbound socket timer {timer}'
+                    return int(remaining, 16) / os.sysconf('SC_CLK_TCK')
+    raise AssertionError('accepted server-side TCP socket is missing')
+
+
+def mixed_tfo_listener(port):
+    """Linux reports a LISTEN socket's TCP Fast Open queue limit in its final column."""
+    with accepted_mixed_connection(port):
+        for name in ('tcp', 'tcp6'):
+            for row in (Path('/proc/net') / name).read_text().splitlines()[1:]:
+                fields = row.split()
+                if fields[3] == '0A' and int(fields[1].split(':')[1], 16) == port:
+                    return int(fields[9]), int(fields[-1])
+    raise AssertionError('mixed TCP listener is missing')
 
 
 def main():
@@ -101,6 +137,24 @@ def check_configuration(instance):
         assert value['Service']['PID'] > 1, 'dedicated core has no running process'
         return value
 
+    def live_config(patch=None):
+        connection = UnixHTTPConnection(str(instance.home / 'installation/runtime/control.sock'))
+        try:
+            if patch is not None:
+                connection.request('PATCH', '/configs', json.dumps(patch), {'Content-Type': 'application/json'})
+                assert connection.getresponse().status == 204, 'Mihomo rejected the runtime-only mode change'
+                return
+            connection.request('GET', '/configs')
+            response = connection.getresponse()
+            assert response.status == 200, 'Mihomo did not return its running configuration'
+            return json.load(response)
+        finally:
+            connection.close()
+
+    def check_ipv6(selection, applied):
+        assert status()['CoreSettings']['ipv6'] == selection
+        assert live_config()['ipv6'] is applied
+
     def generation():
         return os.readlink(instance.home / 'installation' / 'current')
 
@@ -159,7 +213,8 @@ def check_configuration(instance):
         second_path = work / 'second.yaml'
 
         def full(version):
-            return ('mixed-port: 7899\ntun: {enable: true, device: foreign}\n'
+            return ('ipv6: false\nmixed-port: 7899\ntun: {enable: true, device: foreign}\n'
+                    'tcp-concurrent: true\nfind-process-mode: always\n'
                     f'proxies: [{{name: node-v{version}, type: http, server: 127.0.0.1, port: 9}}]\n'
                     f'proxy-groups: [{{name: FULL-E2E, type: select, proxies: [DIRECT, REJECT, node-v{version}]}}]\n'
                     f'rules:\n - DOMAIN,download-v{version}.invalid,DIRECT\n - MATCH,FULL-E2E\n')
@@ -180,6 +235,36 @@ def check_configuration(instance):
         cli('profile', 'apply', full_profile)
         applied = runtime(full_profile, first_revision, expected_full(1, 'user-custom.invalid'))
         assert not applied['ProfilePending'] and applied['Service']['PID'] == initial['Service']['PID'], 'switching profiles replaced Mihomo'
+        # A full reload can keep the PID, but would discard this runtime-only mode.
+        before = live_config()
+        assert before['mode'] == applied['Mode']['desired']
+        assert before['tcp-concurrent'] is False and before['find-process-mode'] == 'strict'
+        temporary_mode = 'direct' if before['mode'] != 'direct' else 'rule'
+        previous_log = applied['CoreSettings']['log_level']
+        changed_log = 'debug' if previous_log != 'debug' else 'info'
+        live_config({'mode': temporary_mode})
+        try:
+            for key, selection, expected in (
+                ('log-level', changed_log, changed_log),
+                ('tcp-concurrent', 'on', True),
+                ('find-process-mode', 'always', 'always'),
+                ('tcp-concurrent', 'off', False),
+                ('find-process-mode', 'strict', 'strict'),
+                ('log-level', previous_log, previous_log),
+            ):
+                cli('settings', 'core', key, selection)
+                active, observed = status(), live_config()
+                assert active['Service']['PID'] == applied['Service']['PID'], f'{key} replaced the running process'
+                assert active['CoreSettings'][key.replace('-', '_')] == selection, f'{key} selection was not saved'
+                assert observed[key] == expected, f'{key} was not effective after selecting {selection}'
+                assert observed['mode'] == temporary_mode, f'{key} discarded the independent runtime mode'
+        finally:
+            live_config({'mode': before['mode']})
+        print(f"Instance core settings confirmed in PID {applied['Service']['PID']}", flush=True)
+        check_ipv6('on', True)
+        cli('settings', 'core', 'ipv6', 'off')
+        check_ipv6('off', False)
+        assert status()['Service']['PID'] == applied['Service']['PID']
         before_refresh = generation()
 
         headers['Subscription-Userinfo'] = 'upload=8; download=24; total=64'
@@ -284,7 +369,7 @@ def check_configuration(instance):
         assert library.read_bytes() == saved_library, 'invalid override or protected deletion changed saved inputs'
         write(full_path, equivalent)
 
-        second = ("proxy-groups: [{name: SECOND-E2E, type: select, proxies: [DIRECT, REJECT]}]\n"
+        second = ("ipv6: false\nproxy-groups: [{name: SECOND-E2E, type: select, proxies: [DIRECT, REJECT]}]\n"
                   "rules: ['DOMAIN,second-profile.invalid,REJECT', 'MATCH,SECOND-E2E']\n")
         second_rules = [('Domain', 'second-profile.invalid', 'REJECT'), ('Match', '', 'SECOND-E2E')]
         write(second_path, second)
@@ -334,6 +419,10 @@ def check_configuration(instance):
         cli('restart')
         restarted = runtime(second_profile, imported_revision, second_rules)
         assert restarted['Service']['PID'] != selected['Service']['PID'], 'explicit restart did not replace the process'
+        check_ipv6('off', False)
+        cli('settings', 'core', 'ipv6', 'on')
+        check_ipv6('on', True)
+        assert status()['Service']['PID'] == restarted['Service']['PID']
         assert any(item['name'] == 'SECOND-E2E' and item['now'] == 'REJECT' for item in restarted['Groups']), 'selected node did not survive restart'
         cli('profile', 'delete', second_profile, success=False)
         assert library.read_bytes() == saved_library, 'selected-profile deletion changed saved inputs'
@@ -378,6 +467,69 @@ def check_configuration(instance):
         assert status()['Applied'] == fixture_id and not status()['ProfilePending']
         reset_test_start_count()
         print('Snapshot/manifest/live-rule checks and deletion guards passed; fixture restored')
+
+        def check_keepalive(expected, old_pid, *, restarted=True):
+            active = status()
+            pid = active['Service']['PID']
+            assert (pid != old_pid) == restarted, f'unexpected core PID after keepalive change: {old_pid} -> {pid}'
+            timer = inbound_keepalive_timer(active['MixedPort'])
+            if expected is None:
+                assert timer is None, f'keepalive disabled but inbound timer is {timer}s'
+            else:
+                assert timer is not None and abs(timer - expected) < 2, f'inbound timer {timer}s, expected {expected}s'
+            sample = 'disabled' if timer is None else f'{timer:.2f}s'
+            print(f'New inbound TCP connection: PID {pid}, keepalive timer {sample}', flush=True)
+            return pid
+
+        def keepalive_profile(idle):
+            return f"keep-alive-idle: {idle}\nrules: ['MATCH,DIRECT']\n"
+
+        name = 'keepalive-' + suffix
+        path = work / 'keepalive.yaml'
+        write(path, keepalive_profile(90))
+        cli('profile', 'add', str(path), '--name', name)
+        pid = status()['Service']['PID']
+        cli('profile', 'apply', name)
+        pid = check_keepalive(15, pid, restarted=False)
+        write(path, keepalive_profile(11))
+        cli('profile', 'refresh', name)
+        pid = check_keepalive(15, pid, restarted=False)
+        cli('settings', 'core', 'keep-alive-idle', '50')
+        pid = check_keepalive(50, pid)
+        cli('settings', 'core', 'disable-keep-alive', 'on')
+        pid = check_keepalive(None, pid)
+        cli('settings', 'core', 'keep-alive-idle', '25')
+        assert status()['Service']['PID'] == pid, 'inactive timers must not interrupt connections'
+        reset_test_start_count()
+        cli('stop')
+        cli('settings', 'core', 'keep-alive-idle', '11')
+        cli('settings', 'core', 'disable-keep-alive', 'off')
+        assert not json.loads(cli('status', '--json'))['Service']['Active']
+        cli('start')
+        check_keepalive(11, pid)
+        cli('profile', 'delete', name, '--use', 'fixture')
+        assert status()['Applied'] == fixture_id
+        reset_test_start_count()
+
+        name = 'fast-open-' + suffix
+        path = work / 'fast-open.yaml'
+        write(path, "inbound-tfo: true\nrules: ['MATCH,DIRECT']\n")
+        cli('profile', 'add', str(path), '--name', name)
+        fast_open_id = json.loads(cli('profile', 'show', name))['id']
+        mixed = initial['MixedPort']
+        previous_inode, initial_queue = mixed_tfo_listener(mixed)
+        for profile_id, enabled in ((fast_open_id, True), (fixture_id, False)):
+            cli('profile', 'apply', profile_id)
+            active = status()
+            assert active['Applied'] == profile_id and live_config()['inbound-tfo'] is enabled
+            inode, queue = mixed_tfo_listener(mixed)
+            assert inode != previous_inode, 'subscription switch reused the old TCP listener after changing Fast Open'
+            assert (queue > 0 if enabled else queue == initial_queue), f'unexpected TCP_FASTOPEN queue {queue}'
+            print(f"Profile inbound-tfo={enabled}: PID {active['Service']['PID']}, listener inode {inode}, "
+                  f"TCP_FASTOPEN queue {queue}, fresh SOCKS handshake passed", flush=True)
+            previous_inode = inode
+        cli('profile', 'delete', fast_open_id)
+        reset_test_start_count()
 
 
 if __name__ == '__main__':

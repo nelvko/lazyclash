@@ -563,7 +563,7 @@ func TestSettingsKeepHiddenPortsOutOfChangesAndPreserveTheirValues(t *testing.T)
 			if changes["port"] != 80 || redirChanged != (tc.wantRedir == 0) || tproxyChanged != (tc.wantTProxy == 0) {
 				t.Fatalf("incorrect port changes: %v", changes)
 			}
-			raw, err := mihomo.EffectiveListeners([]byte(mihomo.DefaultProfile), "127.0.0.1:9097", "fixture", 0, draft.ListenerOptions, nil, mihomo.AccessOverrides{})
+			raw, err := mihomo.EffectiveListeners([]byte(mihomo.DefaultProfile), "127.0.0.1:9097", "fixture", 0, draft.ListenerOptions, nil, mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs})
 			var cfg map[string]any
 			if err != nil || yaml.Unmarshal(raw, &cfg) != nil || cfg["redir-port"] != tc.wantRedir || cfg["tproxy-port"] != tc.wantTProxy {
 				t.Fatal("generated YAML lost hidden port values or omitted explicit zero", err)
@@ -577,13 +577,14 @@ func TestGuardedSettingsRecoveryPreservesLaterUserChanges(t *testing.T) {
 		t.Run(changed, func(t *testing.T) {
 			a, svc := installedApp(t)
 			m, old, _ := a.load()
-			plan, _, _, cfg, err := a.prepareRuntimeSettingsLocked(t.Context(), nil, availableSettings(t), nil)
+			plan, _, _, checked, err := a.prepareRuntimeSettingsLocked(t.Context(), nil, availableSettings(t), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer checked.geo.Close()
 			m.Port = plan.Proposed.MixedPort
 			m.Controller = net.JoinHostPort(plan.ControllerHost, fmt.Sprint(plan.Proposed.ControllerPort))
-			next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, cfg)
+			next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, checked.config)
 			if err != nil {
 				t.Fatal(err)
 			}

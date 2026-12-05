@@ -313,15 +313,16 @@ func TestValidateSourceRejectsErrorResponsesAndForeignCoreDocuments(t *testing.T
 			t.Fatal("valid recognizable source container was rejected", err)
 		}
 	}
-	// Format identification belongs to downloaded sources. User templates may
-	// retain unknown extension fields, and an invalid explicit mode must reach
-	// native -t unchanged rather than silently becoming the default rule mode.
+	// User templates may retain unknown extension fields. Applying the instance
+	// mode must not mask an invalid mode in the supplied profile.
 	cfg := builtConfig(t, buildOptions("custom-extension: preserved"))
 	if cfg["custom-extension"] != "preserved" {
 		t.Fatal("builder applied source-format restrictions to a template")
 	}
-	cfg = builtConfig(t, buildOptions("mode: invalid-native-mode"))
-	if cfg["mode"] != "invalid-native-mode" {
-		t.Fatal("invalid mode was silently replaced before native validation")
+	if _, err := Build(buildOptions("mode: invalid-native-mode")); err == nil {
+		t.Fatal("invalid profile mode was silently replaced")
+	}
+	if cfg := builtConfig(t, buildOptions("mode: direct")); cfg["mode"] != DefaultMode {
+		t.Fatalf("profile replaced the new instance's mode: %v", cfg["mode"])
 	}
 }

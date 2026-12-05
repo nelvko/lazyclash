@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -231,5 +232,50 @@ func TestTerminalDefaultProbeYieldsToWriterAndLeavesRecoveryToManager(t *testing
 	}
 	if got := string(read(t, journal)); got != `{"ID":"keep"}` {
 		t.Fatalf("prompt changed the installation journal: %s", got)
+	}
+}
+
+func TestTerminalCredentialsRequireExplicitAccountAndLiveAuthenticatedPort(t *testing.T) {
+	a, svc := installedApp(t)
+	seedDeployedAccess(t, a, []string{"first:secret", "name@:p'@ss"}, mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs})
+	svc.active = true
+	const port = 18813
+	serveConfigReadback(a, fmt.Sprintf(`{"mode":"rule","tun":{"enable":false},"mixed-port":%d}`, port))
+	a.ProbeProxy = func(context.Context, int) error { return errTerminalAuthRequired }
+	ctx := t.Context()
+	_, err := a.terminalEndpointLocked(ctx)
+	if !errors.Is(err, errTerminalAuthRequired) {
+		t.Fatalf("automatic hook accepted authenticated endpoint: %v", err)
+	}
+	snapshot, err := a.Snapshot(ctx)
+	if err != nil || !snapshot.TerminalAuthRequired || snapshot.TerminalPort != port {
+		t.Fatalf("authenticated manual port missing: port=%d required=%t err=%v", snapshot.TerminalPort, snapshot.TerminalAuthRequired, err)
+	}
+	accounts, err := a.GetProxyAuth(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, err := a.GetTerminalProxyAddress(ctx, accounts, "name@", port)
+	u, parseErr := url.Parse(address)
+	if err != nil || parseErr != nil || u.Host != fmt.Sprintf("127.0.0.1:%d", port) || u.User == nil || u.User.Username() != "name@" {
+		t.Fatal("selected terminal account or live endpoint is incorrect")
+	}
+	if pass, _ := u.User.Password(); pass != "p'@ss" {
+		t.Fatal("credential was not encoded correctly")
+	}
+	for _, tc := range []struct {
+		user string
+		port int
+		auth bool
+	}{
+		{"name@", port + 1, true}, {"unknown", port, true}, {"name@", port, false},
+	} {
+		if !tc.auth {
+			a.ProbeProxy = func(context.Context, int) error { return nil }
+		}
+		got, err := a.GetTerminalProxyAddress(ctx, accounts, tc.user, tc.port)
+		if got != "" || err == nil || strings.Contains(err.Error(), "p'@ss") {
+			t.Fatal("stale account, port, or authentication decision returned a credential")
+		}
 	}
 }

@@ -32,13 +32,6 @@ type proxyAuthEdit struct {
 	prefixes string
 }
 
-func (m manifest) managedProxyUsers() []string {
-	if !m.ManagedProxyAuth {
-		return nil
-	}
-	return m.proxyUsers
-}
-
 func (a *App) GetProxyAuth(ctx context.Context) (ProxyAuthSettings, error) {
 	var settings ProxyAuthSettings
 	err := a.locked(ctx, func() error {

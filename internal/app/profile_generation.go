@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -17,16 +18,25 @@ import (
 // The caller holds the instance lock. m contains the updated recipe, and SHA
 // still identifies the previously published effective configuration.
 func (a *App) publishProfileRefresh(ctx context.Context, old string, m manifest, cfg []byte) error {
-	return a.publishProfileRefreshCandidate(ctx, old, m, cfg, nil)
+	return a.publishProfileRefreshCandidate(ctx, old, m, cfg, nil, mihomo.Client.Reload)
 }
 
-func (a *App) publishProfileRefreshCandidate(ctx context.Context, old string, m manifest, cfg []byte, candidate *geoCandidate) error {
+func (a *App) publishProfileRefreshCandidate(ctx context.Context, old string, m manifest, cfg []byte, candidate *geoCandidate, update mihomo.ConfigUpdate) error {
+	return a.publishProfileRefreshUpdate(ctx, old, m, cfg, candidate, generationUpdate{apply: update})
+}
+
+func (a *App) publishProfileRefreshUpdate(ctx context.Context, old string, m manifest, cfg []byte, candidate *geoCandidate, update generationUpdate) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if digest(cfg) == m.SHA && (candidate == nil || !geoCandidateNeedsPublication(candidate, m)) {
 		// A new source revision can build to exactly the same YAML. Pin the
 		// revision on disk without contacting the service or its controller.
+		if update.authorize != nil {
+			if ok, err := update.authorize(service.Status{}, false); err != nil || !ok {
+				return err
+			}
+		}
 		base := filepath.Join(a.Home, "installation")
 		next, err := a.writeGeneration(base, m, cfg)
 		if err != nil {
@@ -38,10 +48,18 @@ func (a *App) publishProfileRefreshCandidate(ctx context.Context, old string, m 
 	if err != nil {
 		return err
 	}
-	return a.publishProfileGeneration(ctx, old, m, cfg, status, true, candidate)
+	return a.publishProfileGeneration(ctx, old, m, cfg, status, update, candidate)
 }
 
-func (a *App) publishProfileGeneration(ctx context.Context, old string, m manifest, cfg []byte, status service.Status, hot bool, candidate *geoCandidate) error {
+type generationUpdate struct {
+	apply     mihomo.ConfigUpdate
+	modePatch bool // Only the routing mode can differ, so recovery can verify it in place.
+	// Check the actual service impact before creating a generation or journal.
+	authorize func(status service.Status, restart bool) (bool, error)
+}
+
+func (a *App) publishProfileGeneration(ctx context.Context, old string, m manifest, cfg []byte, status service.Status, update generationUpdate, candidate *geoCandidate) error {
+	hot := update.apply != nil
 	var change *geoTransition
 	if candidate != nil {
 		// A candidate may have been checked by a replacement binary or seeded
@@ -60,6 +78,26 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 			hot = false
 		}
 	}
+	// Only the managed mixed, HTTP and SOCKS listeners capture both Fast Open and
+	// keepalive on creation. Redir and TProxy ignore inbound-tfo and apply
+	// keepalive to each newly accepted connection.
+	hasManagedTCPListener := m.Port != 0 || m.Listeners.HTTPPort != 0 || m.Listeners.SOCKSPort != 0
+	if hot && status.Active && hasManagedTCPListener && digest(cfg) != m.SHA {
+		deployed, err := a.readGenerationConfig(old, m.SHA)
+		if err != nil {
+			return err
+		}
+		changed, err := mihomo.ConfigTCPListenerPolicyChanged(deployed, cfg)
+		if err != nil {
+			return err
+		}
+		hot = !changed
+	}
+	if update.authorize != nil {
+		if ok, err := update.authorize(status, status.Active && !hot); err != nil || !ok {
+			return err
+		}
+	}
 	base := filepath.Join(a.Home, "installation")
 	current := filepath.Join(base, "current")
 	next, err := a.writeGeneration(base, m, cfg)
@@ -72,7 +110,7 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 			_ = os.RemoveAll(filepath.Join(base, next))
 		}
 	}()
-	p := pending{Old: old, New: next, Active: status.Active, HotReload: hot, Geo: change}
+	p := pending{Old: old, New: next, Active: status.Active, HotReload: hot, ModePatch: status.Active && hot && update.modePatch, Geo: change}
 	if p.OldGuard, err = a.generationGuard(old); err != nil {
 		return err
 	}
@@ -82,10 +120,8 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 	if err := a.checkProfileProcess(ctx, status); err != nil {
 		return err
 	}
-	if p.Geo != nil {
-		if _, err := os.Lstat(a.geoUndoDirectory(p)); !errors.Is(err, os.ErrNotExist) {
-			return errors.New("GEO rollback directory already exists or cannot be inspected")
-		}
+	if err := a.checkGeoUndoDestination(p); err != nil {
+		return err
 	}
 	raw, _ := json.Marshal(p)
 	journal := filepath.Join(a.Home, "apply-pending.json")
@@ -141,7 +177,7 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 	}
 	if status.Active {
 		if hot {
-			err = a.reloadProfileReady(ctx, m, status, &p, &raw)
+			err = a.applyProfileReady(ctx, m, status, &p, &raw, update.apply)
 		} else {
 			err = a.restartReady(ctx, m)
 		}
@@ -156,11 +192,7 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 	}
 	if change != nil {
 		// Once readiness is confirmed, cleanup is retryable without the undo files.
-		change.Committed = true
-		if err := a.saveGeoJournal(&p, &raw); err != nil {
-			return err
-		}
-		return a.finishGeoJournal(p, raw)
+		return a.commitGeoJournal(&p, &raw)
 	}
 	if err := store.Remove(journal, raw); err != nil {
 		return rollback(err)
@@ -200,9 +232,9 @@ func (a *App) setReloadProcess(p *pending, raw *[]byte, process *reloadProcess) 
 	return nil
 }
 
-func (a *App) reloadProfileReady(ctx context.Context, m manifest, expected service.Status, p *pending, raw *[]byte) error {
+func (a *App) applyProfileReady(ctx context.Context, m manifest, expected service.Status, p *pending, raw *[]byte, update mihomo.ConfigUpdate) error {
 	if err := a.trackedReload(ctx, expected, p, raw, func() (bool, error) {
-		return a.client(m, expected.PID).Reload(ctx)
+		return update(a.client(m, expected.PID), ctx)
 	}); err != nil {
 		return err
 	}
@@ -248,10 +280,12 @@ func (a *App) restoreHotProfile(ctx context.Context, m manifest, p *pending, raw
 		}
 	}
 	if p.Reloading == nil || *p.Reloading != profileProcess(status) {
-		if p.ListenerPatch {
+		if p.ModePatch {
+			err = a.restoreRunningMode(ctx, m, status, p, raw)
+		} else if p.ListenerPatch {
 			err = a.patchSettingsReady(ctx, candidate, m, status, p, raw)
 		} else {
-			err = a.reloadProfileReady(ctx, m, status, p, raw)
+			err = a.applyProfileReady(ctx, m, status, p, raw, mihomo.Client.Reload)
 		}
 		if err == nil || p.Reloading == nil || *p.Reloading != profileProcess(status) {
 			return err
@@ -281,6 +315,9 @@ func (a *App) restoreHotProfile(ctx context.Context, m manifest, p *pending, raw
 	}
 	if err := a.waitReady(ctx, m); err != nil {
 		return err
+	}
+	if p.ModePatch {
+		return a.restoreRunningMode(ctx, m, after, p, raw)
 	}
 	if p.ListenerPatch {
 		return a.confirmSettings(ctx, candidate, m, after)

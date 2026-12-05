@@ -17,8 +17,11 @@ import (
 
 const MaxConfigSize = 8 << 20
 
+// DefaultMode is the routing mode for a new managed instance.
+const DefaultMode = "rule"
+
 // DefaultProfile is the built-in routing configuration for a fresh instance.
-const DefaultProfile = "mode: rule\n"
+const DefaultProfile = "mode: " + DefaultMode + "\n"
 
 // Default routes directly in rule mode without a subscription or geodata files.
 func Default(controller, secret string, mixedPort int) ([]byte, error) {
@@ -33,11 +36,11 @@ func Effective(raw []byte, controller, secret string, mixedPort int) ([]byte, er
 	if err := loopbackAddress(controller); err != nil {
 		return nil, err
 	}
-	return EffectiveListeners(raw, controller, secret, mixedPort, ListenerOptions{}, nil, AccessOverrides{})
+	return EffectiveListeners(raw, controller, secret, mixedPort, ListenerOptions{}, nil, AccessRules{LANAllowedIPs: DefaultLANAllowedIPs})
 }
 
 // EffectiveListeners reapplies the instance's reviewed settings to routing inputs.
-func EffectiveListeners(raw []byte, controller, secret string, mixedPort int, listeners ListenerOptions, proxyUsers []string, rules AccessOverrides) ([]byte, error) {
+func EffectiveListeners(raw []byte, controller, secret string, mixedPort int, listeners ListenerOptions, proxyUsers []string, rules AccessRules) ([]byte, error) {
 	if len(bytes.TrimSpace(raw)) == 0 || len(raw) > MaxConfigSize {
 		return nil, diagnostic.New("diagnostic.config.yamlSize", "Mihomo YAML must be nonempty and at most 8 MiB")
 	}
@@ -114,10 +117,15 @@ func ConfigMode(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return configMode(cfg)
+}
+
+func configMode(cfg map[string]any) (string, error) {
 	if cfg["mode"] == nil {
-		return "rule", nil
+		return DefaultMode, nil
 	}
 	mode, ok := cfg["mode"].(string)
+	mode = strings.ToLower(mode) // Mihomo accepts case-insensitive mode names in YAML.
 	if !ok || !ValidMode(mode) {
 		return "", diagnostic.New("diagnostic.api.mode", "Mihomo mode must be rule, global or direct")
 	}
@@ -240,7 +248,9 @@ func Validate(ctx context.Context, bin, config, data string) error {
 		return err
 	}
 	// A configuration string takes precedence over the explicit -f path.
-	cmd.Env = append(cmd.Environ(), "CLASH_CONFIG_STRING=")
+	// Probes may only access assets in the managed -d directory, even if the
+	// calling shell configures a wider allowlist for its own Mihomo processes.
+	cmd.Env = append(cmd.Environ(), "CLASH_CONFIG_STRING=", "SKIP_SAFE_PATH_CHECK=", "SAFE_PATHS=")
 	out := &limitedOutput{limit: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
 	err = cmd.Run()

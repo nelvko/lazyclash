@@ -301,7 +301,7 @@ func (m *Model) revealProxyBindError(err error) {
 	if p.kind != "proxy" || !errors.As(err, &de) || len(de.Args) < 2 {
 		return
 	}
-	if de.Code != "diagnostic.settings.portUnavailable" && de.Code != "diagnostic.settings.portPermission" {
+	if de.Code != "diagnostic.settings.portInUse" && de.Code != "diagnostic.settings.portUnavailable" && de.Code != "diagnostic.settings.portPermission" {
 		return
 	}
 	address, _ := de.Args[1].(string)
@@ -365,18 +365,60 @@ func (m *Model) setAccessLAN(on bool) tea.Cmd {
 	}
 	backend := m.backend
 	label := m.tr("settings.allowLAN")
-	return m.begin(m.tr("settings.coreSaving", label), m.tr("settings.coreSaved", label), func(ctx context.Context) error {
+	saved := m.tr("settings.coreSaved", label)
+	return m.beginAction(m.tr("settings.coreSaving", label), func(ctx context.Context) resultMsg {
 		current, err := backend.GetRuntimeSettings(ctx)
-		if err != nil || current.AllowLAN == on {
-			return err
+		if err != nil {
+			return resultMsg{err: err}
+		}
+		if current.AllowLAN == on {
+			return resultMsg{success: saved}
 		}
 		proposed := current
 		proposed.AllowLAN = on
 		plan, err := backend.PrepareRuntimeSettingsEdit(ctx, current, proposed)
 		if err != nil {
-			return err
+			return resultMsg{err: err}
 		}
-		_, err = backend.ApplyRuntimeSettings(ctx, plan)
+		if on && (plan.RestartRequired || unrestrictedLAN(plan.Proposed)) {
+			return resultMsg{lanReview: &plan}
+		}
+		if _, err := backend.ApplyRuntimeSettings(ctx, plan); err != nil {
+			return resultMsg{err: err}
+		}
+		return resultMsg{success: saved}
+	}, notificationOperation{Key: "settings.allowLAN", Context: label})
+}
+
+func unrestrictedLAN(settings app.RuntimeSettings) bool {
+	address := settings.ConfiguredBindAddress()
+	wildcard := address == "*" || net.ParseIP(strings.Trim(address, "[]")).IsUnspecified()
+	return settings.AllowLAN && wildcard && settings.AllowsAllSources() &&
+		(settings.ProxyUserCount == 0 || settings.SkipsAuthForAllSources())
+}
+
+func hasOpenLANProxy(s app.RuntimeSettings) bool {
+	return (s.MixedPort > 0 || s.HTTPPort > 0 || s.SOCKSPort > 0) && unrestrictedLAN(s)
+}
+
+func (m *Model) reviewLANExposure(d *wizardDocument) {
+	s := m.ports.plan.Proposed
+	d.pair(m.tr("access.lanListenAddress"), m.tr("access.lanInterfaces", s.ConfiguredBindAddress()))
+	d.pair(m.tr("access.lanSources"), m.tr("access.lanAllSources"))
+	d.line("  0.0.0.0/0, ::/0")
+	auth := "access.lanNoAccounts"
+	if s.ProxyUserCount > 0 {
+		auth = "access.lanAuthBypassed"
+	}
+	d.pair(m.tr("access.lanAuth"), m.tr(auth))
+}
+
+func (m *Model) applyReviewedLAN() tea.Cmd {
+	plan, backend := m.ports.plan, m.backend
+	m.closePorts()
+	label := m.tr("settings.allowLAN")
+	return m.begin(m.tr("settings.coreSaving", label), m.tr("settings.coreSaved", label), func(ctx context.Context) error {
+		_, err := backend.ApplyRuntimeSettings(ctx, plan)
 		return err
 	}, notificationOperation{Key: "settings.allowLAN", Context: label})
 }

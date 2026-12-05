@@ -48,12 +48,12 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		m = move(t, m, special(tea.KeyUp), tab)
 		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, "settings.language")
 	})
-	t.Run("wide right column skips disabled rows", func(t *testing.T) {
+	t.Run("wide right column reaches saved keepalive times", func(t *testing.T) {
 		m := model(t, 160, 45, coreSettingsTabs[accessTab])
 		m.settingsTab, m.focus = networkTab, "settings.tcpKeepAlive"
 		m.snapshot.CoreSettings.DisableKeepAlive = "on"
 		m.layout()
-		m = move(t, m, key("j"), "settings.unifiedDelay")
+		m = move(t, m, key("j"), "settings.keepAliveIdle")
 		move(t, m, key("k"), "settings.tcpKeepAlive")
 	})
 	t.Run("wide right column stops at its boundary", func(t *testing.T) {

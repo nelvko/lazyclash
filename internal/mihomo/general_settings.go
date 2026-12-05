@@ -33,8 +33,8 @@ func DefaultGeneralSettings() GeneralSettings {
 	return GeneralSettings{
 		IPv6: "on", UnifiedDelay: "off", LogLevel: "info",
 		TCPConcurrent: "off", DisableKeepAlive: "off", FindProcessMode: "strict", ETagSupport: "on",
-		KeepAliveIdle: "default", KeepAliveInterval: "default",
-		GeoAutoUpdate: "off", GeoUpdateInterval: "24", GeodataLoader: "inherit", StoreFakeIP: "off",
+		KeepAliveIdle: "15", KeepAliveInterval: "15",
+		GeoAutoUpdate: "off", GeoUpdateInterval: "24", GeodataLoader: "memconservative", StoreFakeIP: "off",
 	}
 }
 
@@ -62,8 +62,7 @@ func (s GeneralSettings) ResolveApplied(raw []byte) (GeneralSettings, error) {
 			StoreFakeIP bool `yaml:"store-fake-ip"`
 		} `yaml:"profile"`
 	}{
-		IPv6: defaults.IPv6 == "on", UnifiedDelay: defaults.UnifiedDelay == "on", LogLevel: defaults.LogLevel,
-		TCPConcurrent: defaults.TCPConcurrent == "on", DisableKeepAlive: defaults.DisableKeepAlive == "on",
+		IPv6: defaults.IPv6 == "on", LogLevel: defaults.LogLevel,
 		FindProcessMode: defaults.FindProcessMode, ETagSupport: defaults.ETagSupport == "on",
 		GeoUpdateInterval: 24, GeodataLoader: defaults.GeodataLoader,
 	}
@@ -72,6 +71,7 @@ func (s GeneralSettings) ResolveApplied(raw []byte) (GeneralSettings, error) {
 	}
 	// Mihomo accepts memc as an alias. With a nonpositive interval its
 	// startup code does not register an updater, even if the switch is on.
+	applied.GeodataLoader = strings.ToLower(applied.GeodataLoader)
 	if applied.GeodataLoader == "memc" {
 		applied.GeodataLoader = "memconservative"
 	}
@@ -79,27 +79,36 @@ func (s GeneralSettings) ResolveApplied(raw []byte) (GeneralSettings, error) {
 		applied.GeoAutoUpdate = false
 		applied.GeoUpdateInterval = 24
 	}
-	s.IPv6 = cmp.Or(s.IPv6, toggleValue(applied.IPv6))
-	s.UnifiedDelay = cmp.Or(s.UnifiedDelay, toggleValue(applied.UnifiedDelay))
+	// Read selections without a stored concrete value from the deployed config.
+	selected := func(saved, effective string) string {
+		if saved == "" || saved == "inherit" {
+			return effective
+		}
+		return saved
+	}
+	seconds := func(saved string, applied int, fallback string) string {
+		if saved == "default" {
+			return fallback
+		}
+		if applied <= 0 {
+			return selected(saved, fallback)
+		}
+		return selected(saved, strconv.Itoa(applied))
+	}
+	s.IPv6 = selected(s.IPv6, toggleValue(applied.IPv6))
+	s.UnifiedDelay = selected(s.UnifiedDelay, toggleValue(applied.UnifiedDelay))
 	s.LogLevel = cmp.Or(s.LogLevel, strings.ToLower(applied.LogLevel))
-	s.TCPConcurrent = cmp.Or(s.TCPConcurrent, toggleValue(applied.TCPConcurrent))
-	s.DisableKeepAlive = cmp.Or(s.DisableKeepAlive, toggleValue(applied.DisableKeepAlive))
-	s.FindProcessMode = cmp.Or(s.FindProcessMode, strings.ToLower(applied.FindProcessMode))
+	s.TCPConcurrent = selected(s.TCPConcurrent, toggleValue(applied.TCPConcurrent))
+	s.DisableKeepAlive = selected(s.DisableKeepAlive, toggleValue(applied.DisableKeepAlive))
+	s.FindProcessMode = selected(s.FindProcessMode, strings.ToLower(applied.FindProcessMode))
 	s.ETagSupport = cmp.Or(s.ETagSupport, toggleValue(applied.ETagSupport))
-	s.KeepAliveIdle = cmp.Or(s.KeepAliveIdle, appliedKeepAlive(applied.KeepAliveIdle))
-	s.KeepAliveInterval = cmp.Or(s.KeepAliveInterval, appliedKeepAlive(applied.KeepAliveInterval))
+	s.KeepAliveIdle = seconds(s.KeepAliveIdle, applied.KeepAliveIdle, defaults.KeepAliveIdle)
+	s.KeepAliveInterval = seconds(s.KeepAliveInterval, applied.KeepAliveInterval, defaults.KeepAliveInterval)
 	s.GeoAutoUpdate = cmp.Or(s.GeoAutoUpdate, toggleValue(applied.GeoAutoUpdate))
 	s.GeoUpdateInterval = cmp.Or(s.GeoUpdateInterval, strconv.Itoa(applied.GeoUpdateInterval))
-	s.GeodataLoader = cmp.Or(s.GeodataLoader, strings.ToLower(applied.GeodataLoader))
+	s.GeodataLoader = selected(s.GeodataLoader, applied.GeodataLoader)
 	s.StoreFakeIP = cmp.Or(s.StoreFakeIP, toggleValue(applied.Profile.StoreFakeIP))
 	return s, s.validate()
-}
-
-func appliedKeepAlive(seconds int) string {
-	if seconds <= 0 {
-		return "default"
-	}
-	return strconv.Itoa(seconds)
 }
 
 func toggleValue(enabled bool) string {
@@ -124,9 +133,9 @@ func (s GeneralSettings) With(key, value string) (GeneralSettings, error) {
 	case "disable-keep-alive":
 		next.DisableKeepAlive = value
 	case "keep-alive-idle":
-		next.KeepAliveIdle = canonicalInterval(cmp.Or(value, "default"))
+		next.KeepAliveIdle = canonicalInterval(value)
 	case "keep-alive-interval":
-		next.KeepAliveInterval = canonicalInterval(cmp.Or(value, "default"))
+		next.KeepAliveInterval = canonicalInterval(value)
 	case "find-process-mode":
 		next.FindProcessMode = value
 	case "etag-support":
@@ -159,12 +168,12 @@ func (s GeneralSettings) validate() error {
 		}
 	}
 	for _, v := range [...]string{s.KeepAliveIdle, s.KeepAliveInterval} {
-		if v != "default" && !positiveDuration(v, time.Second) {
+		if !positiveDuration(v, time.Second) {
 			return invalidGeneralSetting()
 		}
 	}
 	switch s.GeodataLoader {
-	case "inherit", "memconservative", "standard":
+	case "memconservative", "standard":
 	default:
 		return invalidGeneralSetting()
 	}
@@ -211,48 +220,22 @@ func WithGeneralSettings(raw []byte, s GeneralSettings, tun bool) ([]byte, error
 	return yaml.Marshal(cfg)
 }
 
-// WithProfileGeodataLoader restores the pinned profile's value or omission
-// without rolling back other live settings edited after that profile was applied.
-func WithProfileGeodataLoader(deployed, profile []byte) ([]byte, error) {
-	cfg, err := decodeConfig(deployed)
-	if err != nil {
-		return nil, err
-	}
-	inherited, err := decodeConfig(profile)
-	if err != nil {
-		return nil, err
-	}
-	if loader, exists := inherited["geodata-loader"]; exists {
-		cfg["geodata-loader"] = loader
-	} else {
-		delete(cfg, "geodata-loader")
-	}
-	return yaml.Marshal(cfg)
-}
-
 func (s GeneralSettings) apply(cfg map[string]any, tun bool) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
 	cfg["ipv6"] = tun || s.IPv6 == "on"
 	cfg["unified-delay"] = s.UnifiedDelay == "on"
-	cfg["log-level"] = s.LogLevel
 	cfg["tcp-concurrent"] = s.TCPConcurrent == "on"
 	cfg["disable-keep-alive"] = s.DisableKeepAlive == "on"
+	cfg["log-level"] = s.LogLevel
 	cfg["find-process-mode"] = s.FindProcessMode
 	cfg["etag-support"] = s.ETagSupport == "on"
-	for key, value := range map[string]string{"keep-alive-idle": s.KeepAliveIdle, "keep-alive-interval": s.KeepAliveInterval} {
-		if value == "default" {
-			delete(cfg, key)
-		} else {
-			cfg[key], _ = strconv.Atoi(value)
-		}
-	}
+	cfg["keep-alive-idle"], _ = strconv.Atoi(s.KeepAliveIdle)
+	cfg["keep-alive-interval"], _ = strconv.Atoi(s.KeepAliveInterval)
 	cfg["geo-auto-update"] = s.GeoAutoUpdate == "on"
 	cfg["geo-update-interval"], _ = strconv.Atoi(s.GeoUpdateInterval)
-	if s.GeodataLoader != "inherit" {
-		cfg["geodata-loader"] = s.GeodataLoader
-	}
+	cfg["geodata-loader"] = s.GeodataLoader
 	profile, ok := cfg["profile"].(map[string]any)
 	if !ok {
 		if cfg["profile"] != nil {

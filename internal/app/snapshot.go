@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
-	"github.com/nelvko/lazyclash/internal/store"
 )
 
 type Snapshot struct {
@@ -115,14 +113,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 			if stopped != nil {
 				out.Desired.Known, out.Desired.Running = true, false
 			}
-			config, err := store.Read(filepath.Join(a.Home, "installation", "current", "config.yaml"))
-			if err != nil {
-				return err
-			}
-			out.Mode.Desired, err = mihomo.ConfigMode(config)
-			if err != nil {
-				return err
-			}
+			out.Mode.Desired = m.Mode
 		}
 		if a.Service == nil {
 			out.Service.State = "unsupported"

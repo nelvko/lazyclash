@@ -135,6 +135,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 		m, _ = click(m, findTarget(t, m, "settings.keepAliveIdle"))
 		m, _ = update(m, special(tea.KeyEscape))
 		m, _ = update(m, special(tea.KeyEnter))
+		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
 		m, _ = click(m, findTarget(t, m, coreSettingsTabs[resourcesTab]))
 		if m.coreNumber.id != "" || !m.busy {
@@ -147,6 +148,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 		m, _ = click(m, findTarget(t, m, coreSettingsTabs[networkTab]))
 		const id = "settings.keepAliveIdle"
 		m, _ = click(m, findTarget(t, m, id))
+		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
 		if m.coreNumber.id != id || m.coreNumber.input.Value() != "5" {
 			t.Fatal("mouse-opened inline editor did not accept keyboard input")

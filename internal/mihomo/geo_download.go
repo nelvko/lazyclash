@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -170,11 +172,17 @@ func ValidateDefaultGeo(ctx context.Context, kind, filename string) error {
 	}
 	switch kind {
 	case "mmdb":
-		if !validDefaultMMDB(kind, raw) {
+		if !ValidGeoMMDB(ctx, kind, raw) {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return diagnostic.New("diagnostic.geo.seedCountry", "invalid default GEO country database")
 		}
 	case "asn":
-		if !validDefaultMMDB(kind, raw) {
+		if !ValidGeoMMDB(ctx, kind, raw) {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return diagnostic.New("diagnostic.geo.seedASN", "invalid default ASN database")
 		}
 	case "geoip", "geosite":
@@ -192,58 +200,81 @@ func ValidateDefaultGeo(ctx context.Context, kind, filename string) error {
 	return ctx.Err()
 }
 
-func validDefaultMMDB(kind string, raw []byte) bool {
+// ValidGeoMMDB checks that a network yields data Mihomo can use for the
+// requested role. Country/City databases may contain networks without a country.
+func ValidGeoMMDB(ctx context.Context, kind string, raw []byte) bool {
 	db, err := maxminddb.FromBytes(raw)
 	if err != nil {
 		return false
 	}
 	defer db.Close()
 	// The official Meta-geoip0 can have empty description metadata, which
-	// maxminddb.Verify rejects. Decode a record in the format Mihomo reads.
-	networks := db.Networks()
-	if !networks.Next() {
+	// maxminddb.Verify rejects. Use the same record layouts as Mihomo's readers.
+	typ := db.Metadata.DatabaseType
+	asn := typ == "GeoLite2-ASN" || typ == "DBIP-ASN-Lite (compat=GeoLite2-ASN)" || typ == "ipinfo generic_asn_free.mmdb"
+	if (kind != "mmdb" && kind != "asn") || (kind == "asn") != asn {
 		return false
 	}
-	var record any
-	if _, err := networks.Network(&record); err != nil {
-		return false
+	networks := db.Networks(maxminddb.SkipAliasedNetworks)
+	for ctx.Err() == nil && networks.Next() {
+		var record any
+		if _, err := networks.Network(&record); err != nil {
+			return false
+		}
+		if usableMMDBRecord(typ, record) {
+			return true
+		}
 	}
-	if kind == "mmdb" {
-		return isCountryRecord(record)
-	}
-	switch db.Metadata.DatabaseType {
-	case "GeoLite2-ASN", "DBIP-ASN-Lite (compat=GeoLite2-ASN)":
-		fields, _ := record.(map[string]any)
-		number, ok := fields["autonomous_system_number"].(uint64)
-		return ok && number <= math.MaxUint32
-	default:
-		return false
-	}
+	return false
 }
 
-func isCountryRecord(record any) bool {
-	switch value := record.(type) {
-	case string: // Meta-geoip0 or sing-geoip
-		return value != ""
-	case []any: // Meta-geoip0 can associate an IP with several codes.
-		for _, code := range value {
-			if str, ok := code.(string); !ok || str == "" {
-				return false
+func usableMMDBRecord(typ string, record any) bool {
+	fields, _ := record.(map[string]any)
+	switch typ {
+	case "GeoLite2-ASN", "DBIP-ASN-Lite (compat=GeoLite2-ASN)":
+		number, ok := fields["autonomous_system_number"].(uint64)
+		return ok && number <= math.MaxUint32
+	case "ipinfo generic_asn_free.mmdb":
+		value, _ := fields["asn"].(string)
+		id, ok := strings.CutPrefix(value, "AS")
+		_, err := strconv.ParseUint(id, 10, 32)
+		return ok && err == nil
+	case "sing-geoip":
+		code, _ := record.(string)
+		return code != ""
+	case "Meta-geoip0":
+		switch value := record.(type) {
+		case string:
+			return value != ""
+		case []any:
+			for _, code := range value {
+				if str, ok := code.(string); !ok || str == "" {
+					return false
+				}
 			}
+			return len(value) > 0
 		}
-		return len(value) > 0
-	case map[string]any: // MaxMind country database, including Country.mmdb.
-		country, _ := value["country"].(map[string]any)
+		return false
+	default: // Mihomo reads every other database as a MaxMind country record.
+		country, _ := fields["country"].(map[string]any)
 		code, _ := country["iso_code"].(string)
 		return code != ""
-	default:
-		return false
 	}
 }
 
 // The two list types have the same entry and country-code fields. Distinguish
 // them by the nested records: GeoSite stores domains and GeoIP stores CIDRs.
 func validDefaultGeoDAT(ctx context.Context, kind string, raw []byte) bool {
+	return validGeoDAT(ctx, kind, raw, true)
+}
+
+// ValidGeoDAT checks a possibly interrupted update of a custom database.
+// Its lists need not include the official sources' CN list.
+func ValidGeoDAT(ctx context.Context, kind string, raw []byte) bool {
+	return validGeoDAT(ctx, kind, raw, false)
+}
+
+func validGeoDAT(ctx context.Context, kind string, raw []byte, requireCN bool) bool {
 	found := false
 	valid := walkGeoBytes(raw, func(tag protowire.Number, entry []byte) bool {
 		if ctx.Err() != nil {
@@ -265,6 +296,13 @@ func validDefaultGeoDAT(ctx context.Context, kind string, raw []byte) bool {
 					hasRecord = true
 					return true
 				}
+				if requireCN {
+					if !validGeoDomain(value) {
+						return false
+					}
+					hasRecord = true
+					return true
+				}
 				return walkGeoBytes(value, func(tag protowire.Number, domain []byte) bool {
 					if tag == 2 && len(domain) != 0 && utf8.Valid(domain) {
 						hasRecord = true
@@ -274,10 +312,54 @@ func validDefaultGeoDAT(ctx context.Context, kind string, raw []byte) bool {
 			}
 			return true
 		})
-		found = found || cn && hasRecord
+		found = found || (cn || !requireCN) && hasRecord
 		return valid
 	})
 	return valid && found
+}
+
+// GeoSite Domain stores a matcher type and its UTF-8 pattern. The default
+// protobuf enum is Plain; Mihomo compiles Regex with Go's regexp package.
+func validGeoDomain(raw []byte) bool {
+	var matcher uint64
+	var pattern []byte
+	for len(raw) > 0 {
+		tag, typ, n := protowire.ConsumeTag(raw)
+		if n < 0 {
+			return false
+		}
+		raw = raw[n:]
+		switch tag {
+		case 1:
+			if typ != protowire.VarintType {
+				return false
+			}
+			matcher, n = protowire.ConsumeVarint(raw)
+		case 2:
+			if typ != protowire.BytesType {
+				return false
+			}
+			pattern, n = protowire.ConsumeBytes(raw)
+		default:
+			n = protowire.ConsumeFieldValue(tag, typ, raw)
+		}
+		if n < 0 {
+			return false
+		}
+		raw = raw[n:]
+	}
+	if len(pattern) == 0 || !utf8.Valid(pattern) {
+		return false
+	}
+	switch matcher {
+	case 0, 2, 3:
+		return true
+	case 1:
+		_, err := regexp.Compile(string(pattern))
+		return err == nil
+	default:
+		return false
+	}
 }
 
 // CIDR.ip is 4 or 16 bytes; CIDR.prefix is a uint32, defaulting to zero.
