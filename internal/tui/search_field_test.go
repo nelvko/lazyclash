@@ -44,6 +44,56 @@ func pageSearchInput(m *Model) *textinput.Model {
 	panic("page has no search input")
 }
 
+func activateSearchOption(t *testing.T, m Model, id string, button tea.KeyPressMsg) Model {
+	t.Helper()
+	for range m.focusTargets() {
+		if m.focus == id {
+			break
+		}
+		m, _ = update(m, special(tea.KeyTab))
+	}
+	if m.focus != id {
+		t.Fatalf("Tab did not reach %s; focused %s", id, m.focus)
+	}
+	m, _ = update(m, button)
+	if m.focus != id || pageSearchInput(&m).Focused() {
+		t.Fatalf("activating %s lost button focus", id)
+	}
+	return m
+}
+
+func TestSearchFieldsLeaveAltMatchingShortcutsUnbound(t *testing.T) {
+	for _, tc := range []struct {
+		page    string
+		enabled func(Model) bool
+	}{
+		{"connections", func(m Model) bool {
+			return m.connections.caseSensitive || m.connections.wholeWord || m.connections.regex
+		}},
+		{"rules", func(m Model) bool { return m.rules.caseSensitive || m.rules.wholeWord || m.rules.regex }},
+		{"logs", func(m Model) bool { return m.logs.caseSensitive || m.logs.wholeWord || m.logs.regex }},
+	} {
+		t.Run(tc.page, func(t *testing.T) {
+			m, _ := searchFieldModel(t, tc.page, 80, 24)
+			m, _ = update(m, key("/"))
+			m, _ = update(m, tea.PasteMsg{Content: "example"})
+			for _, editing := range []bool{true, false} {
+				if !editing {
+					m, _ = update(m, special(tea.KeyEnter))
+				}
+				focus := m.focus
+				for _, code := range "cwr" {
+					m, _ = update(m, tea.KeyPressMsg{Code: code, Mod: tea.ModAlt})
+					input := pageSearchInput(&m)
+					if tc.enabled(m) || m.focus != focus || input.Focused() != editing || input.Value() != "example" {
+						t.Fatalf("Alt+%c changed a matching option, focus or query (editing=%t)", code, editing)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestSearchFieldPaddingClicksFocusInput(t *testing.T) {
 	for _, page := range []string{"connections", "rules", "logs"} {
 		for _, size := range [][2]int{{160, 45}, {80, 24}, {40, 16}} {

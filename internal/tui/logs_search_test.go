@@ -81,7 +81,8 @@ func TestLogsInvalidRegexRecoversWithoutReplacingCapture(t *testing.T) {
 			m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "Needle.example"}, {Level: "error", Message: "other"}})
 			ctx, generation := m.runtime.ctx, m.runtime.generation
 			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt})
+			m = activateSearchOption(t, m, "logs.regex", special(tea.KeyEnter))
+			m, _ = update(m, key("/"))
 			m, _ = update(m, tea.PasteMsg{Content: "["})
 			if _, err := m.logMatcher(); err == nil || !m.logs.regex || len(m.logDocument(80).lines) != 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.invalid_regex")) {
 				t.Fatal("invalid expression did not hide matches and report its error")
@@ -98,7 +99,7 @@ func TestLogsInvalidRegexRecoversWithoutReplacingCapture(t *testing.T) {
 	}
 }
 
-func TestLogsSearchShortcutsKeepPausedSnapshotAndInputOwnership(t *testing.T) {
+func TestLogsSearchButtonsKeepPausedSnapshotAndInputOwnership(t *testing.T) {
 	m := redesignedLogsModel(120, 32, 12)
 	defer m.stopRuntime()
 	m.pauseLogs()
@@ -106,14 +107,13 @@ func TestLogsSearchShortcutsKeepPausedSnapshotAndInputOwnership(t *testing.T) {
 	ctx, generation := m.runtime.ctx, m.runtime.generation
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "event"})
-	for _, code := range []rune{'c', 'w', 'r'} {
-		m, _ = update(m, tea.KeyPressMsg{Code: code, Mod: tea.ModAlt})
-		if !m.logs.editing || !m.logs.search.Focused() || m.focus != "logs.search" || m.logs.search.Value() != "event" {
-			t.Fatalf("Alt+%c escaped the editor or entered shortcut text", code)
-		}
+	options := []string{"logs.case", "logs.word", "logs.regex"}
+	for _, id := range options {
+		m = activateSearchOption(t, m, id, special(tea.KeyEnter))
 	}
-	if !m.logs.caseSensitive || !m.logs.wholeWord || !m.logs.regex {
-		t.Fatal("search shortcuts did not enable all three matching modes")
+	m, _ = update(m, key("/"))
+	if !m.logs.caseSensitive || !m.logs.wholeWord || !m.logs.regex || !m.logs.search.Focused() || m.logs.search.Value() != "event" {
+		t.Fatal("returning to the editor lost a matching mode, focus or query")
 	}
 	for _, value := range []string{"c", "w", "r"} {
 		m, _ = update(m, key(value))
@@ -122,14 +122,14 @@ func TestLogsSearchShortcutsKeepPausedSnapshotAndInputOwnership(t *testing.T) {
 		t.Fatal("ordinary matching-option letters were stolen from the input")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	for _, code := range []rune{'c', 'w', 'r'} {
-		m, _ = update(m, tea.KeyPressMsg{Code: code, Mod: tea.ModAlt})
+	for _, id := range options {
+		m = activateSearchOption(t, m, id, key(" "))
 	}
 	if m.logs.caseSensitive || m.logs.wholeWord || m.logs.regex || m.logs.editing {
-		t.Fatal("matching shortcuts did not toggle off from the log list")
+		t.Fatal("search buttons did not disable matching modes from the log list")
 	}
 	if !m.logs.paused || !reflect.DeepEqual(m.logs.frozen, frozen) || m.runtime.generation != generation || ctx.Err() != nil || len(m.logs.entries) != 12 {
-		t.Fatal("matching shortcuts replaced capture or the paused display snapshot")
+		t.Fatal("toggling matching modes replaced capture or the paused display snapshot")
 	}
 }
 

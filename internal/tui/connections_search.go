@@ -1,9 +1,6 @@
 package tui
 
-import (
-	tea "charm.land/bubbletea/v2"
-	"github.com/nelvko/lazyclash/internal/mihomo"
-)
+import "github.com/nelvko/lazyclash/internal/mihomo"
 
 // Match fields independently, just like rules, so anchors describe a field
 // and an expression cannot accidentally span unrelated connection metadata.
@@ -44,16 +41,4 @@ func (m *Model) toggleConnectionFilter(id string) {
 	}
 	m.scroll = 0
 	m.reconcileConnections()
-}
-
-func (m *Model) connectionFilterKey(k tea.KeyPressMsg) bool {
-	if m.busy || m.quitting || m.connections.confirming || m.connections.detail != nil {
-		return false
-	}
-	id := map[string]string{"alt+c": "conn.case", "alt+w": "conn.word", "alt+r": "conn.regex"}[k.String()]
-	if id == "" {
-		return false
-	}
-	m.toggleConnectionFilter(id)
-	return true
 }

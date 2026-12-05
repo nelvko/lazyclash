@@ -197,9 +197,6 @@ func (m *Model) focusRulesSearch() tea.Cmd {
 	return m.rules.search.Focus()
 }
 func (m *Model) ruleSearchKey(k tea.KeyPressMsg) tea.Cmd {
-	if handled, cmd := m.ruleFilterKey(k); handled {
-		return cmd
-	}
 	switch k.String() {
 	case "tab", "shift+tab":
 		m.rules.editing = false
@@ -227,9 +224,6 @@ func (m *Model) ruleSearchKey(k tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 func (m *Model) ruleKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
-	if handled, cmd := m.ruleFilterKey(k); handled {
-		return true, cmd
-	}
 	switch k.String() {
 	case "/":
 		return true, m.focusRulesSearch()

@@ -194,9 +194,6 @@ func (m *Model) resetLogsView() {
 }
 
 func (m *Model) logsSearchKey(k tea.KeyPressMsg) tea.Cmd {
-	if m.logFilterKey(k) {
-		return nil
-	}
 	switch k.String() {
 	case "enter", "esc", "tab", "shift+tab":
 		m.logs.editing = false
@@ -221,9 +218,6 @@ func (m *Model) logsSearchKey(k tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) logsKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
-	if m.logFilterKey(k) {
-		return true, nil
-	}
 	switch k.String() {
 	case "/":
 		return true, m.logsActivate("logs.search")
@@ -291,13 +285,4 @@ func (m *Model) toggleLogFilter(id string) {
 		m.logs.regex = !m.logs.regex
 	}
 	m.resetLogsView()
-}
-
-func (m *Model) logFilterKey(k tea.KeyPressMsg) bool {
-	id := map[string]string{"alt+c": "logs.case", "alt+w": "logs.word", "alt+r": "logs.regex"}[k.String()]
-	if id == "" {
-		return false
-	}
-	m.toggleLogFilter(id)
-	return true
 }

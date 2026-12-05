@@ -221,9 +221,6 @@ func (m *Model) focusConnectionSearch() tea.Cmd {
 	return m.connections.search.Focus()
 }
 func (m *Model) connectionSearchKey(k tea.KeyPressMsg) tea.Cmd {
-	if m.connectionFilterKey(k) {
-		return nil
-	}
 	switch k.String() {
 	case "enter", "esc", "tab", "shift+tab":
 		m.connections.editing = false
@@ -272,9 +269,6 @@ func (m *Model) connectionKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	if m.connections.detail != nil {
 		return true, m.connectionDetailKey(k)
-	}
-	if m.connectionFilterKey(k) {
-		return true, nil
 	}
 	switch key {
 	case "v":

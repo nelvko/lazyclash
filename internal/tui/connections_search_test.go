@@ -91,7 +91,8 @@ func TestConnectionsInvalidRegexRecoversAndKeepsSnapshot(t *testing.T) {
 			before := append([]mihomo.Connection(nil), m.connectionSnapshot().Connections...)
 			generation := m.runtime.generation
 			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt})
+			m = activateSearchOption(t, m, "conn.regex", special(tea.KeyEnter))
+			m, _ = update(m, key("/"))
 			m, _ = update(m, tea.PasteMsg{Content: "["})
 			if _, err := m.connectionMatcher(); err == nil || len(m.filteredConnections()) != 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("connections.invalid_regex")) || !strings.Contains(ansi.Strip(m.screen), "0 / 2") {
 				t.Fatal("invalid expression did not report its error and zero filtered count")
@@ -111,7 +112,7 @@ func TestConnectionsInvalidRegexRecoversAndKeepsSnapshot(t *testing.T) {
 	}
 }
 
-func TestConnectionsSearchShortcutsKeepPausedActiveAndHistoricalSnapshots(t *testing.T) {
+func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testing.T) {
 	calls := 0
 	m, first := archiveFixture(t, &fakeBackend{control: func(context.Context, string) error { calls++; return nil }, closeConnection: func(context.Context, string, time.Time) error { calls++; return nil }, closeAllConnections: func(context.Context) error { calls++; return nil }})
 	m.connectionActivate("conn.pause")
@@ -119,14 +120,12 @@ func TestConnectionsSearchShortcutsKeepPausedActiveAndHistoricalSnapshots(t *tes
 	generation := m.runtime.generation
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "example"})
-	for _, code := range []rune{'c', 'w', 'r'} {
-		m, _ = update(m, tea.KeyPressMsg{Code: code, Mod: tea.ModAlt})
-		if !m.connections.editing || !m.connections.search.Focused() || m.connections.search.Value() != "example" {
-			t.Fatalf("Alt+%c escaped the input or inserted shortcut text", code)
-		}
+	for _, id := range []string{"conn.case", "conn.word", "conn.regex"} {
+		m = activateSearchOption(t, m, id, key(" "))
 	}
-	if !m.connections.caseSensitive || !m.connections.wholeWord || !m.connections.regex {
-		t.Fatal("matching shortcuts did not enable all three modes")
+	m, _ = update(m, key("/"))
+	if !m.connections.caseSensitive || !m.connections.wholeWord || !m.connections.regex || !m.connections.search.Focused() || m.connections.search.Value() != "example" {
+		t.Fatal("returning to the editor lost a matching mode, focus or query")
 	}
 	for _, value := range []string{"c", "w", "r"} {
 		m, _ = update(m, key(value))
@@ -150,7 +149,7 @@ func TestConnectionsSearchShortcutsKeepPausedActiveAndHistoricalSnapshots(t *tes
 	if list := m.filteredConnections(); len(list) != 1 || list[0].ID != "second" {
 		t.Fatal("active frozen snapshot did not use the same matcher")
 	}
-	m, _ = update(m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt})
+	m = activateSearchOption(t, m, "conn.regex", special(tea.KeyEnter))
 	if m.connections.regex || m.connections.editing || !m.connections.paused || !reflect.DeepEqual(*m.connections.frozen, frozen) || !reflect.DeepEqual(m.connections.frozenClosed, frozenClosed) || m.runtime.generation != generation || calls != 0 {
 		t.Fatal("browsing search options changed paused observations or invoked a backend action")
 	}
@@ -205,7 +204,7 @@ func TestConnectionsSearchClearKeepsModesAndResetFiltersClearsThem(t *testing.T)
 	}
 }
 
-func TestConnectionsMatchingShortcutsDoNotLeakThroughDetailsOrConfirmation(t *testing.T) {
+func TestConnectionsIgnoreAltKeysInDetailsAndConfirmation(t *testing.T) {
 	for _, modal := range []string{"details", "confirmation", "network", "busy"} {
 		t.Run(modal, func(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})

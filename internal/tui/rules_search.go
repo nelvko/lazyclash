@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -97,13 +96,4 @@ func (m *Model) toggleRuleFilter(id string) {
 	}
 	m.scroll = 0
 	m.reconcileRules()
-}
-
-func (m *Model) ruleFilterKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
-	id := map[string]string{"alt+c": "rules.case", "alt+w": "rules.word", "alt+r": "rules.regex"}[k.String()]
-	if id == "" {
-		return false, nil
-	}
-	m.toggleRuleFilter(id)
-	return true, nil
 }

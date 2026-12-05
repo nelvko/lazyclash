@@ -285,7 +285,9 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(words["logs.no_matches"])
         search(terminal, "Case-Needle")
         terminal.wait("event-054")
-        terminal.key(b"\x1bc")  # Alt+C disables match case.
+        terminal.key(b"/")
+        terminal.key(b"\t\t")  # From the populated query, pass Clear to reach Aa.
+        terminal.key(b" ")
         search(terminal, "Need")
         terminal.wait("event-054")
         terminal.click_text("ab")
@@ -293,7 +295,7 @@ def exercise(preview, binary, output, language, profile, args):
         search(terminal, "Needle")
         terminal.wait("event-054")
         preview.capture(terminal, output, "whole-word-search", args)
-        terminal.key(b"\x1bw")  # Alt+W disables whole word.
+        terminal.click_text("ab")
         search(terminal, "Case-[N]eedle")
         terminal.wait(words["logs.no_matches"])
         terminal.click_text(".*")
@@ -305,7 +307,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait("event-054")
         assert words["logs.invalid_regex"] not in terminal.screen.text(), "valid expression kept its error"
         preview.capture(terminal, output, "corrected-regex-search", args)
-        terminal.key(b"\x1br")  # Alt+R returns to literal matching.
+        terminal.click_text(".*")
         search(terminal, "case-needle")
         terminal.wait("event-054")
         assert_continuing(terminal, report)

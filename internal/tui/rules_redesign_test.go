@@ -67,7 +67,8 @@ func TestRulesInvalidRegexRecoversWhileEditing(t *testing.T) {
 			m := rulesModel(t, &fakeBackend{})
 			m, _ = update(m, size)
 			m, _ = update(m, key("/"))
-			m, _ = update(m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt})
+			m = activateSearchOption(t, m, "rules.regex", special(tea.KeyEnter))
+			m, _ = update(m, key("/"))
 			m, _ = update(m, tea.PasteMsg{Content: "["})
 			message := m.tr("rules.invalid_regex")
 			if !m.rules.regex || len(m.filteredRules()) != 0 || strings.Count(ansi.Strip(m.screen), message) != 1 || hasAction(m.targets, "rule.0") {
