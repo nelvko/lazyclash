@@ -29,7 +29,8 @@ func (m *Model) dragHit(x, y int) hitRegion {
 	return hitRegion{}
 }
 
-func dragGrip(glyph string, active, hovered bool, background string, dim bool) string {
+func dragGrip(active, hovered bool, background string, dim bool) string {
+	const glyph = "⠿"
 	switch {
 	case active:
 		return themed(glyph, accent, background, dim)

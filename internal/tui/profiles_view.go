@@ -37,7 +37,7 @@ func hasSavedProfiles(ids []string) bool {
 func (m *Model) paintProfileRow(layout profileGridLayout, first int) dashboardBlock {
 	var cards []dashboardBlock
 	for index := first; index < min(first+layout.columns, len(layout.names)); index++ {
-		cards = append(cards, m.paintProfileCard(layout.names[index], index, layout.cardWidth, layout.compact, len(layout.names) > 1))
+		cards = append(cards, m.paintProfileCard(layout.names[index], index, layout.cardWidth, len(layout.names) > 1))
 	}
 	var row dashboardBlock
 	gap := themed(strings.Repeat(" ", profileColumnGap), text, bg, false)
@@ -238,10 +238,10 @@ func snapshotProfileName(snapshot app.Snapshot, id string, locales ...i18n.Local
 
 func (m *Model) profileCard(index, width int) dashboardBlock {
 	names := m.profiles()
-	return m.paintProfileCard(names[index], index, width, m.compactProfileCards(), len(names) > 1)
+	return m.paintProfileCard(names[index], index, width, len(names) > 1)
 }
 
-func (m *Model) paintProfileCard(name string, index, width int, compact, reorderable bool) dashboardBlock {
+func (m *Model) paintProfileCard(name string, index, width int, reorderable bool) dashboardBlock {
 	info := m.profileInfo(name)
 	id := fmt.Sprintf("profile.%d", index)
 	dragID := fmt.Sprintf("%s%d", profileDragPrefix, index)
@@ -251,12 +251,12 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 	selected := name == m.snapshot.Applied
 	d := m.profilesUI.drag
 	dragging := d.active() && d.from == index
-	hovered := m.hover == dragID || m.hover == gripID
+	hovered := m.hover == id || m.hover == dragID || m.hover == gripID
 	surface := gridCardBackground
-	if hovered || m.hover == id || m.hover == refreshID || m.hover == menuID || m.focus == id || m.focus == refreshID || m.focus == menuID {
+	if hovered || m.hover == refreshID || m.hover == menuID || m.focus == id || m.focus == refreshID || m.focus == menuID {
 		surface = raised
 	}
-	inner := max(1, width-4)
+	inner := max(1, width-3) // One marker cell on the left and two padding cells on the right.
 	draggable := reorderable && m.profileDragAvailable()
 	controls := m.profileCardControls(refreshID, menuID, width)
 	controlViews := make([]string, len(controls))
@@ -268,17 +268,22 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 		controlsWidth += widths[control.label]
 	}
 	titleWidth := max(1, inner-controlsWidth)
-	titleInset, prefix, grip := " ", "", ""
+	prefix, grip := "", ""
 	focused := dragging && d.sourceFocused || !dragging && m.focus == id
-	if focused {
-		titleInset = "›"
+	if reorderable && titleWidth >= 4 {
+		grip = dragGrip(dragging, draggable && !d.active() && hovered, surface, false)
+		prefix = cellPad(grip, 1)
 	}
-	if reorderable && titleWidth > 2 {
-		grip = dragGrip("⣶", dragging, draggable && !d.active() && hovered, surface, false)
-		prefix = cellPad(grip, 1) + " "
+	// The cell immediately before the name also separates it from the grip.
+	if titleWidth > 1 {
+		marker := " "
+		if focused {
+			marker = themed(iconFocus, focus, surface, false)
+		}
+		prefix += marker
 	}
 	nameStart := ansi.StringWidth(prefix)
-	label := cellCrop(clean(info.Name), max(0, titleWidth-nameStart))
+	label := cellCrop(clean(info.Name), titleWidth-nameStart)
 	style, titleSurface := lipgloss.NewStyle().Bold(true), surface
 	if dragging {
 		titleSurface = selectionBackground
@@ -292,22 +297,29 @@ func (m *Model) paintProfileCard(name string, index, width int, compact, reorder
 	}
 	status := profileWarning(info, &m.snapshot, m.locale)
 	detailInset := strings.Repeat(" ", nameStart)
-	lines := []string{title}
-	for _, line := range profileCardDetails(info, time.Now(), m.locale, inner-nameStart, surface, muted, status) {
+	titleRow := m.profileCardTopPadding()
+	lines := make([]string, titleRow, titleRow+profileCardContentRows)
+	lines = append(lines, title)
+	details := profileCardDetails(info, time.Now(), m.locale, inner-nameStart, surface, muted, status)
+	if titleRow > 0 && status != "" && ansi.StringWidth(details[1]) == 0 {
+		// A standalone warning shares the quota baseline with neighboring cards.
+		details[1], details[2] = details[2], ""
+	}
+	for _, line := range details {
 		lines = append(lines, detailInset+line)
 	}
-	picture := profileCardSurface(lines, width, surface, titleInset, selected, compact)
+	picture := profileCardSurface(lines, width, surface, selected)
 	parent := hitRegion{ID: id, W: width, H: len(picture)}
 	var targets []hitRegion
 	if draggable && ansi.StringWidth(label) > 0 {
-		row, x := profileCardTitleRow(compact), 2+nameStart
-		targets = append(targets, hitRegion{ID: dragID, X: x, Y: row, W: ansi.StringWidth(label), H: 1})
+		x := 1 + nameStart
+		targets = append(targets, hitRegion{ID: dragID, X: x, Y: titleRow, W: ansi.StringWidth(label), H: 1})
 		if grip != "" {
-			// Include the blank cell so crossing it from the title keeps the grip visible.
-			targets = append(targets, hitRegion{ID: gripID, X: x - 2, Y: row, W: 2, H: 1})
+			// Keep the cell between the grip and name in the drag target.
+			targets = append(targets, hitRegion{ID: gripID, X: x - 2, Y: titleRow, W: 2, H: 1})
 		}
 	}
-	return dashboardBlock{lines: picture, targets: append(targets, m.profileCardTargets(parent, controls, widths, compact)...)}
+	return dashboardBlock{lines: picture, targets: append(targets, m.profileCardTargets(parent, controls, widths)...)}
 }
 
 func (m *Model) profileCardControls(refreshID, menuID string, width int) []profileButton {
@@ -321,15 +333,15 @@ func (m *Model) profileCardControls(refreshID, menuID string, width int) []profi
 	return controls
 }
 
-func (m *Model) profileCardTargets(card hitRegion, controls []profileButton, widths map[string]int, compact bool) []hitRegion {
+func (m *Model) profileCardTargets(card hitRegion, controls []profileButton, widths map[string]int) []hitRegion {
 	var hits []hitRegion
 	if len(controls) > 0 && !m.busy && !m.quitting {
 		totalWidth := 0
 		for _, control := range controls {
 			totalWidth += widths[control.label]
 		}
-		x := card.X + 2 + max(1, max(1, card.W-4)-totalWidth)
-		y := card.Y + profileCardTitleRow(compact)
+		x := card.X + 1 + max(1, card.W-3-totalWidth)
+		y := card.Y + m.profileCardTopPadding()
 		for _, control := range controls {
 			w := widths[control.label]
 			hits = append(hits, hitRegion{ID: control.id, X: x, Y: y, W: w, H: 1})
@@ -340,35 +352,14 @@ func (m *Model) profileCardTargets(card hitRegion, controls []profileButton, wid
 	return append(hits, card)
 }
 
-func (m *Model) compactProfileCards() bool {
-	return dashboardBodyWidth(m.dashboardOptions()) < 86 || m.height <= 24
-}
-
-func profileCardTitleRow(compact bool) int {
-	if compact {
-		return 0
-	}
-	return 1
-}
-
-func profileCardSurface(lines []string, width int, surface, titleInset string, selected, compact bool) []string {
+func profileCardSurface(lines []string, width int, surface string, selected bool) []string {
 	marker := " "
 	if selected {
 		marker = themed("▌", accent, surface, false)
 	}
-	row := func(inset, line string) string {
-		return themed(marker+cellPad(inset+cellCrop(line, max(0, width-4)), max(0, width-1)), text, surface, false)
-	}
-	var rows []string
-	if !compact {
-		rows = append(rows, row(" ", ""))
-	}
+	rows := make([]string, len(lines))
 	for i, line := range lines {
-		inset := " "
-		if i == 0 {
-			inset = titleInset
-		}
-		rows = append(rows, row(inset, line))
+		rows[i] = themed(cellPad(marker+cellCrop(line, max(0, width-3)), width), text, surface, false)
 	}
 	return rows
 }

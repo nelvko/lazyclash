@@ -225,7 +225,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             terminal.wait(words["system.enable"])
         if section == "terminal":
             terminal.wait("bash")
-            terminal.wait(words["network.terminalConfig.save"])
+            terminal.wait(words["profile_settings.save"])
             terminal.wait("127.0.0.1:17897")
             for hidden in ("19097", "private-user", "private-password", "private-path", "private-token", "private-fragment"):
                 assert hidden not in terminal.screen.text(), "terminal editor leaked controller details: " + hidden
@@ -253,7 +253,7 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         else:
             terminal.key(b"\x1b")
         # The settings row's Enter hint uses the same text as the dialog title.
-        modal_action = {"system": "system.enable", "terminal": "network.terminalConfig.save", "tun": "network.tunConfig.policy"}
+        modal_action = {"system": "system.enable", "terminal": "profile_settings.save", "tun": "network.tunConfig.policy"}
         terminal.wait_absent(words[modal_action[section]])
         terminal.settle()
         # Keyboard activation reopens the editor that the mouse entered.
@@ -269,15 +269,16 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
     assert focused(terminal, edit), "Esc did not return to the network card shortcut"
 
 
-def subscription_allowance(terminal):
-    balance = "7.0 GiB / 10.0 GiB"
-    point = text_point(terminal, balance)
-    assert point is not None, "subscription card omitted its remaining and total quota"
+def subscription_usage(terminal):
+    point = text_point(terminal, "3.0 GiB / 10.0 GiB")
+    assert point is not None, "subscription card omitted its used and total quota"
     x, y = point
     row = "".join(terminal.screen.cells[y][x:])
     expiry = re.search(r"\d{4}-\d{2}-\d{2}", row)
-    assert expiry, "subscription balance row omitted the expiry: " + row
-    assert terminal.screen.cells[y + 1][x] == "━", "subscription card omitted the remaining quota bar"
+    assert expiry, "subscription usage row omitted the expiry: " + row
+    bar = re.match(r"━+─+", "".join(terminal.screen.cells[y + 1][x:]))
+    assert bar, "subscription card omitted the usage bar"
+    assert abs(bar.group().count("━") - len(bar.group()) * 0.3) <= 0.5, "usage bar should be 30% full"
     return expiry.group()
 
 
@@ -587,7 +588,7 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     terminal.wait("203.0.113.17")
     terminal.wait(title)
     terminal.settle()
-    assert "⣶" not in terminal.screen.text(), terminal.screen.text()
+    assert "⠿" not in terminal.screen.text(), terminal.screen.text()
     for name in ("GitHub", "Google", "Cloudflare"):
         website_status_point(terminal, name, test)
     sites = [text_point(terminal, name) for name in ("GitHub", "Google", "Cloudflare")]
@@ -627,7 +628,8 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
 
     def tip_visible():
         # The English footer uses the same wording as the tooltip.
-        return any(heading[1] < y <= heading[1]+2 for _, y in text_points(terminal, tip))
+        text_y = heading[1] - (2 if profile == "no-color" else 1)
+        return any(y == text_y for _, y in text_points(terminal, tip))
 
     def wait_for_tip():
         deadline = time.monotonic() + 5
@@ -635,7 +637,7 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
             if not terminal.screen.synchronized and tip_visible():
                 return
             terminal.read(0.05)
-        raise AssertionError("missing tooltip below the lightning button\n" + terminal.screen.text())
+        raise AssertionError("missing tooltip above the lightning button\n" + terminal.screen.text())
 
     wait_for_tip()
     preview.capture(terminal, output, "website-test-tooltip", args)
@@ -739,8 +741,8 @@ def website_order(terminal, names):
 
 def assert_website_grip(terminal, name):
     x, y = text_point(terminal, name)
-    assert terminal.screen.cells[y][x-2:x] == ["⣶", " "], terminal.screen.text()
-    assert terminal.screen.text().count("⣶") == 1, terminal.screen.text()
+    assert terminal.screen.cells[y][x-2:x] == ["⠿", " "], terminal.screen.text()
+    assert terminal.screen.text().count("⠿") == 1, terminal.screen.text()
 
 
 def hover_website_grip(preview, terminal, name):
@@ -778,7 +780,7 @@ def hover_website_result(preview, terminal, name, status, profile, focused):
         assert gutter_style[0] == terminal_website_color(preview, profile, "f9ae58", 215)
     mouse_event(terminal, 35, (x, y), "M")
     terminal.settle()
-    assert "⣶" not in screen.text(), screen.text()
+    assert "⠿" not in screen.text(), screen.text()
     assert screen.cells[y][gutter] == marker and screen.styles[y][gutter] == gutter_style, screen.text()
     assert screen.styles[y][x:x+width] == before, (name, status, before, screen.styles[y][x:x+width])
     assert not any(style[3] for style in before)
@@ -799,7 +801,7 @@ def hover_website_lightning(preview, terminal, name, profile, *, focused=False, 
         before = screen.styles[y][x]
         mouse_event(terminal, 35, point, "M")
         terminal.settle()
-        assert "⣶" not in screen.text(), screen.text()
+        assert "⠿" not in screen.text(), screen.text()
         assert screen.styles[y][x][1:] == before[1:], (name, point, screen.styles[y][x], before)
         if marker is not None:
             assert screen.cells[y][marker] == "›", screen.text()
@@ -1023,7 +1025,6 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     terminal.settle()
     hover_website_lightning(preview, terminal, "GitHub", profile, focused=True, dialog_title=title)
     preview.capture(terminal, output, "website-list-lightning-hover-160x45", args)
-    source = text_point(terminal, "Google")
     click_point(terminal, website_status_point(terminal, "Google", WEBSITE_TEST_ICON, title))
     wait_website_status(terminal, "Google", "212", title)
     terminal.click_text(words["dashboard.website.all"])
@@ -1063,6 +1064,7 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     preview.capture(terminal, output, "website-list-160x45", args)
     _, _, target_x, target_y = website_site_bounds(terminal, "GitHub", title)
     target = (target_x, target_y)
+    source = hover_website_grip(preview, terminal, "Google")
     mouse_event(terminal, 0, source, "M")
     mouse_event(terminal, 32, target, "M")
     terminal.settle()
@@ -1139,8 +1141,8 @@ def exercise_manual_credentials(preview, terminal, output, words, args):
     import base64
 
     setup = words["network.manualConfig.setup"]
-    copy = words["network.manualConfig.copyCredentialHTTP"]
-    receipt = words["terminal.activationCopyRequested"]
+    copy = words["network.manualConfig.copyHTTP"]
+    receipt = words["notification.copyRequested"]
     terminal.wait(setup)
     terminal.click_text(setup)
     for width, height in ((160, 45), (40, 24), (40, 16)):
@@ -1267,7 +1269,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         assert profile_name and source, "profile card omitted the applied name or its source"
         assert source[1] == profile_name[1] + (3 if scenario in ("pending", "unavailable") else 2), \
             "unexpected status rows between the applied name and source"
-        expiry = subscription_allowance(terminal)
+        expiry = subscription_usage(terminal)
         assert "17897" not in screen, "the saved mixed port belongs in its editor"
         assert "127.0.0.1:" not in screen, "overview retained addresses intended for network details"
         if scenario == "pending":
@@ -1354,7 +1356,10 @@ def exercise(preview, binary, output, language, profile, scenario, args):
                 assert focused(terminal, lifecycle), "Tab from Manage did not focus the core switch"
             tab_controls(terminal, expected)
             preview.capture(terminal, output, "tab-revealed-%dx%d" % (width, height), args)
-            assert words["dashboard.footer.quit"] in terminal.screen.text().splitlines()[-1], "Quit hint left the footer"
+            footer = terminal.screen.text().splitlines()[-1]
+            assert "Ctrl+T" in footer, "Footer toggle left the footer"
+            if width > 40:  # The 40-column footer prioritizes the focused action over Quit.
+                assert words["dashboard.footer.quit"] in footer, "Quit hint left the footer"
 
         if scenario == "running":
             refresh = "↻"
@@ -1392,7 +1397,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         terminal.wait(words["dashboard.page.profiles"])
         terminal.wait_absent(words["dashboard.action.restart"])
         preview.capture(terminal, output, "profiles-from-overview", args)
-        assert subscription_allowance(terminal) == expiry, "subscription expiry differs between pages"
+        assert subscription_usage(terminal) == expiry, "subscription expiry differs between pages"
         terminal.key(b"1")
         terminal.settle()
         if scenario not in ("stopped", "unavailable"):

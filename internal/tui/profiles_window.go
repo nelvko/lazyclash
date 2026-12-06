@@ -8,31 +8,34 @@ import (
 )
 
 const (
-	profileCardMinWidth = 48
-	profileColumnGap    = 2
-	profileMaxColumns   = 4
+	profileCardMinWidth    = 48
+	profileCardContentRows = 4 // Title, source, allowance and footer.
+	profileColumnGap       = 2
+	profileMaxColumns      = 4
 )
 
 type profileGridLayout struct {
-	names                            []string
-	intro, empty                     dashboardBlock
-	width, columns, cardWidth, cardH int
-	emptyY, total                    int
-	compact                          bool
+	names                                 []string
+	intro, empty                          dashboardBlock
+	width, columns, cardWidth, cardHeight int
+	emptyY, total                         int
+}
+
+func (m *Model) profileCardTopPadding() int {
+	if m.height <= 24 {
+		return 0
+	}
+	return 1
 }
 
 func (m *Model) layoutProfiles(width int) profileGridLayout {
 	width = max(1, width)
-	// The title, source, allowance and footer each occupy one row.
-	l := profileGridLayout{width: width, columns: 1, cardH: 4, compact: m.compactProfileCards()}
+	l := profileGridLayout{width: width, columns: 1, cardHeight: profileCardContentRows + m.profileCardTopPadding()}
 	if !m.snapshotReady {
 		body, targets := m.unavailableProfiles(width)
 		l.intro = dashboardBlock{lines: strings.Split(body, "\n"), targets: targets}
 		l.total = len(l.intro.lines)
 		return l
-	}
-	if !l.compact {
-		l.cardH++ // Leave one row above the title.
 	}
 	l.columns = max(1, min(profileMaxColumns, (width+profileColumnGap)/(profileCardMinWidth+profileColumnGap)))
 	l.cardWidth = (width - profileColumnGap*(l.columns-1)) / l.columns
@@ -45,7 +48,7 @@ func (m *Model) layoutProfiles(width int) profileGridLayout {
 	}
 	l.intro = m.profilesIntro(width)
 	if rows := l.rowCount(); rows > 0 {
-		l.total = l.rowY(rows-1) + l.cardH
+		l.total = l.rowY(rows-1) + l.cardHeight
 		return l
 	}
 	l.emptyY = len(l.intro.lines)
@@ -55,19 +58,17 @@ func (m *Model) layoutProfiles(width int) profileGridLayout {
 	return l
 }
 
-func (l profileGridLayout) stride() int { return l.cardH + 1 }
-
 func (l profileGridLayout) rowCount() int {
 	return (len(l.names) + l.columns - 1) / l.columns
 }
 
 func (l profileGridLayout) rowY(row int) int {
-	return len(l.intro.lines) + row*l.stride()
+	return len(l.intro.lines) + row*(l.cardHeight+1)
 }
 
 func (l profileGridLayout) card(index int) hitRegion {
 	return hitRegion{ID: "profile." + strconv.Itoa(index), X: (index % l.columns) * (l.cardWidth + profileColumnGap),
-		Y: l.rowY(index / l.columns), W: l.cardWidth, H: l.cardH}
+		Y: l.rowY(index / l.columns), W: l.cardWidth, H: l.cardHeight}
 }
 
 func (m *Model) paintProfiles(l profileGridLayout, start, end int) dashboardBlock {
@@ -78,7 +79,7 @@ func (m *Model) paintProfiles(l profileGridLayout, start, end int) dashboardBloc
 		if y >= end {
 			break
 		}
-		if y+l.cardH > start {
+		if y+l.cardHeight > start {
 			out.copyVisibleBlock(m.paintProfileRow(l, row*l.columns), y, start)
 		}
 
@@ -101,7 +102,7 @@ func (m *Model) profilesTargets(width int) []hitRegion {
 		card := l.card(i)
 		index := strconv.Itoa(i)
 		controls := m.profileCardControls("profiles.refresh."+index, "profiles.menu."+index, card.W)
-		targets = append(targets, m.profileCardTargets(card, controls, widths, l.compact)...)
+		targets = append(targets, m.profileCardTargets(card, controls, widths)...)
 
 	}
 	for _, target := range l.empty.targets {

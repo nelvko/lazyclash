@@ -86,7 +86,7 @@
   "profiles.updated_minutes": "%dm ago",
   "profiles.updated_hours": "%dh ago",
   "profiles.updated_days": "%dd ago",
-  "profiles.remaining": "Remaining / total",
+  "profiles.used": "Used / total",
   "profiles.expires": "Expiry date",
   "profiles.expired": "Expired",
   "profiles.use": "Use profile",

@@ -140,8 +140,8 @@ func (m *Model) paintProfileDropArrow(out *dashboardBlock, l profileGridLayout, 
 	direction := gridDragDirection(d.from, d.to, l.columns)
 	card := l.card(d.to)
 	card.Y -= start
-	if !l.compact && (direction == "→" || direction == "←") {
-		card.Y++ // Align side arrows with the title.
+	if direction == "→" || direction == "←" {
+		card.Y += m.profileCardTopPadding()
 	}
 	visible := dashboardBlock{lines: out.lines}
 	paintGridDropArrow(&visible, l.width, card, profileDropPrefix+strconv.Itoa(d.to), direction, bg, false)

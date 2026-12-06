@@ -13,7 +13,7 @@ import (
 
 // The subscription grid reserves all three detail rows. The overview uses the
 // same rows when populated and places its status directly below the name.
-func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localizer, inner int, surface, originColor, status string) []string {
+func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localizer, inner int, surface, originColor, status string) [3]string {
 	age := profileAge(info.UpdatedAt, now, locale)
 	subtitle := strings.TrimSpace(clean(info.Description))
 	if subtitle == "" {
@@ -23,16 +23,16 @@ func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localiz
 		}
 	}
 	metadata := profileCardPair(subtitle, age, inner)
-	quota, expiresAt := profileAllowance(info)
+	quota, expiresAt := profileQuotaSummary(info)
 	expiry := profileCardExpiry(expiresAt, now, locale)
-	// Keep the numeric balance intact when the date would displace it.
+	// Keep the usage and total intact when the date would displace them.
 	// The detail pane always has room for both, on separate rows.
 	if quota != "" && ansi.StringWidth(quota)+2+ansi.StringWidth(expiry) > inner {
 		expiry = ""
 	}
-	allowance := profileCardPair(quota, expiry, inner)
+	quotaRow := profileCardPair(quota, expiry, inner)
 	footer := themed(cellCrop(status, inner), warning, surface, false)
-	if info.Quota != nil && info.Quota.TotalBytes > 0 {
+	if q := info.Quota; q != nil && q.TotalBytes > 0 {
 		barWidth := inner
 		if status != "" {
 			barWidth -= ansi.StringWidth(status) + 2
@@ -40,16 +40,14 @@ func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localiz
 		if barWidth >= 4 {
 			bar := progress.New(progress.WithWidth(barWidth), progress.WithoutPercentage(), progress.WithFillCharacters('━', '─'))
 			bar.FullColor, bar.EmptyColor = lipgloss.Color(success), lipgloss.Color(border)
-			total := info.Quota.TotalBytes
-			left := total - min(total, info.Quota.UsedBytes)
-			graph := bar.ViewAs(float64(left) / float64(total))
+			graph := bar.ViewAs(float64(q.UsedBytes) / float64(q.TotalBytes))
 			if status != "" {
 				graph += "  " + footer
 			}
 			footer = graph
 		}
 	}
-	return []string{themed(metadata, muted, surface, false), themed(allowance, text, surface, false), footer}
+	return [3]string{themed(metadata, muted, surface, false), themed(quotaRow, text, surface, false), footer}
 }
 
 // The right-hand value shares the card controls' right margin.
@@ -62,11 +60,10 @@ func profileCardPair(left, right string, width int) string {
 	return cellPad(cellCrop(left, max(0, available-1)), available) + right
 }
 
-func profileAllowance(info app.ProfileInfo) (amount string, expiresAt int64) {
+func profileQuotaSummary(info app.ProfileInfo) (amount string, expiresAt int64) {
 	if q := info.Quota; q != nil {
 		if q.TotalBytes > 0 {
-			remaining := q.TotalBytes - min(q.TotalBytes, q.UsedBytes)
-			amount = formatBytes(remaining) + " / " + formatBytes(q.TotalBytes)
+			amount = formatBytes(q.UsedBytes) + " / " + formatBytes(q.TotalBytes)
 		}
 		expiresAt = q.ExpiresAt
 	}

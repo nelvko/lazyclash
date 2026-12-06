@@ -400,11 +400,11 @@ func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
 				block := overviewProfileCard(m.navigationOptions(), width)
 				card := ansi.Strip(strings.Join(block.lines, "\n"))
 				profile := ansi.Strip(strings.Join(m.profileCard(2, width).lines, "\n"))
-				want := []string{info.Name, m.tr("profiles.updated_days", 40), "75 B / 100 B", "━", "─"}
+				want := []string{info.Name, m.tr("profiles.updated_days", 40), "25 B / 100 B", "━", "─"}
 				if width == 56 {
 					want = append(want, info.Description, expiry.Format(time.DateOnly))
 				} else if strings.Contains(card, expiry.Format(time.DateOnly)) {
-					t.Errorf("width %d: date displaced the remaining allowance:\n%s", width, card)
+					t.Errorf("width %d: date displaced the usage and quota:\n%s", width, card)
 				}
 				for _, field := range want {
 					if !strings.Contains(card, field) || !strings.Contains(profile, field) {

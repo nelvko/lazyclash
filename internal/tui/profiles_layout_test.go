@@ -113,7 +113,7 @@ func TestProfileCardOriginAndAgeAlignBelowTitleAndActions(t *testing.T) {
 	info := &m.snapshot.ProfileDetails[2]
 	info.Kind, info.Origin = "remote", "subscription.example"
 	info.UpdatedAt = time.Now().Add(-32 * 24 * time.Hour)
-	for _, size := range []struct{ width, inset int }{{55, 4}, {32, 4}, {16, 2}} {
+	for _, size := range []struct{ width, inset int }{{55, 3}, {32, 3}, {16, 2}} {
 		row := ansi.Strip(m.profileCard(1, size.width).lines[2])
 		if !strings.HasSuffix(row, "32d ago  ") || !strings.HasPrefix(row, strings.Repeat(" ", size.inset)+"sub") || strings.Contains(row, "Updated") {
 			t.Fatalf("width %d misplaced origin or age: %q", size.width, row)
@@ -123,7 +123,7 @@ func TestProfileCardOriginAndAgeAlignBelowTitleAndActions(t *testing.T) {
 	for _, width := range []int{32, 55} {
 		card := m.profileCard(1, width)
 		row := ansi.Strip(card.lines[2])
-		if ansi.StringWidth(row) != width || !strings.HasPrefix(row, "    出差备用") ||
+		if ansi.StringWidth(row) != width || !strings.HasPrefix(row, "   出差备用") ||
 			!strings.Contains(row, "…") || !strings.HasSuffix(row, "32d ago  ") || strings.Contains(row, info.Origin) {
 			t.Fatalf("description displaced the age or changed the card layout at %d: %q", width, row)
 		}
@@ -136,18 +136,21 @@ func TestProfileCardOriginAndAgeAlignBelowTitleAndActions(t *testing.T) {
 }
 
 func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
-	for _, size := range []struct{ width, height, topPadding, columns int }{{160, 40, 1, 2}, {80, 24, 0, 1}} {
+	for _, size := range []struct{ width, height, columns, titleRow int }{
+		{160, 40, 2, 1}, {160, 24, 2, 0}, {80, 25, 1, 1}, {80, 24, 1, 0},
+	} {
 		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
 			m := profilesPreview(false)
 			m.width, m.height, m.focus = size.width, size.height, "profiles.url"
 			info := &m.snapshot.ProfileDetails[1]
 			info.Pending, m.snapshot.ProfilePending = false, false
 			info.Quota = &configuration.SubscriptionQuota{TotalBytes: 100}
+			m.snapshot.ProfileDetails[2].Validated = false
 			m.layout()
 
 			first := findTarget(t, m, "profile.0")
 			field := findTarget(t, m, "profiles.url")
-			if first.X != field.X || first.H != size.topPadding+4 {
+			if first.X != field.X || first.H != 4+size.titleRow {
 				t.Fatalf("card and input geometry: card=%+v field=%+v", first, field)
 			}
 			if size.columns == 2 {
@@ -157,13 +160,21 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 				}
 			}
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
-			title := ansi.Cut(rows[first.Y+size.topPadding], first.X, first.X+first.W)
-			if !strings.HasPrefix(title, "▌   "+info.Name) {
+			if size.titleRow == 1 && ansi.Cut(rows[first.Y], first.X, first.X+first.W) != "▌"+strings.Repeat(" ", first.W-1) {
+				t.Fatal("top padding must contain only the selection stripe")
+			}
+			title := ansi.Cut(rows[first.Y+size.titleRow], first.X, first.X+first.W)
+			if !strings.HasPrefix(title, "▌  "+info.Name) {
 				t.Fatalf("misplaced title: %q", title)
+			}
+			pending := m.profileCard(1, first.W)
+			if !strings.Contains(ansi.Strip(pending.lines[3]), m.tr("profiles.validation_pending")) ||
+				size.titleRow == 1 && strings.TrimSpace(ansi.Strip(pending.lines[4])) != "" {
+				t.Fatalf("standalone validation status misplaced: %q", ansi.Strip(strings.Join(pending.lines, "\n")))
 			}
 			bottom := first.Y + first.H - 1
 			bar := ansi.Cut(rows[bottom], first.X, first.X+first.W)
-			if want := "▌   " + strings.Repeat("━", first.W-6) + "  "; bar != want {
+			if want := "▌  " + strings.Repeat("─", first.W-5) + "  "; bar != want {
 				t.Fatalf("quota bar missing from the last card row or misaligned with content: %q", bar)
 			}
 			nextRow := findTarget(t, m, fmt.Sprintf("profile.%d", size.columns))
@@ -183,7 +194,7 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 	}
 }
 
-func TestProfileCardShowsRemainingFractionAndOptionalExpiry(t *testing.T) {
+func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 	m := profilesPreview(false)
 	m.width, m.height = 160, 40
 	info := &m.snapshot.ProfileDetails[1]
@@ -196,10 +207,10 @@ func TestProfileCardShowsRemainingFractionAndOptionalExpiry(t *testing.T) {
 		want, expiry  string
 		filled, empty int
 	}{
-		{25, 100, date.Unix(), "75 B / 100 B", dateText, 38, 12},
-		{100, 100, 0, "0 B / 100 B", "", 0, 50},
-		{101, 100, 0, "0 B / 100 B", "", 0, 50},
-		{0, 100, 0, "100 B / 100 B", "", 50, 0},
+		{25, 100, date.Unix(), "25 B / 100 B", dateText, 13, 38},
+		{100, 100, 0, "100 B / 100 B", "", 51, 0},
+		{101, 100, 0, "101 B / 100 B", "", 51, 0},
+		{0, 100, 0, "0 B / 100 B", "", 0, 51},
 		{0, 0, date.Unix(), "", dateText, 0, 0},
 		{0, 0, 0, "", "", 0, 0},
 	} {
@@ -215,16 +226,16 @@ func TestProfileCardShowsRemainingFractionAndOptionalExpiry(t *testing.T) {
 		}
 	}
 	info.Pending = true
-	info.Quota = &configuration.SubscriptionQuota{TotalBytes: 100, UsedBytes: 50, ExpiresAt: date.Unix()}
-	for _, lang := range []struct{ id, balance, expiry string }{
-		{i18n.English, "Remaining / total", "Expiry date"},
-		{i18n.Chinese, "剩余流量 / 总量", "到期日期"},
+	info.Quota = &configuration.SubscriptionQuota{TotalBytes: 100, UsedBytes: 25, ExpiresAt: date.Unix()}
+	for _, lang := range []struct{ id, usage, expiry string }{
+		{i18n.English, "Used / total", "Expiry date"},
+		{i18n.Chinese, "已用流量 / 总量", "到期日期"},
 	} {
 		m.locale = i18n.New(lang.id)
 		for _, width := range []int{25, 31} {
 			card := m.profileCard(0, width)
 			content := strings.Fields(strings.TrimPrefix(ansi.Strip(card.lines[3]), "▌"))
-			want := "50 B / 100 B"
+			want := "25 B / 100 B"
 			if width == 31 {
 				want += " " + dateText
 			}
@@ -235,7 +246,7 @@ func TestProfileCardShowsRemainingFractionAndOptionalExpiry(t *testing.T) {
 				t.Errorf("%s at width %d: missing pending status", lang.id, width)
 			}
 		}
-		if p := ansi.Strip(strings.Join(m.profileSettingsMetadata(*info, 72).lines, "\n")); !strings.Contains(p, lang.expiry) || !strings.Contains(p, dateText) || !strings.Contains(p, lang.balance) || !strings.Contains(p, "50 B / 100 B") {
+		if p := ansi.Strip(strings.Join(m.profileSettingsMetadata(*info, 72).lines, "\n")); !strings.Contains(p, lang.expiry) || !strings.Contains(p, dateText) || !strings.Contains(p, lang.usage) || !strings.Contains(p, "25 B / 100 B") {
 			t.Fatal("detail lost quota metadata", p)
 		}
 	}
@@ -249,7 +260,7 @@ func TestProfileSettingsMetadataFitsWideAndNarrowForms(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := profilesPreview(false)
 		m.locale = i18n.New(language)
-		labels := []string{m.tr("profiles.updated_date"), m.tr("profiles.remaining"), m.tr("profiles.expires")}
+		labels := []string{m.tr("profiles.updated_date"), m.tr("profiles.used"), m.tr("profiles.expires")}
 		values := []string{"2025-10-30 17:06:03", "50 B / 100 B", "2026-10-30"}
 		rows := func(width, wantRows int) []string {
 			t.Helper()
@@ -377,17 +388,31 @@ func TestExpiredProfileCardKeepsActualDateInDetails(t *testing.T) {
 	}
 }
 
-func TestAppliedProfileHasOnlyLeftEdgeMarker(t *testing.T) {
+func TestProfileCardSelectionSpansEveryRowWithOrWithoutFocus(t *testing.T) {
 	m := profilesPreview(false)
-	for _, size := range [][2]int{{160, 40}, {80, 24}} {
-		m.width, m.height = size[0], size[1]
-		for _, width := range []int{1, 12, 32, 55} {
-			for i := 0; i < 2; i++ {
-				card := m.profileCard(i, width)
-				for _, row := range card.lines {
+	for _, size := range []struct{ width, height, titleRow int }{{160, 40, 1}, {80, 24, 0}} {
+		m.width, m.height = size.width, size.height
+		for _, width := range []int{1, 12, 16, 32, 55} {
+			for _, tc := range []struct {
+				index       int
+				focus, edge string
+			}{
+				{0, "profiles.url", "▌"},
+				{0, "profile.0", "▌"},
+				{0, "profiles.menu.0", "▌"},
+				{1, "profiles.url", " "},
+				{1, "profile.1", " "},
+			} {
+				m.focus = tc.focus
+				card := m.profileCard(tc.index, width)
+				for y, row := range card.lines {
 					line := ansi.Strip(row)
-					if strings.HasPrefix(line, "▌") != (i == 0) || ansi.StringWidth(line) != width || strings.Contains(line, "IN USE") {
+					if !strings.HasPrefix(line, tc.edge) || ansi.StringWidth(line) != width || strings.Contains(line, "IN USE") {
 						t.Fatalf("incorrect left edge at %v/%d: %q", size, width, line)
+					}
+					wantFocus := y == size.titleRow && width > 1 && tc.focus == fmt.Sprintf("profile.%d", tc.index)
+					if strings.Contains(ansi.Cut(line, 1, 3), iconFocus) != wantFocus || strings.Contains(line, "‹") {
+						t.Fatalf("wrong name focus at %v/%d for %s: %q", size, width, tc.focus, line)
 					}
 				}
 			}
@@ -414,13 +439,20 @@ func TestProfilesGridListsOnlySavedProfiles(t *testing.T) {
 				{ID: "work", Name: "Work subscription", Validated: true},
 			},
 		}})
-		m.locale, m.page = i18n.New(language), "profiles"
+		m.locale, m.page, m.focus = i18n.New(language), "profiles", "profiles.url"
 		body, targets := m.profilesBody(112)
 		view := ansi.Strip(body)
 		if !hasAction(targets, "profile.0") || hasAction(targets, "profile.1") ||
 			strings.Count(view, "Work subscription") != 1 || strings.Contains(view, m.tr("profiles.none_selected")) ||
 			strings.Contains(view, "▌") || strings.Contains(view, m.tr("empty.profiles.none")) {
 			t.Fatalf("unexpected grid without a selected profile: %s", view)
+		}
+		for _, tc := range []struct{ focus, prefix string }{{"profiles.url", "  "}, {"profile.0", " ›"}} {
+			m.focus = tc.focus
+			title := ansi.Strip(m.profileCard(0, 55).lines[0])
+			if !strings.HasPrefix(title, tc.prefix+"Work subscription") || strings.Contains(title, "⠿") {
+				t.Fatalf("wrong focus or grip for the only subscription: %q", title)
+			}
 		}
 	}
 }

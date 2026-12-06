@@ -91,15 +91,28 @@ def exercise_profile_drag(terminal, names, capture):
     points = profile_title_points(terminal, names)
     left, right, next_row = (points[name] for name in order[:3])
     assert left[0] < right[0] and left[1] == right[1] < next_row[1], points
-    mouse_event(terminal, 35, right)
-    handle = "⣶"
-    terminal.wait(handle)
+    # Home is the applied subscription. Clicking it establishes keyboard focus.
+    home_x, home_y = points["Home"]
+    terminal.click(home_x, home_y)
+    terminal.hover(0, 0)
+    terminal.wait("›Home")
+    terminal.wait_absent("⠿")
+    rail = home_x - 3
+    assert all(terminal.screen.cells[row][rail] == "▌" for row in range(home_y - 1, home_y + 4))
+    assert not "".join(terminal.screen.cells[home_y - 1][rail + 1:home_x + len("Home")]).strip()
+    terminal.hover(home_x, home_y + 1)
+    terminal.wait("▌⠿›Home")
     x, y = right
-    assert terminal.screen.cells[y][x-2:x] == [handle, " "], "drag grip must leave one cell before the title"
+    mouse_event(terminal, 35, (x, y + 1))
+    handle = "⠿"
+    wait_until(terminal, lambda: terminal.screen.cells[y][x - 2] == handle, "grip did not follow the hovered card")
     grip = (x-2, y)
     capture("profiles-drag-hover-160x40")
-    mouse_event(terminal, 35, (x, y+1))
-    terminal.wait_absent(handle)
+    for icon in ("↻", "⋯"):
+        mouse_event(terminal, 35, (terminal.screen.cells[y].index(icon, x), y))
+        terminal.wait_absent(handle)
+        mouse_event(terminal, 35, (x, y + 1))
+        terminal.wait(handle)
 
     mouse_event(terminal, 35, right)
     terminal.wait(handle)
@@ -118,6 +131,7 @@ def exercise_profile_drag(terminal, names, capture):
     mouse_event(terminal, 0, left)
     refresh = (terminal.screen.cells[y].index("↻", x), y)
     drag_to(terminal, refresh, "→")
+    assert "→" in terminal.screen.cells[y], "horizontal drop arrow missed the title row"
     capture("profiles-drag-horizontal-160x40")
     mouse_event(terminal, 0, refresh, "m")
     order.insert(1, order.pop(0))
@@ -126,6 +140,10 @@ def exercise_profile_drag(terminal, names, capture):
     terminal.resize(80, 24)
     terminal.settle()
     points = profile_title_points(terminal, names)
+    home_x, home_y = points["Home"]
+    rail = home_x - 3
+    assert terminal.screen.cells[home_y - 1][rail] != "▌"
+    assert all(terminal.screen.cells[row][rail] == "▌" for row in range(home_y, home_y + 4))
     start, end = (points[order[i]] for i in (0, 2))
     assert start[0] == end[0] and start[1] < end[1], points
     mouse_event(terminal, 0, start)
@@ -137,11 +155,11 @@ def exercise_profile_drag(terminal, names, capture):
     return order
 
 
-def assert_settings_allowance(terminal, quota, expiry):
-    terminal.wait("Remaining / total")
+def assert_settings_usage(terminal, quota, expiry):
+    terminal.wait("Used / total")
     rows = terminal.screen.text().splitlines()
-    y = next(i for i, row in enumerate(rows) if "Remaining / total" in row)
-    for label, value in [("Remaining / total", quota), ("Expiry date", expiry)]:
+    y = next(i for i, row in enumerate(rows) if "Used / total" in row)
+    for label, value in [("Used / total", quota), ("Expiry date", expiry)]:
         column = rows[y].index(label)
         assert rows[y + 1].startswith(value, column), f"settings value misaligned below {label}"
 
@@ -321,14 +339,14 @@ def run_suite(args, parser, preview):
             assert_still_stopped(instance, primary_id[0])
             for columns, rows in [(60, 20), (160, 40)]:
                 terminal.resize(columns, rows)
-                terminal.wait("7.0 GiB / 10.0 GiB")
+                terminal.wait("3.0 GiB / 10.0 GiB")
                 terminal.wait("━")
                 terminal.settle()
                 screen = terminal.screen.text()
                 origin_row = next(line for line in screen.splitlines() if "127.0.0.1" in line)
                 assert origin_row.rstrip().endswith("just now"), "missing source fallback or misplaced fetch age"
-                allowance = next(line for line in screen.splitlines() if "7.0 GiB / 10.0 GiB" in line)
-                assert allowance.split("7.0 GiB / 10.0 GiB", 1)[1].strip() == future_date, "card should show bare balance and expiry"
+                usage = next(line for line in screen.splitlines() if "3.0 GiB / 10.0 GiB" in line)
+                assert usage.split("3.0 GiB / 10.0 GiB", 1)[1].strip() == future_date, "card should show bare usage and expiry"
                 (output / f"profiles-quota-{columns}x{rows}.txt").write_text(screen)
             preview.capture(terminal, output, "profiles-added", args)
 
@@ -375,7 +393,7 @@ def run_suite(args, parser, preview):
             terminal.key(b"\x1b[B")
             terminal.key(b"\r")
             terminal.wait("Profile settings")
-            assert_settings_allowance(terminal, "7.0 GiB / 10.0 GiB", future_date)
+            assert_settings_usage(terminal, "3.0 GiB / 10.0 GiB", future_date)
             terminal.wait(secret)  # address is populated only after the private settings read
             assert_stacked_profile_fields(terminal)
             terminal.wait("Deactivate")
@@ -409,21 +427,21 @@ def run_suite(args, parser, preview):
             terminal.wait_absent("Updating profile")
             assert_still_stopped(instance, primary_id[0])
             terminal.wait("pty-updated")
-            terminal.wait("4.0 GiB / 10.0 GiB")
-            terminal.wait_absent("7.0 GiB / 10.0 GiB")
+            terminal.wait("6.0 GiB / 10.0 GiB")
+            terminal.wait_absent("3.0 GiB / 10.0 GiB")
             terminal.wait(cutoff_date)
             terminal.wait("Expired")  # no input or refresh across the provider's cutoff
             assert time.time() >= cutoff
             card = terminal.screen.text()
-            allowance = next(line for line in card.splitlines() if "4.0 GiB / 10.0 GiB" in line)
-            assert allowance.split("4.0 GiB / 10.0 GiB", 1)[1].strip() == "Expired" and cutoff_date not in card
+            usage = next(line for line in card.splitlines() if "6.0 GiB / 10.0 GiB" in line)
+            assert usage.split("6.0 GiB / 10.0 GiB", 1)[1].strip() == "Expired" and cutoff_date not in card
             assert profile_id("pty-updated") == primary_id[0], "provider rename changed its stable ID"
             assert primary_profile()["description"] == memo
 
             mouse_text(terminal, "pty-updated", button=2)
             mouse_text(terminal, "Settings…")
             terminal.wait("Profile settings")
-            assert_settings_allowance(terminal, "4.0 GiB / 10.0 GiB", cutoff_date)
+            assert_settings_usage(terminal, "6.0 GiB / 10.0 GiB", cutoff_date)
             terminal.wait(memo)
             # A malformed replacement must preserve both the record and the draft.
             prior = primary_profile()
@@ -480,7 +498,7 @@ def run_suite(args, parser, preview):
             terminal.header_icon(smoke.PROFILE_UPDATE_ICON, click=True)
             wait_until(terminal, lambda: revision() == hashlib.sha256(payload[0]).hexdigest(), "Update all did not persist a profile revision")
             terminal.wait_absent("Updating profiles")
-            terminal.wait_absent("4.0 GiB / 10.0 GiB")
+            terminal.wait_absent("6.0 GiB / 10.0 GiB")
             for columns, rows in [(60, 20), (160, 40)]:
                 terminal.resize(columns, rows)
                 terminal.wait("My Airport")
@@ -737,7 +755,7 @@ def run_suite(args, parser, preview):
             terminal.exit()
             result = {
                 "passed": True,
-                "usage_scenarios": ["bare remaining and total bytes with bare future date", "card becomes Expired at cutoff without input", "Settings labels the balance and expiry date", "missing header clears old usage and expiry"],
+                "usage_scenarios": ["bare used and total bytes with bare future date", "card becomes Expired at cutoff without input", "Settings labels the usage and expiry date", "missing header clears old usage and expiry"],
                 "scenarios": ["empty library has no built-in card or count summary", "first card is the first saved profile", "visible URL bracketed paste", "first import selected for the next start", "two-column arrows", "Enter opens Settings", "provider name update retains ID", "Settings protects provider names on description-only edits", "failed source validation retains all settings and form input", "changing the source and manual name together retains the stable ID", "menu Update", "Update all", "New profile local file with optional metadata omitted", "live directory and file matches", "arrow selection and Tab completion without creating", "Unicode and spaced directories with an extensionless configuration", "New remote profile with a custom name, description and User-Agent reused on refresh", "Tab and Shift+Tab reach Create and Cancel", "busy form ignores editing and duplicate submission", "one download per new remote profile", "retained local source refresh", "60x20 resize and Escape", "fixed header while scrolled", "header mouse update without Apply", "20x12 compact header", "page-specific controls", "duplicate imports retain distinct IDs", "repeated updates preserve duplicate suffix", "exit and reopen metadata and source persistence"],
                 "menu_scenarios": ["right-click card without Apply", "right-click update icon opens containing card menu", "left-click menu button", "menu owns q, page digits and pasted text", "outside click closes without opening the underlying creation form", "keyboard m and Escape focus restoration", "menu Settings edits metadata atomically", "menu edge avoidance through resize", "retained local file Update rereads the source without HTTP", "local reload available after reopening"],
                 "menu_dimensions": [[160, 40], [60, 20], [40, 16], [20, 12]],

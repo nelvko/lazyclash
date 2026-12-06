@@ -177,7 +177,7 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	hovered := !o.websiteDrag.active() && !o.Busy && o.Hover == dragID && len(o.websites) > 1
 	marker := ""
 	if inset == 2 {
-		marker = dragGrip("⣶", source, hovered, background, o.Dim)
+		marker = dragGrip(source, hovered, background, o.Dim)
 	}
 	if !showResult && o.Focus == id && marker == "" && inset > 0 {
 		marker = themed(iconFocus, focus, background, o.Dim)

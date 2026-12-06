@@ -66,7 +66,7 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 	}
 }
 
-func TestProfileGripKeepsTitleStillWithOneBlankCell(t *testing.T) {
+func TestProfileGripAndFocusKeepTitleInPlace(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := profilesPreview(false)
@@ -76,6 +76,7 @@ func TestProfileGripKeepsTitleStillWithOneBlankCell(t *testing.T) {
 			info.Quota = &configuration.SubscriptionQuota{UsedBytes: 25, TotalBytes: 100}
 			m.layout()
 			title := findTarget(t, m, profileDragPrefix+"0")
+			card := findTarget(t, m, "profile.0")
 			assertTitle := func(prefix string) {
 				t.Helper()
 				name := findTarget(t, m, title.ID)
@@ -84,32 +85,53 @@ func TestProfileGripKeepsTitleStillWithOneBlankCell(t *testing.T) {
 				}
 				rows := strings.Split(ansi.Strip(m.screen), "\n")
 				want := prefix + info.Name
-				if got := ansi.Cut(rows[title.Y], title.X-4, title.X+title.W); got != want {
+				if got := ansi.Cut(rows[title.Y], card.X, title.X+title.W); got != want {
 					t.Fatalf("title with leading controls = %q, want %q", got, want)
 				}
-				for offset, text := range []string{info.Origin, "75 B / 100 B"} {
+				for offset, text := range []string{info.Origin, "25 B / 100 B"} {
 					row := rows[title.Y+1+offset]
-					if got := ansi.Cut(row, title.X-3, title.X+len(text)); got != "   "+text {
+					if got := ansi.Cut(row, card.X, title.X+len(text)); got != "▌  "+text {
 						t.Fatalf("card row %d does not start at the title column: %q", offset+1, got)
 					}
 				}
 			}
-			assertTitle("▌   ")
+			assertTitle("▌  ")
+			body := tea.Mouse{X: title.X, Y: title.Y + 1}
+			m, _ = update(m, tea.MouseMotionMsg(body))
+			assertTitle("▌⠿ ")
+			body.Button = tea.MouseLeft
+			if handled, _ := m.profileDragMouse(tea.MouseClickMsg(body)); handled || m.profilesUI.drag.active() {
+				t.Fatal("hovering the card body made it a drag target")
+			}
+			for _, control := range []string{"profiles.refresh.0", "profiles.menu.0", "profiles.url"} {
+				hit := findTarget(t, m, control)
+				m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
+				assertTitle("▌  ")
+				if hasAction(m.targets, profileGripPrefix+"0") {
+					t.Fatalf("hidden grip retained its hit region over %s", control)
+				}
+			}
 			m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
-			assertTitle("▌ ⣶ ")
+			assertTitle("▌⠿ ")
 			grip := findTarget(t, m, profileGripPrefix+"0")
 			if grip.X != title.X-2 || grip.Y != title.Y || grip.W != 2 {
 				t.Fatalf("grip hit must cover its glyph and spacer: %+v", grip)
 			}
 			m, _ = update(m, tea.MouseMotionMsg{X: title.X - 1, Y: title.Y})
-			assertTitle("▌ ⣶ ")
+			assertTitle("▌⠿ ")
 			m, _ = update(m, tea.MouseMotionMsg{X: grip.X, Y: grip.Y})
-			assertTitle("▌ ⣶ ")
+			assertTitle("▌⠿ ")
 			m.focus = "profile.0"
 			m.layout()
-			assertTitle("▌›⣶ ")
+			assertTitle("▌⠿›")
+			field := findTarget(t, m, "profiles.url")
+			m, _ = update(m, tea.MouseMotionMsg{X: field.X, Y: field.Y})
+			assertTitle("▌ ›")
+			m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y + 1})
+			assertTitle("▌⠿›")
+			m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
 			m, _ = update(m, tea.MouseClickMsg{X: grip.X, Y: grip.Y, Button: tea.MouseLeft})
-			assertTitle("▌›⣶ ")
+			assertTitle("▌⠿›")
 		})
 	}
 }

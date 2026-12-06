@@ -152,9 +152,9 @@ func (m *Model) profileSettingsMetadata(info app.ProfileInfo, width int) dashboa
 	if !info.UpdatedAt.IsZero() {
 		add("profiles.updated_date", info.UpdatedAt.Local().Format(time.DateTime))
 	}
-	quota, expiresAt := profileAllowance(info)
+	quota, expiresAt := profileQuotaSummary(info)
 	if quota != "" {
-		add("profiles.remaining", quota)
+		add("profiles.used", quota)
 	}
 	if expiresAt > 0 {
 		add("profiles.expires", time.Unix(expiresAt, 0).Format(time.DateOnly))

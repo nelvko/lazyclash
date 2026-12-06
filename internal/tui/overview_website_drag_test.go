@@ -75,7 +75,7 @@ func TestOverviewWebsiteHoverGripAcceptsImmediateDrag(t *testing.T) {
 	hover := func(p tea.Mouse) {
 		m, _ = update(m, tea.MouseMotionMsg{X: p.X, Y: p.Y})
 	}
-	hasGrip := func() bool { return strings.Contains(ansi.Strip(m.screen), "⣶") }
+	hasGrip := func() bool { return strings.Contains(ansi.Strip(m.screen), "⠿") }
 
 	hover(text)
 	if m.hover != nameID || !hasGrip() {
@@ -199,7 +199,7 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 				t.Fatal("drop did not finish the gesture and start saving")
 			}
 			m, _ = update(m, cmd())
-			if strings.Contains(ansi.Strip(m.screen), "⣶") {
+			if strings.Contains(ansi.Strip(m.screen), "⠿") {
 				t.Fatal("saving a reordered grid left the old source grip visible")
 			}
 			m, _ = update(m, tea.MouseReleaseMsg(p))
