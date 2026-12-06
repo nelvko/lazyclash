@@ -4,13 +4,17 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/spf13/cobra"
 )
 
@@ -69,7 +73,18 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 		if s.RunningVersion != "" && s.RunningVersion != s.Version {
 			row("cli.status.runningVersion", s.RunningVersion)
 		}
-		row("cli.status.proxy", cmp.Or(s.RuntimeSettings.ProxyAddress(""), tr("dashboard.status.disabled")))
+		userinfo := ""
+		if s.ProxyAddressRequiresAuth() {
+			userinfo = tr("settings.proxyUserinfo")
+		}
+		address := locale.ProxyAddress(s.RuntimeSettings.ProxyAddress(userinfo))
+		width := 0
+		if out, ok := w.(*os.File); ok {
+			if cols, _, err := term.GetSize(out.Fd()); err == nil {
+				width = cols
+			}
+		}
+		fmt.Fprintln(&summary, statusProxyLine(tr("cli.status.proxy"), cmp.Or(address, tr("dashboard.status.disabled")), width))
 		api := tr("cli.status.apiIdle")
 		if s.ServiceError != "" || s.Service.Active && s.APIError != "" {
 			api = tr("dashboard.status.unavailable")
@@ -98,6 +113,17 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 	}
 	_, err := io.WriteString(w, summary.String())
 	return err
+}
+
+func statusProxyLine(label, address string, width int) string {
+	prefix := label + "  "
+	lines := termtext.WrapProxyAddress(prefix+safe(address), width)
+	// Align continuations under the URI when there is room for the whole host.
+	indent := ansi.StringWidth(prefix)
+	for _, line := range lines[1:] {
+		indent = min(indent, width-ansi.StringWidth(line))
+	}
+	return strings.Join(lines, "\n"+strings.Repeat(" ", max(0, indent)))
 }
 
 func newDoctorCommand(backend func() *app.App) *cobra.Command {

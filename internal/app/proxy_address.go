@@ -10,7 +10,38 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 )
+
+// ProxyAddressRequiresAuth reports whether the advertised endpoint can require
+// credentials. A live loopback observation describes only that listener.
+func (s Snapshot) ProxyAddressRequiresAuth() bool {
+	cfg := s.RuntimeSettings
+	host, _ := netip.ParseAddr(cfg.ProxyListenHost())
+	host = host.Unmap()
+	if host == netip.MustParseAddr(localproxy.Host) && s.Service.Active && s.ServiceError == "" &&
+		s.TerminalPort > 0 && s.TerminalPort == cfg.MixedPort {
+		return s.TerminalAuthRequired
+	}
+	if cfg.ProxyUserCount == 0 {
+		return false
+	}
+	// A LAN endpoint has no single client IP. Check whether any admitted
+	// source in the advertised address family falls outside the exemptions.
+	sources := cfg.AccessRules
+	sources.LANDisallowedIPs += "\n" + sources.SkipAuthPrefixes
+	switch {
+	case host.IsLoopback() && host.Is4():
+		sources.LANAllowedIPs = localproxy.Host + "/32"
+	case host.IsLoopback():
+		sources.LANAllowedIPs = "::1/128"
+	case host.Is4():
+		sources.LANDisallowedIPs += "\n::/0"
+	case host.Is6():
+		sources.LANDisallowedIPs += "\n0.0.0.0/0"
+	}
+	return !sources.DeniesAllSources()
+}
 
 // ProxyAddress formats a client URI. Wildcard hosts are templates because a
 // bind address alone cannot identify the interface a remote client will use.

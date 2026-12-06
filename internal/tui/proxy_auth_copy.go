@@ -87,7 +87,7 @@ func (m *Model) copyProxyAddress() tea.Cmd {
 }
 
 func proxyAddressClipboard(address string, locale i18n.Localizer) (tea.Cmd, bool) {
-	return tea.SetClipboard(localizedProxyAddress(address, locale)), strings.Contains(address, "<LAN ")
+	return tea.SetClipboard(locale.ProxyAddress(address)), strings.Contains(address, "<LAN ")
 }
 
 func (m *Model) chooseProxyCopyAccount(id string) tea.Cmd {

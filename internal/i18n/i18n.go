@@ -164,3 +164,8 @@ func (l Localizer) Error(err error) string {
 	}
 	return l.Detail(err.Error())
 }
+
+// ProxyAddress translates the host placeholders in a formatted client URI.
+func (l Localizer) ProxyAddress(address string) string {
+	return strings.NewReplacer("<LAN IP>", l.T("settings.lanIP"), "<LAN IPv4>", l.T("settings.lanIPv4"), "<LAN IPv6>", l.T("settings.lanIPv6")).Replace(address)
+}

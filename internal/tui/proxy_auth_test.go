@@ -222,7 +222,7 @@ func TestCopyDisplayedProxyAddressWithoutAccounts(t *testing.T) {
 			t.Fatal("plain address has the wrong copy hint")
 		}
 		m, cmd := click(m, hit)
-		if actionCmd(t, cmd)() != tea.SetClipboard(localizedProxyAddress(tc.address, m.locale))() || m.ports.open {
+		if actionCmd(t, cmd)() != tea.SetClipboard(m.locale.ProxyAddress(tc.address))() || m.ports.open {
 			t.Fatal("clicking Copy should copy the displayed address directly")
 		}
 		requireCopyNotification(t, m, m.tr(tc.notice))
@@ -293,7 +293,7 @@ func TestProxyAddressClipboardSelectsOnlyOnExplicitRequest(t *testing.T) {
 				write = m.acceptProxyCopy(reply)
 			}
 			m.layout()
-			if m.ports.open || reads != 1 || write == nil || write() != tea.SetClipboard(localizedProxyAddress(address, m.locale))() || strings.Contains(m.screen, credential) {
+			if m.ports.open || reads != 1 || write == nil || write() != tea.SetClipboard(m.locale.ProxyAddress(address))() || strings.Contains(m.screen, credential) {
 				t.Fatal("copy did not isolate the selected credential or report the wildcard host")
 			}
 			requireCopyNotification(t, m, m.tr("access.copyTemplateRequested"))

@@ -200,7 +200,7 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab, width int) []sett
 		}
 		if address := runtime.ProxyAddress(userinfo); address != "" {
 			rows = append(rows, settingsRow{
-				label: tr("settings.proxyAddress"), value: localizedProxyAddress(address, o.Locale), control: settingsAddress,
+				label: tr("settings.proxyAddress"), value: o.Locale.ProxyAddress(address), control: settingsAddress,
 				actions: []overviewControlButton{{id: "settings.copyProxyAddress", label: tr("access.copyAddress"), enabled: enabled}},
 			})
 		}
@@ -233,10 +233,6 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab, width int) []sett
 		rows[i].rightAlign = true
 	}
 	return rows
-}
-
-func localizedProxyAddress(address string, locale i18n.Localizer) string {
-	return strings.NewReplacer("<LAN IP>", locale.T("settings.lanIP"), "<LAN IPv4>", locale.T("settings.lanIPv4"), "<LAN IPv6>", locale.T("settings.lanIPv6")).Replace(address)
 }
 
 func proxyAddressCopyHelpKey(accounts int) string {

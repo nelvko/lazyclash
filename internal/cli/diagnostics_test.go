@@ -7,8 +7,66 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 )
+
+func TestHumanStatusProxyAuthenticationAndHostPlaceholders(t *testing.T) {
+	const auth = "<用户名>:<密码>@"
+	for _, tc := range []struct {
+		name, bind, skip, wantHost string
+		accounts, livePort         int
+		liveAuth                   bool
+	}{
+		{"anonymous", "", "", "127.0.0.1", 0, 0, false},
+		{"saved accounts", "", "", auth + "127.0.0.1", 1, 0, false},
+		{"saved local exemption", "", "127.0.0.0/8", "127.0.0.1", 1, 0, false},
+		{"live local exemption", "", "", "127.0.0.1", 1, 7897, false},
+		{"live auth without saved account", "", "", auth + "127.0.0.1", 0, 7897, true},
+		{"different live port", "", "", auth + "127.0.0.1", 1, 8080, false},
+		{"wildcard with exempt local client", "*", "127.0.0.0/8", auth + "<局域网 IP>", 1, 7897, false},
+		{"all IPv4 exempt", "0.0.0.0", "0.0.0.0/0", "<局域网 IPv4>", 1, 0, false},
+		{"IPv6 with IPv4 exemptions", "::", "0.0.0.0/0", auth + "[<局域网 IPv6>]", 1, 0, false},
+		{"IPv6 loopback exempt", "[::1]", "::1/128", "[::1]", 1, 0, false},
+		{"LAN binding is not a source", "192.0.2.1", "192.0.2.1/32", auth + "192.0.2.1", 1, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := app.Snapshot{Installed: true, TerminalPort: tc.livePort, TerminalAuthRequired: tc.liveAuth}
+			s.Service.Active = tc.livePort > 0
+			cfg := &s.RuntimeSettings
+			cfg.MixedPort, cfg.ProxyUserCount = 7897, tc.accounts
+			cfg.AllowLAN, cfg.BindAddress = tc.bind != "", tc.bind
+			cfg.LANAllowedIPs, cfg.SkipAuthPrefixes = mihomo.DefaultLANAllowedIPs, tc.skip
+			var out bytes.Buffer
+			if err := printStatus(&out, i18n.New(i18n.Chinese), "test", s); err != nil {
+				t.Fatal(err)
+			}
+			if want := "代理入口  http://" + tc.wantHost + ":7897\n"; !strings.Contains(out.String(), want) {
+				t.Fatalf("missing %q in %s", want, out.String())
+			}
+		})
+	}
+}
+
+func TestStatusProxyLineKeepsLANPlaceholderTogether(t *testing.T) {
+	const prefix = "代理入口  http://<用户名>:<密码>@"
+	const host = "<局域网 IP>:17897"
+	const address = "http://<用户名>:<密码>@" + host
+	for _, tc := range []struct {
+		width int
+		want  string
+	}{
+		{0, prefix + host},
+		{50, prefix + host},
+		{40, prefix + "\n          " + host},
+		{23, "代理入口  http://\n      <用户名>:<密码>@\n      " + host},
+		{17, "代理入口  http://\n<用户名>:<密码>@\n" + host},
+	} {
+		if got := statusProxyLine("代理入口", address, tc.width); got != tc.want {
+			t.Errorf("width %d: got %q, want %q", tc.width, got, tc.want)
+		}
+	}
+}
 
 func TestHumanStatusDistinguishesInstalledAndRunningVersions(t *testing.T) {
 	s := app.Snapshot{
