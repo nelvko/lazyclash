@@ -25,6 +25,7 @@ func TestMistReadableMetadataAndStatusText(t *testing.T) {
 		{"selected test in progress", proxyNodeEmphasizedBlue, proxyNodeSelectedBackground},
 		{"website slow delay", websiteSlowLatency, hoverBackground},
 		{"button link hover", buttonAccentHoverForeground, panel},
+		{"hovered modal secondary button", text, modalButtonSecondaryHoverBackground},
 		{"notification success", noticeCheck, noticeSlate},
 		{"notification warning", noticeWarning, noticeSlate},
 		{"notification error", noticeErrorMark, noticeErrorFill},
@@ -41,6 +42,42 @@ func TestMistReadableMetadataAndStatusText(t *testing.T) {
 			if ratio := terminalContrast(s.Fg, s.Bg); ratio < 4.5 {
 				t.Errorf("%s %s contrast %.2f:1, want at least 4.5:1", profile, pair.name, ratio)
 			}
+		}
+	}
+}
+
+func TestAuthDialogSecondaryActionsUseSoftThemeColors(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	m := openProxyAuthFixture(t, &fakeBackend{snapshot: settingsTestSnapshot()}, 120, 32)
+	for _, tc := range []struct {
+		theme, face, ink string
+		indexedFace      ansi.IndexedColor
+	}{
+		{app.ThemeDark, "#4e5b67", text, 240},
+		{app.ThemeLight, "#bac6cf", mistBody, 250},
+	} {
+		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
+			t.Run(tc.theme+"/"+profile.String(), func(t *testing.T) {
+				m.theme, m.colorProfile = tc.theme, profile
+				m.layout()
+				cells := themeViewCells(m)
+				for _, id := range []string{proxyAuthAdd, "ports.cancel"} {
+					hit := findTarget(t, m, id)
+					style := cells.CellAt(hit.X+3, hit.Y).Style
+					if style.Fg == nil || style.Bg == nil {
+						t.Fatalf("%s is missing its label or background color", id)
+					}
+					if profile == colorprofile.TrueColor {
+						expectThemeColor(t, id+" background", style.Bg, tc.face)
+						expectThemeColor(t, id+" label", style.Fg, tc.ink)
+					} else if style.Bg != tc.indexedFace {
+						t.Errorf("%s background = %v, want index %d", id, style.Bg, tc.indexedFace)
+					}
+					if ratio := terminalContrast(style.Fg, style.Bg); ratio < 4.5 {
+						t.Errorf("%s label contrast = %.2f:1", id, ratio)
+					}
+				}
+			})
 		}
 	}
 }

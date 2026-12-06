@@ -116,9 +116,6 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	m := startFailedInlineLookup(t, b, 120)
 	openRoute := func() {
 		t.Helper()
-		if !m.wizard.more {
-			m, _ = click(m, findTarget(t, m, "setup.change-route"))
-		}
 		m, _ = click(m, findTarget(t, m, "setup.method"))
 		if !m.menu.dropdownOpen("setup.method") {
 			t.Fatal("Change download method did not focus its selector")
@@ -147,7 +144,7 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	m, _ = update(m, tea.PasteMsg{Content: "socks5://127.0.0.1:1080"})
 	m, cmd = activateWizard(m, "save-network")
 	m, cmd = update(m, inlineOperationMsg(t, cmd))
-	if m.job != "check-update" || m.wizard.networkOpen || m.wizard.installRequested {
+	if m.busy || m.inlineVersionCtx == nil || m.wizard.networkOpen || m.wizard.installRequested {
 		t.Fatal("saving the new route did not start a read-only check")
 	}
 	m, _ = update(m, inlineOperationMsg(t, cmd))
@@ -157,7 +154,7 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 }
 
 func TestInlineSuccessfulVersionRetryKeepsFocusOnAvailableControl(t *testing.T) {
-	for _, focus := range []string{"setup.resolve", "setup.more"} {
+	for _, focus := range []string{"setup.resolve", "setup.version"} {
 		t.Run(focus, func(t *testing.T) {
 			checks := 0
 			b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
@@ -169,13 +166,14 @@ func TestInlineSuccessfulVersionRetryKeepsFocusOnAvailableControl(t *testing.T) 
 			}}
 			m := startFailedInlineLookup(t, b, 120)
 			m, retry := update(m, special(tea.KeyEnter))
-			if m.job != "check-update" || m.focus != "setup.install" || m.inlineCanInstall() || hasAction(m.contentTargets(), "setup.resolve") {
+			if m.busy || m.inlineVersionCtx == nil || m.focus != "setup.install" || m.inlineCanInstall() || hasAction(m.contentTargets(), "setup.resolve") {
 				t.Fatal("retry did not return to the pending check with its recovery controls hidden")
 			}
 			want := "setup.install"
-			if focus == "setup.more" {
+			if focus == "setup.version" {
 				m, _ = click(m, findTarget(t, m, focus))
-				want = "setup.version"
+				m, _ = update(m, special(tea.KeyEscape))
+				want = focus
 			}
 			m, _ = update(m, inlineOperationMsg(t, retry))
 			if checks != 2 || m.focus != want || !m.inlineCanInstall() || hasAction(m.contentTargets(), "setup.resolve") {
@@ -189,50 +187,45 @@ func TestPendingInstallLookupShowsStatusAndKeepsLocalOptionAvailable(t *testing.
 	m := New(t.Context(), &fakeBackend{}, "zh-Hans")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	id, ctx := m.id, m.opCtx
-	if m.job != "check-update" {
+	ctx := m.inlineVersionCtx
+	if m.busy || m.inlineVersionCtx == nil {
 		t.Fatal("expected a pending version query")
 	}
-	for _, expanded := range []bool{false, true} {
-		if expanded {
-			m, _ = click(m, findTarget(t, m, "setup.more"))
-		}
-		body, targets := m.inlineInstallBody(dashboardBodyWidth(m.dashboardOptions()))
-		screen := ansi.Strip(body)
-		if !strings.Contains(screen, "正在查询 Mihomo 版本…") {
-			t.Fatalf("missing query status:\n%s", screen)
-		}
-		for _, label := range []string{"更改下载方式", "填写内核路径", "重试"} {
-			if strings.Contains(screen, label) {
-				t.Fatalf("pending query showed recovery action %q:\n%s", label, screen)
-			}
-		}
-		for _, hidden := range []string{"setup.change-route", "setup.choose-file", "setup.resolve"} {
-			if hasAction(targets, hidden) || hasAction(m.focusTargets(), hidden) {
-				t.Fatalf("pending query left a mouse or keyboard target for %s", hidden)
-			}
+	body, targets := m.inlineInstallBody(dashboardBodyWidth(m.dashboardOptions()))
+	screen := ansi.Strip(body)
+	if !strings.Contains(screen, m.tr("dashboard.setup.checking")) {
+		t.Fatalf("missing query status:\n%s", screen)
+	}
+	for _, label := range []string{"更改下载方式", "填写内核路径", "重试"} {
+		if strings.Contains(screen, label) {
+			t.Fatalf("pending query showed recovery action %q:\n%s", label, screen)
 		}
 	}
+	for _, hidden := range []string{"setup.change-route", "setup.choose-file", "setup.resolve"} {
+		if hasAction(targets, hidden) || hasAction(m.focusTargets(), hidden) {
+			t.Fatalf("pending query left a mouse or keyboard target for %s", hidden)
+		}
+	}
+
 	m, _ = click(m, findTarget(t, m, "setup.version"))
+	if !m.menu.open || len(m.menu.items) == 0 || m.menu.items[0].Label != m.tr("dashboard.setup.stable") || !m.menu.items[0].Checked {
+		t.Fatalf("pending lookup lost the stable version choice: %+v", m.menu.items)
+	}
 	m, _ = update(m, special(tea.KeyEnd))
 	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, wizardMsg{id: id, kind: "install-check", updateCheck: app.CoreUpdateCheck{LatestVersion: "late"}})
+	m, _ = update(m, inlineVersionMsg{ctx: ctx, check: app.CoreUpdateCheck{LatestVersion: "late"}})
 	if m.busy || ctx.Err() == nil || m.wizard.updateCheck.LatestVersion != "" || !m.wizard.localMode || m.focus != "setup.local" {
 		t.Fatal("selecting a local executable during lookup did not isolate and focus the path editor")
 	}
-	body, _ := m.inlineInstallBody(dashboardBodyWidth(m.dashboardOptions()))
-	lines := strings.Split(ansi.Strip(body), "\n")
-	var sourceRow, pathRow bool
-	for _, line := range lines {
-		if strings.Contains(line, "安装版本") && strings.Contains(line, "本地 Mihomo 可执行文件") {
-			sourceRow = true
-		}
-		if strings.Contains(line, "绝对路径") && strings.Contains(line, "/usr/local/bin/mihomo") {
-			pathRow = true
+	body, targets = m.inlineInstallBody(dashboardBodyWidth(m.dashboardOptions()))
+	screen = ansi.Strip(body)
+	for _, label := range []string{m.tr("dashboard.setup.source"), m.tr("dashboard.setup.file"), m.tr("dashboard.setup.coreFile"), "/usr/local/bin/mihomo"} {
+		if !strings.Contains(screen, label) {
+			t.Fatalf("local form is missing %q:\n%s", label, screen)
 		}
 	}
-	if !sourceRow || !pathRow {
-		t.Fatalf("expected a local executable selector and a labeled path input:\n%s", ansi.Strip(body))
+	if !hasAction(targets, "setup.local") || hasAction(targets, "setup.method") {
+		t.Fatalf("local source has unexpected controls: %+v", targets)
 	}
 }
 
@@ -247,8 +240,7 @@ func TestSpecificInstallVersionIsIndependentOfLatestLookup(t *testing.T) {
 	m := startFailedInlineLookup(t, b, 120)
 	m, query := click(m, findTarget(t, m, "setup.resolve"))
 	late := inlineOperationMsg(t, query)
-	m, _ = click(m, findTarget(t, m, "setup.more"))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = click(m, findTarget(t, m, "setup.version"))
 	m, _ = update(m, special(tea.KeyDown))
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, late)

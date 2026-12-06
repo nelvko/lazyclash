@@ -54,6 +54,9 @@ const (
 	buttonDangerForeground         = "#f5a3a8"
 	buttonDangerHoverBackground    = "#493940"
 
+	modalButtonSecondaryBackground      = "#4e5b67"
+	modalButtonSecondaryHoverBackground = "#54616d"
+
 	proxyNodeSelectedBackground = "#3d546b"
 	proxyCurrentMember          = "#c0c7d2"
 	proxyNodeEmphasizedBlue     = "#b8cfec"
@@ -125,7 +128,7 @@ func inputFrame(lines []string, width int, edge, surface string) []string {
 func helpText(s, background string, dimmed bool) string {
 	// Keep key names brighter than explanations without changing cell geometry.
 	parts := strings.Fields(s)
-	keys := map[string]bool{"Tab": true, "Enter": true, "Esc": true, "F1": true, "Ctrl+C": true, "↑↓": true, "←→": true, "?": true, "q": true}
+	keys := map[string]bool{"Tab": true, "Enter": true, "Esc": true, "F1": true, "Ctrl+C": true, toggleKeyHintsKey.Help().Key: true, "↑↓": true, "←→": true, "?": true, "q": true}
 	for i, word := range parts {
 		color := muted
 		// Translations can attach punctuation directly to a key name.

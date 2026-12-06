@@ -5,7 +5,7 @@ import "strings"
 func (m *Model) controlActionHelp(label string) string {
 	if m.page == "settings" {
 		width := dashboardBodyWidth(m.dashboardOptions())
-		if width >= settingsColumnsMinWidth {
+		if width >= settingsColumnsMinWidth && m.snapshot.Installed {
 			return m.tr("settings.columnsActionHelp", label)
 		}
 		return m.tr("settings.actionHelp", label)
@@ -23,7 +23,11 @@ func (m *Model) profilesContextHelp() string {
 		}
 		return m.tr("navigation.profiles.importing")
 	}
+	profiles := m.profiles()
 	base := m.tr("navigation.profiles.controls")
+	if m.profilesNeedCore() && len(profiles) == 0 {
+		base = m.tr("navigation.hints.back")
+	}
 
 	action := ""
 	switch m.focus {
@@ -47,7 +51,6 @@ func (m *Model) profilesContextHelp() string {
 	case "page.refresh":
 		return m.tr("navigation.refresh")
 	}
-	profiles := m.profiles()
 	if _, ok := profileActionIndex(m.focus, "profile.", len(profiles)); ok {
 		return m.tr("navigation.profiles")
 	}

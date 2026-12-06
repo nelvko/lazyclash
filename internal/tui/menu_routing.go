@@ -69,7 +69,7 @@ func (m *Model) reconcileMenu() {
 	case m.logs.levelMenu:
 		m.reconcileLogsLevelMenu()
 	case m.menu.dropdownOpen("setup.version") || m.menu.dropdownOpen("setup.method"):
-		if !m.wizard.inline || m.wizard.step != stepVersion || !m.wizard.more || !m.pageSelectionMenuAvailable("overview") {
+		if !m.wizard.inline || m.wizard.step != stepVersion || !m.pageSelectionMenuAvailable("overview") {
 			m.menu.dismiss()
 		} else {
 			m.installDropdown(m.menu.anchor.ID).sync(&m.menu)

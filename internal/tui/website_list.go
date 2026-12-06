@@ -147,8 +147,8 @@ func (m *Model) websiteListWheel(w tea.MouseWheelMsg) {
 func (m *Model) websiteListInnerWidth() int { return min(82, m.width) - 2*modalPaddingX }
 
 func (m *Model) renderWebsiteList(base string) (string, []hitRegion) {
-	if m.width < 24 || m.height < 10 {
-		return m.renderModalNotice(m.tr("profiles.enlarge"))
+	if m.width < 24 || m.modalHeight() < 10 {
+		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := m.websiteListInnerWidth()
 	o := m.navigationOptions()
@@ -164,14 +164,11 @@ func (m *Model) renderWebsiteList(base string) (string, []hitRegion) {
 	if o.websiteTestsAvailable() && (m.websiteTests.canTestAll(m.websites) || (m.websiteTests.batch && m.focus == "website.all")) {
 		allID = "website.all"
 	}
-	footer := m.profileButtons([]profileButton{{id: "website.back", label: m.tr("dashboard.website.back")}}, inner, modalBackground)
-	testAll := m.profileButtons([]profileButton{{id: allID, label: iconTestAll + " " + m.tr("dashboard.website.all"), primary: true}}, inner, modalBackground)
-	if gap := inner - ansi.StringWidth(footer.lines[0]) - ansi.StringWidth(testAll.lines[0]); gap >= 1 {
-		footer = joinDashboardBlocks(gap, footer, testAll)
-	} else {
-		footer.append(testAll)
-	}
-	height := min(len(body.lines)+6+len(footer.lines), m.height)
+	footer := m.profileFooter(inner,
+		profileButton{id: "website.back", label: m.tr("dashboard.website.back")},
+		profileButton{id: allID, label: iconTestAll + " " + m.tr("dashboard.website.all"), primary: true},
+	)
+	height := min(len(body.lines)+6+len(footer.lines), m.modalHeight())
 	surface := m.newModalSurface(inner+2*modalPaddingX, height)
 	surface.accessHeader(m.tr("dashboard.website.listTitle"), m.tr("dashboard.website.count", len(m.websites)), modalPaddingX)
 	list := m.websiteList
@@ -208,14 +205,7 @@ func (m *Model) renderWebsiteList(base string) (string, []hitRegion) {
 	}
 	footerY := height - 1 - len(footer.lines)
 	surface.divider(footerY - 1)
-	for i, line := range footer.lines {
-		surface.put(modalPaddingX, footerY+i, line)
-	}
-	for _, hit := range footer.targets {
-		hit.X += modalPaddingX
-		hit.Y += footerY
-		hits = append(hits, surface.screen(hit))
-	}
+	hits = append(hits, surface.putBlock(modalPaddingX, footerY, footer)...)
 	if !v.AtBottom() || !v.AtTop() {
 		marker := "↕"
 		if v.AtBottom() {

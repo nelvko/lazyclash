@@ -26,16 +26,16 @@ func TestExclusiveKeyHintsExplainToggleRequiresEscape(t *testing.T) {
 			if !strings.Contains(footer, m.tr("dashboard.footer.hideHintsAfterClose")) || strings.Contains(footer, m.tr("dashboard.footer.quit")) {
 				t.Fatalf("%s advertised unavailable global shortcuts: %s", kind, footer)
 			}
-			m, _ = update(m, key("?"))
+			m, _ = update(m, ctrlT())
 			m, _ = update(m, key("q"))
 			if m.keyHints.hidden || m.quitting || kind == "menu" && !m.menu.open || kind == "confirmation" && !m.connections.confirming {
-				t.Fatal("exclusive input did not retain ? and q")
+				t.Fatal("exclusive input did not retain Ctrl+T and q")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			m, save := update(m, key("?"))
+			m, save := update(m, ctrlT())
 			m = finishKeyHintsSave(t, m, save)
 			if !m.keyHints.hidden {
-				t.Fatal("Esc then ? did not hide hints")
+				t.Fatal("Esc then Ctrl+T did not hide hints")
 			}
 		}
 	}
@@ -117,11 +117,53 @@ func TestPortsHintsDistinguishCancelReviewAndApply(t *testing.T) {
 	}
 	m = reviewPorts(t, portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}}))
 	m.ports.focus = "ports.back"
-	if !strings.HasPrefix(m.contextHelp(), "Enter "+m.tr("ports.back")) {
+	if !strings.HasPrefix(m.contextHelp(), "Enter "+m.tr("ports.back_edit")+" · ") {
 		t.Fatal("port review back button advertised applying changes")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.ports.step != "edit" || m.busy {
 		t.Fatal("back button applied instead of returning to edit")
+	}
+}
+
+func TestDialogHintsUseOneScreenRowAndRespectVisibility(t *testing.T) {
+	for _, kind := range []string{"terminal", "wizard", "providers", "profile-delete"} {
+		t.Run(kind, func(t *testing.T) {
+			m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: []string{"work"}}})
+			var button, hint string
+			switch kind {
+			case "terminal":
+				load := m.openNetworkConfig("terminal")
+				m, _ = update(m, actionCmd(t, load)())
+				button, hint = "ports.cancel", "Enter "+m.tr("network.terminalConfig.save")
+			case "wizard":
+				m.openNetwork()
+				button, hint = "back", "Esc"
+			case "providers":
+				m, _ = ruleProvidersModel(t, 2)
+				m.focus = "providers.back"
+				button, hint = m.focus, "Enter "+m.tr("providers.close")
+			case "profile-delete":
+				m.openProfileEdit("profile-delete", "work")
+				button, hint = deleteCancel, "Enter "+m.tr("profiles.create_cancel")
+			}
+			for _, size := range [][2]int{{130, 36}, {40, 16}} {
+				m.width, m.height = size[0], size[1]
+				for _, hidden := range []bool{false, true} {
+					m.keyHints.hidden = hidden
+					m.layout()
+					hit := findTarget(t, m, button)
+					screen := ansi.Strip(m.screen)
+					rows := strings.Split(screen, "\n")
+					if hidden {
+						if strings.Contains(screen, hint) {
+							t.Fatalf("hidden hint %q was displayed:\n%s", hint, screen)
+						}
+					} else if hit.Y >= m.height-1 || !strings.Contains(rows[m.height-1], hint) || strings.Contains(strings.Join(rows[:m.height-1], "\n"), hint) {
+						t.Fatalf("%dx%d: expected %q only in the last row:\n%s", m.width, m.height, hint, screen)
+					}
+				}
+			}
+		})
 	}
 }

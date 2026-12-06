@@ -67,7 +67,7 @@ def clear_glyph(state):
     return "×" if state["scenario"] in ("ports-mixed", "wizard-prefix") else "x"
 
 
-def hover_clear(terminal, report, state):
+def hover_clear(terminal, report, state, profile):
     value_hash, matching = state["value_hash"], state.get("matching")
     clear_id = state["clear_id"]
     region = target(state, clear_id)
@@ -78,7 +78,7 @@ def hover_clear(terminal, report, state):
     y = region["Y"]
     x = next(x for x in range(region["X"], region["X"] + region["W"]) if terminal.screen.cells[y][x] == clear_glyph(state))
     assert not terminal.screen.styles[y][x][2], "clear symbol became bold on hover"
-    assert not terminal.screen.styles[y][x][3], "clear symbol gained an underline on hover"
+    assert terminal.screen.styles[y][x][3] == 0, "clear hover added an underline"
     assert_clear_layout(terminal, state)
     return state
 
@@ -111,7 +111,7 @@ def assert_clear_layout(terminal, state):
             assert options[0]["Y"] == field["Y"] + 3 and options[2]["X"] + options[2]["W"] == field["X"] + field["W"], "wrapped matching controls are not right-aligned below the frame"
 
 
-def assert_geometry(terminal, state, allow_hidden=False):
+def assert_geometry(terminal, state, profile, allow_hidden=False):
     width, height = state["width"], state["height"]
     assert not state["writes"], "editing invoked a backend mutation"
     for item in state["targets"] or []:
@@ -129,14 +129,29 @@ def assert_geometry(terminal, state, allow_hidden=False):
     assert cursor["y"] == field["Y"] + field["H"] // 2, (field, cursor)
     assert field["X"] + 2 <= cursor["x"] <= field["X"] + 2 + field["InputWidth"], (field, cursor)
     assert 0 <= cursor["x"] < width and 0 <= cursor["y"] < height, cursor
-    rows = terminal.screen.cells
-    if field["H"] == 3:
-        assert rows[field["Y"]][field["X"]] == "╭", "shared rounded frame is absent"
-        assert rows[field["Y"] + 2][field["X"]] == "╰", "shared rounded frame bottom is clipped"
-    else:
-        assert rows[field["Y"]][field["X"]] == "│", "compact frame is absent"
+    rows, styles = terminal.screen.cells, terminal.screen.styles
     y, x = field["Y"] + field["H"] // 2, field["X"]
-    assert terminal.screen.styles[y][x + 2][1] == terminal.screen.styles[y][x - 1][1], "input interior does not match its surrounding surface"
+    if state["scenario"] in ("inline-local", "inline-version"):
+        assert field["H"] == 1, "installation field is not a single row"
+        assert rows[y][x] == "›", "focused installation field has no focus marker"
+        field_styles = styles[y][x:x + field["W"]]
+        if profile == "truecolor":
+            # Valid installation fields use their fill and focus marker;
+            # only validation errors add an underline.
+            assert not any(style[3] for style in field_styles), "valid installation field added an underline"
+            fill = styles[y][x + 2][1]
+            assert all(style[1] == fill for style in field_styles), "installation field fill is discontinuous"
+            assert fill != styles[y][x - 1][1], "installation field does not stand out from its card"
+        else:
+            assert rows[y][x + field["W"] - 1] == "]", "plain installation field has no closing boundary"
+            assert not any(style[3] for style in field_styles), "plain installation field emitted an underline"
+    else:
+        if field["H"] == 3:
+            assert rows[field["Y"]][x] == "╭", "shared rounded frame is absent"
+            assert rows[field["Y"] + 2][x] == "╰", "shared rounded frame bottom is clipped"
+        else:
+            assert rows[y][x] == "│", "compact frame is absent"
+        assert styles[y][x + 2][1] == styles[y][x - 1][1], "input interior does not match its surrounding surface"
     assert_clear_layout(terminal, state)
     return True
 
@@ -168,7 +183,7 @@ def exercise(preview, args, output, language, profile, scenario):
     hidden = []
     try:
         state = wait_state(terminal, report, lambda s: s["width"] == 160 and s.get("cursor"), "initial input did not focus")
-        assert_geometry(terminal, state)
+        assert_geometry(terminal, state, profile)
         if scenario == "search-rules" and profile == "truecolor":
             region = target(state, "rules.word")
             y = region["Y"]
@@ -179,7 +194,7 @@ def exercise(preview, args, output, language, profile, scenario):
         value = "a中b文"
         paste(terminal, value)
         state = wait_state(terminal, report, lambda s: s["value_hash"] == hashed(value), "Unicode paste was not retained")
-        assert_geometry(terminal, state)
+        assert_geometry(terminal, state, profile)
         if scenario != "masked-form":
             assert state["cursor"]["x"] == state["field"]["X"] + 2 + 6, state
         terminal.key(b"\x1b[D")
@@ -202,7 +217,7 @@ def exercise(preview, args, output, language, profile, scenario):
             state = wait_state(terminal, report, lambda s: (s["width"], s["height"]) == (width, height), "resize did not reach the model")
             assert state["value_hash"] == hashed(long_value), "resize changed the input value"
             assert state["position"] == len(long_value) - 3, "resize changed the logical cursor"
-            visible = assert_geometry(terminal, state, allow_hidden=width <= 40)
+            visible = assert_geometry(terminal, state, profile, allow_hidden=width <= 40)
             if visible:
                 assert_cursor_cell(terminal, state, expected_cell)
             else:
@@ -210,7 +225,7 @@ def exercise(preview, args, output, language, profile, scenario):
             preview.capture(terminal, output, "long-%dx%d" % (width, height), args)
         terminal.resize(160, 45)
         state = wait_state(terminal, report, lambda s: s["width"] == 160 and s["height"] == 45 and s.get("cursor"), "wide resize did not restore the cursor")
-        assert_geometry(terminal, state)
+        assert_geometry(terminal, state, profile)
 
         if scenario == "search-rules":
             click(terminal, target(state, "rules.case"))
@@ -242,11 +257,11 @@ def exercise(preview, args, output, language, profile, scenario):
                     assert underline == (profile == "truecolor" and label == "ab"), "hover changed the icon underline: " + label
                 preview.capture(terminal, output, "hover-" + identity.removeprefix("rules."), args)
 
-        state = hover_clear(terminal, report, state)
+        state = hover_clear(terminal, report, state, profile)
         preview.capture(terminal, output, "hover-clear", args)
         click(terminal, target(state, state["clear_id"]))
         state = wait_state(terminal, report, lambda s: s["runes"] == 0, "clear symbol did not empty the value")
-        assert_geometry(terminal, state)
+        assert_geometry(terminal, state, profile)
         assert target(state, state["clear_id"]) is None, "empty input retained an active clear target"
         if scenario == "search-rules":
             assert state["matching"] == [True, True, False], "clear reset matching settings"
@@ -263,12 +278,12 @@ def exercise(preview, args, output, language, profile, scenario):
             hover(terminal, target(state, "rules.case"))
             state = wait_state(terminal, report, lambda s: s["hover"] == "rules.case", "sample Aa hover did not update")
             preview.capture(terminal, output, "hover-case-clean", args)
-            state = hover_clear(terminal, report, state)
+            state = hover_clear(terminal, report, state, profile)
             preview.capture(terminal, output, "hover-clear-clean", args)
         elif scenario == "profile-url":
             paste(terminal, "https://example.invalid/clash.yaml")
             state = wait_state(terminal, report, lambda s: s["value_hash"] == hashed("https://example.invalid/clash.yaml"), "sample profile URL was not retained")
-            state = hover_clear(terminal, report, state)
+            state = hover_clear(terminal, report, state, profile)
             preview.capture(terminal, output, "hover-clear-clean", args)
         if scenario == "masked-form":
             assert value not in terminal.screen.text() and long_value not in terminal.text(), "masked input leaked plain text"

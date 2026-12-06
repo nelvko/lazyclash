@@ -84,6 +84,7 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 		d.space()
 	}
 	if m.job == "save-network" {
+		d.line(m.tr("wizard.network.saving"))
 		d.targets = nil
 	}
 	return d, []wizardButton{

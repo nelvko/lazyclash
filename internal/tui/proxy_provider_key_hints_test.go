@@ -174,9 +174,11 @@ func TestProviderHintsFollowSearchFocusAndUpdateEligibility(t *testing.T) {
 			if m.providers.editing || !m.providers.open {
 				t.Fatal("search Escape should end input without closing providers")
 			}
-			for width := 1; width <= 100; width++ {
-				footer := m.providersFooterHelp(width)
-				if ansi.StringWidth(footer) > width || strings.Contains(footer, "…") {
+			for width := 20; width <= 100; width++ {
+				o := m.dashboardOptions()
+				o.Width, o.OverlayOwnsKeys, o.Help = width, true, m.contextHelp()
+				footer, _ := dashboardKeyHints(o)
+				if ansi.StringWidth(footer) > width-4 || strings.Contains(footer, "…") {
 					t.Fatal("provider footer clipped a shortcut")
 				}
 			}

@@ -23,7 +23,7 @@ func (m *Model) openEditorPreference() tea.Cmd {
 	m.input.EchoMode = textinput.EchoNormal
 	m.input.Placeholder = m.tr("settings.editorAuto")
 	m.input.SetValue(m.editorPreference)
-	return m.input.Focus()
+	return m.focusFormInput(formInputID)
 }
 
 func (m *Model) saveEditorPreference() tea.Cmd {
@@ -46,8 +46,9 @@ func (m *Model) closeEditorPreference() {
 }
 
 func (m *Model) renderEditorPreference(base string) (string, []hitRegion) {
-	if m.width < 24 || m.height < 7 {
-		return m.renderModalNotice(m.tr("profiles.enlarge"))
+	available := m.modalHeight()
+	if m.width < 24 || available < 6 {
+		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	width := min(56, max(24, m.width-2*modalPaddingX))
 	inner := width - 2*modalPaddingX
@@ -56,15 +57,14 @@ func (m *Model) renderEditorPreference(base string) (string, []hitRegion) {
 		message, color = m.failure, errorColor
 	}
 	notes := strings.Split(wrapText(message, inner), "\n")
-	footer := strings.Split(wrapText(m.tr("settings.saveKeys"), inner), "\n")
-	bodyY := 3 // Top padding, title and divider.
-	// Use the single-line input when its frame would crowd out the explanation.
-	compact := m.height < bodyY+3+len(notes)+len(footer)+1
+	footer := m.singleInputFooter(inner)
+	bodyY := 3
+	compact := available < bodyY+3+len(notes)+len(footer.lines)+2
 	if compact {
 		bodyY = 2
 	}
-	body := m.formInputField(inner, compact, "")
-	room := m.height - bodyY - len(body.lines) - len(footer) - 1
+	body := m.formInputField(inner, compact, m.hover)
+	room := available - bodyY - len(body.lines) - len(footer.lines) - 1
 	for i, line := range notes[:min(len(notes), room)] {
 		if i == room-1 && len(notes) > room {
 			line = cellCrop(line+"…", inner)
@@ -74,23 +74,17 @@ func (m *Model) renderEditorPreference(base string) (string, []hitRegion) {
 	if len(notes) < room {
 		body.blank()
 	}
-	for _, line := range footer {
-		body.lines = append(body.lines, helpText(line, modalBackground, false))
-	}
-
-	surface := m.newModalSurface(width, bodyY+len(body.lines)+1)
+	surface := m.newModalSurface(width, bodyY+len(body.lines)+len(footer.lines)+1)
 	title := lipgloss.NewStyle().Bold(true).Render(m.tr("settings.editorCommand"))
 	surface.put(modalPaddingX, 1, themed(title, pageTitleForeground, modalBackground, false))
 	if !compact {
 		surface.divider(2)
 	}
-	for i, line := range body.lines {
-		surface.put(modalPaddingX, bodyY+i, line)
+	hits := surface.putBlock(modalPaddingX, bodyY, body)
+	footerY := bodyY + len(body.lines)
+	if len(notes) < room {
+		surface.divider(footerY - 1)
 	}
-	for i, hit := range body.targets {
-		hit.X += modalPaddingX
-		hit.Y += bodyY
-		body.targets[i] = surface.screen(hit)
-	}
-	return surface.render(base), body.targets
+	hits = append(hits, surface.putBlock(modalPaddingX, footerY, footer)...)
+	return surface.render(base), hits
 }

@@ -8,30 +8,31 @@ import (
 
 // renderTooltip leaves the anchor exposed so the pointer can stay on it.
 // Notifications keep their foreground.
-func (m *Model) renderTooltip(content string, anchor hitRegion, top, bottom int, notifications []notificationOverlay) (string, hitRegion) {
+func (m *Model) renderTooltip(content string, anchor, area hitRegion, notifications []notificationOverlay) (string, hitRegion) {
 	edge, background := 0, tooltipBackground
 	if m.lowColor() {
 		edge, background = 1, raised
 	}
 	inset := 1 + edge // Always leave one padding cell between the text and either side.
-	contentWidth := min(lipgloss.Width(content), 48, m.width-2*inset)
-	bottom = min(bottom, m.height)
+	contentWidth := min(lipgloss.Width(content), 48, area.W-2*inset)
+	top, bottom := area.Y, area.Y+area.H
 	alignText := !anchor.tip.textAnchor.Empty()
 	if alignText {
 		textRect := anchor.tooltipTextRect()
 		top = max(top, textRect.Min.Y-anchor.tip.aboveRows)
 		anchor = hitRegion{X: textRect.Min.X, Y: textRect.Min.Y, W: textRect.Dx(), H: textRect.Dy()}
 	}
-	anchor, visible := clipRegion(anchor, 0, top, m.width, bottom-top)
+	anchor, visible := clipRegion(anchor, area.X, top, area.W, bottom-top)
 	if !visible || contentWidth < 1 {
 		return m.screen, hitRegion{}
 	}
 
 	width := contentWidth + 2*inset
-	x := min(anchor.X, m.width-width)
+	x := anchor.X + anchor.W/2 - width/2
 	if alignText {
-		x = min(max(0, anchor.X-inset), m.width-width)
+		x = anchor.X - inset
 	}
+	x = max(area.X, min(x, area.X+area.W-width))
 	anchorBottom := anchor.Y + anchor.H
 	for _, card := range notifications {
 		r := card.Bounds
@@ -50,20 +51,19 @@ func (m *Model) renderTooltip(content string, anchor hitRegion, top, bottom int,
 	}
 
 	lines := strings.Split(lipgloss.Wrap(content, contentWidth, "/"), "\n")
-	above, below := anchor.Y-top, bottom-anchorBottom
-	if alignText && len(lines)+2*edge > above {
-		above = 0
+	rowsAbove, rowsBelow := anchor.Y-top-2*edge, bottom-anchorBottom-2*edge
+	bodyRows := min(len(lines), rowsBelow)
+	y := anchorBottom
+	// A name only uses the gap above if the entire tooltip fits there.
+	// Other controls may use a partial hint above if even one line won't fit below.
+	if len(lines) <= rowsAbove || (!alignText && rowsBelow < 1) {
+		bodyRows = min(len(lines), rowsAbove)
+		y = anchor.Y - bodyRows - 2*edge
 	}
-	bodyRows := min(len(lines), max(above, below)-2*edge)
 	if bodyRows < 1 {
 		return m.screen, hitRegion{}
 	}
-	height := bodyRows + 2*edge
-	y := anchorBottom
-	if height > below || alignText && height <= above {
-		y = anchor.Y - height
-	}
-	bounds := hitRegion{X: x, Y: y, W: width, H: height}
+	bounds := hitRegion{X: x, Y: y, W: width, H: bodyRows + 2*edge}
 	surface := m.modalSurfaceAt(bounds, background, edge != 0)
 	for i, line := range lines[:bodyRows] {
 		if i == bodyRows-1 && len(lines) > bodyRows {

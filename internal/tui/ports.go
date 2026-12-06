@@ -37,6 +37,7 @@ type portsState struct {
 	manualCopyRequested             bool
 	err, refreshError               string
 	viewport                        viewport.Model
+	bodyBounds                      hitRegion
 	reveal                          bool
 }
 
@@ -555,8 +556,12 @@ func (p *portsState) editingProxyPorts() bool {
 	return p.open && p.kind == "proxy" && p.step == "edit"
 }
 
+func (p *portsState) editingText() bool {
+	return p.step == "edit" && (p.field(p.focus) != nil || p.textarea(p.focus) != nil)
+}
+
 func (m *Model) portsKey(k tea.KeyPressMsg) tea.Cmd {
-	if m.ports.editingProxyPorts() && m.tooltip.key(k.String(), m.ports.focus) {
+	if m.ports.editingProxyPorts() && m.tooltip.key(k, m.ports.focus, m.ports.editingText()) {
 		if m.tooltip.open != "" && m.tooltip.open == m.tooltip.offscreen.ID {
 			m.ports.reveal = true
 		}
@@ -782,11 +787,9 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 			d.line(m.tr("ports.stopped_boundary"))
 		}
 		d.space()
-		back := wizardButton{"ports.back", m.tr("ports.back")}
-		if p.accessEditor() && p.lanExposure {
+		back := wizardButton{"ports.back", m.tr("ports.back_edit")}
+		if p.accessEditor() {
 			buttons = append(buttons, back)
-		} else if p.accessEditor() {
-			buttons = append([]wizardButton{back}, buttons...)
 		} else {
 			buttons = []wizardButton{back}
 			d.line(m.tr("ports.preserved"))
@@ -864,7 +867,8 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	}
 	p := &m.ports
 	p.access.bindMenu.bounds = hitRegion{}
-	w, h := m.width, m.height
+	p.bodyBounds = hitRegion{}
+	w, h := m.width, m.modalHeight()
 	modal := m.canFloatDocument()
 	access := p.accessEditor() || p.kind == "copyProxy" || p.settingsReview()
 	if p.kind != "" {
@@ -889,15 +893,18 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 			preferredWidth = max(preferredWidth, min(80, ansi.StringWidth(clean(command))+2*modalBodyInset))
 		}
 		w = min(preferredWidth, max(0, w-4))
-		h -= 2
+		h = m.height - 2
 	} else if modal {
 		w, h = min(78, w-12), h-4
 	}
-	if w < 34 || h < 10 {
+	if w < 20 || h < 10 {
 		p.controls = nil
-		label := m.tr("ports.compact_help")
+		label := m.resizeDialogMessage()
 		if m.busy {
-			label = m.tr("ports.compact_busy")
+			label = m.tr("ports.loading_message")
+			if p.cancelling {
+				label = m.tr("model.canceling")
+			}
 		}
 		if p.kind == "" {
 			return m.renderModalNotice(label)
@@ -910,6 +917,9 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	inset := modalBodyInset
 	if p.kind == "proxy" && w < 54 {
 		inset = modalPaddingX
+	}
+	if w < 34 {
+		inset = 1
 	}
 	inner := w - 2*inset
 	doc, buttons, subtitle := m.portsDocument(inner)
@@ -926,21 +936,9 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 			p.controls = append(p.controls, hit.ID)
 		}
 	}
-	var footer []string
-	var footerHits []hitRegion
-	leadingWidth := 0
-	leadingID := "ports.back"
-	if p.step == "review" && len(buttons) > 0 {
-		leadingID = buttons[0].ID
-	} else if p.kind == "rules" && p.step == "edit" || p.startConflict != nil && p.step != "edit" {
-		leadingID = "ports.cancel"
-	}
-	line := ""
+	var actions []footerButton
 	for _, button := range buttons {
 		blocked := m.busy && button.ID != "ports.cancel" || p.cancelling && button.ID == "ports.cancel" || doc.disabled != nil && doc.disabled(button.ID)
-		if !blocked {
-			p.controls = append(p.controls, button.ID)
-		}
 		primary := button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "terminal.copyActivation" || button.ID == "terminal.copyApply" || button.ID == "tun.save" || button.ID == "ports.review" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
 		kind := buttonSecondary
 		if (p.lanExposure || p.keepAlive != nil) && button.ID == "ports.apply" {
@@ -954,38 +952,14 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		if button.ID == "terminal.copyActivation" {
 			minWidth = max(ansi.StringWidth(m.tr("terminal.activationCopy")), ansi.StringWidth(m.tr("terminal.activationCopyRequested")))
 		}
-		value := renderButton(button.Label, buttonOptions{Kind: kind, Surface: modalBackground, Width: minWidth,
+		actions = append(actions, modalFooterButton(button.ID, button.Label, buttonOptions{Kind: kind, Width: minWidth,
 			Compact: p.kind == "rules" && inner < 40,
 			Focused: p.focus == button.ID, Hovered: !access && m.hover == button.ID,
-			Disabled: blocked && !m.busy, Busy: blocked && m.busy, Plain: m.buttonPlain()})
-		width := min(inner, ansi.StringWidth(value))
-		if (access || p.startConflict != nil) && button.ID == leadingID {
-			leadingWidth = width
-		}
-		if line != "" && ansi.StringWidth(line)+width > inner {
-			footer = append(footer, line)
-			line = ""
-		}
-		if !blocked {
-			footerHits = append(footerHits, hitRegion{ID: button.ID, X: ansi.StringWidth(line), Y: len(footer), W: width, H: 1})
-		}
-		line += cellCrop(value, inner)
+			Disabled: blocked && !m.busy, Busy: blocked && m.busy, Plain: m.buttonPlain()}))
 	}
-	footer = append(footer, line)
-	if p.kind != "" {
-		for row, value := range footer {
-			offset := max(0, inner-ansi.StringWidth(value))
-			if row == 0 && leadingWidth > 0 {
-				footer[row] = ansi.Cut(value, 0, leadingWidth) + strings.Repeat(" ", offset) + ansi.Cut(value, leadingWidth, inner)
-			} else {
-				footer[row] = strings.Repeat(" ", offset) + value
-			}
-			for i := range footerHits {
-				if footerHits[i].Y == row && !(leadingWidth > 0 && footerHits[i].ID == leadingID) {
-					footerHits[i].X += offset
-				}
-			}
-		}
+	footer := renderFooterButtons(inner, actions...)
+	for _, hit := range footer.targets {
+		p.controls = append(p.controls, hit.ID)
 	}
 	bodyY := 5
 	if access {
@@ -1002,15 +976,15 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	if p.err != "" {
 		errors = strings.Split(wrapText(p.err, inner), "\n")
 	}
-	// These dialogs share the dashboard's contextual key hints.
-	footerInset := 3
-	if p.kind == "activation" || access {
-		footerInset = 1
+	receipt := p.manualCopyRequested && (p.kind == "manual" || p.kind == "terminal" && p.step == "edit")
+	receiptRows := 0
+	if receipt {
+		receiptRows = 1
 	}
 	if modal {
-		h = min(h, bodyY+len(doc.lines)+len(errors)+len(footer)+footerInset+1)
+		h = min(h, bodyY+len(doc.lines)+len(errors)+receiptRows+len(footer.lines)+2)
 	}
-	footerY := h - len(footer) - footerInset
+	footerY := h - len(footer.lines) - 1
 	// Validation stays next to the fixed actions instead of disappearing below
 	// the editor. Keep at least a complete field in the scrolling body; unusually
 	// long diagnostics also remain available in full at the end of that body.
@@ -1021,7 +995,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		errors = append([]string(nil), errors[:errorHeight]...)
 		errors[len(errors)-1] = cellCrop(errors[len(errors)-1], max(1, inner-2)) + " …"
 	}
-	errorY := footerY - 1 - errorHeight
+	errorY := footerY - 1 - receiptRows - errorHeight
 	bodyH := max(1, errorY-bodyY)
 	p.viewport.SetWidth(inner)
 	p.viewport.SetHeight(bodyH)
@@ -1081,10 +1055,13 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		}
 		surface.put(inset, i+bodyY, cellPad(line, inner))
 	}
+	body := surface.screen(hitRegion{X: inset, Y: bodyY, W: inner, H: bodyH})
+	p.bodyBounds = body
 	screenBodyHit := func(hit hitRegion) (hitRegion, bool) {
-		hit.X, hit.Y = hit.X+inset, bodyY+hit.Y-p.viewport.YOffset()
-		if clipped, ok := clipRegion(hit, inset, bodyY, inner, bodyH); ok {
-			return surface.screen(clipped), true
+		hit.X += body.X
+		hit.Y += body.Y - p.viewport.YOffset()
+		if clipped, ok := clipRegion(hit, body.X, body.Y, body.W, body.H); ok {
+			return clipped, true
 		}
 		return hitRegion{}, false
 	}
@@ -1100,18 +1077,9 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		surface.put(inset, errorY+i, themed(cellPad(line, inner), errorColor, modalBackground, false))
 	}
 	surface.divider(footerY - 1)
-	for i, value := range footer {
-		surface.put(inset, footerY+i, value)
-	}
-	for _, hit := range footerHits {
-		hit.X, hit.Y = hit.X+inset, hit.Y+footerY
-		hits = append(hits, surface.screen(hit))
-	}
-	if p.manualCopyRequested && (p.kind == "manual" || p.kind == "terminal" && p.step == "edit") {
-		surface.put(inset, h-3, themed(cellCrop(m.tr("terminal.activationCopyRequested"), inner), info, modalBackground, false))
-	}
-	if p.kind != "activation" && !access {
-		surface.put(inset, h-2, helpText(cellCrop(m.portsContextHelp(), inner), modalBackground, false))
+	hits = append(hits, surface.putBlock(inset, footerY, footer)...)
+	if receipt {
+		surface.put(inset, footerY-2, themed(cellCrop(m.tr("terminal.activationCopyRequested"), inner), info, modalBackground, false))
 	}
 	if len(doc.lines) > bodyH {
 		surface.put(w-inset, bodyY+bodyH-1, themed("↕", info, modalBackground, false))

@@ -11,7 +11,7 @@
   "settings.startPageSaving": "Saving start page…",
   "settings.startPageSaved": "Start page saved",
   "startPage.unsupported": "Unknown startup page",
-  "settings.keyHints.tooltip": "Shows the shortcuts for the focused control. Press ? while browsing to hide or show the footer hints.",
+  "settings.keyHints.tooltip": "Shows the shortcuts for the focused control. Press Ctrl+T while browsing to hide or show the footer hints.",
   "settings.theme": "Theme",
   "settings.theme.light": "Light",
   "settings.theme.dark": "Dark",

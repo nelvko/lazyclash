@@ -401,7 +401,7 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	}
 
 	o.tooltips.sync(targets, o.Focus, o.Hover)
-	if !o.HideKeyHints {
+	if !o.HideKeyHints && !o.Dim {
 		footer, searchHint := dashboardKeyHints(o)
 		put(0, o.Height-1, themed(cellPad("  "+footer, o.Width), text, shellBackground, o.Dim))
 		if searchHint.ID != "" {

@@ -166,6 +166,10 @@ type profileButton struct {
 }
 
 func (m *Model) profileButtonView(b profileButton, surface string) string {
+	return renderButton(b.label, m.profileButtonOptions(b, surface))
+}
+
+func (m *Model) profileButtonOptions(b profileButton, surface string) buttonOptions {
 	kind := buttonSecondary
 	if b.primary {
 		kind = buttonPrimary
@@ -182,7 +186,15 @@ func (m *Model) profileButtonView(b profileButton, surface string) string {
 	if b.id == "profile-create.save" {
 		options.Busy, options.Disabled = m.busy, m.quitting
 	}
-	return renderButton(b.label, options)
+	return options
+}
+
+func (m *Model) profileFooter(width int, buttons ...profileButton) dashboardBlock {
+	var actions []footerButton
+	for _, b := range buttons {
+		actions = append(actions, modalFooterButton(b.id, b.label, m.profileButtonOptions(b, modalBackground)))
+	}
+	return renderFooterButtons(width, actions...)
 }
 
 func (m *Model) profileButtons(buttons []profileButton, width int, surface string) dashboardBlock {

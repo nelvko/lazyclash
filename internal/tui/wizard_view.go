@@ -62,7 +62,7 @@ func (d *wizardDocument) label(s string) {
 func (d *wizardDocument) control(id, label, focused string) {
 	blocked := d.disabled != nil && d.disabled(id)
 	if id != "reinstall" {
-		kind := buttonSecondary
+		kind := buttonModalSecondary
 		if id == "details" || id == "url-preview" {
 			kind = buttonText
 		} else if id == "remove-core" {
@@ -527,18 +527,18 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 	// A bounded modal needs both its minimum width and minimum height. A wide,
 	// short terminal uses the same single-column document without a background.
 	modal := m.canFloatDocument()
-	boxW, boxH := m.width, m.height
+	boxW, boxH := m.width, m.modalHeight()
 	if modal {
 		boxW = min(86, m.width-12)
 		boxH = min(33, m.height-4)
 	}
-	if boxW < 34 || boxH < 10 {
+	if boxW < 24 || boxH < 10 {
 		w.controls = nil
 		title := wizardStepLabel(m.locale, w.step)
 		if w.networkOpen {
 			title = m.tr("wizard.network.title")
 		}
-		lines := []string{logo + " · " + title, m.tr("wizard.enlarge"), m.tr("wizard.compact_help")}
+		lines := []string{logo + " · " + title, m.resizeDialogMessage()}
 		if w.cancelling {
 			lines = append(lines, m.tr("wizard.cancelling_progress"))
 		}
@@ -556,13 +556,13 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 	footer := m.wizardFooter(buttons, innerW)
 	footerH := len(footer.lines)
 	if modal {
-		boxH = min(boxH, len(doc.lines)+footerH+9)
+		boxH = min(boxH, len(doc.lines)+footerH+7)
 	}
 	bodyY := 5
 	if boxH < 16 {
 		bodyY = 2
 	}
-	bodyH := max(1, boxH-bodyY-footerH-4)
+	bodyH := max(1, boxH-bodyY-footerH-2)
 	w.controls = nil
 	for _, r := range doc.targets {
 		if w.networkOpen && strings.HasPrefix(r.ID, "method-") && r.ID != "method-"+w.draft.Normalized().Method {
@@ -576,10 +576,8 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 		}
 		w.controls = append(w.controls, r.ID)
 	}
-	for _, b := range buttons {
-		if !m.wizardControlDisabled(b.ID) {
-			w.controls = append(w.controls, b.ID)
-		}
+	for _, hit := range footer.targets {
+		w.controls = append(w.controls, hit.ID)
 	}
 	if w.reveal {
 		for _, r := range doc.targets {
@@ -619,28 +617,9 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 			hits = append(hits, surface.screen(clipped))
 		}
 	}
-	footerY := boxH - footerH - 3
+	footerY := boxH - footerH - 1
 	surface.divider(footerY - 1)
-	for i, line := range footer.lines {
-		surface.put(modalBodyInset, footerY+i, line)
-	}
-	for _, r := range footer.targets {
-		r.X += modalBodyInset
-		r.Y += footerY
-		hits = append(hits, surface.screen(r))
-	}
-	help := m.tr("wizard.help")
-	if m.job == "save-network" {
-		help = m.tr("wizard.network.saving")
-	} else if w.networkOpen {
-		help = m.tr("wizard.network.help")
-		if ansi.StringWidth(help) > innerW {
-			help = m.tr("wizard.network.help_compact")
-		}
-	} else if m.busy {
-		help = m.tr("wizard.busy_help")
-	}
-	surface.put(modalBodyInset, boxH-2, helpText(cellCrop(help, innerW), modalBackground, false))
+	hits = append(hits, surface.putBlock(modalBodyInset, footerY, footer)...)
 	if len(doc.lines) > bodyH {
 		surface.put(boxW-modalBodyInset, bodyY+bodyH-1, themed("↕", info, modalBackground, false))
 	}
@@ -649,9 +628,8 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 
 func (m *Model) wizardFooter(buttons []wizardButton, width int) dashboardBlock {
 	w := &m.wizard
-	labels := make([]string, len(buttons))
-	rightWidth := 0
-	for i, b := range buttons {
+	var actions []footerButton
+	for _, b := range buttons {
 		kind := buttonSecondary
 		switch b.ID {
 		case "confirm-removal":
@@ -671,41 +649,9 @@ func (m *Model) wizardFooter(buttons []wizardButton, width int) dashboardBlock {
 			}
 		}
 		blocked := m.wizardControlDisabled(b.ID)
-		labels[i] = cellCrop(renderButton(b.Label, buttonOptions{
-			Kind: kind, Surface: modalBackground, Focused: w.focus == b.ID, Hovered: m.hover == b.ID,
-			Disabled: blocked && !m.busy, Busy: blocked && m.busy, Plain: m.buttonPlain(),
-		}), width)
-		if i > 0 {
-			rightWidth += ansi.StringWidth(labels[i])
-		}
+		action := m.modalButton(b.ID, b.Label, kind, w.focus)
+		action.options.Disabled, action.options.Busy = blocked && !m.busy, blocked && m.busy
+		actions = append(actions, action)
 	}
-	var block dashboardBlock
-	line := ""
-	for i, b := range buttons {
-		label := labels[i]
-		bw, x := ansi.StringWidth(label), ansi.StringWidth(line)
-		// Keep the network dialog's Test and Save together on the right.
-		// If even that group wraps, each remaining action ends its own row.
-		split := (w.networkOpen || w.step == stepRemoveCore) && i > 0
-		if x > 0 && (x+bw > width || (split && i == 1 && x+rightWidth > width)) {
-			block.lines = append(block.lines, cellPad(line, width))
-			line, x = "", 0
-		}
-		if split {
-			groupWidth := rightWidth
-			if groupWidth > width {
-				groupWidth = bw
-			}
-			padding := max(0, width-groupWidth-x)
-			line += strings.Repeat(" ", padding)
-			x += padding
-			rightWidth -= bw
-		}
-		if !m.wizardControlDisabled(b.ID) {
-			block.targets = append(block.targets, hitRegion{ID: b.ID, X: x, Y: len(block.lines), W: bw, H: 1})
-		}
-		line += label
-	}
-	block.lines = append(block.lines, cellPad(line, width))
-	return block
+	return renderFooterButtons(width, actions...)
 }

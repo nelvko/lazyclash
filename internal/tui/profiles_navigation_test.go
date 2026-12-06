@@ -170,7 +170,7 @@ func TestProfileToolbarDownEntersFirstCard(t *testing.T) {
 }
 
 func TestProfileGridIgnoresGlobalKeysInputsAndModals(t *testing.T) {
-	for _, message := range []tea.KeyPressMsg{key("q"), key("a"), special(tea.KeyEnter), special(tea.KeySpace), {Code: 'r', Mod: tea.ModCtrl}, key("?")} {
+	for _, message := range []tea.KeyPressMsg{key("q"), key("a"), special(tea.KeyEnter), special(tea.KeySpace), {Code: 'r', Mod: tea.ModCtrl}, ctrlT()} {
 		m := profileNavigationModel(160, 32)
 		if m.profileGridKey(message) || m.focus != "profile.0" {
 			t.Fatalf("grid captured unrelated shortcut %q", message.String())

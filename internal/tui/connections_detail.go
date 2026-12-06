@@ -176,11 +176,12 @@ func (m *Model) renderConnectionDetail(base string) (string, []hitRegion) {
 	v.SetWidth(inner)
 	v.SetHeight(h - 6)
 	v.SetContentLines(document)
-	button := func(id, label string, kind buttonKind) string {
-		return renderButton(label, buttonOptions{Kind: kind, Surface: inspectorBackground, Compact: true,
-			Focused: m.focus == id, Hovered: m.hover == id, Plain: m.buttonPlain()})
+	button := func(id, label string, kind buttonKind) footerButton {
+		return footerButton{id, label, buttonOptions{Kind: kind, Surface: inspectorBackground, Compact: true,
+			Focused: m.focus == id, Hovered: m.hover == id, Plain: m.buttonPlain()}}
 	}
-	closeButton := button("conn.back", "×", buttonIcon)
+	back := button("conn.back", "×", buttonIcon)
+	closeButton := renderButton(back.label, back.options)
 	closeWidth := ansi.StringWidth(closeButton)
 	heading := cellPad(m.tr("connections.details"), inner-closeWidth) + closeButton
 	surface.put(modalPaddingX, 1, heading)
@@ -198,12 +199,12 @@ func (m *Model) renderConnectionDetail(base string) (string, []hitRegion) {
 			arrow = "↕"
 		}
 	}
-	footerWidth := inner - ansi.StringWidth(arrow)
-	footer := ""
 	if m.canCloseDetail() {
-		footer = button("conn.close", m.tr("connections.close"), buttonDanger)
-		hits = append(hits, surface.screen(hitRegion{ID: "conn.close", X: modalPaddingX, Y: h - 2, W: min(footerWidth, ansi.StringWidth(footer)), H: 1}))
+		footer := renderFooterButtons(inner, button("conn.close", m.tr("connections.close"), buttonDanger))
+		hits = append(hits, surface.putBlock(modalPaddingX, h-2, footer)...)
 	}
-	surface.put(modalPaddingX, h-2, cellPad(footer, footerWidth)+themed(arrow, muted, inspectorBackground, false))
+	if arrow != "" {
+		surface.put(w-modalPaddingX-1, h-3, themed(arrow, muted, inspectorBackground, false))
+	}
 	return surface.render(base), hits
 }

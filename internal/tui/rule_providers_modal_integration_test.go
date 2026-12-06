@@ -30,7 +30,7 @@ func TestRulesProviderModalOwnsInputAndRestoresUnderlyingList(t *testing.T) {
 	if !m.providers.open || !m.dashboardOptions().Dim || m.scroll != scroll {
 		t.Fatal("opening modal moved or failed to dim its underlying list")
 	}
-	for _, input := range []tea.KeyPressMsg{key("1"), key("2"), key("r"), key("?"), key("？"), special(tea.KeyLeft)} {
+	for _, input := range []tea.KeyPressMsg{key("1"), key("2"), key("r"), ctrlT(), key("?"), key("？"), special(tea.KeyLeft)} {
 		m, _ = update(m, input)
 	}
 	m, _ = click(m, backgroundNavigation)

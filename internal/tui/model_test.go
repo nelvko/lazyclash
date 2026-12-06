@@ -572,8 +572,8 @@ func ready(b *fakeBackend) Model {
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	// Most tests begin after the initial observation. Keep their backend call
 	// counts independent; startup tests drive the actual CheckUpdate command.
-	if m.wizard.inline && m.job == "check-update" {
-		m.abortLookup()
+	if m.inlineVersionCtx != nil {
+		m.stopInlineVersionCheck()
 		m.wizard.updateCheck = app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateNotInstalled, CheckedAt: time.Now()}
 		m.message = ""
 		m.layout()
@@ -657,7 +657,7 @@ func TestInitialOverviewAndExplicitInstallFlow(t *testing.T) {
 	if m.page != "overview" || m.wizard.open || m.wizard.networkOpen {
 		t.Fatal("startup must leave the dashboard browsable")
 	}
-	for _, label := range []string{"Core Status", "Not installed", "v1.19.33 (Stable)", "Download and install"} {
+	for _, label := range []string{"Mihomo core", "Not installed", "Stable · v1.19.33", "Download and install"} {
 		if !strings.Contains(ansi.Strip(m.View().Content), label) {
 			t.Fatalf("missing %s", label)
 		}

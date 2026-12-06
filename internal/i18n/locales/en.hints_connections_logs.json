@@ -1,4 +1,5 @@
 {
+  "navigation.logs.wrap": "v Wrap",
   "navigation.connections.searching": "Enter Results · Esc End search · Tab Controls",
   "navigation.connections.confirming": "%s · y Confirm · Tab Choose · Esc Cancel",
   "navigation.connections.action.cancel": "Enter Cancel",
@@ -46,7 +47,7 @@
   "navigation.logs.resume": "f Resume",
   "navigation.logs.space.pause": "Space Pause",
   "navigation.logs.space.resume": "Space Resume",
-  "navigation.logs.controls": "l Choose level · v Wrap · Tab Controls · Esc Navigation",
+  "navigation.logs.controls": "l Choose level · Tab Controls · Esc Navigation",
   "navigation.connections.action.case": "Enter Toggle match case",
   "navigation.connections.action.word": "Enter Toggle whole word",
   "navigation.connections.action.regex": "Enter Toggle regular expression"

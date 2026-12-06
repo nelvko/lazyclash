@@ -1,4 +1,5 @@
 {
-  "tooltip.shortcut": "F1 说明",
+  "tooltip.shortcut": "? 说明",
+  "tooltip.editShortcut": "F1 说明",
   "tooltip.dismiss": "Esc 关闭说明"
 }

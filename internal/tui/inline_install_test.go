@@ -59,7 +59,7 @@ func TestInlineStartupChecksOnceAndPreservesLateNavigation(t *testing.T) {
 				}
 				m, cmd = update(m, key("1"))
 			}
-			if !m.wizard.inline || m.wizard.open || !m.busy || m.job != "check-update" || m.inlineCanInstall() {
+			if !m.wizard.inline || m.wizard.open || m.busy || m.inlineVersionCtx == nil || m.inlineCanInstall() {
 				t.Fatal("initial inline state did not perform only a read-only version check")
 			}
 			if !leaveBefore && m.focus != "setup.install" {
@@ -105,10 +105,10 @@ func TestInlineCheckFailureDisablesInstallAndRetriesInPlace(t *testing.T) {
 func TestInlineFailureFocusPreservesOptionsAndRevealsLocalInput(t *testing.T) {
 	t.Run("selected-options", func(t *testing.T) {
 		m := ready(&fakeBackend{})
-		m.newJob("check-update")
-		m.wizard.more, m.focus = true, "setup.more"
-		m, _ = update(m, wizardMsg{id: m.id, kind: "install-check", err: errors.New("check failed")})
-		if m.focus != "setup.more" {
+		m.checkInstallVersion()
+		m.focus = "setup.version"
+		m, _ = update(m, inlineVersionMsg{ctx: m.inlineVersionCtx, err: errors.New("check failed")})
+		if m.focus != "setup.version" {
 			t.Fatal("failed background check took focus from the chosen options")
 		}
 	})
@@ -118,21 +118,20 @@ func TestInlineFailureFocusPreservesOptionsAndRevealsLocalInput(t *testing.T) {
 		m.wizard.local.SetValue("/tmp/mihomo")
 		m, _ = activateWizard(m, "install")
 		m, _ = update(m, wizardMsg{id: m.id, kind: "prepare", err: errors.New("invalid executable")})
-		if m.busy || m.focus != "setup.local" || !m.wizard.more || !hasAction(m.targets, "setup.local") || !m.wizard.local.Focused() {
+		if m.busy || m.focus != "setup.local" || !hasAction(m.targets, "setup.local") || !m.wizard.local.Focused() {
 			t.Fatal("local preflight failure did not reveal its editable source")
 		}
 	})
 }
 
-func TestInlineFailedCheckMoreOptionsHaveUniqueKeyboardTargets(t *testing.T) {
+func TestInlineFailedCheckHasUniqueKeyboardTargets(t *testing.T) {
 	m := New(t.Context(), &fakeBackend{}, "en")
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	m, _ = update(m, wizardMsg{id: m.id, kind: "install-check", err: errors.New("fixture check failed")})
-	m, _ = activateWizard(m, "more")
+	m, _ = update(m, inlineVersionMsg{ctx: m.inlineVersionCtx, err: errors.New("fixture check failed")})
 	seen := make(map[string]bool)
 	for _, target := range m.contentTargets() {
 		if seen[target.ID] {
-			t.Fatalf("expanded failed-check view repeats keyboard target %s", target.ID)
+			t.Fatalf("failed-check view repeats keyboard target %s", target.ID)
 		}
 		seen[target.ID] = true
 	}
@@ -164,7 +163,7 @@ func TestInlineFailedBackgroundCheckEntersRetryFromNavigation(t *testing.T) {
 			}
 			// At the default compact size Escape focuses the menu. Enter first
 			// opens that navigation group; the next Enter enters its content.
-			m, _ = update(m, wizardMsg{id: m.id, kind: "install-check", err: errors.New("fixture check failed")})
+			m, _ = update(m, inlineVersionMsg{ctx: m.inlineVersionCtx, err: errors.New("fixture check failed")})
 			if m.focus != "menu" && m.focus != "nav.overview" {
 				t.Fatal("background check failure took focus from navigation")
 			}
@@ -177,10 +176,10 @@ func TestInlineFailedBackgroundCheckEntersRetryFromNavigation(t *testing.T) {
 				t.Fatal("returning to content focused disabled Install or activated Retry")
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if !m.busy || m.job != "check-update" || m.id == id {
+			if m.busy || m.inlineVersionCtx == nil || m.id != id {
 				t.Fatal("focused Retry did not perform an explicit new check")
 			}
-			m.abortLookup()
+			m.stopInlineVersionCheck()
 		})
 	}
 }
@@ -190,14 +189,17 @@ func TestInlinePendingQueryDoesNotTrapAlternativeSetupShortcuts(t *testing.T) {
 		t.Run(shortcut, func(t *testing.T) {
 			m := New(t.Context(), &fakeBackend{}, "en")
 			m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-			previous, ctx := m.id, m.opCtx
+			ctx := m.inlineVersionCtx
 			m, _ = update(m, key(shortcut))
-			if ctx.Err() == nil || m.id == previous || m.wizard.installRequested {
-				t.Fatal("alternative setup retained the pending query or installation authorization")
+			interrupted := shortcut == "b" || shortcut == "n"
+			if (ctx.Err() != nil) != interrupted || m.wizard.installRequested {
+				t.Fatal("the alternative setup action interrupted the wrong query or retained installation authorization")
 			}
-			m, _ = update(m, wizardMsg{id: previous, kind: "install-check", updateCheck: app.CoreUpdateCheck{LatestVersion: "stale"}})
-			if m.wizard.updateCheck.LatestVersion == "stale" {
-				t.Fatal("cancelled query replaced the alternative setup state")
+			if interrupted {
+				m, _ = update(m, inlineVersionMsg{ctx: ctx, check: app.CoreUpdateCheck{LatestVersion: "stale"}})
+				if m.wizard.updateCheck.LatestVersion == "stale" {
+					t.Fatal("cancelled query replaced the alternative setup state")
+				}
 			}
 			switch shortcut {
 			case "a":
@@ -213,10 +215,10 @@ func TestInlinePendingQueryDoesNotTrapAlternativeSetupShortcuts(t *testing.T) {
 					t.Fatal("pending query swallowed the local executable shortcut")
 				}
 			case "i":
-				if !m.busy || m.job != "check-update" || m.wizard.open {
-					t.Fatal("explicit install shortcut did not restart only the inline check")
+				if m.busy || m.inlineVersionCtx != ctx || m.wizard.open {
+					t.Fatal("explicit install shortcut did not preserve the inline check")
 				}
-				m.abortLookup()
+				m.stopInlineVersionCheck()
 			}
 		})
 	}
@@ -313,7 +315,7 @@ func TestInlineActionOrderMatchesTabTraversal(t *testing.T) {
 		step                wizardStep
 		err                 string
 	}{
-		{"install", "setup.more", "setup.install", stepVersion, ""},
+		{"install", "setup.method", "setup.install", stepVersion, ""},
 		{"replace", "setup.back", "setup.install", stepConfirm, ""},
 		{"failure route", "setup.done", "setup.job-route", stepResult, "offline"},
 		{"failure retry", "setup.job-route", "setup.retry", stepResult, "offline"},
@@ -339,7 +341,7 @@ func TestInlineActionOrderMatchesTabTraversal(t *testing.T) {
 	}
 }
 
-func TestExpandedInstallOptionsFollowFormRows(t *testing.T) {
+func TestInlineInstallControlsFollowVisualTabOrder(t *testing.T) {
 	for _, language := range []string{"en", "zh-Hans"} {
 		for _, width := range []int{48, 80, 160} {
 			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
@@ -347,9 +349,13 @@ func TestExpandedInstallOptionsFollowFormRows(t *testing.T) {
 				m.locale = i18n.New(language)
 				m.width, m.height = width, 45
 				m.layout()
-				m, _ = click(m, findTarget(t, m, "setup.more"))
+				m, _ = click(m, findTarget(t, m, "setup.version"))
+				if !m.menu.dropdownOpen("setup.version") {
+					t.Fatal("initial source selector is not clickable")
+				}
+				m, _ = update(m, special(tea.KeyEscape))
 
-				chain := []string{"setup.version", "setup.method", "setup.more", "setup.install"}
+				chain := []string{"setup.version", "setup.method", "setup.install"}
 				for i, id := range chain {
 					if m.focus != id {
 						t.Fatalf("Tab reached %s, want %s", m.focus, id)
@@ -365,11 +371,11 @@ func TestExpandedInstallOptionsFollowFormRows(t *testing.T) {
 					}
 				}
 
-				version := findTarget(t, m, "setup.version")
-				network := findTarget(t, m, "setup.method")
-				more := findTarget(t, m, "setup.more")
-				if version.Y >= network.Y || network.Y >= more.Y || version.X != network.X || version.W != network.W {
-					t.Fatalf("selectors and actions do not follow the parameter grid: %+v %+v %+v", version, network, more)
+				for i := 1; i < len(chain); i++ {
+					left, right := findTarget(t, m, chain[i-1]), findTarget(t, m, chain[i])
+					if right.Y < left.Y || right.Y == left.Y && right.X < left.X+left.W {
+						t.Fatalf("Tab order differs from placement: %+v then %+v", left, right)
+					}
 				}
 			})
 		}
@@ -380,7 +386,6 @@ func TestInstallOptionSelectionPreservesDraftAndCurrentChoice(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.width, m.height = 160, 45
 	m.layout()
-	m, _ = click(m, findTarget(t, m, "setup.more"))
 	m, _ = click(m, findTarget(t, m, "setup.version"))
 	m, _ = update(m, special(tea.KeyDown))
 	if !m.menu.dropdownOpen("setup.version") || m.wizard.specific || m.busy {
@@ -437,7 +442,6 @@ func TestLocalInstallRequiresAbsolutePath(t *testing.T) {
 
 func TestInlineInputsOwnPrintableKeysAndPreserveDraftAcrossPages(t *testing.T) {
 	m := ready(&fakeBackend{})
-	m, _ = activateWizard(m, "more")
 	m, _ = activateWizard(m, "version")
 	m, _ = update(m, special(tea.KeyDown))
 	m, _ = update(m, special(tea.KeyEnter))
@@ -450,7 +454,7 @@ func TestInlineInputsOwnPrintableKeysAndPreserveDraftAcrossPages(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, key("7"))
 	m, _ = update(m, key("1"))
-	if m.wizard.version.Value() != "q1234567" || !m.wizard.more || !m.wizard.specific {
+	if m.wizard.version.Value() != "q1234567" || !m.wizard.specific {
 		t.Fatal("page navigation lost inline input state")
 	}
 }
@@ -529,7 +533,7 @@ func TestDownloadEditorResumesInterruptedVersionQueryWithCommittedRoute(t *testi
 			} else {
 				m, resumed = update(m, special(tea.KeyEscape))
 			}
-			if m.wizard.networkOpen || m.job != "check-update" || m.wizard.installRequested || m.wizard.cfg != want {
+			if m.wizard.networkOpen || m.busy || m.inlineVersionCtx == nil || m.wizard.installRequested || m.wizard.cfg != want {
 				t.Fatal("leaving the download editor failed to resume the read-only version query")
 			}
 			m, _ = update(m, inlineOperationMsg(t, resumed))
@@ -548,7 +552,7 @@ func TestDownloadEditorResumesInterruptedVersionQueryWithCommittedRoute(t *testi
 	}
 }
 
-func TestInstallerCanTestAuthenticatedProxyWithoutExposingOrSavingCredentials(t *testing.T) {
+func TestInstallerDisplaysAuthenticatedProxyInEditorWithoutSavingCredentials(t *testing.T) {
 	const endpoint = "http://fixture-user:fixture-password@127.0.0.1:3128"
 	probes := 0
 	m := ready(&fakeBackend{
@@ -578,8 +582,9 @@ func TestInstallerCanTestAuthenticatedProxyWithoutExposingOrSavingCredentials(t 
 	if m.busy || !m.wizard.networkOpen || m.wizard.focus != "proxy-url" || m.wizard.proxy.Err == nil {
 		t.Fatal("credentials should prevent saving and focus the editable proxy address")
 	}
-	if strings.Contains(m.screen, "fixture-user") || strings.Contains(m.screen, "fixture-password") {
-		t.Fatal("the editor or probe diagnostics exposed the proxy credentials")
+	checkDownloadProxyFrame(t, m, endpoint)
+	if strings.Count(ansi.Strip(m.screen), "fixture-password") != 1 {
+		t.Fatal("probe diagnostics repeated the password outside the editor")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.wizard.proxy.Value() != "" || m.wizard.draft.ProxyURL != "" || m.wizard.cfg.Method != downloadnet.MethodDirect {
@@ -885,10 +890,9 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 	}
 }
 
-func TestInlineMoreOptionsRetainFocusAndRemoveHiddenFieldsFromTabOrder(t *testing.T) {
+func TestInlineSourceChangeRemovesHiddenFieldsFromTabOrder(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.width, m.height = 80, 24
-	m, _ = activateWizard(m, "more")
 	m, _ = activateWizard(m, "version")
 	m, _ = update(m, special(tea.KeyEnd))
 	m, _ = update(m, special(tea.KeyEnter))
@@ -899,31 +903,34 @@ func TestInlineMoreOptionsRetainFocusAndRemoveHiddenFieldsFromTabOrder(t *testin
 	if !hasAction(m.targets, "setup.local") || hasAction(m.contentTargets(), "setup.method") {
 		t.Fatal("local source did not reveal its input or retained irrelevant remote version controls")
 	}
-	m, _ = activateWizard(m, "more")
-	if m.wizard.more || m.wizard.local.Focused() || m.focus != "setup.more" {
-		t.Fatal("collapsing options left focus in a hidden input")
+	m, _ = click(m, findTarget(t, m, "setup.version"))
+	m, _ = update(m, special(tea.KeyHome))
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.wizard.local.Focused() || m.focus != "setup.version" {
+		t.Fatal("switching to stable left focus in the hidden path input")
 	}
 	for _, target := range m.focusTargets() {
-		if target.ID == "setup.local" || target.ID == "setup.version-input" || target.ID == "content" {
-			t.Fatal("collapsed inline options retained an inaccessible Tab stop")
+		if target.ID == "setup.local" || target.ID == "setup.version-input" {
+			t.Fatalf("stable mode retained a hidden Tab stop %s", target.ID)
 		}
 	}
-	m, _ = update(m, key("7"))
-	m, _ = update(m, key("1"))
-	if m.focus != "setup.more" || m.wizard.local.Value() != "x" {
-		t.Fatal("returning to Overview lost the collapsed options focus or draft")
+	m, _ = click(m, findTarget(t, m, "setup.version"))
+	m, _ = update(m, special(tea.KeyEnd))
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.focus != "setup.local" || m.wizard.local.Value() != "x" {
+		t.Fatal("returning to the local source lost the path draft or focus")
 	}
 }
 
 func TestInlinePresentationRetainsSidebarAndFitsTerminal(t *testing.T) {
 	for _, language := range []string{"en", "zh-Hans"} {
 		for _, size := range [][2]int{{216, 55}, {160, 45}, {120, 32}, {80, 24}, {60, 20}, {120, 18}, {30, 12}, {24, 8}, {20, 7}} {
-			for _, state := range []string{"initial", "more", "progress", "success", "failure"} {
+			for _, state := range []string{"initial", "local", "progress", "success", "failure"} {
 				t.Run(fmt.Sprintf("%s/%v/%s", language, size, state), func(t *testing.T) {
 					m := ready(&fakeBackend{})
 					m.locale = i18n.New(language)
 					m.width, m.height = size[0], size[1]
-					m.wizard.more = state == "more"
+					m.wizard.localMode = state == "local"
 					switch state {
 					case "progress":
 						m.busy, m.job, m.wizard.step = true, "install", stepInstalling
@@ -953,8 +960,8 @@ func TestInlinePresentationRetainsSidebarAndFitsTerminal(t *testing.T) {
 					if state == "initial" && size[0] >= 60 && size[1] >= 18 && !hasAction(m.targets, "setup.install") {
 						t.Fatal("primary installation action is below the initial fold")
 					}
-					if state == "initial" && hasAction(m.contentTargets(), "setup.version") {
-						t.Fatal("advanced options were not collapsed")
+					if state == "initial" && size[0] >= 60 && size[1] >= 18 && !hasAction(m.contentTargets(), "setup.version") {
+						t.Fatal("initial source selector is missing")
 					}
 				})
 			}
@@ -970,16 +977,17 @@ func TestInlineInstallTextUsesAvailableWidthAndControlsStayCompact(t *testing.T)
 		t.Run(fmt.Sprint(tc.width), func(t *testing.T) {
 			m := ready(&fakeBackend{})
 			m.width, m.height = tc.width, 55
-			m.wizard.more, m.wizard.localMode = true, true
+			m.wizard.localMode = true
 			m.wizard.local.SetValue("/tmp/mihomo")
 			m.layout()
 			input := findTarget(t, m, "setup.local")
 			install := findTarget(t, m, "setup.install")
-			more := findTarget(t, m, "setup.more")
-			localChoice := findTarget(t, m, "setup.version")
-			if input.X != localChoice.X || input.W > min(47, tc.textWidth) ||
-				localChoice.Y >= input.Y || more.Y <= input.Y || install.Y < more.Y {
-				t.Fatalf("local input %+v does not fit its value column %+v below disclosure %+v and install %+v", input, localChoice, more, install)
+			source := findTarget(t, m, "setup.version")
+			if tc.width == 160 && (input.Y != source.Y || install.Y != source.Y || input.X < source.X+source.W || install.X < input.X+input.W) {
+				t.Fatalf("local controls should share a wide row: %+v %+v %+v", source, input, install)
+			}
+			if tc.width == 48 && (input.Y <= source.Y || install.Y <= input.Y) {
+				t.Fatalf("local controls should stack on a narrow screen: %+v %+v %+v", source, input, install)
 			}
 
 			// An unbroken path or diagnostic can use the complete row. Check

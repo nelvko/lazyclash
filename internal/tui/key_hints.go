@@ -5,8 +5,11 @@ import (
 	"errors"
 	"time"
 
+	bubbleskey "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 )
+
+var toggleKeyHintsKey = bubbleskey.NewBinding(bubbleskey.WithKeys("ctrl+t"), bubbleskey.WithHelp("Ctrl+T", ""))
 
 type keyHintsState struct {
 	hidden, pending bool

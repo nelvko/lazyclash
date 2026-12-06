@@ -28,11 +28,17 @@ func (m *Model) openNetwork() {
 		}
 		m.abortLookup()
 	}
+	if m.inlineVersionCtx != nil {
+		m.stopInlineVersionCheck()
+		w.resumeVersionCheck = true
+	}
 	w.installRequested = false
 	w.networkOpen = true
 	w.returnFocus, w.returnErr, w.returnFailed = w.focus, w.err, w.failedKind
 	w.prefix.Placeholder = m.tr("wizard.network.prefix_placeholder")
-	w.resetDownloadDraft()
+	if !(w.inline && w.step == stepVersion && m.page == "overview") {
+		w.resetDownloadDraft()
+	}
 	w.focus, w.scroll, w.reveal = "method-"+w.draft.Method, 0, true
 	w.previewURL, w.failedKind = false, ""
 	m.draftChanged()
@@ -42,14 +48,46 @@ func (w *wizardState) resetDownloadDraft() {
 	w.draft = w.cfg.Normalized()
 	w.prefix.SetValue(w.draft.Prefix)
 	w.proxy.SetValue(w.draft.ProxyURL)
-	w.maskProxyCredentials()
 }
 
-func (w *wizardState) maskProxyCredentials() {
-	w.proxy.EchoMode = textinput.EchoNormal
-	if strings.Contains(w.draft.ProxyURL, "@") {
-		w.proxy.EchoMode = textinput.EchoPassword
+func (w *wizardState) downloadField(id string) *textinput.Model {
+	switch {
+	case id == "prefix" && w.draft.Method == downloadnet.MethodAccelerated:
+		return &w.prefix
+	case id == "proxy-url" && w.draft.Method == downloadnet.MethodProxy:
+		return &w.proxy
 	}
+	return nil
+}
+
+func (m *Model) inlineDownloadRoute() downloadnet.Config {
+	w := &m.wizard
+	if w.draft.Method == "" {
+		return w.cfg.Normalized()
+	}
+	return w.cfg.WithRoute(w.draft)
+}
+
+func (m *Model) inlineRouteChanged() bool {
+	return m.inlineDownloadRoute() != m.wizard.cfg.Normalized()
+}
+
+func (m *Model) focusInlineAddress(id string) tea.Cmd {
+	m.wizard.focus, m.focus = id, "setup."+id
+	m.revealContentFocus()
+	return m.wizard.downloadField(id).Focus()
+}
+
+func (m *Model) saveInlineRoute() tea.Cmd {
+	cmd := m.saveNetwork()
+	if m.wizard.err != "" {
+		m.wizard.failedKind = "save-network"
+		if field := m.wizard.downloadField(m.wizard.focus); field != nil {
+			m.focus = "setup." + m.wizard.focus
+			m.revealContentFocus()
+		}
+	}
+	return cmd
 }
 
 func (m *Model) downloadMethods() []string {
@@ -131,6 +169,11 @@ func (m *Model) activateDownloadControl(id string) tea.Cmd {
 }
 
 func (m *Model) draftChanged() {
+	// The automatic version check uses the saved route. A result from that
+	// route must not replace feedback or focus while editing its replacement.
+	if m.inlineVersionCtx != nil && m.inlineRouteChanged() {
+		m.stopInlineVersionCheck()
+	}
 	if m.job == "network" {
 		m.abortLookup()
 	}
@@ -184,6 +227,11 @@ func (m *Model) closeNetwork() tea.Cmd {
 	w.networkOpen = false
 	w.resetDownloadDraft()
 	w.err, w.failedKind = w.returnErr, w.returnFailed
+	// Closing the editor restores the saved route. Drop any validation error
+	// that belonged to the discarded inline address.
+	if w.inline && w.failedKind == "save-network" {
+		w.err, w.failedKind = "", ""
+	}
 	w.focus, w.scroll, w.reveal = w.returnFocus, 0, true
 	if m.page == "settings" && m.focus == "network" {
 		m.revealContentFocus()

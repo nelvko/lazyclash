@@ -440,19 +440,19 @@ class Terminal:
         self.wait("Download and install")
         self.key(b"1")  # Explicitly enter Overview content from navigation.
         self.key(b"b")
-        self.wait("Absolute path")
+        self.wait("Absolute executable path")
         self.key(os.fsencode(source))
         # Typing a long path produces multiple incremental frames. Waiting for
         # its visible suffix and draining them prevents later Tab checks from
         # inspecting old input frames, especially with notifications present.
         self.wait(os.fsdecode(source)[-16:])
         self.settle()
-        # The local source shortcut opens the inline options. Follow real Tab
+        # The local source shortcut focuses the path input. Follow real Tab
         # navigation so the viewport reveals the focused installation action.
         for _ in range(16):
             self.key(b"\t")
             self.settle()
-            if re.search(r"›\s*(?:\[\s*)?Install local core(?:\s*\])?(?=\s{2,}|$)", self.screen.text(), re.MULTILINE):
+            if re.search(r"›\s*(?:\[\s*)?Install from file(?:\s*\])?(?=\s{2,}|$)", self.screen.text(), re.MULTILINE):
                 return
         raise AssertionError("Local installation action is not keyboard accessible\n" + self.screen.text())
 

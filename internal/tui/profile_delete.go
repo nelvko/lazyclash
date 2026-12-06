@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -44,7 +43,7 @@ func (m *Model) renderReplacementMenu() {
 	for _, hit := range m.targets {
 		if hit.ID == deleteChoice {
 			m.menu.setAnchor(hit)
-			m.screen = m.renderMenu(m.screen, m.height)
+			m.screen = m.renderMenu(m.screen, m.modalHeight())
 			return
 		}
 	}
@@ -61,6 +60,11 @@ func (m *Model) profileDeleteMouse(id string) tea.Cmd {
 
 func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 	if m.busy || m.quitting {
+		return nil
+	}
+	if k.String() == "esc" {
+		m.closeProfileForm()
+		m.message, m.failure = "", ""
 		return nil
 	}
 	_, targets := m.renderProfileDeleteForm("")
@@ -104,8 +108,8 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *Model) renderProfileDeleteForm(base string) (string, []hitRegion) {
 	width := min(inputFieldMaxWidth+2*modalPaddingX, m.width)
-	if width < 24 || m.height < 7 {
-		return m.renderModalNotice(m.tr("profiles.enlarge"))
+	if width < 24 || m.modalHeight() < 6 {
+		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 
 	inner := width - 2*modalPaddingX
@@ -139,46 +143,27 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []hitRegion) {
 	}
 	title := m.tr("profiles.delete_title", clean(m.profileInfo(m.name).Name))
 	lines := strings.Split(wrapText(hint, inner), "\n")
-	var buttons dashboardBlock
-	buttons.lines = []string{""}
-	for _, b := range []struct {
-		id, label string
-		kind      buttonKind
-		enabled   bool
-	}{
-		{deleteCancel, m.tr("profiles.create_cancel"), buttonSecondary, true},
-		{deleteConfirm, confirm, buttonDangerConfirm, valid},
-	} {
-		enabled := b.enabled && !m.busy && !m.quitting
-		value := renderButton(b.label, buttonOptions{Kind: b.kind, Surface: modalBackground, Focused: m.profilesUI.deleteFocus == b.id, Hovered: m.hover == b.id, Disabled: !enabled, Plain: m.buttonPlain()})
-		row := len(buttons.lines) - 1
-		x := ansi.StringWidth(buttons.lines[row])
-		if x > 0 && x+ansi.StringWidth(value) > inner {
-			buttons.lines = append(buttons.lines, "")
-			row++
-			x = 0
-		}
-		if enabled {
-			buttons.targets = append(buttons.targets, hitRegion{ID: b.id, X: x, Y: row, W: min(inner, ansi.StringWidth(value)), H: 1})
-		}
-		buttons.lines[row] += cellCrop(value, inner)
-	}
-	height := min(9, m.height)
+	cancel := m.modalButton(deleteCancel, m.tr("profiles.create_cancel"), buttonSecondary, m.profilesUI.deleteFocus)
+	remove := m.modalButton(deleteConfirm, confirm, buttonDangerConfirm, m.profilesUI.deleteFocus)
+	cancel.options.Disabled = m.busy || m.quitting
+	remove.options.Disabled = !valid || cancel.options.Disabled
+	buttons := renderFooterButtons(inner, cancel, remove)
+	height := min(8, m.modalHeight())
 	if active {
-		height = 5 + len(lines) + len(buttons.lines)
+		height = 4 + len(lines) + len(buttons.lines)
 		if len(choice.Items) > 0 {
 			height++
 		}
 		// An active deletion changes routing. Its consequences must fit before
 		// confirmation is offered, including when a terminal is resized.
-		if height > m.height {
-			return m.renderModalNotice(m.tr("profiles.enlarge"))
+		if height > m.modalHeight() {
+			return m.renderModalNotice(m.resizeDialogMessage())
 		}
 	}
 	surface := m.newModalSurface(width, height)
 	put := func(row int, value string) { surface.put(modalPaddingX, row, cellCrop(value, inner)) }
 	put(1, themed(cellCrop(title, inner), text, modalBackground, false))
-	buttonRow := height - 2 - len(buttons.lines)
+	buttonRow := height - 1 - len(buttons.lines)
 	for i, line := range lines {
 		if 2+i >= buttonRow {
 			break
@@ -197,14 +182,6 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []hitRegion) {
 			hits = append(hits, surface.screen(hit))
 		}
 	}
-	for i, line := range buttons.lines {
-		put(buttonRow+i, line)
-	}
-	for _, hit := range buttons.targets {
-		hit.X += modalPaddingX
-		hit.Y += buttonRow
-		hits = append(hits, surface.screen(hit))
-	}
-	put(height-2, themed(cellCrop(m.profileDeleteContextHelp(), inner), muted, modalBackground, false))
+	hits = append(hits, surface.putBlock(modalPaddingX, buttonRow, buttons)...)
 	return surface.render(base), hits
 }

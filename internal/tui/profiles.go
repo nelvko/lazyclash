@@ -415,10 +415,6 @@ func (m *Model) profileNotification(operation, label, name string) notificationO
 	}
 }
 
-func (m *Model) profileEditForm() bool {
-	return m.form == "profile-overrides" || m.form == "profile-delete"
-}
-
 func (m *Model) openProfileEdit(form, name string) tea.Cmd {
 	m.form, m.name = form, name
 	m.failure = ""
@@ -429,12 +425,11 @@ func (m *Model) openProfileEdit(form, name string) tea.Cmd {
 	if form == "profile-overrides" {
 		m.input.Placeholder = m.tr("profiles.overrides_path")
 	}
-	m.input.Focus()
 	if form == "profile-delete" {
 		m.prepareProfileDelete()
 		return nil
 	}
-	return textinput.Blink
+	return m.focusFormInput(formInputID)
 }
 
 func (m *Model) closeProfileForm() {
@@ -442,58 +437,6 @@ func (m *Model) closeProfileForm() {
 	m.profilesUI.deleteFocus, m.profilesUI.deleteReplacement, m.profilesUI.deleteCurrent = "", "", false
 	m.input.Reset()
 	m.input.Blur()
-}
-
-func (m *Model) profileFormKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
-	if !m.profileEditForm() {
-		return false, nil
-	}
-	if m.form == "profile-delete" {
-		if m.busy || m.quitting {
-			return true, nil
-		}
-		if k.String() != "esc" {
-			return true, m.profileDeleteKey(k)
-		}
-	}
-	switch k.String() {
-	case "esc":
-		m.closeProfileForm()
-		m.message, m.failure = "", ""
-		return true, nil
-	case "enter":
-		value := strings.TrimSpace(m.input.Value())
-		if value == "" {
-			m.failure = m.tr("profiles.value_required")
-			return true, nil
-		}
-		form, name := m.form, m.name
-		if m.pathForm() {
-			var err error
-			value, err = resolveLocalPath(value)
-			if err != nil {
-				m.failure = m.localizeError(err)
-				return true, nil
-			}
-		}
-		switch form {
-		case "profile-overrides":
-			return true, m.begin(m.tr("profiles.importing_overrides"), m.tr("profiles.overrides_saved"), func(ctx context.Context) error {
-				raw, err := readProfileOverrides(value)
-				if err != nil {
-					return err
-				}
-				return m.backend.SetProfileOverrides(ctx, name, raw)
-			}, m.profileNotification("overrides", m.tr("profiles.overrides"), name))
-		}
-	}
-	var cmd tea.Cmd
-	before := m.input.Value()
-	m.input, cmd = m.input.Update(k)
-	if before != m.input.Value() {
-		m.failure = ""
-	}
-	return true, cmd
 }
 
 func (m *Model) profileDeleteSetFocus(id string) tea.Cmd {
@@ -529,16 +472,9 @@ func (m *Model) renderProfileForm(base string) (string, []hitRegion) {
 	if m.form == "profile-delete" {
 		return m.renderProfileDeleteForm(base)
 	}
-	limit := inputFieldMaxWidth
-	if m.pathForm() {
-		limit = inputImportMaxWidth
-	}
-	boxW, boxH := min(limit+2*modalPaddingX, m.width), min(12, m.height)
-	if m.pathForm() {
-		boxH = min(18, m.height)
-	}
-	if boxW < 24 || boxH < 7 {
-		return m.renderModalNotice(m.tr("profiles.enlarge"))
+	boxW, boxH := min(inputImportMaxWidth+2*modalPaddingX, m.width), min(18, m.modalHeight())
+	if boxW < 24 || boxH < 6 {
+		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	title, label, hint := m.tr("profiles.add_subscription"), m.tr("profiles.source_label"), m.tr("profiles.source_hint")
 	if m.form == "profile-overrides" {
@@ -558,42 +494,34 @@ func (m *Model) renderProfileForm(base string) (string, []hitRegion) {
 		put(2, themed(cellCrop(label, inner), muted, modalBackground, false))
 		inputRow = 3
 	}
-	field := m.formInputField(inner, false, m.hover)
-	for row, line := range field.lines {
-		put(inputRow+row, line)
+	footer := m.singleInputFooter(inner)
+	footerY := boxH - len(footer.lines) - 1
+	field := m.formInputField(inner, footerY-inputRow < 4, m.hover)
+	hits := surface.putBlock(modalPaddingX, inputRow, field)
+	bodyEnd := inputRow + len(field.lines)
+	lastRow := footerY - 1
+	if lastRow > bodyEnd {
+		surface.divider(lastRow)
+		lastRow--
 	}
-	footer := m.tr("profiles.form_footer")
-	if m.pathForm() {
-		completionRow := inputRow + len(field.lines) + 1
-		capacity := max(0, boxH-3-completionRow)
-		for row, line := range m.paths.view(inner, capacity, m.locale) {
-			put(completionRow+row, line)
+	if m.failure != "" && lastRow >= bodyEnd {
+		put(lastRow, themed(cellCrop(m.failure, inner), errorColor, modalBackground, false))
+		lastRow--
+	}
+	if m.input.Focused() {
+		for i, line := range m.paths.view(inner, lastRow-bodyEnd+1, m.locale) {
+			put(bodyEnd+i, line)
 		}
-		footer = m.tr("profiles.path_footer")
-		if boxW < 60 {
-			footer = m.tr("profiles.path_footer_short")
-		}
-		if boxW < 36 {
-			footer = m.tr("profiles.path_footer_tiny")
-		}
 	}
-	if m.failure != "" && inputRow+len(field.lines) < boxH-2 {
-		put(boxH-3, themed(cellCrop(m.failure, inner), errorColor, modalBackground, false))
-	}
-	put(boxH-2, themed(cellCrop(footer, inner), muted, modalBackground, false))
-	for i, hit := range field.targets {
-		hit.X += modalPaddingX
-		hit.Y += inputRow
-		field.targets[i] = surface.screen(hit)
-	}
-	return surface.render(base), field.targets
+	hits = append(hits, surface.putBlock(modalPaddingX, footerY, footer)...)
+	return surface.render(base), hits
 }
 
 func (m *Model) formInputField(width int, compact bool, hover string) dashboardBlock {
 	m.input = prepareInputField(m.input, inputFieldTextWidth(width, 0, true), modalBackground, m.failure != "")
 	return renderInputField(m.input, inputFieldOptions{
-		ID: "import-input", ClearID: "import-input.clear", Width: width, Surface: modalBackground, Compact: compact,
-		ClearHovered: hover == "import-input.clear", ClearFocused: m.focus == "import-input.clear",
+		ID: formInputID, ClearID: formClearID, Width: width, Surface: modalBackground, Compact: compact,
+		ClearHovered: hover == formClearID, ClearFocused: m.inputFocus == formClearID,
 		Focused: m.input.Focused(), Hovered: hover == "import-input", Invalid: m.failure != "", Disabled: m.busy || m.quitting,
 	})
 }

@@ -56,7 +56,7 @@ func TestTooltipHoverDelayAndKeyboardOwnership(t *testing.T) {
 	if tip.open != "" {
 		t.Fatal("leaving the icon kept a mouse tooltip open")
 	}
-	tip.key("f1", first.owner)
+	tip.key(special(tea.KeyF1), first.owner, false)
 	tip.motion(second.id(), image.Pt(4, 0))
 	stale = tip.generation
 	tip.motion(first.id(), image.Pt(0, 0))
@@ -70,7 +70,7 @@ func TestTooltipHoverDelayAndKeyboardOwnership(t *testing.T) {
 	if tip.keyboard || tip.open != second.id() {
 		t.Fatal("dwelling on another icon did not switch to its explanation")
 	}
-	tip.key("f1", first.owner)
+	tip.key(special(tea.KeyF1), first.owner, false)
 	if !tip.keyboard || tip.open != first.id() {
 		t.Fatal("keyboard did not take ownership of the focused control's tooltip")
 	}

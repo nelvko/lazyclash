@@ -11,7 +11,8 @@ import (
 )
 
 func TestTooltipSurfacePlacement(t *testing.T) {
-	m := Model{width: 20, height: 9, colorProfile: colorprofile.ANSI}
+	m := Model{width: 20, height: 11, colorProfile: colorprofile.ANSI}
+	area := hitRegion{X: 2, Y: 1, W: 16, H: 9}
 	m.screen = strings.TrimSuffix(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height), "\n")
 	for _, tc := range []struct {
 		name   string
@@ -19,18 +20,21 @@ func TestTooltipSurfacePlacement(t *testing.T) {
 		toast  hitRegion
 		want   hitRegion
 	}{
-		{"top left", hitRegion{W: 1, H: 1}, hitRegion{}, hitRegion{Y: 1, W: 8, H: 3}},
-		{"bottom right", hitRegion{X: 19, Y: 8, W: 1, H: 1}, hitRegion{}, hitRegion{X: 12, Y: 5, W: 8, H: 3}},
-		{"toast below", hitRegion{X: 5, Y: 4, W: 1, H: 1}, hitRegion{X: 3, Y: 6, W: 6, H: 1}, hitRegion{X: 5, Y: 1, W: 8, H: 3}},
+		{"center above wide control", hitRegion{X: 6, Y: 5, W: 6, H: 2}, hitRegion{}, hitRegion{X: 5, Y: 2, W: 8, H: 3}},
+		{"top left", hitRegion{X: 2, Y: 1, W: 1, H: 1}, hitRegion{}, hitRegion{X: 2, Y: 2, W: 8, H: 3}},
+		{"bottom right", hitRegion{X: 17, Y: 9, W: 1, H: 1}, hitRegion{}, hitRegion{X: 10, Y: 6, W: 8, H: 3}},
+		{"toast above overlaps centered box", hitRegion{X: 8, Y: 5, W: 1, H: 1}, hitRegion{X: 3, Y: 3, W: 2, H: 1}, hitRegion{X: 4, Y: 6, W: 8, H: 3}},
+		{"toast beside box", hitRegion{X: 8, Y: 5, W: 1, H: 1}, hitRegion{X: 12, Y: 3, W: 2, H: 1}, hitRegion{X: 4, Y: 2, W: 8, H: 3}},
+		{"toast below", hitRegion{X: 8, Y: 5, W: 1, H: 1}, hitRegion{X: 3, Y: 6, W: 6, H: 1}, hitRegion{X: 4, Y: 2, W: 8, H: 3}},
 		{"covered icon", hitRegion{X: 5, Y: 4, W: 1, H: 1}, hitRegion{X: 3, Y: 4, W: 6, H: 1}, hitRegion{}},
-		{"offscreen", hitRegion{X: 20, Y: 4, W: 1, H: 1}, hitRegion{}, hitRegion{}},
+		{"outside the body", hitRegion{X: 18, Y: 4, W: 1, H: 1}, hitRegion{}, hitRegion{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var notifications []notificationOverlay
 			if tc.toast.W > 0 {
 				notifications = []notificationOverlay{{Bounds: tc.toast}}
 			}
-			screen, bounds := m.renderTooltip("说明", tc.anchor, 0, m.height, notifications)
+			screen, bounds := m.renderTooltip("说明", tc.anchor, area, notifications)
 			if bounds != tc.want {
 				t.Fatalf("expected %+v, got %+v", tc.want, bounds)
 			}
@@ -72,7 +76,7 @@ func TestTooltipSurfacePlacementAtName(t *testing.T) {
 			if tc.toast.W > 0 {
 				notifications = []notificationOverlay{{Bounds: tc.toast}}
 			}
-			_, bounds := m.renderTooltip("说明", anchor, 2, 9, notifications)
+			_, bounds := m.renderTooltip("说明", anchor, hitRegion{Y: 2, W: m.width, H: 7}, notifications)
 			if bounds != tc.want {
 				t.Fatalf("expected %+v, got %+v", tc.want, bounds)
 			}
@@ -85,7 +89,7 @@ func TestTooltipSurfaceClipsBelowWhenTheNameCannotFitAbove(t *testing.T) {
 	m.screen = strings.TrimSuffix(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height), "\n")
 	anchor := hitRegion{X: 4, Y: 4, W: 5, H: 4, tip: tooltipBinding{textAnchor: image.Rect(2, 1, 5, 2), aboveRows: 2}}
 	content := strings.Repeat("香港", 15)
-	screen, bounds := m.renderTooltip(content, anchor, 0, 7, nil)
+	screen, bounds := m.renderTooltip(content, anchor, hitRegion{W: m.width, H: 7}, nil)
 	if bounds.Y != 6 || bounds.H != 1 || !strings.Contains(screen, "…") {
 		t.Fatalf("tooltip should use the single row below with a truncation marker: %+v", bounds)
 	}
@@ -108,14 +112,14 @@ func TestTooltipFrameMatchesTerminalPalette(t *testing.T) {
 			m := Model{width: 12, height: 7, colorProfile: tc.profile, noColor: tc.noColor}
 			row := themed(strings.Repeat(".", m.width), text, raised, false)
 			m.screen = strings.TrimSuffix(strings.Repeat(row+"\n", m.height), "\n")
-			// One row remains below this icon before the footer.
-			anchor := hitRegion{X: 10, Y: 4, W: 1, H: 1}
+			// Only a borderless tooltip fits in the single row above the icon.
+			anchor := hitRegion{X: 10, Y: 1, W: 1, H: 1}
 			var bounds hitRegion
-			m.screen, bounds = m.renderTooltip("说明", anchor, 0, m.height-1, nil)
-			want := hitRegion{X: 6, Y: 5, W: 6, H: 1}
+			m.screen, bounds = m.renderTooltip("说明", anchor, hitRegion{W: m.width, H: m.height - 1}, nil)
+			want := hitRegion{X: 6, Y: 0, W: 6, H: 1}
 			lines := []string{" 说明 "}
 			if tc.framed {
-				want = hitRegion{X: 4, Y: 1, W: 8, H: 3}
+				want = hitRegion{X: 4, Y: 2, W: 8, H: 3}
 				lines = []string{"┌──────┐", "│ 说明 │", "└──────┘"}
 			}
 			if bounds != want {
@@ -144,11 +148,14 @@ func TestTooltipFrameMatchesTerminalPalette(t *testing.T) {
 
 func TestTooltipSurfaceRewrapsStyledGraphemesOnResize(t *testing.T) {
 	content := "\x1b[1m甲乙👩‍💻e\u0301丙丁\x1b[0m"
-	m := Model{height: 8, colorProfile: colorprofile.TrueColor}
-	anchor := hitRegion{W: 1, H: 1}
+	m := Model{width: 32, height: 8, colorProfile: colorprofile.TrueColor}
+	anchor := hitRegion{X: 3, Y: 1, W: 1, H: 1}
 	for _, width := range []int{24, 10} {
-		m.width = width
-		screen, bounds := m.renderTooltip(content, anchor, 0, m.height, nil)
+		area := hitRegion{X: 3, Y: 1, W: width, H: 6}
+		screen, bounds := m.renderTooltip(content, anchor, area, nil)
+		if bounds.X != area.X || bounds.Y != anchor.Y+1 || bounds.W > width {
+			t.Fatalf("wrapped tooltip %+v should fit below the icon in %+v", bounds, area)
+		}
 		assertCanvas(t, screen, m.width, m.height)
 		cells := uv.NewScreenBuffer(m.width, m.height)
 		cells.Method = ansi.GraphemeWidth
@@ -172,9 +179,12 @@ func TestTooltipSurfaceRewrapsStyledGraphemesOnResize(t *testing.T) {
 	}
 
 	m.width, m.height = 10, 2
-	screen, bounds := m.renderTooltip(content, anchor, 0, m.height, nil)
-	assertCanvas(t, screen, m.width, m.height)
-	if bounds.H != 1 || !strings.Contains(ansi.Strip(screen), "…") {
-		t.Fatalf("expected clipped text in a single row:\n%s", ansi.Strip(screen))
+	for _, y := range []int{0, 1} {
+		anchor := hitRegion{X: 3, Y: y, W: 1, H: 1}
+		screen, bounds := m.renderTooltip(content, anchor, hitRegion{W: m.width, H: m.height}, nil)
+		assertCanvas(t, screen, m.width, m.height)
+		if bounds.H != 1 || bounds.Y == y || !strings.Contains(ansi.Strip(screen), "…") {
+			t.Fatalf("expected clipped text in the only free row:\n%s", ansi.Strip(screen))
+		}
 	}
 }

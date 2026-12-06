@@ -1,4 +1,5 @@
 {
+  "navigation.logs.wrap": "v 换行",
   "navigation.connections.searching": "Enter 查看结果 · Esc 结束搜索 · Tab 控件",
   "navigation.connections.confirming": "%s · y 确认 · Tab 选择 · Esc 取消",
   "navigation.connections.action.cancel": "Enter 取消",
@@ -46,7 +47,7 @@
   "navigation.logs.resume": "f 恢复",
   "navigation.logs.space.pause": "Space 暂停",
   "navigation.logs.space.resume": "Space 恢复",
-  "navigation.logs.controls": "l 选择级别 · v 换行 · Tab 控件 · Esc 导航",
+  "navigation.logs.controls": "l 选择级别 · Tab 控件 · Esc 导航",
   "navigation.connections.action.case": "Enter 切换区分大小写",
   "navigation.connections.action.word": "Enter 切换整词匹配",
   "navigation.connections.action.regex": "Enter 切换正则表达式"

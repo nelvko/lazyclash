@@ -1,10 +1,6 @@
 package tui
 
-import (
-	"strings"
-
-	"github.com/charmbracelet/x/ansi"
-)
+import "strings"
 
 func (m *Model) providersContextHelp() string {
 	if m.providers.editing {
@@ -50,17 +46,6 @@ func (m *Model) providersContextHelp() string {
 	}
 	if len(m.filteredProviders()) > 0 {
 		hints = append(hints, m.tr("navigation.providers.rows"))
-	}
-	return strings.Join(hints, " · ")
-}
-
-func (m *Model) providersFooterHelp(width int) string {
-	var hints []string
-	for _, hint := range strings.Split(m.providersContextHelp(), " · ") {
-		candidate := strings.Join(append(hints, hint), " · ")
-		if ansi.StringWidth(candidate) <= width {
-			hints = append(hints, hint)
-		}
 	}
 	return strings.Join(hints, " · ")
 }

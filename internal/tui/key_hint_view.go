@@ -15,26 +15,46 @@ import (
 func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 	width := max(0, o.Width-4)
 	tail := o.Locale.T("dashboard.footer.hideHints")
+	minGap := 2
 	hasTip := o.tooltips != nil && o.tooltips.focused(o.Focus).ID != ""
+	info := o.Locale.T("tooltip.shortcut")
+	if o.EditingInput {
+		info = o.Locale.T("tooltip.editShortcut")
+	}
 	if o.OverlayOwnsKeys {
 		tail = o.Locale.T("dashboard.footer.hideHintsAfterClose")
 		if hasTip {
-			tail = o.Locale.T("tooltip.shortcut")
+			tail = info
+		} else if o.Help != "" && ansi.StringWidth(o.Help)+minGap+ansi.StringWidth(tail) > width {
+			// A shortcut available after closing yields to the current dialog.
+			tail, minGap = "", 0
 		}
 	} else if o.EditingInput {
 		tail = "Esc → " + tail
 	} else if width >= 36 {
 		quit := " · " + o.Locale.T("dashboard.footer.quit")
-		primary := ""
-		if o.Focus == "proxies.clear" || o.Focus == "profiles.install" {
-			primary, _, _ = strings.Cut(o.Help, " · ")
+		primaryWidth := 0
+		for _, hint := range strings.Split(o.Help, " · ") {
+			if strings.HasPrefix(hint, "Enter ") {
+				primaryWidth = ansi.StringWidth(hint)
+				break
+			}
 		}
-		if primary == "" || ansi.StringWidth(primary)+ansi.StringWidth(tail+quit)+2 <= width {
+		if hasTip {
+			primaryWidth = max(primaryWidth, ansi.StringWidth(info))
+		}
+		if primaryWidth+ansi.StringWidth(tail+quit)+minGap <= width {
 			tail += quit
+		} else {
+			// Leave room for the focused action before the optional quit hint.
+			minGap = 1
+			if primaryWidth+ansi.StringWidth(tail)+minGap > width {
+				tail = toggleKeyHintsKey.Help().Key
+			}
 		}
 	}
 	if ansi.StringWidth(tail) > width {
-		fallback := "?"
+		fallback := toggleKeyHintsKey.Help().Key
 		if o.EditingInput || o.OverlayOwnsKeys {
 			fallback = "Esc"
 		}
@@ -57,12 +77,12 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 		context = o.Locale.T("dashboard.footer.default")
 	}
 	if hasTip && !o.OverlayOwnsKeys {
-		context += " · " + o.Locale.T("tooltip.shortcut")
+		context += " · " + info
 	}
 	var bindings []bubbleskey.Binding
 	for _, item := range strings.Split(context, " · ") {
 		label, description, _ := strings.Cut(strings.TrimSpace(item), " ")
-		if label == "" || label == "?" || label == "q" {
+		if label == "" || label == toggleKeyHintsKey.Help().Key || label == "q" {
 			continue
 		}
 		bindings = append(bindings, bubbleskey.NewBinding(bubbleskey.WithKeys(label), bubbleskey.WithHelp(label, description)))
@@ -72,7 +92,7 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 		return keyHintPriority(bindings[i].Help().Key, narrowProxy) < keyHintPriority(bindings[j].Help().Key, narrowProxy)
 	})
 	view := help.Model{ShortSeparator: " · "}
-	available := max(0, width-ansi.StringWidth(tail)-2)
+	available := max(0, width-ansi.StringWidth(tail)-minGap)
 	var selected []bubbleskey.Binding
 	var searchHint hitRegion
 	searchEnabled := o.Page == "proxies" && !o.Busy && !o.Dim && !o.SidebarOpen && !o.EditingInput && !o.OverlayOwnsKeys
@@ -90,6 +110,14 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 	}
 	left := strings.TrimSpace(view.ShortHelpView(selected))
 	leftWidth := ansi.StringWidth(left)
+	if width >= 3 && o.OverlayOwnsKeys && tail == "" && strings.Contains(context, "Esc ") && !strings.Contains(left, "Esc ") {
+		if left == "" {
+			left = "Esc"
+		} else if leftWidth+6 <= width {
+			left += " · Esc"
+		}
+		leftWidth = ansi.StringWidth(left)
+	}
 	contextHints := helpText(left, shellBackground, o.Dim)
 	if searchHint.ID != "" && o.Hover == searchHint.ID {
 		start, end := searchHint.X, searchHint.X+searchHint.W
@@ -103,7 +131,7 @@ func keyHintPriority(label string, narrowProxy bool) int {
 	switch label {
 	case "Enter", "o":
 		return 0
-	case "/":
+	case "/", "?", "F1":
 		return 1
 	case "↑↓", "↑↓←→", "←→", "→":
 		if narrowProxy {

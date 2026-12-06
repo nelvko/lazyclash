@@ -11,6 +11,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func ctrlT() tea.KeyPressMsg { return tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl} }
+
 type keyHintsBackend struct {
 	*fakeBackend
 	saveHints func(context.Context, bool) error
@@ -56,7 +58,7 @@ func TestKeyHintsSwitchWaitsForSaveAndRejectsRepeatedInputs(t *testing.T) {
 	if m.keyHints.hidden || !m.keyHints.pending || m.busy || hasAction(m.targets, hit.ID) {
 		t.Fatal("the pending switch must retain the visible footer and prevent another click")
 	}
-	m, _ = update(m, key("?"))
+	m, _ = update(m, ctrlT())
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = click(m, hit)
 	if m.keyHints.generation != 1 || !m.keyHints.pending || m.keyHints.hidden {
@@ -108,7 +110,7 @@ func TestKeyHintsQuitWaitsForFinalPreferenceSave(t *testing.T) {
 	m := ready(&fakeBackend{})
 	b := &keyHintsBackend{fakeBackend: &fakeBackend{}}
 	m.backend = b
-	m, save := update(m, key("?"))
+	m, save := update(m, ctrlT())
 	m, quit := update(m, key("q"))
 	if quit != nil || !m.quitting || !m.keyHints.pending {
 		t.Fatal("quit discarded an outstanding display preference save")
@@ -119,16 +121,28 @@ func TestKeyHintsQuitWaitsForFinalPreferenceSave(t *testing.T) {
 	}
 }
 
+func TestFooterIgnoresReplacedShortcuts(t *testing.T) {
+	m := ready(&fakeBackend{})
+	m.page, m.focus = "settings", "key-hints.toggle"
+	m.layout()
+	for _, code := range []rune{'/', '_'} {
+		m, _ = update(m, tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl})
+		if m.keyHints.generation != 0 {
+			t.Fatalf("Ctrl+%c still toggled the footer", code)
+		}
+	}
+}
+
 func TestKeyHintsShortcutInDrawerKeepsNavigationFocus(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.width, m.height, m.sidebarOpen, m.focus = 60, 20, true, "nav.overview"
 	m.layout()
-	for _, button := range []string{"?", "？"} {
+	for _, hidden := range []bool{true, false} {
 		var save tea.Cmd
-		m, save = update(m, key(button))
+		m, save = update(m, ctrlT())
 		m = finishKeyHintsSave(t, m, save)
-		if m.keyHints.hidden != (button == "?") || !m.sidebarOpen || m.focus != "nav.overview" {
-			t.Fatalf("%s changed drawer focus or failed to toggle hints", button)
+		if m.keyHints.hidden != hidden || !m.sidebarOpen || m.focus != "nav.overview" {
+			t.Fatal("Ctrl+T changed drawer focus or failed to toggle hints")
 		}
 	}
 }
@@ -164,22 +178,22 @@ func TestHiddenKeyHintsReleaseLastRowAndProtectPopupTargets(t *testing.T) {
 	}
 }
 
-func TestQuestionMarkTogglesAndPersistsKeyHintsInPlace(t *testing.T) {
+func TestCtrlTTogglesAndPersistsKeyHintsInPlace(t *testing.T) {
 	for _, size := range [][2]int{{120, 32}, {60, 20}, {20, 7}, {10, 4}, {1, 1}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			b := &fakeBackend{}
 			m := ready(b)
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			page, focus := m.page, m.focus
-			for _, button := range []string{"?", "？"} {
+			for _, hidden := range []bool{true, false} {
 				var save tea.Cmd
-				m, save = update(m, key(button))
-				if m.page != page || m.focus != focus || m.keyHints.hidden == (button == "?") || !m.keyHints.pending || save == nil {
-					t.Fatalf("%s: page=%s focus=%s hidden=%t", button, m.page, m.focus, m.keyHints.hidden)
+				m, save = update(m, ctrlT())
+				if m.page != page || m.focus != focus || m.keyHints.hidden == hidden || !m.keyHints.pending || save == nil {
+					t.Fatalf("Ctrl+T: page=%s focus=%s hidden=%t", m.page, m.focus, m.keyHints.hidden)
 				}
 				m, _ = update(m, save())
-				if m.keyHints.hidden != (button == "?") || b.prefs.HideKeyHints != m.keyHints.hidden || m.keyHints.pending {
-					t.Fatalf("%s did not finish saving footer visibility", button)
+				if m.keyHints.hidden != hidden || b.prefs.HideKeyHints != m.keyHints.hidden || m.keyHints.pending {
+					t.Fatal("Ctrl+T did not finish saving footer visibility")
 				}
 				assertCanvas(t, m.screen, m.width, m.height)
 				assertRegions(t, m.targets, m.width, m.height)

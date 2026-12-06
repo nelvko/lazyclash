@@ -7,8 +7,8 @@ import (
 )
 
 func (m *Model) renderWebsiteEditor(base string) (string, []hitRegion) {
-	if m.width < 24 || m.height < 10 {
-		return m.renderModalNotice(m.tr("profiles.enlarge"))
+	if m.width < 24 || m.modalHeight() < 10 {
+		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	width := min(58, m.width)
 	inner := width - 2*modalPaddingX
@@ -26,12 +26,12 @@ func (m *Model) renderWebsiteEditor(base string) (string, []hitRegion) {
 		*field.input = prepareInputField(*field.input, inputFieldTextWidth(inner, 0, true), modalBackground, false)
 		body.append(renderInputField(*field.input, inputFieldOptions{ID: field.id, ClearID: field.id + ".clear",
 			Width: inner, Surface: modalBackground, Focused: m.focus == field.id, Hovered: m.hover == field.id,
-			ClearHovered: m.hover == field.id+".clear", Disabled: m.busy, Compact: m.height < 17}))
+			ClearHovered: m.hover == field.id+".clear", Disabled: m.busy, Compact: m.modalHeight() < 17}))
 	}
-	footer := m.profileButtons([]profileButton{
-		{id: "websiteEditor.cancel", label: m.tr("websiteEditor.cancel")},
-		{id: "websiteEditor.save", label: m.tr("websiteEditor.save"), primary: true},
-	}, inner, modalBackground)
+	footer := m.profileFooter(inner,
+		profileButton{id: "websiteEditor.cancel", label: m.tr("websiteEditor.cancel")},
+		profileButton{id: "websiteEditor.save", label: m.tr("websiteEditor.save"), primary: true},
+	)
 	if e.err != "" || e.canceled || m.busy {
 		message, color := e.err, errorColor
 		if e.canceled && e.err == "" {
@@ -44,7 +44,7 @@ func (m *Model) renderWebsiteEditor(base string) (string, []hitRegion) {
 			}
 		}
 		rows := strings.Split(wrapText(message, inner), "\n")
-		space := max(1, m.height-4-len(body.lines)-len(footer.lines))
+		space := max(1, m.modalHeight()-4-len(body.lines)-len(footer.lines))
 		if len(rows) > space {
 			rows = rows[:space]
 			rows[space-1] = cellCrop(rows[space-1], inner-1) + "…"
@@ -53,7 +53,7 @@ func (m *Model) renderWebsiteEditor(base string) (string, []hitRegion) {
 			body.lines = append(body.lines, themed(line, color, modalBackground, false))
 		}
 	}
-	if 4+len(body.lines)+len(footer.lines) < m.height {
+	if 4+len(body.lines)+len(footer.lines) < m.modalHeight() {
 		body.blank()
 	}
 	body.append(footer)

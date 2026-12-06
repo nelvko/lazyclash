@@ -104,6 +104,7 @@ func TestMarianaTrueColorAnd256Contrast(t *testing.T) {
 		{"button", primaryButtonForeground, primaryButtonBackground},
 		{"secondary button", text, buttonSecondaryBackground},
 		{"secondary button hover", text, buttonSecondaryHoverBackground},
+		{"modal secondary button hover", text, modalButtonSecondaryHoverBackground},
 		{"button hover", text, buttonHoverBackground},
 		{"button selected", text, buttonSelectedBackground},
 		{"button selected hover", text, buttonSelectedHoverBackground},

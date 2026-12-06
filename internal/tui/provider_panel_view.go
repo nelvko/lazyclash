@@ -91,6 +91,7 @@ func (m *Model) providerUpdateButton(provider providerRow, width int) string {
 		return ""
 	}
 	options := dashboardButtonOptions("provider.update."+provider.Name, m.navigationOptions(), false, modalBackground)
+	options.Kind = buttonModalSecondary
 	options.Dim, options.Disabled = false, !enabled
 	update := m.providers.updates[provider.Name]
 	options.Busy = update.state == "queued" || update.state == "updating"
@@ -182,6 +183,7 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 				o.Detail = m.tr("providers.unavailable")
 			}
 			o.ActionID, o.ActionLabel = "providers.reload", m.tr("providers.retry")
+			o.ActionKind = buttonModalSecondary
 			o.InlineAction, o.Disabled = true, p.pending || !p.active
 		case len(p.snapshot.Providers) > 0:
 			o.Title = m.tr("providers.no_matches." + string(p.kind))
@@ -284,7 +286,7 @@ func (m *Model) renderProviders(base string) (string, []hitRegion) {
 
 func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 	p := &m.providers
-	w, h := m.width, m.height
+	w, h := m.width, m.modalHeight()
 	if m.canFloatDocument() {
 		w, h = min(96, w-12), min(34, h-4)
 	}
@@ -295,20 +297,11 @@ func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 	if w <= 0 || h <= 0 {
 		return surface.render(base), nil
 	}
-	button := func(id, label string, disabled, primary bool) string {
-		kind := buttonSecondary
-		if primary {
-			kind = buttonPrimary
-		}
-		return renderButton(label, buttonOptions{Kind: kind, Surface: modalBackground, Focused: m.focus == id,
-			Hovered: m.hover == id, Disabled: disabled, Plain: m.buttonPlain()})
-	}
-	close := button("providers.back", m.tr("providers.close"), false, false)
 	inner, inset := w-2*modalBodyInset, modalBodyInset
-	bodyY, bodyH := 8, h-12
+	bodyY, bodyH := 8, h-11
 	closeY := h - 2
 	var hits []hitRegion
-	compact := w < 24 || h < 13 || h < 16 && (p.snapshot.State != "ready" || p.err != nil || p.snapshot.Error != "")
+	compact := w < 24 || h < 12 || h < 15 && (p.snapshot.State != "ready" || p.err != nil || p.snapshot.Error != "")
 	if compact {
 		// Keep the body available for the status and diagnosis near the minimum size.
 		inset = min(1, (w-1)/2)
@@ -335,7 +328,8 @@ func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 		bodyH = max(0, closeY-bodyY)
 	} else {
 		allEnabled := m.providersCanUpdateAll()
-		all := button("providers.all", m.tr("providers.update_all"), !allEnabled, true)
+		all := renderButton(m.tr("providers.update_all"), buttonOptions{Kind: buttonPrimary, Surface: modalBackground,
+			Focused: m.focus == "providers.all", Hovered: m.hover == "providers.all", Disabled: !allEnabled, Plain: m.buttonPlain()})
 		allWidth := min(inner, ansi.StringWidth(all))
 		surface.put(inset, 1, cellCrop(m.providerTitle(), max(1, inner-allWidth-2)))
 		surface.put(w-inset-allWidth, 1, cellCrop(all, allWidth))
@@ -353,7 +347,7 @@ func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 			hits = append(hits, surface.screen(target))
 		}
 		surface.divider(7)
-		surface.divider(h - 4)
+		surface.divider(h - 3)
 	}
 	// Mouse hits put the nested clear button first. Keyboard visits the editor first.
 	for _, hit := range hits {
@@ -396,13 +390,9 @@ func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 			hits = append(hits, clipped)
 		}
 	}
-	closeWidth := min(inner, ansi.StringWidth(close))
-	surface.put(w-inset-closeWidth, closeY, cellCrop(close, closeWidth))
-	closeHit := surface.screen(hitRegion{ID: "providers.back", X: w - inset - closeWidth, Y: closeY, W: closeWidth, H: 1})
-	hits, p.controls = append(hits, closeHit), append(p.controls, closeHit)
-	if room := inner - closeWidth - 2; !compact && room > 0 {
-		surface.put(modalBodyInset, h-2, helpText(m.providersFooterHelp(room), modalBackground, false))
-	}
+	back := m.modalButton("providers.back", m.tr("providers.close"), buttonSecondary, m.focus)
+	closeHits := surface.putBlock(inset, closeY, renderFooterButtons(inner, back))
+	hits, p.controls = append(hits, closeHits...), append(p.controls, closeHits...)
 	if bodyH > 0 && p.viewport.TotalLineCount() > bodyH {
 		surface.put(w-modalPaddingX, bodyY+bodyH-1, themed("↕", info, modalBackground, false))
 	}

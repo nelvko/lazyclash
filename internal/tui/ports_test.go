@@ -136,9 +136,11 @@ func TestRuntimePortsRequireReviewBeforeApplyAndRefreshDashboard(t *testing.T) {
 					t.Fatal("pressing Enter on the running service review did not cancel")
 				}
 				m = reviewPorts(t, portsModel(t, b))
-				m, _ = update(m, special(tea.KeyTab))
-				if m.ports.focus != "ports.apply" {
-					t.Fatal("Tab from Cancel did not select Apply settings")
+				for _, want := range []string{"ports.back", "ports.apply"} {
+					m, _ = update(m, special(tea.KeyTab))
+					if m.ports.focus != want {
+						t.Fatalf("review Tab focus = %s, want %s", m.ports.focus, want)
+					}
 				}
 			}
 			m, cmd := update(m, special(tea.KeyEnter))

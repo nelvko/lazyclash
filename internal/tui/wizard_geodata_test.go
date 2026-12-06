@@ -59,7 +59,7 @@ func TestInlineInstallRuleDataReadinessAndHint(t *testing.T) {
 			m.locale = i18n.New("zh-Hans")
 			result := app.InstallResult{InstalledVersion: "v1.19.33", GeoData: &tc.geo}
 			m.handleWizardResult(wizardMsg{kind: "install", result: result})
-			body, _ := m.inlineInstallBody(124)
+			body, targets := m.inlineInstallBody(124)
 			screen := ansi.Strip(body)
 			count := m.tr("dashboard.setup.geoReady", tc.ready, len(files))
 			if !strings.Contains(screen, count) || strings.Contains(screen, m.tr("dashboard.setup.geoIncomplete")) != tc.showHint ||
@@ -68,6 +68,13 @@ func TestInlineInstallRuleDataReadinessAndHint(t *testing.T) {
 			}
 			if tc.geo.Diagnostic != nil && !strings.Contains(screen, m.locale.Diagnostic(tc.geo.Warning, tc.geo.Diagnostic)) {
 				t.Fatalf("missing reason for failed publication:\n%s", screen)
+			}
+			if complete := tc.ready == len(files); hasAction(targets, "setup.geo-details") != complete {
+				t.Fatalf("unexpected GeoData disclosure for %s", tc.name)
+			} else if complete {
+				m.wizard.details = true
+				body, _ = m.inlineInstallBody(124)
+				screen = ansi.Strip(body)
 			}
 			for _, name := range files {
 				if strings.Count(screen, name) != 1 {

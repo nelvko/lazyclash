@@ -222,15 +222,25 @@ func (m *Model) contextHelp() string {
 		if m.busy || m.quitting {
 			return m.tr("navigation.hints.busy")
 		}
+		hint := m.tr("profiles.create_footer")
 		if m.profileCreate.field == profileCreateSource {
 			if _, ok := m.paths.selectedPath(); ok {
-				return m.tr("profiles.create_path_keys")
+				hint = m.tr("profiles.create_path_keys")
+			} else if m.form == "profile-create" && strings.TrimSpace(m.profileCreate.source.Value()) != "" {
+				hint = m.tr("profiles.create_source_keys")
 			}
-			if m.form == "profile-create" && strings.TrimSpace(m.profileCreate.source.Value()) != "" {
-				return m.tr("profiles.create_source_keys")
+		} else {
+			for _, action := range m.profileFormActions() {
+				if m.profileCreate.field == action.field {
+					hint = m.tr("navigation.hints.form", m.tr(action.label))
+					break
+				}
 			}
 		}
-		return m.tr("profiles.create_footer")
+		if m.profileCreate.scrollable {
+			hint += " · " + m.tr("profiles.form_scroll")
+		}
+		return hint
 	}
 	if m.providers.open {
 		return m.providersContextHelp()
@@ -243,6 +253,40 @@ func (m *Model) contextHelp() string {
 			return m.tr("navigation.hints.menuClose")
 		}
 		return m.tr("navigation.actionMenu")
+	}
+	switch m.form {
+	case "editor-preference", "source", "profile-overrides":
+		return m.singleInputHelp()
+	case "profile-delete":
+		return m.profileDeleteContextHelp()
+	case "profile-document":
+		if m.busy {
+			if m.job == "profile.document.edit" {
+				return m.tr("navigation.hints.quit")
+			}
+			return m.tr("websiteEditor.cancelSave")
+		}
+		close := m.profileEditorAction(editorRecoveryClose)
+		action := m.profileEditorAction(m.profileEditor.action)
+		return m.tr("navigation.hints.recovery", m.tr(action.labelKey), m.tr(close.labelKey))
+	case "tun-confirm":
+		label := "wizard.cancel"
+		if m.tunFocus == "tun.confirm" {
+			label = "tun.enable"
+		}
+		return m.tr("navigation.hints.form", m.tr(label))
+	}
+	if m.wizard.open || m.wizard.networkOpen {
+		switch {
+		case m.job == "save-network":
+			return m.tr("navigation.hints.quit")
+		case m.wizard.networkOpen:
+			return m.tr("wizard.network.help")
+		case m.busy:
+			return m.tr("wizard.busy_help")
+		default:
+			return m.tr("wizard.help")
+		}
 	}
 	if m.ports.open {
 		return m.portsContextHelp()
@@ -331,8 +375,14 @@ func (m *Model) rulesContextHelp() string {
 	if m.focus == "rules.empty.clear" {
 		return m.tr("empty.rules.clear_hint")
 	}
-	base := m.tr("navigation.rules")
 	list := m.rulesList()
+	base := m.tr("navigation.rules")
+	if len(list.rows) == 0 {
+		base = m.tr("navigation.rules.empty")
+		if m.focus == "rules.retry" {
+			return "Enter " + m.tr("rules.retry_label") + " · " + base
+		}
+	}
 	index, found := list.positions[m.focus]
 	if !found {
 		return base

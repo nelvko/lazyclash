@@ -22,7 +22,7 @@ func onboardingReady(t *testing.T, backend Backend, language string) Model {
 	t.Helper()
 	m := New(t.Context(), backend, language)
 	m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	if m.wizard.inline && m.job == "check-update" {
+	if m.inlineVersionCtx != nil {
 		m, _ = update(m, inlineOperationMsg(t, cmd))
 	}
 	return m
@@ -68,7 +68,7 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 							check = cmd
 						}
 					}
-					if m.focus != "setup.install" || !m.busy || m.wizard.open || !m.wizard.inline || calls != 0 {
+					if m.focus != "setup.install" || m.busy || m.inlineVersionCtx == nil || m.wizard.open || !m.wizard.inline || calls != 0 {
 						t.Fatalf("startup did not focus the read-only inline setup: focus=%s busy=%v wizard=%v calls=%d", m.focus, m.busy, m.wizard.open, calls)
 					}
 					assertCanvas(t, m.screen, size[0], size[1])
@@ -76,22 +76,25 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 					if hasAction(m.targets, "setup.install") {
 						t.Fatal("pending version check retained a clickable Install button")
 					}
-					findTarget(t, m, "setup.more")
+					findTarget(t, m, "setup.version")
 					beforeID := m.id
 					m, _ = update(m, special(tea.KeyEnter))
-					if m.wizard.open || m.wizard.step != stepVersion || !m.busy || m.id != beforeID || calls != 0 {
+					if m.wizard.open || m.wizard.step != stepVersion || m.busy || m.inlineVersionCtx == nil || m.id != beforeID || calls != 0 {
 						t.Fatalf("pending version check accepted a duplicate install: step=%s busy=%v calls=%d", m.wizard.step, m.busy, calls)
 					}
 					m, _ = update(m, inlineOperationMsg(t, check))
 					if m.busy || m.wizard.updateCheck.LatestVersion != "v1.19.33" || calls != 0 {
 						t.Fatal("checking the recommended version resolved, installed or started a core")
 					}
-					for _, id := range []string{"setup.install", "setup.more"} {
+					for _, id := range []string{"setup.install", "setup.version", "setup.method"} {
 						hit := findTarget(t, m, id)
 						painted := ansi.Strip(ansi.Cut(strings.Split(m.screen, "\n")[hit.Y], hit.X, hit.X+hit.W))
 						label := m.tr("wizard.download_install")
-						if id == "setup.more" {
-							label = m.tr("dashboard.setup.more")
+						switch id {
+						case "setup.version":
+							label = m.wizard.updateCheck.LatestVersion
+						case "setup.method":
+							label = m.installDropdown(id).label()
 						}
 						if !strings.Contains(painted, label) {
 							t.Fatalf("%s target misses translated label %q: %q", id, label, painted)

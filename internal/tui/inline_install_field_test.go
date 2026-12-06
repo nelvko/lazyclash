@@ -1,0 +1,73 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestInstallFieldsPaintOneRowThroughPaddingAndClearAction(t *testing.T) {
+	const width = 27
+	source := dropdown{Items: []menuItem{{ID: "stable", Label: "Stable · v1.19.34"}}, Value: "stable", FieldFace: true}
+	field, hit := source.render("setup.version", buttonOptions{}, false, width)
+	if hit.W != width || hit.H != 1 || !strings.HasSuffix(ansi.Strip(field), "▾ ") {
+		t.Fatalf("source field does not fill its column: %q %+v", field, hit)
+	}
+	input := textinput.New()
+	input.SetValue("/tmp/mihomo")
+	editor := renderInputField(input, inputFieldOptions{ID: "setup.local", ClearID: "setup.local.clear", FieldFace: true, Width: width, Focused: true})
+	if len(editor.lines) != 1 || len(editor.targets) != 2 || editor.targets[0].Y != 0 || editor.targets[1].H != 1 || editor.targets[1].InputWidth != inputFieldTextWidth(width, 0, true) {
+		t.Fatalf("single-line input lost its clear action or editing geometry: %+v", editor.targets)
+	}
+	invalid := renderInputField(input, inputFieldOptions{ID: "setup.local", FieldFace: true, Width: width, Focused: true, Invalid: true})
+	focused, _ := source.render("setup.version", buttonOptions{Focused: true}, false, width)
+	for _, tc := range []struct{ line, edge, leading string }{{field, "", " "}, {focused, "", "›"}, {editor.lines[0], "", "›"}, {invalid.lines[0], errorColor, "›"}} {
+		screen := uv.NewScreenBuffer(width, 1)
+		uv.NewStyledString(tc.line).Draw(screen, screen.Bounds())
+		if screen.CellAt(0, 0).Content != tc.leading || ansi.StringWidth(tc.line) != width {
+			t.Fatalf("unexpected marker or field width: %q", ansi.Strip(tc.line))
+		}
+		for x := 0; x < width; x++ {
+			style := screen.CellAt(x, 0).Style
+			expectThemeColor(t, "field fill", style.Bg, raised)
+			if tc.edge == "" {
+				if style.Underline != uv.UnderlineNone {
+					t.Fatalf("dropdown cell %d has an underline", x)
+				}
+				continue
+			}
+			if style.Underline != uv.UnderlineSingle {
+				t.Fatalf("missing lower edge at cell %d in %q", x, ansi.Strip(tc.line))
+			}
+			expectThemeColor(t, "lower edge", style.UnderlineColor, tc.edge)
+		}
+	}
+	uncolored, _ := source.render("setup.version", buttonOptions{Plain: true, Focused: true}, true, width)
+	if s := ansi.Strip(uncolored); s[0] != '[' || !strings.HasSuffix(s, "▴]") {
+		t.Fatalf("expanded plain selector lost its boundaries or chevron: %q", ansi.Strip(uncolored))
+	}
+	_, hit = source.render("setup.version", buttonOptions{Disabled: true}, false, width)
+	if hit.ID != "" {
+		t.Fatal("disabled selector accepts input")
+	}
+}
+
+func TestInstallDropdownOpensFromEitherEdgeAndAlignsWithField(t *testing.T) {
+	for _, edge := range []string{"left", "right"} {
+		m := ready(&fakeBackend{})
+		m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 28})
+		field := findTarget(t, m, "setup.version")
+		x := field.X
+		if edge == "right" {
+			x += field.W - 1
+		}
+		m, _ = update(m, tea.MouseClickMsg{X: x, Y: field.Y, Button: tea.MouseLeft})
+		if !m.menu.dropdownOpen(field.ID) || m.menu.bounds.X != field.X {
+			t.Fatalf("%s edge of %+v did not open a flush popup: %+v", edge, field, m.menu.bounds)
+		}
+	}
+}

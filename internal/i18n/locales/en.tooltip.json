@@ -1,4 +1,5 @@
 {
-  "tooltip.shortcut": "F1 Info",
+  "tooltip.shortcut": "? Info",
+  "tooltip.editShortcut": "F1 Info",
   "tooltip.dismiss": "Esc Close info"
 }

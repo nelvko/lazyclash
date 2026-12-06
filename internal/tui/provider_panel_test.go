@@ -254,7 +254,7 @@ func TestProxyProviderPanelOwnsInputAndRestoresUnderlyingPage(t *testing.T) {
 	m, _ := proxyProviderPanelModel(t)
 	focus, page, scroll := m.focus, m.page, m.scroll
 	m.providers.editing = false
-	for _, input := range []tea.KeyPressMsg{key("1"), key("2"), key("r"), key("?"), key("？"), special(tea.KeyLeft)} {
+	for _, input := range []tea.KeyPressMsg{key("1"), key("2"), key("r"), ctrlT(), key("?"), key("？"), special(tea.KeyLeft)} {
 		m, _ = update(m, input)
 	}
 	if m.page != page || m.scroll != scroll || m.focus != focus || !m.providers.open || m.keyHints.generation != 0 || m.busy {

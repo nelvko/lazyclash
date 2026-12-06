@@ -25,8 +25,16 @@ type inputFieldOptions struct {
 	Focused, Hovered, Invalid  bool
 	Disabled                   bool
 	Compact                    bool
+	FieldFace, Plain           bool // Single filled row for the overview installation form.
 	ClearFocused, ClearHovered bool
 	Trailing                   dashboardBlock
+}
+
+func fieldUnderline(line, edge string) string {
+	open := ansi.NewStyle().Underline(true).UnderlineColor(lipgloss.Color(edge)).String()
+	// Text input and clear-button spans reset SGR; carry the edge across them.
+	restore := strings.NewReplacer("\x1b[0m", "\x1b[0m"+open, "\x1b[m", "\x1b[m"+open)
+	return open + restore.Replace(line) + ansi.ResetStyle
 }
 
 // Bubbles reserves another cell outside Width for its cursor. Keep this cell
@@ -90,6 +98,9 @@ func renderInputField(input textinput.Model, o inputFieldOptions) dashboardBlock
 	width, surface := max(1, o.Width), o.Surface
 	if surface == "" {
 		surface = bg
+		if o.FieldFace {
+			surface = filledFieldSurface(o.Hovered, o.Disabled)
+		}
 	}
 	trailing := ""
 	if len(o.Trailing.lines) > 0 {
@@ -152,9 +163,23 @@ func renderInputField(input textinput.Model, o inputFieldOptions) dashboardBlock
 		b.lines = []string{"", cellCrop(value, width), ""}
 	}
 	rows := 3
-	if o.Compact {
+	if o.Compact || o.FieldFace {
 		rows = 1
 		b.lines = b.lines[1:2]
+		if o.FieldFace {
+			left, right := "  ", "  "
+			if o.Plain {
+				left, right = "[ ", " ]"
+			}
+			if !o.Disabled && o.Focused {
+				left = themed("›", focus, surface, false) + " "
+			}
+			line := themed(cellCrop(left+cellPad(content, width-4)+right, width), text, surface, false)
+			if o.Invalid && !o.Plain {
+				line = fieldUnderline(line, edge)
+			}
+			b.lines[0] = line
+		}
 		for i := range b.targets {
 			b.targets[i].Y--
 		}

@@ -70,10 +70,7 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 		return m.providers.search, "providers.search", m.providers.editing && m.focus == "providers.search"
 	}
 	if m.inlineInputActive() {
-		if m.focus == "setup.local" {
-			return m.wizard.local, m.focus, true
-		}
-		return m.wizard.version, m.focus, true
+		return *m.inlineField(m.focus), m.focus, true
 	}
 	switch m.page {
 	case "proxies":

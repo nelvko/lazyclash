@@ -23,10 +23,10 @@ func TestProfilesWithoutCoreOpenInstallationFromKeyboardAndMouse(t *testing.T) {
 			t.Cleanup(m.cancel)
 			m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 			m, check := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-			if !m.busy || m.job != "check-update" {
+			if m.busy || m.inlineVersionCtx == nil {
 				t.Fatal("expected the initial version check")
 			}
-			job, ctx := m.id, m.opCtx
+			job, ctx := m.id, m.inlineVersionCtx
 			m, _ = update(m, key("3"))
 			for _, id := range []string{"profiles.url", "profiles.add", "profiles.create", "profiles.update-all", "profiles.refresh.0"} {
 				if hasAction(m.targets, id) {
@@ -53,7 +53,7 @@ func TestProfilesWithoutCoreOpenInstallationFromKeyboardAndMouse(t *testing.T) {
 				}
 				m, _ = click(m, findTarget(t, m, "profiles.install"))
 			}
-			if m.page != "overview" || !m.inlineInstallVisible() || m.wizard.installRequested || m.id != job || ctx.Err() != nil || m.job != "check-update" {
+			if m.page != "overview" || !m.inlineInstallVisible() || m.wizard.installRequested || m.id != job || ctx.Err() != nil || m.inlineVersionCtx != ctx {
 				t.Fatalf("installation shortcut interrupted the active check: page=%q, job=%q, install requested=%t", m.page, m.job, m.wizard.installRequested)
 			}
 			m, _ = update(m, inlineOperationMsg(t, check))

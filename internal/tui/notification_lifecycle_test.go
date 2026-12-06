@@ -40,18 +40,55 @@ func TestBackgroundInstallPhasesShareOneNotification(t *testing.T) {
 	}
 }
 
-func TestAbortingInlineLookupRetiresPublishedProgress(t *testing.T) {
+func TestInlineVersionLookupKeepsFeedbackOnOverview(t *testing.T) {
 	m := New(t.Context(), &fakeBackend{}, "en")
 	m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	m, _ = update(m, key("7"))
-	if m.job != "check-update" || len(m.notification.items) != 1 {
-		t.Fatalf("version check was not published on the other page: %+v", m.notification.items)
+	m, _ = update(m, tea.WindowSizeMsg{Width: 140, Height: 40})
+	pending := m.inlineVersionCtx
+	m, _ = update(m, key("4"))
+	m, _ = update(m, key("v"))
+	if !m.connections.closedView || m.inlineVersionCtx != pending {
+		t.Fatal("install version lookup prevented browsing connection history")
 	}
-	m, _ = update(m, key("1"))
-	m, _ = update(m, key("b"))
+	m, _ = update(m, key("7"))
+	if m.busy || m.inlineVersionCtx == nil || len(m.notification.items) != 0 {
+		t.Fatalf("version check leaked feedback on the other page: %+v", m.notification.items)
+	}
+	m, _ = click(m, findTarget(t, m, "network"))
+	if !m.wizard.networkOpen || pending.Err() == nil {
+		t.Fatal("opening download settings did not interrupt the previous route's lookup")
+	}
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if m.busy || len(m.notification.items) != 0 {
-		t.Fatalf("aborted lookup retained or replayed progress: %+v", m.notification.items)
+	if m.wizard.err != "" || m.busy || !m.wizard.networkOpen || len(m.notification.items) != 0 {
+		t.Fatal("an aborted lookup wrote feedback in the open download settings")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	pending = m.inlineVersionCtx
+	if m.wizard.networkOpen || m.page != "settings" || m.focus != "network" || pending == nil {
+		t.Fatal("closing download settings did not restore its focus and restart the lookup")
+	}
+	m, cmd = update(m, key("q"))
+	if !m.quitting || pending.Err() == nil || cmd == nil {
+		t.Fatal("quitting did not cancel the pending background lookup")
+	}
+}
+
+func TestFailedInlineVersionLookupPreservesForegroundRefresh(t *testing.T) {
+	m := New(t.Context(), &fakeBackend{}, "en")
+	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
+	pending := m.inlineVersionCtx
+	m, _ = update(m, key("4"))
+	refresh := m.refresh()
+	job, request, focus, message := m.id, m.opCtx, m.focus, m.message
+	m, _ = update(m, inlineVersionMsg{ctx: pending, err: errors.New("version lookup failed")})
+	if !m.busy || m.job != "refresh" || m.id != job || request.Err() != nil ||
+		m.page != "connections" || m.focus != focus || m.message != message || m.failure != "" {
+		t.Fatal("the completed background lookup disturbed the active page or its refresh")
+	}
+	m, _ = update(m, inlineOperationMsg(t, refresh))
+	m, _ = update(m, key("1"))
+	if m.wizard.err != "version lookup failed" || !hasAction(m.contentTargets(), "setup.resolve") {
+		t.Fatal("the install card lost the background failure and its retry action")
 	}
 }
 
@@ -66,7 +103,7 @@ func TestInitialSnapshotRetrySettlesBeforeOnboardingStarts(t *testing.T) {
 	b.snapshotErr = nil
 	cmd := m.refresh()
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if m.job != "check-update" || noticeByID(t, m, id).Kind != "done" {
+	if m.busy || m.inlineVersionCtx == nil || noticeByID(t, m, id).Kind != "done" {
 		t.Fatalf("starting automatic setup left the resolved failure active: %+v", m.notification.items)
 	}
 }

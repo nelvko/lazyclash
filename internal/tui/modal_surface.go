@@ -49,16 +49,31 @@ func (m *Model) canFloatDocument() bool {
 	return m.width >= 110 && m.height >= 30
 }
 
+// Full-height dialogs leave the last terminal row to the active key hints.
+func (m *Model) modalHeight() int {
+	if !m.keyHints.hidden && m.width >= 20 && m.height >= 7 {
+		return m.height - 1
+	}
+	return m.height
+}
+
 func (m *Model) newModalSurface(width, height int) modalSurface {
-	width, height = max(0, min(width, m.width)), max(0, min(height, m.height))
+	width, height = max(0, min(width, m.width)), max(0, min(height, m.modalHeight()))
 	bounds := hitRegion{X: (m.width - width) / 2, Y: (m.height - height) / 2, W: width, H: height}
-	outline := (m.lowColor() || m.effectiveTheme() == app.ThemeLight) && (width < m.width || height < m.height)
+	outline := (m.lowColor() || m.effectiveTheme() == app.ThemeLight) && (width < m.width || height < m.modalHeight())
 	return m.modalSurfaceAt(bounds, modalBackground, outline)
 }
 
 // The inspector floats against undimmed content and needs a visible edge in every palette.
 func (m *Model) newInspectorSurface(bounds hitRegion) modalSurface {
 	return m.modalSurfaceAt(bounds, inspectorBackground, true)
+}
+
+func (m *Model) resizeDialogMessage() string {
+	if m.keyHints.hidden || m.modalHeight() < m.height {
+		return m.tr("wizard.enlarge")
+	}
+	return m.tr("profiles.enlarge")
 }
 
 func (m *Model) renderModalNotice(message string) (string, []hitRegion) {
@@ -89,6 +104,21 @@ func (m *Model) modalSurfaceAt(bounds hitRegion, background string, outline bool
 
 func (s modalSurface) put(x, y int, line string) {
 	putRows(s.rows, x, y, themed(line, text, s.background, false), s.bounds.W)
+}
+
+func (s modalSurface) putBlock(x, y int, block dashboardBlock) []hitRegion {
+	for i, line := range block.lines {
+		s.put(x, y+i, line)
+	}
+	var hits []hitRegion
+	for _, hit := range block.targets {
+		hit.X += x
+		hit.Y += y
+		if visible, ok := clipRegion(hit, 0, 0, s.bounds.W, s.bounds.H); ok {
+			hits = append(hits, s.screen(visible))
+		}
+	}
+	return hits
 }
 
 func (s modalSurface) divider(y int) {

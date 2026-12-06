@@ -8,7 +8,7 @@
   "proxies.direct.description": "所有流量均直接连接。",
   "proxies.direct.keys": "Tab 切换控件 · Enter 操作 · Esc 返回",
   "proxies.loading": "正在加载代理组…",
-  "proxies.core_idle": "内核运行后可查看代理组",
+  "proxies.core_idle": "启动内核后显示代理组",
   "proxies.unavailable": "无法读取当前代理组，请查看 API 诊断。",
   "proxies.no_groups": "当前配置没有代理组",
   "proxies.no_groups_for_mode": "当前模式没有代理组",

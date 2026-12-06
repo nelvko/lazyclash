@@ -14,6 +14,9 @@ func (m *Model) proxiesContextHelp() string {
 	if m.focus == "proxies.retry" && (!m.proxiesReady() || m.proxyMembersNeedRetry()) {
 		return m.controlActionHelp(tr("empty.retry"))
 	}
+	if m.coreListIdle() {
+		return tr("navigation.hints.back")
+	}
 	if m.proxiesDirect() || !m.proxiesReady() {
 		return tr("navigation.proxies.directBrowse")
 	}

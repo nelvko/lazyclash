@@ -41,7 +41,7 @@ func TestKeyHintsKeepToggleVisibleOnEveryPage(t *testing.T) {
 }
 
 func TestKeyHintsPreferActivationAndDropWholeSecondaryHints(t *testing.T) {
-	o := dashboardOptions{Width: 40, Help: "s Sort · t Test · ↑↓ Move · Enter Select · / Search · Esc Back · ? Hide hints"}
+	o := dashboardOptions{Width: 40, Help: "s Sort · t Test · ↑↓ Move · Enter Select · / Search · Esc Back · Ctrl+T Hide bar"}
 	line, _ := dashboardKeyHints(o)
 	footer := ansi.Strip(line)
 	if !strings.HasPrefix(footer, "Enter Select") || strings.Contains(footer, "Sort") || strings.Contains(footer, "Test") {
@@ -60,7 +60,7 @@ func TestKeyHintsPreferActivationAndDropWholeSecondaryHints(t *testing.T) {
 		if ansi.StringWidth(footer) != width-4 || strings.Contains(footer, "…") {
 			t.Fatalf("width %d has clipped or overflowing hints: %q", width, footer)
 		}
-		left, _, _ := strings.Cut(footer, "  ")
+		left, _, _ := strings.Cut(footer, "Ctrl+T")
 		for _, item := range strings.Split(strings.TrimSpace(left), " · ") {
 			if item != "" && !strings.Contains(o.Help, item+" · ") {
 				t.Fatalf("width %d retained a partial hint %q in %q", width, item, footer)

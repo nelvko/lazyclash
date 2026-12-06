@@ -6,144 +6,169 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
-func TestInlineInstallSummaryReflowsWithCardWidth(t *testing.T) {
-	for _, lang := range []struct{ locale, version, platform string }{
-		{"zh-Hans", "安装版本", "目标平台"},
-		{"en", "Version", "Target platform"},
-	} {
+func installTextPosition(t *testing.T, screen, label string) (int, int) {
+	t.Helper()
+	for y, line := range strings.Split(screen, "\n") {
+		if before, _, ok := strings.Cut(line, label); ok {
+			return ansi.StringWidth(before), y
+		}
+	}
+	t.Fatalf("missing %q on screen:\n%s", label, screen)
+	return -1, -1
+}
+
+func TestInlineInstallSelectorsReflowWithCardWidth(t *testing.T) {
+	for _, language := range []string{i18n.Chinese, i18n.English} {
 		for _, width := range []int{42, 96, 160, 200} {
-			t.Run(fmt.Sprintf("%s/%d", lang.locale, width), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
 				m := ready(&fakeBackend{})
-				m.locale = i18n.New(lang.locale)
+				m.locale = i18n.New(language)
 				m.width, m.height = 120, 32
 				body, targets := m.inlineInstallBody(width)
-				lines := strings.Split(ansi.Strip(body), "\n")
-				position := func(value string) (int, int) {
-					t.Helper()
-					for y, line := range lines {
-						if before, _, ok := strings.Cut(line, value); ok {
-							return ansi.StringWidth(before), y
-						}
-					}
-					t.Fatalf("missing %q in card:\n%s", value, ansi.Strip(body))
-					return 0, 0
+				screen := ansi.Strip(body)
+				if got := ansi.StringWidth(strings.Split(screen, "\n")[0]); got != min(width, 72) {
+					t.Fatalf("install card width %d at %d columns", got, width)
 				}
-				titleX, titleY := position(m.tr("dashboard.overview.service"))
-				statusX, statusY := position(m.tr("dashboard.status.notInstalled"))
+				titleX, titleY := installTextPosition(t, screen, m.tr("dashboard.setup.coreTitle"))
+				statusX, statusY := installTextPosition(t, screen, m.tr("dashboard.status.notInstalled"))
 				if statusY != titleY || statusX <= titleX {
-					t.Fatalf("title and status are not grouped:\n%s", ansi.Strip(body))
+					t.Fatalf("title and status are not grouped:\n%s", screen)
 				}
-				valueX, previousY := -1, titleY
-				for _, field := range []struct{ label, value string }{
-					{lang.version, "Mihomo " + m.wizard.updateCheck.LatestVersion},
-					{lang.platform, runtime.GOOS + " / " + mihomo.RecommendedVariant()},
-					{m.tr("dashboard.setup.manager"), m.installManagerLabel()},
-					{m.tr("dashboard.setup.downloadMethod"), m.wizardSourceName(m.wizard.cfg)},
+				platform := runtime.GOOS + " / " + mihomo.RecommendedVariant()
+				_, platformY := installTextPosition(t, strings.ToLower(screen), strings.ToLower(platform))
+				_, managerY := installTextPosition(t, screen, m.installManagerLabel())
+				if platformY <= titleY || managerY != platformY {
+					t.Fatalf("platform and manager do not share an environment row:\n%s", screen)
+				}
+				if len(targets) != 3 || targets[0].ID != "setup.version" || targets[1].ID != "setup.method" || targets[2].ID != "setup.install" {
+					t.Fatalf("unexpected ready-state controls: %+v", targets)
+				}
+				source, route, install := targets[0], targets[1], targets[2]
+				for _, field := range []struct {
+					label  string
+					target hitRegion
+				}{
+					{m.tr("dashboard.setup.source"), source}, {m.tr("dashboard.setup.downloadMethod"), route},
 				} {
-					lx, ly := position(field.label)
-					vx, vy := position(field.value)
-					if lx != titleX || vx <= lx || (valueX >= 0 && vx != valueX) || vy != ly || ly <= previousY {
-						t.Fatalf("misaligned field %q:\n%s", field.label, ansi.Strip(body))
+					x, y := installTextPosition(t, screen, field.label)
+					if y != field.target.Y-1 || x != field.target.X {
+						t.Fatalf("%s label is detached from its selector: %+v\n%s", field.label, field.target, screen)
 					}
-					valueX, previousY = vx, ly
 				}
-				if len(targets) != 2 || targets[0].ID != "setup.more" || targets[1].ID != "setup.install" {
-					t.Fatalf("unexpected ready-state actions: %+v", targets)
+				if width == 42 {
+					if route.Y <= source.Y || install.Y <= route.Y {
+						t.Fatalf("narrow controls should stack: %+v", targets)
+					}
+				} else if source.Y != route.Y || route.Y != install.Y || route.X < source.X+source.W || install.X < route.X+route.W {
+					t.Fatalf("wide controls should share a row in reading order: %+v", targets)
 				}
-				more, install := targets[0], targets[1]
-				if more.Y <= previousY || install.Y < more.Y || (install.Y == more.Y && install.X < more.X+more.W) ||
-					install.X+install.W > min(width-2, titleX+47) {
-					t.Fatalf("actions outside the parameter grid or out of order:\n%s", ansi.Strip(body))
+				if source.X != titleX {
+					t.Fatalf("source begins at %d, title begins at %d", source.X, titleX)
+				}
+				if width > 42 {
+					m.wizard.specific = true
+					m.wizard.version.SetValue("v1.19.33")
+					_, pinned := m.inlineInstallBody(width)
+					if len(pinned) < 4 || pinned[0] != source || pinned[1] != route || pinned[2] != install {
+						t.Fatalf("editing the version tag moved the action row: %+v", pinned)
+					}
 				}
 			})
 		}
 	}
 }
 
-func TestInlineInstallSummaryFollowsSelectedSource(t *testing.T) {
+func TestInlineInstallFieldsFollowSelectedSource(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.locale = i18n.New("zh-Hans")
 	m.width, m.height = 120, 32
 	m.wizard.specific = true
 	m.wizard.version.SetValue("v1.18.0")
-	body, _ := m.inlineInstallBody(80)
-	if !strings.Contains(body, "v1.18.0") || strings.Contains(body, m.wizard.updateCheck.LatestVersion) {
-		t.Fatalf("specific version missing or stale stable release shown:\n%s", ansi.Strip(body))
+	body, targets := m.inlineInstallBody(90)
+	if !strings.Contains(body, "v1.18.0") || strings.Contains(body, m.wizard.updateCheck.LatestVersion) ||
+		!hasAction(targets, "setup.version-input") || !hasAction(targets, "setup.method") {
+		t.Fatalf("specific version controls missing or stale:\n%s", ansi.Strip(body))
 	}
 	m.wizard.localMode = true
-	path := "/tmp/" + strings.Repeat("目录/", 9) + "mihomo"
-	m.wizard.local.SetValue(path)
-	body, _ = m.inlineInstallBody(42)
-	joined := strings.Join(strings.Fields(ansi.Strip(body)), "")
-	for _, want := range []string{"绝对路径", path, "目标平台"} {
-		if !strings.Contains(joined, want) {
-			t.Fatalf("local setup missing %q:\n%s", want, ansi.Strip(body))
+	m.wizard.local.SetValue("/tmp/mihomo")
+	body, targets = m.inlineInstallBody(42)
+	screen := ansi.Strip(body)
+	for _, want := range []string{m.tr("dashboard.setup.file"), m.tr("dashboard.setup.coreFile"), "/tmp/mihomo", m.tr("dashboard.setup.installLocal")} {
+		if !strings.Contains(screen, want) {
+			t.Fatalf("local source missing %q:\n%s", want, screen)
 		}
 	}
-	pathX := -1
-	for line := range strings.SplitSeq(ansi.Strip(body), "\n") {
-		if prefix, _, ok := strings.Cut(line, "/tmp/"); ok {
-			pathX = ansi.StringWidth(prefix)
-		} else if strings.Contains(line, "目标平台") {
-			break
-		} else if pathX >= 0 && strings.TrimSpace(line) != "" {
-			indent := len(line) - len(strings.TrimLeft(line, " "))
-			if indent != pathX {
-				t.Fatalf("wrapped path starts at %d, want %d:\n%s", indent, pathX, ansi.Strip(body))
-			}
-		}
+	if !hasAction(targets, "setup.local") || hasAction(targets, "setup.method") || hasAction(targets, "setup.version-input") {
+		t.Fatalf("unexpected local source controls: %+v", targets)
 	}
-	for _, stale := range []string{"v1.18.0", m.tr("dashboard.setup.downloadMethod")} {
-		if strings.Contains(body, stale) {
-			t.Fatalf("local setup still shows %q:\n%s", stale, ansi.Strip(body))
+}
+
+func TestInstallLookupKeepsSelectorsAndActionInPlace(t *testing.T) {
+	for _, language := range []string{i18n.Chinese, i18n.English} {
+		for _, size := range [][2]int{{40, 16}, {80, 24}, {120, 32}} {
+			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
+				m := New(t.Context(), &fakeBackend{}, language)
+				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
+				positions := func(version string) [2][2]int {
+					t.Helper()
+					screen := ansi.Strip(m.screen)
+					var found [2][2]int
+					for i, label := range []string{m.tr("dashboard.setup.downloadMethod"), m.tr("wizard.download_install")} {
+						found[i][0], found[i][1] = installTextPosition(t, screen, label)
+					}
+					installTextPosition(t, screen, version)
+					return found
+				}
+				before := positions(m.tr("dashboard.setup.checking"))
+				if hasAction(m.targets, "setup.install") {
+					t.Fatal("pending lookup exposed an installation action")
+				}
+				msg := inlineVersionMsg{ctx: m.inlineVersionCtx, check: app.CoreUpdateCheck{LatestVersion: "v1.19.34"}}
+				m, _ = update(m, key("2"))
+				m, _ = update(m, msg)
+				m, _ = update(m, key("1"))
+				if got := positions("v1.19.34"); got != before || !hasAction(m.targets, "setup.install") {
+					t.Fatalf("ready actions at %v, pending actions at %v", got, before)
+				}
+			})
 		}
 	}
 }
 
-func TestInstallLookupNoticeSpacing(t *testing.T) {
+func TestFailedInstallLookupSpacing(t *testing.T) {
 	for _, width := range []int{40, 140} {
-		for _, pending := range []bool{true, false} {
-			m := ready(&fakeBackend{})
-			m.locale = i18n.New("zh-Hans")
-			m.width, m.height = width, 24
-			message := m.tr("dashboard.setup.versionCheckFailed")
-			if pending {
-				m.busy, m.job = true, "check-update"
-				message = m.tr("dashboard.setup.checking")
-			} else {
-				m.wizard.failedKind, m.wizard.err = "install-check", "unavailable"
+		m := ready(&fakeBackend{})
+		m.locale = i18n.New("zh-Hans")
+		m.width, m.height = width, 24
+		m.wizard.failedKind, m.wizard.err = "install-check", "unavailable"
+		body, _ := m.inlineInstallBody(width)
+		lines := strings.Split(ansi.Strip(body), "\n")
+		message := m.tr("dashboard.setup.versionCheckFailed")
+		found := false
+		for i, line := range lines {
+			prefix, _, ok := strings.Cut(line, message)
+			if !ok {
+				continue
 			}
-			body, _ := m.inlineInstallBody(width)
-			lines := strings.Split(ansi.Strip(body), "\n")
-			found := false
-			for i, line := range lines {
-				prefix, _, ok := strings.Cut(line, message)
-				if !ok {
-					continue
-				}
-				found = true
-				if i < 1 || i+2 >= len(lines) || strings.TrimSpace(lines[i-1]) != "" || !strings.Contains(prefix, "▌") {
-					t.Fatalf("width %d: lookup notice lacks spacing:\n%s", width, ansi.Strip(body))
-				}
-				if pending {
-					if strings.TrimSpace(lines[i+1]) != "" {
-						t.Fatalf("width %d: pending notice should occupy one line:\n%s", width, ansi.Strip(body))
-					}
-					break
-				}
-				buttonPrefix, _, ok := strings.Cut(lines[i+2], m.tr("dashboard.setup.changeRoute"))
-				if strings.TrimSpace(lines[i+1]) != "▌" || !ok || ansi.StringWidth(prefix)+1 != ansi.StringWidth(buttonPrefix) {
-					t.Fatalf("width %d: message and action are misaligned:\n%s", width, ansi.Strip(body))
-				}
+			found = true
+			if i < 1 || i+2 >= len(lines) || strings.TrimSpace(lines[i-1]) != "" || !strings.Contains(prefix, "▌") {
+				t.Fatalf("width %d: lookup failure lacks spacing:\n%s", width, ansi.Strip(body))
 			}
-			if !found {
-				t.Fatalf("width %d: missing %q", width, message)
+			buttonPrefix, _, ok := strings.Cut(lines[i+2], m.tr("dashboard.setup.changeRoute"))
+			if strings.TrimSpace(lines[i+1]) != "▌" || !ok || ansi.StringWidth(prefix)+1 != ansi.StringWidth(buttonPrefix) {
+				t.Fatalf("width %d: message and action are misaligned:\n%s", width, ansi.Strip(body))
 			}
+		}
+		if !found {
+			t.Fatalf("width %d: missing %q", width, message)
 		}
 	}
 }

@@ -8,7 +8,7 @@
   "proxies.direct.description": "All traffic connects directly.",
   "proxies.direct.keys": "Tab Switch controls · Enter Activate · Esc Back",
   "proxies.loading": "Loading proxy groups…",
-  "proxies.core_idle": "Run the core to view proxy groups",
+  "proxies.core_idle": "Proxy groups appear after the core starts",
   "proxies.unavailable": "Current proxy groups are unavailable. Check the API diagnostic.",
   "proxies.no_groups": "The current profile has no proxy groups",
   "proxies.no_groups_for_mode": "No proxy groups in this mode",

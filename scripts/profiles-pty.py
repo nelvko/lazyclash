@@ -9,6 +9,7 @@ import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -180,8 +181,8 @@ def assert_stacked_profile_fields(terminal):
         previous = y
 
 
-def header_row(terminal, label):
-    needle = "[" + label.strip("[] ") + "]"
+def header_row(terminal, label, *, enabled=True):
+    needle = f"[{label}]" if enabled else label
 
     def header_visible():
         header = "\n".join(terminal.screen.text().splitlines()[:3])
@@ -195,6 +196,8 @@ def header_row(terminal, label):
     wait_until(terminal, header_visible, "page header not visible: " + label)
     rows = [i for i, line in enumerate(terminal.screen.text().splitlines()) if needle in line]
     assert len(rows) == 1 and rows[0] < 3, "page action was duplicated or left in the scrolling body: " + label + "\n" + terminal.screen.text()
+    if not enabled:
+        assert f"[{label}]" not in terminal.screen.text().splitlines()[rows[0]], "stopped core action appears enabled"
     assert "Mihomo ·" not in "\n".join(terminal.screen.text().splitlines()[:3]), "page retained the generic core status"
     return rows[0]
 
@@ -646,18 +649,16 @@ def run_suite(args, parser, preview):
             (output / "profiles-header.txt").write_text(terminal.screen.text())
 
             terminal.key(b"2")
-            terminal.wait("Run the core to view proxy groups")
+            terminal.wait("Proxy groups appear after the core starts")
             terminal.settle()
             proxy_header = "\n".join(terminal.screen.text().splitlines()[:3])
             assert "Proxies" in proxy_header, "proxy header lost its page title"
             assert "Refresh" not in proxy_header and "↻" not in proxy_header, "proxy header retained a refresh action"
-            for key, action in [(b"4", "[Pause]"), (b"5", "[Rule providers]"), (b"6", "[Clear]")]:
+            for key, action in [(b"4", "Pause"), (b"5", "Rule providers"), (b"6", "Clear")]:
                 terminal.key(key)
-                header_row(terminal, action)
+                header_row(terminal, action, enabled=False)
             terminal.key(b"7")
             terminal.wait("Download settings")
-            # Go directly to Profiles. Entering Overview starts a release
-            # check that can keep the subscription input disabled.
             terminal.key(b"3")
             terminal.click_text("Subscription URL or local file path")
             terminal.wait("Esc Leave input")
@@ -741,7 +742,8 @@ def run_suite(args, parser, preview):
             for columns, rows in [(120, 32), (60, 20), (40, 16), (24, 7)]:
                 terminal.resize(columns, rows)
                 terminal.wait("[Confirm delete]")
-                terminal.wait("[Cancel]")
+                wait_until(terminal, lambda: re.search(r"›\[ *Cancel *\]", terminal.screen.text()),
+                           "Cancel did not retain keyboard focus after resizing")
                 (output / ("profiles-delete-%dx%d.txt" % (columns, rows))).write_text(terminal.screen.text())
             terminal.resize(120, 32)
             terminal.wait("[Confirm delete]")

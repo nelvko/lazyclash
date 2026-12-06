@@ -250,6 +250,10 @@ func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (miss
 
 	title := lipgloss.NewStyle().Bold(true).Render("GeoData")
 	summary := d.model.tr("dashboard.setup.geoReady", ready, len(files))
+	if w.step == stepResult && w.err == "" && w.result.GeoData != nil && !w.result.GeoData.Cancelled && ready == len(files) {
+		d.completedGeoFiles(w, summary, files)
+		return false
+	}
 	if w.step == stepInstalling && !w.cancelling && slices.ContainsFunc(w.transfers.files, func(f installFile) bool {
 		return f.Stage == "geodata" && f.FileStatus == "" && (f.Total <= 0 || f.Downloaded < f.Total)
 	}) {
@@ -264,6 +268,32 @@ func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (miss
 		d.transferRow(grid, file)
 	}
 	return ready < len(files)
+}
+
+// At completion the name, final size and checkmark fit on a single row per file.
+func (d *inlineInstallDocument) completedGeoFiles(w wizardState, summary string, files []installTransferRow) {
+	m := d.model
+	const id = "setup.geo-details"
+	marker := "▸ "
+	if w.details {
+		marker = "▾ "
+	}
+	label := renderButton(marker+"GeoData "+summary, buttonOptions{
+		Kind: buttonText, Surface: panel, Compact: true, Plain: m.buttonPlain(),
+		Focused: m.focus == id, Hovered: m.hover == id,
+	})
+	d.targets = append(d.targets, hitRegion{ID: id, Y: len(d.lines), W: d.width, H: 1})
+	d.lines = append(d.lines, cellCrop(label, d.width))
+	if w.details {
+		width := d.width - len(installFileIndent)
+		for _, file := range files {
+			status := themed(file.state, file.stateColor, panel, false)
+			if file.size != "" {
+				status = themed(file.size, muted, panel, false) + "  " + status
+			}
+			d.fileLine(profileCardPair(file.name, status, width), width, text)
+		}
+	}
 }
 
 func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {

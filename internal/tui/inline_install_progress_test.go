@@ -337,9 +337,68 @@ func TestInstallTotalTimeRemainsVisibleWhileScrolling(t *testing.T) {
 		time.Sleep(time.Minute)
 		m, _ = update(m, special(tea.KeyHome))
 		checkClock("0:19", true)
+		m, _ = click(m, findTarget(t, m, "setup.geo-details"))
 		m, _ = update(m, special(tea.KeyEnd))
 		checkClock("0:19", false)
 	})
+}
+
+func TestCompletedGeoDataDisclosureKeepsImportVisible(t *testing.T) {
+	m := ready(&fakeBackend{})
+	t.Cleanup(m.cancel)
+	m.locale = i18n.New(i18n.Chinese)
+	m.width, m.height = 42, 26
+	m.wizard.step, m.focus = stepInstalling, "setup.cancel"
+	snapshot := onboardingDefaultSnapshot()
+	files := app.DefaultGeoFiles()
+	m, _ = update(m, wizardMsg{id: m.id, kind: "install", hasSnapshot: true, snapshot: snapshot,
+		result: app.InstallResult{InstalledVersion: snapshot.Version, GeoData: &app.GeoPreparation{Prepared: files}}})
+
+	screen := ansi.Strip(m.View().Content)
+	rows := strings.Split(screen, "\n")
+	if m.focus != "setup.import" || !strings.Contains(rows[len(rows)-1], "Enter 导入订阅") ||
+		!strings.Contains(screen, "▸ GeoData 已就绪 4/4") {
+		t.Fatalf("completed install did not show its summary and focused import hint:\n%s", screen)
+	}
+	checkFiles := func(expanded bool) {
+		t.Helper()
+		screen := ansi.Strip(m.View().Content)
+		for _, file := range files {
+			if strings.Contains(screen, file) != expanded {
+				t.Fatalf("expanded=%t: unexpected visibility for %s:\n%s", expanded, file, screen)
+			}
+		}
+	}
+	checkFiles(false)
+	for _, id := range []string{"setup.start", "setup.done", "setup.geo-details"} {
+		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		if m.focus != id {
+			t.Fatalf("Shift+Tab focused %q, want %q", m.focus, id)
+		}
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	checkFiles(true)
+	if m.focus != "setup.geo-details" || !strings.Contains(ansi.Strip(m.View().Content), "▾ GeoData 已就绪 4/4") {
+		t.Fatalf("opening the disclosure did not reveal its files at the focus:\n%s", ansi.Strip(m.screen))
+	}
+	m, _ = click(m, findTarget(t, m, "setup.geo-details"))
+	checkFiles(false)
+	for _, id := range []string{"setup.done", "setup.start", "setup.import"} {
+		m, _ = update(m, special(tea.KeyTab))
+		if m.focus != id {
+			t.Fatalf("Tab focused %q, want %q", m.focus, id)
+		}
+	}
+	m.locale = i18n.New(i18n.English)
+	m.layout()
+	rows = strings.Split(ansi.Strip(m.View().Content), "\n")
+	if footer := rows[len(rows)-1]; !strings.Contains(footer, "Enter Import subscription") {
+		t.Fatalf("English import hint missing from narrow footer: %q", footer)
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.page != "profiles" || m.focus != "profiles.url" {
+		t.Fatalf("import opened %s with focus %s", m.page, m.focus)
+	}
 }
 
 func TestInstallClockFitsTheCardHeading(t *testing.T) {

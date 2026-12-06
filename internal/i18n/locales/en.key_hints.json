@@ -1,5 +1,6 @@
 {
-  "dashboard.footer.hideHints": "? Hide hints",
+  "navigation.rules.empty": "/ Search · Tab Controls · Esc Navigation",
+  "dashboard.footer.hideHints": "Ctrl+T Hide bar",
   "navigation.rules.expand": "Enter Full content",
   "navigation.rules.collapse": "Enter Collapse",
   "navigation.rules.open_proxy": "→ Open group",

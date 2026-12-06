@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"slices"
 	"strings"
 
@@ -33,6 +32,7 @@ type profileCreateState struct {
 	firstRow     int
 	pageRows     int
 	manualScroll bool
+	scrollable   bool
 }
 
 func newProfileCreateState() profileCreateState {
@@ -266,7 +266,7 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 			m.moveProfileField(1)
 			return true, textinput.Blink
 		}
-		if handled, _ := m.profileCreatePathEnter(); handled {
+		if m.pathForm() && m.browsePathDirectory() {
 			return true, nil
 		}
 		return true, m.submitProfileCreate()
@@ -286,29 +286,6 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	}
 	return true, cmd
-}
-
-func (m *Model) profileCreatePathEnter() (bool, tea.Cmd) {
-	if m.profileCreate.field != profileCreateSource {
-		return false, nil
-	}
-	value := strings.TrimSpace(m.profileCreate.source.Value())
-	if value == "" || strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
-		return false, nil
-	}
-	path, err := resolveLocalPath(value)
-	if err != nil {
-		m.failure = m.localizeError(err)
-		return true, nil
-	}
-	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		if !strings.HasSuffix(value, "/") {
-			m.profileCreate.source.SetValue(value + "/")
-			m.profileCreate.source.CursorEnd()
-		}
-		return true, nil
-	}
-	return false, nil
 }
 
 func (m *Model) submitProfileCreate() tea.Cmd {

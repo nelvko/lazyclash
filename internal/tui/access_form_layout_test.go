@@ -207,10 +207,24 @@ func TestProxyPortTooltipUsesModalFocusAndPointer(t *testing.T) {
 	if m.tooltip.bounds.W == 0 || !strings.Contains(ansi.Strip(m.screen), icon.tip.text) {
 		t.Fatal("hover did not show an explanation above the modal")
 	}
+	if box := m.tooltip.bounds; box.X != m.ports.bodyBounds.X || box.Y+box.H != icon.Y {
+		t.Fatalf("tooltip %+v should sit above the icon within the left edge of the dialog body at %d", box, m.ports.bodyBounds.X)
+	}
 	m, _ = update(m, tea.MouseMotionMsg{X: icon.X - 1, Y: icon.Y})
 	m, _ = click(m, icon)
 	if m.tooltip.open != "" || m.ports.focus != id {
 		t.Fatal("leaving or clicking an icon changed form focus or left the explanation open")
+	}
+	before := m.ports.field(id).Value()
+	for _, mark := range []string{"?", "？"} {
+		m, _ = update(m, key(mark))
+	}
+	if !strings.Contains(m.ports.field(id).Value(), "?？") || m.tooltip.open != "" || m.keyHints.pending {
+		t.Fatal("typed question marks must belong to the annotated field")
+	}
+	m.ports.field(id).SetValue(before)
+	if footer := ansi.Strip(strings.Split(m.screen, "\n")[m.height-1]); !strings.Contains(footer, m.tr("tooltip.editShortcut")) {
+		t.Fatalf("the field should advertise F1 for its explanation: %s", footer)
 	}
 	m, _ = update(m, special(tea.KeyF1))
 	if m.tooltip.bounds.W == 0 || !m.tooltip.keyboard {
@@ -236,7 +250,7 @@ func TestProxyPortTooltipHidesCursorOverItsText(t *testing.T) {
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 24})
 	m, _ = click(m, findTarget(t, m, "ports.http"))
 	cursor := m.inputCursor()
-	icon := findTarget(t, m, tooltipPrefix+"ports.mixed")
+	icon := findTarget(t, m, tooltipPrefix+"ports.socks")
 	m, _ = update(m, tea.MouseMotionMsg{X: icon.X, Y: icon.Y})
 	m, _ = update(m, m.tooltip.generation)
 	if cursor == nil || !regionsOverlap(m.tooltip.bounds, hitRegion{X: cursor.X, Y: cursor.Y, W: 1, H: 1}) {

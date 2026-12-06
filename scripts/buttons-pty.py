@@ -76,6 +76,8 @@ def exercise(preview, args, output, language, profile):
         elif profile == "no-color":
             assert "<" in terminal.screen.text() and ">" in terminal.screen.text(), "selection lacks its textual boundary"
             assert " ›<" in terminal.screen.text(), "focus arrow no longer touches its selected boundary"
+            assert "[" + words[3] + "]" in terminal.screen.text()
+            assert "[" + words[8] + "]" not in terminal.screen.text()
         preview.capture(terminal, output, "initial", args)
 
         terminal.key(b"\x1b[C")
@@ -130,6 +132,9 @@ def exercise(preview, args, output, language, profile):
         click(terminal, initial[0])
         click(terminal, initial[3])
         terminal.wait("selected=direct focus=direct")
+        if profile == "no-color":
+            assert "[" not in terminal.screen.text() and "<" not in terminal.screen.text()
+            assert [position(terminal, label) for label in words] == initial, "disabled controls moved"
         preview.capture(terminal, output, "disabled", args)
         terminal.key(b"d")
         terminal.wait("disabled=false")

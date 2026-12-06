@@ -49,9 +49,12 @@ def assert_uninstalled(home):
 def check_install_frame(screen, title, profile):
     sidebar = sidebar_visible(screen.columns, screen.rows)
     left, right = (22, screen.columns - 4) if sidebar else (2, screen.columns - 3)
+    width = min(right - left + 1, 72)
+    right = left + width - 1
+    inset = 3 if width == 72 else 2
     lines = screen.text().splitlines()
     row = next(y for y, line in enumerate(lines) if title in line)
-    assert SMOKE.cell_width(lines[row].split(title)[0]) == left + 2, lines[row]
+    assert SMOKE.cell_width(lines[row].split(title)[0]) == left + inset, lines[row]
     if profile != "no-color":
         backgrounds = [cell[1] for cell in screen.styles[row]]
         assert backgrounds[left - 1] != backgrounds[left] == backgrounds[right] != backgrounds[right + 1], backgrounds
@@ -114,6 +117,24 @@ def check_group_heading(terminal, labels, ready, *, downloading=False):
         assert bars[0] == (1, group_col + 2), bars
     elif terminal.screen.columns >= 120:
         assert bars[0][0] == 0, bars
+
+
+def check_ready_result_files(terminal, labels, output, name, args):
+    summary = f'GeoData {labels["ready"]} 4/4'
+    closed, opened = "▸ " + summary, "▾ " + summary
+    focus_control(terminal, closed)
+    files = ("geoip.metadb", "GeoSite.dat", "GeoIP.dat", "ASN.mmdb")
+    assert all(filename not in terminal.screen.text() for filename in files), terminal.screen.text()
+    terminal.key(b"\r")
+    terminal.wait(opened)
+    for filename in files:
+        reveal_install_text(terminal, filename)
+        line = next(line for line in terminal.screen.text().splitlines() if filename in line)
+        assert "✓" in line and not re.search(r"[▂━─]{3,}", line), line
+    capture(terminal, output, name + "-result-files", args)
+    focus_control(terminal, opened)
+    terminal.key(b"\r")
+    terminal.wait(closed)
 
 
 def check_staged_files(terminal, labels, scenario, language):
@@ -213,14 +234,14 @@ def check_clock_position(terminal, labels, placement):
 
 
 def words(language):
-    return ({"overview": "概览", "core": "内核状态", "absent": "未安装", "stopped": "已停止", "network_card": "网络设置",
+    return ({"overview": "概览", "core": "内核状态", "install_title": "Mihomo 内核", "absent": "未安装", "stopped": "已停止", "network_card": "网络设置",
              "install": "下载并安装", "elapsed": "已用时", "cancelled": "已取消安装",
              "installed": "已安装", "downloading": "下载中", "ready": "已就绪", "missing": "部分订阅规则", "timeout": "连接超时",
-             "profiles": "订阅", "quit": "q 退出", "more": "安装选项", "details": "显示详情",
-             "summary": "查看摘要", "manager": "服务管理", "specific": "指定 Mihomo 版本", "identifier": "版本号",
-             "local": "本地 Mihomo 可执行文件", "path": "绝对路径", "configure": "配置下载方式",
+             "profiles": "订阅", "quit": "q 退出", "details": "显示详情",
+             "source": "内核来源", "specific": "指定版本", "identifier": "版本标签",
+             "local": "本地文件", "path": "可执行文件绝对路径", "configure": "配置下载方式",
              "network": "下载方式", "prefix": "加速地址",
-             "checking": "正在查询 Mihomo 版本", "path_hint": "请输入以 / 开头",
+             "checking": "正在查询…", "path_hint": "请输入以 / 开头",
              "check_failed": "版本查询失败", "change_method": "更改下载方式", "specify_file": "填写内核路径",
              "choices": ("直连", "GitHub 加速", "指定代理"), "retry": "重试", "view": "查看概览",
              "start": "启动内核", "starting": "正在启动", "running": "运行中",
@@ -229,14 +250,14 @@ def words(language):
              "url": "订阅链接或本地文件路径", "conflict": "启动端口冲突", "manual_port": "手动修改",
              "start_port": "使用该端口启动", "cancel": "取消"}
             if language == "zh-Hans" else
-            {"overview": "Overview", "core": "Core Status", "absent": "Not installed", "stopped": "Stopped", "network_card": "Network Settings",
+            {"overview": "Overview", "core": "Core Status", "install_title": "Mihomo core", "absent": "Not installed", "stopped": "Stopped", "network_card": "Network Settings",
              "install": "Download and install", "elapsed": "Elapsed", "cancelled": "Installation canceled.",
              "installed": "Installed", "downloading": "Downloading", "ready": "Ready", "missing": "Some subscription rules", "timeout": "Connection timed out",
-             "profiles": "Profiles", "quit": "q Quit", "more": "Install options", "details": "Show details",
-             "summary": "View summary", "manager": "Service manager", "specific": "Specify Mihomo version", "identifier": "Version number",
-             "local": "Local Mihomo executable", "path": "Absolute path", "configure": "Configure download method",
+             "profiles": "Profiles", "quit": "q Quit", "details": "Show details",
+             "source": "Core source", "specific": "Specific version", "identifier": "Version tag",
+             "local": "Local file", "path": "Absolute executable path", "configure": "Configure download method",
              "network": "Download method", "prefix": "Acceleration URL",
-             "checking": "Checking Mihomo version", "path_hint": "Enter an absolute",
+             "checking": "Checking…", "path_hint": "Enter an absolute",
              "check_failed": "Version check failed", "change_method": "Change download method", "specify_file": "Enter core path",
              "choices": ("Direct", "GitHub acceleration", "Custom proxy"), "retry": "Retry", "view": "View overview",
              "start": "Start core", "starting": "Starting", "running": "Running",
@@ -305,10 +326,8 @@ def check_external_changes(terminal, output, name, labels, report, args):
 
 def exercise_options(terminal, output, name, labels, args):
     original_size = terminal.screen.columns, terminal.screen.rows
-    terminal.click_text(labels["more"])
-    terminal.wait(labels["summary"])
-    terminal.wait(labels["manager"])
-    capture(terminal, output, name + "-expanded", args)
+    terminal.wait(labels["source"])
+    terminal.wait(labels["network"])
 
     def configure_route():
         terminal.click_text(labels["choices"][0])
@@ -359,10 +378,10 @@ def exercise_options(terminal, output, name, labels, args):
     terminal.wait(labels["proxy"])
     terminal.key(b"\t")
     terminal.key(b"socks5://127.0.0.1:1080")
-    terminal.wait("socks5://127.0.0.1:1080")
+    terminal.wait("*" * 12)
     capture(terminal, output, name + "-network-proxy", args)
     terminal.click_text(labels["save"])
-    terminal.wait_absent(labels["proxy"])
+    terminal.wait_absent(labels["choices"][1])
     terminal.wait(labels["choices"][2])
     terminal.wait("v1.19.33")
     capture(terminal, output, name + "-network-applied", args)
@@ -410,7 +429,6 @@ def exercise_first_install(terminal, output, name, labels, args, report, scenari
         terminal.key(b"/opt/mihomo")
         terminal.wait("/opt/mihomo")
     elif scenario == "pinned":
-        terminal.click_text(labels["more"])
         reveal_install_text(terminal, labels["stable"])
         terminal.click_text(labels["stable"])
         terminal.wait(labels["specific"])
@@ -467,7 +485,8 @@ def exercise_first_install(terminal, output, name, labels, args, report, scenari
         terminal.wait(labels["url"])
         capture(terminal, output, name + "-input", args)
         terminal.key(b"/tmp/onboarding-subscription.yaml")
-        terminal.wait("onboarding-subscription.yaml")
+        # A narrow input scrolls to the end. The fixture checks the complete submitted path.
+        terminal.wait("subscription.yaml")
         terminal.key(b"\r\r")  # Both submissions precede the validation result.
         Path(str(report) + ".import").touch()
         terminal.wait("First subscription")
@@ -503,7 +522,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                 terminal.screen = StyledScreen(columns, rows)
             expected = {"checks": 1, "resolves": 0, "prepares": 0, "installs": 0, "starts": 0, "imports": 0}
             try:
-                terminal.wait(labels["core"])
+                terminal.wait(labels["install_title"])
                 terminal.wait(labels["absent"])
                 if scenario == "unsupported":
                     terminal.wait("Linux")
@@ -527,7 +546,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     if args.test_binary:
                         terminal.wait("v1.19.33")
                 capture(terminal, output, name + "-initial", args)
-                check_install_frame(terminal.screen, labels["core"], profile)
+                check_install_frame(terminal.screen, labels["install_title"], profile)
                 screen = terminal.screen.text()
                 if labels["network_card"] in screen:
                     raise AssertionError("Fresh overview displayed an installed-only card")
@@ -539,10 +558,6 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     exercise_options(terminal, output, name, labels, args)
                     expected["checks"] = 2
                 elif scenario == "check-local":
-                    terminal.click_text(labels["more"])
-                    settle(terminal)
-                    for label in actions:
-                        terminal.wait(label)
                     terminal.click_text(labels["specify_file"])
                     terminal.wait(labels["path"])
                     terminal.wait("/usr/local/bin/mihomo")
@@ -736,12 +751,15 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             assert elapsed_seconds(terminal, labels["elapsed"]) == finished, terminal.screen.text()
                         if scenario in ("partial", "geo-cancel", "publish-fail"):
                             terminal.wait(labels["missing"])
+                            check_group_heading(terminal, labels, {"geo-cancel": 0, "partial": 3, "publish-fail": 0}[scenario])
+                            capture(terminal, output, name + "-result-files", args)
                         else:
                             assert labels["missing"] not in terminal.screen.text(), terminal.screen.text()
-                        check_group_heading(terminal, labels, {"geo-cancel": 0, "partial": 3, "publish-fail": 0}.get(scenario, 4))
+                            check_ready_result_files(terminal, labels, output, name, args)
+                            terminal.key(b"\x1b[H")
+                            terminal.wait(labels["core"])
                         check_clock_position(terminal, labels, "header")
                         check_installed_core(terminal, labels, profile, "stopped")
-                        capture(terminal, output, name + "-result-files", args)
                         if scenario == "partial":
                             reveal_install_text(terminal, labels["timeout"])
                             reveal_install_text(terminal, "2.0 / 8.0 MiB")
@@ -789,7 +807,8 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         terminal.wait(labels["cancelled"])
                         terminal.wait("v1.19.33")
                         capture(terminal, output, name + "-cancelled", args)
-                terminal.wait(labels["core"])
+                uninstalled = scenario in ("options", "cancel", "check-local", "unsupported", "result-sync")
+                terminal.wait(labels["install_title" if uninstalled else "core"])
                 capture(terminal, output, name + "-overview", args)
                 terminal.key(b"3")
                 terminal.wait(labels["profiles"])

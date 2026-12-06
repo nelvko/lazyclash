@@ -131,7 +131,7 @@ func inputFieldsScenario(t *testing.T, scenario, language string) (Model, string
 	case "inline-local", "inline-version":
 		m.snapshot.Installed = false
 		m.page, m.wizard.inline, m.wizard.open = "overview", true, false
-		m.wizard.step, m.wizard.more = stepVersion, true
+		m.wizard.step = stepVersion
 		m.wizard.localMode = scenario == "inline-local"
 		m.wizard.specific = !m.wizard.localMode
 		id = "setup.local"

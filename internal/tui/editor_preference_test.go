@@ -97,7 +97,7 @@ func TestEditorRowFocusAfterMouseAndKeyboardActivation(t *testing.T) {
 	}
 }
 
-func TestEditorDialogKeepsFeedbackBelowInputAndSaveKeysVisible(t *testing.T) {
+func TestEditorDialogKeepsFeedbackAboveActionButtons(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		m := ready(&fakeBackend{})
 		m.page, m.focus, m.locale = "settings", "editor.configure", i18n.New(language)
@@ -126,11 +126,74 @@ func TestEditorDialogKeepsFeedbackBelowInputAndSaveKeysVisible(t *testing.T) {
 				if feedback == "" || !strings.HasPrefix(message, strings.TrimSuffix(feedback, "…")) {
 					t.Fatalf("%s %v: missing feedback below field: %q", language, size, feedback)
 				}
-				footer := strings.Join(strings.Fields(strings.Join(lines[field.Y+field.H+1:], " ")), " ")
-				if !strings.Contains(footer, m.tr("settings.saveKeys")) {
-					t.Fatalf("%s %v: missing save or cancel: %q", language, size, footer)
+				cancel := findTarget(t, Model{targets: hits}, formCancelID)
+				save := findTarget(t, Model{targets: hits}, formSubmitID)
+				if cancel.Y <= field.Y+field.H || save.Y < cancel.Y || save.Y == cancel.Y && save.X <= cancel.X {
+					t.Fatalf("%s %v: misplaced dialog actions: %v %v", language, size, cancel, save)
+				}
+				if strings.Contains(ansi.Strip(view), "Enter") {
+					t.Fatalf("%s %v: keyboard hints inside dialog", language, size)
 				}
 			}
 		}
+	}
+}
+
+func TestEditorButtonsAndKeyHintsFollowFocus(t *testing.T) {
+	b := &fakeBackend{}
+	m := ready(b)
+	m.page, m.focus = "settings", "editor.configure"
+	m.width, m.height = 80, 24
+	m.layout()
+	m, _ = click(m, findTarget(t, m, "editor.configure"))
+	m, _ = update(m, tea.PasteMsg{Content: "vi"})
+	check := func(id, label string) {
+		t.Helper()
+		rows := strings.Split(ansi.Strip(m.screen), "\n")
+		hint := "Enter " + m.tr(label)
+		if m.inputFocus != id || !strings.Contains(rows[len(rows)-1], hint) ||
+			strings.Contains(strings.Join(rows[:len(rows)-1], "\n"), hint) {
+			t.Fatalf("expected %s once at screen bottom for %s:\n%s", hint, id, strings.Join(rows, "\n"))
+		}
+	}
+	check(formInputID, "profile_settings.save")
+	m, _ = update(m, special(tea.KeyTab))
+	check(formClearID, "navigation.hints.clear")
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.inputFocus != formInputID || m.input.Value() != "" {
+		t.Fatal("clearing the field did not return to editing")
+	}
+	m, _ = update(m, special(tea.KeyTab))
+	check(formCancelID, "profiles.create_cancel")
+	m, _ = update(m, tea.PasteMsg{Content: "ignored"})
+	if m.input.Value() != "" || m.View().Cursor != nil {
+		t.Fatal("a footer button accepted text input")
+	}
+	m, _ = update(m, special(tea.KeyTab))
+	check(formSubmitID, "profile_settings.save")
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	check(formCancelID, "profiles.create_cancel")
+	m, _ = update(m, special(tea.KeyEnter))
+	if m.form != "" || m.focus != "editor.configure" {
+		t.Fatal("cancel did not restore the settings row")
+	}
+
+	m.keyHints.hidden = true
+	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, tea.PasteMsg{Content: "vi -f"})
+	if strings.Contains(ansi.Strip(m.screen), "Enter "+m.tr("profile_settings.save")) {
+		t.Fatal("hidden footer still painted a shortcut")
+	}
+	m, save := click(m, findTarget(t, m, formSubmitID))
+	if save == nil || !m.busy {
+		t.Fatal("clicking Save did not start the write")
+	}
+	msg := save()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		msg = batch[0]()
+	}
+	m, _ = update(m, msg)
+	if m.form != "" || b.prefs.Editor != "vi -f" || m.focus != "editor.configure" {
+		t.Fatal("mouse save did not persist the command and return to its row")
 	}
 }

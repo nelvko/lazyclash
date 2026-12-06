@@ -12,6 +12,7 @@ type buttonKind uint8
 
 const (
 	buttonSecondary buttonKind = iota
+	buttonModalSecondary
 	buttonPrimary
 	buttonText
 	buttonIcon
@@ -37,6 +38,20 @@ type buttonOptions struct {
 	Width int
 }
 
+func (o buttonOptions) focusGutter() string {
+	if o.Kind == buttonInlineIcon {
+		return "" // The icon's face padding doubles as its focus marker.
+	}
+	marker := " "
+	if o.Focused && !o.Disabled {
+		marker = "›"
+	}
+	if o.Compact {
+		return marker
+	}
+	return " " + marker
+}
+
 // renderButton owns appearance only; callers own activation guards and hit
 // regions. Bubbles has no button component, so actions share this small view.
 // The focus gutter and face padding also bound the monochrome fallback: focus
@@ -54,6 +69,8 @@ func renderButton(label string, o buttonOptions) string {
 	switch o.Kind {
 	case buttonSecondary:
 		background = buttonSecondaryBackground
+	case buttonModalSecondary:
+		background = modalButtonSecondaryBackground
 	case buttonPrimary:
 		foreground, background, bold = primaryButtonForeground, primaryButtonBackground, true
 	case buttonText, buttonIcon, buttonFlatLabel, buttonInlineIcon:
@@ -81,6 +98,8 @@ func renderButton(label string, o buttonOptions) string {
 			background = buttonSelectedHoverBackground
 		case o.Kind == buttonSecondary:
 			background = buttonSecondaryHoverBackground
+		case o.Kind == buttonModalSecondary:
+			background = modalButtonSecondaryHoverBackground
 		case o.Kind == buttonFlatLabel:
 			label = lipgloss.NewStyle().Bold(true).Render(label)
 		case o.Kind == buttonIcon:
@@ -118,10 +137,17 @@ func renderButton(label string, o buttonOptions) string {
 	}
 	label = strings.Repeat(" ", leftPadding) + label + strings.Repeat(" ", padding-leftPadding)
 	left, right := " ", " "
-	if o.Plain && (!flat || o.Selectable || (icon && hovered)) {
-		left, right = "[", "]"
-		if selected {
+	if o.Plain {
+		switch {
+		case o.Disabled || o.Busy:
+			// Use the same one-cell selection marker as read-only text tabs.
+			if selected {
+				left = "*"
+			}
+		case selected:
 			left, right = "<", ">"
+		case !flat || o.Selectable || (icon && hovered):
+			left, right = "[", "]"
 		}
 	}
 	// Limited palettes may have only one readable red. Reuse the padding
@@ -138,17 +164,10 @@ func renderButton(label string, o buttonOptions) string {
 		return themed(left+style.Render(label)+right, foreground, background, o.Dim)
 	}
 	face := style.Render(left + label + right)
-	marker := "  "
-	if o.Focused && !o.Disabled {
-		marker = " ›"
-	}
-	if o.Compact {
-		marker = marker[1:]
-	}
 	if o.Busy {
 		markerColor = muted
 	}
-	return themed(marker, markerColor, o.Surface, o.Dim) + themed(face, foreground, background, o.Dim)
+	return themed(o.focusGutter(), markerColor, o.Surface, o.Dim) + themed(face, foreground, background, o.Dim)
 }
 
 func (m *Model) buttonPlain() bool {

@@ -611,6 +611,7 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 }
 
 func (m *Model) requestQuit() tea.Cmd {
+	m.stopInlineVersionCheck()
 	m.dismissMenu()
 	m.ipInfo.stop()
 	m.websiteTests.clear()
@@ -641,6 +642,9 @@ func (m *Model) repairPageFocus() {
 	if !m.busy && m.focus != "content" && m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") && !strings.HasPrefix(m.focus, "notification.") {
 		// A preference save disables activation while the originating control keeps focus.
 		valid := m.pageHeader().enabled(m.focus) || m.page == "settings" && m.focus == "key-hints.toggle" && m.keyHints.pending
+		if m.page == "overview" && m.focus == "setup.install" && m.inlineVersionCtx != nil {
+			valid = true
+		}
 		switch {
 		case m.page == "proxies" && listTarget(m.focus):
 			valid = m.proxyListFocusValid()

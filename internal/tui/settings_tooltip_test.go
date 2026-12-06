@@ -18,6 +18,27 @@ func settingsTooltipModel() Model {
 	return m
 }
 
+func TestFooterShortcutAppearsInSettingTooltipOnly(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		m := settingsTooltipModel()
+		m.locale, m.settingsTab, m.focus = i18n.New(language), accessTab, "key-hints.toggle"
+		m.layout()
+		icon := findTarget(t, m, tooltipPrefix+m.focus)
+		row := ansi.Strip(strings.Split(m.screen, "\n")[icon.Y])
+		if !strings.Contains(row, m.tr("dashboard.interface.keyHints")+" "+tooltipIcon) || strings.Contains(row, "Ctrl+T") {
+			t.Fatalf("unexpected footer setting label: %q", row)
+		}
+		m, _ = update(m, key("?"))
+		if m.tooltip.open != icon.ID || !strings.Contains(icon.tip.text, "Ctrl+T") {
+			t.Fatal("the settings tooltip should explain the shortcut")
+		}
+		body := dashboardGeometry(m.dashboardOptions())
+		if box := m.tooltip.bounds; box.X != body.x || box.Y+box.H != icon.Y {
+			t.Fatalf("tooltip %+v should sit above the icon within the left edge of the settings body at %d", box, body.x)
+		}
+	}
+}
+
 func TestTooltipKeyboardNavigationAndOverlays(t *testing.T) {
 	m := settingsTooltipModel()
 	owner := m.focus
@@ -26,12 +47,12 @@ func TestTooltipKeyboardNavigationAndOverlays(t *testing.T) {
 	if !strings.Contains(footer(), info) || !strings.Contains(footer(), m.tr("dashboard.footer.hideHints")) {
 		t.Fatalf("missing tooltip or footer shortcut: %s", footer())
 	}
-	for _, button := range []string{"?", "？"} {
+	for _, hidden := range []bool{true, false} {
 		var save tea.Cmd
-		m, save = update(m, key(button))
+		m, save = update(m, ctrlT())
 		m = finishKeyHintsSave(t, m, save)
-		if m.focus != owner || m.tooltip.open != "" || m.keyHints.hidden != (button == "?") {
-			t.Fatalf("%s on an annotated setting changed tooltip or focus, or failed to toggle the footer", button)
+		if m.focus != owner || m.tooltip.open != "" || m.keyHints.hidden != hidden {
+			t.Fatal("Ctrl+T on an annotated setting changed tooltip or focus, or failed to toggle the footer")
 		}
 	}
 	for _, target := range m.focusTargets() {
@@ -44,20 +65,35 @@ func TestTooltipKeyboardNavigationAndOverlays(t *testing.T) {
 	if m.focus != owner || m.busy {
 		t.Fatal("clicking the icon activated a control")
 	}
-	for _, close := range []tea.KeyPressMsg{special(tea.KeyF1), special(tea.KeyEscape)} {
-		m, _ = update(m, special(tea.KeyF1))
+	for _, open := range []tea.KeyPressMsg{key("?"), key("？"), special(tea.KeyF1)} {
+		m, _ = update(m, open)
 		if m.tooltip.bounds.W == 0 || m.keyHints.hidden || !strings.Contains(footer(), m.tr("tooltip.dismiss")) {
 			t.Fatal("keyboard should show the focused explanation")
 		}
-		m, _ = update(m, close)
-		if m.tooltip.open != "" || m.focus != owner || m.keyHints.hidden {
-			t.Fatalf("%s did not dismiss just the tooltip", close)
+		repeated := open
+		repeated.IsRepeat = true
+		m, _ = update(m, repeated)
+		if m.tooltip.open == "" {
+			t.Fatalf("holding %s closed the explanation", open)
 		}
+		m, _ = update(m, open)
+		if m.tooltip.open != "" || m.focus != owner || m.keyHints.pending {
+			t.Fatalf("%s did not dismiss just the tooltip", open)
+		}
+	}
+	m, _ = update(m, key("?"))
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.tooltip.open != "" || m.focus != owner {
+		t.Fatal("Escape should dismiss just the explanation")
 	}
 	m, _ = update(m, special(tea.KeyF1))
 	m, _ = update(m, special(tea.KeyTab))
 	if m.focus != "settings.tcpKeepAlive" || m.tooltip.open != "" || strings.Contains(footer(), info) {
 		t.Fatal("Tab did not advance directly to the next control")
+	}
+	m, _ = update(m, key("？"))
+	if m.tooltip.open != "" || m.keyHints.pending || m.keyHints.hidden || m.focus != "settings.tcpKeepAlive" {
+		t.Fatal("a control without an explanation should ignore the question mark")
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	m, _ = update(m, special(tea.KeyF1))

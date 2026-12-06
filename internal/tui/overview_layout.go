@@ -72,18 +72,23 @@ func overviewNamedCard(id string, block dashboardBlock, width int) dashboardBloc
 // Reserve the same perimeter as a framed panel so focus can draw an outline
 // without moving the content, actions or adjacent cards.
 func overviewSurface(lines []string, width, height int, o dashboardOptions) []string {
-	if width < 4 {
+	return paddedOverviewSurface(lines, width, height, 2, o)
+}
+
+func paddedOverviewSurface(lines []string, width, height, inset int, o dashboardOptions) []string {
+	if width < 2*inset {
 		return panelFrame(lines, width, height, o)
 	}
 	height = max(height, len(lines)+2)
 	result := make([]string, height)
+	margin := themed(strings.Repeat(" ", inset), text, panel, o.Dim)
 	result[0] = themed(strings.Repeat(" ", width), text, panel, o.Dim)
 	for y := 1; y < height-1; y++ {
 		content := ""
 		if y-1 < len(lines) {
 			content = lines[y-1]
 		}
-		result[y] = themed("  ", text, panel, o.Dim) + themed(cellPad(content, width-4), text, panel, o.Dim) + themed("  ", text, panel, o.Dim)
+		result[y] = margin + themed(cellPad(content, width-2*inset), text, panel, o.Dim) + margin
 	}
 	result[height-1] = result[0]
 	return result

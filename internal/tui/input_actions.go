@@ -78,12 +78,12 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 		if m.busy || m.quitting {
 			return true, nil
 		}
-		m.focus = field
+		m.inputFocus = field
 		m.paths.reset()
 		prepare(&m.input)
 		return true, m.formKey(clearKey)
 	}
-	if m.page == "overview" && m.inlineInstallVisible() && (field == "setup.local" || field == "setup.version-input") {
+	if m.page == "overview" && m.inlineInstallVisible() && m.inlineField(field) != nil {
 		if m.busy || m.quitting {
 			return true, nil
 		}

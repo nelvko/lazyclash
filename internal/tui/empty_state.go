@@ -12,6 +12,7 @@ import (
 // ownership of editing and scrolling around this small view.
 type emptyStateOptions struct {
 	Title, Detail, ActionID, ActionLabel, Surface string
+	ActionKind                                    buttonKind
 	Error, Disabled, InlineAction                 bool
 }
 
@@ -46,6 +47,7 @@ func (dashboard dashboardOptions) emptyState(width, height int, o emptyStateOpti
 	var button string
 	if hasAction {
 		options := dashboardButtonOptions(o.ActionID, dashboard, false, o.Surface)
+		options.Kind = o.ActionKind
 		options.Dim, options.Disabled = false, o.Disabled || dashboard.Busy
 		label := clean(o.ActionLabel)
 		if width >= 5 {

@@ -50,8 +50,8 @@ func TestProxiesSearchOwnsTypingAndShowsNoMatches(t *testing.T) {
 	m, backend := proxiesModel(t, 80, 24)
 	m, _ = update(m, key("/"))
 	m, _ = update(m, key("?"))
-	if m.keyHints.hidden {
-		t.Fatal("? leaked from the editor to the global hints shortcut")
+	if m.proxySearchQuery() != "?" || m.tooltip.open != "" {
+		t.Fatal("the search editor must own the typed question mark")
 	}
 	for _, value := range []string{"q", "1", "s", "t", "T", "i"} {
 		m, _ = update(m, key(value))

@@ -62,7 +62,12 @@ func (m *Model) portsContextHelp() string {
 		} else if m.ports.kind == "terminal" {
 			label = m.tr("network.terminalConfig.save")
 		}
-	case "ports.cancel", "ports.done", "ports.back":
+	case "ports.back":
+		label = m.tr("ports.back")
+		if m.ports.step == "review" {
+			label = m.tr("ports.back_edit")
+		}
+	case "ports.cancel", "ports.done":
 		label = m.tr(m.ports.focus)
 		if m.ports.kind == "manual" || m.ports.kind == "activation" || m.ports.kind == "system" || m.ports.kind == "tun" && !m.canConfigureHostTUN() {
 			label = m.tr("profiles.close")

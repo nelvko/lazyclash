@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/editor"
@@ -181,13 +180,23 @@ const (
 	editorRecoveryRetry
 )
 
-var profileEditorActions = [...]struct {
+type editorRecoveryAction struct {
 	id, labelKey string
 	kind         buttonKind
-}{
+}
+
+var profileEditorActions = [...]editorRecoveryAction{
 	editorRecoveryClose: {"profile-editor.close", "profiles.close", buttonSecondary},
 	editorRecoveryEdit:  {"profile-editor.edit", "profile_editor.continue", buttonSecondary},
 	editorRecoveryRetry: {"profile-editor.retry", "profile_editor.retry", buttonPrimary},
+}
+
+func (m *Model) profileEditorAction(index int) editorRecoveryAction {
+	action := profileEditorActions[index]
+	if index == editorRecoveryClose && m.profileEditor.tempDir != "" {
+		action.labelKey, action.kind = "profile_editor.discard", buttonDanger
+	}
+	return action
 }
 
 func (m *Model) profileEditorActivate(id string) tea.Cmd {
@@ -225,6 +234,9 @@ func (m *Model) profileEditorKey(k tea.KeyPressMsg) tea.Cmd {
 		// deletes a private working copy after an unsuccessful save.
 		m.profileEditor.action = editorRecoveryClose
 	case "enter":
+		if len(m.targets) == 0 {
+			return nil
+		}
 		return m.profileEditorActivate(profileEditorActions[m.profileEditor.action].id)
 	}
 	return nil
@@ -232,8 +244,8 @@ func (m *Model) profileEditorKey(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *Model) renderProfileEditor(base string) (string, []hitRegion) {
 	w := min(72, m.width)
-	if w < 10 || m.height < 5 {
-		return m.renderModalNotice(m.tr("profiles.enlarge"))
+	if w < 10 || m.modalHeight() < 5 {
+		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := w - 2*modalPaddingX
 	title := m.tr("profile_editor.title", clean(m.profileInfo(m.name).Name))
@@ -250,41 +262,24 @@ func (m *Model) renderProfileEditor(base string) (string, []hitRegion) {
 			lines = append(lines, themed(cellCrop(line, inner), muted, modalBackground, false))
 		}
 	}
-	var buttons dashboardBlock
+	var actions []footerButton
 	if !m.busy {
-		x := 0
-		for i, action := range profileEditorActions {
-			if i == editorRecoveryClose && m.profileEditor.tempDir != "" {
-				action.labelKey, action.kind = "profile_editor.discard", buttonDanger
-			}
-			b := renderButton(m.tr(action.labelKey), buttonOptions{Kind: action.kind, Surface: modalBackground,
-				Focused: i == m.profileEditor.action, Hovered: m.hover == action.id, Plain: m.buttonPlain()})
-			size := min(inner, ansi.StringWidth(b))
-			if i == 0 || x+size > inner {
-				buttons.lines = append(buttons.lines, "")
-				x = 0
-			}
-			y := len(buttons.lines) - 1
-			buttons.lines[y] += cellCrop(b, size)
-			buttons.targets = append(buttons.targets, hitRegion{ID: action.id, X: x, Y: y, W: size, H: 1})
-			x += size
+		focusID := profileEditorActions[m.profileEditor.action].id
+		for i := range profileEditorActions {
+			action := m.profileEditorAction(i)
+			actions = append(actions, m.modalButton(action.id, m.tr(action.labelKey), action.kind, focusID))
 		}
 	}
-	available := max(1, m.height-2-len(buttons.lines))
+	buttons := renderFooterButtons(inner, actions...)
+	available := m.modalHeight() - 2 - len(buttons.lines)
+	if available < 1 {
+		return m.renderModalNotice(m.resizeDialogMessage())
+	}
 	lines = lines[:min(len(lines), available)]
-	actionsY := 1 + len(lines)
-	lines = append(lines, buttons.lines...)
-	h := min(m.height, 2+len(lines))
-	surface := m.newModalSurface(w, h)
+	surface := m.newModalSurface(w, 2+len(lines)+len(buttons.lines))
 	for i, line := range lines {
-		if i+1 < h-1 {
-			surface.put(modalPaddingX, 1+i, cellCrop(line, inner))
-		}
+		surface.put(modalPaddingX, 1+i, cellCrop(line, inner))
 	}
-	for i, hit := range buttons.targets {
-		hit.X += modalPaddingX
-		hit.Y += actionsY
-		buttons.targets[i] = surface.screen(hit)
-	}
-	return surface.render(base), buttons.targets
+	hits := surface.putBlock(modalPaddingX, 1+len(lines), buttons)
+	return surface.render(base), hits
 }

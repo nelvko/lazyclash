@@ -1,5 +1,6 @@
 {
-  "dashboard.footer.hideHints": "? 隐藏提示",
+  "navigation.rules.empty": "/ 搜索 · Tab 控件 · Esc 导航",
+  "dashboard.footer.hideHints": "Ctrl+T 隐藏底栏",
   "navigation.rules.expand": "Enter 查看完整内容",
   "navigation.rules.collapse": "Enter 收起",
   "navigation.rules.open_proxy": "→ 查看代理组",

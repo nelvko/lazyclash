@@ -43,9 +43,9 @@ func TestNavigationShellConnectionConfirmationOwnsPageShortcuts(t *testing.T) {
 			t.Fatalf("%s escaped the connection confirmation", digit)
 		}
 	}
-	m, _ = update(m, key("?"))
+	m, _ = update(m, ctrlT())
 	if m.keyHints.hidden || m.keyHints.generation != 0 || m.keyHints.pending || !m.connections.confirming {
-		t.Fatal("connection confirmation leaked ? to the global display shortcut")
+		t.Fatal("connection confirmation leaked Ctrl+T to the global display shortcut")
 	}
 }
 
@@ -61,6 +61,7 @@ func TestNavigationShellTextInputsOwnQuestionMarks(t *testing.T) {
 			}
 			m, _ = update(m, key("?"))
 			m, _ = update(m, key("？"))
+			m, _ = update(m, ctrlT())
 			input, _, editing := m.activeInputField()
 			if !editing || input.Value() != "?？" || m.keyHints.generation != 0 || m.page != page {
 				t.Fatalf("question marks escaped the editor: value=%q editing=%t changed=%t", input.Value(), editing, m.keyHints.generation != 0)
@@ -77,7 +78,7 @@ func TestNavigationShellBusyHintToggleAndQuitRespectCleanup(t *testing.T) {
 	m.syncNotification()
 	m.focus = "content"
 	m.layout()
-	m, save := update(m, key("?"))
+	m, save := update(m, ctrlT())
 	m = finishKeyHintsSave(t, m, save)
 	if !m.keyHints.hidden || m.focus != "content" || !m.busy || ctx.Err() != nil {
 		t.Fatal("hiding the footer disturbed the underlying focus or operation")
@@ -133,7 +134,7 @@ func TestNavigationShellHintResizeKeepsFocusedListRowVisible(t *testing.T) {
 	if !hasAction(m.targets, m.focus) {
 		t.Fatal("fixture did not position the focused row in the visible viewport")
 	}
-	m, save := update(m, key("?"))
+	m, save := update(m, ctrlT())
 	m = finishKeyHintsSave(t, m, save)
 	if m.keyHints.hidden || !hasAction(m.targets, m.focus) {
 		t.Fatal("restoring the hint bar hid the focused row")

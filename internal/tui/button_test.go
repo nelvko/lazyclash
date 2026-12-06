@@ -12,7 +12,7 @@ import (
 
 func TestButtonFocusAndColorFallbackPreserveGeometry(t *testing.T) {
 	for _, label := range []string{"Apply", "应用配置", "⋯", "↻"} {
-		for _, kind := range []buttonKind{buttonSecondary, buttonPrimary, buttonText, buttonIcon, buttonCardIcon, buttonDanger, buttonDangerConfirm} {
+		for _, kind := range []buttonKind{buttonSecondary, buttonModalSecondary, buttonPrimary, buttonText, buttonIcon, buttonCardIcon, buttonDanger, buttonDangerConfirm} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 				t.Run(fmt.Sprintf("%s/%d/%s", label, kind, profile), func(t *testing.T) {
 					o := buttonOptions{Kind: kind, Surface: panel, Plain: profile <= colorprofile.ANSI}
@@ -35,7 +35,7 @@ func TestButtonFocusAndColorFallbackPreserveGeometry(t *testing.T) {
 						}
 						if o.Plain {
 							icon := kind == buttonIcon || kind == buttonCardIcon
-							wantBoundary := kind != buttonText && (!icon || state == "hover")
+							wantBoundary := !o.Disabled && !o.Busy && kind != buttonText && (!icon || state == "hover")
 							boundary := "[" + label + "]"
 							if kind == buttonDangerConfirm && state == "hover" {
 								boundary = ">" + label + "<"
@@ -58,7 +58,7 @@ func TestButtonRolesAndSurfacesRemainSeparate(t *testing.T) {
 	}{
 		{"page", "Edit", text, buttonSecondaryBackground, buttonOptions{}},
 		{"card", "Edit", text, buttonSecondaryBackground, buttonOptions{Surface: panel}},
-		{"modal", "Edit", text, buttonSecondaryBackground, buttonOptions{Surface: raised}},
+		{"raised surface", "Edit", text, buttonSecondaryBackground, buttonOptions{Surface: raised}},
 		{"primary", "Apply", primaryButtonForeground, primaryButtonBackground, buttonOptions{Kind: buttonPrimary}},
 		{"selected", "Rule", text, buttonSelectedBackground, buttonOptions{Selected: true, Selectable: true}},
 		{"danger", "Delete", buttonDangerForeground, raised, buttonOptions{Kind: buttonDanger}},
@@ -114,8 +114,14 @@ func TestSelectableButtonCentersLabelsWithoutMovingAcrossStates(t *testing.T) {
 				if ansi.StringWidth(idleBefore) != ansi.StringWidth(selectedBefore) {
 					t.Fatalf("%s/%s moved the label", label, state)
 				}
-				if plain && (!strings.HasPrefix(faceText, "<") || !strings.HasSuffix(faceText, ">")) {
-					t.Fatalf("%s/%s lost its monochrome selection: %q", label, state, stripped)
+				if plain {
+					left, right := "<", ">"
+					if o.Busy || o.Disabled {
+						left, right = "*", " "
+					}
+					if !strings.HasPrefix(faceText, left) || !strings.HasSuffix(faceText, right) {
+						t.Fatalf("%s/%s has incorrect monochrome selection boundaries: %q", label, state, stripped)
+					}
 				}
 				if !plain && (o.Busy || o.Disabled) {
 					face := ansi.Cut(value, 2, 12)
@@ -153,6 +159,7 @@ func TestButtonHoverKeepsItsSemanticRole(t *testing.T) {
 		background string
 	}{
 		{buttonSecondary, false, text, buttonSecondaryHoverBackground},
+		{buttonModalSecondary, false, text, modalButtonSecondaryHoverBackground},
 		{buttonSecondary, true, text, buttonSelectedHoverBackground},
 		{buttonPrimary, false, primaryButtonForeground, buttonPrimaryHoverBackground},
 		{buttonText, false, buttonAccentHoverForeground, panel},
@@ -181,6 +188,34 @@ func TestHeaderButtonFocusDoesNotMoveOtherActionsOrHits(t *testing.T) {
 		m.layout()
 		if findTarget(t, m, "logs.clear") != first || findTarget(t, m, "logs.follow") != second {
 			t.Fatalf("focus/hover moved header hit regions at %v", size)
+		}
+	}
+}
+
+func TestUnavailableProviderButtonsKeepTheirPlainHeaderSlots(t *testing.T) {
+	for _, page := range []string{"proxies", "rules"} {
+		for _, width := range []int{40, 80, 160} {
+			m := headerModel(page, width, 24)
+			m.noColor = true
+			m.layout()
+			id := page + ".providers"
+			slot := findTarget(t, m, id)
+			painted := func() string {
+				row := strings.Split(ansi.Strip(m.screen), "\n")[slot.Y]
+				return ansi.Cut(row, slot.X, slot.X+slot.W)
+			}
+			active := painted()
+			if !strings.Contains(active, "[") || !strings.Contains(active, "]") {
+				t.Fatalf("%s/%d: active button has no boundary: %q", page, width, active)
+			}
+			m.snapshot.Installed, m.snapshot.Service.Active, m.snapshot.Service.State = false, false, "inactive"
+			m.layout()
+			if got := painted(); got != strings.NewReplacer("[", " ", "]", " ").Replace(active) {
+				t.Fatalf("%s/%d: disabled slot %q does not align with %q", page, width, got, active)
+			}
+			if hasAction(m.targets, id) || hasAction(m.focusTargets(), id) {
+				t.Fatalf("%s/%d: disabled button has an active hit or keyboard target", page, width)
+			}
 		}
 	}
 }

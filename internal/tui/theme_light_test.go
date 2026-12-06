@@ -213,7 +213,7 @@ func TestLightThemeOutlinesFloatingProviderDialog(t *testing.T) {
 					t.Fatal("changing the theme moved the dialog or its controls")
 				}
 				if !size.floating {
-					if bounds.W != m.width || bounds.H != m.height || before != after {
+					if bounds.W != m.width || bounds.H != m.height-1 || before != after {
 						t.Fatal("full-screen dialog gained an outline or its content moved")
 					}
 					return

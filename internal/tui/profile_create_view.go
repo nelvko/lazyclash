@@ -2,16 +2,14 @@ package tui
 
 import (
 	"slices"
-	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 func (m *Model) renderProfileFieldsForm(base string) (string, []hitRegion) {
 	width, height := min(inputImportMaxWidth+2*modalPaddingX, m.width), m.height-2
-	if width < 26 || height < 12 {
-		return m.renderModalNotice(m.tr("profiles.enlarge"))
+	if width < 24 || height < 12 {
+		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := width - 2*modalPaddingX
 	title := m.tr("profiles.create_title")
@@ -26,6 +24,7 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []hitRegion) {
 	footer := m.profileFormFooter(inner)
 	bodyH := height - bodyY - len(footer.lines) - 2
 	body, overflow := m.profileFormBody(inner, bodyH)
+	m.profileCreate.scrollable = overflow
 	if !overflow {
 		bodyH = len(body.lines)
 	}
@@ -38,8 +37,7 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []hitRegion) {
 	}
 	surface.divider(bodyY + bodyH)
 	if overflow {
-		indicator := " " + m.tr("profiles.form_scroll")
-		surface.put(width-modalPaddingX-ansi.StringWidth(indicator), bodyY+bodyH, themed(indicator, muted, modalBackground, false))
+		surface.put(width-modalPaddingX-1, bodyY+bodyH, themed("↕", muted, modalBackground, false))
 	}
 	var targets []hitRegion
 	for _, hit := range body.targets {
@@ -48,14 +46,7 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []hitRegion) {
 		targets = append(targets, surface.screen(hit))
 	}
 	footerY := bodyY + bodyH + 1
-	for i, line := range footer.lines {
-		put(footerY+i, line)
-	}
-	for _, hit := range footer.targets {
-		hit.X += modalPaddingX
-		hit.Y += footerY
-		targets = append(targets, surface.screen(hit))
-	}
+	targets = append(targets, surface.putBlock(modalPaddingX, footerY, footer)...)
 	return surface.render(base), targets
 }
 
@@ -170,15 +161,6 @@ func (m *Model) profileFormFooter(width int) dashboardBlock {
 			id: profileCreateFieldID(action.field), label: m.tr(action.label), primary: action.field == profileCreateSave,
 		})
 	}
-	actions := m.profileButtons(buttons, width, modalBackground)
-	last := len(actions.lines) - 1
-	padding := width - ansi.StringWidth(actions.lines[last])
-	actions.lines[last] = strings.Repeat(" ", padding) + actions.lines[last]
-	for i := range actions.targets {
-		if actions.targets[i].Y == last {
-			actions.targets[i].X += padding
-		}
-	}
-	footer.append(actions)
+	footer.append(m.profileFooter(width, buttons...))
 	return footer
 }

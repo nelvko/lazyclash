@@ -39,42 +39,42 @@ const (
 
 type checkState struct{ Status, Detail string }
 type wizardState struct {
-	directUpdate                    bool // The settings card opened the update check directly.
-	removalTarget                   coreRemovalTarget
-	updateMode, upgrading           bool
-	updateCheck                     app.CoreUpdateCheck
-	upgradeResult                   app.CoreUpgradeResult
-	refreshError                    string
-	startRequest                    uint64 // Service operation started from this installation result.
-	startError                      string
-	open, networkOpen, inline, more bool
-	step                            wizardStep
-	cfg, draft                      downloadnet.Config
-	focus                           string
-	controls                        []string
-	scroll                          int
-	reveal                          bool
-	localMode, specific, reinstall  bool
-	installRequested                bool
-	installCancelled                bool // Show the acknowledged cancellation on the inline setup form.
-	version, local, prefix, proxy   textinput.Model
-	release                         mihomo.Release
-	plan                            app.InstallPlan
-	result                          app.InstallResult
-	progress                        mihomo.Progress
-	transfers                       installTransfers
-	logs                            []string
-	details, cancelling             bool
-	err, failedKind, failedStage    string
-	returnErr, returnFailed         string
-	returnFocus                     string
-	resumeVersionCheck              bool
-	previewURL, testDetails         bool
-	versionTest, fileTest           checkState
-	testRelease                     mihomo.Release
-	testPending                     int
-	cachedRelease                   mihomo.Release
-	cachedSelection                 string
+	directUpdate                   bool // The settings card opened the update check directly.
+	removalTarget                  coreRemovalTarget
+	updateMode, upgrading          bool
+	updateCheck                    app.CoreUpdateCheck
+	upgradeResult                  app.CoreUpgradeResult
+	refreshError                   string
+	startRequest                   uint64 // Service operation started from this installation result.
+	startError                     string
+	open, networkOpen, inline      bool
+	step                           wizardStep
+	cfg, draft                     downloadnet.Config
+	focus                          string
+	controls                       []string
+	scroll                         int
+	reveal                         bool
+	localMode, specific, reinstall bool
+	installRequested               bool
+	installCancelled               bool // Show the acknowledged cancellation on the inline setup form.
+	version, local, prefix, proxy  textinput.Model
+	release                        mihomo.Release
+	plan                           app.InstallPlan
+	result                         app.InstallResult
+	progress                       mihomo.Progress
+	transfers                      installTransfers
+	logs                           []string
+	details, cancelling            bool
+	err, failedKind, failedStage   string
+	returnErr, returnFailed        string
+	returnFocus                    string
+	resumeVersionCheck             bool
+	previewURL, testDetails        bool
+	versionTest, fileTest          checkState
+	testRelease                    mihomo.Release
+	testPending                    int
+	cachedRelease                  mihomo.Release
+	cachedSelection                string
 }
 
 func newWizard() wizardState {
@@ -284,6 +284,10 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 		w.err = clean(m.localizeError(v.err))
 		if v.kind == "save-network" {
 			w.err = m.tr("wizard.preferences_not_saved", w.err)
+			if w.inline && !w.networkOpen {
+				w.failedKind = v.kind
+				return nil
+			}
 			w.focus, w.reveal = "save-network", true
 			return nil
 		}
@@ -386,6 +390,19 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 		}
 	case "save-network":
 		cfg := w.cfg.WithRoute(w.draft)
+		if w.inline && !w.networkOpen {
+			w.cfg = cfg
+			w.resetDownloadDraft()
+			if w.installRequested {
+				w.updateCheck = app.CoreUpdateCheck{}
+				return m.requestInstall()
+			}
+			if !w.specific && !w.localMode {
+				m.stopInlineVersionCheck()
+				return m.checkInstallVersion()
+			}
+			return nil
+		}
 		failedLookup := w.returnFailed == "install-check" && w.returnErr != ""
 		recheck := failedLookup || w.returnFocus == "method" && w.returnFailed == "" && !w.localMode && !w.specific
 		if w.inline && recheck && cfg.Normalized() != w.cfg.Normalized() {
@@ -483,15 +500,17 @@ func (m *Model) updateWizardInput(msg tea.Msg) tea.Cmd {
 	*input, cmd = input.Update(msg)
 	if previous != input.Value() {
 		w := &m.wizard
-		if w.networkOpen {
+		if w.networkOpen || w.focus == "prefix" || w.focus == "proxy-url" {
 			switch w.focus {
 			case "prefix":
 				w.draft.Prefix = input.Value()
 			case "proxy-url":
 				w.draft.ProxyURL = input.Value()
-				w.maskProxyCredentials()
 			}
 			m.draftChanged()
+			if !w.networkOpen && w.failedKind == "save-network" {
+				w.failedKind = ""
+			}
 		} else {
 			w.installRequested = false
 			if m.busy {
@@ -508,23 +527,16 @@ func (m *Model) updateWizardInput(msg tea.Msg) tea.Cmd {
 func (m *Model) wizardInput() *textinput.Model {
 	w := &m.wizard
 	if w.networkOpen {
-		switch w.focus {
-		case "prefix":
-			if w.draft.Method == downloadnet.MethodAccelerated {
-				return &w.prefix
-			}
-		case "proxy-url":
-			if w.draft.Method == downloadnet.MethodProxy {
-				return &w.proxy
-			}
-		}
-	} else {
-		if w.focus == "version-input" {
-			return &w.version
-		}
-		if w.focus == "local" {
-			return &w.local
-		}
+		return w.downloadField(w.focus)
+	}
+	if w.inline {
+		return m.inlineField("setup." + w.focus)
+	}
+	switch w.focus {
+	case "version-input":
+		return &w.version
+	case "local":
+		return &w.local
 	}
 	return nil
 }
@@ -603,6 +615,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		}
 		w.reveal = true
 	case "local-mode":
+		m.stopInlineVersionCheck()
 		if m.busy {
 			m.abortLookup()
 		}
@@ -622,6 +635,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		}
 		w.reveal = true
 	case "version-mode":
+		m.stopInlineVersionCheck()
 		if m.busy {
 			m.abortLookup()
 		}

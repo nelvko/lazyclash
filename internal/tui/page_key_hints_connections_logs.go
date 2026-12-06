@@ -155,7 +155,7 @@ func (m *Model) logsContextHelp() string {
 	match, err := m.logMatcher()
 	for _, entry := range entries {
 		if err == nil && match(entry) {
-			parts = append(parts, tr("navigation.logs.browse"))
+			parts = append(parts, tr("navigation.logs.browse"), tr("navigation.logs.wrap"))
 			break
 		}
 	}

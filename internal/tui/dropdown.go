@@ -14,7 +14,7 @@ type dropdown struct {
 	Placeholder string
 	CenterPopup bool
 	ShowCursor  bool
-	FillWidth   bool // Fill the allotted field column; the popup keeps its natural width.
+	FieldFace   bool // Paint the entire field column and anchor its menu to the painted edge.
 }
 
 const dropdownGutter = 2
@@ -68,17 +68,24 @@ func (d dropdown) longestLabelWidth() int {
 
 func (d dropdown) render(id string, o buttonOptions, expanded bool, width int) (string, hitRegion) {
 	ideal := d.width()
-	total := ideal + dropdownGutter
-	if width > 0 {
-		total = min(width, total)
-		if d.FillWidth {
-			total = width
-		}
-	}
 	arrow := "▾"
 	if expanded {
 		arrow = "▴"
 		o.Focused, o.Hovered = false, false
+	}
+	if d.FieldFace {
+		if width <= 0 {
+			width = ideal
+		}
+		face := d.renderField(o, arrow, width)
+		if o.Disabled || o.Busy {
+			return face, hitRegion{}
+		}
+		return face, hitRegion{ID: id, W: width, H: 1}
+	}
+	total := ideal + dropdownGutter
+	if width > 0 {
+		total = min(width, total)
 	}
 	o.Kind, o.Compact, o.Width = buttonSecondary, false, 0
 	faceWidth := total - dropdownGutter
@@ -99,6 +106,30 @@ func (d dropdown) render(id string, o buttonOptions, expanded bool, width int) (
 		hit = hitRegion{ID: id, W: ansi.StringWidth(value), H: 1}
 	}
 	return value, hit
+}
+
+func (d dropdown) renderField(o buttonOptions, arrow string, width int) string {
+	inactive := o.Disabled || o.Busy
+	surface := filledFieldSurface(o.Hovered, inactive)
+	ink := text
+	left, right := " ", " "
+	if o.Plain && !inactive {
+		left, right = "[", "]"
+	}
+	if inactive {
+		ink = disabled
+	} else if o.Focused {
+		left = themed("›", focus, surface, false)
+	}
+	line := arrow
+	if width >= 4 {
+		line = left + cellPad(d.label(), width-4) + " " + arrow + right
+	} else if width == 3 {
+		line = left + arrow + right
+	} else if width == 2 {
+		line = left + arrow
+	}
+	return themed(line, ink, surface, o.Dim)
 }
 
 func (d dropdown) show(menu *actionMenu, anchor hitRegion) {
@@ -131,7 +162,10 @@ func (d dropdown) popupGeometry(anchor hitRegion, screenWidth int) (x, width, lo
 	width = min(screenWidth, d.naturalWidth(longest))
 	// Regular trigger hits include a two-cell gutter. For a cropped trigger
 	// leave at least one visible cell as the point of attachment.
-	x = anchor.X + min(dropdownGutter, max(0, anchor.W-1))
+	x = anchor.X
+	if !d.FieldFace {
+		x += min(dropdownGutter, max(0, anchor.W-1))
+	}
 	if d.CenterPopup {
 		x = (2*anchor.X + anchor.W - width) / 2
 	} else if anchor.DropdownRight {

@@ -151,11 +151,11 @@ def cell_colors(terminal, point):
 def resize_terminal(terminal, words, width, height):
     terminal.resize(width, height)
     # The resized emulator initially retains cells from the previous frame.
-    # The pinned Quit text at its new right edge acknowledges new geometry.
-    quit_label = words["dashboard.footer.quit"]
-    quit_width = sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in quit_label)
-    wait_until(terminal, lambda: "".join(terminal.screen.cells[height - 1][width - 2 - quit_width:width - 2]) == quit_label,
-        "Terminal did not paint the new %dx%d footer" % (width, height))
+    # The tail at its new right edge acknowledges new geometry. Short footers
+    # can end with the hints toggle when the focused action takes priority.
+    tails = (words["dashboard.footer.quit"], words["dashboard.footer.hideHints"], "Ctrl+T")
+    wait_until(terminal, lambda: "".join(terminal.screen.cells[height - 1][:width - 2]).endswith(tails),
+               "Terminal did not paint the new %dx%d footer" % (width, height))
     terminal.settle()
 
 

@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 func (m *Model) tunAction(enabled bool) tea.Cmd {
@@ -84,8 +83,8 @@ func (m *Model) tunConfirmationAction(id string) tea.Cmd {
 
 func (m *Model) renderTUNConfirmation(base string) (string, []hitRegion) {
 	width := min(76, m.width)
-	if width < 24 || m.height < 9 {
-		return m.renderModalNotice(m.tr("profiles.enlarge"))
+	if width < 24 || m.modalHeight() < 9 {
+		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := width - 2*modalPaddingX
 	lines := strings.Split(wrapText(themed(m.tr("tun.confirm_title"), text, modalBackground, false), inner), "\n")
@@ -94,35 +93,18 @@ func (m *Model) renderTUNConfirmation(base string) (string, []hitRegion) {
 		lines = append(lines, strings.Split(wrapText(themed(detail, warning, modalBackground, false), inner), "\n")...)
 	}
 	lines = append(lines, "")
-	buttonRow := len(lines)
-	var targets []hitRegion
-	line, column := "", 0
-	for _, button := range []struct {
-		id, label string
-		kind      buttonKind
-	}{{"tun.cancel", m.tr("wizard.cancel"), buttonSecondary}, {"tun.confirm", m.tr("tun.enable"), buttonDangerConfirm}} {
-		value := renderButton(button.label, buttonOptions{Kind: button.kind, Surface: modalBackground, Focused: m.tunFocus == button.id, Hovered: m.hover == button.id, Plain: m.buttonPlain()})
-		buttonWidth := min(inner, ansi.StringWidth(value))
-		if column > 0 && column+buttonWidth > inner {
-			lines = append(lines, line)
-			line, column = "", 0
-			buttonRow++
-		}
-		targets = append(targets, hitRegion{ID: button.id, X: column + modalPaddingX, Y: buttonRow + 1, W: buttonWidth, H: 1})
-		line += cellCrop(value, inner)
-		column += buttonWidth
-	}
-	lines = append(lines, line)
-	height := len(lines) + 2
-	if height > m.height {
-		return m.renderModalNotice(m.tr("profiles.enlarge"))
+	buttons := renderFooterButtons(inner,
+		m.modalButton("tun.cancel", m.tr("wizard.cancel"), buttonSecondary, m.tunFocus),
+		m.modalButton("tun.confirm", m.tr("tun.enable"), buttonDangerConfirm, m.tunFocus),
+	)
+	height := len(lines) + len(buttons.lines) + 2
+	if height > m.modalHeight() {
+		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	surface := m.newModalSurface(width, height)
 	for i, line := range lines {
 		surface.put(modalPaddingX, i+1, line)
 	}
-	for i, target := range targets {
-		targets[i] = surface.screen(target)
-	}
+	targets := surface.putBlock(modalPaddingX, len(lines)+1, buttons)
 	return surface.render(base), targets
 }

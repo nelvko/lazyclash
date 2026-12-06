@@ -1,13 +1,47 @@
 package tui
 
 import (
+	"context"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
+
+type inlineVersionMsg struct {
+	ctx   context.Context
+	check app.CoreUpdateCheck
+	err   error
+}
+
+func (m *Model) stopInlineVersionCheck() {
+	if m.inlineVersionCancel != nil {
+		m.inlineVersionCancel()
+		m.inlineVersionCtx, m.inlineVersionCancel = nil, nil
+	}
+}
+
+func (m *Model) acceptInlineVersion(v inlineVersionMsg) {
+	if v.ctx != m.inlineVersionCtx || m.inlineVersionCtx == nil {
+		return
+	}
+	m.stopInlineVersionCheck()
+	w := &m.wizard
+	if !w.inline || w.networkOpen || w.step != stepVersion || w.localMode || w.specific || m.snapshot.Installed || m.quitting {
+		return
+	}
+	w.updateCheck = v.check
+	if v.err != nil {
+		w.err, w.failedKind = m.localizeError(v.err), "install-check"
+		if m.inlineInstallFocused() && m.focus == "setup.install" {
+			m.focus = "setup.resolve"
+			m.revealContentFocus()
+		}
+	}
+}
 
 func (m *Model) checkCoreUpdate() tea.Cmd {
 	if m.busy {
@@ -25,6 +59,12 @@ func (m *Model) checkInstallVersion(operation ...notificationOperation) tea.Cmd 
 		return nil
 	}
 	w := &m.wizard
+	if w.inline && !w.localMode && m.inlineRouteChanged() {
+		return nil
+	}
+	if w.inline && !w.installRequested && m.inlineVersionCtx != nil {
+		return nil
+	}
 	if w.inline && m.focus == "setup.resolve" {
 		// Retry disappears while checking. Use the same focus as the initial query.
 		m.focus = "setup.install"
@@ -32,6 +72,17 @@ func (m *Model) checkInstallVersion(operation ...notificationOperation) tea.Cmd 
 	w.updateMode, w.upgrading = false, false
 	w.step, w.focus, w.reveal = stepVersion, "install", true
 	w.release, w.plan = mihomo.Release{}, app.InstallPlan{}
+	if w.inline && !w.installRequested {
+		w.updateCheck, w.err, w.failedKind, w.refreshError = app.CoreUpdateCheck{}, "", "", ""
+		ctx, cancel := context.WithCancel(m.ctx)
+		m.inlineVersionCtx, m.inlineVersionCancel = ctx, cancel
+		backend, cfg := m.backend, w.cfg
+		return func() tea.Msg {
+			check, err := readCoreVersion(ctx, backend, mihomo.ChannelStable, cfg, "install-check")
+			return inlineVersionMsg{ctx: ctx, check: check, err: err}
+		}
+	}
+	m.stopInlineVersionCheck()
 	return m.queryCoreVersion("install-check", mihomo.ChannelStable, operation...)
 }
 
@@ -44,12 +95,17 @@ func (m *Model) queryCoreVersion(kind string, channel mihomo.Channel, operation 
 	id, backend, cfg := m.id, m.backend, w.cfg
 	m.message = m.tr("core_update.checking")
 	return tea.Batch(func() tea.Msg {
-		check, err := backend.CheckUpdate(ctx, channel, cfg)
-		if err == nil && kind == "install-check" && check.LatestVersion == "" {
-			err = diagnostic.New("diagnostic.release.versionChoice", "choose latest or a stable Mihomo version such as v1.19.33")
-		}
+		check, err := readCoreVersion(ctx, backend, channel, cfg, kind)
 		return wizardMsg{id: id, kind: kind, updateCheck: check, err: err}
 	}, m.spinner.Tick)
+}
+
+func readCoreVersion(ctx context.Context, backend Backend, channel mihomo.Channel, cfg downloadnet.Config, kind string) (app.CoreUpdateCheck, error) {
+	check, err := backend.CheckUpdate(ctx, channel, cfg)
+	if err == nil && kind == "install-check" && check.LatestVersion == "" {
+		err = diagnostic.New("diagnostic.release.versionChoice", "choose latest or a stable Mihomo version such as v1.19.33")
+	}
+	return check, err
 }
 
 func (m *Model) updateStatusLabel(status mihomo.UpdateStatus) string {

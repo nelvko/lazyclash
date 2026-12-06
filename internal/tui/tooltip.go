@@ -122,16 +122,24 @@ func (t *tooltipState) showAfterDelay(id tooltipDelayMsg) bool {
 	return true
 }
 
-func (t *tooltipState) key(key, focus string) bool {
-	switch key {
+func (t *tooltipState) key(msg tea.KeyPressMsg, focus string, editing bool) bool {
+	switch msg.String() {
 	case "esc":
 		if t.open == "" {
 			return false
 		}
+	case "?", "？":
+		if editing {
+			return false
+		}
+		fallthrough
 	case "f1":
 		hit := t.focused(focus)
 		if hit.ID == "" {
 			return false
+		}
+		if msg.IsRepeat {
+			return true
 		}
 		if t.open != hit.ID {
 			t.dismiss()
