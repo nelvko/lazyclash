@@ -6,7 +6,6 @@ fixture observes traffic at wall-clock times. The waiting scenario keeps the
 first frame pending. PNGs redraw captured VT cells.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -16,6 +15,8 @@ import uuid
 
 from tui_layout import sidebar_visible
 
+from pty_checks import check_color_profile, load_labels
+
 
 SIZES = ((160, 45), (125, 32), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
 LIVE_KEYS = ("dashboard.overview.upload", "dashboard.overview.download", "dashboard.field.connections")
@@ -23,22 +24,11 @@ SUMMARY_KEYS = ("dashboard.overview.totalUpload", "dashboard.overview.totalDownl
 
 
 def labels(language):
-    words = {}
-    directory = Path(__file__).resolve().parents[1] / "internal" / "i18n" / "locales"
-    for path in directory.glob(language + ".*.json"):
-        words.update(json.loads(path.read_text()))
-    return words
+    return load_labels(language)
 
 
 def wait_until(terminal, predicate, description, timeout=15):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        terminal.read(0.05)
-        if not terminal.screen.synchronized and terminal.screen.state == "text" and predicate():
-            return
-        if terminal.closed:
-            break
-    raise AssertionError(description + "\n" + terminal.screen.text())
+    terminal.wait_until(predicate, description, timeout, interval=0.05, require_complete=True)
 
 
 def progress(report):
@@ -52,12 +42,9 @@ def fixture_terminal(preview, binary, report, language, profile, scenario):
     environment = {"LAZYCLASH_TRAFFIC_PTY_REPORT": str(report),
                    "LAZYCLASH_TRAFFIC_PTY_LANGUAGE": language,
                    "LAZYCLASH_TRAFFIC_PTY_SCENARIO": scenario}
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestTrafficPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestTrafficPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def return_navigation(terminal, words):
@@ -85,7 +72,7 @@ def show_traffic(terminal, words):
         if title in terminal.screen.text():
             break
         x, y = terminal.screen.columns - 3, max(3, terminal.screen.rows // 2)
-        terminal.key(("\x1b[<64;%d;%dM" % (x, y)).encode())
+        terminal.mouse_event(64, x - 1, y - 1)
         terminal.settle()
     terminal.wait(title)
     return title
@@ -183,11 +170,7 @@ def assert_fullwidth(terminal):
 
 def check_profile(preview, terminal, profile):
     raw = bytes(terminal.raw)
-    assert not preview.OSC_SET.search(raw), "chart changed the terminal palette"
-    if profile == "256":
-        assert not preview.RGB.search(raw), "ANSI256 emitted RGB colors"
-    if profile == "no-color":
-        assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
+    check_color_profile(raw, profile)
 
 
 def exercise(preview, binary, output, language, profile, scenario, args):
@@ -237,7 +220,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
                     needed = {key for key in needed if not re.search(reading_pattern(words, key, scenario), visible)}
                     if not needed:
                         break
-                    terminal.key(f"\x1b[<65;{width-3};{height//2}M".encode())
+                    terminal.mouse_event(65, width - 4, height // 2 - 1)
                     terminal.settle()
                 assert not needed, f"40x16 could not reach these readings: {sorted(needed)}\n" + terminal.screen.text()
                 preview.capture(terminal, output, "traffic-summary-40x16", args)
@@ -260,10 +243,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         print("PASS %s/%s/%s: actual-time Braille history, grouped bottom readouts, resize and restore; %s" %
               (language, profile, scenario, json.dumps(calls)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -279,9 +259,7 @@ def main():
     parser.add_argument("--scenario", choices=["steady", "gap", "restart", "zero", "waiting"], action="append")
     parser.add_argument("--samples", type=int, default=5, help="Minimum actual one-second observations before the first capture")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("traffic_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

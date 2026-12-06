@@ -4,13 +4,14 @@ import hashlib
 import http.client
 import os
 from pathlib import Path
-import runpy
 import socket
 import subprocess
 import threading
 import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from pty_driver import Terminal
 
 
 def geosite(domain):
@@ -239,7 +240,7 @@ def stopped_preparation(svc, terminal_class, source, url, databases, uid, read, 
 
 
 def verify_geodata(instances, work, run, wait):
-    terminal_class = runpy.run_path(str(work / "pty-smoke.py"))["Terminal"]
+    terminal_class = Terminal
     binary = work / 'mihomo'
     print(run([binary, '-v']).stdout.decode().splitlines()[0], flush=True)
     active = []

@@ -13,6 +13,8 @@ import sys
 import time
 import uuid
 
+from pty_checks import check_color_profile
+
 
 sys.dont_write_bytecode = True
 SIZES = ((120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
@@ -33,12 +35,9 @@ def fixture_terminal(preview, binary, report, language, profile):
         "LAZYCLASH_RULE_MANAGEMENT_PTY_REPORT": str(report),
         "LAZYCLASH_RULE_MANAGEMENT_PTY_LANGUAGE": language,
     }
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestRuleManagementPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestRuleManagementPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def label_position(terminal, label, header=False):
@@ -49,11 +48,7 @@ def label_position(terminal, label, header=False):
     positions = []
     for y, row in enumerate(rows):
         for match in pattern.finditer("".join(row)):
-            x = 0
-            for index, cell in enumerate(row):
-                if len("".join(row[:index])) == match.start():
-                    x = index
-                    break
+            x = terminal.screen.cell_offset(row, match.start())
             positions.append((x, y))
     if positions:
         # The footer's help also says Close. Its actual button is aligned to
@@ -90,7 +85,7 @@ def no_matches_clear_position(terminal, message):
 
 def wheel(terminal, x, y, down=True, count=1):
     code = 65 if down else 64
-    terminal.key(("\x1b[<%d;%d;%dM" % (code, x + 1, y + 1)).encode() * count)
+    terminal.mouse_event(code, x, y, count=count)
     terminal.settle()
 
 
@@ -225,20 +220,13 @@ def exercise(preview, binary, output, language, profile, args):
         result = calls(report)
         assert result["service_changes"] == result["modes"] == result["selections"] == 0, result
         raw = bytes(terminal.raw)
-        assert not preview.OSC_SET.search(raw), "application changed the terminal palette"
-        if profile == "256":
-            assert not preview.RGB.search(raw), "ANSI256 emitted RGB colors"
-        if profile == "no-color":
-            assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
+        check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
         summary = result
         print("PASS %s/%s: modal input ownership, independent scrolling, partial failure/retry, main-list restoration and five sizes; %s" %
             (language, profile, json.dumps(summary)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -251,7 +239,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    preview = load_module("rule_management_preview", Path(__file__).with_name("onboarding-pty.py"))
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

@@ -6,7 +6,6 @@ never contacts a core, network or system service. Optional PNGs redraw captured
 VT cells and colors, rather than photographing a native terminal application.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -15,39 +14,26 @@ import time
 import uuid
 import unicodedata
 
+from pty_checks import check_color_profile, load_labels
+
 
 SIZES = ((200, 45), (160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
 
 
 def labels(language):
-    result = {}
-    directory = Path(__file__).resolve().parents[1] / "internal" / "i18n" / "locales"
-    for path in directory.glob(language + ".*.json"):
-        result.update(json.loads(path.read_text()))
-    return result
+    return load_labels(language)
 
 
 def wait_until(terminal, predicate, label, timeout=10):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        terminal.read(0.05)
-        if not terminal.screen.synchronized and terminal.screen.state == "text" and predicate():
-            return
-        if terminal.closed:
-            break
-    raise AssertionError(label + "\n" + terminal.screen.text())
+    terminal.wait_until(predicate, label, timeout, interval=0.05, require_complete=True)
 
 
 def position(terminal, label):
-    for y, row in enumerate(terminal.screen.cells):
-        for x, cell in enumerate(row):
-            if cell and "".join(row[x:]).startswith(label):
-                return x, y
-    raise AssertionError("Visible text missing: " + label + "\n" + terminal.screen.text())
+    return terminal.screen.require_text(label)
 
 
 def paste(terminal, value):
-    terminal.key(b"\x1b[200~" + value.encode() + b"\x1b[201~")
+    terminal.paste(value)
 
 
 def search(terminal, value):
@@ -61,12 +47,9 @@ def search(terminal, value):
 def fixture_terminal(preview, binary, report, language, profile):
     environment = {"LAZYCLASH_CONNECTIONS_PTY_REPORT": str(report),
                    "LAZYCLASH_CONNECTIONS_PTY_LANGUAGE": language}
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestConnectionsPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestConnectionsPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def query_count(report):
@@ -156,7 +139,7 @@ def header_totals(terminal, words, required=True):
 
 
 def click_cell(terminal, x, y):
-    terminal.key(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
+    terminal.click(x, y)
     terminal.settle()
 
 
@@ -541,14 +524,14 @@ def exercise(preview, binary, output, language, profile, args):
 
         closed_label = tab_label(words, "closed", 0)
         closed_x, tab_y = position(terminal, closed_label)
-        click_cell(terminal, closed_x + preview.SMOKE.cell_width(closed_label) - 1, tab_y)
+        click_cell(terminal, closed_x + preview.cell_width(closed_label) - 1, tab_y)
         terminal.wait(words["connections.closed_empty"])
         check_tab_selection(terminal, words, 48, 0, "closed", profile)
         preview.capture(terminal, output, "closed-empty-wide", args)
 
         active_label = tab_label(words, "active", 48)
         active_x, tab_y = position(terminal, active_label)
-        click_cell(terminal, active_x + preview.SMOKE.cell_width(active_label), tab_y)
+        click_cell(terminal, active_x + preview.cell_width(active_label), tab_y)
         check_tab_selection(terminal, words, 48, 0, "closed", profile)
         assert words["connections.closed_empty"] in terminal.screen.text(), "blank digit reserve switched tabs"
         click_cell(terminal, active_x, tab_y + (profile != "no-color"))
@@ -680,7 +663,7 @@ def exercise(preview, binary, output, language, profile, args):
                 for view, count in (("active", 48), ("closed", 0))}
             pause_position = header_pause(terminal, words)
             for _ in range(5):
-                terminal.key(("\x1b[<65;%d;%dM" % (width - 3, height - 3)).encode())
+                terminal.mouse_event(65, width - 4, height - 4)
             terminal.settle()
             terminal.wait_absent("api.github.com")
             assert pause_position == header_pause(terminal, words), "scroll moved the header pause action"
@@ -698,7 +681,7 @@ def exercise(preview, binary, output, language, profile, args):
         resize_terminal(terminal, words, 80, 24)
         search(terminal, "github-agent")
         x, y = position(terminal, "api.github.com")
-        terminal.key(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 2, x + 1, y + 2)).encode())
+        terminal.click(x, y + 1)
         terminal.wait(words["connections.details"])
         terminal.wait("api.github.com")
         terminal.wait("github-agent")
@@ -822,6 +805,9 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"y")
         terminal.wait(words["connections.empty"])
         wait_count(terminal, 0, 0)
+        # Live rows can disappear while the close operation still owns the keyboard.
+        wait_until(terminal, lambda: words["navigation.connections.search"] in terminal.screen.text().splitlines()[-1],
+                   "Search did not become available after closing connections")
         assert words["connections.close_all_requested"] not in terminal.screen.text(), "routine success unexpectedly opened a toast"
         search(terminal, "")
         terminal.wait(words["connections.empty"])
@@ -895,19 +881,12 @@ def exercise(preview, binary, output, language, profile, args):
         assert calls["close_all"] == 1 and calls["connections"] == 0, calls
         assert calls["service_changes"] == calls["modes"] == calls["selections"] == 0, calls
         raw = bytes(terminal.raw)
-        assert not preview.OSC_SET.search(raw), "application changed the terminal palette"
-        if profile == "256":
-            assert not preview.RGB.search(raw), "ANSI256 emitted RGB colors"
-        if profile == "no-color":
-            assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
+        check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
         print("PASS %s/%s: case/Unicode whole-word/regex search, invalid-expression recovery, search-control mouse and bidirectional Tab at every size, rate samples, live pause, clickable table headers and keyboard sort, details/two-row clicks, fixed toolbar, six sizes, header pause/totals, framed search with outside count, active/closed tabs and frozen history, exact close, archived filters/details, close-all cancellation/confirmation; %s" %
             (language, profile, json.dumps(calls)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -922,9 +901,7 @@ def main():
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
     parser.add_argument("--sort-boundary", action="store_true", help="Check all sort labels at the English/Chinese wrap breakpoint")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("connections_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

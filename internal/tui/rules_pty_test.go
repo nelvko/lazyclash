@@ -32,6 +32,7 @@ func TestRulesPTYFixture(t *testing.T) {
 		}
 	}
 	b := newRulesPTYBackend(count)
+	b.queryReport = report + ".queries"
 	language := os.Getenv("LAZYCLASH_RULES_PTY_LANGUAGE")
 	if language == "" {
 		language = "en"
@@ -55,6 +56,7 @@ func TestRulesPTYFixture(t *testing.T) {
 type rulesPTYBackend struct {
 	*fakeBackend
 	entries                              []mihomo.Rule
+	queryReport                          string
 	queries, controls, modes, selections atomic.Int64
 }
 
@@ -109,7 +111,12 @@ func newRulesPTYBackend(count int) *rulesPTYBackend {
 }
 
 func (b *rulesPTYBackend) Rules(ctx context.Context) (app.RuleSnapshot, error) {
-	b.queries.Add(1)
+	query := b.queries.Add(1)
+	if b.queryReport != "" {
+		if err := os.WriteFile(b.queryReport, []byte(strconv.FormatInt(query, 10)), 0600); err != nil {
+			return app.RuleSnapshot{}, err
+		}
+	}
 	return app.RuleSnapshot{State: "ready", Rules: append([]mihomo.Rule(nil), b.entries...), ObservedAt: time.Now()}, ctx.Err()
 }
 

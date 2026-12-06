@@ -5,7 +5,6 @@ No managed data, core, network or service is used. PNGs redraw captured VT cells
 and colors; they are not native terminal-app screenshots.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -15,27 +14,18 @@ import uuid
 
 from tui_layout import dropdown_option, dropdown_trigger
 
+from pty_checks import check_color_profile, load_labels
+
 
 SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
 
 
 def labels(language):
-    result = {}
-    directory = Path(__file__).resolve().parents[1] / "internal" / "i18n" / "locales"
-    for path in directory.glob(language + ".*.json"):
-        result.update(json.loads(path.read_text()))
-    return result
+    return load_labels(language)
 
 
 def wait_until(terminal, predicate, label, timeout=10):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        terminal.read(0.04)
-        if not terminal.screen.synchronized and terminal.screen.state == "text" and predicate():
-            return
-        if terminal.closed:
-            break
-    raise AssertionError(label + "\n" + terminal.screen.text())
+    terminal.wait_until(predicate, label, timeout, interval=0.04, require_complete=True)
 
 
 def observe(terminal, seconds):
@@ -50,11 +40,7 @@ def calls(report):
 
 
 def position(terminal, label):
-    for y, row in enumerate(terminal.screen.cells):
-        for x, cell in enumerate(row):
-            if cell and "".join(row[x:]).startswith(label):
-                return x, y
-    raise AssertionError("Visible text missing: " + label + "\n" + terminal.screen.text())
+    return terminal.screen.require_text(label)
 
 
 def event_numbers(terminal):
@@ -100,7 +86,7 @@ def assert_log_toolbar_tab_order(terminal, words):
     # Tab returns from the level control to the editor, which owns text.
     terminal.key(b"\t")
     terminal.key(b"\r")
-    terminal.key(b"\x1b[200~tabok\x1b[201~")
+    terminal.paste("tabok")
     terminal.wait("tabok")
     terminal.key(b"\r")
     search(terminal, "")
@@ -153,7 +139,7 @@ def search(terminal, value):
     terminal.key(b"/")
     terminal.key(b"\x05")
     terminal.key(b"\x15")
-    terminal.key(b"\x1b[200~" + value.encode() + b"\x1b[201~")
+    terminal.paste(value)
     terminal.key(b"\r")
     terminal.settle()
 
@@ -196,12 +182,9 @@ def assert_no_connection_notice_in_list(terminal, words):
 
 def fixture_terminal(preview, binary, report, language, profile):
     environment = {"LAZYCLASH_LOGS_PTY_REPORT": str(report), "LAZYCLASH_LOGS_PTY_LANGUAGE": language}
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestLogsPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestLogsPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def exercise(preview, binary, output, language, profile, args):
@@ -364,7 +347,7 @@ def exercise(preview, binary, output, language, profile, args):
         # scrolling, including narrow terminals and restoring the original size.
         for width, height in SIZES:
             terminal.resize(width, height)
-            terminal.key(b"\x1b[<35;1;1M")
+            terminal.hover(0, 0)
             terminal.settle()
             terminal.key(b"\x1b[H")
             terminal.wait("event-000")
@@ -376,7 +359,7 @@ def exercise(preview, binary, output, language, profile, args):
             option_geometry = assert_log_toolbar(terminal, words)
             old = event_numbers(terminal)
             for _ in range(5):
-                terminal.key(("\x1b[<65;%d;%dM" % (width - 3, height // 2)).encode())
+                terminal.mouse_event(65, width - 4, height // 2 - 1)
             terminal.settle()
             assert old != event_numbers(terminal), "wheel did not scroll the log viewport"
             assert toolbar == position(terminal, placeholder[:min(5, len(placeholder))]), "search field moved with the list"
@@ -393,8 +376,7 @@ def exercise(preview, binary, output, language, profile, args):
             assert_log_toolbar_tab_order(terminal, words)
             # A wrapped entry may end on a continuation without event-.
             # Click a viewport cell to restore list focus before following.
-            terminal.key(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" %
-                          (width - 3, height - 3, width - 3, height - 3)).encode())
+            terminal.click(width - 4, height - 4)
             terminal.key(b"\x1b[F")
             terminal.settle()
             wait_log_footer(terminal, words, "logs.capturing")
@@ -496,19 +478,12 @@ def exercise(preview, binary, output, language, profile, args):
         assert final["streams"] == 3 and final["canceled"] == 2 and final["failures"] == 1 and final["burst_events"] == 230, final
         assert final["service_changes"] == final["modes"] == final["selections"] == 0, final
         raw = bytes(terminal.raw)
-        assert not preview.OSC_SET.search(raw), "application changed the terminal palette"
-        if profile == "256":
-            assert not preview.RGB.search(raw), "ANSI256 emitted RGB colors"
-        if profile == "no-color":
-            assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
+        check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
         print("PASS %s/%s: default word wrap and v toggle, conditional outside count, shared level dropdown, local case/whole-word/regex search, session capture across navigation/hidden hints/form, frozen display with 200-entry live cache, fixed toolbar at five sizes, clear/manual reconnect/automatic recovery without GAP entries; %s" %
               (language, profile, json.dumps(final)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -522,9 +497,7 @@ def main():
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("logs_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

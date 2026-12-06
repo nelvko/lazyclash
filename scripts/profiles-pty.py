@@ -7,7 +7,6 @@ import argparse
 from contextlib import ExitStack
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -21,29 +20,20 @@ from e2e_instance import UserInstance
 
 
 def wait_until(terminal, predicate, label, timeout=15):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        terminal.read(0.1)
-        if not terminal.screen.synchronized and predicate():
-            return
-        if terminal.closed:
-            break
-    raise AssertionError(label + "\n" + terminal.screen.text())
+    terminal.wait_until(predicate, label, timeout, interval=0.1, require_complete=False)
 
 
 def paste(terminal, value):
-    terminal.key(b"\x1b[200~" + value.encode() + b"\x1b[201~")
+    terminal.paste(value)
 
 
 def mouse_text(terminal, label, button=0, first_row=0):
     terminal.wait(label)
     terminal.settle()
-    for y, row in enumerate(terminal.screen.cells[first_row:], first_row):
-        for x, cell in enumerate(row):
-            if cell and "".join(row[x:]).startswith(label):
-                terminal.key(f"\x1b[<{button};{x+1};{y+1}M\x1b[<{button};{x+1};{y+1}m".encode())
-                return
-    raise AssertionError("missing mouse target: " + label)
+    point = terminal.screen.find_text(label, first_row=first_row)
+    if point is None:
+        raise AssertionError("missing mouse target: " + label)
+    terminal.click(*point, button=button)
 
 
 def assert_saved_cards(terminal, count):
@@ -73,8 +63,7 @@ def profile_order(terminal, names):
 
 
 def mouse_event(terminal, button, point, final="M"):
-    x, y = point
-    terminal.key(f"\x1b[<{button};{x+1};{y+1}{final}".encode())
+    terminal.mouse_event(button, *point, final)
 
 
 def drag_to(terminal, point, arrow):
@@ -199,9 +188,7 @@ def main():
     parser.add_argument("--mihomo-bin", required=True, type=Path, help="Local Mihomo executable for the dedicated Linux instance")
     parser.add_argument("--drag-only", action="store_true", help="Verify drag sorting with saved local subscriptions")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("profiles_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 
@@ -210,7 +197,7 @@ def run_suite(args, parser, preview):
     preview.configure_fonts(parser, args)
     binary, output = args.binary.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    smoke = preview.SMOKE
+    smoke = preview
     if args.drag_only:
         run_drag_suite(binary, output, preview, args)
         return
@@ -777,10 +764,10 @@ def run_drag_suite(binary, output, preview, args):
         original = json.loads(library.read_text())
         ids = {record["name"]: profile_id for profile_id, record in original["profiles"].items()}
 
-        terminal = preview.SMOKE.Terminal(command)
+        terminal = preview.Terminal(command)
         terminal.screen = preview.StyledScreen(160, 40)
         try:
-            terminal.header_icon(preview.SMOKE.PROFILE_UPDATE_ICON)
+            terminal.header_icon(preview.PROFILE_UPDATE_ICON)
             assert_saved_cards(terminal, len(names))
             order = exercise_profile_drag(terminal, names,
                                           lambda name: preview.capture(terminal, output, name, args))
@@ -792,10 +779,10 @@ def run_drag_suite(binary, output, preview, args):
         finally:
             terminal.cleanup()
 
-        terminal = preview.SMOKE.Terminal(command)
+        terminal = preview.Terminal(command)
         terminal.screen = preview.StyledScreen(160, 40)
         try:
-            terminal.header_icon(preview.SMOKE.PROFILE_UPDATE_ICON)
+            terminal.header_icon(preview.PROFILE_UPDATE_ICON)
             assert_saved_cards(terminal, len(names))
             assert profile_order(terminal, names) == order, "subscription order was lost after reopening"
             preview.capture(terminal, output, "profiles-drag-reopened-160x40", args)

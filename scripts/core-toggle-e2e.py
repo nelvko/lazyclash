@@ -6,7 +6,6 @@ written into the actual systemd user-unit search path; no existing unit or
 shell startup file is edited. --mihomo must name an existing local executable.
 """
 import argparse
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -19,10 +18,7 @@ import time
 
 from e2e_instance import UserInstance
 
-
-SPEC = importlib.util.spec_from_file_location('core_toggle_smoke', Path(__file__).with_name('pty-smoke.py'))
-SMOKE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(SMOKE)
+import pty_driver as SMOKE
 
 
 def free_port():
@@ -201,18 +197,22 @@ def run_suite(args, parser):
             terminal.exit()
             assert b'\x1b[?1049l' in terminal.raw,'TUI did not restore the terminal'
         finally:
-            if terminal:
-                capture(terminal,output,'final')
-                terminal.cleanup()
-            subprocess.run(argv+['stop'],env=env,capture_output=True,timeout=30)
-            subprocess.run(['systemctl','--user','stop',name+'.service'],capture_output=True,timeout=30)
-            subprocess.run(argv+['uninstall'],env=env,capture_output=True,timeout=30)
-            if unit.exists():
-                if unit_bytes is None or unit.read_bytes()!=unit_bytes:
-                    raise AssertionError('test unit changed externally; preserving it for inspection')
-                unit.unlink()
-            subprocess.run(['systemctl','--user','daemon-reload'],capture_output=True,timeout=30)
-            results['cleanup_complete']=not unit.exists()
+            try:
+                if terminal:
+                    try:
+                        capture(terminal,output,'final')
+                    finally:
+                        terminal.cleanup()
+            finally:
+                subprocess.run(argv+['stop'],env=env,capture_output=True,timeout=30)
+                subprocess.run(['systemctl','--user','stop',name+'.service'],capture_output=True,timeout=30)
+                subprocess.run(argv+['uninstall'],env=env,capture_output=True,timeout=30)
+                if unit.exists():
+                    if unit_bytes is None or unit.read_bytes()!=unit_bytes:
+                        raise AssertionError('test unit changed externally; preserving it for inspection')
+                    unit.unlink()
+                subprocess.run(['systemctl','--user','daemon-reload'],capture_output=True,timeout=30)
+                results['cleanup_complete']=not unit.exists()
         (output/'result.json').write_text(json.dumps(results,indent=2)+'\n')
         print(json.dumps(results),flush=True)
 

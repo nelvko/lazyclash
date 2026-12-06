@@ -9,7 +9,6 @@ Pass --notifications-only to exercise feedback, compact layouts and cancellation
 Pass --colors-only to check the startup palette on the Overview screen.
 """
 import argparse
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -22,12 +21,13 @@ import uuid
 
 from e2e_instance import UserInstance
 
+from pty_capture import save_snapshot
+from pty_checks import SGR, RGB, INDEXED, check_color_profile
 
-HERE = Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location("lazyclash_pty_preview", HERE / "onboarding-pty.py")
-PREVIEW = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(PREVIEW)
-SMOKE = PREVIEW.SMOKE
+import pty_driver as PREVIEW
+
+
+SMOKE = PREVIEW
 
 # Terminal deliberately defaults to NO_COLOR for the lifecycle test suite. This
 # child-only wrapper selects each color capability without changing that suite,
@@ -50,22 +50,18 @@ os.execv(sys.argv[2], sys.argv[2:])
 """
 SIZES = [(160, 45), (120, 32), (80, 24), (60, 20), (120, 18)]
 PREFIX = "https://pty.example.invalid/"
-SGR = re.compile(rb"\x1b\[([0-9;:]*)m")
-RGB = re.compile(rb"\x1b\[[0-9;:]*[34]8[;:]2[;:]")
-INDEXED = re.compile(rb"\x1b\[[0-9;:]*[34]8[;:]5[;:]")
-OSC_SET = re.compile(rb"\x1b\](?:10|11);(?!\?)")
 
 
 def save_screen(terminal, output, profile, name):
     settle(terminal)
-    (output / (profile + "-" + name + ".txt")).write_text(terminal.screen.text() + "\n")
+    save_snapshot(terminal, output, profile + "-" + name)
 
 
 def check_overview_colors(screen, profile):
     if profile == "no-color":
         return  # The raw output check also rejects styled cells outside this page.
     canvas, card = ((48, 48, 48), (38, 38, 38)) if profile == "256" else ((46, 56, 66), (38, 45, 52))
-    for label, expected in (("▎ Overview", canvas), ("Core Status", card)):
+    for label, expected in (("▎ Overview", canvas), ("Mihomo core", card)):
         for y, row in enumerate(screen.text().splitlines()):
             if label in row:
                 x = SMOKE.cell_width(row[:row.index(label)])
@@ -77,15 +73,7 @@ def check_overview_colors(screen, profile):
 
 
 def settle(terminal):
-    deadline, quiet = time.monotonic() + 4, 0
-    while time.monotonic() < deadline:
-        before = len(terminal.raw)
-        terminal.read(0.03)
-        complete = not terminal.screen.synchronized and terminal.screen.state == "text"
-        quiet = quiet + 1 if len(terminal.raw) == before and complete else 0
-        if quiet == 2:
-            return
-    raise AssertionError("PTY did not finish a frame\n" + terminal.screen.text())
+    terminal.settle()
 
 
 def enter_network(terminal):
@@ -129,8 +117,7 @@ def error_corner(terminal):
 
 
 def click_close(terminal, point):
-    x, y = point
-    terminal.key(f"\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m".encode())
+    terminal.click(*point)
 
 
 def focus_notice(terminal, hint):
@@ -336,7 +323,7 @@ def exercise_profile_updates(terminal, output, profile, command, directory):
     if "Lab-18" in terminal.screen.text():
         raise AssertionError("Long detail did not require scrolling at 40×24")
     for _ in range(40):
-        terminal.key(f"\x1b[<65;{close[0]+1};{close[1]+2}M".encode())
+        terminal.mouse_event(65, close[0], close[1] + 1)
         if "Lab-18" in terminal.screen.text():
             break
     terminal.wait("Lab-18")
@@ -406,7 +393,9 @@ def exercise(binary, output, profile, notifications_only, colors_only, mihomo_bi
             mark = len(terminal.text())
             terminal.resize(160, 45)
             if colors_only:
-                terminal.wait("Download and install", after=mark)
+                ready_text = ("Download and install" if sys.platform.startswith("linux")
+                              else "core management requires Linux")
+                terminal.wait(ready_text, after=mark)
                 save_screen(terminal, output, profile, "overview")
                 check_overview_colors(terminal.screen, profile)
             else:
@@ -422,18 +411,8 @@ def exercise(binary, output, profile, notifications_only, colors_only, mihomo_bi
             terminal.exit()
 
             raw = bytes(terminal.raw)
-            if OSC_SET.search(raw):
-                raise AssertionError("TUI set the terminal's global foreground/background")
-            if profile in ("truecolor", "termius") and not RGB.search(raw):
-                raise AssertionError(profile + " run emitted no RGB styling")
-            if profile == "256" and (RGB.search(raw) or not INDEXED.search(raw)):
-                raise AssertionError("256-color run did not exclusively use its supported color representation")
-            if profile == "no-color":
-                # Terminal renderers may reset SGR on entry/exit; NO_COLOR must
-                # contain no actual foreground/background/decorative styles.
-                styled = [m.group(1) for m in SGR.finditer(raw) if m.group(1) not in (b"", b"0")]
-                if styled:
-                    raise AssertionError("NO_COLOR run emitted SGR styling: " + repr(styled[:4]))
+            check_color_profile(raw, profile, require_rgb=profile in ("truecolor", "termius"),
+                                require_indexed=profile == "256")
             if (home / "installation").exists() or (prefs.read_text() if prefs.exists() else None) != initial_prefs:
                 raise AssertionError("theme exercise left a core installed or changed preferences")
             return {"profile": profile, "status": "passed", "sizes": [(160, 45)] if colors_only else SIZES + [(40, 24), (40, 13)],
@@ -441,8 +420,10 @@ def exercise(binary, output, profile, notifications_only, colors_only, mihomo_bi
                     "rgb": bool(RGB.search(raw)), "indexed": bool(INDEXED.search(raw))}
         finally:
             if terminal is not None:
-                (output / (profile + ".ansi")).write_bytes(terminal.raw)
-                terminal.cleanup()
+                try:
+                    (output / (profile + ".ansi")).write_bytes(terminal.raw)
+                finally:
+                    terminal.cleanup()
 
 
 def main():

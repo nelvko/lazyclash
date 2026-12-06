@@ -26,6 +26,8 @@ import threading
 import time
 import uuid
 
+from pty_driver import Terminal
+
 
 def module(filename):
     path = Path(__file__).with_name(filename + ".py")
@@ -36,7 +38,6 @@ def module(filename):
 
 
 scopes = module("service-scopes-e2e")
-Terminal = module("pty-smoke").Terminal
 core_switch = module("core-toggle-e2e").core_switch
 run, wait = scopes.run, scopes.wait
 

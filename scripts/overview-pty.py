@@ -6,7 +6,6 @@ managed data, network or service is used. Optional PNGs redraw captured VT
 cells and colors; they are not native terminal-app screenshots.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -15,6 +14,8 @@ import time
 import uuid
 
 from tui_layout import sidebar_visible
+
+from pty_checks import check_color_profile, load_labels
 
 
 SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
@@ -25,23 +26,16 @@ WEBSITE_SPINNER_FRAMES = frozenset("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 
 def labels(language):
-    result = {}
-    directory = Path(__file__).resolve().parents[1] / "internal" / "i18n" / "locales"
-    for path in directory.glob(language + ".*.json"):
-        result.update(json.loads(path.read_text()))
-    return result
+    return load_labels(language)
 
 
 def fixture_terminal(preview, binary, report, language, profile, scenario):
     environment = {"LAZYCLASH_OVERVIEW_PTY_REPORT": str(report),
                    "LAZYCLASH_OVERVIEW_PTY_LANGUAGE": language,
                    "LAZYCLASH_OVERVIEW_PTY_SCENARIO": scenario}
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestOverviewPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestOverviewPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def focused(terminal, label):
@@ -139,11 +133,7 @@ def focus_control(terminal, label):
 
 def check_profile(preview, terminal, profile):
     raw = bytes(terminal.raw)
-    assert not preview.OSC_SET.search(raw), "application changed the terminal palette"
-    if profile == "256":
-        assert not preview.RGB.search(raw), "ANSI256 emitted RGB colors"
-    if profile == "no-color":
-        assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
+    check_color_profile(raw, profile)
 
 
 def assert_borderless(terminal):
@@ -170,24 +160,19 @@ def return_navigation(terminal, words):
 
 
 def text_point(terminal, label):
-    return next(text_points(terminal, label), None)
+    return terminal.screen.find_text(label)
 
 
 def text_points(terminal, label):
-    for y, row in enumerate(terminal.screen.cells):
-        for x, value in enumerate(row):
-            if value and "".join(row[x:]).startswith(label):
-                yield x, y
+    return terminal.screen.text_positions(label)
 
 
 def click_point(terminal, point):
-    x, y = point
-    terminal.key(f"\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m".encode())
+    terminal.click(*point)
 
 
 def mouse_event(terminal, button, point, final):
-    x, y = point
-    terminal.key(f"\x1b[<{button};{x+1};{y+1}{final}".encode())
+    terminal.mouse_event(button, *point, final)
 
 
 def check_network_modal(terminal, title, profile):
@@ -382,7 +367,7 @@ def inspect_row_cards(preview, terminal, output, width, height, words, profile, 
                     tx, ty = next((tx, ty) for tx, ty in text_points(terminal, label)
                                   if x <= tx < right and y <= ty < bottom)
                     mode_points.append((tx, ty))
-                    end = tx + preview.SMOKE.cell_width(label)
+                    end = tx + preview.cell_width(label)
                     cells, styles = terminal.screen.cells, terminal.screen.styles
                     if profile == "no-color":
                         assert (cells[ty][tx - 1] in ("*", "+")) == (mode == selected), "wrong selected mode"
@@ -582,7 +567,7 @@ def website_header_control(terminal, title, icon):
 
 
 def terminal_website_color(preview, profile, rgb, ansi256):
-    return preview.PREVIEW.palette(ansi256) if profile == "256" else tuple(bytes.fromhex(rgb))
+    return preview.palette(ansi256) if profile == "256" else tuple(bytes.fromhex(rgb))
 
 
 def focus_website_all(terminal, title):
@@ -761,7 +746,7 @@ def assert_website_grip(terminal, name):
 def hover_website_grip(preview, terminal, name):
     terminal.settle()
     x, y = text_point(terminal, name)
-    width = preview.SMOKE.cell_width(name)
+    width = preview.cell_width(name)
     idle = terminal.screen.styles[y][x:x+width]
     # Traverse the name, one-cell gap, and handle with no mouse button down.
     for offset in (0, -1, -2):
@@ -777,7 +762,7 @@ def hover_website_grip(preview, terminal, name):
 
 def hover_website_result(preview, terminal, name, status, profile, focused):
     x, y = website_status_point(terminal, name, status)
-    width = preview.SMOKE.cell_width(status)
+    width = preview.cell_width(status)
     screen = terminal.screen
     before = screen.styles[y][x:x+width]
     left, _, _, _ = website_site_bounds(terminal, name)
@@ -827,10 +812,10 @@ def hover_website_lightning(preview, terminal, name, profile, *, focused=False, 
 def website_drop_arrow(preview, terminal, source, target, direction):
     sx, sy = text_point(terminal, source)
     tx, ty = text_point(terminal, target)
-    target_width = preview.SMOKE.cell_width(target)
+    target_width = preview.cell_width(target)
     if direction == "→":
         spot = (tx-2, ty)
-        assert sy == ty and sx+preview.SMOKE.cell_width(source) <= spot[0]
+        assert sy == ty and sx+preview.cell_width(source) <= spot[0]
     elif direction == "←":
         spot = (tx+target_width+1, ty)
         assert sy == ty and spot[0] < sx
@@ -1366,10 +1351,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         print("PASS %s/%s/%s: responsive Overview, core management and focus, terminal and TUN editors, draft cancellation; %s" %
               (language, profile, scenario, json.dumps(calls)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -1384,9 +1366,7 @@ def main():
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
     parser.add_argument("--scenario", choices=["running", "stopped", "unavailable", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", *PROFILE_SCENARIOS], action="append")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("overview_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

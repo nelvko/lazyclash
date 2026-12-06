@@ -6,7 +6,6 @@ managed data or service is used. Optional PNGs redraw captured VT cells and
 colors; they are not native terminal-app screenshots.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -14,50 +13,44 @@ import sys
 import time
 import uuid
 
+from pty_checks import check_color_profile, load_labels
+
 
 SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
 
 
 def labels(language):
-    result = {}
-    directory = Path(__file__).resolve().parents[1] / "internal" / "i18n" / "locales"
-    for path in directory.glob(language + ".*.json"):
-        result.update(json.loads(path.read_text()))
-    return result
+    return load_labels(language)
 
 
 def wait_until(terminal, predicate, label, timeout=10):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        terminal.read(0.05)
-        if not terminal.screen.synchronized and terminal.screen.state == "text" and predicate():
-            return
-        if terminal.closed:
-            break
-    raise AssertionError(label + "\n" + terminal.screen.text())
+    terminal.wait_until(predicate, label, timeout, interval=0.05, require_complete=True)
+
+
+def wait_no_matches(terminal, words):
+    # Empty-state titles wrap at narrow widths, with each row centered.
+    message = words["rules.no_matches"]
+    pattern = r"\s+".join(re.escape(word) for word in message.split())
+    wait_until(terminal, lambda: re.search(pattern, terminal.screen.text()) is not None,
+               "Missing empty search state: " + message)
 
 
 def position(terminal, label, max_column=None):
-    for y, row in enumerate(terminal.screen.cells):
-        limit = len(row) if max_column is None else max_column
-        for x, cell in enumerate(row[:limit]):
-            if cell and "".join(row[x:limit]).startswith(label):
-                return x, y
-    raise AssertionError("Visible text missing: " + label + "\n" + terminal.screen.text())
+    return terminal.screen.require_text(label, last_column=max_column)
 
 
 def click_cell(terminal, x, y):
-    terminal.key(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
+    terminal.click(x, y)
     terminal.settle()
 
 
 def move_cell(terminal, x, y):
-    terminal.key(("\x1b[<35;%d;%dM" % (x + 1, y + 1)).encode())
+    terminal.hover(x, y)
     terminal.settle()
 
 
 def paste(terminal, value):
-    terminal.key(b"\x1b[200~" + value.encode() + b"\x1b[201~")
+    terminal.paste(value)
 
 
 def search(terminal, value):
@@ -96,12 +89,9 @@ def rule_count(terminal, expected):
 def fixture_terminal(preview, binary, report, language, profile, count=60):
     environment = {"LAZYCLASH_RULES_PTY_REPORT": str(report), "LAZYCLASH_RULES_PTY_LANGUAGE": language}
     environment["LAZYCLASH_RULES_PTY_COUNT"] = str(count)
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestRulesPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestRulesPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def exercise(preview, binary, output, language, profile, args):
@@ -109,10 +99,18 @@ def exercise(preview, binary, output, language, profile, args):
     words = labels(language)
     report = output / "calls.json"
     terminal = fixture_terminal(preview, binary, report, language, profile)
+    query_report = Path(str(report) + ".queries")
+
+    def wait_read(count):
+        # The previous snapshot stays visible during a reload or page return.
+        wait_until(terminal, lambda: query_report.is_file() and query_report.read_text() == str(count),
+                   f"Rules backend did not complete read {count}")
+
     try:
         terminal.wait("Rules preview")
         terminal.key(b"5")
         terminal.wait("private_ip")
+        wait_read(1)
         terminal.settle()
         rule_count(terminal, "60")
         preview.capture(terminal, output, "rules-wide", args)
@@ -158,6 +156,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_absent("private_ip")
         click_cell(terminal, *position(terminal, words["dashboard.page.rules"], 20))
         terminal.wait("private_ip")
+        wait_read(2)
         terminal.settle()
         marker_y = position(terminal, "jumpdesktop.com")[1]
         assert "▌" not in terminal.screen.text(), "return decorated an inactive rule with a selection bar"
@@ -204,6 +203,7 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "group-opened-with-right", args)
         terminal.key(b"5")
         terminal.wait("github_domain")
+        wait_read(3)
         terminal.settle()
         rule_count(terminal, "1 / 60")
         assert any("›" in row and "github_domain" in row for row in terminal.screen.text().splitlines()), "keyboard return lost the filtered rule focus"
@@ -256,13 +256,13 @@ def exercise(preview, binary, output, language, profile, args):
         toggle(terminal, ".*")
 
         search(terminal, "no-such-rule-pty")
-        terminal.wait(words["rules.no_matches"])
+        wait_no_matches(terminal, words)
         rule_count(terminal, "0 / 60")
         assert words["empty.rules.clear_search"] not in terminal.screen.text(), "no-match state has a second clear action"
         preview.capture(terminal, output, "no-matches", args)
         terminal.resize(28, 18)
         terminal.settle()
-        terminal.wait(words["rules.no_matches"])
+        wait_no_matches(terminal, words)
         assert words["empty.rules.clear_search"] not in terminal.screen.text(), "narrow no-match state has a second clear action"
         clear_x, clear_y = position(terminal, " x │")
         terminal.key(b"\t")
@@ -293,7 +293,7 @@ def exercise(preview, binary, output, language, profile, args):
         # Scroll the list while its search options stay at their fixed cells.
         for width, height in SIZES:
             terminal.resize(width, height)
-            terminal.key(b"\x1b[<35;1;1M")  # Move away from filter help tooltips.
+            terminal.hover(0, 0)  # Move away from filter help tooltips.
             terminal.settle()
             search(terminal, "private")
             terminal.wait("private_ip")
@@ -306,7 +306,7 @@ def exercise(preview, binary, output, language, profile, args):
             count_position = rule_count(terminal, "60")
             toolbar = {label: position(terminal, label) for label in ("Aa", "ab", ".*")}
             for _ in range(5):
-                terminal.key(("\x1b[<65;%d;%dM" % (width - 3, height // 2)).encode())
+                terminal.mouse_event(65, width - 4, height // 2 - 1)
             terminal.settle()
             terminal.wait_absent("private_ip")
             assert count_position == rule_count(terminal, "60"), "rule count moved with the list"
@@ -335,11 +335,12 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         terminal.key(b"g")
         terminal.wait("private_ip")
+        wait_read(4)
         terminal.settle()
 
         # Hover and click a group name on a filtered, scrolled rule. The
         # arrow still focuses the row when the metadata is below the payload.
-        for width, height, metadata_offset in ((160, 45, 0), (80, 24, 1), (60, 20, 1)):
+        for query, (width, height, metadata_offset) in enumerate(((160, 45, 0), (80, 24, 1), (60, 20, 1)), start=5):
             terminal.resize(width, height)
             move_cell(terminal, 0, 0)
             search(terminal, "rule-")
@@ -372,6 +373,7 @@ def exercise(preview, binary, output, language, profile, args):
             preview.capture(terminal, output, "group-opened-with-click-%dx%d" % (width, height), args)
             terminal.key(b"5")
             terminal.wait(payload)
+            wait_read(query)
             terminal.settle()
             assert position(terminal, payload) == source, "return moved the scrolled rule"
             assert terminal.screen.cells[source[1]].count("›") == 1, "return lost focus on the linked rule"
@@ -390,19 +392,12 @@ def exercise(preview, binary, output, language, profile, args):
         assert calls["queries"] == 7, ("expected initial entry, five page returns and manual reload only", calls)
         assert calls["service_changes"] == calls["modes"] == calls["selections"] == 0, calls
         raw = bytes(terminal.raw)
-        assert not preview.OSC_SET.search(raw), "application changed the terminal palette"
-        if profile == "256":
-            assert not preview.RGB.search(raw), "ANSI256 emitted RGB colors"
-        if profile == "no-color":
-            assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
+        check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
         print("PASS %s/%s: rule counts, event-triggered reads, inline expansion, search, resize, group link hover and return position; %s" %
             (language, profile, json.dumps(calls)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -504,11 +499,7 @@ def exercise_scroll(preview, binary, output, count, args):
         (output / "pty.raw").write_bytes(terminal.raw)
         print("PASS scroll batch: " + json.dumps(metrics), flush=True)
     except Exception:
-        (output / "timings-incomplete.json").write_text(json.dumps(metrics, indent=2) + "\n")
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -526,9 +517,7 @@ def main():
     parser.add_argument("--event-count", type=int, default=24, help="Even motion-event count; each wheel batch has half this many events")
     parser.add_argument("--require-wheel-hover", action="store_true", help="Assert that wheel hover follows its current pointer cell (omit for pre-fix baselines)")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("rules_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

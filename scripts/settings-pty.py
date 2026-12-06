@@ -5,7 +5,6 @@ No core, network, managed files or service is used. Optional PNGs redraw actual
 PTY cells and colors; they are not native terminal-app screenshots.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -15,30 +14,23 @@ import uuid
 
 from tui_layout import dropdown_option, dropdown_trigger, sidebar_visible
 
+from pty_checks import check_color_profile, load_labels
+
 
 SIZES = ((240, 45), (200, 40), (160, 45), (120, 32), (105, 32), (104, 32),
          (100, 28), (99, 28), (84, 24), (83, 24), (80, 24), (60, 20), (40, 16), (240, 45))
 
 
 def labels(language):
-    result = {}
-    directory = Path(__file__).resolve().parents[1] / "internal" / "i18n" / "locales"
-    for path in directory.glob(language + ".*.json"):
-        result.update(json.loads(path.read_text()))
-    return result
+    return load_labels(language)
 
 
 def position(terminal, label):
-    for y, row in enumerate(terminal.screen.cells):
-        for x, cell in enumerate(row):
-            if cell and "".join(row[x:]).startswith(label):
-                return x, y
-    raise AssertionError("Visible text missing: " + label + "\n" + terminal.screen.text())
+    return terminal.screen.require_text(label)
 
 
 def click(terminal, point):
-    x, y = point
-    terminal.key(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
+    terminal.click(*point)
 
 
 def check_dialog_heading(terminal, words, title, body):
@@ -105,7 +97,7 @@ def check_wide_port_spacing(terminal, words, fields):
 
 
 def hover(terminal, x, y):
-    terminal.key(("\x1b[<35;%d;%dM" % (x + 1, y + 1)).encode())
+    terminal.hover(x, y)
     terminal.settle()
 
 
@@ -209,12 +201,9 @@ def fixture_terminal(preview, binary, report, language, profile, *, no_bind_ips=
         environment["LAZYCLASH_SETTINGS_PTY_SWITCHES"] = "1"
     if no_bind_ips:
         environment["LAZYCLASH_SETTINGS_PTY_NO_BIND_IPS"] = "1"
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestSettingsPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestSettingsPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def check_stable_hover(terminal, y, left, right, points):
@@ -230,7 +219,7 @@ def check_tab_hover(preview, terminal, names, starts, left, right, profile, outp
     screen = terminal.screen
     x, y = position(terminal, names[0])
     selected = starts[2]
-    widths = [preview.SMOKE.cell_width(name) for name in names]
+    widths = [preview.cell_width(name) for name in names]
     rail = ["─"] * (selected - x) + ["━"] * widths[2] + ["─"] * (right - 2 - selected - widths[2])
     hover(terminal, left, y)
     panel = screen.styles[y][left][1]
@@ -278,7 +267,7 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
             for _ in range(8):
                 if position(terminal, names[0])[1] <= 6:
                     break
-                terminal.key(b"\x1b[<65;37;12M")
+                terminal.mouse_event(65, 36, 11)
                 terminal.settle()
         x, y = position(terminal, names[0])
         left, right = card_bounds(terminal.screen, x)
@@ -288,8 +277,8 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
         for name in names:
             prefix, found, _ = strip.partition(name)
             assert found, name
-            starts.append(x + preview.SMOKE.cell_width(prefix))
-        gaps = [b - a - preview.SMOKE.cell_width(name) for a, b, name in zip(starts, starts[1:], names)]
+            starts.append(x + preview.cell_width(prefix))
+        gaps = [b - a - preview.cell_width(name) for a, b, name in zip(starts, starts[1:], names)]
         if width == 200:
             assert gaps == [4, 4], gaps
         else:
@@ -304,19 +293,19 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
         assert address in terminal.screen.text(), "missing local proxy address"
         summary = words["settings.authNotConfigured"] + " ❯"
         auth_x, auth_y = points[5]
-        wraps = preview.SMOKE.cell_width(words["settings.proxyAuth"] + "  " + summary) > right-2-auth_x
-        assert position(terminal, summary) == (right-2-preview.SMOKE.cell_width(summary), auth_y+int(wraps))
+        wraps = preview.cell_width(words["settings.proxyAuth"] + "  " + summary) > right-2-auth_x
+        assert position(terminal, summary) == (right-2-preview.cell_width(summary), auth_y+int(wraps))
         # In the single column, the General card's height affects how many
         # wheel steps are needed to reveal Core Management.
         def next_card_position():
             steps = 0
             while width == 40 and words["settings.core"] not in terminal.screen.text() and steps < height:
-                terminal.key(b"\x1b[<65;37;12M")
+                terminal.mouse_event(65, 36, 11)
                 terminal.settle()
                 steps += 1
             row = position(terminal, words["settings.core"])[1]
             for _ in range(steps):
-                terminal.key(b"\x1b[<64;37;12M")
+                terminal.mouse_event(64, 36, 11)
                 terminal.settle()
             return steps, row
 
@@ -372,6 +361,8 @@ def check_proxy_auth(preview, terminal, words, output, args):
         check_dialog_heading(terminal, words, "access.authTitle", "access.authHint")
 
     def review():
+        # Removing an account resizes the dialog and moves its action row.
+        terminal.settle()
         terminal.click_text(words["ports.review"])
         terminal.wait(words["ports.reviewed"])
         terminal.settle()
@@ -484,7 +475,7 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
         for _ in range(terminal.screen.rows):
             if words["settings.accessRules"] in terminal.screen.text():
                 return
-            terminal.key(b"\x1b[<65;37;12M")
+            terminal.mouse_event(65, 36, 11)
             terminal.settle()
 
     def check_summary(summary):
@@ -545,7 +536,7 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
                 last_line = ipv6_hit_point()
                 preview.capture(terminal, output, f"dropdown-{width}x{height}", args)
                 if width == 160:
-                    terminal.key(b"\x1b[<65;1;1M")  # Outside the centered dialog.
+                    terminal.mouse_event(65, 0, 0)  # Outside the centered dialog.
                     terminal.key(b"\r")
                     terminal.wait_absent("192.0.2.20")
                     terminal.wait_absent("[2001:")
@@ -556,7 +547,7 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
                     x, y = position(terminal, "192.0.2.20")
                 else:
                     x, y = last_line  # The last line of the wrapped IPv6 option.
-                terminal.key(("\x1b[<65;%d;%dM" % (x+1, y+1)).encode())
+                terminal.mouse_event(65, x, y)
                 terminal.key(b"\r")
                 terminal.settle()
                 if width == 160:
@@ -729,6 +720,7 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "download-settings", args)
         terminal.key(b"\x1b")
         terminal.wait_absent(words["wizard.method.accelerated"])
+        terminal.wait(words["settings.proxyAuth"])
         if not args.modals_only:
             check_tab_strip(preview, terminal, words, profile, output, args)
         if args.tabs_only:
@@ -1162,7 +1154,7 @@ def exercise(preview, binary, output, language, profile, args):
             # groups; each Tab pass then reveals the exact focused control.
             before = terminal.screen.text()
             for _ in range(8):
-                terminal.key(("\x1b[<65;%d;%dM" % (width - 3, height // 2)).encode())
+                terminal.mouse_event(65, width - 4, height // 2 - 1)
             terminal.settle()
             if columns == 1:
                 assert before != terminal.screen.text(), "wheel did not scroll the narrow Settings body"
@@ -1226,7 +1218,7 @@ def exercise(preview, binary, output, language, profile, args):
             terminal.settle()
             assert re.search(r"› +" + re.escape(words["settings.proxyPorts"]), terminal.screen.text()), "port return lost its trigger focus"
             for _ in range(8):
-                terminal.key(("\x1b[<64;%d;%dM" % (width - 3, height // 2)).encode())
+                terminal.mouse_event(64, width - 4, height // 2 - 1)
             terminal.key(b"\x1b[H")
             terminal.settle()
 
@@ -1257,18 +1249,11 @@ def exercise(preview, binary, output, language, profile, args):
         assert calls["log_streams"] == 1, calls
         assert calls["service_changes"] == calls["mode_changes"] == 0 and calls["port_applies"] == 3, calls
         raw = bytes(terminal.raw)
-        assert not preview.OSC_SET.search(raw), "application changed the terminal palette"
-        if profile == "256":
-            assert not preview.RGB.search(raw), "ANSI256 emitted RGB colors"
-        if profile == "no-color":
-            assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
+        check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
         print("PASS %s/%s: equal-height tabs, proxy review, controller apply, LAN access, numeric values, resource controls, preferences, resize, focus and logs; %s" % (language, profile, json.dumps(calls)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -1289,9 +1274,7 @@ def main():
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("settings_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

@@ -11,6 +11,8 @@ import sys
 import time
 import uuid
 
+from pty_checks import check_color_profile
+
 sys.dont_write_bytecode = True
 
 
@@ -29,12 +31,9 @@ RULES = PANEL.RULES
 def fixture_terminal(preview, binary, report, language, profile):
     environment = {"LAZYCLASH_PROXY_PROVIDERS_PTY_REPORT": str(report),
                    "LAZYCLASH_PROXY_PROVIDERS_PTY_LANGUAGE": language}
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestProxyProvidersPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestProxyProvidersPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def calls(report):
@@ -60,6 +59,12 @@ def exercise(preview, binary, output, language, profile, args):
     words = RULES.labels(language)
     report = output / "calls.json"
     terminal = fixture_terminal(preview, binary, report, language, profile)
+
+    def wait_slow_provider_row():
+        RULES.wait_until(terminal, lambda: any("remote_slow" in row and words["providers.update"] in row
+                                               for row in terminal.screen.text().splitlines()),
+                         "Filtered provider row did not show its Update action")
+
     try:
         terminal.wait("PTY example")
         terminal.key(b"2")
@@ -163,9 +168,9 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.resize(160, 45)
         terminal.settle()
         PANEL.click_label(terminal, words["providers.title.proxies"], header=True)
-        terminal.wait("inline")
+        terminal.wait("inline_nodes")
         search(terminal, "remote_slow")
-        terminal.wait("remote_slow")
+        wait_slow_provider_row()
         terminal.key(b"\x1b[H")
         terminal.key(b"u")
         RULES.wait_until(terminal, lambda: len(calls(report)["attempts"]) == attempts + 1, "slow update never started")
@@ -173,26 +178,19 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_absent("remote_slow")
         RULES.wait_until(terminal, lambda: calls(report)["canceled"] == 1, "closing panel did not cancel update")
         PANEL.click_label(terminal, words["providers.title.proxies"], header=True)
-        terminal.wait("remote_slow")
+        wait_slow_provider_row()
         terminal.key(b"q")
         terminal.wait_absent("remote_slow")
         terminal.exit()
         result = calls(report)
         assert result["service"] == result["modes"] == 0 and result["reads"] >= 3, result
         raw = bytes(terminal.raw)
-        assert not preview.OSC_SET.search(raw), "provider panel changed terminal palette"
-        if profile == "256":
-            assert not preview.RGB.search(raw), "ANSI256 emitted RGB colors"
-        if profile == "no-color":
-            assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
+        check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
         print("PASS %s/%s: mode headers, provider search, update/retry/batch, read-only sources, resize/scroll, close cancellation and provider card type/delay; %s" %
               (language, profile, json.dumps(result)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -242,10 +240,7 @@ def exercise_direct(preview, binary, output, args):
         (output / "pty.raw").write_bytes(terminal.raw)
         print("PASS independent Direct provider fixture: centered empty state, narrow provider access, close and expanded Rule restoration; " + json.dumps(result), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -258,7 +253,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    preview = load_module("proxy_provider_preview", Path(__file__).with_name("onboarding-pty.py"))
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

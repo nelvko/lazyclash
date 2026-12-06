@@ -5,12 +5,13 @@ The explicit fixture has no backend, network, managed data or services. PNGs
 redraw actual terminal cells and attributes, rather than a native app window.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import sys
 import time
 import uuid
+
+from pty_checks import check_color_profile
 
 
 SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
@@ -23,11 +24,7 @@ def labels(language):
 
 
 def position(terminal, label):
-    for y, row in enumerate(terminal.screen.cells):
-        for x, cell in enumerate(row):
-            if cell and "".join(row[x:]).startswith(label):
-                return x, y
-    raise AssertionError("Missing button: " + label + "\n" + terminal.screen.text())
+    return terminal.screen.require_text(label, description="Missing button: " + label)
 
 
 def color(value):
@@ -40,25 +37,20 @@ def background(terminal, point):
 
 
 def click(terminal, point):
-    x, y = point
-    terminal.key(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
+    terminal.click(*point)
     terminal.settle()
 
 
 def hover(terminal, point):
-    x, y = point
-    terminal.key(("\x1b[<35;%d;%dM" % (x + 1, y + 1)).encode())
+    terminal.hover(*point)
     terminal.settle()
 
 
 def fixture_terminal(preview, binary, report, language, profile):
     environment = {"LAZYCLASH_BUTTONS_PTY_REPORT": str(report), "LAZYCLASH_BUTTONS_PTY_LANGUAGE": language}
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestButtonsPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestButtonsPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def exercise(preview, args, output, language, profile):
@@ -159,18 +151,11 @@ def exercise(preview, args, output, language, profile):
         calls = json.loads(report.read_text())
         assert calls == {"selected": "direct", "actions": {"apply": 1, "restart": 1, "delete": 1, "confirm": 1, "details": 1}}, calls
         raw = bytes(terminal.raw)
-        assert not preview.OSC_SET.search(raw), "fixture changed terminal palette"
-        if profile == "256":
-            assert not preview.RGB.search(raw), "ANSI256 emitted RGB colors"
-        if profile == "no-color":
-            assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styling"
+        check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
         print("PASS %s/%s: roles, geometry, focus/selection, hover, busy/disabled guards, resize; %s" % (language, profile, json.dumps(calls)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -184,9 +169,7 @@ def main():
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("buttons_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

@@ -7,12 +7,12 @@ Optional PNGs redraw actual PTY cells and styles, not a native app window.
 """
 import argparse
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import re
-import sys
 import time
+
+from pty_checks import check_color_profile
 
 
 SIZES = ((160, 45), (80, 24), (60, 20), (40, 16))
@@ -48,17 +48,15 @@ def hashed(value):
 
 
 def paste(terminal, value):
-    terminal.key(b"\x1b[200~" + value.encode() + b"\x1b[201~")
+    terminal.paste(value)
 
 
 def click(terminal, target):
-    x, y = target["X"], target["Y"]
-    terminal.key(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
+    terminal.click(target["X"], target["Y"])
 
 
 def hover(terminal, target):
-    x, y = target["X"] + target["W"] // 2, target["Y"]
-    terminal.key(("\x1b[<35;%d;%dM" % (x + 1, y + 1)).encode())
+    terminal.hover(target["X"] + target["W"] // 2, target["Y"])
 
 
 def target(state, identity):
@@ -158,12 +156,9 @@ def fixture_terminal(preview, binary, report, language, profile, scenario):
     environment = {"LAZYCLASH_INPUT_FIELDS_PTY_REPORT": str(report),
                    "LAZYCLASH_INPUT_FIELDS_PTY_LANGUAGE": language,
                    "LAZYCLASH_INPUT_FIELDS_PTY_SCENARIO": scenario}
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(binary.resolve()), "-test.run=^TestInputFieldsPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestInputFieldsPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
 
 
 def exercise(preview, args, output, language, profile, scenario):
@@ -279,18 +274,17 @@ def exercise(preview, args, output, language, profile, scenario):
             assert value not in terminal.screen.text() and long_value not in terminal.text(), "masked input leaked plain text"
         raw = bytes(terminal.raw)
         assert re.search(rb"\x1b\[[56] q", raw), "PTY output never selected a native bar cursor"
-        assert not preview.OSC_SET.search(raw), "input changed the terminal default palette"
-        if profile == "truecolor":
-            assert preview.RGB.search(raw), "True Color profile emitted no RGB colors"
-        else:
-            assert not [m.group(1) for m in preview.SGR.finditer(raw) if m.group(1) not in (b"", b"0")], "NO_COLOR emitted styles"
+        check_color_profile(raw, profile, require_rgb=profile == "truecolor")
         terminal.exit(b"\x03")
         final = json.loads(report.read_text())
         assert final["writes"] == 0, "editing or clearing mutated the backend"
+        preview.capture(terminal, output, "final", args)
         return {"scenario": scenario, "language": language, "profile": profile, "status": "passed",
                 "sizes": args.sizes, "hidden_sizes": hidden}
+    except Exception:
+        preview.capture_failure(terminal, output, args, name="final")
+        raise
     finally:
-        preview.capture(terminal, output, "final", args)
         terminal.cleanup()
 
 
@@ -303,9 +297,7 @@ def main():
     parser.add_argument("--profile", choices=("truecolor", "no-color"), action="append")
     parser.add_argument("--scenario", choices=SCENARIOS, action="append")
     parser.add_argument("--size", action="append", help="Repeat COLSxROWS; defaults to 160x45,80x24,60x20,40x16")
-    spec = importlib.util.spec_from_file_location("lazyclash_input_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

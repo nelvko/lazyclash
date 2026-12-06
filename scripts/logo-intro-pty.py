@@ -9,7 +9,6 @@ import argparse
 import codecs
 import importlib.util
 import json
-import re
 from pathlib import Path
 import sys
 import tempfile
@@ -17,13 +16,15 @@ import time
 import uuid
 
 from e2e_instance import UserInstance
+import pty_driver as SMOKE
+
+from pty_checks import check_color_profile
 
 
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("lazyclash_logo_demo", HERE / "logo-demo.py")
 DEMO = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DEMO)
-SMOKE = DEMO.SMOKE
 LOGO = DEMO.LOGO
 WRAPPER = """import fcntl, os, struct, sys, termios
 for key in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE'):
@@ -343,15 +344,13 @@ def verify(binary, output, size, profile, png):
             terminal.exit()
             return baseline
         finally:
-            (output / "observations.json").write_text(json.dumps({"size": size, "profile": profile, "colors": records,
-                                                                  "click_frames": frames}, indent=2) + "\n")
-            (output / "terminal.ansi").write_bytes(terminal.raw)
-            terminal.cleanup()
-            sgr = re.findall(rb"\x1b\[([0-9;:]*)m", terminal.raw)
-            if profile == "no-color" and any(value not in (b"", b"0") for value in sgr):
-                raise AssertionError("NO_COLOR emitted styling")
-            if profile == "ansi256" and re.search(rb"\x1b\[[0-9;:]*[34]8[;:]2[;:]", terminal.raw):
-                raise AssertionError("ANSI256 emitted RGB styling")
+            try:
+                (output / "observations.json").write_text(json.dumps({"size": size, "profile": profile, "colors": records,
+                                                                      "click_frames": frames}, indent=2) + "\n")
+                (output / "terminal.ansi").write_bytes(terminal.raw)
+            finally:
+                terminal.cleanup()
+            check_color_profile(terminal.raw, profile, check_palette=False)
 
 
 def verify_compact_start(binary, output, baseline, profile):
@@ -373,9 +372,11 @@ def verify_compact_start(binary, output, baseline, profile):
             (output / "expanded.txt").write_text(terminal.screen.text() + "\n")
             terminal.exit()
         finally:
-            (output / "observations.json").write_text(json.dumps(records, indent=2) + "\n")
-            (output / "terminal.ansi").write_bytes(terminal.raw)
-            terminal.cleanup()
+            try:
+                (output / "observations.json").write_text(json.dumps(records, indent=2) + "\n")
+                (output / "terminal.ansi").write_bytes(terminal.raw)
+            finally:
+                terminal.cleanup()
 
 
 def main():

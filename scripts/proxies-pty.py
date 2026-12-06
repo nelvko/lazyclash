@@ -6,7 +6,6 @@ system services or real proxy traffic are used. Optional PNGs redraw actual
 PTY cells and attributes; they are not native terminal-app screenshots.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -14,6 +13,8 @@ import sys
 import time
 
 from tui_layout import SIDEBAR_MIN_WIDTH, sidebar_visible
+
+from pty_checks import check_color_profile, load_labels
 
 
 MEMBERS = ("AUTO", "HK 01", "HK 02", "JP 01", "SG 01", "US 01", "DIRECT", "REJECT")
@@ -33,37 +34,24 @@ CARD_META = re.compile(r"Shadowsocks|Trojan|VLESS|Hysteria2|VMess|(?:Selector|UR
 
 
 def wait_until(terminal, predicate, label, timeout=12):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        terminal.read(0.05)
-        if not terminal.screen.synchronized and predicate():
-            return
-        if terminal.closed:
-            break
-    raise AssertionError(label + "\n" + terminal.screen.text())
+    terminal.wait_until(predicate, label, timeout, interval=0.05, require_complete=False)
 
 
 def labels(language):
-    result = {}
-    directory = Path(__file__).resolve().parents[1] / "internal" / "i18n" / "locales"
-    for path in directory.glob(language + ".*.json"):
-        result.update(json.loads(path.read_text()))
-    return result
+    return load_labels(language)
 
 
-def control_position(terminal, label):
-    # Include wrapped modes in the fixed rows of a narrow terminal.
-    for y, row in enumerate(terminal.screen.cells[:8]):
-        for x, cell in enumerate(row):
-            if cell and "".join(row[x:]).startswith(label):
-                return x, y
-    raise AssertionError("Missing proxy control: " + label + "\n" + terminal.screen.text())
+def control_position(terminal, label, *, max_rows=8):
+    # Keep page controls in the header; callers locating stacked notifications
+    # explicitly search the full screen height.
+    return terminal.screen.require_text(label, last_row=max_rows,
+                                        description="Missing proxy control: " + label)
 
 
 def proxy_mode_faces(terminal, words):
     labels = [words["dashboard.mode." + mode] for mode in MODES]
     positions = [control_position(terminal, label) for label in labels]
-    widths = [cell_offset(terminal.screen.cells[y][x:], len(label))
+    widths = [terminal.screen.cell_offset(terminal.screen.cells[y][x:], len(label))
               for (x, y), label in zip(positions, labels)]
     return [(x - 1, y, width + 1) for (x, y), width in zip(positions, widths)]
 
@@ -140,7 +128,7 @@ def assert_proxy_header(terminal, words, direct=False):
         provider_label = words["providers.title.proxies"]
         if not "".join(terminal.screen.cells[provider[1]][provider[0]:]).startswith(provider_label):
             provider_label = "≡"
-        provider_width = cell_offset(terminal.screen.cells[provider[1]][provider[0]:], len(provider_label))
+        provider_width = terminal.screen.cell_offset(terminal.screen.cells[provider[1]][provider[0]:], len(provider_label))
         assert terminal.screen.columns - provider[0] - provider_width <= 4, "mode/provider cluster is not right-aligned"
 
 
@@ -186,7 +174,7 @@ def assert_direct_empty(terminal, words):
             cell = row[x]
             if cell and "".join(row[x:]).startswith(description):
                 assert state is None, "Direct empty state is duplicated"
-                state = (x, y, cell_offset(row[x:], len(description)))
+                state = (x, y, terminal.screen.cell_offset(row[x:], len(description)))
                 break
     assert content == [description], "Direct body retained groups, nodes or extra controls: " + repr(content)
     assert state is not None, "Direct empty state is missing\n" + terminal.screen.text()
@@ -240,33 +228,24 @@ def candidate_position(terminal, name, start_row=0):
 
 
 def click_cell(terminal, x, y):
-    terminal.key(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" % (x + 1, y + 1, x + 1, y + 1)).encode())
+    terminal.click(x, y)
 
 
 def hover_cell(terminal, x, y):
-    terminal.key(("\x1b[<35;%d;%dM" % (x + 1, y + 1)).encode())
+    terminal.hover(x, y)
     terminal.settle()
 
 
 def terminal_color(preview, profile, rgb, ansi256):
-    return preview.PREVIEW.palette(ansi256) if profile == "256" else tuple(bytes.fromhex(rgb))
+    return preview.palette(ansi256) if profile == "256" else tuple(bytes.fromhex(rgb))
 
 
 def wheel_body(terminal, down=True):
     button = 65 if down else 64
-    terminal.key(("\x1b[<%d;%d;%dM" % (button, terminal.screen.columns - 5, terminal.screen.rows // 2)).encode())
+    terminal.mouse_event(button, terminal.screen.columns - 6, terminal.screen.rows // 2 - 1)
     terminal.settle()
 
 
-def cell_offset(row, text_offset):
-    consumed = 0
-    for column, cell in enumerate(row):
-        if not cell:
-            continue
-        if consumed >= text_offset:
-            return column
-        consumed += len(cell)
-    return len(row)
 
 
 def group_header(terminal, name):
@@ -275,7 +254,7 @@ def group_header(terminal, name):
         match = re.search(r"(?<!\S)" + re.escape(name) + r"(?=[ \t]{2,}|[ \t]›)", line)
         arrow = GROUP_TRAILING.search(line)
         if match and arrow:
-            return cell_offset(row, match.start()), y, cell_offset(row, arrow.start("icon")), line
+            return terminal.screen.cell_offset(row, match.start()), y, terminal.screen.cell_offset(row, arrow.start("icon")), line
     raise AssertionError("Group header is not visible: " + name + "\n" + terminal.screen.text())
 
 
@@ -328,7 +307,7 @@ def group_action_position(terminal, name, label):
     _, y, _, line = group_header(terminal, name)
     offset = line.find(label)
     assert offset >= 0, "group action is absent: " + name + "/" + label
-    return cell_offset(terminal.screen.cells[y], offset), y
+    return terminal.screen.cell_offset(terminal.screen.cells[y], offset), y
 
 
 def group_action(terminal, name, label):
@@ -381,8 +360,8 @@ def assert_header_hover(preview, terminal, name, profile):
     trailing = GROUP_TRAILING.search(line)
     assert trailing and y > 0, "header lacks right-aligned count and disclosure"
     cells = terminal.screen.cells[y]
-    points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (cell_offset(cells, trailing.start("count")), y)]
-    icon_columns = [cell_offset(cells, line.index(label)) for label in
+    points = [(left, y - 1), (right - 1, y + 1), (x + len(name) + 2, y), (terminal.screen.cell_offset(cells, trailing.start("count")), y)]
+    icon_columns = [terminal.screen.cell_offset(cells, line.index(label)) for label in
                     (TEST_GROUP_ICON, LOCATE_CURRENT_ICON, SORT_GROUP_ICONS["delay"])]
     points.extend((column, y) for column in icon_columns)
     hover_cell(terminal, 0, 0)
@@ -433,9 +412,9 @@ def group_fields(terminal, name, label, summary, narrow):
     pattern = re.escape(label) + (r"\s+·\s+" if narrow else r"\s+") + re.escape(summary)
     match = re.search(pattern, text)
     assert match, "missing group type and current node for %s: %s" % (name, text)
-    type_x = cell_offset(cells, match.start())
-    summary_x = cell_offset(cells, match.end() - len(summary))
-    count_end = cell_offset(terminal.screen.cells[y], trailing.end("count"))
+    type_x = terminal.screen.cell_offset(cells, match.start())
+    summary_x = terminal.screen.cell_offset(cells, match.end() - len(summary))
+    count_end = terminal.screen.cell_offset(terminal.screen.cells[y], trailing.end("count"))
     assert terminal.screen.styles[y][count_end - 1][1] == terminal.screen.styles[type_y][type_x][1], "count has a separate panel: " + name
     if narrow:
         assert label not in line and type_x == name_x, "narrow type must start on its own line: " + name
@@ -504,7 +483,7 @@ def delay_position(terminal, name, label):
     assert row[end:right] == [" "] * (right - end) and line.endswith(" " + label), (
         "delay does not end in its expected column: %s %r, expected %r" % (name, row[left:right], label))
     # Map text back to terminal columns, retaining wide glyph continuation cells.
-    x = start + cell_offset(cells, len(line) - len(label))
+    x = start + terminal.screen.cell_offset(cells, len(line) - len(label))
     return x, y, end
 
 
@@ -627,12 +606,10 @@ def fixture_terminal(preview, binary, report, language, profile, width=160, heig
     environment = {"LAZYCLASH_PROXIES_PTY_REPORT": str(report),
                    "LAZYCLASH_PROXIES_PTY_LANGUAGE": language}
     environment.update(extra_environment or {})
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, str(width), str(height), profile,
-        language, str(binary.resolve()), "-test.run=^TestProxiesPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(width, height)
-    return terminal
+    return preview.Terminal.fixture(
+        binary, "TestProxiesPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen,
+        columns=width, rows=height)
 
 
 def exercise(preview, binary, output, language, profile, args):
@@ -861,7 +838,7 @@ def exercise(preview, binary, output, language, profile, args):
         first_card = candidate_position(terminal, before[0])
         tip = words["proxies.test.tooltip"]
         _, y, _, line = group_header(terminal, "PROXY")
-        bolt_x = cell_offset(terminal.screen.cells[y], line.index(TEST_GROUP_ICON))
+        bolt_x = terminal.screen.cell_offset(terminal.screen.cells[y], line.index(TEST_GROUP_ICON))
         hover_cell(terminal, bolt_x, y)
         terminal.wait(tip)
         preview.capture(terminal, output, "group-test-tooltip", args)
@@ -901,26 +878,14 @@ def exercise(preview, binary, output, language, profile, args):
             assert_delay_color(terminal, "SG 01", words["proxies.timeout"], soft_red)
             assert_delay_color(terminal, "AUTO", words["proxies.test_failed"], soft_red)
         preview.capture(terminal, output, "measurement-complete", args)
-        summary_title, counts = (words["proxies.test.summary"] % ("PROXY", 5, 1, 1)).splitlines()
-        assert summary_title not in terminal.screen.text(), "group summary appeared before opening notifications"
         assert words["proxies.test.no_latency"] % "PROXY" not in terminal.screen.text(), "mixed group results produced a failure notice"
-        terminal.key(b"\x0e")  # Ctrl+N opens the notification list.
-        title = words["notification.listTitle"]
-        terminal.wait(title)
-        terminal.settle()
-        _, y = control_position(terminal, summary_title)
-        assert counts in "".join(terminal.screen.cells[y + 1]), "missing counts below the group test title: " + terminal.screen.text()
-        preview.capture(terminal, output, "measurement-notifications", args)
-        terminal.key(b"\x1b")
-        terminal.wait_absent(title)
-        assert group_has_action(terminal, "PROXY", TEST_GROUP_ICON) and candidate_order(terminal) == before, "closing notifications lost the tested group or its order"
         if profile != "no-color":
             hover_cell(terminal, *candidate_position(terminal, "SG 01"))
             assert_delay_color(terminal, "SG 01", words["proxies.timeout"], terminal_color(preview, profile, "f8b5b8", 224))
             hover_cell(terminal, 0, 0)
         assert_header_hover(preview, terminal, "PROXY", profile)
         preview.capture(terminal, output, "group-header-hover", args)
-        terminal.key(b"\x1b[<35;1;1M")
+        terminal.hover(0, 0)
 
         # Keep a node focused across terminal geometry changes. Each frame is
         # captured from the PTY after redraw rather than directly from Model.View.
@@ -1021,29 +986,18 @@ def exercise(preview, binary, output, language, profile, args):
         collapse_all(terminal, words)
         assert assert_compact_proxy_body(terminal, words, "PROXY") == first_group_y, "returning to Rule moved the first group row"
 
-        # All three nodes finish without a latency. The notice closes on its
-        # own, while the ordinary summary remains available in the panel.
+        # All three nodes finish without a latency. The notice closes on its own.
         group_action(terminal, "Japan", TEST_GROUP_ICON)
         wait_until(terminal, lambda: group_progress(terminal, words, "Japan", 3), "Japan group test did not start")
         warning = words["proxies.test.no_latency"] % "Japan"
         terminal.wait(warning)
         terminal.settle()
-        _, y = control_position(terminal, warning)
+        _, y = control_position(terminal, warning, max_rows=terminal.screen.rows)
         issues = " · ".join((words["proxies.test.timeouts"] % 2, words["proxies.test.failures"] % 1))
         assert issues in "".join(terminal.screen.cells[y + 1]), "all-failed notice omitted the breakdown"
         assert group_has_action(terminal, "Japan", TEST_GROUP_ICON), "notice displaced the group's retry action"
         preview.capture(terminal, output, "measurement-no-latency", args)
         terminal.wait_absent(warning)
-        terminal.key(b"\x0e")
-        summary_title, counts = (words["proxies.test.summary"] % ("Japan", 0, 2, 1)).splitlines()
-        terminal.wait(summary_title)
-        terminal.settle()
-        _, y = control_position(terminal, summary_title)
-        assert counts in "".join(terminal.screen.cells[y + 1]), "expired notice lost its complete summary"
-        preview.capture(terminal, output, "measurement-no-latency-history", args)
-        terminal.key(b"\x1b")
-        terminal.wait_absent(words["notification.listTitle"])
-
         # Global exposes GLOBAL and allows following its references.
         terminal.click_text(words["dashboard.mode.global"])
         wait_mode(terminal, words["dashboard.mode.global"])
@@ -1065,18 +1019,11 @@ def exercise(preview, binary, output, language, profile, args):
         assert calls["canceled"] > 0 and calls["tests"] > calls["canceled"], calls
         assert 1 <= calls["max_tests"] <= 4, calls
         raw = bytes(terminal.raw)
-        assert not preview.OSC_SET.search(raw), "application changed terminal palette"
-        if profile == "no-color":
-            assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styled text"
-        if profile == "256":
-            assert not preview.RGB.search(raw), "ANSI256 emitted RGB text"
+        check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
         print("PASS %s/%s: plain page header, two-row selection, automatic node click/Enter stay in list, retired shortcuts, references, group navigation, sort, cancel/late results, strategies, centered Direct empty state/restoration, resize/four-column cap" % (language, profile), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -1175,7 +1122,7 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
         assert calls["selected"]["PROXY"] == "AUTO", calls
         print("PASS %s/%s: locate via mouse, pinned heading, Tab and shortcut; narrow hint, hidden when filtered, zero backend writes" % (language, profile), flush=True)
     except Exception:
-        preview.capture(terminal, output, "failed", args)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -1240,8 +1187,7 @@ def exercise_mode_positions(preview, binary, output, language, profile, args):
         print("PASS %s/%s: %d mode writes using mouse or keyboard, with stable targets and wrapped tabs" %
               (language, profile, len(calls["mode_writes"])), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -1401,10 +1347,7 @@ def exercise_groups(preview, binary, output, args):
         (output / "pty.raw").write_bytes(terminal.raw)
         print("PASS independent multi-group fixture: interactive pinned header, narrow group context, sort, cross-group cancellation/stale isolation, collapse-all preserves testing; " + json.dumps(calls, ensure_ascii=False), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -1424,7 +1367,7 @@ def exercise_node_delay(preview, binary, output, args):
         open_group(terminal, "PROXY")
         terminal.wait("Hysteria2")
         terminal.settle()
-        untested = TEST_GROUP_ICON
+        untested = " " * CARD_ICON_WIDTH
         failed = words["proxies.test_failed"]
         values = {"AUTO": untested, "HK 01": "42", "HK 02": "36", "JP 01": "81",
                   "SG 01": untested, "US 01": untested, "DIRECT": untested, "REJECT": "—"}
@@ -1432,13 +1375,16 @@ def exercise_node_delay(preview, binary, output, args):
             delay_position(terminal, name, label)
         idle = terminal_color(preview, profile, "a9afbc", 249)
         hovered = terminal_color(preview, profile, "85b3e0", 110)
-        assert_delay_color(terminal, "SG 01", untested, idle)
-        assert_delay_color(terminal, "AUTO", untested, idle)
         bolt_x, bolt_y = group_action_position(terminal, "PROXY", TEST_GROUP_ICON)
         assert terminal.screen.styles[bolt_y][bolt_x][0] == idle, "idle group test icon does not match the summary color"
         preview.capture(terminal, output, "edge-aligned-initial-values-statuses", args)
 
         x, y, _ = delay_position(terminal, "AUTO", untested)
+        hover_cell(terminal, *candidate_position(terminal, "AUTO"))
+        assert_delay_color(terminal, "AUTO", TEST_GROUP_ICON, idle)
+        assert delay_position(terminal, "AUTO", TEST_GROUP_ICON)[:2] == (x, y)
+        hover_cell(terminal, 0, 0)
+        delay_position(terminal, "AUTO", untested)
         assert terminal.screen.cells[y + 1][x] == ENTER_PROXY_GROUP, "reference arrow and node bolt start in different columns"
         name_x, _ = candidate_position(terminal, "AUTO")
         arrow_y = y + 1
@@ -1455,7 +1401,7 @@ def exercise_node_delay(preview, binary, output, args):
             ((x + 1, arrow_y), idle, idle, None),
         ):
             hover_cell(terminal, *point)
-            assert_delay_color(terminal, "AUTO", untested, bolt_color)
+            assert_delay_color(terminal, "AUTO", TEST_GROUP_ICON, bolt_color)
             assert terminal.screen.styles[arrow_y][x][0] == arrow_color, "reference arrow has the wrong color under hover"
             if capture:
                 preview.capture(terminal, output, capture, args)
@@ -1464,12 +1410,14 @@ def exercise_node_delay(preview, binary, output, args):
         # Blank cells beside actions belong to the selected card.
         click_cell(terminal, x - 1, y)
         terminal.settle()
-        delay_position(terminal, "AUTO", untested)
+        delay_position(terminal, "AUTO", TEST_GROUP_ICON)
         click_cell(terminal, x - 1, y + 1)
         terminal.settle()
         click_cell(terminal, x + 1, y + 1)
         terminal.settle()
         assert group_header(terminal, "AUTO")[3].rstrip().endswith(DISCLOSURE_COLLAPSED), "click beside the arrow entered its group"
+
+        hover_cell(terminal, 0, 0)
 
         # The group header advertises group testing. The member shortcut uses
         # keyboard focus, even though the core still selects AUTO.
@@ -1505,12 +1453,15 @@ def exercise_node_delay(preview, binary, output, args):
             _, _, right = delay_position(terminal, "HK 01", expected)
             assert right - 1 == spinner_x, "completed latency shifted right of the spinner"
             values["HK 01"] = expected
-        click_delay(terminal, "US 01", untested)
+        hover_cell(terminal, *candidate_position(terminal, "US 01"))
+        click_delay(terminal, "US 01", TEST_GROUP_ICON)
         wait_delay_spinner(terminal, "US 01")
         wait_delay(terminal, "US 01", "211")
         values["US 01"] = "211"
 
         # A reference's delay retries failures without browsing or selecting it.
+        hover_cell(terminal, *candidate_position(terminal, "AUTO"))
+        values["AUTO"] = TEST_GROUP_ICON
         for _ in range(2):
             click_delay(terminal, "AUTO", values["AUTO"])
             frame = wait_delay_spinner(terminal, "AUTO")
@@ -1520,7 +1471,8 @@ def exercise_node_delay(preview, binary, output, args):
                 "reference arrow and spinner start in different columns")
             wait_delay(terminal, "AUTO", failed)
             values["AUTO"] = failed
-        click_delay(terminal, "DIRECT", untested)
+        hover_cell(terminal, *candidate_position(terminal, "DIRECT"))
+        click_delay(terminal, "DIRECT", TEST_GROUP_ICON)
         wait_delay_spinner(terminal, "DIRECT")
         wait_delay(terminal, "DIRECT", "23")
         values["DIRECT"] = "23"
@@ -1555,10 +1507,7 @@ def exercise_node_delay(preview, binary, output, args):
         (output / "pty.raw").write_bytes(terminal.raw)
         print("PASS independent node-delay fixture: edge-aligned values/statuses, lightning and animated spinner, repeat test, failed actions, reference isolation, testable DIRECT and inert REJECT; " + json.dumps(calls, ensure_ascii=False), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -1619,10 +1568,7 @@ def exercise_node_name_tooltip(preview, binary, output, args, *, wrapped=False):
         else:
             print("PASS tooltip above the name at 160x45, below at 80x24; full name at 240x40", flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -1636,9 +1582,7 @@ def main():
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("proxies_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

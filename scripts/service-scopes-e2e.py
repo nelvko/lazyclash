@@ -8,7 +8,6 @@ that host traffic traversed the TUN and its DNS interception path.
 import argparse
 import hashlib
 import http.client
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -421,9 +420,7 @@ def main():
         assert json.loads(result.stdout)["ControlSocket"] == root.status()["ControlSocket"]
         print("sudo selects the root system instance without copying or adopting user state", flush=True)
         # Root TUI must be reachable with the same packaged executable.
-        spec = importlib.util.spec_from_file_location("scope_pty", work / "pty-smoke.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        import pty_driver as module
         terminal = module.Terminal(root.command)
         try:
             terminal.wait("Overview")

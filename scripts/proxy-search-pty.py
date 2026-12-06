@@ -50,7 +50,7 @@ def open_search(terminal, proxy, words, method, *, group=None):
         assert text_offset >= 0, "missing footer search hint: " + "".join(row)
         # Click the label itself so both the slash and its description must
         # belong to the same shortcut. Translate the text offset to PTY cells.
-        x = proxy.cell_offset(row, text_offset + len(hint) - 1)
+        x = terminal.screen.cell_offset(row, text_offset + len(hint) - 1)
         proxy.click_cell(terminal, x, terminal.screen.rows - 1)
     terminal.wait(placeholder)
     terminal.settle()
@@ -64,7 +64,7 @@ def open_search(terminal, proxy, words, method, *, group=None):
 
 
 def paste_query(terminal, value):
-    terminal.key(b"\x1b[200~" + value.encode() + b"\x1b[201~")
+    terminal.paste(value)
     terminal.wait(value)
     terminal.settle()
 
@@ -97,7 +97,7 @@ def assert_no_matches(terminal, proxy, words, query, *, group=None):
         "proxy search body should contain just the no-match message\n" + terminal.screen.text())
     title_y, row = body[0]
     title_x = next(x for x in range(left, right) if row[x].strip())
-    title_width = proxy.cell_offset(row[title_x:], len(title))
+    title_width = terminal.screen.cell_offset(row[title_x:], len(title))
     assert abs(2 * title_x + title_width - left - right) <= 2, "no-match message is not horizontally centered"
     assert abs(2 * title_y + 1 - top - bottom) <= 2, "no-match message is not vertically centered"
 
@@ -222,7 +222,7 @@ def main():
     parser.add_argument("--lang", action="append", choices=("en", "zh-Hans"))
     sys.dont_write_bytecode = True
     proxy = load("proxy_search_fixture", "proxies-pty.py")
-    preview = load("proxy_search_preview", "onboarding-pty.py")
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview, proxy)
 
@@ -310,7 +310,7 @@ def run_suite(args, parser, preview, proxy):
             assert calls["selections"] == calls["modes"] == calls["tests"] == 0, calls
             print("PASS %s: default collapsed directory, clickable footer, slash with footer hidden, three-row/one-row search, directory-wide and group-scoped filters, centered no-match and inline keyboard clearing, Enter keeps results, Esc closes search and restores scroll/focus/expansion; no backend mutations" % language, flush=True)
         except BaseException:
-            preview.capture(terminal, output, "failed", args)
+            preview.capture_failure(terminal, output, args)
             raise
         finally:
             terminal.cleanup()

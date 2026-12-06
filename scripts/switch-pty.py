@@ -5,12 +5,13 @@ Uses only a component fixture with delayed observations, no backend or services.
 Optional PNGs redraw actual PTY character cells and attributes.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import sys
 import time
 import uuid
+
+from pty_checks import check_color_profile
 
 
 SIZES = ((160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
@@ -20,11 +21,9 @@ def exercise(preview, args, output, language, profile):
     output.mkdir(parents=True)
     report = output / "result.json"
     environment = {"LAZYCLASH_SWITCH_PTY_REPORT": str(report)}
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])",
-        "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = preview.SMOKE.Terminal([sys.executable, "-c", wrapper, "160", "45", profile,
-        language, str(args.binary.resolve()), "-test.run=^TestSwitchPTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(160, 45)
+    terminal = preview.Terminal.fixture(
+        args.binary, "TestSwitchPTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen)
     on, off, pending, unknown = (("● Running", "○ Stopped", "Switching…", "Unknown")
         if language == "en" else ("● 运行中", "○ 已停止", "切换中…", "状态未知"))
 
@@ -88,17 +87,12 @@ def exercise(preview, args, output, language, profile):
         result = json.loads(report.read_text())
         assert result == {"calls": [1, 3], "stale": 1, "failures": 1}, result
         raw = bytes(terminal.raw)
-        assert not preview.OSC_SET.search(raw), "fixture changed terminal defaults"
-        if profile == "256":
-            assert not preview.RGB.search(raw), "ANSI256 emitted RGB"
-        if profile == "no-color":
-            assert not any(value not in (b"", b"0") for value in preview.SGR.findall(raw)), "NO_COLOR emitted styles"
+        check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)
         print("PASS %s/%s: Slider/Status, keyboard and mouse, deduplication, failed write, stale read, resize; %s" %
               (language, profile, json.dumps(result)), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -112,9 +106,7 @@ def main():
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("switch_pty_preview", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     preview.capture_arguments(parser)
     test_artifacts.run_pty(parser, run_suite, preview)
 

@@ -8,7 +8,6 @@ or screenshots of a particular native terminal font. The .ansi files can be
 printed directly in a real terminal for font-specific comparison.
 """
 import argparse
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,19 +17,11 @@ import sys
 import time
 
 
-def load_preview():
-    path = Path(__file__).with_name("onboarding-pty.py")
-    spec = importlib.util.spec_from_file_location("traffic_chart_terminal_preview", path)
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
-    return preview
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary")
     parser.add_argument("--output", required=True, type=Path)
-    preview = load_preview()
+    import pty_driver as preview
     preview.capture_arguments(parser)
     args = parser.parse_args()
     preview.configure_fonts(parser, args)
@@ -64,7 +55,7 @@ def main():
         writer = ("import fcntl,struct,sys,termios; "
                   "fcntl.ioctl(0,termios.TIOCSWINSZ,struct.pack('HHHH',int(sys.argv[2]),int(sys.argv[1]),0,0)); "
                   "sys.stdout.buffer.write(open(sys.argv[3],'rb').read()); sys.stdout.buffer.flush()")
-        terminal = preview.SMOKE.Terminal([sys.executable, "-c", writer,
+        terminal = preview.Terminal([sys.executable, "-c", writer,
             str(entry["columns"]), str(entry["rows"]), str(output / (entry["name"] + ".ansi"))])
         terminal.screen = preview.StyledScreen(entry["columns"], entry["rows"])
         try:

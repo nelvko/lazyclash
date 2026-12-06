@@ -6,7 +6,6 @@ fixture uses no network, managed storage, real core executable or system service
 The report counts calls so opening the management UI cannot silently auto-check.
 """
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import sys
@@ -14,23 +13,23 @@ import time
 
 
 def exercise(preview, binary, output, language, profile, args):
-    smoke = preview.SMOKE
+    smoke = preview
     output.mkdir(parents=True, exist_ok=True)
     report = output / "calls.json"
     words = {
-        "en": ("Overview", "Loading state", "Check Mihomo updates", "Review core update",
+        "en": ("Overview", "○ Stopped", "Check Mihomo updates", "Review core update",
                "A newer stable version is available", "Confirm upgrade", "Mihomo upgrade failed", "Done"),
-        "zh-Hans": ("概览", "正在读取状态", "检查 Mihomo 更新", "审阅内核更新",
+        "zh-Hans": ("概览", "○ 已停止", "检查 Mihomo 更新", "审阅内核更新",
                     "有新的正式版可升级", "确认升级", "Mihomo 升级失败", "完成"),
     }[language]
-    overview, loading, check, review, available, upgrade, failed, done = words
+    overview, stopped, check, review, available, upgrade, failed, done = words
     environment = {"LAZYCLASH_CORE_UPDATE_PTY_REPORT": str(report), "LAZYCLASH_CORE_UPDATE_PTY_LANGUAGE": language}
-    wrapper = preview.WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])", "os.environ.update(" + repr(environment) + "); os.execv(sys.argv[5], sys.argv[5:])")
-    terminal = smoke.Terminal([sys.executable, "-c", wrapper, "120", "32", profile, language, str(binary.resolve()), "-test.run=^TestCoreUpdatePTYFixture$", "-test.count=1"])
-    terminal.screen = preview.StyledScreen(120, 32)
+    terminal = smoke.Terminal.fixture(
+        binary, "TestCoreUpdatePTYFixture", environment=environment, language=language,
+        profile=profile, screen_type=preview.StyledScreen, columns=120, rows=32)
     try:
         terminal.wait(overview)
-        terminal.wait_absent(loading)
+        terminal.wait(stopped)
         terminal.resize(120, 32)
         terminal.key(b"i")
         terminal.wait(check)
@@ -68,10 +67,7 @@ def exercise(preview, binary, output, language, profile, args):
         (output / "pty.raw").write_bytes(terminal.raw)
         print("PASS %s/%s: manual check, compact review, explicit upgrade and cancellation cleanup" % (language, profile), flush=True)
     except Exception:
-        (output / "failed.txt").write_text(terminal.screen.text() + "\n")
-        (output / "failed.ansi").write_bytes(terminal.raw)
-        if args.png:
-            preview.png(terminal.screen, output / "failed.png", args.font, args.cjk_font, args.font_size)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -83,9 +79,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("onboarding_pty", Path(__file__).with_name("onboarding-pty.py"))
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    import pty_driver as preview
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append", help="Repeat to select languages; default: both")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append", help="Repeat to select color capabilities; default: all")
     preview.capture_arguments(parser)

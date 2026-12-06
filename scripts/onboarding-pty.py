@@ -10,8 +10,7 @@ Optional --png redraws the actual PTY cell state with Pillow; these are not
 native terminal-app screenshots.
 """
 import argparse
-import codecs
-import importlib.util
+
 import json
 import os
 from pathlib import Path
@@ -19,258 +18,27 @@ import re
 import sys
 import tempfile
 import time
-import unicodedata
 import uuid
 
 from e2e_instance import UserInstance
 
 from tui_layout import sidebar_visible
 
+from pty_checks import RGB, check_color_profile
+from pty_capture import (
+    DEFAULT_STYLE, capture, capture_arguments, capture_failure, configure_fonts, png,
+)
 
-HERE = Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location("lazyclash_onboarding_terminal", HERE / "pty-smoke.py")
-SMOKE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(SMOKE)
-PREVIEW_SPEC = importlib.util.spec_from_file_location("lazyclash_onboarding_preview", HERE / "theme-preview.py")
-PREVIEW = importlib.util.module_from_spec(PREVIEW_SPEC)
-PREVIEW_SPEC.loader.exec_module(PREVIEW)
+import pty_driver as SMOKE
+from pty_driver import StyledScreen, WRAPPER
+
+
 SIZES = [(160, 45), (120, 32), (80, 24), (60, 20), (120, 18)]
 FIRST_INSTALL_CASES = ("unsupported", "start-port", "resolve-retry", "prepare-retry", "local-retry", "pinned", "import")
-WRAPPER = """import fcntl, os, struct, sys, termios
-for key in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE'):
-    os.environ.pop(key, None)
-os.environ.update(TERM='xterm-256color', LAZYCLASH_LANG=sys.argv[4])
-if sys.argv[3] == 'truecolor': os.environ['COLORTERM'] = 'truecolor'
-if sys.argv[3] == '256': os.environ['COLORTERM'] = '256color'
-if sys.argv[3] == 'no-color': os.environ['NO_COLOR'] = '1'
-fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', int(sys.argv[2]), int(sys.argv[1]), 0, 0))
-os.execv(sys.argv[5], sys.argv[5:])
-"""
-SGR = re.compile(rb"\x1b\[([0-9;:]*)m")
-RGB = re.compile(rb"\x1b\[[0-9;:]*[34]8[;:]2[;:]")
-INDEXED = re.compile(rb"\x1b\[[0-9;:]*[34]8[;:]5[;:]")
-OSC_SET = re.compile(rb"\x1b\](?:10|11);(?!\?)")
-DEFAULT_STYLE = ("#d8dee9", "#303841", False, 0)
-
-
-class StyledScreen(SMOKE.Screen):
-    """Keep SGR attributes alongside the existing, tested VT cell geometry."""
-    def __init__(self, columns, rows):
-        super().__init__(columns, rows)
-        self.style = DEFAULT_STYLE
-        self.styles = [[self.style] * columns for _ in range(rows)]
-        self.style_decoder = codecs.getincrementaldecoder("utf-8")("replace")
-
-    def resize(self, columns, rows):
-        self.styles = [(row[:columns] + [self.style] * columns)[:columns] for row in self.styles[:rows]]
-        self.styles.extend([[self.style] * columns for _ in range(rows - len(self.styles))])
-        super().resize(columns, rows)
-
-    def scroll(self, top, bottom, count):
-        count = max(-(bottom - top + 1), min(count, bottom - top + 1))
-        region = self.styles[top:bottom + 1]
-        blank = [[self.style] * self.columns for _ in range(abs(count))]
-        self.styles[top:bottom + 1] = region[count:] + blank if count >= 0 else blank + region[:count]
-        super().scroll(top, bottom, count)
-
-    def feed(self, chunk):
-        for char in self.style_decoder.decode(chunk):
-            width = SMOKE.char_width(char) if self.state == "text" and ord(char) >= 32 and char != "\x7f" else 0
-            super().feed(char.encode("utf-8"))
-            if width:
-                self.styles[self.y][self.x - width:self.x] = [self.style] * width
-
-    def csi(self, final, sequence):
-        if final == "m":
-            params = [[int(value) if value.isdigit() else 0 for value in group.split(":")]
-                      for group in sequence.split(";")]
-            fg, bg, bold, underline = self.style
-            index = 0
-            while index < len(params):
-                code, *subparams = params[index]
-                if code == 0:
-                    fg, bg, bold, underline = DEFAULT_STYLE
-                elif code in (1, 22):
-                    bold = code == 1
-                elif code == 4:
-                    underline = subparams[0] if subparams else 1
-                elif code == 24:
-                    underline = 0
-                elif code == 39:
-                    fg = DEFAULT_STYLE[0]
-                elif code == 49:
-                    bg = DEFAULT_STYLE[1]
-                elif code in (38, 48, 58):
-                    color_params = subparams or [group[0] for group in params[index + 1:index + 5]]
-                    mode = color_params[0] if color_params else 0
-                    length = 3 if mode == 2 else (1 if mode == 5 else 0)
-                    if length and len(color_params) > length:
-                        start = 2 if subparams and mode == 2 and len(color_params) >= 5 else 1
-                        channels = color_params[start:start + length]
-                        color = tuple(channels) if mode == 2 else PREVIEW.palette(channels[0])
-                        if code == 38:
-                            fg = color
-                        elif code == 48:
-                            bg = color
-                        if not subparams:
-                            index += length + 1
-                elif 30 <= code <= 37 or 90 <= code <= 97:
-                    fg = PREVIEW.palette(code - 30 if code < 90 else code - 90 + 8)
-                elif 40 <= code <= 47 or 100 <= code <= 107:
-                    bg = PREVIEW.palette(code - 40 if code < 100 else code - 100 + 8)
-                index += 1
-            self.style = fg, bg, bold, underline
-            return
-        if sequence.startswith("?") and final == "h" and sequence in ("?1049", "?1047"):
-            self.styles = [[self.style] * self.columns for _ in range(self.rows)]
-        numbers = [int(value) if value.isdigit() else 0 for value in sequence.split(";")]
-        n = numbers[0] or 1
-        if final == "J":
-            mode = numbers[0]
-            if mode in (2, 3):
-                self.styles = [[self.style] * self.columns for _ in range(self.rows)]
-            elif mode == 0:
-                self.styles[self.y][self.x:] = [self.style] * (self.columns - self.x)
-                for row in range(self.y + 1, self.rows):
-                    self.styles[row] = [self.style] * self.columns
-            elif mode == 1:
-                for row in range(self.y):
-                    self.styles[row] = [self.style] * self.columns
-                self.styles[self.y][:self.x + 1] = [self.style] * (self.x + 1)
-        elif final == "K":
-            start, end = (0, self.columns) if numbers[0] == 2 else ((0, self.x + 1) if numbers[0] == 1 else (self.x, self.columns))
-            self.styles[self.y][start:end] = [self.style] * (end - start)
-        elif final == "X":
-            end = min(self.columns, self.x + n)
-            self.styles[self.y][self.x:end] = [self.style] * (end - self.x)
-        elif final == "P":
-            self.styles[self.y] = (self.styles[self.y][:self.x] + self.styles[self.y][self.x + n:] + [self.style] * n)[:self.columns]
-        elif final == "@":
-            self.styles[self.y] = (self.styles[self.y][:self.x] + [self.style] * n + self.styles[self.y][self.x:])[:self.columns]
-        super().csi(final, sequence)
 
 
 def settle(terminal):
-    deadline, quiet = time.monotonic() + 4, 0
-    while time.monotonic() < deadline:
-        mark = len(terminal.raw)
-        terminal.read(0.03)
-        complete = not terminal.screen.synchronized and terminal.screen.state == "text"
-        quiet = quiet + 1 if len(terminal.raw) == mark and complete else 0
-        if quiet == 2:
-            return
-    raise AssertionError("PTY did not settle\n" + terminal.screen.text())
-
-
-def png(screen, path, font_path, cjk_path, size):
-    from PIL import Image, ImageDraw, ImageFont
-    font = ImageFont.truetype(str(font_path), size)
-    cjk = ImageFont.truetype(str(cjk_path), size) if cjk_path else font
-    if cjk_path and cjk_path.suffix.lower() == ".ttc":
-        # macOS PingFang's default face is HK and contains blank glyphs for
-        # some simplified characters. Prefer the SC regular face for zh-Hans.
-        for index in range(32):
-            try:
-                candidate = ImageFont.truetype(str(cjk_path), size, index=index)
-            except OSError:
-                break
-            family, weight = candidate.getname()
-            if "SC" in family and weight == "Regular":
-                cjk = candidate
-                break
-    emoji_path = Path("/System/Library/Fonts/Apple Color Emoji.ttc")
-    emoji = ImageFont.truetype(str(emoji_path), 20) if emoji_path.is_file() else None
-    bold = font
-    if font_path.suffix.lower() == ".ttc":
-        for index in range(1, 8):
-            try:
-                candidate = ImageFont.truetype(str(font_path), size, index=index)
-            except OSError:
-                break
-            if candidate.getname()[1] == "Bold":
-                bold = candidate
-                break
-    cell_w = round(font.getlength("M"))
-    ascent, descent = font.getmetrics()
-    underline_y = ascent + descent + 1
-    double_underline = any(style[3] == 2 for row in screen.styles for style in row)
-    cell_h = underline_y + (3 if double_underline else 2)
-    # Terminals fall back to a symbol font for the one-cell information icon.
-    # Menlo has no circled i; its CJK fallback contains the glyph at full width.
-    info_font = cjk.font_variant(size=cell_w)
-    image = Image.new("RGB", (screen.columns * cell_w, screen.rows * cell_h), DEFAULT_STYLE[1])
-    draw = ImageDraw.Draw(image)
-    for y, row in enumerate(screen.cells):
-        for x, text in enumerate(row):
-            if not text:
-                continue
-            fg, bg, heavy, underline = screen.styles[y][x]
-            cells = 2 if unicodedata.east_asian_width(text[0]) in "WF" else 1
-            left, top = x * cell_w, y * cell_h
-            draw.rectangle((left, top, left + cells * cell_w - 1, top + cell_h - 1), fill=bg)
-            chosen = cjk if ord(text[0]) >= 0x2E80 else (bold if heavy else font)
-            if 0x2800 <= ord(text[0]) <= 0x28FF:
-                dots = ord(text[0]) - 0x2800
-                radius = max(1, cell_w // 10)
-                for bit, (column, row) in enumerate(((0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3))):
-                    if dots & (1 << bit):
-                        center_x = left + round(cell_w * (column + 1) / 3)
-                        center_y = top + round(cell_h * (row + 1) / 5)
-                        draw.ellipse((center_x - radius, center_y - radius, center_x + radius, center_y + radius), fill=fg)
-            elif text in "│─┌┐└┘├┤┬┴┼":
-                center_x, center_y = left + cell_w // 2, top + cell_h // 2
-                if text in "│┌┐├┤┬┼":
-                    draw.line((center_x, center_y, center_x, top + cell_h - 1), fill=fg)
-                if text in "│└┘├┤┴┼":
-                    draw.line((center_x, top, center_x, center_y), fill=fg)
-                if text in "─┐┘┤┬┴┼":
-                    draw.line((left, center_y, center_x, center_y), fill=fg)
-                if text in "─┌└├┬┴┼":
-                    draw.line((center_x, center_y, left + cell_w - 1, center_y), fill=fg)
-            elif text == "ⓘ" and cjk_path:
-                x0, y0, x1, y1 = info_font.getbbox(text)
-                draw.text((left + (cell_w - x1 - x0) // 2, top + (cell_h - y1 - y0) // 2),
-                          text, font=info_font, fill=fg)
-            elif text == "💤" and emoji:
-                draw.text((left + max(0, (cells * cell_w - 20) // 2), top + max(0, (cell_h - 20) // 2)),
-                          text, font=emoji, embedded_color=True)
-            elif text == "▔":
-                draw.rectangle((left, top, left + cell_w - 1, top + max(1, round(cell_h / 8)) - 1), fill=fg)
-            elif text in ("▆", "▂"):
-                height = round(cell_h * (3 if text == "▆" else 1) / 4)
-                draw.rectangle((left, top + cell_h - height, left + cell_w - 1, top + cell_h - 1), fill=fg)
-            elif text in ("▄", "▀", "▗", "▝"):
-                first_x = left + round(cell_w / 2) if text in ("▗", "▝") else left
-                half_height = cell_h // 2
-                first_y = top if text in ("▀", "▝") else top + cell_h - half_height
-                draw.rectangle((first_x, first_y, left + cell_w - 1, first_y + half_height - 1), fill=fg)
-            elif text == "▌":
-                draw.rectangle((left, top, left + max(1, round(cell_w / 2)) - 1, top + cell_h - 1), fill=fg)
-            else:
-                # The selected font already paints the text glyph. Some Pillow
-                # backends otherwise draw VS15 itself as a missing glyph.
-                draw.text((left, top + 1), text.replace("\ufe0e", ""), font=chosen, fill=fg)
-            if underline:
-                # Leave room for CJK fallback glyphs below the Latin baseline.
-                line_y = top + underline_y
-                draw.line((left, line_y, left + cells * cell_w - 1, line_y), fill=fg)
-                if underline == 2:
-                    draw.line((left, line_y + 2, left + cells * cell_w - 1, line_y + 2), fill=fg)
-    image.save(path)
-
-
-def capture(terminal, output, name, args):
-    # Gaps between complete frames are shorter than the busy spinner period.
-    # Drain all partial PTY chunks before rendering a screenshot, including on
-    # terminals where synchronized output has not been negotiated.
-    settle(terminal)
-    (output / (name + ".txt")).write_text(terminal.screen.text() + "\n")
-    # Each checkpoint already has its rendered screen. Keep the cumulative
-    # transcript once, at the end of the session or on failure.
-    if name in ("failed", "final"):
-        (output / (name + ".ansi")).write_bytes(terminal.raw)
-    if args.png:
-        png(terminal.screen, output / (name + ".png"), args.font, args.cjk_font, args.font_size)
+    terminal.settle(description="PTY did not settle")
 
 
 def assert_uninstalled(home):
@@ -299,17 +67,24 @@ def focus_control(terminal, label):
     raise AssertionError("Control is not keyboard accessible: " + label + "\n" + terminal.screen.text())
 
 
-def reveal_install_text(terminal, needle):
+def reveal_install_text(terminal, needle, rows_after=0):
     """Find a transfer row or footer in a compact, scrollable installation card."""
+    def visible():
+        lines = terminal.screen.text().splitlines()
+        return any(needle in line and (not rows_after or row + rows_after < terminal.screen.rows - 1)
+                   for row, line in enumerate(lines))
+
     settle(terminal)
-    if needle in terminal.screen.text():
+    if visible():
         return
     terminal.key(b"\x1b[H")
     for _ in range(10):
         settle(terminal)
-        if needle in terminal.screen.text():
+        if visible():
             return
-        terminal.key(b"\x1b[6~")
+        # A visible file name can still have its wrapped metrics below the
+        # viewport. Scroll by one row so the whole transfer stays in view.
+        terminal.key(b"\x1b[B" if needle in terminal.screen.text() else b"\x1b[6~")
     raise AssertionError(f"Cannot scroll to {needle!r}\n{terminal.screen.text()}")
 
 
@@ -367,7 +142,7 @@ def check_installed_core(terminal, labels, profile, status="installed"):
     assert "✓" in lines[row], lines[row]
     if profile != "no-color":
         column = terminal.screen.cells[row].index("✓")
-        green = (0x99, 0xc7, 0x94) if profile == "truecolor" else PREVIEW.palette(114)
+        green = (0x99, 0xc7, 0x94) if profile == "truecolor" else SMOKE.palette(114)
         assert terminal.screen.styles[row][column][0] == green, terminal.screen.styles[row][column]
 
 
@@ -488,7 +263,10 @@ def check_delayed_refresh(terminal, output, name, labels, report, args):
     focus_control(terminal, labels["refresh"])
     assert labels["start"] not in terminal.screen.text(), terminal.screen.text()
     capture(terminal, output, name + "-status-unknown", args)
-    terminal.key(b"\x1b[H")  # A notification may cover the pinned clock on short screens.
+    # The failure notification can cover the clock at any window size.
+    terminal.click_text("×")
+    terminal.wait_absent("×")
+    terminal.key(b"\x1b[H")
     terminal.wait(labels["core"])
     terminal.wait(labels["elapsed"])
     assert elapsed_seconds(terminal, labels["elapsed"]) == finished, terminal.screen.text()
@@ -710,17 +488,19 @@ def run(binary, output, language, profile, sizes, args, scenario):
         for columns, rows in sizes:
             name = "%s-%s-%sx%s-%s" % (language, profile, columns, rows, scenario)
             report = Path(temporary) / (name + "-calls.json")
-            wrapper = WRAPPER
             if args.test_binary:
-                environment = {"LAZYCLASH_INSTALL_PTY_REPORT": str(report), "LAZYCLASH_INSTALL_PTY_SCENARIO": scenario}
-                wrapper = WRAPPER.replace("os.execv(sys.argv[5], sys.argv[5:])", "os.environ.update(" + repr(environment) + "); os.environ['LAZYCLASH_INSTALL_PTY_LANGUAGE']=sys.argv[4]; os.execv(sys.argv[5], sys.argv[5:])")
-                arguments = [str(binary), "-test.run=^TestInstallFlowPTYFixture$", "-test.count=1"]
+                environment = {"LAZYCLASH_INSTALL_PTY_REPORT": str(report),
+                               "LAZYCLASH_INSTALL_PTY_SCENARIO": scenario,
+                               "LAZYCLASH_INSTALL_PTY_LANGUAGE": language}
+                terminal = SMOKE.Terminal.fixture(
+                    binary, "TestInstallFlowPTYFixture", environment=environment, language=language,
+                    profile=profile, screen_type=StyledScreen, columns=columns, rows=rows)
             else:
                 instance = UserInstance(binary, home, "lazyclash-onboarding-" + uuid.uuid4().hex[:12])
                 arguments = instance.product("--lang", language)
-            command = [sys.executable, "-c", wrapper, str(columns), str(rows), profile, language, *arguments]
-            terminal = SMOKE.Terminal(command)
-            terminal.screen = StyledScreen(columns, rows)
+                command = [sys.executable, "-c", WRAPPER, str(columns), str(rows), profile, language, *arguments]
+                terminal = SMOKE.Terminal(command)
+                terminal.screen = StyledScreen(columns, rows)
             expected = {"checks": 1, "resolves": 0, "prepares": 0, "installs": 0, "starts": 0, "imports": 0}
             try:
                 terminal.wait(labels["core"])
@@ -866,6 +646,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                             terminal.wait(filename)
                         if scenario == "slow-stall":
                             terminal.key(b"\x1b[H")
+                            reveal_install_text(terminal, "GeoSite.dat", rows_after=3 if columns <= 60 else 0)
                             Path(str(report) + ".sample").touch()
                             eta = "约剩" if language == "zh-Hans" else "min left"
                             idle = "秒未收到数据" if language == "zh-Hans" else "No data for"
@@ -904,6 +685,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                                 capture(terminal, output, name + "-scrolled-clock", args)
                                 terminal.key(b"\x1b[H")
                                 terminal.wait(labels["core"])
+                            reveal_install_text(terminal, "GeoSite.dat", rows_after=3 if columns <= 60 else 0)
                             Path(str(report) + ".resume-data").touch()
                             terminal.wait("16.0 KiB/s")
                             terminal.wait_absent(idle)
@@ -1022,46 +804,14 @@ def run(binary, output, language, profile, sizes, args, scenario):
                         raise AssertionError("Installation flow duplicated or skipped a backend stage: expected %r, got %r" % (expected, calls))
                 raw = bytes(terminal.raw)
                 (output / (name + ".ansi")).write_bytes(raw)
-                if OSC_SET.search(raw):
-                    raise AssertionError("TUI changed terminal foreground/background settings")
-                if profile == "truecolor" and not RGB.search(raw):
-                    raise AssertionError("True Color run emitted no RGB styles")
-                if profile == "256" and (RGB.search(raw) or not INDEXED.search(raw)):
-                    raise AssertionError("256-color run used unsupported color styling")
-                if profile == "no-color" and any(part not in (b"", b"0") for match in SGR.finditer(raw) for part in match.group(1).split(b";")):
-                    raise AssertionError("NO_COLOR run emitted styling")
+                check_color_profile(raw, profile, require_rgb=profile == "truecolor",
+                                    require_indexed=profile == "256", allow_combined_resets=True)
                 print("PASS:", name, expected, flush=True)
             except Exception:
-                (output / (name + "-failed.txt")).write_text(terminal.screen.text() + "\n")
-                (output / (name + "-failed.ansi")).write_bytes(bytes(terminal.raw))
-                if args.png:
-                    png(terminal.screen, output / (name + "-failed.png"), args.font, args.cjk_font, args.font_size)
+                capture_failure(terminal, output, args, name=name + "-failed")
                 raise
             finally:
                 terminal.cleanup()
-
-
-def capture_arguments(parser):
-    parser.add_argument("--png", action="store_true", help="Also redraw actual PTY cell states as PNG (requires Pillow)")
-    parser.add_argument("--font", type=Path, help="Monospace TTF/TTC; defaults to Menlo or DejaVu Sans Mono")
-    parser.add_argument("--cjk-font", type=Path, help="Chinese TTF/TTC; defaults to installed PingFang or Noto CJK")
-    parser.add_argument("--font-size", type=int, default=18)
-
-
-def configure_fonts(parser, args):
-    if not args.png:
-        return
-    from PIL import Image  # noqa: F401
-    fonts = [args.font] if args.font else [Path("/System/Library/Fonts/Menlo.ttc"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf")]
-    args.font = next((font for font in fonts if font.is_file()), None)
-    if args.font is None:
-        parser.error("--font must select an existing monospace TTF/TTC file")
-    cjk_fonts = ([args.cjk_font] if args.cjk_font else
-                 [Path("/System/Library/Fonts/PingFang.ttc"),
-                  *Path("/System/Library/AssetsV2").glob("com_apple_MobileAsset_Font*/*/AssetData/PingFang.ttc"),
-                  Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
-                  Path("/System/Library/Fonts/Supplemental/Songti.ttc")])
-    args.cjk_font = next((font for font in cjk_fonts if font.is_file()), None)
 
 
 def main():

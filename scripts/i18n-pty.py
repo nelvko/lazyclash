@@ -5,38 +5,26 @@ Build lazyclash first and pass the binary path. This only opens settings
 and the initial installation/network forms; it never starts an installation.
 """
 import argparse
-import importlib.util
 import json
 import os
 from pathlib import Path
 import tempfile
-import time
 
 from e2e_instance import UserInstance
 from tui_layout import dropdown_option, dropdown_trigger
 
+from pty_capture import save_snapshot
 
-def load_terminal():
-    path = Path(__file__).with_name("pty-smoke.py")
-    spec = importlib.util.spec_from_file_location("lazyclash_pty", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.Terminal
+from pty_driver import Terminal
 
 
 def click(terminal, label, last=False):
     """Locate text in terminal cells, including wide CJK characters."""
     terminal.wait(label)
     settle(terminal)
-    matches = []
-    for y, cells in enumerate(terminal.screen.cells):
-        for x, cell in enumerate(cells):
-            if cell and "".join(cells[x:]).startswith(label):
-                matches.append((x, y))
+    matches = list(terminal.screen.text_positions(label))
     if matches:
-        x, y = matches[-1] if last else matches[0]
-        terminal.key(("\x1b[<0;%d;%dM\x1b[<0;%d;%dm" %
-                      (x + 1, y + 1, x + 1, y + 1)).encode())
+        terminal.click(*(matches[-1] if last else matches[0]))
         return
     raise AssertionError("No clickable text: " + label)
 
@@ -45,23 +33,11 @@ def capture(terminal, output, name):
     settle(terminal)
     if output:
         output.mkdir(parents=True, exist_ok=True)
-        (output / (name + ".txt")).write_text(terminal.screen.text())
+        save_snapshot(terminal, output, name, newline=False)
 
 
 def settle(terminal):
-    """Wait for a complete quiet frame, including terminals without sync mode."""
-    deadline = time.monotonic() + 3
-    quiet = 0
-    while time.monotonic() < deadline:
-        before = len(terminal.raw)
-        terminal.read(0.1)
-        if len(terminal.raw) == before and not terminal.screen.synchronized and terminal.screen.state == "text":
-            quiet += 1
-            if quiet == 2:
-                return
-        else:
-            quiet = 0
-    raise AssertionError("Terminal did not finish drawing a frame\n" + terminal.screen.text())
+    terminal.settle(timeout=3, interval=0.1, description="Terminal did not finish drawing a frame")
 
 
 def cancel_initial_lookup(terminal, title, network_choice):
@@ -75,7 +51,6 @@ def cancel_initial_lookup(terminal, title, network_choice):
 
 
 def run(binary, output):
-    Terminal = load_terminal()
     with tempfile.TemporaryDirectory(prefix="lazyclash-i18n-pty-") as home:
         command = UserInstance(binary, home, "lazyclash-i18n-" + str(os.getpid())).product()
         env = ["/usr/bin/env", "LAZYCLASH_LANG="]

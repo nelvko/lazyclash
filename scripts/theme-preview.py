@@ -11,17 +11,7 @@ import re
 import subprocess
 import unicodedata
 
-
-def palette(index):
-    base = ["#000000", "#800000", "#008000", "#808000", "#000080", "#800080", "#008080", "#c0c0c0",
-            "#808080", "#ff0000", "#00ff00", "#ffff00", "#0000ff", "#ff00ff", "#00ffff", "#ffffff"]
-    if index < 16:
-        return base[index]
-    if index >= 232:
-        return (8 + (index - 232) * 10,) * 3
-    index -= 16
-    cube = [0, 95, 135, 175, 215, 255]
-    return cube[index // 36], cube[index // 6 % 6], cube[index % 6]
+from pty_checks import palette
 
 
 def render(source, font_path, font_size):

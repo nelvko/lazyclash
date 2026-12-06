@@ -1,13 +1,10 @@
 """VT protocol regression checks; no child process, service or VM is started."""
-import importlib.util
-from pathlib import Path
 import unittest
 
-spec = importlib.util.spec_from_file_location("pty_smoke", Path(__file__).with_name("pty-smoke.py"))
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-Screen = module.Screen
+import pty_driver as module
 
+
+Screen = module.Screen
 
 class ScreenTests(unittest.TestCase):
     def test_lightning_text_selector_shares_its_wide_cell(self):
@@ -65,10 +62,7 @@ class ScreenTests(unittest.TestCase):
         self.assertIsNone(screen.setting_control("终端代理", "● 开启"))
 
     def test_insert_mode_moves_styles_with_cells_for_wide_text(self):
-        spec = importlib.util.spec_from_file_location("onboarding_pty", Path(__file__).with_name("onboarding-pty.py"))
-        preview = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(preview)
-        screen = preview.StyledScreen(8, 1)
+        screen = module.StyledScreen(8, 1)
         screen.feed(b"\x1b[31mABC")
         first = screen.style
         screen.feed(b"\x1b[34mDEFGH")

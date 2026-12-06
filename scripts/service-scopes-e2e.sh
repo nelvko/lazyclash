@@ -65,7 +65,7 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$(dirname "$artifact")" -cf - "$(basename
 if [[ $(basename "$artifact") != lazyclash ]]; then
   orb -m "$vm" mv "$work/$(basename "$artifact")" "$work/lazyclash"
 fi
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$root/scripts" -cf - service-scopes-e2e.py geodata_e2e.py pty-smoke.py | orb -m "$vm" tar -xf - -C "$work"
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$root/scripts" -cf - service-scopes-e2e.py geodata_e2e.py pty-smoke.py pty_driver.py pty_capture.py pty_checks.py | orb -m "$vm" tar -xf - -C "$work"
 # Copy only the explicitly selected executable, never profiles or credentials.
 orb -m "$vm" sudo -n cp -- "$mihomo" "$work/mihomo"
 orb -m "$vm" sudo -n chmod 0755 "$work/mihomo"

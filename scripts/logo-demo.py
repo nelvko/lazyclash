@@ -6,7 +6,6 @@ does not install a core, create a service, change network settings, or read a
 real user home. Pass --size repeatedly to verify multiple terminal sizes.
 """
 import argparse
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -19,11 +18,8 @@ from e2e_instance import UserInstance
 
 from tui_layout import SIDEBAR_MIN_HEIGHT, SIDEBAR_MIN_WIDTH, sidebar_visible
 
+import pty_driver as SMOKE
 
-HERE = Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location("lazyclash_pty_smoke", HERE / "pty-smoke.py")
-SMOKE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(SMOKE)
 
 # Locale and terminal capability changes belong only to the disposable child.
 WRAPPER = "import os, sys; os.environ['LAZYCLASH_LANG'] = 'en'; os.execv(sys.argv[1], sys.argv[1:])"

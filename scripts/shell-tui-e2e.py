@@ -23,6 +23,8 @@ import time
 
 from e2e_instance import UserInstance
 
+import pty_driver as VT
+
 
 def load(name, filename):
     spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(filename))
@@ -32,7 +34,6 @@ def load(name, filename):
 
 
 HOOKS = load('shell_hooks', 'shell-integration-pty.py')
-VT = load('shell_vt', 'pty-smoke.py')
 
 
 class Terminal(HOOKS.Shell):

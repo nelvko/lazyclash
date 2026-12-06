@@ -29,8 +29,7 @@ def module(name, filename):
 
 
 def status_positions(terminal, label):
-    return [(x, y) for y, row in enumerate(terminal.screen.cells)
-            for x, cell in enumerate(row) if cell and "".join(row[x:]).startswith(label)]
+    return list(terminal.screen.text_positions(label))
 
 
 CLOCK = re.compile(r"[0-9]{2,}:[0-5][0-9]:[0-5][0-9]")
@@ -91,6 +90,9 @@ def exercise_overview(preview, overview, binary, output, language, profile, args
     terminal = overview.fixture_terminal(preview, binary, report, language, profile, "running")
     try:
         terminal.wait("日常订阅 · 工作与生活.yaml")
+        terminal.wait_until(lambda: any(" ".join("".join(row[:20]).split()) == "↓ 2.2 MiB/s"
+                                        for row in terminal.screen.cells),
+                            "Sidebar did not receive the first traffic sample")
         baseline = None
         for number, page in enumerate(PAGES, 1):
             overview.return_navigation(terminal, words)
@@ -158,7 +160,7 @@ def exercise_overview(preview, overview, binary, output, language, profile, args
         print("PASS %s/%s: seven pages, %d resizes, short navigation, compact drawer, hidden hints; %s" %
               (language, profile, len(SIZES), json.dumps(calls)), flush=True)
     except Exception:
-        preview.capture(terminal, output, "failed", args)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -196,7 +198,7 @@ def exercise_logs(preview, overview, logs, binary, output, language, profile, ar
         print("PASS %s/%s: Logs Live/Paused are independent of global core status; %s" %
               (language, profile, json.dumps(calls)), flush=True)
     except Exception:
-        preview.capture(terminal, output, "failed", args)
+        preview.capture_failure(terminal, output, args)
         raise
     finally:
         terminal.cleanup()
@@ -225,7 +227,7 @@ def exercise_inactive(preview, overview, binary, output, language, profile, args
 
 def main():
     sys.dont_write_bytecode = True
-    preview = module("sidebar_status_preview", "onboarding-pty.py")
+    import pty_driver as preview
     overview = module("sidebar_status_overview", "overview-pty.py")
     logs = module("sidebar_status_logs", "logs-pty.py")
     import test_artifacts

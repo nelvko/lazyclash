@@ -12,7 +12,7 @@ if [[ -z ${LAZYCLASH_TEST_OUTPUT:-} ]]; then
 fi
 cd "$root"
 command -v orb >/dev/null
-orb -m "$vm" sh -c 'test "$(uname -s)" = Linux; test "$(id -u)" != 0; command -v python3 >/dev/null'
+orb -m "$vm" sh -ec 'test "$(uname -s)" = Linux; test "$(id -u)" != 0; command -v python3 >/dev/null'
 machine_arch=$(orb -m "$vm" uname -m)
 case "$machine_arch" in
   aarch64|arm64) goarch=arm64 ;;
@@ -32,18 +32,37 @@ cleanup() {
 }
 trap cleanup EXIT
 linux_stage=$(orb -m "$vm" mktemp -d /tmp/lazyclash-linux.XXXXXX)
+export CGO_ENABLED=0 GOOS=linux GOARCH="$goarch"
+./scripts/project-go list -f '{{.ImportPath}}{{"\t"}}{{.Dir}}' ./... github.com/charmbracelet/ultraviolet/... > "$host_stage/packages"
+
+# Reproduce go test's per-package working directories inside the private VM
+# tree, including source inputs for the catalog checks and package fixtures.
+module=$(./scripts/project-go list -m -f '{{.Path}}')
+project_stage="$host_stage/src/$module"
+mkdir -p "$project_stage/scripts"
+cp scripts/shell-integration-pty.py "$project_stage/scripts/"
+find internal -name '*.go' ! -name '*_test.go' -print0 |
+  COPYFILE_DISABLE=1 tar -cf - --null -T - | tar -xf - -C "$project_stage"
+while IFS=$'\t' read -r package source_dir; do
+  package_stage="$host_stage/src/$package"
+  mkdir -p "$package_stage"
+  if [[ -d "$source_dir/testdata" ]]; then
+    cp -R "$source_dir/testdata" "$package_stage/"
+  fi
+done < "$host_stage/packages"
+COPYFILE_DISABLE=1 tar -cf - -C "$host_stage" src | orb -m "$vm" tar -xf - -C "$linux_stage"
+
 index=0
-./scripts/project-go list ./... github.com/charmbracelet/ultraviolet/... > "$host_stage/packages"
-while IFS= read -r package <&3; do
+while IFS=$'\t' read -r package source_dir <&3; do
   index=$((index + 1))
   testbin="$host_stage/$index.test"
   printf 'Build Linux/%s tests: %s\n' "$goarch" "$package"
-  CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" ./scripts/project-go test -c -o "$testbin" "$package"
+  ./scripts/project-go test -c -o "$testbin" "$package"
   if [[ -f "$testbin" ]]; then
     orb -m "$vm" sh -c 'umask 077; cat > "$1"; chmod 700 "$1"' sh "$linux_stage/$index.test" < "$testbin"
     printf 'Run in Linux VM: %s\n' "$package"
     # Allow the full TUI layout matrix to finish on the dedicated Linux VM.
-    orb -m "$vm" "$linux_stage/$index.test" -test.v -test.timeout=15m </dev/null
+    orb -m "$vm" -w "$linux_stage/src/$package" "$linux_stage/$index.test" -test.v -test.timeout=15m </dev/null
   fi
 done 3< "$host_stage/packages"
 printf 'Actual Linux test execution passed (%s, %s).\n' "$vm" "$goarch"

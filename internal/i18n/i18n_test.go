@@ -68,6 +68,7 @@ func TestCatalogsHaveMatchingKeysAndFormatParameters(t *testing.T) {
 
 func TestLiteralMessageReferencesExist(t *testing.T) {
 	for _, pkg := range []string{"tui", "cli"} {
+		references := 0
 		paths, err := filepath.Glob(filepath.Join("..", pkg, "*.go"))
 		if err != nil {
 			t.Fatal(err)
@@ -98,11 +99,15 @@ func TestLiteralMessageReferencesExist(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				references++
 				if _, exists := messages().english[key]; !exists {
 					t.Errorf("unknown key %s at %s", key, fset.Position(literal.Pos()))
 				}
 				return true
 			})
+		}
+		if references == 0 {
+			t.Errorf("found no literal message references in ../%s/*.go; run from internal/i18n with sources present", pkg)
 		}
 	}
 }
@@ -147,6 +152,7 @@ func TestLocalizersAreIndependentAndErrorsKeepTheirCause(t *testing.T) {
 }
 
 func TestDiagnosticSourcesKeepStableCatalogMessages(t *testing.T) {
+	references := 0
 	paths, err := filepath.Glob(filepath.Join("..", "*", "*.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -178,6 +184,7 @@ func TestDiagnosticSourcesKeepStableCatalogMessages(t *testing.T) {
 				return true
 			}
 			key, _ := strconv.Unquote(id.Value)
+			references++
 			english, exists := messages().english[key]
 			if !exists {
 				t.Errorf("missing diagnostic %s at %s", key, fset.Position(id.Pos()))
@@ -191,6 +198,9 @@ func TestDiagnosticSourcesKeepStableCatalogMessages(t *testing.T) {
 			}
 			return true
 		})
+	}
+	if references == 0 {
+		t.Fatal("found no diagnostic.New references in ../*/*.go; run from internal/i18n with sources present")
 	}
 }
 
