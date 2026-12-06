@@ -8,9 +8,8 @@ import (
 )
 
 const (
-	textTabGap          = 2
-	textTabUnderline    = "━"
-	textTabMinBarHeight = 12
+	textTabGap       = 2
+	textTabUnderline = "━"
 )
 
 type textTabsVariant uint8
@@ -33,7 +32,8 @@ type TextTabs struct {
 	Selected, Focused, Hovered string
 	Variant                    textTabsVariant
 	Surface                    string // Optional override for tabs on a dialog surface.
-	Inset, Gap                 int    // Line variant: margin and distance between labels.
+	Inset                      int    // Line variant: horizontal margin.
+	Gap                        int    // Space between tab slots, including the next focus marker.
 	Dim, Plain, Compact        bool
 	OnSelect                   func(string) tea.Cmd
 }
@@ -90,7 +90,7 @@ func (t TextTabs) measure(width int) textTabsLayout {
 	}
 	start, end := max(0, l.inset-1), width-l.inset
 	l.marker = min(1, end-start-1)
-	if t.Variant == textTabsLine {
+	if t.Variant == textTabsLine || t.Gap > 0 {
 		gap = max(0, t.Gap-l.marker)
 	}
 

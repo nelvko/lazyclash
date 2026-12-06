@@ -374,6 +374,41 @@ func (m *Model) revealContentFocus() {
 	}
 }
 
+func (m *Model) segmentNavigation(key string) bool {
+	if m.sidebarOpen || m.busy || m.quitting {
+		return false
+	}
+	var step int
+	switch key {
+	case "left", "h":
+		step = -1
+	case "right", "l":
+		step = 1
+	default:
+		return false
+	}
+	var control SegmentedControl
+	switch {
+	case m.page == "overview" && (strings.HasPrefix(m.focus, "mode.") || m.focus == overviewReapplyMode):
+		control, _ = m.navigationOptions().overviewModeControl()
+	case m.page == "proxies" && strings.HasPrefix(m.focus, "mode."):
+		control = m.proxyModeControl()
+	case m.page == "connections" && (m.focus == "conn.active" || m.focus == "conn.closed"):
+		control = m.connectionViewControl()
+	default:
+		return false
+	}
+	next := control.nextFocus(step)
+	if next == "" {
+		return false
+	}
+	m.focus, m.hover = next, ""
+	if !slices.ContainsFunc(m.targets, func(hit hitRegion) bool { return hit.ID == next }) {
+		m.revealContentFocus()
+	}
+	return true
+}
+
 func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 	if m.overviewScrollKey(k) {
 		return true
@@ -659,7 +694,7 @@ func (m *Model) repairPageFocus() {
 			}
 		}
 		if !valid {
-			if m.page == "overview" && m.focus == overviewRouteGroupTarget {
+			if m.page == "overview" && (m.focus == overviewRouteGroupTarget || m.focus == overviewReapplyMode) {
 				m.focus = "overview.card.dashboard.control.routingMode"
 				m.revealContentFocus()
 				return

@@ -8,39 +8,32 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func (m *Model) connectionTabs(width int) dashboardBlock {
-	return m.connectionTextTabs().layout(width)
-}
-
-func (m *Model) connectionTextTabs() TextTabs {
+func (m *Model) connectionViewControl() SegmentedControl {
 	active := "--"
 	if snapshot := m.connectionSnapshot(); snapshot != nil {
 		active = fmt.Sprint(len(snapshot.Connections))
 	}
 	closed := strconv.Itoa(len(m.connectionClosedEntries()))
-	disabled := m.busy || m.quitting
-	tabs := TextTabs{
-		Items: []TextTab{
-			{ID: "conn.active", Label: m.tr("connections.tab_active"), Count: active, CountWidth: 4, Disabled: disabled},
-			{ID: "conn.closed", Label: m.tr("connections.tab_closed"), Count: closed,
-				CountWidth: len(strconv.Itoa(connectionHistoryLimit)), Disabled: disabled},
+	control := SegmentedControl{
+		Items: []Segment{
+			{ID: "conn.active", Label: m.tr("connections.tab_active"), Count: active},
+			{ID: "conn.closed", Label: m.tr("connections.tab_closed"), Count: closed},
 		},
-		Selected: "conn.active", Focused: m.focus, Dim: m.dashboardDimmed(), Plain: m.monochrome(),
-		Compact: m.height < textTabMinBarHeight, OnSelect: m.selectConnectionView,
+		Selected: "conn.active", Focused: m.focus, Hovered: m.hover, Disabled: m.busy || m.quitting,
+		Dim: m.dashboardDimmed(), Plain: m.monochrome(),
 	}
 	if m.connections.closedView {
-		tabs.Selected = "conn.closed"
+		control.Selected = "conn.closed"
 	}
-	return tabs
+	return control
 }
 
 func (m *Model) connectionSearchToolbar(width int) listSearchToolbar {
-	tabs := m.connectionTextTabs()
-	bar := listSearchToolbar{scope: tabs.layout(width), scopeRowHeight: tabs.rowHeight(),
+	bar := listSearchToolbar{scope: m.connectionViewControl().layout(width),
 		countWidth: m.connectionCountWidth(), matchingWidth: searchControlWidth(m.connectionFilterButtons())}
 	if width < connectionTableMinWidth {
 		bar.stacked = true
-		if m.canSortConnections() {
+		if !m.coreListIdle() || len(m.connectionClosedEntries()) > 0 {
 			bar.functions = m.connectionControls()
 		}
 	}
@@ -73,9 +66,9 @@ func (m *Model) connectionCount() string {
 }
 
 func (m *Model) connectionCountWidth() int {
-	total, available := m.connectionTotalCount()
-	if !available {
-		return 0
+	total := len(m.connectionClosedEntries())
+	if snapshot := m.connectionSnapshot(); snapshot != nil {
+		total = max(total, len(snapshot.Connections))
 	}
 	return searchCountWidth(total)
 }

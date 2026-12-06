@@ -50,6 +50,7 @@ type Backend interface {
 	UpdateActiveGeo(context.Context) error
 	PrepareDefaultGeo(context.Context, downloadnet.Config, func(mihomo.Progress)) (app.GeoPreparation, error)
 	SetMode(context.Context, string) error
+	ReapplySavedMode(context.Context) error
 	SetTUN(context.Context, bool) error
 	CheckUpdate(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error)
 	UpgradeCore(context.Context, app.CoreUpdateCheck, downloadnet.Config, func(mihomo.Progress)) (app.CoreUpgradeResult, error)
@@ -1106,7 +1107,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.websiteMenuKey(key) {
 			break
 		}
-		if m.settingsTabNavigation(key) || m.settingsDirectionKey(key) || m.overviewModeNavigation(key) {
+		if m.settingsTabNavigation(key) || m.settingsDirectionKey(key) || m.segmentNavigation(key) {
 			m.settingsPointerFocus = false
 			break
 		}
@@ -1614,7 +1615,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		return m.openCoreNumber(id)
 	case geoMaintenanceID:
 		return m.manageGeo()
-	case "settings.language", "settings.startPage", "settings.theme", "settings.logLevel", "settings.routingMode",
+	case "settings.language", "settings.startPage", "settings.theme", "settings.logLevel",
 		"settings.findProcessMode", "settings.geodataLoader":
 		m.openPageSelectionMenu("settings", id, m.navigationOptions().settingsDropdown(id))
 		return nil
@@ -1656,6 +1657,13 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case "card.proxies":
 		m.openOverviewProxies()
 		return nil
+	case overviewReapplyMode:
+		control, _ := m.navigationOptions().overviewModeControl()
+		if !m.pageSelectionMenuAvailable("overview") || !control.enabled(id) {
+			return nil
+		}
+		return m.begin(m.tr("model.applying_mode"), m.tr("model.mode_reapplied"), m.backend.ReapplySavedMode,
+			notificationOperation{Key: id, Context: m.tr("dashboard.overview.reapplyMode")})
 	case overviewRouteGroupTarget:
 		d := m.navigationOptions().overviewRuleGroupDropdown()
 		if len(d.Items) > 1 {
@@ -1717,11 +1725,18 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case id == "start" || id == "stop" || id == "restart":
 		return m.serviceAction(id)
 	case strings.HasPrefix(id, "mode."):
-		if m.page == "proxies" {
-			tabs := m.proxyModeTabs()
-			if _, ok := tabs.item(id); ok {
-				return tabs.selectTab(id)
+		switch m.page {
+		case "overview":
+			control, _ := m.navigationOptions().overviewModeControl()
+			if !control.enabled(id) {
+				return nil
 			}
+		case "proxies":
+			if !m.proxyModeControl().enabled(id) {
+				return nil
+			}
+		default:
+			return nil
 		}
 		return m.activateMode(id)
 	}

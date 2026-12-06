@@ -258,8 +258,7 @@ func (m *Model) proxyModeRows(width int) int {
 	if m.width >= proxyModeHeaderMinWidth {
 		return 0
 	}
-	tabs := m.proxyModeTabs()
-	return len(tabs.measure(width).rows) * tabs.rowHeight()
+	return m.proxyModeControl().rows(width)
 }
 
 func (m *Model) proxyFixedRows(o dashboardOptions) int {

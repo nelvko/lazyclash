@@ -95,7 +95,8 @@ func connectionValue(s string) string {
 
 func (m *Model) connectionControls() dashboardBlock {
 	o := m.searchControlOptions("conn.sort")
-	o.Kind, o.Disabled = buttonText, m.busy || m.quitting
+	o.Kind, o.Selectable = buttonText, true
+	o.Disabled = m.busy || m.quitting || !m.canSortConnections()
 	o.Compact, o.AlignLeft = true, true
 	o.Width = m.connectionSortLabelWidth()
 	value := renderButton(m.connectionSortLabel(), o)
@@ -107,8 +108,7 @@ func (m *Model) connectionControls() dashboardBlock {
 }
 
 func (m *Model) connectionToolbarRows(width int) int {
-	_, available := m.connectionTotalCount()
-	rows := m.connectionSearchToolbar(width).rows(width, available) + 1
+	rows := m.connectionSearchToolbar(width).rows(width) + 1
 	if status, _ := m.connectionStatus(); status != "" {
 		rows++
 	}

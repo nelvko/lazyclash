@@ -5,11 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
-func TestOverviewModeTabsCenterLabelsAndAlignIndicators(t *testing.T) {
+func TestOverviewModeSegmentsCenterEachRow(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, plain := range []bool{false, true} {
 			for _, width := range []int{20, 40, 60, 160} {
@@ -48,24 +49,11 @@ func TestOverviewModeTabsCenterLabelsAndAlignIndicators(t *testing.T) {
 							} else if plain && selected {
 								marker = "*"
 							}
-							if painted != marker+label || current.W != 1+ansi.StringWidth(label) {
-								t.Fatalf("choice face does not match its hit region: %q / %+v", painted, current)
+							if strings.TrimSpace(painted) != strings.TrimSpace(marker+label) || current.H != 1 {
+								t.Fatalf("segment face does not match its hit region: %q / %+v", painted, current)
 							}
-							if plain && current.H != 1 || !plain && current.H != 2 {
-								t.Fatalf("unexpected target height for %s: %+v", id, current)
-							}
-							if !plain {
-								indicator := ansi.Strip(ansi.Cut(block.lines[current.Y+1], current.X, current.X+current.W))
-								want := strings.Repeat(" ", current.W)
-								if selected {
-									want = " " + strings.Repeat(textTabUnderline, current.W-1)
-								}
-								if indicator != want {
-									t.Fatalf("indicator for %s must align to label: got %q want %q", id, indicator, want)
-								}
-							}
-							if previous.ID != "" && current.Y == previous.Y && current.X != previous.X+previous.W+textTabGap {
-								t.Fatalf("tabs should use the shared gap: %+v / %+v", previous, current)
+							if previous.ID != "" && (current.W != previous.W || current.Y == previous.Y && current.X != previous.X+previous.W) {
+								t.Fatalf("segments should be equal and contiguous: %+v / %+v", previous, current)
 							}
 							if i == 0 || current.Y != previous.Y {
 								if i > 0 {
@@ -85,7 +73,7 @@ func TestOverviewModeTabsCenterLabelsAndAlignIndicators(t *testing.T) {
 	}
 }
 
-func TestOverviewModeTabsDistinguishRunningModeFromFocus(t *testing.T) {
+func TestOverviewModeSegmentsDistinguishRunningModeFromFocus(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Monochrome: true, Focus: "mode.direct"}
 	o.Snapshot.Mode.Desired, o.Snapshot.Mode.Actual = "rule", "global"
 	for _, tc := range []struct {
@@ -96,7 +84,7 @@ func TestOverviewModeTabsDistinguishRunningModeFromFocus(t *testing.T) {
 		card := overviewModeCard(o, 80)
 		body := strings.Join(card.lines, "\n")
 		for _, id := range []string{"mode.rule", "mode.global", "mode.direct"} {
-			face := settingsPaintedTarget(t, body, card.targets, id)
+			face := strings.TrimSpace(settingsPaintedTarget(t, body, card.targets, id))
 			if strings.HasPrefix(face, "*") != (id == tc.want) || strings.HasPrefix(face, "›") != (id == o.Focus) {
 				t.Fatalf("service active=%t: incorrect mode selection or focus on %s: %q", tc.active, id, face)
 			}
@@ -104,32 +92,83 @@ func TestOverviewModeTabsDistinguishRunningModeFromFocus(t *testing.T) {
 	}
 }
 
-func TestProxyModeSelectionShowsSavedPreferenceAndObservedMismatch(t *testing.T) {
+func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		m, _ := proxiesModel(t, 160, 40)
-		m.locale, m.noColor = i18n.New(language), true
-		m.snapshot.Mode.Desired, m.snapshot.Mode.Actual = "rule", "global"
-		m.focus = "mode.global"
-		block := m.proxyModeTabs().layout(80)
-		body := strings.Join(block.lines, "\n")
-		for _, mode := range []string{"rule", "global", "direct"} {
-			painted := settingsPaintedTarget(t, body, block.targets, "mode."+mode)
-			if strings.HasPrefix(painted, "*") != (mode == "rule") {
-				t.Fatalf("%s: mode selection did not reflect the saved preference: %q", language, painted)
-			}
-			if strings.HasPrefix(painted, "›") != (mode == "global") {
-				t.Fatalf("%s: mode focus was not independent of selection: %q", language, painted)
-			}
+		for _, tc := range []struct {
+			name, actual, modeError, apiError, serviceError, selected string
+			active                                                    bool
+		}{
+			{name: "running", active: true, actual: "global", selected: "global"},
+			{name: "stopped", actual: "global", selected: "rule"},
+			{name: "unobserved", active: true, selected: "rule"},
+			{name: "invalid", active: true, actual: "unknown-mode", selected: "rule"},
+			{name: "mode error", active: true, actual: "global", modeError: "read failed", selected: "rule"},
+			{name: "API error", active: true, actual: "global", apiError: "read failed", selected: "rule"},
+			{name: "status error", active: true, actual: "global", serviceError: "read failed", selected: "rule"},
+		} {
+			t.Run(language+"/"+tc.name, func(t *testing.T) {
+				m, _ := proxiesModel(t, 160, 40)
+				m.locale, m.noColor, m.focus = i18n.New(language), true, "mode.direct"
+				s := &m.snapshot
+				s.Mode.Desired, s.Mode.Actual, s.Service.Active = "rule", tc.actual, tc.active
+				s.Mode.Error, s.APIError, s.ServiceError = tc.modeError, tc.apiError, tc.serviceError
+				overview := overviewModeCard(m.navigationOptions(), 80)
+				proxy := m.proxyModeControl().layout(80)
+				want := "*" + m.tr("dashboard.mode."+tc.selected)
+				for _, block := range []dashboardBlock{overview, proxy} {
+					if !strings.Contains(ansi.Strip(strings.Join(block.lines, "\n")), want) {
+						t.Fatalf("missing selected mode %q in %v", want, block.lines)
+					}
+				}
+				route := ansi.Strip(strings.Join(overview.lines, "\n"))
+				for _, label := range []string{m.tr("dashboard.control.savedMode", ""), m.tr("dashboard.control.runningMode", ""), m.tr("diagnostic.snapshot.modeDrift")} {
+					if strings.Contains(route, strings.TrimSpace(label)) {
+						t.Fatalf("overview repeated mode information %q:\n%s", label, route)
+					}
+				}
+				if tc.name == "running" {
+					body, _ := m.proxiesBody(120)
+					for _, want := range []string{m.tr("dashboard.control.savedMode", m.tr("dashboard.mode.rule")), m.tr("dashboard.control.runningMode", m.tr("dashboard.mode.global"))} {
+						if !strings.Contains(ansi.Strip(body), want) {
+							t.Fatalf("mode mismatch omitted %q", want)
+						}
+					}
+				}
+			})
 		}
-		body, _ = m.proxiesBody(120)
-		if !strings.Contains(ansi.Strip(body), m.tr("dashboard.settings.actualMode", m.tr("dashboard.mode.global"))) {
-			t.Fatal("saved mode selection hid the different running mode")
-		}
-		m.snapshot.Mode.Error = "mode observation failed"
-		body, _ = m.proxiesBody(120)
-		if !strings.Contains(ansi.Strip(body), m.tr("dashboard.settings.actualMode", m.tr("dashboard.status.unknown"))) {
-			t.Fatal("failed mode observation was presented as a known running mode")
-		}
+	}
+}
+
+func TestProxyAndConnectionSegmentsBrowseBeforeApplying(t *testing.T) {
+	m, backend := proxiesModel(t, 80, 24)
+	m.focus = "mode.rule"
+	m, _ = update(m, special(tea.KeyRight))
+	if m.focus != "mode.global" || m.snapshot.Mode.Actual != "rule" || backend.modes != 0 || m.busy {
+		t.Fatal("browsing mode segments changed the running mode")
+	}
+	m, cmd := update(m, special(tea.KeyEnter))
+	if cmd == nil || !m.busy {
+		t.Fatal("Enter did not request the focused routing mode")
+	}
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.snapshot.Mode.Actual != "global" || backend.modes != 1 {
+		t.Fatal("the focused mode was not applied exactly once")
+	}
+
+	m, _ = archiveFixture(t, &fakeBackend{})
+	m.focus = "conn.active"
+	m.connections.search.SetValue("example")
+	m, _ = update(m, special(tea.KeyLeft))
+	if m.focus != "conn.closed" || m.connections.closedView {
+		t.Fatal("browsing connection segments changed the view before activation")
+	}
+	m, _ = update(m, special(tea.KeySpace))
+	if !m.connections.closedView {
+		t.Fatal("Space did not open the focused connection view")
+	}
+	m, _ = update(m, key("v"))
+	if m.connections.closedView || m.focus != "conn.active" || m.connections.search.Value() != "example" {
+		t.Fatal("v did not return to the filtered active view")
 	}
 }
 
@@ -141,7 +180,7 @@ func TestBusyModeControlsKeepSelectionWithoutHitRegions(t *testing.T) {
 	}
 	m, _ := proxiesModel(t, 160, 40)
 	m.noColor, m.busy = true, true
-	block := m.proxyModeTabs().layout(80)
+	block := m.proxyModeControl().layout(80)
 	if len(block.targets) != 0 || strings.Count(ansi.Strip(strings.Join(block.lines, "\n")), "*") != 1 {
 		t.Fatal("busy proxy mode controls lost their saved selection or retained actionable targets")
 	}

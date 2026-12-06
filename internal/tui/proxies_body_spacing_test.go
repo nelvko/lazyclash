@@ -115,12 +115,12 @@ func TestProxiesDirectModeOmitsRedundantModeNotice(t *testing.T) {
 		if strings.Contains(ansi.Strip(body), "Direct mode:") || strings.Contains(ansi.Strip(body), "Direct 模式：") {
 			t.Fatal("Direct mode retained its legacy explanatory paragraph")
 		}
-		if strings.Contains(ansi.Strip(body), m.tr("dashboard.settings.actualMode", m.tr("dashboard.mode.direct"))) {
+		if strings.Contains(ansi.Strip(body), m.tr("dashboard.control.runningMode", m.tr("dashboard.mode.direct"))) {
 			t.Fatal("matching Direct mode added an unnecessary observed-mode notice")
 		}
 		m.snapshot.Mode.Desired = "rule"
 		body, _ = m.proxiesBody(120)
-		if !strings.Contains(ansi.Strip(body), m.tr("dashboard.settings.actualMode", m.tr("dashboard.mode.direct"))) {
+		if !strings.Contains(ansi.Strip(body), m.tr("dashboard.control.runningMode", m.tr("dashboard.mode.direct"))) {
 			t.Fatal("different running Direct mode lost its diagnostic")
 		}
 	}

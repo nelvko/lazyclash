@@ -68,7 +68,6 @@
   "dashboard.traffic.title": "流量统计",
   "dashboard.traffic.startHint": "启动内核后显示运行数据。",
   "dashboard.kernel.environment": "内核与环境",
-  "dashboard.settings.actualMode": "模式：实际%s",
   "dashboard.settings.title": "内核与配置",
   "dashboard.settings.description": "安装 Mihomo、管理配置，并控制当前作用域的服务。",
   "dashboard.settings.manage": "管理 / 更新内核",

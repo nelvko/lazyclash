@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -145,20 +146,19 @@ func TestOverviewPairedRouteKeepsModesGroupAndEndpoint(t *testing.T) {
 		o.Snapshot.Mode.Desired, o.Snapshot.Mode.Actual = "global", "rule"
 		o.Snapshot.Groups = nil
 		groups := []string{"Selected Policy", "Primary European Outbound", "Regional Transit Selector",
-			"Continental Distribution Pool", "Relay Preference Group", "Final outbound"}
+			"Continental Distribution Pool", "Relay Preference Group", "Primary Regional Provider",
+			"Preferred Gateway Group", "Final outbound"}
 		for i := range len(groups) - 1 {
 			o.Snapshot.Groups = append(o.Snapshot.Groups, mihomo.Group{Name: groups[i], Now: groups[i+1], Type: "Selector"})
 		}
 		card := overviewModeCard(o, 44)
 		plain := ansi.Strip(strings.Join(card.lines, "\n"))
-		if len(card.lines) > 9 || !strings.Contains(plain, "…") || !strings.Contains(plain, "Final outbound") ||
-			!strings.Contains(plain, o.Locale.T("dashboard.control.savedMode", dashboardModeLabel("global", o.Locale))) ||
-			!strings.Contains(plain, o.Locale.T("dashboard.control.runningMode", dashboardModeLabel("rule", o.Locale))) {
-			t.Fatalf("%s: compact route lost its mode values or endpoint:\n%s", lang, plain)
+		if len(card.lines) > 9 || !strings.Contains(plain, "…") || !strings.Contains(plain, "Final outbound") {
+			t.Fatalf("%s: compact route lost its endpoint:\n%s", lang, plain)
 		}
 		for _, mode := range []string{"rule", "global", "direct"} {
-			if hit := findTarget(t, Model{targets: card.targets}, "mode."+mode); hit.H != 2 {
-				t.Fatalf("%s: expected a two-row mode tab: %+v", lang, hit)
+			if hit := findTarget(t, Model{targets: card.targets}, "mode."+mode); hit.H != 1 {
+				t.Fatalf("%s: expected a single-row mode segment: %+v", lang, hit)
 			}
 		}
 		group := findTarget(t, Model{targets: card.targets}, overviewRouteGroupTarget)
@@ -176,6 +176,60 @@ func TestOverviewPairedRouteKeepsModesGroupAndEndpoint(t *testing.T) {
 		plain = ansi.Strip(strings.Join(overviewModeCard(o, 44).lines, "\n"))
 		if !strings.Contains(plain, "last detail") {
 			t.Fatalf("%s: standalone card lost diagnostic detail:\n%s", lang, plain)
+		}
+	}
+}
+
+func TestOverviewReapplyModeRequiresRunningCoreAndModeReadError(t *testing.T) {
+	o := dashboardOptions{Snapshot: settingsTestSnapshot()}
+	o.Snapshot.Service.Active, o.Snapshot.Service.State = true, "active"
+	o.Snapshot.Mode = app.ModeStatus{Desired: "global", Running: true, Error: "Mode read failed"}
+	for _, tc := range []struct {
+		name string
+		edit func(*dashboardOptions)
+		want bool
+	}{
+		{"read failed", func(*dashboardOptions) {}, true},
+		{"multiple API reads failed", func(o *dashboardOptions) { o.Snapshot.APIError = "unavailable" }, true},
+		{"mode not yet observed", func(o *dashboardOptions) { o.Snapshot.Mode.Error = "" }, false},
+		{"observed drift", func(o *dashboardOptions) { o.Snapshot.Mode.Error, o.Snapshot.Mode.Actual = "", "direct" }, false},
+		{"other API read failed", func(o *dashboardOptions) { o.Snapshot.Mode.Error, o.Snapshot.APIError = "", "proxy list unavailable" }, false},
+		{"stopped", func(o *dashboardOptions) { o.Snapshot.Service.Active = false }, false},
+		{"transition", func(o *dashboardOptions) { o.Snapshot.Service.State = "reloading" }, false},
+		{"service error", func(o *dashboardOptions) { o.Snapshot.ServiceError = "unavailable" }, false},
+		{"unsupported", func(o *dashboardOptions) { o.Snapshot.Capabilities.Runtime.Supported = false }, false},
+		{"invalid saved mode", func(o *dashboardOptions) { o.Snapshot.Mode.Desired = "" }, false},
+		{"stale", func(o *dashboardOptions) { o.StateUnavailable = true }, false},
+		{"busy", func(o *dashboardOptions) { o.Busy = true }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := o
+			tc.edit(&state)
+			card := overviewModeCard(state, 44)
+			if got := hasAction(card.targets, overviewReapplyMode); got != tc.want {
+				t.Fatalf("reapply target=%v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOverviewModeReadFailureOnlyShowsSegments(t *testing.T) {
+	o := dashboardOptions{Snapshot: settingsTestSnapshot(), Monochrome: true}
+	o.Snapshot.Service.Active, o.Snapshot.Service.State = true, "active"
+	o.Snapshot.Mode = app.ModeStatus{Desired: "direct", Actual: "global", Running: true, Error: "Mode read failed"}
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		o.Locale = i18n.New(lang)
+		for _, width := range []int{20, 40, 72} {
+			card := overviewModeCard(o, width)
+			if len(card.targets) != 2 || card.targets[0].ID != "card.proxies" || card.targets[1].ID != overviewReapplyMode {
+				t.Fatalf("%s/%d: unexpected route actions %+v", lang, width, card.targets)
+			}
+			body := strings.Join(card.lines[card.targets[0].Y+1:], "\n")
+			got := strings.Fields(ansi.Strip(body))
+			want := []string{o.Locale.T("dashboard.mode.rule"), o.Locale.T("dashboard.mode.global"), "*" + o.Locale.T("dashboard.mode.direct")}
+			if !slices.Equal(got, want) {
+				t.Fatalf("%s/%d: card body = %q, want %q", lang, width, got, want)
+			}
 		}
 	}
 }

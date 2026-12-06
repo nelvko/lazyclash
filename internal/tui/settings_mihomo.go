@@ -218,7 +218,7 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab, width int) []sett
 			number("settings.keepAliveIdle", "settings.seconds"),
 			number("settings.keepAliveInterval", "settings.seconds"),
 			toggleWithTip("settings.unifiedDelay"), group("settings.runtimeGroup"),
-			selectRow("settings.routingMode"), selectRow("settings.logLevel"), selectRow("settings.findProcessMode"))
+			selectRow("settings.logLevel"), selectRow("settings.findProcessMode"))
 	case resourcesTab:
 		rows = append(rows, group("settings.geoGroup"), toggle("settings.geoAutoUpdate"),
 			number("settings.geoUpdateInterval", "settings.hours"),

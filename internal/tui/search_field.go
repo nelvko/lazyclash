@@ -89,7 +89,7 @@ func (m *Model) filterToolbarRows(width int) int {
 	if m.page == "logs" {
 		return m.logFilterRows(width)
 	}
-	return m.ruleSearchToolbar().rows(width, m.rulesReady())
+	return m.ruleSearchToolbar().rows(width)
 }
 
 func (m *Model) searchMatchingButtons(prefix string, caseSensitive, wholeWord, regular bool) dashboardBlock {

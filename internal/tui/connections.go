@@ -396,7 +396,9 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 	}
 	switch {
 	case id == "conn.active" || id == "conn.closed":
-		return m.connectionTextTabs().selectTab(id)
+		if m.connectionViewControl().enabled(id) {
+			return m.selectConnectionView(id)
+		}
 	case strings.HasPrefix(id, "connection."):
 		m.connections.selected = strings.TrimPrefix(id, "connection.")
 		m.openSelectedConnection()

@@ -60,6 +60,7 @@ type fakeBackend struct {
 	autostart           func(context.Context, bool) error
 	setCoreSetting      func(context.Context, string, string) error
 	mode                func(context.Context, string) error
+	reapplyMode         func(context.Context) error
 	tun                 func(context.Context, bool) error
 	runtime             func(context.Context) (app.RuntimeSnapshot, error)
 	streamRuntime       func(context.Context, func(app.RuntimeEvent)) error
@@ -297,6 +298,12 @@ func (f *fakeBackend) SetCoreSetting(ctx context.Context, key, value string) err
 func (f *fakeBackend) SetMode(ctx context.Context, mode string) error {
 	if f.mode != nil {
 		return f.mode(ctx, mode)
+	}
+	return ctx.Err()
+}
+func (f *fakeBackend) ReapplySavedMode(ctx context.Context) error {
+	if f.reapplyMode != nil {
+		return f.reapplyMode(ctx)
 	}
 	return ctx.Err()
 }

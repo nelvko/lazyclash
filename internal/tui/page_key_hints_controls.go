@@ -230,7 +230,7 @@ func (m *Model) settingsContextHelp() string {
 		label = "settings.editEditor"
 	case "settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay", "settings.etagSupport":
 		return m.controlActionHelp(m.tr("settings.toggleCoreSetting", m.tr(m.focus)))
-	case "settings.logLevel", "settings.findProcessMode", "settings.geodataLoader", "settings.routingMode":
+	case "settings.logLevel", "settings.findProcessMode", "settings.geodataLoader":
 		return m.controlActionHelp(m.tr("settings.chooseCoreSetting", m.tr(m.focus)))
 	case "key-hints.toggle":
 		if m.keyHints.pending {
@@ -261,6 +261,8 @@ func (m *Model) settingsContextHelp() string {
 		}
 	case "card.proxies":
 		label = "navigation.controls.openProxies"
+	case overviewReapplyMode:
+		label = "dashboard.overview.reapplyMode"
 	case overviewRouteGroupTarget:
 		label = "navigation.controls.viewGroup"
 	case "network":

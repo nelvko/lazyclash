@@ -8,6 +8,33 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
+const overviewReapplyMode = "overview.reapplyMode"
+
+func (o dashboardOptions) overviewModeControl() (SegmentedControl, string) {
+	s := o.Snapshot
+	modes := routingModeControl(s, o.Locale)
+	issue := runtimeControlIssue(s, o.Locale)
+	if issue == "" && s.Service.Active {
+		if s.Mode.Error != "" {
+			// Only the saved segment can be activated until a live mode is observed.
+			saved := modes.Selected
+			for i, item := range modes.Items {
+				if item.ID == saved {
+					modes.Items[i].ID = overviewReapplyMode
+					modes.Selected = overviewReapplyMode
+				} else {
+					modes.Items[i].Disabled = true
+				}
+			}
+		} else if s.APIError != "" {
+			issue = clean(o.Locale.Diagnostic(s.APIError, s.APIDiagnostic))
+		}
+	}
+	modes.Disabled, modes.Plain, modes.Dim = issue != "" || o.Busy || o.StateUnavailable || !s.Installed, o.Monochrome, o.Dim
+	modes.Focused, modes.Hovered = o.Focus, o.Hover
+	return modes, issue
+}
+
 func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 	tr, s := o.Locale.T, o.Snapshot
 	inner := overviewInnerWidth(width)
@@ -24,73 +51,23 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 	if !s.Installed {
 		return panelWith(overviewTextBlock([]string{themed(tr("dashboard.control.modeAfterInstall"), muted, panel, o.Dim)}, inner))
 	}
-	issue := runtimeControlIssue(s, o.Locale)
-	if issue == "" && s.Service.Active {
-		if s.Mode.Error != "" {
-			issue = clean(o.Locale.Diagnostic(s.Mode.Error, s.Mode.ErrorDiagnostic))
-		} else if s.APIError != "" {
-			issue = clean(o.Locale.Diagnostic(s.APIError, s.APIDiagnostic))
-		}
-	}
-	known := s.Service.Active && s.ServiceError == "" && s.APIError == "" && s.Mode.Error == "" && mihomo.ValidMode(s.Mode.Actual)
-	selectedMode := s.Mode.Desired
-	if known {
-		selectedMode = s.Mode.Actual
-	}
-	tabs := TextTabs{
-		Items:    routingModeTabItems(o.Locale, issue == "" && !o.Busy),
-		Selected: "mode." + selectedMode, Focused: o.Focus, Surface: panel,
-		Dim: o.Dim, Plain: o.Monochrome, Compact: o.Height < textTabMinBarHeight,
-	}
-	var details dashboardBlock
+	modes, issue := o.overviewModeControl()
+	content := modes.layout(inner)
 	notice := func(value, color string) dashboardBlock {
 		return overviewTextBlock([]string{themed(value, color, panel, o.Dim)}, inner)
-	}
-	if !known || s.Mode.Desired != s.Mode.Actual {
-		saved, actual := tr("dashboard.status.unknown"), tr("dashboard.status.unknown")
-		if mihomo.ValidMode(s.Mode.Desired) {
-			saved = dashboardModeLabel(s.Mode.Desired, o.Locale)
-		}
-		if known {
-			actual = dashboardModeLabel(s.Mode.Actual, o.Locale)
-		}
-		savedLine := themed(tr("dashboard.control.savedMode", saved), muted, panel, o.Dim)
-		actualLine := themed(tr("dashboard.control.runningMode", actual), warning, panel, o.Dim)
-		if bodyHeight > 0 && known {
-			// The two observed values describe the drift in a single summary line.
-			details.lines = append(details.lines, cellCrop(savedLine+" "+actualLine, inner))
-		} else {
-			details.append(overviewTextBlock([]string{savedLine}, inner))
-			if s.Service.Active {
-				details.append(overviewTextBlock([]string{actualLine}, inner))
-			}
-			if known && mihomo.ValidMode(s.Mode.Desired) {
-				details.append(notice(tr("diagnostic.snapshot.modeDrift"), warning))
-			}
-		}
 	}
 	if issue != "" {
 		if bodyHeight > 0 {
 			issue = cellCrop(issue, inner)
 		}
-		details.append(notice(issue, warning))
+		content.append(notice(issue, warning))
 	}
-
-	// Leave room for the group and final hop in a paired card, including
-	// when a mode or runtime diagnostic is visible.
-	if bodyHeight > 0 && bodyHeight-len(details.lines) < tabs.rowHeight()+2 {
-		tabs.Compact = true
-	}
-	content := tabs.layout(inner)
-	for y := 0; tabs.rowHeight() == 2 && y+1 < len(content.lines); y += 2 {
-		// Center the indicator and its labels at the same horizontal offset.
-		content.lines[y+1] = cellPad(content.lines[y+1], ansi.StringWidth(content.lines[y]))
-	}
-	content.append(details)
 
 	var route dashboardBlock
 	switch {
-	case !known:
+	case s.Service.Active && s.Mode.Error != "":
+		return panelWith(content)
+	case observedRoutingMode(s) == "":
 		if s.ServiceError == "" && !s.Service.Active {
 			route = notice(tr("dashboard.groups.startHint"), muted)
 		} else {
@@ -108,8 +85,7 @@ func overviewModeCard(o dashboardOptions, width int) dashboardBlock {
 			route = notice(tr("dashboard.groups.empty"), muted)
 		}
 	}
-	if (tabs.rowHeight() == 1 || len(details.lines) > 0) &&
-		(bodyHeight == 0 || len(content.lines)+len(route.lines) < bodyHeight) {
+	if bodyHeight == 0 || len(content.lines)+len(route.lines) < bodyHeight {
 		content.blank()
 	}
 	content.append(route)

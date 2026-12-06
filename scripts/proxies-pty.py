@@ -14,7 +14,7 @@ import time
 
 from tui_layout import SIDEBAR_MIN_WIDTH, sidebar_visible
 
-from pty_checks import check_color_profile, load_labels
+from pty_checks import check_color_profile, check_segmented_selection, load_labels
 
 
 MEMBERS = ("AUTO", "HK 01", "HK 02", "JP 01", "SG 01", "US 01", "DIRECT", "REJECT")
@@ -50,45 +50,20 @@ def control_position(terminal, label, *, max_rows=8):
                                         description="Missing proxy control: " + label)
 
 
+def proxy_mode_titles(terminal, words):
+    titles = {}
+    for mode in MODES:
+        label = words["dashboard.mode." + mode]
+        x, y = control_position(terminal, label)
+        width = terminal.screen.cell_offset(terminal.screen.cells[y][x:], len(label))
+        titles[mode] = (x, y, width)
+    return titles
+
+
 def proxy_mode_faces(terminal, words):
-    labels = [words["dashboard.mode." + mode] for mode in MODES]
-    positions = [control_position(terminal, label) for label in labels]
-    widths = [terminal.screen.cell_offset(terminal.screen.cells[y][x:], len(label))
-              for (x, y), label in zip(positions, labels)]
-    return [(x - 1, y, width + 1) for (x, y), width in zip(positions, widths)]
-
-
-def assert_proxy_modes(terminal, words, selected_mode, profile, require_bar=True):
-    inks = []
-    for mode, (x, y, width) in zip(MODES, proxy_mode_faces(terminal, words)):
-        row, styles = terminal.screen.cells[y], terminal.screen.styles[y]
-        selected = mode == selected_mode
-        if profile == "no-color":
-            assert (row[x] in ("*", "+")) == selected, "wrong plain-text mode selection cue"
-            continue
-        label = styles[x + 1:x + width]
-        surrounding = styles[x + width]
-        assert all(style[1] == surrounding[1] for style in styles[x:x + width]), "mode tab has a separate background"
-        assert all(style[2] == selected for style in label), "only the selected mode tab should be bold"
-        assert not styles[x][3] and not surrounding[3], "mode tab underlined its padding"
-        below = terminal.screen.cells[y + 1]
-        bar = ["━"] * (width - 1)
-        if selected and below[x + 1:x + width] == bar:
-            assert require_bar, "short terminal used a separate indicator row"
-            assert not any(style[3] for style in label), "thick mode bar duplicates a native underline"
-            assert below[x] != "━" and below[x + width] != "━", "mode bar extends beyond its title"
-            assert all(style[:2] == label[0][:2] for style in terminal.screen.styles[y + 1][x + 1:x + width]), (
-                "mode indicator changed the accent or background")
-        elif selected:
-            assert not require_bar, "selected mode did not draw the thick title indicator"
-            assert all(style[3] == 1 for style in label), "compact mode tab lost its native single underline"
-        else:
-            assert "━" not in below[x + 1:x + width] and not any(style[3] for style in label), (
-                "idle mode tab acquired an indicator")
-        inks.append(label[0][0])
-    if inks:
-        selected_ink = inks.pop(MODES.index(selected_mode))
-        assert inks[0] == inks[1] != selected_ink, "selected mode lacks a separate accent color"
+    titles = proxy_mode_titles(terminal, words)
+    longest = max(width for _, _, width in titles.values())
+    return [(x - 1 - (longest - width) // 2, y, longest + 2) for x, y, width in titles.values()]
 
 
 def proxy_header_positions(terminal, words):
@@ -122,8 +97,8 @@ def assert_proxy_header(terminal, words, direct=False):
     if terminal.screen.columns >= 50:
         assert len({y for _, y in modes + [provider]}) == 1, "mode choices and provider action do not share a header row"
         faces = proxy_mode_faces(terminal, words)
-        assert all(x + width + 2 == next_x for (x, _, width), (next_x, _, _) in zip(faces, faces[1:])), (
-            "mode tabs lack consistent spacing: %r" % (faces,))
+        assert all(x + width == next_x for (x, _, width), (next_x, _, _) in zip(faces, faces[1:])), (
+            "mode segments must be contiguous: %r" % (faces,))
         # The provider label starts three cells into its button.
         x, _, width = faces[-1]
         assert provider[0] - 3 - (x + width) == 4, "mode/provider spacing changed"
@@ -1199,10 +1174,9 @@ def exercise_mode_positions(preview, binary, output, language, profile, args):
             terminal.settle()
             faces = proxy_mode_faces(terminal, words)
             if width == 20:
-                assert len({y for _, y, _ in faces}) > 1, "narrow fixture did not wrap its mode tabs"
+                assert len({y for _, y, _ in faces}) > 1, "narrow fixture did not wrap its mode segments"
             geometry["%dx%d" % (width, height)] = dict(zip(MODES, faces))
-            require_bar = height >= 12
-            assert_proxy_modes(terminal, words, "rule", profile, require_bar)
+            check_segmented_selection(terminal, proxy_mode_titles(terminal, words), "rule", profile)
             if width in (160, 40):
                 preview.capture(terminal, output, "rule-%dx%d" % (width, height), args)
             for i, mode in enumerate(sequence):
@@ -1211,21 +1185,21 @@ def exercise_mode_positions(preview, binary, output, language, profile, args):
                     terminal.key(b"\t")
                     terminal.settle()
                     assert terminal.screen.cells[y][x] == "›", "Tab did not focus the adjacent mode"
-                    assert_proxy_modes(terminal, words, "global", profile, require_bar)
+                    check_segmented_selection(terminal, proxy_mode_titles(terminal, words), "global", profile)
                     terminal.key(b"\r")
                 else:
                     # Use the original left and right edges without locating
                     # the control again or dismissing a notification.
-                    indicator_row = i >= 3 and require_bar and profile != "no-color"
-                    click_cell(terminal, x if i < 3 else x + w - 1, y + int(indicator_row))
+                    click_cell(terminal, x if i < 3 else x + w - 1, y)
                 wait_mode(terminal, words["dashboard.mode." + mode])
                 terminal.settle()
                 observed = proxy_mode_faces(terminal, words)
                 assert observed == faces, "mode controls moved at %dx%d after %s: %r -> %r" % (
                     width, height, mode, faces, observed)
-                assert terminal.screen.cells[y][x] == ("+" if profile == "no-color" else "›"), (
+                label_x, label_y, _ = proxy_mode_titles(terminal, words)[mode]
+                assert terminal.screen.cells[label_y][label_x - 1] == ("+" if profile == "no-color" else "›"), (
                     "activated mode lost keyboard focus: " + mode)
-                assert_proxy_modes(terminal, words, mode, profile, require_bar)
+                check_segmented_selection(terminal, proxy_mode_titles(terminal, words), mode, profile)
                 if width in (160, 40, 20) and i in (0, 1):
                     preview.capture(terminal, output, "%s-%dx%d" % (mode, width, height), args)
         terminal.exit()
@@ -1233,7 +1207,7 @@ def exercise_mode_positions(preview, binary, output, language, profile, args):
         assert calls["mode_writes"] == list(sequence) * len(sizes), calls
         assert calls["selections"] == calls["tests"] == 0, calls
         (output / "faces.json").write_text(json.dumps(geometry, indent=2) + "\n")
-        print("PASS %s/%s: %d mode writes using mouse or keyboard, with stable targets and wrapped tabs" %
+        print("PASS %s/%s: %d mode writes using mouse or keyboard, with stable targets and wrapped segments" %
               (language, profile, len(calls["mode_writes"])), flush=True)
     except Exception:
         preview.capture_failure(terminal, output, args)

@@ -111,6 +111,29 @@ func (a *App) SetMode(ctx context.Context, mode string) error {
 	})
 }
 
+// ReapplySavedMode resolves the current preference under the instance lock. The
+// first controller request is the PATCH; its readback confirms the live mode.
+func (a *App) ReapplySavedMode(ctx context.Context) error {
+	return a.locked(ctx, func() error {
+		m, old, err := a.load()
+		if err != nil {
+			return err
+		}
+		status, err := a.profileServiceStatus(ctx)
+		if err != nil {
+			return err
+		}
+		if !status.Active {
+			return diagnostic.New("diagnostic.runtime.reapplyModeStopped", "start the managed service before reapplying its saved mode")
+		}
+		config, err := a.readGenerationConfig(old, m.SHA)
+		if err != nil {
+			return err
+		}
+		return a.publishProfileGeneration(ctx, old, m, config, status, generationUpdate{apply: patchMode(m.Mode), modePatch: true}, nil)
+	})
+}
+
 func patchMode(mode string) mihomo.ConfigUpdate {
 	return func(client mihomo.Client, ctx context.Context) (bool, error) {
 		return client.SetMode(ctx, mode)
@@ -120,6 +143,17 @@ func patchMode(mode string) mihomo.ConfigUpdate {
 // Recovery has switched current back to the guarded old generation. A completed
 // request that left its mode untouched needs no compensating write to Mihomo.
 func (a *App) restoreRunningMode(ctx context.Context, m manifest, status service.Status, p *pending, raw *[]byte) error {
+	if p.Reloading == nil {
+		next, _, err := a.loadGeneration(p.New)
+		if err != nil {
+			return err
+		}
+		if m.SHA == next.SHA && m.Mode == next.Mode {
+			// A completed PATCH of the already-saved mode has no change to
+			// undo. Leave a failed readback retryable even if reads still fail.
+			return a.checkProfileProcess(ctx, status)
+		}
+	}
 	config, err := a.readGenerationConfig(p.Old, m.SHA)
 	if err != nil {
 		return err

@@ -49,6 +49,10 @@ func (m *Model) controlCompletion(result resultMsg) (string, bool) {
 		default:
 			return m.tr("tun.disabled"), false
 		}
+	case key == overviewReapplyMode:
+		if observedRoutingMode(s) == "" || s.Mode.Actual != s.Mode.Desired {
+			return m.tr("notification.modeUnconfirmed"), true
+		}
 	case strings.HasPrefix(key, "mode."):
 		requested := strings.TrimPrefix(key, "mode.")
 		if s.Mode.Desired != requested || s.ServiceError != "" || (s.Service.Active && (s.Mode.Error != "" || s.APIError != "" || s.Mode.Actual != s.Mode.Desired)) {

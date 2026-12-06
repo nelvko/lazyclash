@@ -108,6 +108,56 @@ func TestConnectionsToolbarWideQueryCountFollowsStableSearch(t *testing.T) {
 	}
 }
 
+func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		live           bool
+		active, closed int
+	}{
+		{"no sample or history", false, 0, 0},
+		{"offline history", false, 0, 10},
+		{"more active", true, 100, 2},
+		{"more closed", true, 2, 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := connectionsModel(t, &fakeBackend{})
+			m.snapshot.Installed = tc.live
+			m.runtime.snapshot.Connections.Connections = make([]mihomo.Connection, tc.active)
+			m.connections.history.closed = make([]closedConnection, tc.closed)
+			for _, query := range []string{"", "unmatched"} {
+				m.connections.search.SetValue(query)
+				for _, width := range []int{22, 36, 56, 96} {
+					m.selectConnectionView("conn.active")
+					active := m.connectionFilterBar(width)
+					activeCount := m.connectionCount()
+					m.selectConnectionView("conn.closed")
+					closed := m.connectionFilterBar(width)
+					if len(active.lines) != len(closed.lines) {
+						t.Fatalf("width=%d query=%q: filter rows changed from %d to %d", width, query, len(active.lines), len(closed.lines))
+					}
+					for _, id := range []string{"conn.search", "conn.case", "conn.word", "conn.regex"} {
+						before := connectionToolbarRedesignTarget(t, active, id)
+						after := connectionToolbarRedesignTarget(t, closed, id)
+						if after != before {
+							t.Fatalf("width=%d query=%q: %s moved from %+v to %+v", width, query, id, before, after)
+						}
+					}
+					wantActive, wantClosed := fmt.Sprint(tc.active), fmt.Sprint(tc.closed)
+					if query != "" {
+						wantActive, wantClosed = "0 / "+wantActive, "0 / "+wantClosed
+					}
+					if !tc.live {
+						wantActive = ""
+					}
+					if activeCount != wantActive || m.connectionCount() != wantClosed {
+						t.Fatalf("width=%d query=%q: counts %q, %q, want %q, %q", width, query, activeCount, m.connectionCount(), wantActive, wantClosed)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestConnectionsToolbarKeepsClosedTabAndSearchInPlaceWhenActiveCountGainsADigit(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, width := range []int{160, 96} {
@@ -134,80 +184,66 @@ func TestConnectionsToolbarKeepsClosedTabAndSearchInPlaceWhenActiveCountGainsADi
 				if got := findTarget(t, m, "conn.search"); got.X != search.X || got.Y != search.Y {
 					t.Fatalf("a new digit moved the search start: %+v -> %+v", search, got)
 				}
-				if got := findTarget(t, m, "conn.active"); got.W != active.W+1 {
-					t.Fatalf("live hit width did not track the visible digits: %+v -> %+v", active, got)
+				if got := findTarget(t, m, "conn.active"); got != active {
+					t.Fatalf("a new digit moved the active segment: %+v -> %+v", active, got)
 				}
 				if !strings.Contains(ansi.Strip(m.screen), m.tr("connections.tab_active")+" 10") {
 					t.Fatal("updated connection count was not painted")
 				}
 
-				// These labels occupy 21 cells with the gap. The reserved
-				// widths exceed 22, so both tabs should stay on one row only
-				// by releasing their unused digit space.
-				compact := m.connectionTabs(22)
+				// The focus gutter, count and padding wrap as a single target.
+				compact := m.connectionViewControl().layout(20)
 				active = connectionToolbarRedesignTarget(t, compact, "conn.active")
 				narrowClosed := connectionToolbarRedesignTarget(t, compact, "conn.closed")
-				if active.Y != narrowClosed.Y || narrowClosed.X != active.X+active.W+textTabGap {
-					t.Fatalf("narrow tabs kept their empty digit spaces: %+v %+v", active, narrowClosed)
+				if narrowClosed.Y != active.Y+1 || active.W != narrowClosed.W || active.X != narrowClosed.X {
+					t.Fatalf("narrow segments did not wrap in order: %+v %+v", active, narrowClosed)
 				}
 			})
 		}
 	}
 }
 
-func TestConnectionsToolbarStylesOnlyTheSelectedTextTab(t *testing.T) {
+func TestConnectionsToolbarFillsTheEntireSelectedSegment(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		t.Run(language, func(t *testing.T) {
 			m, _ := archiveFixture(t, &fakeBackend{})
-			m.locale = i18n.New(language)
-			m.noColor, m.colorProfile = false, colorprofile.TrueColor
+			m.locale, m.colorProfile, m.noColor = i18n.New(language), colorprofile.TrueColor, false
 			for _, selected := range []string{"conn.active", "conn.closed"} {
 				m.connectionActivate(selected)
 				bar := m.connectionFilterBar(160)
 				active := connectionToolbarRedesignTarget(t, bar, "conn.active")
 				closed := connectionToolbarRedesignTarget(t, bar, "conn.closed")
-				if active.Y != closed.Y || active.H != 2 || closed.H != 2 || closed.X != active.X+active.W+textTabGap+3 {
-					t.Fatalf("tabs must share a row with a gap: active=%+v closed=%+v", active, closed)
+				search := connectionToolbarRedesignTarget(t, bar, "conn.search")
+				if active.Y != closed.Y || active.H != 1 || closed.H != 1 || closed.X != active.X+active.W || search.X != closed.X+closed.W+2 {
+					t.Fatalf("incorrect segment layout: active=%+v closed=%+v search=%+v", active, closed, search)
 				}
 				screen := uv.NewScreenBuffer(160, len(bar.lines))
 				uv.NewStyledString(strings.Join(bar.lines, "\n")).Draw(screen, screen.Bounds())
-				for _, tab := range []struct {
-					hit   hitRegion
-					title string
-				}{{active, m.tr("connections.tab_active")}, {closed, m.tr("connections.tab_closed")}} {
-					label := tab.title + " 1"
-					start, end := tab.hit.X+1, tab.hit.X+tab.hit.W
-					titleEnd := start + ansi.StringWidth(tab.title)
-					if got := ansi.Cut(ansi.Strip(bar.lines[tab.hit.Y]), start, end); got != label {
-						t.Fatalf("%s rendered %q, want %q", tab.hit.ID, got, label)
-					}
-					chosen := tab.hit.ID == selected
-					ink := muted
+				strip := ansi.Strip(ansi.Cut(bar.lines[active.Y], active.X, closed.X+closed.W))
+				if strings.ContainsAny(strip, "│|") {
+					t.Fatalf("unexpected vertical divider in %q", strip)
+				}
+				for _, hit := range []hitRegion{active, closed} {
+					chosen := hit.ID == selected
+					surface := raised
 					if chosen {
-						ink = accent
+						surface = buttonSelectedBackground
 					}
-					for x := start; x < end; {
-						cell := screen.CellAt(x, tab.hit.Y)
-						if cell.Style.Underline != uv.UnderlineStyleNone || (cell.Style.Attrs&uv.AttrBold != 0) != (chosen && x < titleEnd) {
-							t.Fatalf("%s at column %d has incorrect text style: %+v", tab.hit.ID, x, cell.Style)
+					label := m.tr("connections.tab_" + strings.TrimPrefix(hit.ID, "conn."))
+					face := ansi.Strip(ansi.Cut(bar.lines[hit.Y], hit.X, hit.X+hit.W))
+					before, _, ok := strings.Cut(face, label+" 1")
+					if !ok {
+						t.Fatalf("missing title and count in %q", face)
+					}
+					start := hit.X + ansi.StringWidth(before)
+					for x := hit.X; x < hit.X+hit.W; {
+						cell := screen.CellAt(x, hit.Y)
+						expectThemeColor(t, hit.ID+" surface", cell.Style.Bg, surface)
+						wantBold := chosen && x >= start && x < start+ansi.StringWidth(label)
+						if (cell.Style.Attrs&uv.AttrBold != 0) != wantBold {
+							t.Fatalf("incorrect text weight at %d in %q", x, face)
 						}
-						wantInk := ink
-						if x >= titleEnd {
-							wantInk = muted
-						}
-						expectThemeColor(t, tab.hit.ID+" ink", cell.Style.Fg, wantInk)
-						expectThemeColor(t, tab.hit.ID+" surface", cell.Style.Bg, bg)
 						x += max(1, cell.Width)
-					}
-					for x := start - 1; x < end; x++ {
-						cell := screen.CellAt(x, tab.hit.Y+1)
-						wantLine := chosen && x >= start && x < titleEnd
-						if (cell.Content == textTabUnderline) != wantLine {
-							t.Fatalf("%s indicator at column %d: %q", tab.hit.ID, x, cell.Content)
-						}
-						if wantLine {
-							expectThemeColor(t, tab.hit.ID+" indicator", cell.Style.Fg, ink)
-						}
 					}
 				}
 			}

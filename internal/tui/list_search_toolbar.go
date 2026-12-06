@@ -7,7 +7,6 @@ import "github.com/charmbracelet/x/ansi"
 type listSearchToolbar struct {
 	scope, functions          dashboardBlock
 	countWidth, matchingWidth int
-	scopeRowHeight            int
 	stacked                   bool
 }
 
@@ -22,7 +21,7 @@ func (bar listSearchToolbar) searchGeometry(width int) (fieldWidth, offset int) 
 		suffix += bar.countWidth + 2
 	}
 	fieldWidth = min(inputFieldMaxWidth, width-offset-suffix)
-	if !bar.stacked && len(bar.scope.lines) == max(1, bar.scopeRowHeight) && fieldWidth >= 24 &&
+	if !bar.stacked && len(bar.scope.lines) == 1 && fieldWidth >= 24 &&
 		(bar.matchingWidth == 0 || inputFieldInlineTrailing(fieldWidth, bar.matchingWidth, true)) {
 		return fieldWidth, offset
 	}
@@ -37,7 +36,7 @@ func (bar listSearchToolbar) searchGeometry(width int) (fieldWidth, offset int) 
 }
 
 func (bar listSearchToolbar) stackedFunctionPosition(width int) (x, y int) {
-	y = max(0, len(bar.scope.lines)-max(1, bar.scopeRowHeight))
+	y = max(0, len(bar.scope.lines)-1)
 	if len(bar.scope.lines) > 0 {
 		x = ansi.StringWidth(bar.scope.lines[y]) + 2
 	}
@@ -49,7 +48,7 @@ func (bar listSearchToolbar) stackedFunctionPosition(width int) (x, y int) {
 
 // Height queries use the same geometry without rendering another Bubbles
 // viewport or matching the retained records on every dashboard layout pass.
-func (bar listSearchToolbar) rows(width int, countVisible bool) int {
+func (bar listSearchToolbar) rows(width int) int {
 	width = max(1, width)
 	fieldWidth, offset := bar.searchGeometry(width)
 	rows := inputFieldRows(fieldWidth, bar.matchingWidth, true)
@@ -57,7 +56,7 @@ func (bar listSearchToolbar) rows(width int, countVisible bool) int {
 		_, y := bar.stackedFunctionPosition(width)
 		rows += max(len(bar.scope.lines), y+len(bar.functions.lines))
 	}
-	if countVisible && offset+fieldWidth+2+bar.countWidth > width {
+	if bar.countWidth > 0 && offset+fieldWidth+2+bar.countWidth > width {
 		rows++
 	}
 	return rows
@@ -66,11 +65,11 @@ func (bar listSearchToolbar) rows(width int, countVisible bool) int {
 func (bar listSearchToolbar) render(search dashboardBlock, width int, count string) dashboardBlock {
 	width = max(1, width)
 	fieldWidth, offset := bar.searchGeometry(width)
-	if count != "" && offset == 0 {
-		if offset+fieldWidth+2+bar.countWidth <= width {
-			search.lines[1] += themed("  "+count, muted, bg, false)
-		} else {
+	if bar.countWidth > 0 && offset == 0 {
+		if fieldWidth+2+bar.countWidth > width {
 			search.lines = append(search.lines, themed(cellCrop(count, width), muted, bg, false))
+		} else if count != "" {
+			search.lines[1] += themed("  "+count, muted, bg, false)
 		}
 	}
 	var b dashboardBlock

@@ -78,7 +78,7 @@ func TestConnectionsHeaderTotalsDistinguishUnavailableAndEmpty(t *testing.T) {
 						t.Fatalf("empty active array discarded cumulative totals: %q", value)
 					}
 				} else if state == "zero" {
-					if strings.Count(value, "0 B") != 2 || !strings.Contains(ansi.Strip(strings.Join(m.connectionTabs(80).lines, "\n")), m.tr("connections.tab_active")+" 0") {
+					if strings.Count(value, "0 B") != 2 || !strings.Contains(ansi.Strip(strings.Join(m.connectionViewControl().layout(80).lines, "\n")), m.tr("connections.tab_active")+" 0") {
 						t.Fatalf("measured zero count or totals were hidden: %q", value)
 					}
 				} else if strings.Count(value, "--") != 2 || strings.Contains(value, "0 B") {

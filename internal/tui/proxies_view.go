@@ -20,25 +20,17 @@ func (m *Model) proxyButton(id, label string, surface string, enabled bool) stri
 	o.Kind, o.Disabled = buttonText, !enabled || m.busy || m.quitting
 	return renderButton(clean(label), o)
 }
-func (m *Model) proxyModeTabs() TextTabs {
-	enabled := m.proxiesReady() && m.snapshot.Mode.Error == "" && !m.busy && !m.quitting
-	return TextTabs{
-		Items: routingModeTabItems(m.locale, enabled), Selected: "mode." + m.snapshot.Mode.Desired, Focused: m.focus,
-		Dim: m.dashboardDimmed(), Plain: m.monochrome(), Compact: m.height < textTabMinBarHeight, OnSelect: m.activateMode,
-	}
-}
-
-func routingModeTabItems(locale i18n.Localizer, enabled bool) []TextTab {
-	tabs := make([]TextTab, 0, 3)
-	for _, mode := range []string{"rule", "global", "direct"} {
-		tabs = append(tabs, TextTab{ID: "mode." + mode, Label: locale.T("dashboard.mode." + mode), Disabled: !enabled})
-	}
-	return tabs
+func (m *Model) proxyModeControl() SegmentedControl {
+	modes := routingModeControl(m.snapshot, m.locale)
+	modes.Disabled = !m.proxiesReady() || m.snapshot.Mode.Error != "" || m.busy || m.quitting
+	modes.Focused, modes.Hovered = m.focus, m.hover
+	modes.Dim, modes.Plain = m.dashboardDimmed(), m.monochrome()
+	return modes
 }
 
 func (m *Model) proxiesToolbar(width int) dashboardBlock {
 	if m.width < proxyModeHeaderMinWidth {
-		return m.proxyModeTabs().layout(width)
+		return m.proxyModeControl().layout(width)
 	}
 	return dashboardBlock{}
 }
@@ -90,10 +82,9 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 	if m.snapshot.Mode.Error != "" {
 		add(m.locale.Diagnostic(m.snapshot.Mode.Error, m.snapshot.Mode.ErrorDiagnostic), warning)
 	}
-	if m.snapshot.Mode.Actual == "" || m.snapshot.Mode.Error != "" {
-		add(m.tr("dashboard.settings.actualMode", m.tr("dashboard.status.unknown")), muted)
-	} else if m.snapshot.Mode.Actual != m.snapshot.Mode.Desired {
-		add(m.tr("dashboard.settings.actualMode", dashboardModeLabel(m.snapshot.Mode.Actual, m.locale)), muted)
+	if actual := observedRoutingMode(m.snapshot); actual == "" || actual != m.snapshot.Mode.Desired {
+		saved, running := routingModeLabels(m.snapshot, m.locale)
+		add(saved+"  "+running, muted)
 	}
 	if m.proxiesDirect() {
 		return finishEmpty(emptyStateOptions{Title: m.tr("proxies.direct.description")})

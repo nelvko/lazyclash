@@ -213,7 +213,7 @@ func (m *Model) logSearchWidth(width int) int {
 }
 
 func (m *Model) logFilterRows(width int) int {
-	return m.logSearchToolbar(width).rows(width, true)
+	return m.logSearchToolbar(width).rows(width)
 }
 
 func (m *Model) logFilterBar(width int) dashboardBlock {

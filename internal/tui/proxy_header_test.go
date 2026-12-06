@@ -143,12 +143,12 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 				previous := hitRegion{}
 				for _, mode := range []string{"rule", "global", "direct"} {
 					target := findTarget(t, m, "mode."+mode)
-					wantWidth := ansi.StringWidth(m.tr("dashboard.mode."+mode)) + 1
+					wantWidth := max(ansi.StringWidth(m.tr("dashboard.mode.rule")), ansi.StringWidth(m.tr("dashboard.mode.global")), ansi.StringWidth(m.tr("dashboard.mode.direct"))) + 2
 					if target.W != wantWidth {
 						t.Fatalf("tab should use %d cells: %+v", wantWidth, target)
 					}
-					if previous.ID != "" && (target.Y < previous.Y || target.Y == previous.Y && target.X != previous.X+previous.W+textTabGap) {
-						t.Fatalf("mode tabs should have a consistent gap and reading order: %+v %+v", previous, target)
+					if previous.ID != "" && (target.Y < previous.Y || target.Y == previous.Y && target.X != previous.X+previous.W) {
+						t.Fatalf("mode segments should touch and follow reading order: %+v %+v", previous, target)
 					}
 					if size[0] >= 50 && (target.Y != provider.Y || target.X+target.W > provider.X) {
 						t.Fatalf("mode should precede providers in the same header row: mode=%+v providers=%+v", target, provider)

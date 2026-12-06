@@ -14,7 +14,7 @@ import time
 import uuid
 import unicodedata
 
-from pty_checks import check_color_profile, load_labels
+from pty_checks import check_color_profile, check_segmented_selection, load_labels
 
 
 SIZES = ((200, 45), (160, 45), (120, 32), (80, 24), (60, 20), (40, 16), (160, 45))
@@ -84,35 +84,18 @@ def check_tab_selection(terminal, words, active, closed, selected_view, profile)
     active_x, y = position(terminal, active_label)
     closed_x, closed_y = position(terminal, closed_label)
     assert y == closed_y and active_x < closed_x, "view buttons are out of order"
-    if profile == "no-color":
-        cells = terminal.screen.cells[y]
-        for view, start in (("active", active_x), ("closed", closed_x)):
-            assert (cells[start - 1] in ("*", "+")) == (view == selected_view), "wrong plain-text view selection cue"
-        return
-    styles = terminal.screen.styles[y]
-    assert styles[active_x][0] != styles[closed_x][0], "view selection has no accent foreground"
-    search_x, search_top, _, _ = search_frame(terminal)
-    surface = terminal.screen.styles[search_top + 1][search_x][1]
-    for view, label, start, count in (("active", active_label, active_x, active), ("closed", closed_label, closed_x, closed)):
-        end = start + sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in label)
-        count_start = end - len(str(count))
-        selected = view == selected_view
-        title, count_cells = styles[start:count_start - 1], styles[count_start:end]
-        assert all(style[1] == surface for style in styles[start:end]), "view tab has a separate background"
-        compact = terminal.screen.rows < 12
-        assert all(style[3] == (1 if selected and compact else 0) for style in title), "unexpected native underline"
-        assert not any(style[3] for style in styles[count_start - 1:end]), "tab count is underlined"
-        if not compact:
-            row = terminal.screen.cells[y + 1]
-            line = [x for x in range(start - 1, end) if row[x] == "━"]
-            assert line == (list(range(start, count_start - 1)) if selected else []), "indicator must span only the active title"
-            assert all(terminal.screen.styles[y + 1][x][0] == styles[start][0] for x in line), "indicator must use the title color"
-        idle_x = closed_x if selected_view == "active" else active_x
-        assert all(style[0] == styles[start][0] for style in title), "tab title changes ink mid-label"
-        assert all(style[0] == styles[idle_x][0] for style in count_cells), "tab count competes with the selected title"
-        assert all(style[2] == selected for style in title), "only the selected title should be bold"
-        assert not any(style[2] for style in count_cells), "tab count should keep normal weight"
-        assert not styles[start - 1][3] and not styles[end][3], "view tab underline extends into padding"
+    titles = {}
+    for view, start, label in (("active", active_x, active_label), ("closed", closed_x, closed_label)):
+        title = words["connections.tab_" + view]
+        cells = terminal.screen.cells[y][start:]
+        title_width = terminal.screen.cell_offset(cells, len(title))
+        titles[view] = (start, y, title_width)
+        if profile != "no-color":
+            end = start + terminal.screen.cell_offset(cells, len(label))
+            styles = terminal.screen.styles[y]
+            for style in styles[start + title_width + 1:end]:
+                assert style[1] == styles[start][1] and not style[2], "count lost its segment fill or normal weight"
+    check_segmented_selection(terminal, titles, selected_view, profile)
 
 
 def header_totals(terminal, words, required=True):
@@ -533,11 +516,10 @@ def exercise(preview, binary, output, language, profile, args):
 
         active_label = tab_label(words, "active", 48)
         active_x, tab_y = position(terminal, active_label)
+        # The trailing padding belongs to the active segment as well.
         click_cell(terminal, active_x + preview.cell_width(active_label), tab_y)
-        check_tab_selection(terminal, words, 48, 0, "closed", profile)
-        assert words["connections.closed_empty"] in terminal.screen.text(), "blank digit reserve switched tabs"
-        click_cell(terminal, active_x, tab_y + (profile != "no-color"))
         terminal.wait("api.github.com")
+        check_tab_selection(terminal, words, 48, 0, "active", profile)
         exercise_search_modes(preview, terminal, words, output, args)
 
         # The list shortcut must remain ordinary text inside the search input.

@@ -68,7 +68,6 @@
   "dashboard.traffic.title": "Traffic statistics",
   "dashboard.traffic.startHint": "Runtime data appears after the core starts.",
   "dashboard.kernel.environment": "Kernel and environment",
-  "dashboard.settings.actualMode": "Mode: actual %s",
   "dashboard.settings.title": "Core and configuration",
   "dashboard.settings.description": "Install Mihomo, manage its configuration, and control the service in the current scope.",
   "dashboard.settings.manage": "Manage / Update core",

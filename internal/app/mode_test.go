@@ -80,6 +80,55 @@ func runningDirectMode(t *testing.T) (*App, *fakeService, *profileLifecycleServi
 	return a, svc, unit, old
 }
 
+func TestReapplySavedModePatchesBeforeReadbackAndCanRetry(t *testing.T) {
+	a, svc, unit, old := runningDirectMode(t)
+	actual := "global"
+	readable := false
+	var requests []string
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
+		switch req.Method + " " + req.URL.Path {
+		case "GET /version":
+			return proxyTestResponse(req, `{"version":"v1.19.33"}`), nil
+		case "PATCH /configs":
+			var payload struct{ Mode string }
+			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+				t.Fatal(err)
+			}
+			requests = append(requests, "PATCH "+payload.Mode)
+			actual = payload.Mode
+		case "GET /configs":
+			requests = append(requests, "GET")
+			if !readable {
+				return proxyTestResponse(req, `{}`), nil
+			}
+		default:
+			t.Fatalf("unexpected request %s %s", req.Method, req.URL.Path)
+		}
+		return proxyTestResponse(req, `{"mode":"`+actual+`","tun":{"enable":false}}`), nil
+	})}
+	if _, err := a.GetMode(t.Context()); err == nil {
+		t.Fatal("expected initial mode read to fail")
+	}
+	for _, allowReadback := range []bool{false, true} {
+		readable = allowReadback
+		requests = nil
+		err := a.ReapplySavedMode(t.Context())
+		if (err == nil) != readable || !slices.Equal(requests, []string{"PATCH direct", "GET"}) {
+			t.Fatalf("readable=%v: %v, error=%v", readable, requests, err)
+		}
+		saved, generation, err := a.load()
+		if err != nil || saved.Mode != "direct" || (!readable && generation != old) || len(svc.actions) != 0 {
+			t.Fatalf("saved=%q generation=%q service actions=%v error=%v", saved.Mode, generation, svc.actions, err)
+		}
+		assertMissing(t, filepath.Join(a.Home, "apply-pending.json"))
+	}
+	unit.status = service.Status{State: "inactive"}
+	requests = nil
+	if err := a.ReapplySavedMode(t.Context()); err == nil || len(requests) != 0 || len(svc.actions) != 0 {
+		t.Fatalf("stopped core received reapply: requests=%v actions=%v err=%v", requests, svc.actions, err)
+	}
+}
+
 func TestModeLiveApplyAndRollback(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -172,7 +221,7 @@ func TestModeLiveApplyAndRollback(t *testing.T) {
 }
 
 func TestLostModePatchReplyFencesOnlyItsRunningProcess(t *testing.T) {
-	for _, scenario := range []string{"lost-reply", "canceled", "stop-requested", "process-stopped", "replaced-process", "same-selection-drift"} {
+	for _, scenario := range []string{"lost-reply", "canceled", "stop-requested", "process-stopped", "replaced-process", "same-selection-drift", "reapply-saved"} {
 		t.Run(scenario, func(t *testing.T) {
 			a, svc, unit, old := runningDirectMode(t)
 			ctx, cancel := context.WithCancel(t.Context())
@@ -237,7 +286,12 @@ func TestLostModePatchReplyFencesOnlyItsRunningProcess(t *testing.T) {
 					return nil, nil
 				}
 			})}
-			err := a.SetMode(ctx, requested)
+			var err error
+			if scenario == "reapply-saved" {
+				err = a.ReapplySavedMode(ctx)
+			} else {
+				err = a.SetMode(ctx, requested)
+			}
 			wantPatches := 1
 			if scenario == "replaced-process" {
 				wantPatches = 2

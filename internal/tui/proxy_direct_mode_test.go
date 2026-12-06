@@ -138,7 +138,7 @@ func TestProxiesDirectModePreservesObservedModeDiagnostics(t *testing.T) {
 				if state.actual != "" && state.err == "" {
 					actual = dashboardModeLabel(state.actual, m.locale)
 				}
-				if !strings.Contains(ansi.Strip(body), m.tr("dashboard.settings.actualMode", actual)) {
+				if !strings.Contains(ansi.Strip(body), m.tr("dashboard.control.runningMode", actual)) {
 					t.Fatalf("Direct mode hid the observed-mode diagnostic: %q", ansi.Strip(body))
 				}
 				if state.err != "" && !strings.Contains(ansi.Strip(body), state.err) {
@@ -411,10 +411,10 @@ func TestProxiesDirectMessageCentersInRemainingBody(t *testing.T) {
 							switch diagnostic {
 							case "mismatch":
 								m.snapshot.Mode.Desired = "rule"
-								notices = append(notices, m.tr("dashboard.settings.actualMode", dashboardModeLabel("direct", m.locale)))
+								notices = append(notices, m.tr("dashboard.control.savedMode", m.tr("dashboard.mode.rule"))+"  "+m.tr("dashboard.control.runningMode", m.tr("dashboard.mode.direct")))
 							case "error":
 								m.snapshot.Mode.Error = "mode observation failed"
-								notices = append(notices, m.snapshot.Mode.Error, m.tr("dashboard.settings.actualMode", m.tr("dashboard.status.unknown")))
+								notices = append(notices, m.snapshot.Mode.Error, m.tr("dashboard.control.savedMode", m.tr("dashboard.mode.direct"))+"  "+m.tr("dashboard.control.runningMode", m.tr("dashboard.status.unknown")))
 							}
 							m.layout()
 							g := dashboardGeometry(m.dashboardOptions())

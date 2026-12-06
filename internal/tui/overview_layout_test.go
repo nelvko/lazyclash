@@ -209,7 +209,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 					t.Fatalf("unexpected paging control %q", action.ID)
 				}
 			}
-			single := overviewLayout(o, 89)
+			single := overviewLayout(o, layout.cards[3].W)
 			if single.cards[3].H <= 9 || single.cards[5].H <= 9 {
 				t.Fatal("single-column route and IP details should retain their natural height")
 			}
@@ -343,7 +343,7 @@ func assertOverviewCardPerimeters(t *testing.T, m Model, focused string) {
 	}
 }
 
-func TestOverviewAlignedVersionsAndModesCollapseOnlyConfirmedState(t *testing.T) {
+func TestOverviewCoreShowsVersionDetailsOnMismatch(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		t.Run(language, func(t *testing.T) {
 			locale := i18n.New(language)
@@ -351,7 +351,6 @@ func TestOverviewAlignedVersionsAndModesCollapseOnlyConfirmedState(t *testing.T)
 				Installed: true, Version: "v1.19.33", RunningVersion: "v1.19.33",
 				Service: service.Status{Active: true, State: "active", PID: 456},
 				Desired: app.DesiredState{Known: true, Running: true},
-				Mode:    app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
 			}}
 			core := func() string { return ansi.Strip(strings.Join(overviewCoreCard(o, 100).lines, "\n")) }
 			if value := core(); strings.Contains(value, "v1.19.33") || strings.Contains(value, "456") || strings.Contains(value, locale.T("dashboard.kernel.desired", locale.T("dashboard.status.running"))) {
@@ -360,25 +359,6 @@ func TestOverviewAlignedVersionsAndModesCollapseOnlyConfirmedState(t *testing.T)
 			o.Snapshot.Version = "v1.20.0"
 			if value := core(); !strings.Contains(value, locale.T("dashboard.kernel.installed", "v1.20.0")) || !strings.Contains(value, locale.T("dashboard.kernel.running", "v1.19.33")) || !strings.Contains(value, locale.T("dashboard.core.restartVersion")) {
 				t.Fatalf("version mismatch lost explicit installed/running distinction: %s", value)
-			}
-			mode := func() string { return ansi.Strip(strings.Join(overviewModeCard(o, 100).lines, "\n")) }
-			rule := locale.T("dashboard.mode.rule")
-			if value := mode(); !strings.Contains(value, rule) || strings.Contains(value, locale.T("dashboard.control.savedMode", rule)) || strings.Contains(value, locale.T("dashboard.control.runningMode", rule)) {
-				t.Fatalf("confirmed aligned mode retained duplicate state lines: %s", value)
-			}
-			o.Snapshot.Mode.Actual = "global"
-			if value := mode(); !strings.Contains(value, locale.T("dashboard.control.savedMode", rule)) || !strings.Contains(value, locale.T("dashboard.control.runningMode", locale.T("dashboard.mode.global"))) || !strings.Contains(value, locale.T("diagnostic.snapshot.modeDrift")) {
-				t.Fatalf("mode mismatch lost explicit saved/running distinction: %s", value)
-			}
-			o.Snapshot.Mode.Actual = ""
-			if value := mode(); !strings.Contains(value, locale.T("dashboard.control.runningMode", locale.T("dashboard.status.unknown"))) {
-				t.Fatalf("unobserved mode appeared aligned: %s", value)
-			}
-			for _, unknown := range []string{"", "unrecognized"} {
-				o.Snapshot.Mode.Desired, o.Snapshot.Mode.Actual = unknown, unknown
-				if value := mode(); !strings.Contains(value, locale.T("dashboard.control.runningMode", locale.T("dashboard.status.unknown"))) {
-					t.Fatalf("matching unknown modes appeared confirmed: %s", value)
-				}
 			}
 		})
 	}

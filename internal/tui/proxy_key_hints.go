@@ -17,6 +17,9 @@ func (m *Model) proxiesContextHelp() string {
 	if m.coreListIdle() {
 		return tr("navigation.hints.back")
 	}
+	if strings.HasPrefix(m.focus, "mode.") && m.proxyModeControl().enabled(m.focus) {
+		return tr("navigation.overview.modeChoice")
+	}
 	if m.proxiesDirect() || !m.proxiesReady() {
 		return tr("navigation.proxies.directBrowse")
 	}

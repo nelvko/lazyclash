@@ -93,6 +93,58 @@ func TestOverviewModeMarksActualStateUnknownWhenRefreshFails(t *testing.T) {
 	}
 }
 
+func TestOverviewRetriesFromSavedSegmentUntilConfirmed(t *testing.T) {
+	b := &fakeBackend{snapshot: settingsTestSnapshot()}
+	b.snapshot.Service.Active, b.snapshot.Service.State = true, "active"
+	b.snapshot.Mode = app.ModeStatus{Desired: "global", Running: true, Error: "Mode read failed"}
+	calls := 0
+	b.reapplyMode = func(context.Context) error {
+		calls++
+		if calls == 1 {
+			return errors.New("mode readback failed")
+		}
+		b.snapshot.Mode.Error, b.snapshot.Mode.Actual = "", b.snapshot.Mode.Desired
+		return nil
+	}
+	m := ready(b)
+	directionCleanup(t, &m)
+	m.page = "settings"
+	if m.activate(overviewReapplyMode) != nil || m.activate("mode.direct") != nil {
+		t.Fatal("settings can still change routing mode")
+	}
+	m.page = "overview"
+	m.width, m.height = 160, 45
+	m.layout()
+	if m.activate("mode.direct") != nil {
+		t.Fatal("a disabled segment could override the saved mode during a read failure")
+	}
+	target := findTarget(t, m, overviewReapplyMode)
+	if got := strings.TrimSpace(settingsPaintedTarget(t, m.screen, m.targets, target.ID)); !strings.Contains(got, "Global") {
+		t.Fatalf("retry is not on the saved segment: %q", got)
+	}
+	m, cmd := click(m, target)
+	if !m.busy || m.snapshot.Mode.Actual != "" || calls != 0 || m.activate(overviewReapplyMode) != nil {
+		t.Fatal("reapply must be asynchronous and suppress duplicate requests")
+	}
+	m, _ = update(m, actionCmd(t, cmd)())
+	if calls != 1 || m.focus != overviewReapplyMode || !hasAction(m.targets, overviewReapplyMode) ||
+		!strings.Contains(m.failure, "mode readback failed") || !strings.Contains(m.contextHelp(), m.tr("dashboard.overview.reapplyMode")) {
+		t.Fatal("failed reapply lost its notification, focus or contextual retry hint")
+	}
+	for _, key := range []rune{tea.KeyLeft, tea.KeyRight} {
+		m, _ = update(m, special(key))
+		if m.focus != overviewReapplyMode || calls != 1 || m.busy {
+			t.Fatal("arrow key left the only enabled segment or retried implicitly")
+		}
+	}
+	m, cmd = update(m, special(tea.KeySpace))
+	m, _ = update(m, actionCmd(t, cmd)())
+	if calls != 2 || m.snapshot.Mode.Actual != "global" || hasAction(m.targets, overviewReapplyMode) ||
+		!hasAction(m.targets, "mode.global") || m.focus != "overview.card.dashboard.control.routingMode" || m.activate(overviewReapplyMode) != nil {
+		t.Fatal("confirmed recovery did not restore the routing controls and card focus")
+	}
+}
+
 func TestOverviewControlStatesRemainExplicit(t *testing.T) {
 	o := dashboardOptions{Snapshot: app.Snapshot{
 		Installed: true, Service: service.Status{Active: true, State: "active"},
@@ -112,17 +164,6 @@ func TestOverviewControlStatesRemainExplicit(t *testing.T) {
 	}
 	if block := overviewModeCard(o, 56); len(block.targets) != 0 {
 		t.Fatal("busy mode control retained an actionable target")
-	}
-	o.Busy = false
-	for _, mode := range []app.ModeStatus{
-		{Desired: "rule", Running: true},
-		{Desired: "rule", Actual: "global", Running: true, Error: "Mode observation unavailable"},
-	} {
-		o.Snapshot.Mode = mode
-		plain := ansi.Strip(strings.Join(overviewModeCard(o, 56).lines, "\n"))
-		if !strings.Contains(plain, "Saved mode: Rule") || !strings.Contains(plain, "Running mode: Unknown") || strings.Contains(plain, "Running mode: Rule") || strings.Contains(plain, "Running mode: Global") {
-			t.Fatal("saved routing preference was presented as an observed running mode")
-		}
 	}
 }
 

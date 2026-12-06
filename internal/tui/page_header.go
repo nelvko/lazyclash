@@ -18,7 +18,7 @@ type pageHeader struct {
 	summary          string
 	compactSummary   string
 	titleAction      headerAction
-	modeTabs         TextTabs
+	modes            SegmentedControl
 	actions          []headerAction
 }
 
@@ -29,7 +29,7 @@ func (h pageHeader) owns(id string) bool {
 	if h.titleAction.id == id {
 		return true
 	}
-	if _, ok := h.modeTabs.item(id); ok {
+	if h.modes.index(id) >= 0 {
 		return true
 	}
 	for _, action := range h.actions {
@@ -47,8 +47,8 @@ func (h pageHeader) enabled(id string) bool {
 	if h.titleAction.id == id {
 		return h.titleAction.enabled
 	}
-	if tab, ok := h.modeTabs.item(id); ok {
-		return !tab.Disabled
+	if h.modes.index(id) >= 0 {
+		return !h.modes.Disabled
 	}
 	for _, action := range h.actions {
 		if action.id == id {
@@ -68,7 +68,7 @@ func (m *Model) pageHeader() pageHeader {
 		}
 	case "proxies":
 		if m.width >= proxyModeHeaderMinWidth {
-			h.modeTabs = m.proxyModeTabs()
+			h.modes = m.proxyModeControl()
 		}
 		if m.proxiesReady() && !m.proxiesDirect() && !m.proxiesNarrow() && m.proxyMemberGroup() == "" && m.hasExpandedProxyGroups() {
 			h.titleAction = headerAction{id: "proxies.collapse_all", label: tr("proxies.collapse_all"), enabled: !m.quitting}
@@ -137,7 +137,7 @@ func renderHeaderButton(o dashboardOptions, action headerAction, label string) s
 // scrolling body, with compact labels when the full labels do not fit.
 func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth int) (string, int, int, []hitRegion) {
 	h := o.Header
-	if modes := h.modeTabs.measure(g.headerWidth); len(modes.rows) > 0 {
+	if modes := h.modes.layout(g.headerWidth); len(modes.lines) > 0 {
 		return renderProxyModeHeader(o, g, titleX+titleWidth+2, modes)
 	}
 	y, left := g.headerY, titleX+titleWidth+2
@@ -210,9 +210,8 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 
 // Align the mode choices and provider action at the right, with a fixed gap
 // between the two groups. Smaller terminals use a dedicated header row.
-func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, placement textTabsLayout) (string, int, int, []hitRegion) {
+func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, modes dashboardBlock) (string, int, int, []hitRegion) {
 	h := o.Header
-	tabs := h.modeTabs
 	renderActions := func(compact bool) []string {
 		var values []string
 		for _, action := range h.actions {
@@ -225,7 +224,7 @@ func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, plac
 		return values
 	}
 	actions := renderActions(false)
-	modeWidth := placement.rows[0].end
+	modeWidth := ansi.StringWidth(modes.lines[0])
 	actionWidth := ansi.StringWidth(strings.Join(actions, ""))
 	y, right := g.headerY, g.headerX+g.headerWidth
 	gap := 4
@@ -243,10 +242,6 @@ func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, plac
 		actionWidth = ansi.StringWidth(strings.Join(actions, ""))
 	}
 	left = max(left, right-modeWidth-gap-actionWidth)
-	if y+len(placement.rows)*tabs.rowHeight() > g.contentY {
-		tabs.Compact = true
-	}
-	modes := tabs.renderLayout(placement)
 	hits := modes.targets
 	for i := range hits {
 		hits[i].X += left

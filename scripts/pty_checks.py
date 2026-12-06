@@ -18,6 +18,29 @@ def load_labels(language):
     return labels
 
 
+def check_segmented_selection(terminal, titles, selected, profile):
+    """Inspect the painted titles, their focus gutters, and the selected fill."""
+    backgrounds = {}
+    positions = list(titles.values())
+    for (x, y, width), (next_x, next_y, _) in zip(positions, positions[1:]):
+        if y == next_y:
+            assert not {"│", "|", "┃"}.intersection(terminal.screen.cells[y][x + width:next_x]), "visible segment divider"
+    for segment, (x, y, width) in titles.items():
+        if profile == "no-color":
+            marker = terminal.screen.cells[y][x - 1]
+            assert (marker in ("*", "+")) == (segment == selected), (segment, marker)
+            continue
+        styles = terminal.screen.styles[y]
+        background = styles[x][1]
+        assert all(style[1] == background for style in styles[x - 1:x + width]), "incomplete segment fill"
+        assert all(bool(style[2]) == (segment == selected) and not style[3]
+                   for style in styles[x:x + width]), "wrong segment label emphasis"
+        backgrounds[segment] = background
+    if backgrounds:
+        chosen = backgrounds.pop(selected)
+        assert all(other != chosen for other in backgrounds.values()), "selected segment has no distinct fill"
+
+
 def check_color_profile(raw, profile, *, require_rgb=False, require_indexed=False, check_palette=True, allow_combined_resets=False):
     if check_palette:
         assert not OSC_SET.search(raw), "application changed the terminal palette"
