@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -66,6 +67,38 @@ func TestHostTUNRequiresExplicitConfirmationAndRefreshesObservedState(t *testing
 	if calls != 2 || m.busy || m.snapshot.TUN {
 		t.Fatal("TUN disable did not observe its saved state")
 	}
+}
+
+func TestHostTUNShowsFirewallWarningAfterEnable(t *testing.T) {
+	b := hostTUNBackend()
+	b.snapshot.Service = service.Status{Scope: service.System, Active: true, State: "active", PID: 100}
+	b.tun = func(_ context.Context, enabled bool) error {
+		b.snapshot.TUN, b.snapshot.TUNActual = enabled, &enabled
+		warning := diagnostic.New("diagnostic.tun.ufwBlocked", "TUN is on. UFW blocked local TCP on %s at startup. Review the UFW input rules for this interface.", "lc572f37cff024")
+		b.snapshot.TUNWarning, b.snapshot.TUNWarningDiagnostic = warning.Error(), warning
+		return nil
+	}
+	m := ready(b)
+	defer m.stopRuntime()
+	m.locale = i18n.New(i18n.Chinese)
+	m.width, m.height = 80, 24
+	m.activate("tun.toggle")
+	m, _ = update(m, key("tab"))
+	m, cmd := update(m, key("enter"))
+	m, _ = update(m, actionCmd(t, cmd)())
+	m.syncNotification()
+	if m.failure != "" || !m.snapshot.TUN || m.snapshot.TUNActual == nil || !*m.snapshot.TUNActual {
+		t.Fatalf("warning was reported as an unsuccessful enable: %q", m.failure)
+	}
+	for _, item := range m.notification.items {
+		if item.Key == "tun" && item.Kind == "warning" &&
+			strings.Contains(item.Message, "UFW 拦截") && strings.Contains(item.Message, "lc572f37cff024") {
+			m.layout()
+			assertCanvas(t, m.screen, 80, 24)
+			return
+		}
+	}
+	t.Fatalf("missing localized TUN warning: %+v", m.notification.items)
 }
 
 func TestHostTUNConfirmationOwnsMouseAndFitsBothLanguages(t *testing.T) {

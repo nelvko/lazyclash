@@ -101,6 +101,9 @@ func printStatus(w io.Writer, locale i18n.Localizer, name string, s app.Snapshot
 		if mode := cmp.Or(s.Mode.Actual, s.Mode.Desired); mode != "" {
 			row("cli.status.mode", mode)
 		}
+		if s.TUNWarning != "" {
+			row("tun.title", locale.Diagnostic(s.TUNWarning, s.TUNWarningDiagnostic))
+		}
 		switch {
 		case s.Capabilities.Backend == service.BuiltinBackend:
 			row("cli.status.autostart", tr("dashboard.status.unsupported"))
@@ -159,6 +162,10 @@ func diagnose(w io.Writer, locale i18n.Localizer, s app.Snapshot) error {
 	}
 	if s.Service.Active && s.APIError != "" {
 		return diagnostic.New("diagnostic.cli.api_unavailable", "Mihomo is running but the local control API is unavailable: %s", safe(locale.Diagnostic(s.APIError, s.APIDiagnostic)))
+	}
+	if s.TUNWarning != "" {
+		_, err := fmt.Fprintln(w, safe(locale.Diagnostic(s.TUNWarning, s.TUNWarningDiagnostic)))
+		return err
 	}
 	if s.Capabilities.Backend == service.SystemdBackend && s.Capabilities.Scope == "user" && s.Installed {
 		switch {

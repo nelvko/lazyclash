@@ -41,6 +41,9 @@ func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, s
 	if s.TUNError != "" {
 		d.line(theme.Render(layout.Clean(m.locale.Detail(s.TUNError)), theme.Warning, modalBackground, false))
 	}
+	if s.TUNWarning != "" {
+		d.line(theme.Render(layout.Clean(m.locale.Diagnostic(s.TUNWarning, s.TUNWarningDiagnostic)), theme.Warning, modalBackground, false))
+	}
 	d.space()
 	check := "[ ] "
 	if m.ports.tunEnabled {

@@ -297,7 +297,12 @@ func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 			return err
 		}
 		if m.TUN {
-			return a.waitTUNAPI(ctx, m)
+			if err := a.waitTUNAPI(ctx, m); err != nil {
+				return err
+			}
+			if status, err := a.Service.Inspect(ctx); err == nil && status.PID > 0 {
+				lifecycle.ProbeTCP(ctx, status.PID)
+			}
 		}
 		return nil
 	default:

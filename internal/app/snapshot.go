@@ -13,56 +13,59 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/service/tun"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
 type Snapshot struct {
-	TUN                 bool
-	TUNActual           *bool
-	TUNError            string
-	Installed           bool
-	Version             string
-	RunningVersion      string
-	ConfigReady         bool
-	HasRun              bool
-	GuideDismissed      bool
-	UnvalidatedProfiles []string
-	ServiceObservedAt   time.Time `json:"-"`
-	ServiceName         string    `json:"-"`
-	Service             service.Status
-	ServiceError        string
-	ServiceDiagnostic   error `json:"-"`
-	Controller          string
-	ControlSocket       string
-	MixedPort           int
-	RuntimeSettings     RuntimeSettings
-	CoreSettings        mihomo.GeneralSettings
-	GeoRestartPending   bool
-	TerminalBypass      BypassPreview `json:"-"`
-	TerminalDefault     bool
-	TerminalPort        int // Positive only when observed on the owned, running core.
-	TerminalProxy       shellintegration.Status
-	SystemProxy         SystemProxyStatus
-	ProfilePending      bool
-	Generation          string
-	Applied             string
-	AppliedRecipeHash   string `json:"-"`
-	AppliedName         string
-	Profiles            []string
-	ProfileDetails      []ProfileInfo
-	Groups              []controller.Group
-	Proxies             map[string]controller.Proxy
-	ProxyMembers        controller.ProxyMembers `json:"-"`
-	ProxyDelaySource    ProxyDelaySource        `json:"-"`
-	proxyDelayRevisions map[proxyDelayScope]proxyDelayRevision
-	proxyDelayPartial   bool
-	APIError            string
-	APIDiagnostic       error `json:"-"`
-	Desired             DesiredState
-	Operation           OperationState
-	Drift               string
-	Mode                ModeStatus
-	Capabilities        Capabilities
+	TUN                  bool
+	TUNActual            *bool
+	TUNError             string
+	TUNWarning           string `json:",omitempty"`
+	TUNWarningDiagnostic error  `json:"-"`
+	Installed            bool
+	Version              string
+	RunningVersion       string
+	ConfigReady          bool
+	HasRun               bool
+	GuideDismissed       bool
+	UnvalidatedProfiles  []string
+	ServiceObservedAt    time.Time `json:"-"`
+	ServiceName          string    `json:"-"`
+	Service              service.Status
+	ServiceError         string
+	ServiceDiagnostic    error `json:"-"`
+	Controller           string
+	ControlSocket        string
+	MixedPort            int
+	RuntimeSettings      RuntimeSettings
+	CoreSettings         mihomo.GeneralSettings
+	GeoRestartPending    bool
+	TerminalBypass       BypassPreview `json:"-"`
+	TerminalDefault      bool
+	TerminalPort         int // Positive only when observed on the owned, running core.
+	TerminalProxy        shellintegration.Status
+	SystemProxy          SystemProxyStatus
+	ProfilePending       bool
+	Generation           string
+	Applied              string
+	AppliedRecipeHash    string `json:"-"`
+	AppliedName          string
+	Profiles             []string
+	ProfileDetails       []ProfileInfo
+	Groups               []controller.Group
+	Proxies              map[string]controller.Proxy
+	ProxyMembers         controller.ProxyMembers `json:"-"`
+	ProxyDelaySource     ProxyDelaySource        `json:"-"`
+	proxyDelayRevisions  map[proxyDelayScope]proxyDelayRevision
+	proxyDelayPartial    bool
+	APIError             string
+	APIDiagnostic        error `json:"-"`
+	Desired              DesiredState
+	Operation            OperationState
+	Drift                string
+	Mode                 ModeStatus
+	Capabilities         Capabilities
 
 	TerminalAuthRequired      bool
 	ReleaseDownloadDiagnostic error `json:"-"`
@@ -211,6 +214,11 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 				out.TUNActual = &cfg.TUN
 				if cfg.TUN != out.TUN {
 					out.TUNError = "Running TUN differs from the saved policy; restart the service"
+				} else if cfg.TUN {
+					lifecycle := tun.Lifecycle{Home: a.Home, Name: a.Name, InstanceID: m.ID, Enabled: true}
+					if warning := lifecycle.TCPWarning(); warning != nil {
+						out.TUNWarning, out.TUNWarningDiagnostic = warning.Error(), warning
+					}
 				}
 			}
 		} else if out.Installed {

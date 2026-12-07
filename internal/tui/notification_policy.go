@@ -44,6 +44,8 @@ func (m *Model) controlCompletion(result resultMsg) (string, bool) {
 			key == "system-proxy:disable" && (p.CanDisable || p.State != "off" && p.State != "conflict") {
 			return m.tr("system.unconfirmed"), true
 		}
+	case s.TUNWarning != "" && (key == "tun" || key == "service.start" || key == "service.restart"):
+		return m.locale.Diagnostic(s.TUNWarning, s.TUNWarningDiagnostic), true
 	case key == "tun":
 		switch {
 		case s.ServiceError == "" && !s.Service.Active && (s.Service.State == "inactive" || s.Service.State == "failed"):

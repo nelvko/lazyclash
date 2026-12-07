@@ -470,6 +470,7 @@ def main():
         root.use_case("tun", "on", "--scope", "host", "--confirm-host")
         status = root.status()
         assert status["TUN"] and status["TUNActual"] and status["Service"]["Active"], {key:status[key] for key in ("TUN","TUNActual","TUNError","Service","ServiceError","APIError")}
+        assert not status.get("TUNWarning"), status.get("TUNWarning")
         pid, uid, caps = root.process()
         assert uid != 0 and caps == (1 << 12) | (1 << 13), (uid, caps)
         conflict = other.use_case("tun", "on", "--scope", "host", "--confirm-host", success=False)

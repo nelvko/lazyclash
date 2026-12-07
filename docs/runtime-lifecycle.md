@@ -45,6 +45,8 @@ system unit 的 `ExecStartPre`、`ExecStartPost`、`ExecStopPost` 调用受保�
 
 TUN 就绪始终要求 IPv4 策略规则和路由。Mihomo 为 TUN 网卡分配全局 IPv6 地址时，IPv6 策略规则和路由也须就绪。
 
+TUN 启动后，lazyclash 在本机通过 TUN 发起一次 TCP 握手。探测失败时，若系统日志记录了 UFW 拦截发往本次 Mihomo 监听端口的流量，通知会指出 UFW 和网卡名称。缺少匹配的日志时只报告探测失败。提示显示在操作通知、TUN 设置及 `status` 和 `doctor` 中。探测结果不影响服务启动，也不会修改防火墙规则。
+
 退出钩子覆盖正常 Stop、异常退出和部分启动失败，只清理归属一致的设备、IPv4/IPv6 规则及路由。外部改动、无法确认的归属或清理失败保留记录供管理员处理。DNS 劫持发生在 TUN 内，不修改系统 resolver 或 `/etc/resolv.conf`；不承诺关闭 TUN 能撤销用户或其他 VPN 的网络变更。
 
 ## 模式、Profile 与缓存

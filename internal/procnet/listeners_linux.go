@@ -12,9 +12,9 @@ import (
 	"strings"
 )
 
-// Listeners reads the TCP listeners and bound UDP sockets for the requested
-// ports. The network tables belong to the PID's network namespace. Only entries
-// whose inode also appears among that PID's file descriptors belong to it.
+// Listeners reads TCP listeners and bound UDP sockets for the requested ports,
+// or all ports when ports is nil. The tables belong to the PID's namespace.
+// Only entries whose inode also appears in the PID's file descriptors belong to it.
 func Listeners(pid int, ports map[int]bool) ([]Listener, error) {
 	if pid <= 0 {
 		return nil, os.ErrNotExist
@@ -60,7 +60,7 @@ func Listeners(pid int, ports map[int]bool) ([]Listener, error) {
 			}
 			host, portHex, _ := strings.Cut(fields[1], ":")
 			port, err := strconv.ParseUint(portHex, 16, 16)
-			if err != nil || !ports[int(port)] {
+			if err != nil || ports != nil && !ports[int(port)] {
 				continue
 			}
 			raw, err := hex.DecodeString(host)

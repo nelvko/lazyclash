@@ -21,6 +21,7 @@ type tunClaim struct {
 	IfIndex                             int
 	Alias                               string
 	Ready                               bool
+	TCPProbe                            tcpProbeResult `json:",omitempty"`
 	Rules4, Rules6                      []json.RawMessage
 	Routes4, Routes6                    []json.RawMessage
 }
@@ -142,6 +143,10 @@ func (t Lifecycle) save(c tunClaim, old []byte) error {
 	return store.Replace(path, raw, old, 0600)
 }
 
+func (t Lifecycle) ownsInstallation(c tunClaim) bool {
+	return c.Instance == t.InstanceID && c.Home == t.Home && c.Service == t.Name
+}
+
 func (t Lifecycle) owns(c tunClaim, invocation string) bool {
-	return c.Instance == t.InstanceID && c.Home == t.Home && c.Service == t.Name && c.Invocation == invocation
+	return t.ownsInstallation(c) && c.Invocation == invocation
 }

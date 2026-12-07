@@ -34,7 +34,7 @@ func (t Lifecycle) CheckConflict(ctx context.Context) error {
 	defer unlock()
 	claim, _, err := t.claim()
 	if err == nil {
-		if claim.Instance == t.InstanceID && claim.Home == t.Home && claim.Service == t.Name {
+		if t.ownsInstallation(claim) {
 			return nil
 		}
 		return fmt.Errorf("TUN conflict: root's instance %s (%s) owns TUN; stop it explicitly before transferring ownership", claim.Service, claim.Home)

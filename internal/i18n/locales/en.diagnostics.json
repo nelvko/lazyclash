@@ -134,6 +134,8 @@
   "diagnostic.runtime.reapplyModeStopped": "start the managed service before reapplying its saved mode",
   "diagnostic.runtime.modeServiceChanged": "service changed while validating the proxy mode; retry the operation",
   "diagnostic.runtime.tunUnavailable": "TUN requires root's system service; an ordinary user service supports HTTP/SOCKS proxying only",
+  "diagnostic.tun.tcpProbeFailed": "TUN is on. The local TCP probe on %s failed at startup. Check the host firewall for this interface.",
+  "diagnostic.tun.ufwBlocked": "TUN is on. UFW blocked local TCP on %s at startup. Review the UFW input rules for this interface.",
   "diagnostic.runtime.tunConfig": "managed configuration unexpectedly enables TUN; inspect it before restarting the service",
   "diagnostic.runtime.tunVerify": "cannot confirm that TUN is disabled: %w",
   "diagnostic.runtime.tunActive": "Mihomo unexpectedly reports active TUN in a user service; stop the service and inspect its configuration",
