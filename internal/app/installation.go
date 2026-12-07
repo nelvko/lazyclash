@@ -326,3 +326,36 @@ func installationTreeWithSocket(base string, staleSocket fs.FileInfo) (map[strin
 	})
 	return tree, err
 }
+
+// generationGuard protects both settings metadata and bytes. Recovery checks
+// both generations before moving the pointer, preserving any later user edits.
+func (a *App) generationGuard(target string) (string, error) {
+	if !generationName.MatchString(target) {
+		return "", diagnostic.New("diagnostic.settings.generationInvalid", "invalid configuration generation")
+	}
+	dir := filepath.Join(a.Home, "installation", target)
+	if err := existingDir(dir); err != nil {
+		return "", err
+	}
+	raw, err := store.Read(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return "", err
+	}
+	config, err := store.Read(filepath.Join(dir, "config.yaml"))
+	if err != nil {
+		return "", err
+	}
+	var m manifest
+	if json.Unmarshal(raw, &m) != nil || m.ID == "" || m.Service != a.Name || digest(config) != m.SHA {
+		return "", diagnostic.New("diagnostic.settings.generationChanged", "configuration generation changed; preserving files for manual inspection")
+	}
+	tree, err := installationTree(dir)
+	if err != nil {
+		return "", err
+	}
+	if tree["manifest.json"] != "file:"+digest(raw) || tree["config.yaml"] != "file:"+digest(config) {
+		return "", diagnostic.New("diagnostic.settings.generationCheckChanged", "configuration changed while checking its generation; review again")
+	}
+	identity, _ := json.Marshal(tree)
+	return digest(identity), nil
+}

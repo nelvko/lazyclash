@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -218,4 +219,70 @@ func (a *App) listenersReady(ctx context.Context, m manifest, pid int) bool {
 		_ = conn.Close()
 	}
 	return true
+}
+
+// A stopped settings edit probes newly configured sockets. A start passes an
+// empty current manifest to probe every socket. For a running instance, hot apply verifies
+// the resulting sockets against the managed PID after Mihomo has rebound them.
+func checkRuntimePorts(ctx context.Context, current manifest, next RuntimeSettings, status service.Status) error {
+	owned := current.Listeners.Endpoints(current.Controller, current.Port)
+	endpoints := next.ListenerEndpoints()
+	if status.Active && next.AllowLAN && current.Listeners.ProxyListenHost() != next.ProxyListenHost() {
+		// A previous wildcard socket can overlap a nonexistent local IP. Verify
+		// the new address separately before skipping occupied, owned ports.
+		host := next.ProxyListenHost()
+		if ip := net.ParseIP(host); ip != nil && !ip.IsUnspecified() && slices.ContainsFunc(endpoints, func(ep mihomo.ListenerEndpoint) bool {
+			return !next.ExternalControlEnabled() || (ep.Address != next.controller() && ep.Address != next.HTTPSAddress)
+		}) {
+			probe, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+			if err != nil {
+				return diagnostic.New("diagnostic.settings.proxyBindLocal", "cannot bind the proxy to this local address")
+			}
+			if err := probe.Close(); err != nil {
+				return err
+			}
+		}
+	}
+	for _, endpoint := range endpoints {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !status.Active && slices.Contains(owned, endpoint) {
+			continue
+		}
+		if status.Active && slices.ContainsFunc(owned, endpoint.Conflicts) {
+			continue
+		}
+		if err := probeListener(endpoint); err != nil {
+			var occupied *occupiedListener
+			if status.Active && errors.As(err, &occupied) && redirOwnsUDPConflict(status.PID, current.Listeners, endpoint) {
+				continue
+			}
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func probeListener(endpoint mihomo.ListenerEndpoint) error {
+	var closer io.Closer
+	var err error
+	if endpoint.Network == "udp" {
+		closer, err = net.ListenPacket("udp", endpoint.Address)
+	} else {
+		closer, err = net.Listen("tcp", endpoint.Address)
+	}
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return diagnostic.New("diagnostic.settings.portPermission", "permission denied binding local %s listener %s", endpoint.Network, endpoint.Address)
+		}
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return &occupiedListener{endpoint: endpoint, err: diagnostic.New("diagnostic.settings.portInUse", "local %s port %s is unavailable (address already in use)", endpoint.Network, endpoint.Address)}
+		}
+		return diagnostic.New("diagnostic.settings.portUnavailable", "local %s port %s is unavailable; no other service was stopped", endpoint.Network, endpoint.Address)
+	}
+	if err := closer.Close(); err != nil {
+		return diagnostic.New("diagnostic.settings.probeCleanup", "port check could not release its temporary socket")
+	}
+	return nil
 }
