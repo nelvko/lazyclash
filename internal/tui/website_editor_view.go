@@ -12,7 +12,7 @@ func (m *Model) renderWebsiteEditor(base string) (string, []hitRegion) {
 	}
 	width := min(58, m.width)
 	inner := width - 2*modalPaddingX
-	e := &m.websiteEditor
+	e := &m.overview.websiteEditor
 	title := m.tr("websiteEditor.add")
 	var body dashboardBlock
 	if e.original.URL != "" {

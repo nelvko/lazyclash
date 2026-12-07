@@ -98,13 +98,13 @@ func (m *Model) acceptProfileEditor(msg profileEditorOpenedMsg) tea.Cmd {
 		return nil
 	}
 	m.resolveNotificationIssue(m.notification.operation.Key)
-	m.profileEditor = msg.state
+	m.profilesUI.editor = msg.state
 	return m.launchProfileEditor()
 }
 
 func (m *Model) launchProfileEditor() tea.Cmd {
 	ctx := m.newJob("profile.document.edit")
-	command, err := editor.Command(ctx, m.editorPreference, m.profileEditor.path)
+	command, err := editor.Command(ctx, m.editorPreference, m.profilesUI.editor.path)
 	if err != nil {
 		m.cancel()
 		m.busy, m.job = false, ""
@@ -112,7 +112,7 @@ func (m *Model) launchProfileEditor() tea.Cmd {
 		return nil
 	}
 	m.message = m.tr("profile_editor.opening")
-	request, path := m.id, m.profileEditor.path
+	request, path := m.id, m.profilesUI.editor.path
 	return tea.ExecProcess(command, func(err error) tea.Msg {
 		if err != nil {
 			return profileEditorExitedMsg{request: request, err: diagnostic.New("profile_editor.process_failed", "The editor exited with an error. Your file is available for editing or retry.")}
@@ -138,7 +138,7 @@ func (m *Model) finishProfileEditor(msg profileEditorExitedMsg) tea.Cmd {
 	if m.quitting || m.ctx.Err() != nil {
 		// A failed editor can leave a recoverable swap file even when the
 		// original bytes appear unchanged. Preserve the whole working directory.
-		if msg.err == nil && bytes.Equal(msg.edited, m.profileEditor.document.Bytes) {
+		if msg.err == nil && bytes.Equal(msg.edited, m.profilesUI.editor.document.Bytes) {
 			m.closeProfileEditor()
 		}
 		m.quitting = true
@@ -151,7 +151,7 @@ func (m *Model) finishProfileEditor(msg profileEditorExitedMsg) tea.Cmd {
 		m.failure = m.localizeError(msg.err)
 		return nil
 	}
-	state, raw := m.profileEditor, msg.edited
+	state, raw := m.profilesUI.editor, msg.edited
 	if bytes.Equal(raw, state.document.Bytes) {
 		m.closeProfileEditor()
 		return nil
@@ -168,8 +168,8 @@ func (m *Model) finishProfileEditor(msg profileEditorExitedMsg) tea.Cmd {
 
 func (m *Model) closeProfileEditor() {
 	id := m.name
-	m.profileEditor.cleanup()
-	m.profileEditor = profileEditorState{}
+	m.profilesUI.editor.cleanup()
+	m.profilesUI.editor = profileEditorState{}
 	m.form, m.name, m.failure, m.message = "", "", "", ""
 	m.focusProfileByID(id)
 }
@@ -193,7 +193,7 @@ var profileEditorActions = [...]editorRecoveryAction{
 
 func (m *Model) profileEditorAction(index int) editorRecoveryAction {
 	action := profileEditorActions[index]
-	if index == editorRecoveryClose && m.profileEditor.tempDir != "" {
+	if index == editorRecoveryClose && m.profilesUI.editor.tempDir != "" {
 		action.labelKey, action.kind = "profile_editor.discard", buttonDanger
 	}
 	return action
@@ -208,7 +208,7 @@ func (m *Model) profileEditorActivate(id string) tea.Cmd {
 		return m.launchProfileEditor()
 	case "profile-editor.retry":
 		m.newJob("profile.document.read-edit")
-		request, path := m.id, m.profileEditor.path
+		request, path := m.id, m.profilesUI.editor.path
 		m.message = m.tr("profile_editor.saving")
 		return func() tea.Msg { return readEditorOutput(request, path) }
 	case "profile-editor.close":
@@ -226,18 +226,18 @@ func (m *Model) profileEditorKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch k.String() {
 	case "tab", "right", "down":
-		m.profileEditor.action = (m.profileEditor.action + 1) % len(profileEditorActions)
+		m.profilesUI.editor.action = (m.profilesUI.editor.action + 1) % len(profileEditorActions)
 	case "shift+tab", "left", "up":
-		m.profileEditor.action = (m.profileEditor.action + len(profileEditorActions) - 1) % len(profileEditorActions)
+		m.profilesUI.editor.action = (m.profilesUI.editor.action + len(profileEditorActions) - 1) % len(profileEditorActions)
 	case "esc":
 		// Select the explicit close/discard action; a stray Escape never
 		// deletes a private working copy after an unsuccessful save.
-		m.profileEditor.action = editorRecoveryClose
+		m.profilesUI.editor.action = editorRecoveryClose
 	case "enter":
 		if len(m.targets) == 0 {
 			return nil
 		}
-		return m.profileEditorActivate(profileEditorActions[m.profileEditor.action].id)
+		return m.profileEditorActivate(profileEditorActions[m.profilesUI.editor.action].id)
 	}
 	return nil
 }
@@ -258,13 +258,13 @@ func (m *Model) renderProfileEditor(base string) (string, []hitRegion) {
 		}
 		// The path also lets the user save a copy in their editor if another
 		// interface has changed the profile and this session can no longer commit.
-		for _, line := range strings.Split(wrapText(m.tr("profile_editor.file", clean(m.profileEditor.path)), inner), "\n") {
+		for _, line := range strings.Split(wrapText(m.tr("profile_editor.file", clean(m.profilesUI.editor.path)), inner), "\n") {
 			lines = append(lines, themed(cellCrop(line, inner), muted, modalBackground, false))
 		}
 	}
 	var actions []footerButton
 	if !m.busy {
-		focusID := profileEditorActions[m.profileEditor.action].id
+		focusID := profileEditorActions[m.profilesUI.editor.action].id
 		for i := range profileEditorActions {
 			action := m.profileEditorAction(i)
 			actions = append(actions, m.modalButton(action.id, m.tr(action.labelKey), action.kind, focusID))

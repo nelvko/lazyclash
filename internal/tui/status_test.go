@@ -45,14 +45,14 @@ func TestLogFailureDoesNotInferStoppedServiceOrStartAnotherStatusWatcher(t *test
 	m.runtime.snapshot.Traffic = &controller.Traffic{Up: 12, Down: 34}
 	generation := m.runtime.generation
 	transition := m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("log stream interrupted")})
-	if transition || m.statusCancel != nil || m.busy || !m.logs.reconnecting || !m.logs.active || !m.snapshot.Service.Active || m.runtime.snapshot.Traffic.Down != 34 {
+	if transition || m.statusCancel != nil || m.busy || !m.logs.reconnecting || !m.runtime.active || !m.snapshot.Service.Active || m.runtime.snapshot.Traffic.Down != 34 {
 		t.Fatal("a source failure invented a stopped process or duplicated the central status watcher")
 	}
 	if m.syncRuntime() != nil || m.runtime.generation != generation {
 		t.Fatal("log failure replaced the shared session")
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 2, ObservedAt: time.Now(), Snapshot: app.RuntimeSnapshot{State: "stopped", Service: service.Status{State: "inactive"}}})
-	if m.snapshot.Service.Active || m.runtime.snapshot.State != "stopped" || !m.logs.active {
+	if m.snapshot.Service.Active || m.runtime.snapshot.State != "stopped" || !m.runtime.active {
 		t.Fatal("central status could not independently confirm a stopped process")
 	}
 }
@@ -83,7 +83,7 @@ func TestQuietSharedStatusUpdatesTheHeaderWithoutWaitingForLogEvents(t *testing.
 	generation := m.runtime.generation
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: time.Now(), Snapshot: app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active", PID: 4242}}})
 	m.layout()
-	if !m.snapshot.Service.Active || !m.logs.active || m.runtime.generation != generation || len(m.logs.entries) != 0 {
+	if !m.snapshot.Service.Active || !m.runtime.active || m.runtime.generation != generation || len(m.logs.entries) != 0 {
 		t.Fatal("quiet central status needed log data, replaced the session, or invented a record")
 	}
 }

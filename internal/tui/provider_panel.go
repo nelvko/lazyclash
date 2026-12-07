@@ -157,11 +157,7 @@ type providerUpdateResultMsg struct {
 }
 
 func newProviderPanelState(locale i18n.Localizer) providerPanelState {
-	search := textinput.New()
-	search.SetVirtualCursor(false)
-	search.CharLimit = 512
-	search.Placeholder = locale.T("providers.search.rules")
-	styleInput(&search, inputBackground, false)
+	search := newSearchInput(locale.T("providers.search.rules"), 512, inputBackground)
 	return providerPanelState{kind: providerRules, search: search, viewport: viewport.New(), updates: make(map[string]providerUpdate)}
 }
 
@@ -678,4 +674,12 @@ func (m *Model) providersActivate(id string) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+func (m *Model) acceptProviderTick(v providersTickMsg) tea.Cmd {
+	p := &m.providers
+	if !p.active || v.kind != p.kind || v.source != m.providerSource() || v.generation != p.generation || v.request != p.request {
+		return nil
+	}
+	return m.providersCmd()
 }

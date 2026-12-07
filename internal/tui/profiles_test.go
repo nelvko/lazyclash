@@ -99,11 +99,11 @@ func TestProfileCreateFormSubmitsRemoteMetadataAndClosesOnSuccess(t *testing.T) 
 		m.layout()
 		assertCanvas(t, m.View().Content, size[0], size[1])
 	}
-	m.profileCreate.name.SetValue("Travel")
-	m.profileCreate.description.SetValue("personal route")
-	m.profileCreate.source.SetValue("https://example.com/profile.yaml")
-	m.profileCreate.field = profileCreateSource
-	m.profileCreate.source.Focus()
+	m.profilesUI.fields.name.SetValue("Travel")
+	m.profilesUI.fields.description.SetValue("personal route")
+	m.profilesUI.fields.source.SetValue("https://example.com/profile.yaml")
+	m.profilesUI.fields.field = profileCreateSource
+	m.profilesUI.fields.source.Focus()
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
 	if got.Name != "Travel" || got.Description != "personal route" || got.Address != "https://example.com/profile.yaml" {
@@ -164,7 +164,7 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 		var cmd tea.Cmd
 		if form {
 			m.openProfileCreate()
-			m.profileCreate.source.SetValue("/tmp/work.yaml")
+			m.profilesUI.fields.source.SetValue("/tmp/work.yaml")
 			cmd = m.submitProfileCreate()
 		} else {
 			m.profilesUI.url.SetValue("/tmp/work.yaml")
@@ -319,7 +319,7 @@ func TestCanceledImportPublishesOneResultAfterReadingTheSavedProfile(t *testing.
 	m := ready(b)
 	m.page = "profiles"
 	m.openProfileCreate()
-	m.profileCreate.source.SetValue("/tmp/work.yaml")
+	m.profilesUI.fields.source.SetValue("/tmp/work.yaml")
 	cmd := m.submitProfileCreate()
 	b.snapshotErr = errors.New("snapshot read interrupted")
 	result := profileJobResult(t, cmd)
@@ -407,13 +407,13 @@ func TestProfileCreateFormRetainsDraftAfterFailure(t *testing.T) {
 	}})
 	m.page = "profiles"
 	m.activate("profiles.create")
-	m.profileCreate.name.SetValue("Travel")
-	m.profileCreate.source.SetValue("https://example.com/profile.yaml")
-	m.profileCreate.field = profileCreateSource
-	m.profileCreate.source.Focus()
+	m.profilesUI.fields.name.SetValue("Travel")
+	m.profilesUI.fields.source.SetValue("https://example.com/profile.yaml")
+	m.profilesUI.fields.field = profileCreateSource
+	m.profilesUI.fields.source.Focus()
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
-	if m.form != "profile-create" || m.profileCreate.name.Value() != "Travel" || m.profileCreate.source.Value() == "" {
+	if m.form != "profile-create" || m.profilesUI.fields.name.Value() != "Travel" || m.profilesUI.fields.source.Value() == "" {
 		t.Fatal("failed creation discarded the editable draft")
 	}
 	if len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" || !strings.Contains(m.notification.items[0].Message, "HTTP 503") {
@@ -430,7 +430,7 @@ func TestProfileCreateFormRetainsDraftAfterFailure(t *testing.T) {
 		t.Fatal("cannot focus the download result from the form", m.focus)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if len(m.notification.items) != 0 || m.form != "profile-create" || m.profileCreate.name.Value() != "Travel" {
+	if len(m.notification.items) != 0 || m.form != "profile-create" || m.profilesUI.fields.name.Value() != "Travel" {
 		t.Fatal("dismissing the error lost the draft")
 	}
 }
@@ -444,7 +444,7 @@ func TestProfileCreateFormButtonsUseModalHitTargets(t *testing.T) {
 	m.page = "profiles"
 	m.width, m.height = 120, 30
 	m.activate("profiles.create")
-	m.profileCreate.source.SetValue("https://example.com/profile.yaml")
+	m.profilesUI.fields.source.SetValue("https://example.com/profile.yaml")
 	m.layout()
 	m, cmd := click(m, findTarget(t, m, "profile-create.save"))
 	m = finishProfileJob(t, m, cmd)

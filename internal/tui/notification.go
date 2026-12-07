@@ -427,7 +427,7 @@ func (m *Model) dashboardOptions() dashboardOptions {
 			}
 		}
 	}
-	o := dashboardOptions{settingsTab: m.settingsTab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible(), BodyRange: m.page == "proxies" && m.proxiesReady() && !m.proxiesDirect() && m.hasExpandedProxyGroups()}
+	o := dashboardOptions{settingsTab: m.settings.tab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible(), BodyRange: m.page == "proxies" && m.proxiesReady() && !m.proxiesDirect() && m.hasExpandedProxyGroups()}
 	o.heldNotice = m.heldNotification()
 	o.Snapshot = m.snapshot
 	if m.page == "profiles" {
@@ -439,22 +439,22 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	}
 	o.Now = time.Now()
 	o.geoMaintenanceBusy = o.PendingOperation == geoMaintenanceID
-	if m.coreNumber.id != "" {
-		o.coreNumber = &m.coreNumber
+	if m.settings.number.id != "" {
+		o.coreNumber = &m.settings.number
 	}
-	o.SelectedGroup = cmp.Or(m.overviewGroup, m.proxies.activeGroup)
+	o.SelectedGroup = cmp.Or(m.overview.group, m.proxies.activeGroup)
 	o.LanguagePreference = m.savedLanguage
 	o.Theme, o.EffectiveTheme = m.theme, m.effectiveTheme()
 	o.StartPage = m.startPage
 	o.EditorCommand = m.editorPreference
 	o.DownloadMethod = m.wizard.cfg.Method
 	o.TrafficHistory, o.TrafficNow = m.runtime.history.points, o.Now
-	o.ipInfo = m.ipInfo
-	o.websiteTests, o.websites = m.websiteTests, m.websites
-	if m.page == "overview" && m.websiteTests.pending() {
+	o.ipInfo = m.overview.ipInfo
+	o.websiteTests, o.websites = m.overview.websiteTests, m.overview.websites
+	if m.page == "overview" && m.overview.websiteTests.pending() {
 		o.websiteSpinnerFrame = m.latencySpinner.View()
 	}
-	o.websiteDrag = m.websiteDrag
+	o.websiteDrag = m.overview.websiteDrag
 	o.Monochrome = m.monochrome()
 	if m.menu.open && m.menu.dropdown != nil {
 		o.OpenDropdown = m.menu.anchor.ID

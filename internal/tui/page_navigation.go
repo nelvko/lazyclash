@@ -47,7 +47,7 @@ func (m *Model) rememberPageView() {
 
 // Browsing changes the page while retaining ownership of the navigation keys.
 func (m *Model) browsePage(page string) {
-	m.settingsShortcut = ""
+	m.settings.shortcut = ""
 	if m.providers.open {
 		m.providersActivate("providers.back")
 	}
@@ -62,16 +62,7 @@ func (m *Model) browsePage(page string) {
 		m.rememberPageView()
 		m.blurInlineInput()
 		m.dismissMenu()
-		m.profilesUI.editing = false
-		m.profilesUI.url.Blur()
-		m.connections.editing = false
-		m.connections.search.Blur()
-		m.proxies.editing = false
-		m.proxies.search.Blur()
-		m.rules.editing = false
-		m.rules.search.Blur()
-		m.logs.editing = false
-		m.logs.search.Blur()
+		m.blurPageEditors()
 		m.stopRules()
 		m.page = page
 		m.scroll = m.pageViews[page].scroll
@@ -88,16 +79,7 @@ func (m *Model) returnToNavigation() {
 	m.providers.search.Blur()
 	m.rememberPageView()
 	m.blurInlineInput()
-	m.profilesUI.editing = false
-	m.profilesUI.url.Blur()
-	m.connections.editing = false
-	m.connections.search.Blur()
-	m.proxies.editing = false
-	m.proxies.search.Blur()
-	m.rules.editing = false
-	m.rules.search.Blur()
-	m.logs.editing = false
-	m.logs.search.Blur()
+	m.blurPageEditors()
 	m.sidebar.reveal = true
 	if dashboardGeometry(m.dashboardOptions()).sidebar {
 		m.focus = "nav." + m.page
@@ -648,8 +630,8 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 func (m *Model) requestQuit() tea.Cmd {
 	m.stopInlineVersionCheck()
 	m.dismissMenu()
-	m.ipInfo.stop()
-	m.websiteTests.clear()
+	m.overview.ipInfo.stop()
+	m.overview.websiteTests.clear()
 	m.stopProviders()
 	m.closeProxyTests()
 	m.stopRuntime()
@@ -729,4 +711,83 @@ func (m *Model) repairPageFocus() {
 	if len(list) > 0 {
 		m.focus = list[min(max(0, index), len(list)-1)].ID
 	}
+}
+
+func (m *Model) navigate(page string) {
+	m.browsePage(page)
+	m.enterContent()
+}
+
+func (m *Model) cycleFocus(delta int) {
+	if m.providers.open {
+		m.cycleProvidersFocus(delta)
+		return
+	}
+	targets := m.focusTargets()
+	if len(targets) == 0 {
+		return
+	}
+	current := -1
+	for i, r := range targets {
+		if r.ID == m.focus {
+			current = i
+			break
+		}
+	}
+	current = (current + delta + len(targets)) % len(targets)
+	previous := m.focus
+	m.focus = targets[current].ID
+	if !m.inlineInputActive() {
+		m.blurInlineInput()
+	}
+	if strings.HasPrefix(m.focus, "nav.") {
+		m.sidebar.reveal = true
+	}
+	if strings.HasPrefix(m.focus, "notification.") && !strings.HasPrefix(previous, "notification.") {
+		m.notification.restoreFocus = previous
+	}
+	if m.page == "profiles" {
+		m.focusProfileControl(m.focus)
+	}
+	if m.focus == "profiles.url" {
+		m.profilesUI.editing = true
+		m.profilesUI.url.Focus()
+	} else {
+		m.profilesUI.editing = false
+		m.profilesUI.url.Blur()
+	}
+	if strings.HasPrefix(m.focus, "connection.") {
+		m.connections.selected = strings.TrimPrefix(m.focus, "connection.")
+		m.reconcileConnections()
+	}
+	if strings.HasPrefix(m.focus, "provider.row.") {
+		m.providersActivate(m.focus)
+	}
+	if m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") {
+		for _, target := range m.contentTargets() {
+			if target.ID == m.focus {
+				m.revealBodyTarget(target)
+				break
+			}
+		}
+	}
+	if strings.HasPrefix(m.focus, "rule.") {
+		list := m.rulesList()
+		if index, found := list.positions[m.focus]; found {
+			m.focusRule(list, index)
+		}
+	}
+}
+
+func (m *Model) blurPageEditors() {
+	m.profilesUI.editing = false
+	m.profilesUI.url.Blur()
+	m.connections.editing = false
+	m.connections.search.Blur()
+	m.proxies.editing = false
+	m.proxies.search.Blur()
+	m.rules.editing = false
+	m.rules.search.Blur()
+	m.logs.editing = false
+	m.logs.search.Blur()
 }

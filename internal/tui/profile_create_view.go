@@ -25,7 +25,7 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []hitRegion) {
 	footer := m.profileFormFooter(inner)
 	bodyH := height - bodyY - len(footer.lines) - 2
 	body, overflow := m.profileFormBody(inner, bodyH)
-	m.profileCreate.scrollable = overflow
+	m.profilesUI.fields.scrollable = overflow
 	if !overflow {
 		bodyH = len(body.lines)
 	}
@@ -81,18 +81,18 @@ func (m *Model) profileFormField(field, width int) dashboardBlock {
 	if m.profileSourceReadOnly(field) {
 		options.ID, options.ClearID, options.Disabled = "", "", true
 	}
-	block.append(renderInputField(*m.profileCreate.input(field), options))
+	block.append(renderInputField(*m.profilesUI.fields.input(field), options))
 	return block
 }
 
 func (m *Model) profileFormBody(width, height int) (dashboardBlock, bool) {
 	var rows []dashboardBlock
 	for _, field := range m.profileFieldOrder() {
-		if m.profileCreate.input(field) == nil {
+		if m.profilesUI.fields.input(field) == nil {
 			break // The remaining controls live in the fixed footer.
 		}
 		row := m.profileFormField(field, width)
-		if field == profileCreateSource && m.profileCreate.field == field {
+		if field == profileCreateSource && m.profilesUI.fields.field == field {
 			row.lines = append(row.lines, m.paths.view(width, min(4, height-len(row.lines)), m.locale)...)
 		}
 		rows = append(rows, row)
@@ -118,7 +118,7 @@ func (m *Model) profileFormBody(width, height int) (dashboardBlock, bool) {
 	if total+len(rows)-1 <= height {
 		gap = 1
 	}
-	if m.profileCreate.manualScroll {
+	if m.profilesUI.fields.manualScroll {
 		active = len(rows) - 1
 	}
 	first, used := active, len(rows[active].lines)
@@ -126,9 +126,9 @@ func (m *Model) profileFormBody(width, height int) (dashboardBlock, bool) {
 		first--
 		used += len(rows[first].lines) + gap
 	}
-	if m.profileCreate.manualScroll {
+	if m.profilesUI.fields.manualScroll {
 		// Stop at the first row of the last page, even after a resize.
-		first = min(m.profileCreate.firstRow, first)
+		first = min(m.profilesUI.fields.firstRow, first)
 	}
 	var body dashboardBlock
 	visible := 0
@@ -144,7 +144,7 @@ func (m *Model) profileFormBody(width, height int) (dashboardBlock, bool) {
 		body.append(row)
 		visible++
 	}
-	m.profileCreate.firstRow, m.profileCreate.pageRows = first, visible
+	m.profilesUI.fields.firstRow, m.profilesUI.fields.pageRows = first, visible
 	return body, visible < len(rows)
 }
 

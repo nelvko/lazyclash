@@ -24,3 +24,12 @@ func (m *Model) changeStartPage(page string) tea.Cmd {
 		return startPageSavedMsg{id, page, backend.SaveStartPagePreference(ctx, page)}
 	}, m.spinner.Tick)
 }
+
+func (m *Model) finishStartPageSave(v startPageSavedMsg) {
+	if v.err != nil {
+		m.failure, m.message = m.localizeError(v.err), ""
+	} else {
+		m.startPage = v.page
+		m.message = m.tr("settings.startPageSaved")
+	}
+}

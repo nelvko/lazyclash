@@ -12,7 +12,7 @@ import (
 func settingsTooltipModel() Model {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	m.locale = i18n.New(i18n.Chinese)
-	m.page, m.settingsTab, m.focus = "settings", networkTab, "settings.tcpConcurrent"
+	m.page, m.settings.tab, m.focus = "settings", networkTab, "settings.tcpConcurrent"
 	m.width, m.height = 160, 45
 	m.layout()
 	return m
@@ -21,7 +21,7 @@ func settingsTooltipModel() Model {
 func TestFooterShortcutAppearsInSettingTooltipOnly(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := settingsTooltipModel()
-		m.locale, m.settingsTab, m.focus = i18n.New(language), accessTab, "key-hints.toggle"
+		m.locale, m.settings.tab, m.focus = i18n.New(language), accessTab, "key-hints.toggle"
 		m.layout()
 		icon := findTarget(t, m, tooltipPrefix+m.focus)
 		row := ansi.Strip(strings.Split(m.screen, "\n")[icon.Y])

@@ -38,11 +38,11 @@ func TestOverviewIPRefreshLifecycle(t *testing.T) {
 	m.navigate("settings")
 	m.syncIPInfo(false)
 	m.navigate("overview")
-	if m.syncIPInfo(false) != nil || m.ipInfo.info != info {
+	if m.syncIPInfo(false) != nil || m.overview.ipInfo.info != info {
 		t.Fatal("a brief visit to another page should keep the current observation")
 	}
 
-	m.ipInfo.checkedAt = time.Now().Add(-24 * time.Hour)
+	m.overview.ipInfo.checkedAt = time.Now().Add(-24 * time.Hour)
 	if m.syncIPInfo(false) != nil {
 		t.Fatal("an unchanged route should not poll for IP info")
 	}
@@ -54,7 +54,7 @@ func TestOverviewIPRefreshLifecycle(t *testing.T) {
 	s.Groups = []controller.Group{{Name: "PROXY", Now: "B"}}
 	m.adoptSnapshot(s)
 	current := m.syncIPInfo(false)
-	if current == nil || m.ipInfo.info.IP != "" {
+	if current == nil || m.overview.ipInfo.info.IP != "" {
 		t.Fatal("changing the selected node should replace the in-flight lookup")
 	}
 	stale := pending().(ipInfoResultMsg)
@@ -64,12 +64,12 @@ func TestOverviewIPRefreshLifecycle(t *testing.T) {
 	// A completed request may already be queued when cancellation reaches it.
 	stale.err, stale.info = nil, app.IPInfo{IP: "203.0.113.99"}
 	m.acceptIPInfo(stale)
-	if !m.ipInfo.loading || m.ipInfo.failed || m.ipInfo.info.IP != "" {
+	if !m.overview.ipInfo.loading || m.overview.ipInfo.failed || m.overview.ipInfo.info.IP != "" {
 		t.Fatal("a late result from the previous route replaced the current request")
 	}
 	lookupErr = errors.New("offline")
 	m.acceptIPInfo(current().(ipInfoResultMsg))
-	if !m.ipInfo.failed || m.syncIPInfo(false) != nil {
+	if !m.overview.ipInfo.failed || m.syncIPInfo(false) != nil {
 		t.Fatal("a failed lookup should wait for a new route or a manual retry")
 	}
 	retry := m.activate("ip.refresh")
@@ -79,20 +79,20 @@ func TestOverviewIPRefreshLifecycle(t *testing.T) {
 	m.navigate("settings")
 	m.syncIPInfo(false)
 	m.navigate("overview")
-	if m.syncIPInfo(false) != nil || !m.ipInfo.failed {
+	if m.syncIPInfo(false) != nil || !m.overview.ipInfo.failed {
 		t.Fatal("leaving during a retry should retain the last known failure")
 	}
 	lookupErr = nil
 	retry = m.activate("ip.refresh")
 	m.acceptIPInfo(retry().(ipInfoResultMsg))
 	m.acceptIPInfo(stale)
-	if m.ipInfo.info != info || m.ipInfo.failed {
+	if m.overview.ipInfo.info != info || m.overview.ipInfo.failed {
 		t.Fatal("a late response replaced the successful retry")
 	}
 
 	m.snapshot.Service.PID++
 	pending = m.syncIPInfo(false)
-	if pending == nil || m.ipInfo.info.IP != "" {
+	if pending == nil || m.overview.ipInfo.info.IP != "" {
 		t.Fatal("a restarted core inherited the previous IP")
 	}
 	m.navigate("settings")
@@ -101,7 +101,7 @@ func TestOverviewIPRefreshLifecycle(t *testing.T) {
 	}
 	m.navigate("overview")
 	m.snapshot.Service.Active = false
-	if m.syncIPInfo(true) != nil || m.ipInfo.loading || m.ipInfo.info.IP != "" {
+	if m.syncIPInfo(true) != nil || m.overview.ipInfo.loading || m.overview.ipInfo.info.IP != "" {
 		t.Fatal("a stopped core should have no exit IP or active request")
 	}
 }
@@ -138,7 +138,7 @@ func TestOverviewIPQueriesLatestObservedRouteOnReturn(t *testing.T) {
 	incomplete.APIError, incomplete.Groups = "temporarily unavailable", nil
 	m.adoptSnapshot(incomplete)
 	m.adoptSnapshot(s)
-	if m.syncIPInfo(false) != nil || m.ipInfo.info.IP == "" {
+	if m.syncIPInfo(false) != nil || m.overview.ipInfo.info.IP == "" {
 		t.Fatal("an unrelated setting or temporary control API error invalidated the exit IP")
 	}
 	m.navigate("proxies")
@@ -146,7 +146,7 @@ func TestOverviewIPQueriesLatestObservedRouteOnReturn(t *testing.T) {
 	m.adoptSnapshot(s)
 	s.Mode.Actual = "global"
 	m.adoptSnapshot(s)
-	if m.syncIPInfo(false) != nil || m.ipInfo.info.IP != "" {
+	if m.syncIPInfo(false) != nil || m.overview.ipInfo.info.IP != "" {
 		t.Fatal("route changes away from the overview must discard the old result and defer the lookup")
 	}
 	m.navigate("overview")

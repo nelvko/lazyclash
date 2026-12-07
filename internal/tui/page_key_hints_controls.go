@@ -71,7 +71,7 @@ func (m *Model) profilesContextHelp() string {
 }
 
 func (m *Model) overviewWebsiteHelp() string {
-	if d := m.websiteDrag; d.active() {
+	if d := m.overview.websiteDrag; d.active() {
 		if d.neighbor.URL != "" && d.neighbor != d.source {
 			key := "dashboard.website.dropBefore"
 			if d.after {
@@ -86,15 +86,15 @@ func (m *Model) overviewWebsiteHelp() string {
 		case "website.add", "website.viewAll":
 			return m.controlActionHelp(m.tr("dashboard." + id))
 		case "website.all":
-			if m.navigationOptions().websiteTestsAvailable() && m.websiteTests.canTestAll(m.websites) {
+			if m.navigationOptions().websiteTestsAvailable() && m.overview.websiteTests.canTestAll(m.overview.websites) {
 				return m.controlActionHelp(m.tr("dashboard.website.all"))
 			}
 			return m.tr("navigation.controls.browse")
 		}
 		if i := m.overviewWebsiteIndex(id); i >= 0 {
-			site := m.websites[i]
+			site := m.overview.websites[i]
 			if id == overviewWebsiteDragID(site) {
-				if len(m.websites) > 1 {
+				if len(m.overview.websites) > 1 {
 					return m.tr("dashboard.website.dragName") + " · " + m.tr("dashboard.website.contextMenu")
 				}
 				return m.tr("dashboard.website.contextMenu")
@@ -103,7 +103,7 @@ func (m *Model) overviewWebsiteHelp() string {
 			if !m.navigationOptions().websiteProxyAvailable() {
 				return m.controlActionHelp(m.tr("navigation.controls.menu"))
 			}
-			if m.navigationOptions().websiteTestsAvailable() && !m.websiteTests.rows[site.URL].pending() {
+			if m.navigationOptions().websiteTestsAvailable() && !m.overview.websiteTests.rows[site.URL].pending() {
 				action := "Enter " + m.tr("dashboard.website.testSite", clean(site.Name))
 				if id == m.hover {
 					action = m.tr("dashboard.website.clickTest", clean(site.Name))
@@ -121,7 +121,7 @@ func (m *Model) overviewContextHelp() string {
 		return hint
 	}
 	if m.focus == "ip.refresh" {
-		if m.busy || m.ipInfo.loading || !m.snapshotReady || !overviewProxyAvailable(m.snapshot) {
+		if m.busy || m.overview.ipInfo.loading || !m.snapshotReady || !overviewProxyAvailable(m.snapshot) {
 			return m.tr("navigation.controls.browse")
 		}
 		return m.controlActionHelp(m.tr("header.refresh"))

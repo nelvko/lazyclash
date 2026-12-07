@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -50,29 +51,46 @@ type connectionsState struct {
 	frozenVersion    string
 }
 
+func newConnectionsState(locale i18n.Localizer) connectionsState {
+	return connectionsState{search: newSearchInput(locale.T("model.connection_search"), 256, bg)}
+}
+
 func (m *Model) observeConnections(at time.Time) {
 	snapshot := m.runtime.snapshot
 	if observed := m.runtime.observed[app.RuntimeConnections]; !observed.IsZero() {
 		snapshot.ObservedAt = observed
 	}
-	generation := m.connections.history.generation
-	m.connections.history.observe(snapshot, at, 0, m.runtime.installation)
-	if generation != m.connections.history.generation {
-		clear(m.connections.closeRequests)
+	m.connections.observe(snapshot, at, m.runtime.installation)
+	m.reconcileConnections()
+}
+
+func (s *connectionsState) observe(snapshot app.RuntimeSnapshot, at time.Time, installation string) {
+	generation := s.history.generation
+	s.history.observe(snapshot, at, 0, installation)
+	if generation != s.history.generation {
+		clear(s.closeRequests)
 	}
-	if m.connections.paused {
-		stale := generation != m.connections.history.generation || snapshot.State != "ready" || snapshot.Connections == nil || m.connections.frozenPID != snapshot.Service.PID || m.connections.frozenVersion != snapshot.RunningVersion
-		if !stale && m.connections.frozen != nil {
-			stale = snapshot.Connections.UploadTotal < max(m.connections.frozen.UploadTotal, m.connections.rates.uploadTotal) || snapshot.Connections.DownloadTotal < max(m.connections.frozen.DownloadTotal, m.connections.rates.downloadTotal)
+	if s.paused {
+		stale := generation != s.history.generation || snapshot.State != "ready" || snapshot.Connections == nil || s.frozenPID != snapshot.Service.PID || s.frozenVersion != snapshot.RunningVersion
+		if !stale && s.frozen != nil {
+			stale = snapshot.Connections.UploadTotal < max(s.frozen.UploadTotal, s.rates.uploadTotal) || snapshot.Connections.DownloadTotal < max(s.frozen.DownloadTotal, s.rates.downloadTotal)
 		}
 		if stale {
-			m.connections.paused, m.connections.frozen = false, nil
-			m.connections.frozenClosed = nil
-			m.connections.frozenRates = connectionRatesState{}
+			s.paused, s.frozen = false, nil
+			s.frozenClosed = nil
+			s.frozenRates = connectionRatesState{}
 		}
 	}
-	m.connections.rates.observe(snapshot, at)
-	m.reconcileConnections()
+	s.rates.observe(snapshot, at)
+}
+
+// A fresh observation after DELETE can rearm a still-active connection.
+func (s *connectionsState) allowCloseRetry(at time.Time) {
+	for id, request := range s.closeRequests {
+		if !request.acknowledged.IsZero() && at.After(request.acknowledged) {
+			delete(s.closeRequests, id)
+		}
+	}
 }
 
 func (s *connectionsState) finishCloseRequest(result resultMsg) {

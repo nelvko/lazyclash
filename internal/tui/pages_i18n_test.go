@@ -34,7 +34,7 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 			rule := controller.Rule{Index: 0, Type: "Domain", Payload: "Active", Proxy: "Ready", Size: 0}
 			rules.rules.snapshot.Rules, rules.rules.expanded, rules.rules.selected = []controller.Rule{rule}, ruleIdentity(rule), ruleIdentity(rule)
 			logs := logsModel()
-			logs.appendLogs([]controller.LogEntry{{Level: "info", Message: "Active Ready Rule"}})
+			logs.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "Active Ready Rule"}})
 			for _, item := range []struct {
 				model        Model
 				title, value string
@@ -77,8 +77,8 @@ func TestLogRecoveryStatusLocalizesWithoutChangingCoreMessages(t *testing.T) {
 	m.snapshot.Service.State = "active"
 	m.width, m.height = 120, 45
 	raw := "Connection restored; original core message"
-	m.appendLogs([]controller.LogEntry{{Level: "info", Message: raw}})
-	m.logs.active = true
+	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: raw}})
+	m.runtime.active = true
 	m.logs.recoveryUntil = time.Now().Add(logRecoveryDuration)
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		m.locale = i18n.New(language)
@@ -88,7 +88,7 @@ func TestLogRecoveryStatusLocalizesWithoutChangingCoreMessages(t *testing.T) {
 		}
 		m.logs.search.SetValue("nonexistent")
 		body, _ = m.logsBody(112)
-		if got := ansi.Strip(body); !strings.Contains(got, m.tr("logs.recovered")) || strings.Contains(got, raw) || m.logDocument(112).matched != 0 {
+		if got := ansi.Strip(body); !strings.Contains(got, m.tr("logs.recovered")) || strings.Contains(got, raw) || m.logs.documentAtWidth(112).matched != 0 {
 			t.Fatal("recovery status entered the filtered log list or changed its count")
 		}
 		m.logs.search.Reset()

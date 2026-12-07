@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
@@ -38,5 +40,26 @@ func (m *Model) refreshLocalizedInputs() {
 	// Preserve current values, cursor, focus and task state when changing language.
 	if m.focus == "settings.language" {
 		m.scroll = 0
+	}
+}
+
+type languageSavedMsg struct {
+	id       uint64
+	language string
+	err      error
+}
+
+func (m *Model) finishLanguageSave(v languageSavedMsg) {
+	m.messageInformational = false
+	if v.err != nil {
+		m.notification.details = m.locale.Error(v.err)
+		m.failure = m.tr("language.save_failed", m.localizeError(v.err))
+		m.message = ""
+	} else {
+		m.savedLanguage = v.language
+		m.locale = i18n.New(i18n.Resolve(m.languageOverride, m.savedLanguage, os.Getenv))
+		m.message, m.failure = m.tr("language.saved"), ""
+		m.notification.operation.Context = m.tr("dashboard.language.title")
+		m.refreshLocalizedInputs()
 	}
 }

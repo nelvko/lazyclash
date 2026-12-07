@@ -335,3 +335,10 @@ func (m *Model) handleNetworkResult(v networkMsg) tea.Cmd {
 	}
 	return cmd
 }
+
+type networkMsg struct {
+	id      uint64
+	kind    string
+	release mihomo.Release
+	err     error
+}

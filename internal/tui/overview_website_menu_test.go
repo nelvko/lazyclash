@@ -33,7 +33,7 @@ func TestWebsiteListOfflineManagementWithoutTestResults(t *testing.T) {
 			}
 			m, _ = update(m, special(tea.KeyEnd))
 			m, _ = update(m, special(tea.KeyEnter))
-			if !m.menu.open || m.websiteMenu != m.websites[len(m.websites)-1] || len(m.websiteTests.running) > 0 {
+			if !m.menu.open || m.overview.websiteMenu != m.overview.websites[len(m.overview.websites)-1] || len(m.overview.websiteTests.running) > 0 {
 				t.Fatal("keyboard management failed after scrolling to the last offline website")
 			}
 		})
@@ -42,7 +42,7 @@ func TestWebsiteListOfflineManagementWithoutTestResults(t *testing.T) {
 
 func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 3)
-	site := m.websites[1]
+	site := m.overview.websites[1]
 	right := websitePointer(t, m, websiteActionID(site))
 	right.Button = tea.MouseRight
 	m, _ = update(m, tea.MouseClickMsg(right))
@@ -54,7 +54,7 @@ func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	right = websitePointer(t, m, overviewWebsiteDragID(site))
 	right.Button = tea.MouseRight
 	m, _ = update(m, tea.MouseClickMsg(right))
-	if !m.menu.open || m.websiteMenu != site || m.focus != websiteActionID(site) {
+	if !m.menu.open || m.overview.websiteMenu != site || m.focus != websiteActionID(site) {
 		t.Fatal("right-clicking the name should focus the site and open its menu")
 	}
 	var actions []string
@@ -67,32 +67,32 @@ func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, key("m"))
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.form != "website-editor" || m.websiteEditor.original != site || len(m.websiteTests.running) != 0 {
+	if m.form != "website-editor" || m.overview.websiteEditor.original != site || len(m.overview.websiteTests.running) != 0 {
 		t.Fatal("the keyboard menu should edit the focused, stopped site")
 	}
 }
 
 func TestOverviewWebsiteMenuDismissesOnStaleSelection(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 3)
-	site := m.websites[1]
+	site := m.overview.websites[1]
 	m.focus = websiteActionID(site)
 	m, _ = update(m, key("m"))
 	m, _ = update(m, special(tea.KeyDown))
 	if !m.menu.open || m.menu.items[m.menu.selected].ID != "remove" {
 		t.Fatal("Remove should follow Edit in the site menu")
 	}
-	sites := slices.Clone(m.websites)
+	sites := slices.Clone(m.overview.websites)
 	sites[0], sites[1] = sites[1], sites[0]
 	m.setWebsites(sites)
 	m.reconcileMenu()
-	if !m.menu.open || m.websiteMenu != site || m.menu.items[m.menu.selected].ID != "remove" {
+	if !m.menu.open || m.overview.websiteMenu != site || m.menu.items[m.menu.selected].ID != "remove" {
 		t.Fatal("reordering sites should preserve the selected menu action for the same site")
 	}
 	sites = slices.Clone(sites)
 	sites[0].Name = "New name"
 	m.setWebsites(sites)
 	m.reconcileMenu()
-	if m.menu.open || m.websiteMenu.URL != "" || m.form != "" {
+	if m.menu.open || m.overview.websiteMenu.URL != "" || m.form != "" {
 		t.Fatal("an externally replaced site should not keep an actionable menu")
 	}
 }
@@ -128,7 +128,7 @@ func TestOverviewWebsiteMenuRemovesSelectedSiteImmediately(t *testing.T) {
 			m, _ = update(m, key("m"))
 			m, _ = update(m, special(tea.KeyDown))
 			m, cmd := update(m, special(tea.KeyEnter))
-			if m.form != "" || m.menu.open || !m.busy || !slices.Equal(m.websites, tc.initial) {
+			if m.form != "" || m.menu.open || !m.busy || !slices.Equal(m.overview.websites, tc.initial) {
 				t.Fatal("choosing Remove should close the menu and submit the selected site without a dialog")
 			}
 			m = finishWebsiteAction(t, m, cmd)
@@ -136,8 +136,8 @@ func TestOverviewWebsiteMenuRemovesSelectedSiteImmediately(t *testing.T) {
 			if want == nil {
 				want = tc.initial
 			}
-			if calls != 1 || m.busy || m.form != "" || m.focus != tc.focus || !slices.Equal(m.websites, want) || m.websites == nil {
-				t.Fatalf("after removal got calls %d, sites %v, focus %q", calls, m.websites, m.focus)
+			if calls != 1 || m.busy || m.form != "" || m.focus != tc.focus || !slices.Equal(m.overview.websites, want) || m.overview.websites == nil {
+				t.Fatalf("after removal got calls %d, sites %v, focus %q", calls, m.overview.websites, m.focus)
 			}
 			if tc.err != nil && !slices.ContainsFunc(m.notification.items, func(item notificationItem) bool {
 				return item.Kind == "warning" && item.Message == m.localizeError(tc.err)

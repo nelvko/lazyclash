@@ -15,7 +15,7 @@ func (m *Model) tunAction(enabled bool) tea.Cmd {
 		return nil
 	}
 	if enabled {
-		m.form, m.tunFocus = "tun-confirm", "tun.cancel"
+		m.form, m.overview.tunFocus = "tun-confirm", "tun.cancel"
 		m.failure = ""
 		m.input.Blur()
 		return nil
@@ -48,13 +48,13 @@ func (m *Model) tunConfirmationKey(key tea.KeyPressMsg) tea.Cmd {
 	case "esc":
 		return m.tunConfirmationAction("tun.cancel")
 	case "tab", "shift+tab", "left", "right", "h", "l":
-		if m.tunFocus == "tun.confirm" {
-			m.tunFocus = "tun.cancel"
+		if m.overview.tunFocus == "tun.confirm" {
+			m.overview.tunFocus = "tun.cancel"
 		} else {
-			m.tunFocus = "tun.confirm"
+			m.overview.tunFocus = "tun.confirm"
 		}
 	case "enter":
-		return m.tunConfirmationAction(m.tunFocus)
+		return m.tunConfirmationAction(m.overview.tunFocus)
 	}
 	return nil
 }
@@ -71,7 +71,7 @@ func (m *Model) tunConfirmationAction(id string) tea.Cmd {
 			return nil
 		}
 	}
-	m.form, m.tunFocus = "", ""
+	m.form, m.overview.tunFocus = "", ""
 	if id == "tun.cancel" {
 		return nil
 	}
@@ -94,8 +94,8 @@ func (m *Model) renderTUNConfirmation(base string) (string, []hitRegion) {
 	}
 	lines = append(lines, "")
 	buttons := renderFooterButtons(inner,
-		m.modalButton("tun.cancel", m.tr("wizard.cancel"), buttonSecondary, m.tunFocus),
-		m.modalButton("tun.confirm", m.tr("tun.enable"), buttonDangerConfirm, m.tunFocus),
+		m.modalButton("tun.cancel", m.tr("wizard.cancel"), buttonSecondary, m.overview.tunFocus),
+		m.modalButton("tun.confirm", m.tr("tun.enable"), buttonDangerConfirm, m.overview.tunFocus),
 	)
 	height := len(lines) + len(buttons.lines) + 2
 	if height > m.modalHeight() {

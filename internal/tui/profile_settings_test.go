@@ -51,30 +51,30 @@ func TestProfileSettingsSaveTogetherAndRetainFailedEdits(t *testing.T) {
 		}}
 	m := profileInteractionsModel(b, 120, 32)
 	m = openSettingsForTest(t, m, original.ID)
-	if m.profileCreate.name.Value() != original.Name || m.profileCreate.description.Value() != original.Description || m.profileCreate.source.Value() != original.Address || m.profileCreate.userAgent.Value() != original.UserAgent {
+	if m.profilesUI.fields.name.Value() != original.Name || m.profilesUI.fields.description.Value() != original.Description || m.profilesUI.fields.source.Value() != original.Address || m.profilesUI.fields.userAgent.Value() != original.UserAgent {
 		t.Fatal("fields not prefilled")
 	}
-	m.profileCreate.userAgent.SetValue("")
+	m.profilesUI.fields.userAgent.SetValue("")
 	if !m.profileSettingsDirty() {
 		t.Fatal("clearing only the User-Agent was not detected as an edit")
 	}
-	m.profileCreate.name.SetValue("new name")
-	m.profileCreate.description.SetValue("")
+	m.profilesUI.fields.name.SetValue("new name")
+	m.profilesUI.fields.description.SetValue("")
 	m.profileCreateSetField(profileCreateSource)
 	for _, invalid := range []string{"", "https://"} {
-		m.profileCreate.source.SetValue(invalid)
+		m.profilesUI.fields.source.SetValue(invalid)
 		m, _ = update(m, special(tea.KeyEnter))
 		if m.busy || m.failure == "" || m.form != "profile-settings" || len(saved) != 0 {
 			t.Fatal("missing or malformed source escaped form validation")
 		}
 	}
-	m.profileCreate.source.SetValue("https://example.invalid/new")
+	m.profilesUI.fields.source.SetValue("https://example.invalid/new")
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
-	if m.form != "profile-settings" || m.failure == "" || m.profileCreate.source.Value() != "https://example.invalid/new" || m.profileCreate.name.Value() != "new name" {
+	if m.form != "profile-settings" || m.failure == "" || m.profilesUI.fields.source.Value() != "https://example.invalid/new" || m.profilesUI.fields.name.Value() != "new name" {
 		t.Fatal("failed save lost draft")
 	}
-	m.profileCreate.source.SetValue(original.Address)
+	m.profilesUI.fields.source.SetValue(original.Address)
 	m, _ = update(m, special(tea.KeyTab))
 	if m.focus != "profile-create.user-agent" {
 		t.Fatalf("remote settings skipped User-Agent, focus = %s", m.focus)

@@ -195,7 +195,7 @@ func (m *Model) revealBodyTarget(hit hitRegion) {
 
 func (m *Model) contextHelp() string {
 	if m.form == "website-list" && !m.menu.open {
-		if m.websiteDrag.active() || m.overviewWebsiteIndex(m.hover) >= 0 || m.hover == "" && m.overviewWebsiteIndex(m.focus) >= 0 {
+		if m.overview.websiteDrag.active() || m.overviewWebsiteIndex(m.hover) >= 0 || m.hover == "" && m.overviewWebsiteIndex(m.focus) >= 0 {
 			return m.overviewWebsiteHelp()
 		}
 		return m.tr("dashboard.website.listKeys")
@@ -209,8 +209,8 @@ func (m *Model) contextHelp() string {
 		}
 		return m.tr("websiteEditor.keys")
 	}
-	if m.coreNumber.id != "" {
-		if m.coreNumber.invalid {
+	if m.settings.number.id != "" {
+		if m.settings.number.invalid {
 			return m.tr("settings.numberInvalid")
 		}
 		return m.tr("settings.saveKeys")
@@ -229,21 +229,21 @@ func (m *Model) contextHelp() string {
 			return m.tr("navigation.hints.busy")
 		}
 		hint := m.tr("profiles.create_footer")
-		if m.profileCreate.field == profileCreateSource {
+		if m.profilesUI.fields.field == profileCreateSource {
 			if _, ok := m.paths.selectedPath(); ok {
 				hint = m.tr("profiles.create_path_keys")
-			} else if m.form == "profile-create" && strings.TrimSpace(m.profileCreate.source.Value()) != "" {
+			} else if m.form == "profile-create" && strings.TrimSpace(m.profilesUI.fields.source.Value()) != "" {
 				hint = m.tr("profiles.create_source_keys")
 			}
 		} else {
 			for _, action := range m.profileFormActions() {
-				if m.profileCreate.field == action.field {
+				if m.profilesUI.fields.field == action.field {
 					hint = m.tr("navigation.hints.form", m.tr(action.label))
 					break
 				}
 			}
 		}
-		if m.profileCreate.scrollable {
+		if m.profilesUI.fields.scrollable {
 			hint += " · " + m.tr("profiles.form_scroll")
 		}
 		return hint
@@ -278,11 +278,11 @@ func (m *Model) contextHelp() string {
 			return m.tr("websiteEditor.cancelSave")
 		}
 		close := m.profileEditorAction(editorRecoveryClose)
-		action := m.profileEditorAction(m.profileEditor.action)
+		action := m.profileEditorAction(m.profilesUI.editor.action)
 		return m.tr("navigation.hints.recovery", m.tr(action.labelKey), m.tr(close.labelKey))
 	case "tun-confirm":
 		label := "wizard.cancel"
-		if m.tunFocus == "tun.confirm" {
+		if m.overview.tunFocus == "tun.confirm" {
 			label = "tun.enable"
 		}
 		return m.tr("navigation.hints.form", m.tr(label))

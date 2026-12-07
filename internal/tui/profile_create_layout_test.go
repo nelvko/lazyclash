@@ -27,7 +27,7 @@ func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
 					m = openSettingsForTest(t, m, "Everyday")
 					title = m.tr("profile_settings.title")
 				}
-				m.profileCreate.source.SetValue("https://example.invalid/sub")
+				m.profilesUI.fields.source.SetValue("https://example.invalid/sub")
 				m.layout()
 				source := findTarget(t, m, "profile-create.source")
 				description := findTarget(t, m, "profile-create.description")
@@ -105,7 +105,7 @@ func TestProfileCreateShortWindowPlacesMatchesBelowSource(t *testing.T) {
 	m := profilesPreview(false)
 	m.width, m.height = 40, 16
 	m.openProfileCreate()
-	m.profileCreate.source.SetValue("~/sub")
+	m.profilesUI.fields.source.SetValue("~/sub")
 	m.paths = pathCompletion{active: true, index: 1, matches: []pathMatch{{label: "sub-a.yaml", path: "~/sub-a.yaml"}, {label: "sub-b.yaml", path: "~/sub-b.yaml"}}}
 	m.layout()
 	source := findTarget(t, m, "profile-create.source")
@@ -121,7 +121,7 @@ func TestProfileCreateShortWindowPlacesMatchesBelowSource(t *testing.T) {
 		}
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	if m.profileCreate.source.Value() != "~/sub-b.yaml" || m.focus != source.ID {
+	if m.profilesUI.fields.source.Value() != "~/sub-b.yaml" || m.focus != source.ID {
 		t.Fatal("Tab did not complete the visible selection into the source field")
 	}
 }

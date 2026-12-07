@@ -36,7 +36,7 @@ func TestGeoMaintenanceUsesServiceStateAndSupportsStoppingTheWait(t *testing.T) 
 			return nil
 		}
 		m := ready(b)
-		m.page, m.settingsTab, m.focus, m.width, m.height = "settings", resourcesTab, geoMaintenanceID, 150, 46
+		m.page, m.settings.tab, m.focus, m.width, m.height = "settings", resourcesTab, geoMaintenanceID, 150, 46
 		m.layout()
 		m, run := click(m, findTarget(t, m, geoMaintenanceID))
 		if !m.busy || run == nil {

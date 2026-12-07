@@ -10,7 +10,7 @@ import (
 // against current page state before applying an action or selection.
 func (m *Model) applyMenuResult(result menuResult) tea.Cmd {
 	switch {
-	case m.websiteMenu.URL != "":
+	case m.overview.websiteMenu.URL != "":
 		return m.websiteMenuResult(result)
 	case m.form == "profile-delete":
 		if result.Closed && result.Action != "" && !m.busy && !m.quitting {
@@ -56,8 +56,8 @@ func (m *Model) applyMenuResult(result menuResult) tea.Cmd {
 
 func (m *Model) reconcileMenu() {
 	switch {
-	case m.websiteMenu.URL != "":
-		if !m.menu.open || !slices.Contains(m.websites, m.websiteMenu) || !m.websiteInteractionsAvailable() {
+	case m.overview.websiteMenu.URL != "":
+		if !m.menu.open || !slices.Contains(m.overview.websites, m.overview.websiteMenu) || !m.websiteInteractionsAvailable() {
 			m.dismissWebsiteMenu()
 		}
 	case m.form == "profile-delete":
@@ -88,7 +88,7 @@ func (m *Model) reconcileMenu() {
 }
 
 func (m *Model) dismissMenu() {
-	if m.websiteMenu.URL != "" {
+	if m.overview.websiteMenu.URL != "" {
 		m.dismissWebsiteMenu()
 		return
 	}

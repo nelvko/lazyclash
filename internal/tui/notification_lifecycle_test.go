@@ -123,7 +123,7 @@ func TestSuccessfulProfileSettingsRetryResolvesCriticalFailure(t *testing.T) {
 		return nil
 	}
 	m := openSettingsForTest(t, profileInteractionsModel(b, 120, 32), original.ID)
-	m.profileCreate.name.SetValue("New name")
+	m.profilesUI.fields.name.SetValue("New name")
 	m.profileCreateSetField(profileCreateSave)
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
@@ -170,7 +170,7 @@ func TestProfileReadFailuresResolveOnlyForTheirResource(t *testing.T) {
 	read("one", "")
 	m.closeProfileCreate()
 	read("two", app.ProfileConfiguration)
-	t.Cleanup(m.profileEditor.cleanup)
+	t.Cleanup(m.profilesUI.editor.cleanup)
 	if len(m.notification.items) != 3 {
 		t.Fatalf("successful retries left their old failures: %+v", m.notification.items)
 	}

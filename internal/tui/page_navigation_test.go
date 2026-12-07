@@ -146,7 +146,7 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: s})
 			directionCleanup(t, &m)
 			m.width, m.height, m.focus = tc.width, tc.height, "network.configure"
-			m.settingsTab = resourcesTab
+			m.settings.tab = resourcesTab
 			m.revealContentFocus()
 			m.layout()
 			scroll, id := m.scroll, m.id
@@ -155,7 +155,7 @@ func TestPageNavigationNetworkSettingsRoundTrip(t *testing.T) {
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
-			if m.page != "settings" || m.focus != tc.target || m.settingsTab != resourcesTab || m.ports.open || m.id != id {
+			if m.page != "settings" || m.focus != tc.target || m.settings.tab != resourcesTab || m.ports.open || m.id != id {
 				t.Fatalf("configuration landed at %s/%s instead of %s", m.page, m.focus, tc.target)
 			}
 			if !strings.Contains(ansi.Strip(m.screen), m.tr("dashboard.overview.network")) || !hasAction(m.targets, tc.target) {

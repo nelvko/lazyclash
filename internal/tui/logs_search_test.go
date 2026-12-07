@@ -52,7 +52,7 @@ func TestLogsSearchModesCombineWithLevelAndUnicodeWords(t *testing.T) {
 			m.logs.entries = entries
 			m.logs.search.SetValue(test.query)
 			m.logs.caseSensitive, m.logs.wholeWord, m.logs.regex, m.logs.level = test.matchCase, test.word, test.regular, test.level
-			match, err := m.logMatcher()
+			match, err := m.logs.matcher()
 			if err != nil {
 				t.Fatalf("valid search failed: %v", err)
 			}
@@ -78,18 +78,18 @@ func TestLogsInvalidRegexRecoversWithoutReplacingCapture(t *testing.T) {
 			m := redesignedLogsModel(120, 32, 0)
 			defer m.stopRuntime()
 			m.locale = i18n.New(language)
-			m.appendLogs([]controller.LogEntry{{Level: "info", Message: "Needle.example"}, {Level: "error", Message: "other"}})
+			m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "Needle.example"}, {Level: "error", Message: "other"}})
 			ctx, generation := m.runtime.ctx, m.runtime.generation
 			m, _ = update(m, key("/"))
 			m = activateSearchOption(t, m, "logs.regex", special(tea.KeyEnter))
 			m, _ = update(m, key("/"))
 			m, _ = update(m, tea.PasteMsg{Content: "["})
-			if _, err := m.logMatcher(); err == nil || !m.logs.regex || len(m.logDocument(80).lines) != 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.invalid_regex")) {
+			if _, err := m.logs.matcher(); err == nil || !m.logs.regex || len(m.logs.documentAtWidth(80).lines) != 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.invalid_regex")) {
 				t.Fatal("invalid expression did not hide matches and report its error")
 			}
 			m, _ = update(m, special(tea.KeyBackspace))
 			m, _ = update(m, tea.PasteMsg{Content: "^info needle\\."})
-			if _, err := m.logMatcher(); err != nil || m.logDocument(80).matched != 1 || strings.Contains(ansi.Strip(m.screen), m.tr("logs.invalid_regex")) {
+			if _, err := m.logs.matcher(); err != nil || m.logs.documentAtWidth(80).matched != 1 || strings.Contains(ansi.Strip(m.screen), m.tr("logs.invalid_regex")) {
 				t.Fatal("correcting the expression did not restore matching events")
 			}
 			if !m.logs.editing || !m.logs.search.Focused() || len(m.logs.entries) != 2 || m.runtime.generation != generation || ctx.Err() != nil {
@@ -192,7 +192,7 @@ func TestLogsClearSearchKeepsMatchingModesAndResetFiltersClearsThem(t *testing.T
 	if m.logs.search.Value() != "" || m.logs.caseSensitive || m.logs.wholeWord || m.logs.regex || m.logs.level != 0 || m.logs.editing || m.focus != "logs.list" {
 		t.Fatal("reset filters did not clear text, level and matching modes")
 	}
-	if m.runtime.generation != generation || ctx.Err() != nil || len(m.logs.entries) != 12 || m.logDocument(80).matched != 12 {
+	if m.runtime.generation != generation || ctx.Err() != nil || len(m.logs.entries) != 12 || m.logs.documentAtWidth(80).matched != 12 {
 		t.Fatal("clearing filters changed capture or lost retained entries")
 	}
 }

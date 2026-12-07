@@ -32,7 +32,7 @@ var coreSettingsTabs = [...]string{"settings.tab.access", "settings.tab.network"
 func (m *Model) selectSettingsTab(id string) {
 	for tab, name := range coreSettingsTabs {
 		if name == id {
-			m.settingsTab, m.focus = coreSettingsTab(tab), id
+			m.settings.tab, m.focus = coreSettingsTab(tab), id
 			m.revealContentFocus()
 			return
 		}
@@ -40,11 +40,11 @@ func (m *Model) selectSettingsTab(id string) {
 }
 
 func (m *Model) settingsTabNavigation(key string) bool {
-	if m.page != "settings" || m.sidebarOpen || m.focus != coreSettingsTabs[m.settingsTab] {
+	if m.page != "settings" || m.sidebarOpen || m.focus != coreSettingsTabs[m.settings.tab] {
 		return false
 	}
 	count := len(coreSettingsTabs)
-	next := int(m.settingsTab)
+	next := int(m.settings.tab)
 	switch key {
 	case "left", "h":
 		next = (next + count - 1) % count

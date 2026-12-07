@@ -35,9 +35,9 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 		t.Fatalf("batch issued %d new requests, want 2", len(cmds))
 	}
 	m.acceptWebsiteTest(cmds[1]().(websiteTestMsg))
-	cloudflare := m.websiteTests.rows[app.DefaultWebsites()[2].URL]
+	cloudflare := m.overview.websiteTests.rows[app.DefaultWebsites()[2].URL]
 	if cloudflare.pending() || !errors.Is(cloudflare.err, context.DeadlineExceeded) ||
-		!m.websiteTests.rows[app.DefaultWebsites()[0].URL].pending() || m.activate("website.all") != nil {
+		!m.overview.websiteTests.rows[app.DefaultWebsites()[0].URL].pending() || m.activate("website.all") != nil {
 		t.Fatal("a timeout should update just its own row while the batch is running")
 	}
 	m.acceptWebsiteTest(github().(websiteTestMsg))
@@ -48,7 +48,7 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 	}
 	m.navigate("overview")
 	for _, site := range app.DefaultWebsites() {
-		row := m.websiteTests.rows[site.URL]
+		row := m.overview.websiteTests.rows[site.URL]
 		if calls[site.Name] != 1 || row.pending() {
 			t.Fatalf("%s row after batch = %+v, calls = %d", site, row, calls[site.Name])
 		}
@@ -59,7 +59,7 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 	if m.activate("website.example") != nil || m.activate(websiteActionID(app.DefaultWebsites()[2])) == nil {
 		t.Fatal("only the configured sites should accept a new test")
 	}
-	m.websiteTests.clear()
+	m.overview.websiteTests.clear()
 }
 
 func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
@@ -68,13 +68,13 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 	m.busy = false
 	m.adoptSnapshot(backend.snapshot)
 	m.width, m.height = 160, 48
-	site := m.websites[0]
+	site := m.overview.websites[0]
 	m.focus = websiteActionID(site)
 	m.layout()
 
 	initialID := m.latencySpinner.ID()
 	m, cmd := update(m, special(tea.KeyEnter))
-	defer func() { m.websiteTests.clear() }()
+	defer func() { m.overview.websiteTests.clear() }()
 	if cmd == nil || !m.latencyTestsVisible() || m.latencySpinner.ID() == initialID {
 		t.Fatal("starting a website request did not start the visible spinner")
 	}
@@ -89,7 +89,7 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 	staleTick := m.latencySpinner.Tick()
 	m, _ = update(m, key("2"))
 	m, cmd = update(m, staleTick)
-	if cmd != nil || m.latencyTestsVisible() || !m.websiteTests.rows[site.URL].pending() {
+	if cmd != nil || m.latencyTestsVisible() || !m.overview.websiteTests.rows[site.URL].pending() {
 		t.Fatal("leaving the overview should stop rendering ticks while the request continues")
 	}
 	m, _ = update(m, key("1"))
@@ -102,7 +102,7 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 		t.Fatal("an old tick advanced the restarted website spinner")
 	}
 
-	request := m.websiteTests.rows[site.URL].request
+	request := m.overview.websiteTests.rows[site.URL].request
 	m, _ = update(m, websiteTestMsg{
 		url: site.URL, request: request,
 		result: app.WebsiteTestResult{StatusCode: 200, Duration: 73 * time.Millisecond},
@@ -132,19 +132,19 @@ func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
 	s.Mode.Actual = "global"
 	m.adoptSnapshot(s)
 	canceled := old().(websiteTestMsg)
-	if !errors.Is(canceled.err, context.Canceled) || len(m.websiteTests.rows) != 0 {
+	if !errors.Is(canceled.err, context.Canceled) || len(m.overview.websiteTests.rows) != 0 {
 		t.Fatal("a route change should cancel and invalidate the previous route's tests")
 	}
 	current := m.activate(websiteActionID(app.DefaultWebsites()[1]))
 	canceled.err = nil // A completion can race with cancellation.
 	m.acceptWebsiteTest(canceled)
-	if !m.websiteTests.rows[app.DefaultWebsites()[1].URL].pending() {
+	if !m.overview.websiteTests.rows[app.DefaultWebsites()[1].URL].pending() {
 		t.Fatal("late completion replaced the newer test")
 	}
 	m.acceptWebsiteTest(current().(websiteTestMsg))
 	s.Service.PID++
 	m.adoptSnapshot(s)
-	if len(m.websiteTests.rows) != 0 {
+	if len(m.overview.websiteTests.rows) != 0 {
 		t.Fatal("a restarted process inherited website results")
 	}
 	pending := m.activate(websiteActionID(app.DefaultWebsites()[1]))
@@ -157,7 +157,7 @@ func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
 	m.adoptSnapshot(s)
 	pending = m.activate(websiteActionID(app.DefaultWebsites()[1]))
 	m.requestQuit()
-	if !errors.Is(pending().(websiteTestMsg).err, context.Canceled) || len(m.websiteTests.rows) != 0 {
+	if !errors.Is(pending().(websiteTestMsg).err, context.Canceled) || len(m.overview.websiteTests.rows) != 0 {
 		t.Fatal("quit should cancel remaining website requests")
 	}
 }
@@ -194,8 +194,8 @@ func TestOverviewWebsiteBatchRevealsResults(t *testing.T) {
 			}
 			before := m.scroll
 			m, cmd := update(m, special(tea.KeyEnter))
-			defer m.websiteTests.clear()
-			if cmd == nil || !m.websiteTests.batch || m.focus != "website.all" {
+			defer m.overview.websiteTests.clear()
+			if cmd == nil || !m.overview.websiteTests.batch || m.focus != "website.all" {
 				t.Fatalf("batch did not start with stable focus: %q", m.focus)
 			}
 			if m.tooltip.focused("website.all").ID != "" || m.tooltip.open != "" {
@@ -237,16 +237,16 @@ func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
 	m.setWebsites(sites)
 	// A newly added entry waits for an explicit test and for the canceled
 	// probe's slot. Its replacement must reject the old URL's late result.
-	if m.websiteTests.rows[removed.URL].pending() {
+	if m.overview.websiteTests.rows[removed.URL].pending() {
 		t.Fatal("re-added URL joined an already-issued batch")
 	}
-	if cmd := m.activate(websiteActionID(removed)); cmd != nil || !m.websiteTests.rows[removed.URL].queued {
+	if cmd := m.activate(websiteActionID(removed)); cmd != nil || !m.overview.websiteTests.rows[removed.URL].queued {
 		t.Fatal("a fourth probe started before the canceled request returned")
 	}
 	old := stale().(websiteTestMsg)
 	replacement := m.acceptWebsiteTest(old)
-	if replacement == nil || m.acceptWebsiteTest(old) != nil || !m.websiteTests.rows[removed.URL].pending() ||
-		m.websiteTests.rows[removed.URL].result.StatusCode != 0 {
+	if replacement == nil || m.acceptWebsiteTest(old) != nil || !m.overview.websiteTests.rows[removed.URL].pending() ||
+		m.overview.websiteTests.rows[removed.URL].result.StatusCode != 0 {
 		t.Fatal("late completion for removed URL replaced its new request")
 	}
 	running = append(running, replacement)
@@ -260,7 +260,7 @@ func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
 			running = append(running, next)
 		}
 	}
-	if m.websiteTests.batch || len(calls) != len(sites) {
+	if m.overview.websiteTests.batch || len(calls) != len(sites) {
 		t.Fatalf("unfinished batch: calls=%v", calls)
 	}
 	for _, site := range sites {
@@ -268,12 +268,12 @@ func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
 		if site == removed {
 			wantCalls++
 		}
-		if calls[site.URL] != wantCalls || m.websiteTests.rows[site.URL].result.StatusCode != 204 {
-			t.Fatalf("incorrect result for %s: %+v", site.Name, m.websiteTests.rows[site.URL])
+		if calls[site.URL] != wantCalls || m.overview.websiteTests.rows[site.URL].result.StatusCode != 204 {
+			t.Fatalf("incorrect result for %s: %+v", site.Name, m.overview.websiteTests.rows[site.URL])
 		}
 	}
 	single := m.activate(websiteActionID(sites[4]))
-	if single == nil || m.websiteTests.batch {
+	if single == nil || m.overview.websiteTests.batch {
 		t.Fatal("site named all launched a batch")
 	}
 	m.acceptWebsiteTest(single().(websiteTestMsg))
@@ -289,11 +289,11 @@ func TestWebsiteListKeepsFocusedResultVisibleAcrossResize(t *testing.T) {
 	m.focusWebsiteAt(7)
 	for _, size := range [][2]int{{40, 16}, {120, 32}, {160, 45}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		if m.form != "website-list" || m.focus != websiteActionID(m.websites[7]) || !hasAction(m.targets, m.focus) {
+		if m.form != "website-list" || m.focus != websiteActionID(m.overview.websites[7]) || !hasAction(m.targets, m.focus) {
 			t.Fatalf("resize to %v lost visible result %q", size, m.focus)
 		}
 	}
-	m.setWebsites(m.websites[:2])
+	m.setWebsites(m.overview.websites[:2])
 	m.websiteListAction("website.back")
 	m.layout()
 	if m.form != "" || m.focus != "website.add" || hasAction(m.contentTargets(), "website.viewAll") {
@@ -303,18 +303,18 @@ func TestWebsiteListKeepsFocusedResultVisibleAcrossResize(t *testing.T) {
 
 func TestWebsiteResultsFollowURLAcrossEditsAndReordering(t *testing.T) {
 	sites := app.DefaultWebsites()
-	m := Model{websites: sites}
+	m := Model{overview: overviewState{websites: sites}}
 	result := app.WebsiteTestResult{StatusCode: 200, Duration: 42 * time.Millisecond}
-	m.websiteTests.rows = map[string]websiteTestRow{sites[0].URL: {result: result}}
+	m.overview.websiteTests.rows = map[string]websiteTestRow{sites[0].URL: {result: result}}
 	moved := []app.Website{sites[1], {Name: "New name", URL: sites[0].URL}, sites[2]}
 	m.setWebsites(moved)
-	if m.websiteTests.rows[moved[1].URL].result != result {
+	if m.overview.websiteTests.rows[moved[1].URL].result != result {
 		t.Fatal("renaming or moving a site lost the result for its URL")
 	}
 	changed := slices.Clone(moved)
 	changed[1].URL = "https://example.org/"
 	m.setWebsites(changed)
-	if len(m.websiteTests.rows) != 0 {
+	if len(m.overview.websiteTests.rows) != 0 {
 		t.Fatal("editing the URL retained the old result")
 	}
 }

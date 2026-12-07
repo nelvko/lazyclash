@@ -41,8 +41,8 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 		}
 		return textinput.Model{}, "", false
 	}
-	if m.coreNumber.id != "" {
-		return m.coreNumber.input, m.coreNumber.id, true
+	if m.settings.number.id != "" {
+		return m.settings.number.input, m.settings.number.id, true
 	}
 	if m.wizard.open || m.wizard.networkOpen {
 		if input := m.wizardInput(); input != nil {
@@ -63,7 +63,7 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 	if m.form != "" {
 		if m.profileFieldsForm() {
 			if input := m.profileCreateActive(); input != nil && input.Focused() {
-				return *input, profileCreateFieldID(m.profileCreate.field), true
+				return *input, profileCreateFieldID(m.profilesUI.fields.field), true
 			}
 		} else if m.form != "tun-confirm" && m.form != "website-list" && m.input.Focused() {
 			return m.input, "import-input", true

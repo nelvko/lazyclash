@@ -153,7 +153,7 @@ func TestProfileMenuDispatchesSharedActionsByStableID(t *testing.T) {
 				}
 			case "settings":
 				m = finishProfileSettingsLoad(t, m, cmd)
-				if m.form != "profile-settings" || m.name != "p-stable-profile-id" || m.profileCreate.name.Value() != "Office display name" || len(b.calls) != 0 {
+				if m.form != "profile-settings" || m.name != "p-stable-profile-id" || m.profilesUI.fields.name.Value() != "Office display name" || len(b.calls) != 0 {
 					t.Fatal("Settings did not open the selected profile's metadata")
 				}
 			case "delete":

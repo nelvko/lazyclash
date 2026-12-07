@@ -22,7 +22,7 @@ func TestBusyLogsEndResumesDisplayWithoutReplacingTheSession(t *testing.T) {
 	m.newJob("action")
 	defer m.cancel()
 	m, _ = update(m, special(tea.KeyEnd))
-	if !m.busy || m.logs.paused || !m.logs.active || ctx.Err() != nil || m.runtime.generation != generation || m.statusCancel != nil {
+	if !m.busy || m.logs.paused || !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.statusCancel != nil {
 		t.Fatal("busy End replaced the session or failed to resume display independently")
 	}
 	m, _ = update(m, resultMsg{id: m.id, snapshot: b.snapshot, hasSnapshot: true})
@@ -46,11 +46,11 @@ func TestBusyLogResultsKeepCollectionWithoutRacingTheForegroundSnapshot(t *testi
 	defer m.cancel()
 	generation := m.runtime.generation
 	m, _ = update(m, runtimeResultMsg{generation: generation, events: []app.RuntimeEvent{{Source: app.RuntimeLogs, Instance: m.runtime.instance, ObservedAt: time.Now(), Err: errors.New("fixture connection interrupted")}}})
-	if !m.logs.active || !m.logs.reconnecting || m.statusCancel != nil {
+	if !m.runtime.active || !m.logs.reconnecting || m.statusCancel != nil {
 		t.Fatal("a background disconnect started a snapshot read during a foreground operation")
 	}
 	m, _ = update(m, runtimeResultMsg{generation: generation, events: []app.RuntimeEvent{logSessionEvent("collecting during the operation")}})
-	if len(m.logs.entries) != 1 || !m.logs.active || m.statusCancel != nil || !m.busy {
+	if len(m.logs.entries) != 1 || !m.runtime.active || m.statusCancel != nil || !m.busy {
 		t.Fatal("a background event interrupted capture or raced the foreground snapshot")
 	}
 }

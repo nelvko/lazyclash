@@ -279,7 +279,7 @@ func TestCoreSettingsTabKeyboardAndMouseNavigation(t *testing.T) {
 	m.page, m.focus, m.width, m.height = "settings", coreSettingsTabs[0], 160, 45
 	m.layout()
 	m, _ = update(m, special(tea.KeyRight))
-	if m.settingsTab != networkTab || m.focus != coreSettingsTabs[networkTab] {
+	if m.settings.tab != networkTab || m.focus != coreSettingsTabs[networkTab] {
 		t.Fatal("right arrow did not select the next tab")
 	}
 	m, _ = update(m, special(tea.KeyTab))
@@ -288,11 +288,11 @@ func TestCoreSettingsTabKeyboardAndMouseNavigation(t *testing.T) {
 	}
 	target := findTarget(t, m, coreSettingsTabs[resourcesTab])
 	m, _ = update(m, tea.MouseClickMsg{X: target.X + target.W - 1, Y: target.Y, Button: tea.MouseLeft})
-	if m.settingsTab != resourcesTab || m.focus != target.ID || hasAction(m.targets, "settings.ipv6") {
+	if m.settings.tab != resourcesTab || m.focus != target.ID || hasAction(m.targets, "settings.ipv6") {
 		t.Fatal("clicking the tab padding should select and focus the resources pane")
 	}
 	m, _ = update(m, special(tea.KeyRight))
-	if m.settingsTab != accessTab || m.hover != "" {
+	if m.settings.tab != accessTab || m.hover != "" {
 		t.Fatal("keyboard navigation should switch tabs and clear mouse hover")
 	}
 }
@@ -372,7 +372,7 @@ func TestSettingsMihomoSwitchWaitsForSavedValueAndAllowsRetry(t *testing.T) {
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.settingsTab = networkTab
+	m.settings.tab = networkTab
 	m.page, m.focus, m.width, m.height = "settings", "settings.ipv6", 160, 45
 	m.layout()
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -410,7 +410,7 @@ func TestSettingsMihomoLogMenuOffersOnlyFixedLevels(t *testing.T) {
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.settingsTab = networkTab
+	m.settings.tab = networkTab
 	m.page, m.focus, m.width, m.height = "settings", "settings.logLevel", 160, 45
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
@@ -472,9 +472,9 @@ func TestSettingsCoreSwitchesSaveMihomoValues(t *testing.T) {
 			}
 			m := ready(b)
 			directionCleanup(t, &m)
-			m.settingsTab = networkTab
+			m.settings.tab = networkTab
 			if tc.id == "settings.etagSupport" || tc.id == "settings.geoAutoUpdate" || tc.id == "settings.storeFakeIP" {
-				m.settingsTab = resourcesTab
+				m.settings.tab = resourcesTab
 			}
 			m.page, m.focus, m.width, m.height = "settings", tc.id, 160, 45
 			m.layout()
@@ -513,7 +513,7 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 			m := ready(b)
 			directionCleanup(t, &m)
 			m.locale = i18n.New(lang)
-			m.settingsTab = networkTab
+			m.settings.tab = networkTab
 			m.page, m.focus, m.width, m.height = "settings", "settings.findProcessMode", 160, 45
 			m.layout()
 			m, _ = click(m, findTarget(t, m, m.focus))
@@ -758,7 +758,7 @@ func TestSettingsPointerMotionPreservesAppearanceAndFocus(t *testing.T) {
 	checkMotion := func(name string, x, y int) {
 		t.Helper()
 		m, _ = update(m, tea.MouseMotionMsg{X: x, Y: y})
-		if strings.Split(m.screen, "\n")[y] != before[y] || m.focus != "settings.language" || m.settingsTab != accessTab {
+		if strings.Split(m.screen, "\n")[y] != before[y] || m.focus != "settings.language" || m.settings.tab != accessTab {
 			t.Errorf("pointer over %s changed the row appearance, keyboard focus or active tab", name)
 		}
 	}

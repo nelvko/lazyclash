@@ -18,6 +18,8 @@ import (
 )
 
 type profilesState struct {
+	editor            profileEditorState
+	fields            profileCreateState
 	runtimeConfig     runtimeConfigViewer
 	url               textinput.Model
 	drag              profileDragState
@@ -109,12 +111,8 @@ func newProfilesState(locales ...i18n.Localizer) profilesState {
 	if len(locales) > 0 {
 		locale = locales[0]
 	}
-	input := textinput.New()
-	input.SetVirtualCursor(false)
-	input.CharLimit = 8192
-	input.Placeholder = locale.T("profiles.url_placeholder")
-	styleInput(&input, inputBackground, false)
-	return profilesState{url: input}
+	input := newSearchInput(locale.T("profiles.url_placeholder"), 8192, inputBackground)
+	return profilesState{url: input, fields: newProfileCreateState()}
 }
 
 func (m *Model) profileURLKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -261,7 +259,7 @@ func (m *Model) reconcileProfiles() {
 			m.enterContent()
 		}
 	}
-	if m.profileSourceReadOnly(m.profileCreate.field) {
+	if m.profileSourceReadOnly(m.profilesUI.fields.field) {
 		m.profileCreateSetField(profileCreateName)
 	}
 	if m.profilesUI.importSource() == "" {
@@ -314,6 +312,12 @@ func (m *Model) profileCardClick(id string) (bool, tea.Cmd) {
 // profileAction routes interface actions into shared app use cases. It does
 // not recreate schema or active-profile validation.
 func (m *Model) profileAction(id string) (bool, tea.Cmd) {
+	if id == "page.refresh" {
+		if m.page == "profiles" && !m.busy && !m.quitting {
+			return true, m.refresh()
+		}
+		return true, nil
+	}
 	index, card := profileActionIndex(id, "profile.", len(m.profiles()))
 	if !card && !strings.HasPrefix(id, "profiles.") && !strings.HasPrefix(id, "profile.delete.") {
 		return false, nil
@@ -505,4 +509,31 @@ func (m *Model) formInputField(width int, compact bool, hover string) dashboardB
 		ClearHovered: hover == formClearID, ClearFocused: m.inputFocus == formClearID,
 		Focused: m.input.Focused(), Hovered: hover == "import-input", Invalid: m.failure != "", Disabled: m.busy || m.quitting,
 	})
+}
+
+func (m *Model) profiles() []string {
+	var p []string
+	seen := map[string]bool{"default": true}
+	for _, n := range m.snapshot.Profiles {
+		if !seen[n] {
+			p = append(p, n)
+			seen[n] = true
+		}
+	}
+	return p
+}
+
+func (m *Model) openForm() tea.Cmd {
+	if m.profilesNeedCore() {
+		m.navigate("profiles")
+		m.focus = m.profileInstallFocus()
+		return nil
+	}
+	m.form = "source"
+	m.name = ""
+	m.input.Reset()
+	m.paths.reset()
+	m.input.EchoMode = textinput.EchoNormal
+	m.input.Placeholder = m.tr("model.source_placeholder")
+	return m.focusFormInput(formInputID)
 }

@@ -64,17 +64,17 @@ func (m *Model) setWebsites(sites []app.Website) {
 	for _, site := range sites {
 		kept[site.URL] = true
 	}
-	for _, site := range m.websites {
+	for _, site := range m.overview.websites {
 		if !kept[site.URL] {
-			row := m.websiteTests.rows[site.URL]
+			row := m.overview.websiteTests.rows[site.URL]
 			if row.cancel != nil {
 				row.cancel()
 			}
-			delete(m.websiteTests.rows, site.URL)
+			delete(m.overview.websiteTests.rows, site.URL)
 		}
 	}
-	m.websites = sites
-	m.websiteTests.finishBatch()
+	m.overview.websites = sites
+	m.overview.websiteTests.finishBatch()
 }
 
 func (m *Model) websiteCardInnerWidth() int {
@@ -96,15 +96,15 @@ func (m *Model) revealWebsiteCard() {
 }
 
 func (m *Model) testWebsites(target string) tea.Cmd {
-	s := &m.websiteTests
+	s := &m.overview.websiteTests
 	if m.page != "overview" || m.busy || m.quitting || m.ctx.Err() != nil || !m.snapshotReady || m.snapshotStale ||
-		!overviewProxyAvailable(m.snapshot) || target == "website.all" && !s.canTestAll(m.websites) {
+		!overviewProxyAvailable(m.snapshot) || target == "website.all" && !s.canTestAll(m.overview.websites) {
 		return nil
 	}
 	if s.rows == nil {
 		s.rows = make(map[string]websiteTestRow)
 	}
-	for _, site := range m.websites {
+	for _, site := range m.overview.websites {
 		if (target == websiteActionID(site) || target == "website.all") && !s.rows[site.URL].pending() {
 			s.rows[site.URL] = websiteTestRow{queued: true}
 		}
@@ -119,10 +119,10 @@ func (m *Model) testWebsites(target string) tea.Cmd {
 }
 
 func (m *Model) nextWebsiteTests() tea.Cmd {
-	s := &m.websiteTests
+	s := &m.overview.websiteTests
 	backend := m.backend
 	var commands []tea.Cmd
-	for _, site := range m.websites {
+	for _, site := range m.overview.websites {
 		if len(s.running) >= maxActiveWebsiteTests {
 			break
 		}
@@ -146,7 +146,7 @@ func (m *Model) nextWebsiteTests() tea.Cmd {
 }
 
 func (m *Model) acceptWebsiteTest(msg websiteTestMsg) tea.Cmd {
-	s := &m.websiteTests
+	s := &m.overview.websiteTests
 	delete(s.running, msg.request)
 	row := s.rows[msg.url]
 	if row.cancel != nil && row.request == msg.request {

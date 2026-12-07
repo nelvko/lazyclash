@@ -9,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // One application session owns all four live sources. Pages only read this
@@ -76,9 +75,8 @@ func (m *Model) stopRuntime() {
 	if task := m.runtime.task; task != nil && task.claimed.CompareAndSwap(false, true) {
 		task.finish()
 	}
-	m.runtime.active, m.runtime.pending, m.logs.active = false, false, false
-	m.logs.live = false
-	m.logs.recoveryUntil = time.Time{}
+	m.runtime.active, m.runtime.pending = false, false
+	m.logs.stopFeed()
 }
 
 func (m *Model) syncRuntime() tea.Cmd {
@@ -104,7 +102,7 @@ func (m *Model) syncRuntime() tea.Cmd {
 	}
 	// Once started, stay subscribed even while stopped so the central owner can
 	// detect a restart. A Logs visit also gives unavailable cores a diagnostic.
-	if !m.snapshot.Installed && m.page != "logs" && !m.logs.started {
+	if !m.snapshot.Installed && m.page != "logs" && m.runtime.task == nil {
 		return nil
 	}
 	m.runtime.generation++
@@ -120,7 +118,6 @@ func (m *Model) syncRuntime() tea.Cmd {
 	m.runtime.active, m.runtime.pending = true, true
 	m.runtime.cancel, m.runtime.ctx, m.runtime.updates = cancel, ctx, updates
 	m.runtime.task, m.runtime.retryAt = task, time.Time{}
-	m.logs.started, m.logs.active = true, true
 	id, backend := m.runtime.generation, m.backend
 	run := func() tea.Msg {
 		if !task.claimed.CompareAndSwap(false, true) {
@@ -228,11 +225,7 @@ func (m *Model) acceptRuntime(msg runtimeResultMsg) tea.Cmd {
 			refresh = m.refreshCoreStatus()
 		}
 	}
-	var expiry tea.Cmd
-	if until := m.logs.recoveryUntil; !until.IsZero() && until != previousRecovery {
-		expiry = tea.Tick(time.Until(until), func(time.Time) tea.Msg { return logRecoveryExpiredMsg{until: until} })
-	}
-	return tea.Batch(waitRuntime(m.runtime.ctx, m.runtime.generation, m.runtime.updates), refresh, expiry)
+	return tea.Batch(waitRuntime(m.runtime.ctx, m.runtime.generation, m.runtime.updates), refresh, m.logs.recoveryExpiry(previousRecovery))
 }
 
 // Returns true only for a service transition that needs a full settings/profile
@@ -302,9 +295,6 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 			m.proxies.latency.obsolete = true
 		}
 		idle := current.State == "stopped" || current.State == "uninstalled"
-		if changed || idle {
-			m.logs.resetConnection()
-		}
 		if changed || current.State != "ready" {
 			*s = current
 			m.runtime.instance = event.Instance
@@ -338,11 +328,9 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		if current.State == "uninstalled" {
 			m.snapshot.Installed, m.snapshot.ConfigReady, m.snapshot.Service.Active = false, false, false
 		}
+		m.logs.observeCoreStatus(changed, idle, current.State == "ready")
 		if idle {
-			m.logs.paused, m.logs.frozen = false, nil
 			m.snapshot.Groups, m.snapshot.Proxies, m.snapshot.ProxyMembers = nil, nil, nil
-		} else if current.State != "ready" {
-			m.logs.startReconnect(nil)
 		}
 		if current.State != "ready" {
 			m.runtime.chartScale.lowSince = time.Time{}
@@ -397,25 +385,14 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		if event.Err != nil {
 			s.Connections, s.ConnectionsError, s.ConnectionsDiagnostic = nil, event.Err.Error(), event.Err
 		} else if s.Connections != nil {
-			// Once a fresh sample follows a successful DELETE, a still-active
-			// lifetime can be retried. Queued older samples cannot rearm it.
-			for id, request := range m.connections.closeRequests {
-				if !request.acknowledged.IsZero() && at.After(request.acknowledged) {
-					delete(m.connections.closeRequests, id)
-				}
-			}
+			m.connections.allowCloseRetry(at)
 		}
 		// Per-connection rates use this source's timestamp, never the most recent
 		// traffic/memory/status notification.
 		s.ObservedAt = at
 		m.observeConnections(at)
 	case app.RuntimeLogs:
-		if event.Err != nil {
-			m.logs.startReconnect(event.Err)
-		} else if event.Log != nil {
-			m.appendLogs([]controller.LogEntry{*event.Log})
-			m.logs.connected(now)
-		}
+		m.logs.observeFeed(event.Log, event.Err, now)
 	}
 	return false
 }

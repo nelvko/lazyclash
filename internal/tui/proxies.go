@@ -60,10 +60,7 @@ type proxyDirectReturn struct {
 }
 
 func newProxiesState() proxiesState {
-	search := textinput.New()
-	search.CharLimit = 512
-	search.SetVirtualCursor(false)
-	styleInput(&search, inputBackground, false)
+	search := newSearchInput("", 512, inputBackground)
 	return proxiesState{search: search, expanded: make(map[string]bool), sorts: make(map[string]string), order: make(map[string][]string)}
 }
 
@@ -1000,13 +997,13 @@ func (m *Model) syncProxies() tea.Cmd {
 	_, previousScope, _ := strings.Cut(m.proxies.source, "\x00")
 	sameScope := m.proxies.source != "" && scope == previousScope
 	if !sameScope {
-		m.overviewGroup = ""
+		m.overview.group = ""
 		if m.menu.dropdownOpen(overviewRouteGroupTarget) {
 			m.menu.dismiss()
 		}
-	} else if m.overviewGroup != "" && m.snapshot.Mode.Actual == "rule" && m.proxiesReady() && m.snapshot.Mode.Error == "" {
-		if _, _, present := m.proxyGroup(m.overviewGroup); !present {
-			m.overviewGroup = ""
+	} else if m.overview.group != "" && m.snapshot.Mode.Actual == "rule" && m.proxiesReady() && m.snapshot.Mode.Error == "" {
+		if _, _, present := m.proxyGroup(m.overview.group); !present {
+			m.overview.group = ""
 		}
 	}
 	var searchReturn *proxySearchReturn

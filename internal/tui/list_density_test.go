@@ -107,8 +107,8 @@ func TestLogsWrapLongMessagesByDefaultAndToggleWithV(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m := logsModel()
 			message := "first line\n" + strings.Repeat("中文 segment ", 12) + "context deadline exceeded"
-			m.appendLogs([]controller.LogEntry{{Level: "info", Message: "short event"}, {Level: "warn", Message: message}})
-			wrapped := ansi.Strip(strings.Join(m.logDocument(width).lines, "\n"))
+			m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "short event"}, {Level: "warn", Message: message}})
+			wrapped := ansi.Strip(strings.Join(m.logs.documentAtWidth(width).lines, "\n"))
 			if !strings.Contains(strings.Join(strings.Fields(wrapped), ""), "contextdeadlineexceeded") || strings.Contains(wrapped, "────") {
 				t.Fatalf("default wrapping clipped the error or added separator rows:\n%s", wrapped)
 			}
@@ -116,12 +116,12 @@ func TestLogsWrapLongMessagesByDefaultAndToggleWithV(t *testing.T) {
 				t.Fatal("short event did not share its timestamp row")
 			}
 			m, _ = update(m, key("v"))
-			lines := m.logDocument(width).lines
+			lines := m.logs.documentAtWidth(width).lines
 			if len(lines) != 2 || strings.Contains(strings.Join(lines, ""), "exceeded") || strings.Contains(lines[1], "\n") {
 				t.Fatalf("v did not display one cropped row per event: %q", lines)
 			}
 			m, _ = update(m, key("v"))
-			if got := ansi.Strip(strings.Join(m.logDocument(width).lines, "\n")); got != wrapped {
+			if got := ansi.Strip(strings.Join(m.logs.documentAtWidth(width).lines, "\n")); got != wrapped {
 				t.Fatalf("restoring wrapping changed the events:\n%s", got)
 			}
 		})

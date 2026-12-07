@@ -18,7 +18,7 @@ func emptyStreamModel(t *testing.T, language, page string) Model {
 	m.locale, m.page = i18n.New(language), page
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
 	m.logs = newLogsState(m.locale)
-	m.logs.active, m.logs.live = true, true
+	m.runtime.active, m.logs.live = true, true
 	return m
 }
 
@@ -112,7 +112,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 			{"filtered-empty", "logs.waiting", "", func(m *Model) { m.logs.level = 2 }},
 			{"filter", "logs.no_matches", "logs.reset-filters", func(m *Model) {
 				m.logs.level = 2
-				m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained entry"}})
+				m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained entry"}})
 			}},
 			{"reconnecting", "logs.reconnecting", "", func(m *Model) { m.logs.startReconnect(nil) }},
 			{"stopped", "logs.core_idle", "", func(m *Model) {
@@ -127,7 +127,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 			{"opening", "logs.opening", "", func(m *Model) { m.logs.live = false }},
 			{"paused-empty", "logs.display_paused", "", func(m *Model) {
 				m.pauseLogs()
-				m.appendLogs([]controller.LogEntry{{Level: "info", Message: "arrived while paused"}})
+				m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "arrived while paused"}})
 			}},
 		} {
 			t.Run(language+"/"+test.name, func(t *testing.T) {
@@ -253,11 +253,11 @@ func assertStreamEmptyCentered(t *testing.T, body string, width, suffix int) {
 
 func TestEmptyStreamRecoveryControlsPerformTheirAdvertisedActions(t *testing.T) {
 	m := emptyStreamModel(t, i18n.English, "logs")
-	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained"}})
+	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained"}})
 	m.logs.search.SetValue("missing")
 	m.logs.level = 3
 	m.logsActivate("logs.reset-filters")
-	if m.logs.search.Value() != "" || m.logs.level != 0 || m.focus != "logs.list" || len(m.logDocument(80).lines) == 0 {
+	if m.logs.search.Value() != "" || m.logs.level != 0 || m.focus != "logs.list" || len(m.logs.documentAtWidth(80).lines) == 0 {
 		t.Fatal("clear filters did not restore retained log entries")
 	}
 	m.focus = "logs.reset-filters"
@@ -329,7 +329,7 @@ func TestEmptyStreamControlsRemainUniqueAndResetScrollWhenDataReturns(t *testing
 		if m.scroll != 0 {
 			t.Fatal("empty viewport retained an old list scroll offset")
 		}
-		m.appendLogs([]controller.LogEntry{{Level: "info", Message: "new log record"}})
+		m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "new log record"}})
 		m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("new", "new.example.invalid", 0)}
 		m.reconcileConnections()
 		m.layout()

@@ -58,7 +58,7 @@ func keepAliveModel(t *testing.T, id string, active, restart bool) (Model, *keep
 	}
 	m := ready(b.fakeBackend)
 	m.backend = b
-	m.page, m.settingsTab, m.focus, m.width, m.height = "settings", networkTab, id, 160, 45
+	m.page, m.settings.tab, m.focus, m.width, m.height = "settings", networkTab, id, 160, 45
 	m.layout()
 	return m, b
 }
@@ -113,8 +113,8 @@ func TestKeepAliveRestartReviewFromSettings(t *testing.T) {
 				t.Fatal("default Enter committed or repeated the proposed setting")
 			}
 			if tc.submit == "click" {
-				if m.settingsTab != resourcesTab || m.focus != "settings.tab.resources" {
-					t.Fatalf("cancel lost the clicked tab: %v/%s", m.settingsTab, m.focus)
+				if m.settings.tab != resourcesTab || m.focus != "settings.tab.resources" {
+					t.Fatalf("cancel lost the clicked tab: %v/%s", m.settings.tab, m.focus)
 				}
 				m, _ = click(m, findTarget(t, m, "settings.tab.network"))
 			}
@@ -176,10 +176,10 @@ func TestKeepAliveUnchangedAndInvalidDraftsNeverRequestRestart(t *testing.T) {
 				t.Fatal("leaving the field initiated a write or a review")
 			}
 			if tc.invalid {
-				if !m.coreNumber.invalid || m.coreNumber.id != id || m.settingsTab != networkTab {
+				if !m.settings.number.invalid || m.settings.number.id != id || m.settings.tab != networkTab {
 					t.Fatal("invalid blur lost the draft or switched tabs")
 				}
-			} else if m.coreNumber.id != "" || m.settingsTab != resourcesTab {
+			} else if m.settings.number.id != "" || m.settings.tab != resourcesTab {
 				t.Fatal("unchanged blur blocked navigation")
 			}
 		})

@@ -26,8 +26,8 @@ func TestRulesReadOnPageEntryAndSettleWithoutPolling(t *testing.T) {
 	if request == nil || m.syncRules() != nil {
 		t.Fatal("entering Rules did not start exactly one finite read")
 	}
-	if m.acceptRules(request().(rulesResultMsg)) != nil {
-		t.Fatal("a completed rule observation scheduled background polling")
+	if !m.acceptRules(request().(rulesResultMsg)) {
+		t.Fatal("current rule observation was rejected")
 	}
 	for range 20 {
 		if m.syncRules() != nil {

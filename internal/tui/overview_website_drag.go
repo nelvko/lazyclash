@@ -16,10 +16,10 @@ type overviewWebsiteDragState struct {
 
 func (d overviewWebsiteDragState) active() bool { return d.source.URL != "" }
 
-func (m *Model) cancelOverviewWebsiteDrag() { m.websiteDrag = overviewWebsiteDragState{} }
+func (m *Model) cancelOverviewWebsiteDrag() { m.overview.websiteDrag = overviewWebsiteDragState{} }
 
 func (m *Model) overviewWebsiteDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
-	d := &m.websiteDrag
+	d := &m.overview.websiteDrag
 	p := event.Mouse()
 	if _, wheel := event.(tea.MouseWheelMsg); wheel && m.form == "website-list" {
 		return false, nil
@@ -50,10 +50,10 @@ func (m *Model) overviewWebsiteDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 		if i < 0 {
 			return false, nil
 		}
-		site := m.websites[i]
+		site := m.overview.websites[i]
 		m.tooltip.dismiss()
 		m.hover, m.focus = "", websiteActionID(site)
-		if len(m.websites) > 1 {
+		if len(m.overview.websites) > 1 {
 			d.source, d.neighbor = site, site
 		}
 		return true, nil
@@ -70,8 +70,8 @@ func (m *Model) overviewWebsiteDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 	if to < 0 {
 		return true, nil
 	}
-	d.neighbor = m.websites[to]
-	from := slices.Index(m.websites, d.source)
+	d.neighbor = m.overview.websites[to]
+	from := slices.Index(m.overview.websites, d.source)
 	if from < 0 {
 		m.cancelOverviewWebsiteDrag()
 		return true, nil
@@ -97,7 +97,7 @@ func (m *Model) websiteDragDirection(from, to int) string {
 func (m *Model) overviewWebsiteIndex(id string) int {
 	for _, prefix := range []string{overviewWebsiteDragPrefix, overviewWebsiteDropPrefix, "website.site."} {
 		if url, ok := strings.CutPrefix(id, prefix); ok {
-			return slices.IndexFunc(m.websites, func(site app.Website) bool { return site.URL == url })
+			return slices.IndexFunc(m.overview.websites, func(site app.Website) bool { return site.URL == url })
 		}
 	}
 	return -1

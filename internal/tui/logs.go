@@ -22,10 +22,9 @@ type logsState struct {
 	document                        *logDocument
 	search                          textinput.Model
 	editing, paused                 bool
-	active                          bool
 	live                            bool // The current log stream has completed its handshake.
 	err                             error
-	started, reconnecting           bool
+	reconnecting                    bool
 	recoveryUntil                   time.Time
 	frozen                          []controller.LogEntry
 	frozenFirst                     uint64
@@ -43,17 +42,13 @@ func newLogsState(locales ...i18n.Localizer) logsState {
 	if len(locales) > 0 {
 		locale = locales[0]
 	}
-	search := textinput.New()
-	search.SetVirtualCursor(false)
-	search.CharLimit = 256
-	search.Placeholder = locale.T("logs.placeholder")
-	styleInput(&search, bg, false)
+	search := newSearchInput(locale.T("logs.placeholder"), 256, bg)
 	return logsState{search: search}
 }
 
-func (m *Model) appendLogs(entries []controller.LogEntry) {
-	if m.logs.canJumpToLatest() {
-		m.logs.unread = min(retainedLogLimit, m.logs.unread+len(entries))
+func (s *logsState) appendEntries(entries []controller.LogEntry) {
+	if s.canJumpToLatest() {
+		s.unread = min(retainedLogLimit, s.unread+len(entries))
 	}
 	for _, entry := range entries {
 		// The application owns secret redaction; sanitize terminal controls again
@@ -64,12 +59,12 @@ func (m *Model) appendLogs(entries []controller.LogEntry) {
 			message = string([]rune(message)[:min(1024, len([]rune(message)))]) + "…"
 		}
 		entry.Message = message
-		m.logs.entries = append(m.logs.entries, entry)
+		s.entries = append(s.entries, entry)
 	}
-	if len(m.logs.entries) > retainedLogLimit {
-		m.logs.first += uint64(len(m.logs.entries) - retainedLogLimit)
-		copy(m.logs.entries, m.logs.entries[len(m.logs.entries)-retainedLogLimit:])
-		m.logs.entries = m.logs.entries[:retainedLogLimit]
+	if len(s.entries) > retainedLogLimit {
+		s.first += uint64(len(s.entries) - retainedLogLimit)
+		copy(s.entries, s.entries[len(s.entries)-retainedLogLimit:])
+		s.entries = s.entries[:retainedLogLimit]
 	}
 }
 
@@ -94,7 +89,7 @@ func (m *Model) canToggleLogPause() bool {
 		return true // Releasing the local display snapshot never needs a stream.
 	}
 	state, _ := m.corePageState()
-	return m.snapshotReady && state == "" && m.logs.active && m.logs.live
+	return m.snapshotReady && state == "" && m.runtime.active && m.logs.live
 }
 
 func (s *logsState) canClear() bool {
@@ -132,11 +127,11 @@ func (s *logsState) connected(now time.Time) {
 	s.live, s.reconnecting, s.err = true, false, nil
 }
 
-func (m *Model) logsDisplayEntries() ([]controller.LogEntry, uint64) {
-	if m.logs.paused {
-		return m.logs.frozen, m.logs.frozenFirst
+func (s *logsState) displayEntries() ([]controller.LogEntry, uint64) {
+	if s.paused {
+		return s.frozen, s.frozenFirst
 	}
-	return m.logs.entries, m.logs.first
+	return s.entries, s.first
 }
 
 func (m *Model) logsActivate(id string) tea.Cmd {
@@ -260,8 +255,8 @@ func (m *Model) logsKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 // reader to the tail. If the anchor expires, the oldest retained row is shown.
 func (m *Model) logsScroll(delta int) {
 	width := dashboardBodyWidth(m.dashboardOptions())
-	doc := m.logDocument(width)
-	view := m.logViewport(doc, width, m.logsCapacity(width))
+	doc := m.logs.documentAtWidth(width)
+	view := m.logs.viewportFor(doc, width, m.logsCapacity(width))
 	view.ScrollDown(max(0, min(maxLogScrollRows, delta)))
 	view.ScrollUp(max(0, min(maxLogScrollRows, -delta)))
 	if !m.logs.paused && view.AtBottom() {
@@ -285,4 +280,43 @@ func (m *Model) toggleLogFilter(id string) {
 		m.logs.regex = !m.logs.regex
 	}
 	m.resetLogsView()
+}
+
+func (s *logsState) stopFeed() {
+	s.live = false
+	s.recoveryUntil = time.Time{}
+}
+
+func (s *logsState) observeCoreStatus(changed, idle, ready bool) {
+	if changed || idle {
+		s.resetConnection()
+	}
+	if idle {
+		s.paused, s.frozen = false, nil
+	} else if !ready {
+		s.startReconnect(nil)
+	}
+}
+
+func (s *logsState) observeFeed(entry *controller.LogEntry, err error, now time.Time) {
+	if err != nil {
+		s.startReconnect(err)
+	} else if entry != nil {
+		s.appendEntries([]controller.LogEntry{*entry})
+		s.connected(now)
+	}
+}
+
+func (s *logsState) recoveryExpiry(previous time.Time) tea.Cmd {
+	until := s.recoveryUntil
+	if until.IsZero() || until == previous {
+		return nil
+	}
+	return tea.Tick(time.Until(until), func(time.Time) tea.Msg { return logRecoveryExpiredMsg{until: until} })
+}
+
+func (s *logsState) expireRecovery(msg logRecoveryExpiredMsg) {
+	if s.recoveryUntil == msg.until {
+		s.recoveryUntil = time.Time{}
+	}
 }

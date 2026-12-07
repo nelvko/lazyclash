@@ -113,7 +113,7 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 				ctx, generation := m.runtime.ctx, m.runtime.generation
 				for _, total := range []int{12, 99, 100, retainedLogLimit} {
 					for len(m.logs.entries) < total {
-						m.appendLogs([]controller.LogEntry{{Level: "info", Message: "event incoming"}})
+						m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "event incoming"}})
 					}
 					for level := range logLevelKeys {
 						for _, query := range []string{"", "event", "  "} {
@@ -138,7 +138,7 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 						}
 					}
 				}
-				if ctx.Err() != nil || m.runtime.generation != generation || !m.logs.active {
+				if ctx.Err() != nil || m.runtime.generation != generation || !m.runtime.active {
 					t.Fatal("local toolbar changes interrupted capture")
 				}
 			})

@@ -34,7 +34,7 @@ func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
 				}
 			}
 			m, _ = update(m, special(tea.KeyDown))
-			if m.menu.items[m.menu.selected].ID != "AUTO" || m.overviewGroup != "" {
+			if m.menu.items[m.menu.selected].ID != "AUTO" || m.overview.group != "" {
 				t.Fatal("browsing the menu committed a group prematurely")
 			}
 			if entry == "mouse" {
@@ -42,7 +42,7 @@ func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
-			if m.menu.open || m.focus != overviewRouteGroupTarget || m.overviewGroup != "AUTO" ||
+			if m.menu.open || m.focus != overviewRouteGroupTarget || m.overview.group != "AUTO" ||
 				m.navigationOptions().SelectedGroup != "AUTO" || !strings.Contains(m.screen, "HK 02") {
 				t.Fatal("choosing a group did not update the overview and restore focus")
 			}
@@ -52,7 +52,7 @@ func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
 			m, _ = update(m, special(tea.KeyEnter))
 			m, _ = update(m, special(tea.KeyDown))
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.menu.open || m.focus != overviewRouteGroupTarget || m.overviewGroup != "AUTO" {
+			if m.menu.open || m.focus != overviewRouteGroupTarget || m.overview.group != "AUTO" {
 				t.Fatal("cancelling the menu changed the displayed group or lost focus")
 			}
 		})
@@ -63,7 +63,7 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 45)
 	defer m.stopRuntime()
 	m.navigate("overview")
-	m.focus, m.overviewGroup = overviewRouteGroupTarget, "AUTO"
+	m.focus, m.overview.group = overviewRouteGroupTarget, "AUTO"
 	m.revealContentFocus()
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
@@ -78,7 +78,7 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 	m.snapshot.Groups = slices.Clone(m.snapshot.Groups)
 	slices.Reverse(m.snapshot.Groups)
 	refresh()
-	if !m.menu.open || m.menu.items[m.menu.selected].ID != "ChatGPT" || m.overviewGroup != "AUTO" {
+	if !m.menu.open || m.menu.items[m.menu.selected].ID != "ChatGPT" || m.overview.group != "AUTO" {
 		t.Fatal("refresh moved or committed the pending choice")
 	}
 	m.snapshot.Mode.Actual = "global"
@@ -97,13 +97,13 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	m.snapshot.Applied = "other-profile"
 	refresh()
-	if m.menu.open || m.overviewGroup != "" || m.navigationOptions().overviewRuleGroupDropdown().Value != "CHAIN" {
+	if m.menu.open || m.overview.group != "" || m.navigationOptions().overviewRuleGroupDropdown().Value != "CHAIN" {
 		t.Fatal("switching profile retained the previous profile's group or open menu")
 	}
-	m.overviewGroup = "AUTO"
+	m.overview.group = "AUTO"
 	m.snapshot.Groups = []controller.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}}
 	refresh()
-	if m.overviewGroup != "" || hasAction(m.contentTargets(), overviewRouteGroupTarget) {
+	if m.overview.group != "" || hasAction(m.contentTargets(), overviewRouteGroupTarget) {
 		t.Fatal("a removed group or a single-option selector survived the refresh")
 	}
 }
@@ -133,7 +133,7 @@ func TestOverviewRuleGroupMenuRevealsTheEndOfTheRoute(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyUp))
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.overviewGroup != "PROXY" || m.scroll != start {
+	if m.overview.group != "PROXY" || m.scroll != start {
 		t.Fatal("selecting an already visible shorter route moved the viewport")
 	}
 }
@@ -163,7 +163,7 @@ func TestOverviewRuleGroupMenuReopensAboveAVeryLongRoute(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyDown))
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.menu.open || m.overviewGroup != name(0) || !strings.Contains(m.screen, "Last endpoint") {
+	if m.menu.open || m.overview.group != name(0) || !strings.Contains(m.screen, "Last endpoint") {
 		t.Fatal("Escape did not restore the complete previously chosen route")
 	}
 }
@@ -220,7 +220,7 @@ func TestOverviewProxyLinkOpensTheDisplayedSourceGroup(t *testing.T) {
 				m, backend := proxiesModel(t, width, 32)
 				defer m.stopRuntime()
 				m.navigate("overview")
-				m.snapshot.Mode.Actual, m.overviewGroup = tc.mode, tc.selected
+				m.snapshot.Mode.Actual, m.overview.group = tc.mode, tc.selected
 				m.syncProxies()
 				// The first rule group in directory order is deliberately not PROXY.
 				m.snapshot.Groups = slices.Clone(m.snapshot.Groups)
@@ -262,7 +262,7 @@ func TestOverviewGroupContextOnlyAppliesToItsLinkWithAnObservedGroup(t *testing.
 			m.focus = "node.0.1"
 			m.layout()
 			m.navigate("overview")
-			m.overviewGroup = "ChatGPT"
+			m.overview.group = "ChatGPT"
 			if tc.entry == "shortcut" {
 				m, _ = update(m, key("2"))
 			} else {

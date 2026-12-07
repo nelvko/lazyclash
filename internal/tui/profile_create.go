@@ -66,25 +66,25 @@ func (m *Model) openProfileCreate() tea.Cmd {
 		return nil
 	}
 	m.openProfileFields("profile-create", profileCreateSource)
-	m.profileCreate.name.Placeholder = m.tr("profiles.create_name_placeholder")
+	m.profilesUI.fields.name.Placeholder = m.tr("profiles.create_name_placeholder")
 	return textinput.Blink
 }
 
 func (m *Model) openProfileFields(form string, initialField int) {
 	m.form = form
 	m.failure = ""
-	m.profileCreate = newProfileCreateState()
-	m.profileCreate.source.Placeholder = m.tr("profiles.create_source_placeholder")
-	m.profileCreate.userAgent.Placeholder = m.tr("profiles.user_agent_placeholder")
-	styleInput(&m.profileCreate.name, inputBackground, false)
-	styleInput(&m.profileCreate.description, inputBackground, false)
-	styleInput(&m.profileCreate.source, inputBackground, false)
-	styleInput(&m.profileCreate.userAgent, inputBackground, false)
+	m.profilesUI.fields = newProfileCreateState()
+	m.profilesUI.fields.source.Placeholder = m.tr("profiles.create_source_placeholder")
+	m.profilesUI.fields.userAgent.Placeholder = m.tr("profiles.user_agent_placeholder")
+	styleInput(&m.profilesUI.fields.name, inputBackground, false)
+	styleInput(&m.profilesUI.fields.description, inputBackground, false)
+	styleInput(&m.profilesUI.fields.source, inputBackground, false)
+	styleInput(&m.profilesUI.fields.userAgent, inputBackground, false)
 	m.profileCreateSetField(initialField)
 }
 
 func (m *Model) profileCreateNotice() *notificationItem {
-	if id := m.profileCreate.resultOperation; id != 0 {
+	if id := m.profilesUI.fields.resultOperation; id != 0 {
 		if i := m.notification.itemIndex(id, ""); i >= 0 {
 			return &m.notification.items[i]
 		}
@@ -101,7 +101,7 @@ func (m *Model) closeProfileCreate() {
 	m.name = ""
 	m.form = ""
 	m.failure = ""
-	m.profileCreate = profileCreateState{}
+	m.profilesUI.fields = profileCreateState{}
 	m.paths.reset()
 	m.focus = "profiles.create"
 	if settings {
@@ -110,7 +110,7 @@ func (m *Model) closeProfileCreate() {
 }
 
 func (m *Model) profileCreateActive() *textinput.Model {
-	return m.profileCreate.input(m.profileCreate.field)
+	return m.profilesUI.fields.input(m.profilesUI.fields.field)
 }
 
 func (p *profileCreateState) input(field int) *textinput.Model {
@@ -129,7 +129,7 @@ func (p *profileCreateState) input(field int) *textinput.Model {
 
 func (m *Model) profileFieldOrder() []int {
 	order := []int{profileCreateSource}
-	if m.profileCreate.remoteSource() || (m.form == "profile-create" && strings.TrimSpace(m.profileCreate.source.Value()) == "") {
+	if m.profilesUI.fields.remoteSource() || (m.form == "profile-create" && strings.TrimSpace(m.profilesUI.fields.source.Value()) == "") {
 		order = append(order, profileCreateUserAgent)
 	}
 	order = append(order, profileCreateName, profileCreateDescription)
@@ -176,7 +176,7 @@ func (m *Model) moveProfileField(delta int) {
 	var controls []control
 	for _, field := range order {
 		// The result sits immediately before the footer actions.
-		if field == profileCreateCancel && m.profileCreate.resultOperation != 0 {
+		if field == profileCreateCancel && m.profilesUI.fields.resultOperation != 0 {
 			for _, target := range m.targets {
 				if strings.HasPrefix(target.ID, "notification.") {
 					controls = append(controls, control{field, target.ID})
@@ -187,7 +187,7 @@ func (m *Model) moveProfileField(delta int) {
 	}
 	i := slices.IndexFunc(controls, func(c control) bool { return c.id == m.focus })
 	if i < 0 {
-		i = slices.IndexFunc(controls, func(c control) bool { return c.id == profileCreateFieldID(m.profileCreate.field) })
+		i = slices.IndexFunc(controls, func(c control) bool { return c.id == profileCreateFieldID(m.profilesUI.fields.field) })
 	}
 	next := controls[(i+delta+len(controls))%len(controls)]
 	m.profileCreateSetField(next.field)
@@ -201,19 +201,19 @@ func (m *Model) profileCreateSetField(field int) {
 	if m.profileSourceReadOnly(field) {
 		return
 	}
-	m.profileCreate.manualScroll = false
-	m.profileCreate.name.Blur()
-	m.profileCreate.description.Blur()
-	m.profileCreate.source.Blur()
-	m.profileCreate.userAgent.Blur()
-	m.profileCreate.field = field
+	m.profilesUI.fields.manualScroll = false
+	m.profilesUI.fields.name.Blur()
+	m.profilesUI.fields.description.Blur()
+	m.profilesUI.fields.source.Blur()
+	m.profilesUI.fields.userAgent.Blur()
+	m.profilesUI.fields.field = field
 	if input := m.profileCreateActive(); input != nil {
 		input.Focus()
 	}
 	m.paths.reset()
 	m.focus = profileCreateFieldID(field)
 	if field == profileCreateSource {
-		m.profileCreate.source.CursorEnd()
+		m.profilesUI.fields.source.CursorEnd()
 	}
 }
 
@@ -258,21 +258,21 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	switch k.String() {
 	case "pgup", "pgdown":
-		step := max(1, m.profileCreate.pageRows)
+		step := max(1, m.profilesUI.fields.pageRows)
 		if k.String() == "pgup" {
 			step = -step
 		}
-		m.profileCreate.scrollBy(step)
+		m.profilesUI.fields.scrollBy(step)
 		return true, nil
 	case "esc":
 		m.closeProfileCreate()
 		m.message = ""
 		return true, nil
 	case "tab", "shift+tab":
-		if k.String() == "tab" && m.profileCreate.field == profileCreateSource {
-			if value, ok := m.paths.selectedPath(); ok && value != strings.TrimSpace(m.profileCreate.source.Value()) {
-				m.profileCreate.source.SetValue(value)
-				m.profileCreate.source.CursorEnd()
+		if k.String() == "tab" && m.profilesUI.fields.field == profileCreateSource {
+			if value, ok := m.paths.selectedPath(); ok && value != strings.TrimSpace(m.profilesUI.fields.source.Value()) {
+				m.profilesUI.fields.source.SetValue(value)
+				m.profilesUI.fields.source.CursorEnd()
 				m.paths.reset()
 				return true, nil
 			}
@@ -284,7 +284,7 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		m.moveProfileField(delta)
 		return true, textinput.Blink
 	case "up", "down":
-		if m.profileCreate.field == profileCreateSource && m.paths.active {
+		if m.profilesUI.fields.field == profileCreateSource && m.paths.active {
 			delta := 1
 			if k.String() == "up" {
 				delta = -1
@@ -299,7 +299,7 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		m.moveProfileField(delta)
 		return true, textinput.Blink
 	case "enter":
-		switch m.profileCreate.field {
+		switch m.profilesUI.fields.field {
 		case profileSettingsDeactivate:
 			return true, m.deactivateProfileFromSettings()
 		case profileCreateCancel:
@@ -322,12 +322,12 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if input == nil {
 		return true, nil
 	}
-	m.profileCreate.manualScroll = false
+	m.profilesUI.fields.manualScroll = false
 	before := input.Value()
 	*input, cmd = input.Update(k)
 	if before != input.Value() {
 		m.failure = ""
-		if m.profileCreate.field == profileCreateSource {
+		if m.profilesUI.fields.field == profileCreateSource {
 			m.paths.reset()
 		}
 	}
@@ -335,7 +335,7 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 func (m *Model) submitProfileCreate() tea.Cmd {
-	if m.busy || m.quitting || m.profileCreate.submitting {
+	if m.busy || m.quitting || m.profilesUI.fields.submitting {
 		return nil
 	}
 	if m.form == "profile-settings" {
@@ -344,16 +344,16 @@ func (m *Model) submitProfileCreate() tea.Cmd {
 	if notice := m.profileCreateNotice(); notice != nil {
 		m.dismissNotificationID(notice.ID)
 	}
-	m.profileCreate.resultOperation = 0
+	m.profilesUI.fields.resultOperation = 0
 	if m.profilesNeedCore() {
 		m.failure = m.tr("profiles.install_required")
 		return nil
 	}
 	draft := app.ProfileDraft{
-		Name:        strings.TrimSpace(m.profileCreate.name.Value()),
-		Description: strings.TrimSpace(m.profileCreate.description.Value()),
-		Address:     strings.TrimSpace(m.profileCreate.source.Value()),
-		UserAgent:   m.profileCreate.effectiveUserAgent(),
+		Name:        strings.TrimSpace(m.profilesUI.fields.name.Value()),
+		Description: strings.TrimSpace(m.profilesUI.fields.description.Value()),
+		Address:     strings.TrimSpace(m.profilesUI.fields.source.Value()),
+		UserAgent:   m.profilesUI.fields.effectiveUserAgent(),
 	}
 	source, err := resolveLocalPath(draft.Address)
 	if err == nil {
@@ -370,7 +370,7 @@ func (m *Model) submitProfileCreate() tea.Cmd {
 	}
 	draft.Address = source
 	m.failure = ""
-	m.profileCreate.submitting = true
+	m.profilesUI.fields.submitting = true
 	return m.beginProfileImport(draft, "profile.create")
 }
 

@@ -160,7 +160,7 @@ func TestSearchControlsLogClearReturnsToInputWithoutChangingCollection(t *testin
 			if m.logs.search.Value() != "" || !m.logs.editing || !m.logs.search.Focused() || m.focus != "logs.search" {
 				t.Fatal("clearing search did not return to an editable empty input")
 			}
-			if !m.logs.active || ctx.Err() != nil || m.runtime.generation != generation || m.logs.paused != paused || len(m.logs.entries) != retained || len(m.logs.frozen) != frozen || m.logs.level != 2 || !m.logs.singleLine {
+			if !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.logs.paused != paused || len(m.logs.entries) != retained || len(m.logs.frozen) != frozen || m.logs.level != 2 || !m.logs.singleLine {
 				t.Fatal("clearing search changed collection, pause, entries or other display settings")
 			}
 		})

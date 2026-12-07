@@ -66,13 +66,13 @@ func inputForClearTest(m *Model, id string) *textinput.Model {
 	case "import-input":
 		return &m.input
 	case "profile-create.name":
-		return &m.profileCreate.name
+		return &m.profilesUI.fields.name
 	case "profile-create.description":
-		return &m.profileCreate.description
+		return &m.profilesUI.fields.description
 	case "profile-create.source":
-		return &m.profileCreate.source
+		return &m.profilesUI.fields.source
 	case "profile-create.user-agent":
-		return &m.profileCreate.userAgent
+		return &m.profilesUI.fields.userAgent
 	case "ports.mixed":
 		return &m.ports.mixed
 	case "ports.address":
@@ -109,13 +109,13 @@ func TestInputClearInvalidatesErrorsCompletionAndPlans(t *testing.T) {
 	})
 	t.Run("create", func(t *testing.T) {
 		m, id, _ := inputFieldsScenario(t, "create-source", "en")
-		m.profileCreate.name.SetValue("name")
-		m.profileCreate.description.SetValue("description")
-		m.profileCreate.source.SetValue("/tmp/profile")
+		m.profilesUI.fields.name.SetValue("name")
+		m.profilesUI.fields.description.SetValue("description")
+		m.profilesUI.fields.source.SetValue("/tmp/profile")
 		m.profileCreateSetField(profileCreateName)
 		m.failure, m.paths.active = "invalid source", true
 		m.clearInputField(id + ".clear")
-		if m.profileCreate.name.Value() != "name" || m.profileCreate.description.Value() != "description" || m.profileCreate.field != profileCreateSource || m.failure != "" || m.paths.active {
+		if m.profilesUI.fields.name.Value() != "name" || m.profilesUI.fields.description.Value() != "description" || m.profilesUI.fields.field != profileCreateSource || m.failure != "" || m.paths.active {
 			t.Fatal("clear altered another draft field or retained stale validation")
 		}
 	})

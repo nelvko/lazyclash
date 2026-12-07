@@ -31,7 +31,7 @@ func (m *Model) applyOverviewGroupChoice(result menuResult) {
 	d := m.navigationOptions().overviewRuleGroupDropdown()
 	for _, item := range d.Items {
 		if item.ID == result.Action {
-			m.overviewGroup = item.ID
+			m.overview.group = item.ID
 			m.revealOverviewGroupSelection()
 			return
 		}

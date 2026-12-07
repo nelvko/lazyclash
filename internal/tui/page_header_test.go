@@ -44,7 +44,7 @@ func headerModel(page string, width, height int) Model {
 	m.rules.received = true
 	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: sampleRules()}
 	m.logs.live = true
-	m.appendLogs([]controller.LogEntry{{Message: "Header fixture"}})
+	m.logs.appendEntries([]controller.LogEntry{{Message: "Header fixture"}})
 	m.pauseLogs()
 	m.layout()
 	return m
@@ -368,13 +368,13 @@ func TestLogsHeaderPauseResumeEndsSearchAndKeepsCapture(t *testing.T) {
 	m.logs.search.Focus()
 	m.layout()
 	m, cmd := click(m, findTarget(t, m, "logs.follow"))
-	if cmd != nil || !m.logs.active || m.logs.paused || m.logs.editing || m.logs.search.Focused() {
+	if cmd != nil || !m.runtime.active || m.logs.paused || m.logs.editing || m.logs.search.Focused() {
 		t.Fatal("Resume did not leave search and preserve the existing capture")
 	}
 	defer m.stopRuntime()
 	defer m.stopCoreStatus()
 	m, _ = click(m, findTarget(t, m, "logs.follow"))
-	if !m.logs.active || !m.logs.paused {
+	if !m.runtime.active || !m.logs.paused {
 		t.Fatal("Pause interrupted capture instead of freezing display")
 	}
 }

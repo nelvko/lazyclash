@@ -6,20 +6,20 @@ import (
 )
 
 func (m *Model) pathForm() bool {
-	return m.form == "source" || (m.profileFieldsForm() && m.profileCreate.field == profileCreateSource)
+	return m.form == "source" || (m.profileFieldsForm() && m.profilesUI.fields.field == profileCreateSource)
 }
 
 func (m *Model) pathInputValue() string {
 	if m.profileFieldsForm() {
-		return m.profileCreate.source.Value()
+		return m.profilesUI.fields.source.Value()
 	}
 	return m.input.Value()
 }
 
 func (m *Model) setPathInputValue(value string) {
 	if m.profileFieldsForm() {
-		m.profileCreate.source.SetValue(value)
-		m.profileCreate.source.CursorEnd()
+		m.profilesUI.fields.source.SetValue(value)
+		m.profilesUI.fields.source.CursorEnd()
 		return
 	}
 	m.input.SetValue(value)

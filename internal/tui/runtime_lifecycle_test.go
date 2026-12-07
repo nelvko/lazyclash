@@ -24,7 +24,7 @@ func TestRuntimeUnexpectedSessionEndInvalidatesMetricsAndRetriesWithoutSpinning(
 			sample := liveRuntime()
 			sample.ObservedAt = time.Now().Add(-time.Second)
 			m = acceptRuntimeFixture(m, sample)
-			m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained"}})
+			m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained"}})
 			ended, ok := commands[0]().(runtimeEndedMsg)
 			if !ok {
 				t.Fatal("outer backend return did not produce a session-ended message")

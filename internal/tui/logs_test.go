@@ -24,7 +24,7 @@ func logsModel() Model {
 func TestLogsRetainBoundedEventsWithFixedControlsAndScrollableHistory(t *testing.T) {
 	m := logsModel()
 	for n := 0; n < 300; n++ {
-		m.appendLogs([]controller.LogEntry{{Time: time.Unix(int64(n), 0), Level: "info", Message: fmt.Sprintf("event-%03d", n)}})
+		m.logs.appendEntries([]controller.LogEntry{{Time: time.Unix(int64(n), 0), Level: "info", Message: fmt.Sprintf("event-%03d", n)}})
 	}
 	if len(m.logs.entries) != retainedLogLimit || m.logs.entries[0].Message != "event-100" {
 		t.Fatal("log retention was unbounded or kept the oldest discarded entry")
@@ -87,7 +87,7 @@ func TestLogsStreamUsesTheSharedRuntimeAndRejectsLateMessages(t *testing.T) {
 	default:
 	}
 	m.acceptRuntime(runtimeResultMsg{generation: id, events: []app.RuntimeEvent{logSessionEvent("while paused")}})
-	if len(m.logs.entries) != 2 || len(m.logs.frozen) != 1 || !m.logs.active || ctx.Err() != nil {
+	if len(m.logs.entries) != 2 || len(m.logs.frozen) != 1 || !m.runtime.active || ctx.Err() != nil {
 		t.Fatal("paused display did not keep collecting into its independent live buffer")
 	}
 	if m.resumeLogs() != nil || m.runtime.generation != id || len(m.logs.entries) != 2 {
@@ -96,14 +96,14 @@ func TestLogsStreamUsesTheSharedRuntimeAndRejectsLateMessages(t *testing.T) {
 	m.stopRuntime()
 	waitLogSessionExit(t, done)
 	m.acceptRuntime(runtimeResultMsg{generation: id, events: []app.RuntimeEvent{logSessionEvent("late event")}})
-	if len(m.logs.entries) != 2 || m.logs.active {
+	if len(m.logs.entries) != 2 || m.runtime.active {
 		t.Fatal("late event changed a stopped shared session")
 	}
 }
 
 func TestLogsSearchDigitsAndPasteStayWithinInput(t *testing.T) {
 	m := logsModel()
-	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "q1234567 needle"}, {Level: "error", Message: "other"}})
+	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "q1234567 needle"}, {Level: "error", Message: "other"}})
 	m.logsActivate("logs.search")
 	for _, value := range []string{"q", "1", "2", "3", "4", "5", "6", "7"} {
 		m, _ = update(m, key(value))
@@ -130,7 +130,7 @@ func TestLogsFailureKeepsSharedSessionAndOtherSourcesAvailable(t *testing.T) {
 	m.acceptRuntimeEvent(logSessionEvent("observed earlier"))
 	m.runtime.snapshot.Traffic = &controller.Traffic{Up: 123, Down: 456}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("Mihomo log stream interrupted")})
-	if m.syncRuntime() != nil || !m.logs.reconnecting || !m.logs.active || !m.runtime.active || m.runtime.snapshot.Traffic.Down != 456 {
+	if m.syncRuntime() != nil || !m.logs.reconnecting || !m.runtime.active || m.runtime.snapshot.Traffic.Down != 456 {
 		t.Fatal("log failure stopped the shared session or erased another source")
 	}
 	body, _ := m.logsBody(80)
@@ -147,7 +147,7 @@ func TestLogsFailureKeepsSharedSessionAndOtherSourcesAvailable(t *testing.T) {
 
 func TestLogsResizeAndDepartureKeepTheSharedSessionAndHistory(t *testing.T) {
 	m := sessionLogsModel(t, &fakeBackend{})
-	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "kept"}})
+	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "kept"}})
 	m.syncRuntime()
 	id, ctx := m.runtime.generation, m.runtime.ctx
 	for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}, {120, 18}} {

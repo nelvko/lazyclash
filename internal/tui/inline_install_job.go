@@ -1,13 +1,17 @@
 package tui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 func (m *Model) startingInstalledCore() bool {
@@ -357,4 +361,89 @@ func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
 	d.space()
 	d.line(strings.Repeat("─", d.width), divider)
 	d.buttonGroup(actions, true)
+}
+
+type wizardMsg struct {
+	installCommitted bool
+	updateCheck      app.CoreUpdateCheck
+	upgradeResult    app.CoreUpgradeResult
+	refreshError     error
+	progress         mihomo.Progress
+	transfers        installTransfers
+	id               uint64
+	kind             string
+	release          mihomo.Release
+	plan             app.InstallPlan
+	result           app.InstallResult
+	snapshot         app.Snapshot
+	hasSnapshot      bool
+	err              error
+}
+
+type progressMsg struct {
+	id        uint64
+	progress  mihomo.Progress
+	transfers installTransfers
+}
+
+type nextProgressMsg struct {
+	progressMsg
+	ctx     context.Context
+	updates <-chan progressMsg
+}
+
+func waitProgress(ctx context.Context, updates <-chan progressMsg) tea.Cmd {
+	return func() tea.Msg {
+		select {
+		case <-ctx.Done():
+			return nil
+		case msg, ok := <-updates:
+			if !ok {
+				return nil
+			}
+			return nextProgressMsg{progressMsg: msg, ctx: ctx, updates: updates}
+		}
+	}
+}
+
+func (m *Model) advanceInstallProgress(v nextProgressMsg) tea.Cmd {
+	if v.id == m.id && m.job == "install" {
+		m.wizard.progress = v.progress
+		m.wizard.transfers = v.transfers
+		if m.wizard.readingInstallStatus() {
+			m.message = m.tr("dashboard.setup.readingStatus")
+			if m.page == "overview" && m.focus == "setup.cancel" {
+				m.focus = "content"
+			}
+		} else {
+			m.wizard.logs = append(m.wizard.logs, m.stageLabel(v.progress.Stage)+": "+clean(m.localizeDetail(v.progress.Detail)))
+			if len(m.wizard.logs) > 80 {
+				m.wizard.logs = m.wizard.logs[len(m.wizard.logs)-80:]
+			}
+		}
+		return waitProgress(v.ctx, v.updates)
+	}
+	return nil
+}
+
+func (m *Model) acceptWizardResult(v wizardMsg) tea.Cmd {
+	if v.hasSnapshot {
+		m.adoptSnapshot(v.snapshot)
+	}
+	cmd := m.handleInlineWizardResult(v)
+	if v.kind == "install" || v.kind == "upgrade" {
+		m.notification.operation.Context = m.tr("notification.install")
+		if v.kind == "upgrade" {
+			m.notification.operation.Context = m.tr("core_update.title")
+		}
+		m.notification.critical = diagnostic.RequiresAttention(v.err)
+		if !v.hasSnapshot && m.snapshotReady {
+			m.markOperationStateUnknown()
+		}
+		if m.notification.critical || m.notification.retainDialog {
+			m.notification.details = m.locale.Error(v.err)
+			m.failure = m.localizeError(v.err)
+		}
+	}
+	return cmd
 }

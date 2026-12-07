@@ -5,7 +5,7 @@ Linux 提供两种独立实例：普通用户使用 user scope，root 使用 sys
 lazyclash 的可执行程序入口位于根目录。`make build` 构建程序，`make package VERSION=dev` 生成 Linux amd64/arm64 归档和 SHA256SUMS。每个归档包含程序、当前用户安装脚本 `install.sh` 和 README。Cobra 子命令集中在 `internal/cli`。
 
 ```text
-main.go                 信号、CLI 执行与进程退出
+main.go                 调用 CLI 并返回进程退出码
 internal/
   cli/                  Cobra 命令、参数、输出与 Shell 集成入口
   tui/                  页面、布局、焦点与异步任务消息
@@ -80,6 +80,8 @@ CLI 和 TUI 通过应用用例访问 `mihomo/controller`。应用层确定可信
 systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `ExecMainStartTimestampMonotonic`。内置后端核对监护进程和内核身份，从本次启动记录取得单调时钟时间。TUI 用这两种后端提供的 `StartedAt` 在本地更新概览及内核管理页的运行时长。
 
 ## 页面与共享状态
+
+TUI 只有一个 Bubble Tea Program。根 Model 持有应用快照、运行监控、导航、焦点、尺寸和前台任务生命周期。`update.go` 分发消息，`keys.go`、`pointer.go` 和 `input_routing.go` 保持模态窗口、快捷键和编辑器的输入优先级，`view.go` 组装统一页面外框。概览、设置、订阅、代理、连接、规则、日志各自持有页面状态，在相应文件中实现快捷键、控件动作和渲染。输入框、表格、视口、进度条继续使用 Bubbles，项目内共用菜单、页签、开关、搜索栏与对话框布局。
 
 概览、日志和连接页共享实时会话。流量历史在内存中保留最近 60 秒、最多 128 点，按真实收帧时间绘图。日志保留最近 200 条脱敏记录，暂停时冻结显示快照。切页或打开弹窗后继续接收事件，实例身份变化时清理上一进程的数据。[日志](logs.md) · [连接](connections.md)
 

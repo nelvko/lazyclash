@@ -180,13 +180,13 @@ func (m *inputFieldsPTY) input() *textinput.Model {
 	case "generic-form", "masked-form":
 		return &m.model.input
 	case "create-name", "rename-form":
-		return &m.model.profileCreate.name
+		return &m.model.profilesUI.fields.name
 	case "create-description":
-		return &m.model.profileCreate.description
+		return &m.model.profilesUI.fields.description
 	case "create-source":
-		return &m.model.profileCreate.source
+		return &m.model.profilesUI.fields.source
 	case "create-user-agent":
-		return &m.model.profileCreate.userAgent
+		return &m.model.profilesUI.fields.userAgent
 	case "ports-mixed":
 		return &m.model.ports.mixed
 	case "ports-controller":

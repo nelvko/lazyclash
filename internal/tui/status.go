@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -109,14 +110,14 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 		}
 	}
 	m.observeOverviewProxy(snapshot)
-	if m.overviewRoute.observeRoute(snapshot) {
+	if m.overview.route.observeRoute(snapshot) {
 		m.clearOverviewLookups()
 	}
 	view := m.observeProxyDirectory(&snapshot)
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
-	if m.coreNumber.id != "" {
-		if _, _, editable := coreNumberSetting(m.coreNumber.id, snapshot.CoreSettings); !editable || !snapshot.Installed {
-			m.coreNumber = coreNumberEditor{}
+	if m.settings.number.id != "" {
+		if _, _, editable := coreNumberSetting(m.settings.number.id, snapshot.CoreSettings); !editable || !snapshot.Installed {
+			m.settings.number = coreNumberEditor{}
 		}
 	}
 	if view != nil {
@@ -143,5 +144,19 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	m.syncNetworkActionFocus()
 	if !m.runtime.active || !snapshot.ServiceObservedAt.IsZero() {
 		m.runtime.history.observeSnapshot(snapshot)
+	}
+}
+
+func (m *Model) acceptCoreStatus(v coreStatusMsg) {
+	if v.generation == m.statusGeneration {
+		if m.statusCancel != nil {
+			m.statusCancel()
+			m.statusCancel = nil
+		}
+		if v.err == nil {
+			m.adoptSnapshot(v.snapshot)
+		} else if !errors.Is(v.err, context.Canceled) {
+			m.snapshot.ServiceError = "Service status unavailable; refresh or check doctor"
+		}
 	}
 }

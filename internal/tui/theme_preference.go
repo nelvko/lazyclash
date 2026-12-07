@@ -40,3 +40,13 @@ func (m *Model) effectiveTheme() string {
 	}
 	return app.ThemeDark
 }
+
+func (m *Model) finishThemeSave(v themeSavedMsg) tea.Cmd {
+	if v.err != nil {
+		m.failure, m.message = m.localizeError(v.err), ""
+		return nil
+	}
+	cmd := m.applyThemePreference(v.theme)
+	m.message = m.tr("settings.themeSaved")
+	return cmd
+}

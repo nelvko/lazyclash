@@ -50,7 +50,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 	})
 	t.Run("wide right column skips disabled keepalive times", func(t *testing.T) {
 		m := model(t, 160, 45, coreSettingsTabs[accessTab])
-		m.settingsTab, m.focus = networkTab, "settings.tcpKeepAlive"
+		m.settings.tab, m.focus = networkTab, "settings.tcpKeepAlive"
 		m.snapshot.CoreSettings.DisableKeepAlive = "on"
 		m.layout()
 		m = move(t, m, key("j"), "settings.unifiedDelay")

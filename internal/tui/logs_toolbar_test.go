@@ -18,7 +18,7 @@ func logsToolbarFixture(language string, width int) Model {
 		if index%2 == 0 {
 			message = "match"
 		}
-		m.appendLogs([]controller.LogEntry{{Level: []string{"info", "warning", "error"}[index%3], Message: fmt.Sprintf("%s-%d", message, index)}})
+		m.logs.appendEntries([]controller.LogEntry{{Level: []string{"info", "warning", "error"}[index%3], Message: fmt.Sprintf("%s-%d", message, index)}})
 	}
 	m.layout()
 	return m
@@ -105,7 +105,7 @@ func TestLogsToolbarCountAndCacheGrowthKeepControlGeometry(t *testing.T) {
 							t.Fatalf("filter or cache growth moved %s: got %+v; want %+v", id, got, want)
 						}
 					}
-					if m.runtime.generation != generation || ctx.Err() != nil || !m.logs.active {
+					if m.runtime.generation != generation || ctx.Err() != nil || !m.runtime.active {
 						t.Fatal("local count or display filtering replaced capture")
 					}
 				}
@@ -113,7 +113,7 @@ func TestLogsToolbarCountAndCacheGrowthKeepControlGeometry(t *testing.T) {
 				assertStable()
 				for _, total := range []int{99, 100, retainedLogLimit} {
 					for len(m.logs.entries) < total {
-						m.appendLogs([]controller.LogEntry{{Level: "info", Message: "match incoming"}})
+						m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "match incoming"}})
 					}
 					assertStable()
 				}
@@ -134,7 +134,7 @@ func TestLogsToolbarCountUsesPausedSnapshotWhileLiveCacheGrows(t *testing.T) {
 	m.pauseLogs()
 	ctx, generation := m.runtime.ctx, m.runtime.generation
 	for len(m.logs.entries) < retainedLogLimit {
-		m.appendLogs([]controller.LogEntry{{Level: "info", Message: "match incoming"}})
+		m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "match incoming"}})
 	}
 	if got := m.logCount(); got != "12" || len(m.logs.frozen) != 12 || len(m.logs.entries) != retainedLogLimit {
 		t.Fatalf("paused total followed the growing live cache: %q", got)

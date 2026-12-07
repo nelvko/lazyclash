@@ -64,7 +64,7 @@ func (m *Model) clearInputField(id string) (bool, tea.Cmd) {
 			default:
 				return false, nil
 			}
-			if m.busy || m.quitting || m.profileCreate.submitting || m.profileSourceReadOnly(selected) {
+			if m.busy || m.quitting || m.profilesUI.fields.submitting || m.profileSourceReadOnly(selected) {
 				return true, nil
 			}
 			m.profileCreateSetField(selected)

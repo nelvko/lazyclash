@@ -110,7 +110,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
 	m.rules.active, m.rules.received = true, true
 	m.rules.snapshot = app.RuleSnapshot{State: "ready"}
-	m.logs.active, m.logs.live = true, true
+	m.runtime.active, m.logs.live = true, true
 	if c.page == "proxies" && c.state == "empty" {
 		m.snapshot.Groups = nil
 	}
@@ -119,7 +119,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 		m.rules.search.SetValue("missing")
 		m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("fixture", "fixture.example.invalid", 1)}
 		m.connections.search.SetValue("missing")
-		m.appendLogs([]controller.LogEntry{{Level: "info", Message: "fixture retained event"}})
+		m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "fixture retained event"}})
 		m.logs.search.SetValue("missing")
 		m.snapshot.Groups = []controller.Group{{Name: "Fixture group", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}}}
 	}
@@ -136,7 +136,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 	}
 	if c.state == "initial-failed" {
 		m.snapshotReady, m.busy, m.failure = false, false, "Fixture initial snapshot unavailable"
-		m.runtime.received, m.rules.received, m.logs.active = false, false, false
+		m.runtime.received, m.rules.received, m.runtime.active = false, false, false
 	}
 	if c.page == "providers" {
 		m.page = "rules"

@@ -727,3 +727,43 @@ func stageLabel(stage string) string {
 		return clean(stage)
 	}
 }
+
+func (m *Model) openManagementWizard(local bool) tea.Cmd {
+	m.wizard.inline = false
+	m.wizard.open = true
+	m.wizard.networkOpen = false
+	m.wizard.step = stepCore
+	m.wizard.err = ""
+	m.wizard.failedKind = ""
+	m.wizard.failedStage = ""
+	m.wizard.localMode = local
+	m.wizard.specific = false
+	m.wizard.reinstall = false
+	m.wizard.installRequested = false
+	m.wizard.release = mihomo.Release{}
+	m.wizard.plan = app.InstallPlan{}
+	m.wizard.directUpdate = false
+	m.wizard.updateMode, m.wizard.upgrading = false, false
+	m.wizard.updateCheck = app.CoreUpdateCheck{}
+	m.wizard.refreshError = ""
+	m.wizard.cancelling = false
+	m.wizard.scroll = 0
+	m.wizard.focus = "check-update"
+	if !m.snapshot.Installed || local {
+		m.wizard.step = stepVersion
+		m.wizard.focus = "install"
+	}
+	if local {
+		m.wizard.focus = "local"
+		m.wizard.local.Focus()
+	}
+	m.failure = ""
+	m.wizard.reveal = true
+	if local {
+		return textinput.Blink
+	}
+	if !m.snapshot.Installed {
+		return m.checkInstallVersion()
+	}
+	return nil
+}

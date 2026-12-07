@@ -124,11 +124,11 @@ func TestProfileSettingsWithoutCorePermitMetadataAndBlockSourceChanges(t *testin
 			}
 			switch field {
 			case "source":
-				m.profileCreate.source.SetValue("https://subscription.example.invalid/new")
+				m.profilesUI.fields.source.SetValue("https://subscription.example.invalid/new")
 			case "user-agent":
-				m.profileCreate.userAgent.SetValue("Fixture/2")
+				m.profilesUI.fields.userAgent.SetValue("Fixture/2")
 			case "description":
-				m.profileCreate.description.SetValue("New description")
+				m.profilesUI.fields.description.SetValue("New description")
 			}
 			m, cmd := click(m, findTarget(t, m, "profile-create.save"))
 			if field == "description" {

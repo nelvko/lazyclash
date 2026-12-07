@@ -228,12 +228,12 @@ func waitLogSessionExit(t *testing.T, done <-chan struct{}) {
 func TestLogsSessionStartsFromRunningSnapshotBeforeOpeningLogs(t *testing.T) {
 	m := New(t.Context(), &fakeBackend{}, "en")
 	defer m.stopRuntime()
-	if m.page != "overview" || m.syncRuntime() != nil || m.logs.active {
+	if m.page != "overview" || m.syncRuntime() != nil || m.runtime.active {
 		t.Fatal("an unobserved installation started background subscriptions")
 	}
 	running := app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active", PID: 4242}}
 	m, cmd := update(m, resultMsg{id: m.id, snapshot: running, hasSnapshot: true})
-	if cmd == nil || m.page != "overview" || !m.runtime.active || !m.logs.active || !m.logs.started || m.runtime.ctx == nil {
+	if cmd == nil || m.page != "overview" || !m.runtime.active || m.runtime.task == nil || m.runtime.ctx == nil {
 		t.Fatal("the first running snapshot did not start shared collection from Overview")
 	}
 	ctx, generation := m.runtime.ctx, m.runtime.generation
@@ -244,7 +244,7 @@ func TestLogsSessionStartsFromRunningSnapshotBeforeOpeningLogs(t *testing.T) {
 
 	unavailable := sessionLogsModel(t, &fakeBackend{})
 	unavailable.snapshot.Installed = false
-	if unavailable.syncRuntime() == nil || !unavailable.logs.active {
+	if unavailable.syncRuntime() == nil || !unavailable.runtime.active {
 		t.Fatal("opening Logs did not start a diagnostic session for an unavailable core")
 	}
 }
@@ -283,7 +283,7 @@ func TestLogsSessionKeepsCollectingAcrossNavigationOverlaysAndOrdinaryJobs(t *te
 	}
 	for index, stage := range stages {
 		stage.act()
-		if m.syncRuntime() != nil || !m.logs.active || m.runtime.ctx != ctx || ctx.Err() != nil || m.runtime.generation != generation {
+		if m.syncRuntime() != nil || !m.runtime.active || m.runtime.ctx != ctx || ctx.Err() != nil || m.runtime.generation != generation {
 			t.Fatalf("%s interrupted or replaced shared session collection", stage.name)
 		}
 		message := fmt.Sprintf("off-page event %d", index)
@@ -306,20 +306,20 @@ func TestLogsSessionPauseFreezesIndependentHistoryWhileLiveCacheRemainsBounded(t
 	primeLogRuntime(m)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
 	for index := 0; index < retainedLogLimit; index++ {
-		m.appendLogs([]controller.LogEntry{{Level: "info", Message: fmt.Sprintf("before-%03d", index)}})
+		m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: fmt.Sprintf("before-%03d", index)}})
 	}
 	m.pauseLogs()
-	frozen := strings.Join(m.logDocument(90).lines, "\n")
+	frozen := strings.Join(m.logs.documentAtWidth(90).lines, "\n")
 	for index := 0; index < retainedLogLimit+50; index++ {
 		m.acceptRuntimeEvent(logSessionEvent(fmt.Sprintf("after-%03d", index)))
 	}
-	if got := strings.Join(m.logDocument(90).lines, "\n"); got != frozen {
+	if got := strings.Join(m.logs.documentAtWidth(90).lines, "\n"); got != frozen {
 		t.Fatal("live-cache eviction overwrote the paused display snapshot")
 	}
 	if len(m.logs.entries) != retainedLogLimit || len(m.logs.frozen) != retainedLogLimit || m.logs.entries[0].Message != "after-050" || m.logs.frozen[0].Message != "before-000" {
 		t.Fatal("pause retained unbounded storage or shared the mutable live-cache slice")
 	}
-	if !m.logs.active || ctx.Err() != nil || m.runtime.ctx != ctx || m.runtime.generation != generation || m.logs.unread != retainedLogLimit {
+	if !m.runtime.active || ctx.Err() != nil || m.runtime.ctx != ctx || m.runtime.generation != generation || m.logs.unread != retainedLogLimit {
 		t.Fatal("pausing display interrupted collection or lost its bounded new-event count")
 	}
 	if cmd := m.resumeLogs(); cmd != nil || m.logs.paused || m.logs.frozen != nil || m.logs.holding || m.logs.unread != 0 || m.runtime.generation != generation {
@@ -341,11 +341,11 @@ func TestLogsSessionSourceFailureAndRecoveryLeaveTheSharedGenerationIntact(t *te
 	primeLogRuntime(m)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("fixture stream disconnected")})
-	if !m.logs.active || !m.logs.reconnecting || m.logs.err == nil || ctx.Err() != nil || m.syncRuntime() != nil {
+	if !m.runtime.active || !m.logs.reconnecting || m.logs.err == nil || ctx.Err() != nil || m.syncRuntime() != nil {
 		t.Fatal("a disconnected log source lost the shared session or started a duplicate session")
 	}
 	m.acceptRuntimeEvent(logSessionEvent("restored event"))
-	if !m.logs.active || m.logs.reconnecting || m.logs.err != nil || m.runtime.generation != generation || m.runtime.ctx != ctx {
+	if !m.runtime.active || m.logs.reconnecting || m.logs.err != nil || m.runtime.generation != generation || m.runtime.ctx != ctx {
 		t.Fatal("source recovery replaced the shared session")
 	}
 	body, _ := m.logsBody(80)
@@ -369,7 +369,7 @@ func TestLogsQuietHandshakeRecoversWithoutInventingAnEvent(t *testing.T) {
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("fixture stream disconnected")})
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Connected: true})
-	if m.logs.err != nil || m.logs.reconnecting || !m.logs.active || len(m.logs.entries) != 0 || m.runtime.generation != generation {
+	if m.logs.err != nil || m.logs.reconnecting || !m.runtime.active || len(m.logs.entries) != 0 || m.runtime.generation != generation {
 		t.Fatal("quiet successful handshake waited for a log event, invented one, or replaced the session")
 	}
 	if state := m.logsEmptyState(); state.Title != m.tr("logs.waiting") || state.Detail != "" {
@@ -429,10 +429,10 @@ func TestLogsSessionManualReconnectRejectsAllOldMessagesAndPreservesPausedView(t
 	primeLogRuntime(m)
 	reader, done := runLogSession(t, cmd)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
-	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained before reconnect"}})
+	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained before reconnect"}})
 	m.pauseLogs()
-	frozen := strings.Join(m.logDocument(80).lines, "\n")
-	if m.reconnectLogs() == nil || ctx.Err() == nil || m.runtime.ctx == ctx || m.runtime.generation == generation || !m.logs.active {
+	frozen := strings.Join(m.logs.documentAtWidth(80).lines, "\n")
+	if m.reconnectLogs() == nil || ctx.Err() == nil || m.runtime.ctx == ctx || m.runtime.generation == generation || !m.runtime.active {
 		t.Fatal("manual reconnect did not replace and invalidate the shared session")
 	}
 	waitLogSessionExit(t, done)
@@ -448,7 +448,7 @@ func TestLogsSessionManualReconnectRejectsAllOldMessagesAndPreservesPausedView(t
 			t.Fatal("an old source event or failure changed the replacement session")
 		}
 	}
-	if got := strings.Join(m.logDocument(80).lines, "\n"); !m.logs.paused || got != frozen {
+	if got := strings.Join(m.logs.documentAtWidth(80).lines, "\n"); !m.logs.paused || got != frozen {
 		t.Fatal("manual reconnect discarded the paused reading snapshot")
 	}
 }
@@ -475,7 +475,7 @@ func TestLogsSessionQuitAndParentCancellationReleaseQuietSharedStreams(t *testin
 				m.syncRuntime()
 			}
 			waitLogSessionExit(t, done)
-			if m.runtime.active || m.runtime.pending || m.logs.active || m.runtime.ctx.Err() == nil || m.syncRuntime() != nil || reader() != nil {
+			if m.runtime.active || m.runtime.pending || m.runtime.ctx.Err() == nil || m.syncRuntime() != nil || reader() != nil {
 				t.Fatal("exit left a quiet shared stream active, restarted it, or blocked its reader")
 			}
 		})

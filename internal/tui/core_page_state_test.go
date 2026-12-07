@@ -70,8 +70,8 @@ func TestStoppedLogsRetainHistoryAndResumeLiveState(t *testing.T) {
 	m := themeSample("overview-running")
 	m.page, m.width, m.height = "logs", 80, 24
 	m.logs = newLogsState(m.locale)
-	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained diagnostic event"}})
-	m.logs.reconnecting, m.logs.active = true, true
+	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained diagnostic event"}})
+	m.logs.reconnecting, m.runtime.active = true, true
 	m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 	m.layout()
 	if plain := ansi.Strip(m.screen); !strings.Contains(plain, "retained diagnostic event") || !strings.Contains(plain, m.tr("logs.ended")) {

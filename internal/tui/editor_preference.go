@@ -88,3 +88,12 @@ func (m *Model) renderEditorPreference(base string) (string, []hitRegion) {
 	hits = append(hits, surface.putBlock(modalPaddingX, footerY, footer)...)
 	return surface.render(base), hits
 }
+
+func (m *Model) finishEditorPreferenceSave(v editorPreferenceSavedMsg) {
+	if v.err != nil {
+		m.failure = m.localizeError(v.err)
+	} else {
+		m.editorPreference = v.value
+		m.closeEditorPreference()
+	}
+}

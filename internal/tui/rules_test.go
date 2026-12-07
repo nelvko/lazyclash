@@ -144,8 +144,8 @@ func TestRulesQueriesRemainIndependentAndRejectLateMessages(t *testing.T) {
 	if !m.rules.pending || !m.rules.received || m.rules.generation != secondID {
 		t.Fatal("late response replaced retry")
 	}
-	if next := m.acceptRules(second().(rulesResultMsg)); next != nil {
-		t.Fatal("rules result scheduled periodic work")
+	if !m.acceptRules(second().(rulesResultMsg)) {
+		t.Fatal("current rule observation was rejected")
 	}
 	if calls != 2 || m.rules.pending || !m.rules.received || m.syncRules() != nil {
 		t.Fatal("completed rules read did not settle without another request")

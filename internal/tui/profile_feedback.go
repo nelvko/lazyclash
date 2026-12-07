@@ -206,3 +206,27 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 		m.message += "\n" + m.tr("feedback.next_start")
 	}
 }
+
+func (m *Model) finishProfileInput(v resultMsg) {
+	if m.profilesUI.importing {
+		if v.savedProfile != nil {
+			m.profilesUI.url.Reset()
+		}
+		m.profilesUI.importing = false
+	}
+	if m.form == "profile-document" && v.actionSucceeded {
+		m.closeProfileEditor()
+		m.notification.operation.Dialog = false
+	}
+	if m.profileFieldsForm() && m.profilesUI.fields.submitting {
+		m.profilesUI.fields.submitting = false
+		if v.actionSucceeded {
+			if m.form == "profile-create" {
+				m.notification.operation.Dialog = false
+			}
+			m.closeProfileCreate()
+		} else if m.form == "profile-create" {
+			m.profilesUI.fields.resultOperation = m.notification.operation.ID
+		}
+	}
+}

@@ -15,7 +15,7 @@ func TestIPv6SettingShowsForcedTUNStateAndRestoresSavedSwitch(t *testing.T) {
 			t.Run(lang+"/"+strconv.Itoa(width), func(t *testing.T) {
 				m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 				m.locale = i18n.New(lang)
-				m.page, m.settingsTab, m.width, m.height = "settings", networkTab, width, 45
+				m.page, m.settings.tab, m.width, m.height = "settings", networkTab, width, 45
 				m.snapshot.CoreSettings.IPv6 = "off"
 				for _, tun := range []bool{false, true, false} {
 					m.snapshot.TUN = tun

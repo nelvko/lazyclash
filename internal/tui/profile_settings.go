@@ -56,20 +56,20 @@ func (m *Model) acceptProfileSettings(msg profileSettingsLoadedMsg) tea.Cmd {
 		return nil
 	}
 	m.resolveNotificationIssue(m.notification.operation.Key)
-	m.profileCreate.settings = &msg.values
-	m.profileCreate.name.SetValue(msg.values.Name)
-	m.profileCreate.description.SetValue(msg.values.Description)
-	m.profileCreate.source.SetValue(msg.values.Address)
-	m.profileCreate.userAgent.SetValue(msg.values.UserAgent)
+	m.profilesUI.fields.settings = &msg.values
+	m.profilesUI.fields.name.SetValue(msg.values.Name)
+	m.profilesUI.fields.description.SetValue(msg.values.Description)
+	m.profilesUI.fields.source.SetValue(msg.values.Address)
+	m.profilesUI.fields.userAgent.SetValue(msg.values.UserAgent)
 	return textinput.Blink
 }
 
 func (m *Model) profileSettingsDirty() bool {
-	record := m.profileCreate.settings
-	return record != nil && (m.profileCreate.name.Value() != record.Name ||
-		m.profileCreate.description.Value() != record.Description ||
-		m.profileCreate.source.Value() != record.Address ||
-		m.profileCreate.effectiveUserAgent() != record.UserAgent)
+	record := m.profilesUI.fields.settings
+	return record != nil && (m.profilesUI.fields.name.Value() != record.Name ||
+		m.profilesUI.fields.description.Value() != record.Description ||
+		m.profilesUI.fields.source.Value() != record.Address ||
+		m.profilesUI.fields.effectiveUserAgent() != record.UserAgent)
 }
 
 func (m *Model) profileSourceReadOnly(field int) bool {
@@ -77,19 +77,19 @@ func (m *Model) profileSourceReadOnly(field int) bool {
 }
 
 func (m *Model) saveProfileSettings() tea.Cmd {
-	if m.profileCreate.settings == nil {
+	if m.profilesUI.fields.settings == nil {
 		return nil
 	}
 	if !m.profileSettingsDirty() {
 		m.closeProfileCreate()
 		return nil
 	}
-	values := *m.profileCreate.settings
-	values.Name = m.profileCreate.name.Value()
-	values.Description = m.profileCreate.description.Value()
-	values.UserAgent = m.profileCreate.effectiveUserAgent()
-	address := strings.TrimSpace(m.profileCreate.source.Value())
-	if m.profilesNeedCore() && (address != values.Address || values.UserAgent != m.profileCreate.settings.UserAgent) {
+	values := *m.profilesUI.fields.settings
+	values.Name = m.profilesUI.fields.name.Value()
+	values.Description = m.profilesUI.fields.description.Value()
+	values.UserAgent = m.profilesUI.fields.effectiveUserAgent()
+	address := strings.TrimSpace(m.profilesUI.fields.source.Value())
+	if m.profilesNeedCore() && (address != values.Address || values.UserAgent != m.profilesUI.fields.settings.UserAgent) {
 		m.failure = m.tr("profiles.install_required")
 		return nil
 	}
@@ -105,7 +105,7 @@ func (m *Model) saveProfileSettings() tea.Cmd {
 		address = normalized
 	}
 	values.Address = address
-	m.profileCreate.submitting = true
+	m.profilesUI.fields.submitting = true
 	label := m.tr("profile_settings.saving")
 	return m.begin(label, m.tr("profile_settings.saved"), func(ctx context.Context) error {
 		return m.backend.SaveProfileSettings(ctx, values)
@@ -123,7 +123,7 @@ func (m *Model) focusProfileByID(id string) {
 
 func (m *Model) deactivateProfileFromSettings() tea.Cmd {
 	id := m.name
-	if m.profileCreate.settings == nil || m.profileSettingsDirty() {
+	if m.profilesUI.fields.settings == nil || m.profileSettingsDirty() {
 		m.failure = m.tr("profile_settings.save_first")
 		return nil
 	}

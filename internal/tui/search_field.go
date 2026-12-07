@@ -8,6 +8,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func newSearchInput(placeholder string, limit int, surface string) textinput.Model {
+	input := textinput.New()
+	input.SetVirtualCursor(false)
+	input.CharLimit = limit
+	input.Placeholder = placeholder
+	styleInput(&input, surface, false)
+	return input
+}
+
 func searchInputWidth(width int) int {
 	return inputFieldTextWidth(min(inputFieldMaxWidth, width), 0, true)
 }

@@ -39,7 +39,7 @@ func (m *Model) websiteMenuKey(key string) bool {
 		return false
 	}
 	for _, target := range m.targets {
-		if target.ID == overviewWebsiteDragID(m.websites[i]) || target.ID == websiteActionID(m.websites[i]) {
+		if target.ID == overviewWebsiteDragID(m.overview.websites[i]) || target.ID == websiteActionID(m.overview.websites[i]) {
 			m.openWebsiteMenu(target)
 			return true
 		}
@@ -52,8 +52,8 @@ func (m *Model) openWebsiteMenu(anchor hitRegion) {
 	if i < 0 || m.menu.open || !m.websiteInteractionsAvailable() {
 		return
 	}
-	m.websiteMenu = m.websites[i]
-	m.focus, m.hover = websiteActionID(m.websiteMenu), ""
+	m.overview.websiteMenu = m.overview.websites[i]
+	m.focus, m.hover = websiteActionID(m.overview.websiteMenu), ""
 	options := dropdown{ShowCursor: true, Items: []menuItem{
 		{ID: "edit", Label: m.tr("dashboard.website.edit")},
 		{ID: "remove", Label: m.tr("dashboard.website.remove"), Danger: true},
@@ -63,16 +63,16 @@ func (m *Model) openWebsiteMenu(anchor hitRegion) {
 
 func (m *Model) dismissWebsiteMenu() {
 	m.menu.dismiss()
-	m.websiteMenu, m.hover = app.Website{}, ""
+	m.overview.websiteMenu, m.hover = app.Website{}, ""
 }
 
 func (m *Model) websiteMenuResult(result menuResult) tea.Cmd {
 	if !result.Closed {
 		return nil
 	}
-	site := m.websiteMenu
+	site := m.overview.websiteMenu
 	m.dismissWebsiteMenu()
-	if !slices.Contains(m.websites, site) || !m.websiteInteractionsAvailable() {
+	if !slices.Contains(m.overview.websites, site) || !m.websiteInteractionsAvailable() {
 		return nil
 	}
 	switch result.Action {
@@ -85,20 +85,20 @@ func (m *Model) websiteMenuResult(result menuResult) tea.Cmd {
 }
 
 func (m *Model) focusWebsiteAt(index int) {
-	if len(m.websites) == 0 || index < 0 {
+	if len(m.overview.websites) == 0 || index < 0 {
 		m.focus = "website.add"
 		if m.form == "website-list" {
 			m.focus = "website.back"
 		}
 	} else {
-		index = min(index, len(m.websites)-1)
+		index = min(index, len(m.overview.websites)-1)
 		if m.form == "" && index >= websiteCapacity(m.websiteCardInnerWidth()) {
 			m.openWebsiteList()
 		}
-		m.focus = websiteActionID(m.websites[index])
+		m.focus = websiteActionID(m.overview.websites[index])
 	}
 	if m.form == "website-list" {
-		m.websiteList.reveal = true
+		m.overview.websiteList.reveal = true
 	} else {
 		m.revealContentFocus()
 	}
@@ -142,7 +142,7 @@ func (m *Model) acceptWebsiteChange(msg websiteChangeMsg) tea.Cmd {
 	if msg.sites != nil {
 		index := slices.IndexFunc(msg.sites, func(s app.Website) bool { return s.URL == msg.site.URL })
 		if job == "website-remove" && index < 0 {
-			index = slices.Index(m.websites, msg.site)
+			index = slices.Index(m.overview.websites, msg.site)
 		}
 		m.setWebsites(msg.sites)
 		if m.websiteInteractionsAvailable() {

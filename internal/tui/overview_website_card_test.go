@@ -237,8 +237,8 @@ func TestStandaloneWebsitePreviewFitsVisibleRows(t *testing.T) {
 			o.Locale = i18n.New(lang)
 			inner := overviewInnerWidth(width)
 			columns, capacity := websiteColumns(inner), websiteCapacity(inner)
-			for n := 0; n <= len(m.websites); n++ {
-				o.websites = m.websites[:n]
+			for n := 0; n <= len(m.overview.websites); n++ {
+				o.websites = m.overview.websites[:n]
 				card := overviewWebsiteCard(o, width)
 				rows := (min(n, capacity) + columns - 1) / columns
 				bodyHeight := rows*3 - 1
@@ -263,9 +263,9 @@ func TestWebsiteCardScrollsFocusedTestIntoCompactViewport(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		m := themeSample("overview-running")
 		m.locale, m.width, m.height, m.snapshot.MixedPort = i18n.New(lang), 40, 16, 7890
-		m.websiteTests.rows = map[string]websiteTestRow{}
+		m.overview.websiteTests.rows = map[string]websiteTestRow{}
 		for _, site := range app.DefaultWebsites() {
-			m.websiteTests.rows[site.URL] = websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 231 * time.Millisecond}}
+			m.overview.websiteTests.rows[site.URL] = websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 231 * time.Millisecond}}
 		}
 		m.focus = "overview.card.dashboard.website.title"
 		m.revealContentFocus()
@@ -415,7 +415,7 @@ func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
 				}
 			}
 			m.layout()
-			hit := findTarget(t, m, websiteActionID(m.websites[0]))
+			hit := findTarget(t, m, websiteActionID(m.overview.websites[0]))
 			check := func(want string) {
 				t.Helper()
 				screen := themeViewCells(m)
@@ -644,7 +644,7 @@ func TestWebsiteNamesAndResultsShowTheirOwnFooterActions(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		m := themeSample("overview-running")
 		m.locale, m.width, m.height, m.snapshot.MixedPort = i18n.New(lang), 160, 60, 7890
-		site, neighbor := m.websites[0], m.websites[1]
+		site, neighbor := m.overview.websites[0], m.overview.websites[1]
 		m.focus = websiteActionID(site)
 		m.layout()
 		check := func(terms ...string) {
@@ -673,11 +673,11 @@ func TestWebsiteNamesAndResultsShowTheirOwnFooterActions(t *testing.T) {
 			t.Fatal("inactive proxy offered a website test")
 		}
 		m.dismissWebsiteMenu()
-		m.websiteDrag.source = site
+		m.overview.websiteDrag.source = site
 		m.hover, m.focus = "website.viewAll", "website.viewAll"
 		m.layout()
 		check(strings.Split(m.tr("dashboard.website.dragging"), " · ")...)
-		m.websiteDrag.neighbor, m.websiteDrag.after = neighbor, true
+		m.overview.websiteDrag.neighbor, m.overview.websiteDrag.after = neighbor, true
 		m.layout()
 		check(strings.Split(m.tr("dashboard.website.dropAfter", neighbor.Name), " · ")...)
 	}

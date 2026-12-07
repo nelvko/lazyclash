@@ -11,8 +11,8 @@ import (
 
 func (m *Model) openOverviewSettings(section, target string) {
 	m.browsePage("settings")
-	m.settingsShortcut = section
-	m.settingsPointerFocus = false
+	m.settings.shortcut = section
+	m.settings.pointerFocus = false
 	m.focus = target
 
 	o := m.navigationOptions()

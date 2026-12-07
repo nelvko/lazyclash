@@ -93,7 +93,7 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 		m := model(t, 160, 45, "settings.language")
 		m = move(t, m, key("l"), coreSettingsTabs[accessTab])
 		m = move(t, m, key("l"), coreSettingsTabs[networkTab])
-		if m.settingsTab != networkTab {
+		if m.settings.tab != networkTab {
 			t.Fatal("second l did not switch the active settings pane")
 		}
 		m = move(t, m, special(tea.KeyTab), "settings.ipv6")

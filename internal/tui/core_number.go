@@ -36,22 +36,22 @@ func (m *Model) openCoreNumber(id string) tea.Cmd {
 	input.Prompt = ""
 	input.SetValue(value)
 	input.CursorEnd()
-	m.coreNumber = coreNumberEditor{id: id, input: input}
+	m.settings.number = coreNumberEditor{id: id, input: input}
 	m.focus = id
-	return m.coreNumber.input.Focus()
+	return m.settings.number.input.Focus()
 }
 
 func (m *Model) saveCoreNumber() tea.Cmd {
-	e := &m.coreNumber
+	e := &m.settings.number
 	key, current, enabled := coreNumberSetting(e.id, m.snapshot.CoreSettings)
 	if !enabled || !m.snapshot.Installed {
-		m.coreNumber = coreNumberEditor{}
+		m.settings.number = coreNumberEditor{}
 		return nil
 	}
 	draft := strings.TrimSpace(e.input.Value())
 	if draft == "" && (key == "keep-alive-idle" || key == "keep-alive-interval") {
 		// Leaving an empty keepalive field preserves the saved duration.
-		m.coreNumber = coreNumberEditor{}
+		m.settings.number = coreNumberEditor{}
 		return nil
 	}
 	next, err := m.snapshot.CoreSettings.With(key, draft)
@@ -60,7 +60,7 @@ func (m *Model) saveCoreNumber() tea.Cmd {
 		return nil
 	}
 	id := e.id
-	m.coreNumber = coreNumberEditor{}
+	m.settings.number = coreNumberEditor{}
 	_, value, _ := coreNumberSetting(id, next)
 	return m.saveCoreSetting(id, key, current, value)
 }
@@ -71,15 +71,15 @@ func (m *Model) updateCoreNumber(msg tea.Msg) tea.Cmd {
 		case "enter", "tab":
 			return m.saveCoreNumber()
 		case "esc":
-			m.coreNumber = coreNumberEditor{}
+			m.settings.number = coreNumberEditor{}
 			return nil
 		}
 	}
 	var cmd tea.Cmd
-	before := m.coreNumber.input.Value()
-	m.coreNumber.input, cmd = m.coreNumber.input.Update(msg)
-	if m.coreNumber.input.Value() != before {
-		m.coreNumber.invalid = false
+	before := m.settings.number.input.Value()
+	m.settings.number.input, cmd = m.settings.number.input.Update(msg)
+	if m.settings.number.input.Value() != before {
+		m.settings.number.invalid = false
 	}
 	return cmd
 }

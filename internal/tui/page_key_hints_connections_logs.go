@@ -151,8 +151,8 @@ func (m *Model) logsContextHelp() string {
 	if !m.coreListIdle() {
 		parts = append(parts, tr("navigation.logs.reconnect"))
 	}
-	entries, _ := m.logsDisplayEntries()
-	match, err := m.logMatcher()
+	entries, _ := m.logs.displayEntries()
+	match, err := m.logs.matcher()
 	for _, entry := range entries {
 		if err == nil && match(entry) {
 			parts = append(parts, tr("navigation.logs.browse"), tr("navigation.logs.wrap"))

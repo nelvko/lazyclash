@@ -96,7 +96,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 		checkTab := func(tab coreSettingsTab, keyboard bool) {
 			t.Helper()
 			id := coreSettingsTabs[tab]
-			if m.settingsTab != tab || m.focus != id {
+			if m.settings.tab != tab || m.focus != id {
 				t.Fatalf("expected active tab and focus on %s", id)
 			}
 			hit := findTarget(t, m, id)
@@ -138,7 +138,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
 		m, _ = click(m, findTarget(t, m, coreSettingsTabs[resourcesTab]))
-		if m.coreNumber.id != "" || !m.busy {
+		if m.settings.number.id != "" || !m.busy {
 			t.Fatal("clicking another tab did not submit the pending edit")
 		}
 		checkTab(resourcesTab, false)
@@ -150,11 +150,11 @@ func TestSettingsPointerFocus(t *testing.T) {
 		m, _ = click(m, findTarget(t, m, id))
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
-		if m.coreNumber.id != id || m.coreNumber.input.Value() != "5" {
+		if m.settings.number.id != id || m.settings.number.input.Value() != "5" {
 			t.Fatal("mouse-opened inline editor did not accept keyboard input")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.coreNumber.id != "" {
+		if m.settings.number.id != "" {
 			t.Fatal("Esc did not close the inline editor")
 		}
 		checkRow(t, m, id, false)

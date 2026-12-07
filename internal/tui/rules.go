@@ -9,6 +9,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -48,6 +49,11 @@ type rulesState struct {
 	err                       error
 	cancel                    context.CancelFunc
 }
+
+func newRulesState(locale i18n.Localizer) rulesState {
+	return rulesState{search: newSearchInput(locale.T("model.rule_search"), 512, inputBackground)}
+}
+
 type rulesResultMsg struct {
 	generation uint64
 	snapshot   app.RuleSnapshot
@@ -98,9 +104,9 @@ func (m *Model) rulesCmd() tea.Cmd {
 		return rulesResultMsg{generation: id, snapshot: s, err: err}
 	}
 }
-func (m *Model) acceptRules(v rulesResultMsg) tea.Cmd {
+func (m *Model) acceptRules(v rulesResultMsg) bool {
 	if !m.rules.active || !m.rules.pending || v.generation != m.rules.generation || m.rules.source != m.currentRulesSource() {
-		return nil
+		return false
 	}
 	if m.rules.cancel != nil {
 		m.rules.cancel()
@@ -115,7 +121,7 @@ func (m *Model) acceptRules(v rulesResultMsg) tea.Cmd {
 		m.rules.snapshot = v.snapshot
 	}
 	m.reconcileRules()
-	return nil
+	return true
 }
 func (m *Model) retryRules() tea.Cmd {
 	m.stopRules()

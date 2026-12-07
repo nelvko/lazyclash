@@ -17,7 +17,7 @@ func redesignedLogsModel(width, height, count int) Model {
 	m := logsModel()
 	m.width, m.height = width, height
 	for n := 0; n < count; n++ {
-		m.appendLogs([]controller.LogEntry{{Time: time.Unix(int64(n), 0), Level: "info", Message: fmt.Sprintf("event-%03d 中文🚀", n)}})
+		m.logs.appendEntries([]controller.LogEntry{{Time: time.Unix(int64(n), 0), Level: "info", Message: fmt.Sprintf("event-%03d 中文🚀", n)}})
 	}
 	m.syncRuntime()
 	primeLogRuntime(&m)
@@ -27,7 +27,7 @@ func redesignedLogsModel(width, height, count int) Model {
 
 func logReadingView(m Model) string {
 	width := dashboardBodyWidth(m.dashboardOptions())
-	v := m.logViewport(m.logDocument(width), width, m.logsCapacity(width))
+	v := m.logs.viewportFor(m.logs.documentAtWidth(width), width, m.logsCapacity(width))
 	return ansi.Strip(v.View())
 }
 
@@ -36,19 +36,19 @@ func TestLogsReuseDocumentWhileReadingFrozenEntries(t *testing.T) {
 	defer m.stopRuntime()
 	width := dashboardBodyWidth(m.dashboardOptions())
 	m.pauseLogs()
-	frozen := m.logDocument(width)
+	frozen := m.logs.documentAtWidth(width)
 	m.logsScroll(-5)
-	m.appendLogs([]controller.LogEntry{{Level: "warning", Message: "newest event"}})
-	if m.logDocument(width) != frozen {
+	m.logs.appendEntries([]controller.LogEntry{{Level: "warning", Message: "newest event"}})
+	if m.logs.documentAtWidth(width) != frozen {
 		t.Fatal("browsing or live ring eviction rebuilt the paused log document")
 	}
 	m.resumeLogs()
-	live := m.logDocument(width)
+	live := m.logs.documentAtWidth(width)
 	if live == frozen || !strings.Contains(live.lines[len(live.lines)-1], "newest event") {
 		t.Fatal("resuming did not render the new live tail")
 	}
 	m.logs.search.SetValue("missing")
-	if filtered := m.logDocument(width); filtered == live || filtered.matched != 0 {
+	if filtered := m.logs.documentAtWidth(width); filtered == live || filtered.matched != 0 {
 		t.Fatal("search retained stale cached rows")
 	}
 }
@@ -66,7 +66,7 @@ func TestLogsBrowsingPinsVisibleRowsWhileCaptureContinuesAndEntriesExpire(t *tes
 	if got := logReadingView(m); got != before || m.logs.anchor != anchor {
 		t.Fatalf("incoming entries moved the pinned reading view:\nbefore:\n%s\nafter:\n%s", before, got)
 	}
-	if !m.logs.active || m.logs.paused || ctx.Err() != nil || m.runtime.generation != generation || m.logs.unread != 12 {
+	if !m.runtime.active || m.logs.paused || ctx.Err() != nil || m.runtime.generation != generation || m.logs.unread != 12 {
 		t.Fatal("browsing changed capture ownership or failed to count new events")
 	}
 	if cmd := m.logsActivate("logs.latest"); cmd != nil || m.logs.holding || m.logs.unread != 0 || m.runtime.generation != generation {
@@ -76,12 +76,12 @@ func TestLogsBrowsingPinsVisibleRowsWhileCaptureContinuesAndEntriesExpire(t *tes
 		t.Fatal("returning to latest did not reveal the newest event")
 	}
 	m.logsKey(special(tea.KeyHome))
-	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "event-212"}, {Level: "info", Message: "event-213"}})
+	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "event-212"}, {Level: "info", Message: "event-213"}})
 	got := logReadingView(m)
 	if !strings.Contains(got, "event-014") || strings.Contains(got, "event-212") {
 		t.Fatalf("expired anchor did not fall back to the oldest retained event:\n%s", got)
 	}
-	m.appendLogs(make([]controller.LogEntry, retainedLogLimit+20))
+	m.logs.appendEntries(make([]controller.LogEntry, retainedLogLimit+20))
 	if m.logs.unread != retainedLogLimit || len(m.logs.entries) != retainedLogLimit {
 		t.Fatal("unread count or retained storage grew beyond the visible retention bound")
 	}
@@ -91,7 +91,7 @@ func TestLogsPinnedEntrySurvivesResizeAndWrapToggle(t *testing.T) {
 	m := redesignedLogsModel(80, 24, 0)
 	defer m.stopRuntime()
 	for n := 0; n < 40; n++ {
-		m.appendLogs([]controller.LogEntry{{Level: "info", Message: fmt.Sprintf("event-%03d ", n) + strings.Repeat("中文🚀 segment ", 16)}})
+		m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: fmt.Sprintf("event-%03d ", n) + strings.Repeat("中文🚀 segment ", 16)}})
 	}
 	m.logs.holding, m.logs.anchor = true, logPosition{entry: 8, row: 4}
 	ctx, generation := m.runtime.ctx, m.runtime.generation
@@ -103,15 +103,15 @@ func TestLogsPinnedEntrySurvivesResizeAndWrapToggle(t *testing.T) {
 			t.Fatal("resize replaced capture or the pinned event")
 		}
 		width := dashboardBodyWidth(m.dashboardOptions())
-		doc := m.logDocument(width)
-		view := m.logViewport(doc, width, m.logsCapacity(width))
+		doc := m.logs.documentAtWidth(width)
+		view := m.logs.viewportFor(doc, width, m.logsCapacity(width))
 		if got := doc.positions[view.YOffset()].entry; got != 8 {
 			t.Fatalf("%v reflow skipped the anchored event: got entry %d", size, got)
 		}
 	}
 	m, _ = update(m, key("v"))
-	doc := m.logDocument(76)
-	view := m.logViewport(doc, 76, 15)
+	doc := m.logs.documentAtWidth(76)
+	view := m.logs.viewportFor(doc, 76, 15)
 	if !m.logs.singleLine || !strings.HasPrefix(ansi.Strip(view.View()), "--:--:--  INFO   event-008") {
 		t.Fatalf("single-line layout skipped or hid the pinned event:\n%s", ansi.Strip(view.View()))
 	}
@@ -128,7 +128,7 @@ func TestLogsLevelAndTextFiltersKeepOnlyMatchingCoreEvents(t *testing.T) {
 		{Level: "warn", Message: "Alpha alias"}, {Level: "error", Message: "Alpha error"},
 		{Level: "fatal", Message: "Alpha fatal"}, {Level: "debug", Message: "Alpha debug"},
 	} {
-		m.appendLogs([]controller.LogEntry{entry})
+		m.logs.appendEntries([]controller.LogEntry{entry})
 	}
 	for _, tc := range []struct {
 		level int
@@ -145,7 +145,7 @@ func TestLogsLevelAndTextFiltersKeepOnlyMatchingCoreEvents(t *testing.T) {
 		m.logs.search.SetValue(tc.query)
 		var got []string
 		for _, entry := range m.logs.entries {
-			if m.logMatches(entry) {
+			if m.logs.matches(entry) {
 				got = append(got, entry.Level)
 			}
 		}
@@ -169,7 +169,7 @@ func TestLogsClearOnlyRemovesRetainedEntriesAndPreservesStreamAndFilters(t *test
 	if len(m.logs.entries) != 0 || m.logs.holding || m.logs.unread != 0 || m.logs.search.Value() != "Needle" || m.logs.level != 3 || !m.logs.singleLine {
 		t.Fatal("clear did not reset only retained log data and reading state")
 	}
-	if ctx.Err() != nil || !m.logs.active || m.logs.paused || m.runtime.generation != generation || m.logs.first != 20 {
+	if ctx.Err() != nil || !m.runtime.active || m.logs.paused || m.runtime.generation != generation || m.logs.first != 20 {
 		t.Fatal("clear interrupted capture or reused expired entry identities")
 	}
 	acceptLogFixture(&m, generation-1, controller.LogEntry{Level: "error", Message: "Needle stale"})
@@ -183,7 +183,7 @@ func TestLogsClearOnlyRemovesRetainedEntriesAndPreservesStreamAndFilters(t *test
 	}
 	m.pauseLogs()
 	m.logsActivate("logs.clear")
-	if !m.logs.paused || !m.logs.active || len(m.logs.frozen) != 0 {
+	if !m.logs.paused || !m.runtime.active || len(m.logs.frozen) != 0 {
 		t.Fatal("clearing paused display changed capture or retained its frozen records")
 	}
 }
@@ -198,7 +198,7 @@ func TestLogsIdleFilteringAndFailureHaveDistinctStates(t *testing.T) {
 	if got := strings.TrimSpace(ansi.Strip(body)); got != m.tr("logs.waiting") {
 		t.Fatalf("unexpected idle log body: %q", got)
 	}
-	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "first event"}})
+	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "first event"}})
 	m.layout()
 	m, _ = update(m, special(tea.KeyUp))
 	if m.logs.holding || hasAction(m.targets, "logs.latest") || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.capturing")) {
@@ -206,7 +206,7 @@ func TestLogsIdleFilteringAndFailureHaveDistinctStates(t *testing.T) {
 	}
 	m.logs.search.SetValue("no-such-event")
 	m.layout()
-	if got := ansi.Strip(m.screen); !strings.Contains(got, m.tr("logs.no_matches")) || !m.logs.active {
+	if got := ansi.Strip(m.screen); !strings.Contains(got, m.tr("logs.no_matches")) || !m.runtime.active {
 		t.Fatal("empty filtered view looked like a stopped capture")
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: m.runtime.instance, ObservedAt: time.Now(), Err: errors.New("fixture disconnected")})
@@ -243,7 +243,7 @@ func TestLogsLatestActionWhileBrowsingOrPaused(t *testing.T) {
 			list := findTarget(t, m, "logs.list")
 			m, _ = update(m, tea.MouseWheelMsg{X: list.X, Y: list.Y, Button: tea.MouseWheelUp})
 			assertFooter(m.tr("logs.browsing"), label)
-			m.appendLogs([]controller.LogEntry{{Level: "info", Message: "incoming"}})
+			m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "incoming"}})
 			m.layout()
 			assertFooter(m.tr("logs.browsing"), label+" +1")
 			m, _ = update(m, special(tea.KeyPgDown))
@@ -279,7 +279,7 @@ func TestLogsToolbarKeepsKeyboardOrderAndMouseTargetsWhileBrowsing(t *testing.T)
 				t.Fatal("reading history moved the fixed search toolbar")
 			}
 			m, _ = click(m, search)
-			if !m.logs.editing || !m.logs.search.Focused() || m.logs.paused || !m.logs.active || m.logs.anchor != anchor {
+			if !m.logs.editing || !m.logs.search.Focused() || m.logs.paused || !m.runtime.active || m.logs.anchor != anchor {
 				t.Fatal("search focus interrupted capture or the reading position")
 			}
 			order := []string{"logs.case", "logs.word", "logs.regex", "logs.list", "logs.latest"}

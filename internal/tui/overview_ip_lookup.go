@@ -76,22 +76,22 @@ func (s *overviewIPState) clearResult() {
 }
 
 func (m *Model) clearOverviewLookups() {
-	m.ipInfo.clearResult()
-	m.websiteTests.clear()
+	m.overview.ipInfo.clearResult()
+	m.overview.websiteTests.clear()
 }
 
 // Both exit IP and website reachability are observations of the current proxy.
 func (m *Model) observeOverviewProxy(snapshot app.Snapshot) {
 	service := snapshot.Service
-	if !overviewProxyAvailable(snapshot) || m.overviewRoute.pid != service.PID || m.overviewRoute.started != service.StartTimestampMonotonic {
+	if !overviewProxyAvailable(snapshot) || m.overview.route.pid != service.PID || m.overview.route.started != service.StartTimestampMonotonic {
 		m.clearOverviewLookups()
-		m.overviewRoute = overviewProxyRoute{pid: service.PID, started: service.StartTimestampMonotonic}
+		m.overview.route = overviewProxyRoute{pid: service.PID, started: service.StartTimestampMonotonic}
 	}
 }
 
 func (m *Model) syncIPInfo(force bool) tea.Cmd {
 	m.observeOverviewProxy(m.snapshot)
-	s := &m.ipInfo
+	s := &m.overview.ipInfo
 	if !m.snapshotReady || !overviewProxyAvailable(m.snapshot) {
 		return nil
 	}
@@ -113,7 +113,7 @@ func (m *Model) syncIPInfo(force bool) tea.Cmd {
 }
 
 func (m *Model) acceptIPInfo(msg ipInfoResultMsg) {
-	s := &m.ipInfo
+	s := &m.overview.ipInfo
 	if !s.loading || msg.request != s.request {
 		return
 	}

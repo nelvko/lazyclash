@@ -1,0 +1,243 @@
+package tui
+
+import (
+	"cmp"
+	"image"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// Proxy cards and tooltips use the current frame's hit regions for hover.
+// Repaint when the hovered target or displayed tooltip changes.
+func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
+	if m.profilesUI.drag.active() {
+		return false, nil
+	}
+	if m.page != "proxies" && len(m.tooltip.anchors) == 0 {
+		return false, nil
+	}
+	if m.menu.open {
+		return false, nil
+	}
+	previous, previousTip, previousNotice := m.hover, m.tooltip.open, m.notification.pointerID
+	m.mouse(event)
+	if m.notification.panel.open {
+		m.hover = m.notification.panel.actionAtPointer()
+	}
+	cmd := m.tooltip.motion(m.hover, image.Pt(event.X, event.Y))
+	if m.hover != previous || m.tooltip.open != previousTip || m.notification.pointerID != previousNotice {
+		m.renderLayout()
+		// This frame can reveal delayed progress and move a timed card to overflow.
+		return true, tea.Batch(cmd, m.syncNotificationTimers(time.Now()))
+	}
+	return true, cmd
+}
+
+func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
+	if m.page == "profiles" {
+		if handled, cmd := m.profileDragMouse(event); handled {
+			return cmd
+		}
+	}
+	k := event.Mouse()
+	m.notification.pointerID = 0
+	for _, card := range m.notification.overlays {
+		if regionsOverlap(hitRegion{X: k.X, Y: k.Y, W: 1, H: 1}, card.Bounds) {
+			m.notification.pointerID = card.itemID
+			break
+		}
+	}
+	covered := m.tooltip.bounds.W > 0 && regionsOverlap(hitRegion{X: k.X, Y: k.Y, W: 1, H: 1}, m.tooltip.bounds)
+	switch event.(type) {
+	case tea.MouseClickMsg, tea.MouseWheelMsg:
+		m.tooltip.dismiss()
+	}
+	if _, wheel := event.(tea.MouseWheelMsg); covered && !wheel {
+		m.hover = ""
+		return nil
+	}
+	if m.settings.number.id != "" {
+		if click, ok := event.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
+			var tab string
+			for _, target := range m.targets {
+				if click.X < target.X || click.X >= target.X+target.W || click.Y < target.Y || click.Y >= target.Y+target.H {
+					continue
+				}
+				if target.ID == m.settings.number.id {
+					return nil
+				}
+				if strings.HasPrefix(target.ID, "settings.tab.") {
+					tab = target.ID
+				}
+			}
+			if cmd := m.saveCoreNumber(); cmd != nil || m.settings.number.id != "" {
+				if tab != "" && m.settings.number.id == "" {
+					m.hover = tab
+					m.settings.pointerFocus = true
+					m.selectSettingsTab(tab)
+				}
+				return cmd
+			}
+		} else {
+			return nil
+		}
+	}
+	if m.providers.open {
+		return m.providersMouse(event)
+	}
+	if m.notification.panel.open {
+		m.notificationAction(m.notification.panel.mouse(event))
+		return nil
+	}
+	if m.menu.open {
+		if _, motion := event.(tea.MouseMotionMsg); motion && m.page == "settings" && m.menu.dropdown != nil {
+			return nil
+		}
+		return m.applyMenuResult(m.menu.mouse(event))
+	}
+	if m.ports.open {
+		return m.portsMouse(event)
+	}
+	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) {
+		return m.connectionDialogMouse(event)
+	}
+	if _, wheel := event.(tea.MouseWheelMsg); wheel && m.notification.covers(k.X, k.Y) {
+		return nil
+	}
+	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == "runtime-config" {
+		return m.profilesUI.runtimeConfig.scroll(wheel)
+	}
+	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == "website-list" {
+		m.websiteListWheel(wheel)
+		return nil
+	}
+	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.sidebarWheel(wheel) {
+		return nil
+	}
+	if m.sidebarOpen && !m.wizard.open && !m.wizard.networkOpen && m.form == "" {
+		if _, clicked := event.(tea.MouseClickMsg); clicked && k.Button == tea.MouseLeft && k.X >= min(sidebarWidth, m.width) {
+			m.sidebarOpen, m.focus = false, "menu"
+			return nil
+		}
+	}
+	if _, clicked := event.(tea.MouseClickMsg); clicked && k.Button == tea.MouseRight {
+		if m.page == "overview" {
+			m.openWebsiteMenuAt(k.X, k.Y)
+			return nil
+		}
+		m.openProfileMenuAt(k.X, k.Y)
+		return nil
+	}
+	if _, wheel := event.(tea.MouseWheelMsg); wheel {
+		if m.page == "settings" {
+			m.hover = ""
+		}
+		if k.Button != tea.MouseWheelUp && k.Button != tea.MouseWheelDown {
+			return nil
+		}
+		d := 3
+		if k.Button == tea.MouseWheelUp {
+			d = -3
+		}
+		if m.wizard.open || m.wizard.networkOpen {
+			m.wizard.scroll = max(0, m.wizard.scroll+d)
+		} else if m.page == "logs" && m.form == "" {
+			m.logsScroll(d)
+		} else if m.profileFieldsForm() {
+			m.profilesUI.fields.scrollBy(cmp.Compare(d, 0))
+		} else if m.form == "" {
+			m.scroll = max(0, m.scroll+d)
+		}
+		return nil
+	}
+	m.hover = ""
+	_, pressed := event.(tea.MouseClickMsg)
+	for _, r := range m.targets {
+		if k.X >= r.X && k.X < r.X+r.W && k.Y >= r.Y && k.Y < r.Y+r.H {
+			m.hover = r.ID
+			if r.tooltipOnly() {
+				return nil
+			}
+			if pressed && k.Button == tea.MouseLeft {
+				if handled, cmd := m.clearInputField(r.ID); handled {
+					return cmd
+				}
+				if m.wizard.open || m.wizard.networkOpen {
+					m.wizard.focus = r.ID
+					return m.wizardActivate(r.ID)
+				}
+				if m.form != "" {
+					if m.form == "runtime-config" {
+						if r.ID == runtimeSearchID {
+							return m.profilesUI.runtimeConfig.input.Focus()
+						}
+						if r.ID == runtimeCloseID {
+							m.closeRuntimeConfig()
+						}
+						return nil
+					}
+					if m.form == "website-list" {
+						return m.websiteListAction(r.ID)
+					}
+					if m.form == "website-editor" {
+						return m.websiteEditorAction(r.ID)
+					}
+					if m.form == "tun-confirm" {
+						return m.tunConfirmationAction(r.ID)
+					}
+					if m.profileFieldsForm() {
+						return m.profileCreateMouse(r.ID)
+					}
+					if m.form == "profile-document" {
+						return m.profileEditorActivate(r.ID)
+					}
+					if m.form == "profile-delete" {
+						return m.profileDeleteMouse(r.ID)
+					}
+					return m.singleInputAction(r.ID)
+				}
+				if strings.HasPrefix(r.ID, "nav.") {
+					popup := m.sidebarOpen
+					m.browsePage(strings.TrimPrefix(r.ID, "nav."))
+					if popup {
+						m.settings.pointerFocus = m.page == "settings"
+						m.enterContent()
+					}
+					return nil
+				}
+				if m.notificationAction(r.ID) {
+					return nil
+				}
+				if r.ID == geoMaintenanceID && m.busy {
+					return m.manageGeo()
+				}
+				if strings.HasPrefix(r.ID, "setup.") {
+					m.focus = r.ID
+					return m.inlineInstallActivate(r.ID)
+				}
+				if !m.busy || r.ID == "key-hints.toggle" || r.ID == "profiles.install" || r.ID == profileCancelImportID || strings.HasPrefix(r.ID, "settings.tab.") {
+					if r.ID == "logo" {
+						return m.startLogoPulse()
+					}
+					if m.page == "proxies" && (r.ID == "proxies.search" || r.ID == "proxies.search-hint") {
+						return m.focusProxySearch()
+					}
+					m.focus = r.ID
+					m.settings.pointerFocus = m.page == "settings"
+					if handled, cmd := m.profileCardClick(r.ID); handled {
+						return cmd
+					}
+					if m.page == "rules" && strings.HasPrefix(r.ID, "rule.") {
+						m.selectRule(r.ID)
+						return nil
+					}
+					return m.activate(r.ID)
+				}
+			}
+			break
+		}
+	}
+	return nil
+}

@@ -47,17 +47,17 @@ func logLevel(level string) (string, string) {
 	}
 }
 
-func (m *Model) logMatches(entry controller.LogEntry) bool {
-	match, err := m.logMatcher()
+func (s *logsState) matches(entry controller.LogEntry) bool {
+	match, err := s.matcher()
 	return err == nil && match(entry)
 }
 
-func (m *Model) logMatcher() (func(controller.LogEntry) bool, error) {
-	match, err := compileSearchMatcher(m.logs.search.Value(), m.logs.caseSensitive, m.logs.wholeWord, m.logs.regex)
+func (s *logsState) matcher() (func(controller.LogEntry) bool, error) {
+	match, err := compileSearchMatcher(s.search.Value(), s.caseSensitive, s.wholeWord, s.regex)
 	if err != nil {
 		return nil, err
 	}
-	filterLevel := m.logs.level
+	filterLevel := s.level
 	return func(entry controller.LogEntry) bool {
 		level, _ := logLevel(entry.Level)
 		if filterLevel != 0 && level != []string{"", "INFO", "WARN", "ERROR"}[filterLevel] {
@@ -70,33 +70,33 @@ func (m *Model) logMatcher() (func(controller.LogEntry) bool, error) {
 	}, nil
 }
 
-func (m *Model) logDocument(width int) *logDocument {
+func (s *logsState) documentAtWidth(width int) *logDocument {
 	width = max(1, width)
-	entries, first := m.logsDisplayEntries()
+	entries, first := s.displayEntries()
 	key := logDocumentKey{
-		first: first, count: len(entries), width: width, level: m.logs.level, singleLine: m.logs.singleLine,
-		query: strings.TrimSpace(m.logs.search.Value()), caseSensitive: m.logs.caseSensitive,
-		wholeWord: m.logs.wholeWord, regex: m.logs.regex,
+		first: first, count: len(entries), width: width, level: s.level, singleLine: s.singleLine,
+		query: strings.TrimSpace(s.search.Value()), caseSensitive: s.caseSensitive,
+		wholeWord: s.wholeWord, regex: s.regex,
 	}
 	if len(entries) > 0 {
 		key.firstEntry = &entries[0]
 	}
 	// The sequence and count cover appends even when the ring reuses its storage.
-	if doc := m.logs.document; doc != nil && doc.key == key {
+	if doc := s.document; doc != nil && doc.key == key {
 		return doc
 	}
 
 	doc := &logDocument{key: key}
-	match, err := m.logMatcher()
+	match, err := s.matcher()
 	if err == nil {
-		m.renderLogDocument(doc, entries, first, width, match)
+		s.renderDocument(doc, entries, first, width, match)
 	}
 	doc.content = logViewportContent(doc.lines, width)
-	m.logs.document = doc
+	s.document = doc
 	return doc
 }
 
-func (m *Model) renderLogDocument(doc *logDocument, entries []controller.LogEntry, first uint64, width int, match func(controller.LogEntry) bool) {
+func (s *logsState) renderDocument(doc *logDocument, entries []controller.LogEntry, first uint64, width int, match func(controller.LogEntry) bool) {
 	for index, entry := range entries {
 		if !match(entry) {
 			continue
@@ -110,7 +110,7 @@ func (m *Model) renderLogDocument(doc *logDocument, entries []controller.LogEntr
 		message := entry.Message
 		var rows []string
 		prefix := themed(stamp+"  ", muted, bg, false) + themed(cellPad(level, 5)+"  ", color, bg, false)
-		if m.logs.singleLine {
+		if s.singleLine {
 			message = strings.ReplaceAll(strings.ReplaceAll(message, "\r", " "), "\n", " ")
 			rows = []string{cellCrop(prefix+themed(message, text, bg, false), width)}
 		} else {
@@ -142,20 +142,20 @@ func logViewportContent(lines []string, width int) viewport.Model {
 	return v
 }
 
-func (m *Model) logViewport(doc *logDocument, width, height int) viewport.Model {
+func (s *logsState) viewportFor(doc *logDocument, width, height int) viewport.Model {
 	// The viewport copies its visible lines before painting them. Share the
 	// loaded content and keep offset/size updates local to this view.
 	v := doc.content
 	v.SetWidth(max(1, width))
 	v.SetHeight(max(1, height))
-	if m.logs.holding {
+	if s.holding {
 		index := sort.Search(len(doc.positions), func(i int) bool {
-			return doc.positions[i].entry >= m.logs.anchor.entry
+			return doc.positions[i].entry >= s.anchor.entry
 		})
 		if index < len(doc.positions) {
 			// Reflow or switching to one line may shorten the anchored entry. Keep the
 			// same entry and clamp its row instead of skipping to the next one.
-			for index+1 < len(doc.positions) && doc.positions[index+1].entry == m.logs.anchor.entry && doc.positions[index+1].row <= m.logs.anchor.row {
+			for index+1 < len(doc.positions) && doc.positions[index+1].entry == s.anchor.entry && doc.positions[index+1].row <= s.anchor.row {
 				index++
 			}
 			v.SetYOffset(index)
@@ -182,17 +182,17 @@ func (m *Model) logSearchButtons() dashboardBlock {
 	return m.searchMatchingButtons("logs", m.logs.caseSensitive, m.logs.wholeWord, m.logs.regex)
 }
 
-func (m *Model) logFilterActive() bool {
-	return strings.TrimSpace(m.logs.search.Value()) != "" || m.logs.level != 0
+func (s *logsState) filterActive() bool {
+	return strings.TrimSpace(s.search.Value()) != "" || s.level != 0
 }
 
 func (m *Model) logCount() string {
-	entries, _ := m.logsDisplayEntries()
-	if len(entries) == 0 || !m.logFilterActive() {
+	entries, _ := m.logs.displayEntries()
+	if len(entries) == 0 || !m.logs.filterActive() {
 		return strconv.Itoa(len(entries))
 	}
 	matched := 0
-	if match, err := m.logMatcher(); err == nil {
+	if match, err := m.logs.matcher(); err == nil {
 		for _, entry := range entries {
 			if match(entry) {
 				matched++
@@ -219,7 +219,7 @@ func (m *Model) logFilterRows(width int) int {
 func (m *Model) logFilterBar(width int) dashboardBlock {
 	bar := m.logSearchToolbar(width)
 	fieldWidth, _ := bar.searchGeometry(width)
-	_, err := m.logMatcher()
+	_, err := m.logs.matcher()
 	search := m.searchToolbar("logs.search", m.tr("logs.placeholder"), m.logs.search,
 		m.logSearchButtons(), fieldWidth, err != nil)
 	return bar.render(search, width, m.logCount())
@@ -244,7 +244,7 @@ func (m *Model) logsPrefix(width int) dashboardBlock {
 	if m.dashboardOptions().BodyTopRows == 0 {
 		b = m.logsToolbar(width, m.filterToolbarRows(width))
 	}
-	entries, _ := m.logsDisplayEntries()
+	entries, _ := m.logs.displayEntries()
 	if len(entries) == 0 || m.coreListIdle() {
 		return b
 	}
@@ -284,7 +284,7 @@ func logViewportRows(available int, hasFooter bool) int {
 }
 
 func (m *Model) logsStatus() (string, string) {
-	entries, _ := m.logsDisplayEntries()
+	entries, _ := m.logs.displayEntries()
 	if len(entries) == 0 {
 		// Initial reads, failures and handshakes occupy the empty viewport.
 		// A recent recovery can still need a separate notice.
@@ -319,7 +319,7 @@ func (m *Model) logsStatus() (string, string) {
 
 func (m *Model) logsBody(width int) (string, []hitRegion) {
 	width = max(1, width)
-	doc := m.logDocument(width)
+	doc := m.logs.documentAtWidth(width)
 	b := m.logsPrefix(width)
 	height := dashboardGeometry(m.dashboardOptions()).height
 	status, color := m.logsStatus()
@@ -353,7 +353,7 @@ func (m *Model) logsBody(width int) (string, []hitRegion) {
 		v.SetHeight(capacity)
 		v.SetYOffset(v.TotalLineCount())
 	} else {
-		v = m.logViewport(doc, width, capacity)
+		v = m.logs.viewportFor(doc, width, capacity)
 	}
 	b.targets = append(b.targets, hitRegion{ID: "logs.list", Y: len(b.lines), W: width, H: capacity})
 	b.lines = append(b.lines, strings.Split(v.View(), "\n")...)
@@ -395,7 +395,7 @@ func (m *Model) logsFooter(width int, status, color string) dashboardBlock {
 }
 
 func (m *Model) logsEmptyState() emptyStateOptions {
-	entries, _ := m.logsDisplayEntries()
+	entries, _ := m.logs.displayEntries()
 	idle := m.coreListIdle()
 	if len(entries) == 0 && !idle {
 		if core, ok := m.coreEmptyState(); ok {
@@ -407,11 +407,11 @@ func (m *Model) logsEmptyState() emptyStateOptions {
 			return core
 		}
 	}
-	if _, err := m.logMatcher(); err != nil {
+	if _, err := m.logs.matcher(); err != nil {
 		return emptyStateOptions{Title: m.tr("logs.invalid_regex"), Error: true,
 			ActionID: "logs.reset-filters", ActionLabel: m.tr("empty.clear_filters")}
 	}
-	if len(entries) > 0 && m.logFilterActive() {
+	if len(entries) > 0 && m.logs.filterActive() {
 		return emptyStateOptions{Title: m.tr("logs.no_matches"), ActionID: "logs.reset-filters", ActionLabel: m.tr("empty.clear_filters")}
 	}
 	if idle {
