@@ -6,8 +6,8 @@ import (
 	"io/fs"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 // ValidateSavedProfile retries the stored revision with the current instance
@@ -29,14 +29,14 @@ func (a *App) ValidateSavedProfile(ctx context.Context, id string) error {
 	})
 }
 
-func (a *App) checkSavedProfile(ctx context.Context, lib configuration.Library, old []byte, id string, m manifest) error {
+func (a *App) checkSavedProfile(ctx context.Context, lib profile.Library, old []byte, id string, m manifest) error {
 	_, _, err := a.buildProfile(ctx, lib, id, m, true)
 	return a.recordProfileValidation(ctx, lib, old, id, err)
 }
 
 // Called under the management lock, only for the exact snapshot that was
 // checked. A subsequent deployment error is separate from this result.
-func (a *App) recordProfileValidation(ctx context.Context, lib configuration.Library, old []byte, id string, checkErr error) error {
+func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, old []byte, id string, checkErr error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -66,9 +66,9 @@ func (a *App) recordProfileValidation(ctx context.Context, lib configuration.Lib
 
 // Extract a localizable diagnostic without copying user-supplied strings or
 // engine output into the library. Only fixed configuration fields may persist.
-func validationFailure(err error) configuration.ValidationFailure {
+func validationFailure(err error) profile.ValidationFailure {
 	if err == nil {
-		return configuration.ValidationFailure{}
+		return profile.ValidationFailure{}
 	}
 causes:
 	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
@@ -76,7 +76,7 @@ causes:
 		if !ok || (len(d.Args) > 0 && !strings.HasPrefix(d.Code, "diagnostic.config.")) {
 			continue
 		}
-		failure := configuration.ValidationFailure{Code: d.Code}
+		failure := profile.ValidationFailure{Code: d.Code}
 		for _, arg := range d.Args {
 			switch v := arg.(type) {
 			case string:
@@ -103,5 +103,5 @@ causes:
 	case errors.Is(err, fs.ErrPermission):
 		code = "diagnostic.config.validationPermission"
 	}
-	return configuration.ValidationFailure{Code: code}
+	return profile.ValidationFailure{Code: code}
 }

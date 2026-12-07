@@ -69,7 +69,7 @@ func TestRemoteProfileReportsSourceFailuresBeforeSaving(t *testing.T) {
 		return resp, nil
 	})}
 	ctx := t.Context()
-	if err := a.AddSubscription(ctx, "work", source); err != nil {
+	if err := addTestSubscription(ctx, a, "work", source); err != nil {
 		t.Fatal(err)
 	}
 	_, index, err := a.library().Load()
@@ -94,7 +94,7 @@ func TestRemoteProfileReportsSourceFailuresBeforeSaving(t *testing.T) {
 		{404, `{"error":"private subscription expired"}`, "diagnostic.source.http"},
 	} {
 		status, body = tc.status, tc.body
-		for _, err := range []error{a.AddSubscription(ctx, "new", source), a.Refresh(ctx, "work")} {
+		for _, err := range []error{addTestSubscription(ctx, a, "new", source), a.Refresh(ctx, "work")} {
 			var message *diagnostic.Error
 			if !errors.As(err, &message) || message.Code != tc.code {
 				t.Fatalf("expected the %s diagnostic, got %v", tc.code, err)

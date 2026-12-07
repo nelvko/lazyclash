@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) {
@@ -16,7 +16,7 @@ func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) 
 	server, response, requests := namingServer(t, namingResponse{title: "Original", body: valid})
 	a.HTTP = server.Client()
 	address := server.URL + "/original?token=private"
-	if err := a.AddSubscription(t.Context(), "", address); err != nil {
+	if err := addTestSubscription(t.Context(), a, "", address); err != nil {
 		t.Fatal(err)
 	}
 	id := namedProfile(t, a, "Original").ID
@@ -36,7 +36,7 @@ func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) 
 	if err := a.SaveProfileSettings(t.Context(), edited); err != nil || requests.Load() != 1 {
 		t.Fatal("description edit fetched the source", err)
 	}
-	requireProfileName(t, a, id, "Original", configuration.NameProvider, "Original")
+	requireProfileName(t, a, id, "Original", profile.NameProvider, "Original")
 
 	stale := load()
 	edited = stale
@@ -45,7 +45,7 @@ func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) 
 	if err := a.SaveProfileSettings(t.Context(), edited); err != nil || requests.Load() != 2 {
 		t.Fatal("replacement source was not read exactly once", err)
 	}
-	requireProfileName(t, a, id, "New provider", configuration.NameProvider, "New provider")
+	requireProfileName(t, a, id, "New provider", profile.NameProvider, "New provider")
 	stale.Description = "Overwrite new settings"
 	if err := a.SaveProfileSettings(t.Context(), stale); err == nil || load().Description != "Office" || requests.Load() != 2 {
 		t.Fatal("stale form replaced the updated profile settings")
@@ -60,7 +60,7 @@ func TestProfileSettingsPreserveAutomaticNameAndProtectUserRename(t *testing.T) 
 	if err := a.Refresh(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	requireProfileName(t, a, id, "Personal", configuration.NameCustom, "Personal")
+	requireProfileName(t, a, id, "Personal", profile.NameCustom, "Personal")
 	if got := load(); got.Address != edited.Address || got.Description != "" || requests.Load() != 4 {
 		t.Fatal("source, description or request count incorrect")
 	}
@@ -71,7 +71,7 @@ func TestProfileSettingsInvalidSourcePreservesAllFieldsAndAllowsRetry(t *testing
 	const valid = "rules: ['MATCH,DIRECT']\n"
 	server, response, _ := namingServer(t, namingResponse{title: "Provider", body: valid})
 	a.HTTP = server.Client()
-	if err := a.AddSubscription(t.Context(), "", server.URL+"/original"); err != nil {
+	if err := addTestSubscription(t.Context(), a, "", server.URL+"/original"); err != nil {
 		t.Fatal(err)
 	}
 	id := namedProfile(t, a, "Provider").ID
@@ -106,7 +106,7 @@ func TestProfileSettingsInvalidSourcePreservesAllFieldsAndAllowsRetry(t *testing
 	if next, target, err := a.load(); err != nil || target == generation || next.SHA == m.SHA || len(svc.actions) != 0 {
 		t.Fatal("replacing the source failed to update the stopped instance", err)
 	}
-	info := requireProfileName(t, a, id, "Private", configuration.NameCustom, "Private")
+	info := requireProfileName(t, a, id, "Private", profile.NameCustom, "Private")
 	if info.Pending || info.Description != "Keep draft" {
 		t.Fatal("valid metadata and source were not saved together")
 	}

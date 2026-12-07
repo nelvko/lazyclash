@@ -37,10 +37,10 @@ func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t 
 	defer server.Close()
 	a.HTTP = server.Client()
 	ctx := t.Context()
-	if err := a.CreateProfile(ctx, ProfileDraft{Name: "custom", Address: server.URL + "/custom", UserAgent: "  " + agent + " "}); err != nil {
+	if err := createTestProfile(ctx, a, ProfileDraft{Name: "custom", Address: server.URL + "/custom", UserAgent: "  " + agent + " "}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSubscription(ctx, "standard", server.URL+"/default"); err != nil {
+	if err := addTestSubscription(ctx, a, "standard", server.URL+"/default"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Refresh(ctx, "custom"); err != nil {
@@ -51,13 +51,13 @@ func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t 
 	}
 	local := filepath.Join(t.TempDir(), "local.yaml")
 	write(t, local, []byte("rules: ['MATCH,REJECT']\n"))
-	if err := a.UpdateProfileAddress(ctx, "custom", local); err != nil {
+	if err := setTestProfileAddress(ctx, a, "custom", local); err != nil {
 		t.Fatal(err)
 	}
 	if settings, err := a.GetProfileSettings(ctx, "custom"); err != nil || settings.UserAgent != "" {
 		t.Fatal("local replacement retained the previous subscription User-Agent", err)
 	}
-	if err := a.UpdateProfileAddress(ctx, "custom", server.URL+"/default"); err != nil {
+	if err := setTestProfileAddress(ctx, a, "custom", server.URL+"/default"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -85,11 +85,11 @@ func TestChangingSubscriptionUserAgentValidatesTheResponseBeforeSaving(t *testin
 	a.HTTP = server.Client()
 	ctx := t.Context()
 	draft := ProfileDraft{Name: "work", Address: server.URL, UserAgent: "private-token\r\n"}
-	if err := a.CreateProfile(ctx, draft); err == nil || strings.Contains(err.Error(), "private-token") || requests.Load() != 0 {
+	if err := createTestProfile(ctx, a, draft); err == nil || strings.Contains(err.Error(), "private-token") || requests.Load() != 0 {
 		t.Fatal("malformed User-Agent was sent or exposed", err)
 	}
 	draft.UserAgent = "Original/1.0"
-	if err := a.CreateProfile(ctx, draft); err != nil {
+	if err := createTestProfile(ctx, a, draft); err != nil {
 		t.Fatal(err)
 	}
 	load := func() ProfileSettings {

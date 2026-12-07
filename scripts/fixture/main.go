@@ -19,9 +19,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/cli"
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/testfixture"
 	"github.com/spf13/pflag"
 )
@@ -137,7 +137,7 @@ func run(ctx context.Context, a *app.App, args []string) error {
 		}
 	case "profile":
 		if len(args) > 1 {
-			return profile(ctx, a, args[1:])
+			return profileCommand(ctx, a, args[1:])
 		}
 	case "settings":
 		if len(args) == 4 && args[1] == "core" {
@@ -177,7 +177,7 @@ func run(ctx context.Context, a *app.App, args []string) error {
 	return errors.New("unrecognized fixture operation or arguments")
 }
 
-func profile(ctx context.Context, a *app.App, args []string) error {
+func profileCommand(ctx context.Context, a *app.App, args []string) error {
 	switch args[0] {
 	case "list":
 		return output(a.ListProfiles(ctx))
@@ -190,7 +190,8 @@ func profile(ctx context.Context, a *app.App, args []string) error {
 			return err
 		}
 		if flags.NArg() == 1 {
-			return a.AddSubscription(ctx, *name, flags.Arg(0))
+			_, err := a.ImportProfile(ctx, app.ProfileDraft{Name: *name, Address: flags.Arg(0)})
+			return err
 		}
 	case "show":
 		if len(args) == 2 {
@@ -210,7 +211,7 @@ func profile(ctx context.Context, a *app.App, args []string) error {
 			if err != nil {
 				return err
 			}
-			edited, err := io.ReadAll(io.LimitReader(os.Stdin, configuration.MaxDocumentSize+1))
+			edited, err := io.ReadAll(io.LimitReader(os.Stdin, profile.MaxDocumentSize+1))
 			if err != nil {
 				return err
 			}

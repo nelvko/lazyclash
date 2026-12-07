@@ -9,8 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func TestSubscriptionInputAlignsWithRulesSearch(t *testing.T) {
@@ -66,7 +66,7 @@ func TestFailedProfileCardWrapsReasonAndKeepsRetryInsideItsRow(t *testing.T) {
 				m.locale = i18n.New(language)
 				info := snapshotProfileDetails(&m.snapshot, "Home")
 				info.Validated = false
-				info.ValidationFailure = configuration.ValidationFailure{Code: "diagnostic.config.ruleOutbound", Entry: 2}
+				info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.ruleOutbound", Entry: 2}
 				layout := m.layoutProfiles(width)
 				body := m.paintProfiles(layout, 0, layout.total)
 				card := layout.card(1)
@@ -188,7 +188,7 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 			m.width, m.height, m.focus = size.width, size.height, "profiles.url"
 			info := &m.snapshot.ProfileDetails[1]
 			info.Pending, m.snapshot.ProfilePending = false, false
-			info.Quota = &configuration.SubscriptionQuota{TotalBytes: 100}
+			info.Quota = &profile.Quota{TotalBytes: 100}
 			m.snapshot.ProfileDetails[2].Validated = false
 			m.layout()
 
@@ -258,7 +258,7 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 		{0, 0, date.Unix(), "", dateText, 0, 0},
 		{0, 0, 0, "", "", 0, 0},
 	} {
-		info.Quota = &configuration.SubscriptionQuota{UsedBytes: tc.used, TotalBytes: tc.total, ExpiresAt: tc.expire}
+		info.Quota = &profile.Quota{UsedBytes: tc.used, TotalBytes: tc.total, ExpiresAt: tc.expire}
 		card := m.profileCard(0, 56)
 		row, bar := ansi.Strip(card.lines[3]), ansi.Strip(card.lines[4])
 		// Strip only the fixed selection marker and layout whitespace; this
@@ -270,7 +270,7 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 		}
 	}
 	info.Pending = true
-	info.Quota = &configuration.SubscriptionQuota{TotalBytes: 100, UsedBytes: 25, ExpiresAt: date.Unix()}
+	info.Quota = &profile.Quota{TotalBytes: 100, UsedBytes: 25, ExpiresAt: date.Unix()}
 	for _, lang := range []struct{ id, usage, expiry string }{
 		{i18n.English, "Used / total", "Expiry date"},
 		{i18n.Chinese, "已用流量 / 总量", "到期日期"},
@@ -298,7 +298,7 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 
 func TestProfileSettingsMetadataFitsWideAndNarrowForms(t *testing.T) {
 	updated := time.Date(2025, 10, 30, 17, 6, 3, 0, time.Local)
-	info := app.ProfileInfo{UpdatedAt: updated, Quota: &configuration.SubscriptionQuota{
+	info := app.ProfileInfo{UpdatedAt: updated, Quota: &profile.Quota{
 		UsedBytes: 50, TotalBytes: 100, ExpiresAt: updated.AddDate(1, 0, 0).Unix(),
 	}}
 	for _, language := range []string{i18n.English, i18n.Chinese} {
@@ -369,8 +369,8 @@ func TestIdleProfilesRedrawAtExpiryAndCancelOnExit(t *testing.T) {
 	m.snapshot.Installed = false
 	now := time.Now().Unix()
 	first := &m.snapshot.ProfileDetails[1]
-	first.Quota = &configuration.SubscriptionQuota{ExpiresAt: now + 2}
-	m.snapshot.ProfileDetails[2].Quota = &configuration.SubscriptionQuota{ExpiresAt: now + 60}
+	first.Quota = &profile.Quota{ExpiresAt: now + 2}
+	m.snapshot.ProfileDetails[2].Quota = &profile.Quota{ExpiresAt: now + 60}
 
 	wake := m.syncProfileExpiry(nil, "overview")
 	if wake == nil || m.profilesUI.expiryAt != first.Quota.ExpiresAt || m.syncProfileExpiry(coreStatusMsg{}, "profiles") != nil {
@@ -395,8 +395,8 @@ func TestOverviewSchedulesExpiryOnlyForAppliedSubscription(t *testing.T) {
 	m := profilesPreview(false)
 	m.page = "overview"
 	now := time.Now().Unix()
-	m.snapshot.ProfileDetails[1].Quota = &configuration.SubscriptionQuota{ExpiresAt: now + 60}
-	m.snapshot.ProfileDetails[2].Quota = &configuration.SubscriptionQuota{ExpiresAt: now + 30}
+	m.snapshot.ProfileDetails[1].Quota = &profile.Quota{ExpiresAt: now + 60}
+	m.snapshot.ProfileDetails[2].Quota = &profile.Quota{ExpiresAt: now + 30}
 
 	if cmd := m.syncProfileExpiry(nil, "profiles"); cmd == nil || m.profilesUI.expiryAt != now+60 {
 		t.Fatalf("overview scheduled expiry %d, want applied subscription at %d", m.profilesUI.expiryAt, now+60)
@@ -420,7 +420,7 @@ func TestExpiredProfileCardKeepsActualDateInDetails(t *testing.T) {
 		m := profilesPreview(false)
 		m.locale = i18n.New(language.name)
 		info := &m.snapshot.ProfileDetails[1]
-		info.Quota = &configuration.SubscriptionQuota{ExpiresAt: expiry.Unix()}
+		info.Quota = &profile.Quota{ExpiresAt: expiry.Unix()}
 		card := ansi.Strip(strings.Join(m.profileCard(0, 56).lines, "\n"))
 		if !strings.Contains(card, language.expired) || strings.Contains(card, "2001-03-04") {
 			t.Errorf("%s card lost expired status: %s", language.name, card)

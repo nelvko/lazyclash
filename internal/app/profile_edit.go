@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -20,15 +20,15 @@ const profileEditJournalName = "profile-edit-pending.json"
 // write if the process exits before the new generation is confirmed.
 type profileEditJournal struct {
 	Installation, Profile, OldBuild, NewBuild, NewRecord string
-	Previous                                             configuration.ProfileRecord
+	Previous                                             profile.Record
 }
 
-func recordHash(entry configuration.ProfileRecord) string {
+func recordHash(entry profile.Record) string {
 	raw, _ := json.Marshal(entry)
 	return digest(raw)
 }
 
-func (a *App) saveProfileEdit(ctx context.Context, lib configuration.Library, old []byte, id string, previous configuration.ProfileRecord) error {
+func (a *App) saveProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record) error {
 	m, target, err := a.buildTarget()
 	if err != nil {
 		return err
@@ -36,7 +36,7 @@ func (a *App) saveProfileEdit(ctx context.Context, lib configuration.Library, ol
 	return a.commitProfileEdit(ctx, lib, old, id, previous, m, target)
 }
 
-func (a *App) commitProfileEdit(ctx context.Context, lib configuration.Library, old []byte, id string, previous configuration.ProfileRecord, m manifest, target string) error {
+func (a *App) commitProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record, m manifest, target string) error {
 	cfg, recipe, err := a.buildProfile(ctx, lib, id, m, false)
 	if err != nil {
 		return err
@@ -55,7 +55,7 @@ func (a *App) commitProfileEdit(ctx context.Context, lib configuration.Library, 
 	}
 	next := lib.Profiles[id]
 	next.Validated = target != ""
-	next.ValidationFailure = configuration.ValidationFailure{}
+	next.ValidationFailure = profile.ValidationFailure{}
 	lib.Profiles[id] = next
 	if !selected || (m.Build != nil && m.Build.fingerprint() == recipe.fingerprint()) {
 		return a.library().Save(lib, old)
@@ -104,7 +104,7 @@ func (a *App) recoverProfileEdit() error {
 	}
 	var p profileEditJournal
 	conflict := diagnostic.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
-	if json.Unmarshal(raw, &p) != nil || !configuration.ValidName(p.Profile) || p.OldBuild == p.NewBuild {
+	if json.Unmarshal(raw, &p) != nil || !profile.ValidID(p.Profile) || p.OldBuild == p.NewBuild {
 		return conflict
 	}
 	m, _, err := a.load()

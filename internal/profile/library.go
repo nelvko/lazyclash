@@ -1,6 +1,6 @@
-// Package configuration stores configuration inputs independently of a core's
-// runtime. Callers serialize mutations with the application lock.
-package configuration
+// Package profile stores profile metadata and snapshots independently of the
+// core. Callers serialize mutations with the application lock.
+package profile
 
 import (
 	"bytes"
@@ -22,14 +22,14 @@ import (
 const MaxDocumentSize = 8 << 20
 const LibraryVersion = 4
 
-var namePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
+var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
 var revisionPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-func ValidName(name string) bool { return namePattern.MatchString(name) && name != "default" }
+func ValidID(id string) bool { return idPattern.MatchString(id) && id != "default" }
 
-// Profile pins one complete downloaded or imported configuration. Overrides
+// Spec pins one complete downloaded or imported configuration. Overrides
 // are user data; the original snapshot is never edited in place.
-type Profile struct {
+type Spec struct {
 	Core      string `json:"core"`
 	Revision  string `json:"revision"`
 	Overrides string `json:"overrides,omitempty"`
@@ -43,8 +43,8 @@ type ValidationFailure struct {
 	Entry int    `json:"entry,omitempty"`
 }
 
-type ProfileRecord struct {
-	Spec        Profile   `json:"spec"`
+type Record struct {
+	Spec        Spec      `json:"spec"`
 	Validated   bool      `json:"validated"` // engine validation, not network readiness
 	Name        string    `json:"name"`
 	NameSource  string    `json:"name_source"`
@@ -55,16 +55,16 @@ type ProfileRecord struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 
 	ValidationFailure ValidationFailure `json:"validation_failure,omitzero"`
-	Quota             SubscriptionQuota `json:"quota,omitzero"`
+	Quota             Quota             `json:"quota,omitzero"`
 }
 
-// One atomic index commits each profile's metadata, source and revision together.
-// Blobs are written first; interrupted writes may leave an unreferenced private
-// blob, but cannot publish only part of a profile update.
+// Library is an atomic index of profile metadata, sources and revisions.
+// Blobs are written ahead of the index and can remain unreferenced after an
+// interrupted write.
 type Library struct {
-	Version      int                      `json:"version"`
-	Profiles     map[string]ProfileRecord `json:"profiles"`
-	ProfileOrder []string                 `json:"profile_order,omitempty"`
+	Version      int               `json:"version"`
+	Profiles     map[string]Record `json:"profiles"`
+	ProfileOrder []string          `json:"profile_order,omitempty"`
 }
 
 type Repository struct{ Root string }
@@ -96,7 +96,7 @@ func (l Library) OrderedProfileIDs() []string {
 }
 
 func (r Repository) Load() (Library, []byte, error) {
-	lib := Library{Version: LibraryVersion, Profiles: map[string]ProfileRecord{}}
+	lib := Library{Version: LibraryVersion, Profiles: map[string]Record{}}
 	info, err := os.Lstat(r.Root)
 	if errors.Is(err, os.ErrNotExist) {
 		return lib, nil, nil
@@ -134,7 +134,7 @@ func (l Library) validate() error {
 	used := make(map[string]bool)
 	for name, record := range l.Profiles {
 		p := record.Spec
-		if !ValidName(name) || p.Core == "" || !revisionPattern.MatchString(p.Revision) || len(p.Overrides) > MaxDocumentSize {
+		if !ValidID(name) || p.Core == "" || !revisionPattern.MatchString(p.Revision) || len(p.Overrides) > MaxDocumentSize {
 			return invalid
 		}
 		if record.Name == "" || record.NameBase == "" || record.Name != CleanName(record.Name) || record.NameBase != CleanName(record.NameBase) || record.Description != CleanDescription(record.Description) || used[NameKey(record.Name)] {

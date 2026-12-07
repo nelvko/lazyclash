@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 type namingResponse struct {
@@ -94,16 +94,16 @@ func TestAutomaticProfileNamesShareTheDownloadResponse(t *testing.T) {
 			body := "rules: ['MATCH,DIRECT']\n"
 			server, _, requests := namingServer(t, namingResponse{title: tc.title, disposition: tc.disposition, body: body})
 			a.HTTP = server.Client()
-			if err := a.AddSubscription(t.Context(), tc.explicit, server.URL+tc.path); err != nil {
+			if err := addTestSubscription(t.Context(), a, tc.explicit, server.URL+tc.path); err != nil {
 				t.Fatal("name metadata prevented a valid subscription import", err)
 			}
-			profile := namedProfile(t, a, tc.expected)
-			requireProfileName(t, a, profile.ID, tc.expected, tc.source, tc.expected)
+			info := namedProfile(t, a, tc.expected)
+			requireProfileName(t, a, info.ID, tc.expected, tc.source, tc.expected)
 			if requests.Load() != 1 || len(svc.actions) != 0 || svc.installs != 1 {
 				t.Fatal("name discovery downloaded twice or changed core lifecycle")
 			}
-			path := savedSourcePath(t, a, profile.ID)
-			if filepath.Base(path) != configuration.Hash([]byte(body))+".yaml" || !bytes.Equal(read(t, path), []byte(body)) {
+			path := savedSourcePath(t, a, info.ID)
+			if filepath.Base(path) != profile.Hash([]byte(body))+".yaml" || !bytes.Equal(read(t, path), []byte(body)) {
 				t.Fatal("provider filename changed the content-addressed source path or bytes")
 			}
 		})
@@ -116,7 +116,7 @@ func TestAutomaticProfileNameLifecycleAndCustomProtection(t *testing.T) {
 	server, update, requests := namingServer(t, namingResponse{body: body})
 	a.HTTP = server.Client()
 	address := server.URL + "/old-name.yaml?token=private#fragment"
-	if err := a.AddSubscription(t.Context(), "", address); err != nil {
+	if err := addTestSubscription(t.Context(), a, "", address); err != nil {
 		t.Fatal(err)
 	}
 	profile := namedProfile(t, a, "old-name")
@@ -134,7 +134,7 @@ func TestAutomaticProfileNameLifecycleAndCustomProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireProfileName(t, a, id, "机场 B", "provider", "机场 B")
-	if err := a.RenameProfile(t.Context(), id, "我的专用配置"); err != nil {
+	if err := setTestProfileName(t.Context(), a, id, "我的专用配置"); err != nil {
 		t.Fatal(err)
 	}
 	update(namingResponse{title: "服务端新名称", body: body})
@@ -156,7 +156,7 @@ func TestDuplicateAutomaticProfileNamesDoNotAccumulateSuffixes(t *testing.T) {
 	server, update, _ := namingServer(t, namingResponse{title: "机场 A", body: "rules: ['MATCH,DIRECT']\n"})
 	a.HTTP = server.Client()
 	for range 2 {
-		if err := a.AddSubscription(t.Context(), "", server.URL+"/subscription"); err != nil {
+		if err := addTestSubscription(t.Context(), a, "", server.URL+"/subscription"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -175,7 +175,7 @@ func TestDuplicateAutomaticProfileNamesDoNotAccumulateSuffixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireProfileName(t, a, second.ID, "机场 B", "provider", "机场 B")
-	if err := a.RenameProfile(t.Context(), second.ID, "机场 A"); err != nil {
+	if err := setTestProfileName(t.Context(), a, second.ID, "机场 A"); err != nil {
 		t.Fatal(err)
 	}
 	requireProfileName(t, a, second.ID, "机场 A (1)", "custom", "机场 A")
@@ -193,7 +193,7 @@ func TestProfileRenameKeepsAppliedIdentityAndFilePaths(t *testing.T) {
 	a, svc := installedApp(t)
 	server, _, _ := namingServer(t, namingResponse{title: "原始机场", body: "rules: ['MATCH,DIRECT']\n"})
 	a.HTTP = server.Client()
-	if err := a.AddSubscription(t.Context(), "", server.URL+"/profile.yaml"); err != nil {
+	if err := addTestSubscription(t.Context(), a, "", server.URL+"/profile.yaml"); err != nil {
 		t.Fatal(err)
 	}
 	profile := namedProfile(t, a, "原始机场")
@@ -215,7 +215,7 @@ func TestProfileRenameKeepsAppliedIdentityAndFilePaths(t *testing.T) {
 		t.Fatal("metadata rename unnecessarily validated or regenerated a core configuration")
 		return nil
 	}
-	if err := a.RenameProfile(t.Context(), profile.ID, "重命名后的中文配置"); err != nil {
+	if err := setTestProfileName(t.Context(), a, profile.ID, "重命名后的中文配置"); err != nil {
 		t.Fatal(err)
 	}
 	afterManifest, afterGeneration, err := a.load()
@@ -242,7 +242,7 @@ func TestProfileNameAndSourceRefreshFailuresCommitNeither(t *testing.T) {
 			a, svc := installedApp(t)
 			server, update, _ := namingServer(t, namingResponse{title: "可用名称", body: "rules: ['MATCH,DIRECT']\n"})
 			a.HTTP = server.Client()
-			if err := a.AddSubscription(t.Context(), "", server.URL+"/profile.yaml"); err != nil {
+			if err := addTestSubscription(t.Context(), a, "", server.URL+"/profile.yaml"); err != nil {
 				t.Fatal(err)
 			}
 			profile := namedProfile(t, a, "可用名称")
@@ -287,7 +287,7 @@ func TestProfileAddressChangesRespectNameOwnershipAndOtherProfiles(t *testing.T)
 			if custom {
 				explicit = "保留的自定义名称"
 			}
-			if err := a.AddSubscription(t.Context(), explicit, server.URL+"/old.yaml"); err != nil {
+			if err := addTestSubscription(t.Context(), a, explicit, server.URL+"/old.yaml"); err != nil {
 				t.Fatal(err)
 			}
 			oldName := "旧机场"
@@ -295,7 +295,7 @@ func TestProfileAddressChangesRespectNameOwnershipAndOtherProfiles(t *testing.T)
 				oldName = explicit
 			}
 			profile := namedProfile(t, a, oldName)
-			if err := a.AddSubscription(t.Context(), "other", server.URL+"/old.yaml"); err != nil {
+			if err := addTestSubscription(t.Context(), a, "other", server.URL+"/old.yaml"); err != nil {
 				t.Fatal(err)
 			}
 			before, _, err := a.library().Load()
@@ -304,7 +304,7 @@ func TestProfileAddressChangesRespectNameOwnershipAndOtherProfiles(t *testing.T)
 			}
 			update(namingResponse{body: "rules: ['MATCH,REJECT']\n"})
 			address := server.URL + "/folder/" + url.PathEscape("新机场.yaml") + "?token=withheld#ignored"
-			if err := a.UpdateProfileAddress(t.Context(), profile.ID, address); err != nil {
+			if err := setTestProfileAddress(t.Context(), a, profile.ID, address); err != nil {
 				t.Fatal(err)
 			}
 			name, source := "新机场", "url"
@@ -325,7 +325,7 @@ func TestProfileAddressChangesRespectNameOwnershipAndOtherProfiles(t *testing.T)
 			index := filepath.Join(a.Home, "configuration", "library.json")
 			beforeFailure := read(t, index)
 			update(namingResponse{title: "不应覆盖", status: http.StatusServiceUnavailable})
-			if err := a.UpdateProfileAddress(t.Context(), profile.ID, server.URL+"/broken.yaml"); err == nil || !bytes.Equal(read(t, index), beforeFailure) {
+			if err := setTestProfileAddress(t.Context(), a, profile.ID, server.URL+"/broken.yaml"); err == nil || !bytes.Equal(read(t, index), beforeFailure) {
 				t.Fatal("failed address edit changed the saved address, name, or content revision", err)
 			}
 		})

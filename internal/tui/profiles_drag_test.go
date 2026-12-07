@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/configuration"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
@@ -73,7 +73,7 @@ func TestProfileGripAndFocusKeepTitleInPlace(t *testing.T) {
 			m.width, m.height, m.focus = size[0], size[1], "profiles.url"
 			info := &m.snapshot.ProfileDetails[1]
 			info.Description, info.Kind, info.Origin = "", "remote", "subscription.example"
-			info.Quota = &configuration.SubscriptionQuota{UsedBytes: 25, TotalBytes: 100}
+			info.Quota = &profile.Quota{UsedBytes: 25, TotalBytes: 100}
 			m.layout()
 			title := findTarget(t, m, profileDragPrefix+"0")
 			card := findTarget(t, m, "profile.0")

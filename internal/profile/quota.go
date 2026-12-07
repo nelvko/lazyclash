@@ -1,4 +1,4 @@
-package configuration
+package profile
 
 import (
 	"math"
@@ -7,17 +7,17 @@ import (
 	"strings"
 )
 
-// SubscriptionQuota summarizes the provider's latest usage report. TotalBytes
+// Quota summarizes the provider's latest usage report. TotalBytes
 // is positive only when the limit and both usage counters were reported.
-type SubscriptionQuota struct {
+type Quota struct {
 	UsedBytes  uint64 `json:"used_bytes,omitempty"`
 	TotalBytes uint64 `json:"total_bytes,omitempty"`
 	ExpiresAt  int64  `json:"expires_at,omitempty"` // Unix seconds, zero when unknown.
 }
 
-// ParseSubscriptionQuota keeps traffic and expiry independent so a malformed
+// ParseQuota keeps traffic and expiry independent so a malformed
 // optional field cannot prevent importing the profile or discard a valid date.
-func ParseSubscriptionQuota(headers http.Header) SubscriptionQuota {
+func ParseQuota(headers http.Header) Quota {
 	fields := make(map[string]string, 4)
 	for _, line := range headerValues(headers, "subscription-userinfo") {
 		for part := range strings.SplitSeq(line, ";") {
@@ -36,7 +36,7 @@ func ParseSubscriptionQuota(headers http.Header) SubscriptionQuota {
 			}
 		}
 	}
-	var quota SubscriptionQuota
+	var quota Quota
 	upload, uploadErr := strconv.ParseUint(fields["upload"], 10, 64)
 	download, downloadErr := strconv.ParseUint(fields["download"], 10, 64)
 	total, totalErr := strconv.ParseUint(fields["total"], 10, 64)

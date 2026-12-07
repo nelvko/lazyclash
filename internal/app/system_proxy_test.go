@@ -182,7 +182,7 @@ func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, i
 	if err := os.WriteFile(config, []byte("rules: ['MATCH,DIRECT']\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSubscription(ctx, "desktop-e2e", config); err != nil {
+	if err := addTestSubscription(ctx, a, "desktop-e2e", config); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(ctx, "desktop-e2e"); err != nil {

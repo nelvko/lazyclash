@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/buildinfo"
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -19,7 +19,7 @@ type downloadedSource struct {
 }
 
 func (a *App) downloadSource(ctx context.Context, source, userAgent string) (downloadedSource, error) {
-	if configuration.IsRemoteSource(source) {
+	if profile.IsRemoteSource(source) {
 		req, err := http.NewRequestWithContext(ctx, "GET", source, nil)
 		if err != nil {
 			return downloadedSource{}, diagnostic.New("diagnostic.source.invalidURL", "invalid subscription URL")
@@ -57,14 +57,14 @@ func (a *App) downloadSource(ctx context.Context, source, userAgent string) (dow
 		if resp.StatusCode != 200 {
 			return downloadedSource{}, diagnostic.New("diagnostic.source.http", "subscription download failed (HTTP %d)", resp.StatusCode)
 		}
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, configuration.MaxDocumentSize+1))
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, profile.MaxDocumentSize+1))
 		if err != nil {
 			if ctx.Err() != nil {
 				return downloadedSource{}, ctx.Err()
 			}
 			return downloadedSource{}, diagnostic.New("diagnostic.source.readResponse", "subscription download failed while reading the response")
 		}
-		if len(raw) > configuration.MaxDocumentSize {
+		if len(raw) > profile.MaxDocumentSize {
 			return downloadedSource{}, diagnostic.New("diagnostic.source.size", "subscription download failed: response exceeds 8 MiB")
 		}
 		return downloadedSource{Raw: raw, Headers: resp.Header.Clone()}, nil

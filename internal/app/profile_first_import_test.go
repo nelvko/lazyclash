@@ -134,11 +134,11 @@ func TestCompleteProfileImportRejectsSupersededSave(t *testing.T) {
 					}
 				}
 			case "edit":
-				if err := a.UpdateProfileDescription(ctx, saved.ID, "updated"); err != nil {
+				if err := setTestProfileDescription(ctx, a, saved.ID, "updated"); err != nil {
 					t.Fatal(err)
 				}
 			case "delete and recreate":
-				if err := a.DeleteProfile(ctx, saved.ID); err != nil {
+				if err := a.DeleteProfileWithReplacement(ctx, saved.ID, ""); err != nil {
 					t.Fatal(err)
 				}
 				if replacement, err := a.SaveProfile(ctx, draft); err != nil || replacement.ID != saved.ID {
@@ -185,7 +185,7 @@ func TestAdditionalImportValidatesOnlyItsSavedRevisionAcrossSelectionChanges(t *
 	if err := a.DeactivateProfile(ctx, "current"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.UpdateProfileDescription(ctx, saved.ID, "new description"); err != nil {
+	if err := setTestProfileDescription(ctx, a, saved.ID, "new description"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.CompleteProfileImport(ctx, saved); err != nil {
@@ -232,7 +232,7 @@ func TestFirstImportSelectsAgainOnlyAfterLibraryIsEmpty(t *testing.T) {
 		t.Fatalf("import after deactivation = %+v, %v", got, err)
 	}
 	for _, name := range []string{"First", "Second"} {
-		if err := a.DeleteProfile(t.Context(), name); err != nil {
+		if err := a.DeleteProfileWithReplacement(t.Context(), name, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

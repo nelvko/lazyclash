@@ -7,7 +7,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/configuration"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 const (
@@ -40,8 +40,8 @@ func newProfileCreateState() profileCreateState {
 	description := textinput.New()
 	source := textinput.New()
 	userAgent := textinput.New()
-	name.CharLimit = configuration.MaxNameRunes
-	description.CharLimit = configuration.MaxDescriptionRunes
+	name.CharLimit = profile.MaxNameRunes
+	description.CharLimit = profile.MaxDescriptionRunes
 	source.CharLimit = 8192
 	for _, input := range []*textinput.Model{&name, &description, &source, &userAgent} {
 		input.Prompt = ""
@@ -51,7 +51,7 @@ func newProfileCreateState() profileCreateState {
 }
 
 func (p *profileCreateState) remoteSource() bool {
-	return configuration.IsRemoteSource(strings.TrimSpace(p.source.Value()))
+	return profile.IsRemoteSource(strings.TrimSpace(p.source.Value()))
 }
 
 func (p *profileCreateState) effectiveUserAgent() string {

@@ -27,7 +27,7 @@ func TestCreateProfileStoresDescriptionWithoutChangingRuntimeRecipe(t *testing.T
 	a, _ := installedApp(t)
 	path := filepath.Join(t.TempDir(), "remote-like.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.CreateProfile(t.Context(), ProfileDraft{Name: "Work", Description: "  office\nroute  ", Address: path}); err != nil {
+	if err := createTestProfile(t.Context(), a, ProfileDraft{Name: "Work", Description: "  office\nroute  ", Address: path}); err != nil {
 		t.Fatal(err)
 	}
 	info, err := a.ProfileDetails(t.Context(), "Work")
@@ -50,7 +50,7 @@ func TestUpdateProfileDescriptionOnlyChangesMetadata(t *testing.T) {
 	a, _ := installedApp(t)
 	path := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "Work", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "Work", path); err != nil {
 		t.Fatal(err)
 	}
 	lib, _, err := a.library().Load()
@@ -58,7 +58,7 @@ func TestUpdateProfileDescriptionOnlyChangesMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	revision := lib.Profiles["Work"].Spec.Revision
-	if err := a.UpdateProfileDescription(t.Context(), "Work", "  office\nroute  "); err != nil {
+	if err := setTestProfileDescription(t.Context(), a, "Work", "  office\nroute  "); err != nil {
 		t.Fatal(err)
 	}
 	updated, _, err := a.library().Load()
@@ -72,7 +72,7 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 	addFixtureProfile(t, a, "current")
 	path := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, path, []byte("proxies: [{name: node-one, type: socks5, server: example.invalid, port: 1080}]\nproxy-groups: [{name: PROXY, type: select, proxies: [node-one, DIRECT]}]\nrules: ['MATCH,PROXY']\n"))
-	if err := a.AddSubscription(t.Context(), "saved", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "saved", path); err != nil {
 		t.Fatal(err)
 	}
 	overrides := "prepend-rules: ['DOMAIN,custom.invalid,REJECT']\n"
@@ -204,7 +204,7 @@ func TestProfileDeletionProtectsSelectionAndHistoricalInputs(t *testing.T) {
 	}
 	snapshotPath := savedSourcePath(t, a, "primary")
 	snapshot := read(t, snapshotPath)
-	if err := a.DeleteProfile(t.Context(), "primary"); err == nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), "primary", ""); err == nil {
 		t.Fatal("deleted selected profile")
 	}
 	if err := a.DeleteProfileWithReplacement(t.Context(), "primary", "secondary"); err != nil {
@@ -225,7 +225,7 @@ func TestProfileDeletionProtectsSelectionAndHistoricalInputs(t *testing.T) {
 	if err != nil || len(lib.Profiles) != 0 || bytes.Contains(raw, []byte("\"subscriptions\"")) || !bytes.Equal(snapshot, read(t, snapshotPath)) || len(svc.actions) != 0 {
 		t.Fatal("deletion left source metadata or changed historical snapshots or service state", err)
 	}
-	if err := a.DeleteProfile(t.Context(), "default"); err == nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), "default", ""); err == nil {
 		t.Fatal("deleted the reserved default profile")
 	}
 }
@@ -239,7 +239,7 @@ func TestDeleteSelectedProfileUsesReviewedTargetAndReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A stale card ID must not resolve to another profile's display name.
-	if err := a.RenameProfile(t.Context(), "other", "vanished"); err != nil {
+	if err := setTestProfileName(t.Context(), a, "other", "vanished"); err != nil {
 		t.Fatal(err)
 	}
 	for _, pair := range [][2]string{{"current", "current"}, {"current", "vanished"}, {"vanished", ""}, {"next", "default"}, {"current", ""}} {

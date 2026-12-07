@@ -1,4 +1,4 @@
-package configuration
+package profile
 
 import (
 	"bytes"
@@ -22,7 +22,7 @@ func publishedRepository(t *testing.T) (Repository, Library, []byte, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lib.Profiles["primary"] = ProfileRecord{Spec: Profile{Core: "mihomo", Revision: revision}, Name: "Primary", NameSource: NameCustom, NameBase: "Primary", Address: "https://example.invalid/private-token", UpdatedAt: time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)}
+	lib.Profiles["primary"] = Record{Spec: Spec{Core: "mihomo", Revision: revision}, Name: "Primary", NameSource: NameCustom, NameBase: "Primary", Address: "https://example.invalid/private-token", UpdatedAt: time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)}
 	if err := r.Save(lib, old); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestRepositoryStaleEditCannotReplaceNewerProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	latest.Profiles["secondary"] = ProfileRecord{Spec: Profile{Core: "mihomo", Revision: latest.Profiles["primary"].Spec.Revision}, Name: "Secondary", NameSource: NameCustom, NameBase: "Secondary", Address: "/tmp/secondary.yaml"}
+	latest.Profiles["secondary"] = Record{Spec: Spec{Core: "mihomo", Revision: latest.Profiles["primary"].Spec.Revision}, Name: "Secondary", NameSource: NameCustom, NameBase: "Secondary", Address: "/tmp/secondary.yaml"}
 	if err := r.Save(latest, expected); err != nil {
 		t.Fatal(err)
 	}
@@ -132,15 +132,15 @@ func TestCorruptedSnapshotCannotBeReadOrSilentlyRepaired(t *testing.T) {
 func TestRepositoryRejectsInvalidProfileMetadataBeforePublishing(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		edit func(*ProfileRecord)
+		edit func(*Record)
 	}{
-		{"missing-source", func(record *ProfileRecord) { record.Address = "" }},
-		{"missing-core", func(record *ProfileRecord) { record.Spec.Core = "" }},
-		{"missing-revision", func(record *ProfileRecord) { record.Spec.Revision = "" }},
-		{"invalid-revision", func(record *ProfileRecord) { record.Spec.Revision = "../private-token" }},
-		{"oversized-overrides", func(record *ProfileRecord) { record.Spec.Overrides = strings.Repeat("x", MaxDocumentSize+1) }},
-		{"multiline-user-agent", func(record *ProfileRecord) { record.UserAgent = "client\r\nprivate-token" }},
-		{"local-user-agent", func(record *ProfileRecord) { record.Address, record.UserAgent = "/profile.yaml", "client" }},
+		{"missing-source", func(record *Record) { record.Address = "" }},
+		{"missing-core", func(record *Record) { record.Spec.Core = "" }},
+		{"missing-revision", func(record *Record) { record.Spec.Revision = "" }},
+		{"invalid-revision", func(record *Record) { record.Spec.Revision = "../private-token" }},
+		{"oversized-overrides", func(record *Record) { record.Spec.Overrides = strings.Repeat("x", MaxDocumentSize+1) }},
+		{"multiline-user-agent", func(record *Record) { record.UserAgent = "client\r\nprivate-token" }},
+		{"local-user-agent", func(record *Record) { record.Address, record.UserAgent = "/profile.yaml", "client" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, lib, original, _ := publishedRepository(t)

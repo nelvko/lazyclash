@@ -56,7 +56,7 @@ func TestRuntimeSettingsPreserveAppliedConfigurationAndSources(t *testing.T) {
 	a, svc := installedApp(t)
 	source := filepath.Join(t.TempDir(), "custom.yaml")
 	write(t, source, []byte("mode: rule\nproxy-groups: [{name: custom, type: select, proxies: [DIRECT, REJECT]}]\nrules: ['MATCH,custom']\n"))
-	if err := a.AddSubscription(t.Context(), "custom", source); err != nil {
+	if err := addTestSubscription(t.Context(), a, "custom", source); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "custom"); err != nil {

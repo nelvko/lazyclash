@@ -1,4 +1,4 @@
-package configuration
+package profile
 
 import (
 	"bytes"
@@ -57,7 +57,7 @@ func TestResolveNameUsesProviderPrecedenceAndURLFallbacks(t *testing.T) {
 }
 
 func TestProviderNameWithoutValidHeaderDoesNotResetToURL(t *testing.T) {
-	for _, headers := range []http.Header{nil, {"Profile-Title": {"base64:invalid!"}}, {"Content-Disposition": {`attachment; filename*=UTF-8''bad%ZZ`}}, {"Profile-Title": {"\x00\u202e"}}} {
+	for _, headers := range []http.Header{nil, {"Spec-Title": {"base64:invalid!"}}, {"Content-Disposition": {`attachment; filename*=UTF-8''bad%ZZ`}}, {"Spec-Title": {"\x00\u202e"}}} {
 		if got := ProviderName(headers); got != "" {
 			t.Fatalf("optional invalid header became a name: %q", got)
 		}
@@ -81,7 +81,7 @@ func TestResolveNameUsesLiteralLocalBasename(t *testing.T) {
 		})
 	}
 	address := filepath.Join(t.TempDir(), "配置#1?.yaml")
-	headers := http.Header{"Profile-Title": {"Provider name"}}
+	headers := http.Header{"Spec-Title": {"Provider name"}}
 	for _, tc := range []struct{ explicit, want, source string }{
 		{explicit: "", want: "Provider name", source: NameProvider},
 		{explicit: "Custom name", want: "Custom name", source: NameCustom},
@@ -107,14 +107,14 @@ func TestNamesCleanControlsNormalizeUnicodeAndStayBounded(t *testing.T) {
 }
 
 func TestUniqueNameKeepsIdentityAndAvoidsAccumulatingSuffixes(t *testing.T) {
-	profiles := map[string]ProfileRecord{
+	profiles := map[string]Record{
 		"stable-first": {Name: "机场 A", NameSource: NameProvider, NameBase: "机场 A"},
 	}
 	second := UniqueName("机场 A", profiles, "")
 	if second != "机场 A (1)" {
 		t.Fatal("first duplicate was not disambiguated", second)
 	}
-	profiles["stable-second"] = ProfileRecord{Name: second, NameSource: NameProvider, NameBase: "机场 A"}
+	profiles["stable-second"] = Record{Name: second, NameSource: NameProvider, NameBase: "机场 A"}
 	if third := UniqueName("机场 A", profiles, ""); third != "机场 A (2)" {
 		t.Fatal("later duplicate was not disambiguated", third)
 	}
@@ -129,12 +129,12 @@ func TestUniqueNameKeepsIdentityAndAvoidsAccumulatingSuffixes(t *testing.T) {
 	if got := UniqueName("DEFAULT", profiles, ""); got != "DEFAULT" {
 		t.Fatal("the first saved profile may use the display name DEFAULT", got)
 	}
-	profiles["stable-first"] = ProfileRecord{Name: "Café Name", NameSource: NameCustom, NameBase: "Café Name"}
+	profiles["stable-first"] = Record{Name: "Café Name", NameSource: NameCustom, NameBase: "Café Name"}
 	if got := UniqueName("CAFE\u0301\tNAME", profiles, ""); got != "CAFÉ NAME (1)" {
 		t.Fatal("visually ambiguous normalized duplicate was accepted", got)
 	}
 	base := strings.Repeat("长", MaxNameRunes)
-	profiles["stable-first"] = ProfileRecord{Name: base, NameSource: NameCustom, NameBase: base}
+	profiles["stable-first"] = Record{Name: base, NameSource: NameCustom, NameBase: base}
 	if got := UniqueName(base, profiles, ""); utf8.RuneCountInString(got) != MaxNameRunes || !strings.HasSuffix(got, " (1)") {
 		t.Fatal("suffix exceeded the name length limit", got)
 	}
@@ -147,8 +147,8 @@ func TestProfileMetadataRoundTripKeepsIDsBlobsAndCAS(t *testing.T) {
 		t.Fatal(err)
 	}
 	lib := Library{Version: LibraryVersion,
-		Profiles: map[string]ProfileRecord{
-			"stable-id": {Spec: Profile{Core: "mihomo", Revision: revision}, Name: "机场 A (1)", NameSource: NameProvider, NameBase: "机场 A", Address: "https://example.invalid/feed"},
+		Profiles: map[string]Record{
+			"stable-id": {Spec: Spec{Core: "mihomo", Revision: revision}, Name: "机场 A (1)", NameSource: NameProvider, NameBase: "机场 A", Address: "https://example.invalid/feed"},
 		},
 	}
 	if err := r.Save(lib, nil); err != nil {

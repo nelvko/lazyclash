@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *testing.T) {
@@ -22,13 +22,13 @@ func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *
 		h.Set("Subscription-Userinfo", header)
 		return &http.Response{StatusCode: http.StatusOK, Header: h, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})}
-	check := func(want configuration.SubscriptionQuota) {
+	check := func(want profile.Quota) {
 		t.Helper()
 		info, err := a.ProfileDetails(t.Context(), "work")
 		if err != nil || info.Pending || info.Name != "work" {
 			t.Fatal("quota update changed profile identity or recipe", info, err)
 		}
-		if want == (configuration.SubscriptionQuota{}) {
+		if want == (profile.Quota{}) {
 			if info.Quota != nil {
 				t.Fatal("expected no quota", *info.Quota)
 			}
@@ -40,7 +40,7 @@ func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *
 			t.Fatal("stored quota differs from the published metadata", err)
 		}
 	}
-	if err := a.AddSubscription(t.Context(), "work", "https://profile.invalid/work"); err != nil {
+	if err := addTestSubscription(t.Context(), a, "work", "https://profile.invalid/work"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "work"); err != nil {
@@ -50,15 +50,15 @@ func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(configuration.SubscriptionQuota{UsedBytes: 30, TotalBytes: 100, ExpiresAt: 2000000000})
+	check(profile.Quota{UsedBytes: 30, TotalBytes: 100, ExpiresAt: 2000000000})
 	header = "upload=11;download=25;total=200"
 	if err := a.Refresh(t.Context(), "work"); err != nil {
 		t.Fatal(err)
 	}
-	updated := configuration.SubscriptionQuota{UsedBytes: 36, TotalBytes: 200}
+	updated := profile.Quota{UsedBytes: 36, TotalBytes: 200}
 	check(updated)
 	body, header = "invalid: response", "expire=999"
-	if err := a.UpdateProfileAddress(t.Context(), "work", "https://new.invalid"); err == nil {
+	if err := setTestProfileAddress(t.Context(), a, "work", "https://new.invalid"); err == nil {
 		t.Fatal("invalid source accepted")
 	}
 	check(updated)
@@ -66,23 +66,23 @@ func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *
 	if err := a.Refresh(t.Context(), "work"); err != nil {
 		t.Fatal(err)
 	}
-	check(configuration.SubscriptionQuota{})
+	check(profile.Quota{})
 	header = "expire=123"
 	if err := a.Refresh(t.Context(), "work"); err != nil {
 		t.Fatal(err)
 	}
-	check(configuration.SubscriptionQuota{ExpiresAt: 123})
+	check(profile.Quota{ExpiresAt: 123})
 	local := filepath.Join(t.TempDir(), "local.yaml")
 	write(t, local, []byte(valid))
-	if err := a.UpdateProfileAddress(t.Context(), "work", local); err != nil {
+	if err := setTestProfileAddress(t.Context(), a, "work", local); err != nil {
 		t.Fatal(err)
 	}
-	check(configuration.SubscriptionQuota{})
+	check(profile.Quota{})
 	header = "upload=1;download=3;total=20"
-	if err := a.UpdateProfileAddress(t.Context(), "work", "https://new.invalid"); err != nil {
+	if err := setTestProfileAddress(t.Context(), a, "work", "https://new.invalid"); err != nil {
 		t.Fatal(err)
 	}
-	check(configuration.SubscriptionQuota{UsedBytes: 4, TotalBytes: 20})
+	check(profile.Quota{UsedBytes: 4, TotalBytes: 20})
 	if _, current, err := a.load(); err != nil || current != generation || requests != 6 || len(svc.actions) != 0 {
 		t.Fatal("reading quota downloaded twice or changed the active generation", current, requests, err)
 	}

@@ -9,8 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -213,7 +213,7 @@ func TestAdditionalImportPublishesOnlyItsFinalResult(t *testing.T) {
 			info := saved.ProfileInfo
 			info.Validated = !reject
 			if reject {
-				info.ValidationFailure = configuration.ValidationFailure{Code: "diagnostic.config.validationRule", Entry: 2}
+				info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.validationRule", Entry: 2}
 			}
 			b.snapshot.ProfileDetails = []app.ProfileInfo{info}
 			if reject {
@@ -283,7 +283,7 @@ func TestRetrySavedProfileFromCardAndMenu(t *testing.T) {
 			m, b := profileClickModel(t, true, false, false, false)
 			info := &b.snapshot.ProfileDetails[1]
 			info.Validated = false
-			info.ValidationFailure = configuration.ValidationFailure{Code: "diagnostic.config.validationGeoSite"}
+			info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.validationGeoSite"}
 			m.adoptSnapshot(b.snapshot)
 			b.refresh = func(context.Context, string) error {
 				t.Fatal("retry requested the source")
@@ -292,7 +292,7 @@ func TestRetrySavedProfileFromCardAndMenu(t *testing.T) {
 			var checked string
 			b.validateSaved = func(ctx context.Context, id string) error {
 				checked = id
-				info.Validated, info.ValidationFailure = true, configuration.ValidationFailure{}
+				info.Validated, info.ValidationFailure = true, profile.ValidationFailure{}
 				return ctx.Err()
 			}
 			m.layout()

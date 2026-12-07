@@ -12,7 +12,7 @@ internal/
   i18n/                 内嵌中英文资源、语言选择与展示格式化
   diagnostic/           稳定消息标识、安全参数与原始错误链
   app/                  CLI/TUI 共享用例、安装事务和失败恢复
-  configuration/        Profile 元数据、私有快照与原子索引
+  profile/              Profile 元数据、私有快照与原子索引
   mihomo/               发布解析、下载校验、配置及控制 API
   service/              systemd 服务、Linux 内置托管、TUN 协调与生命周期钩子
   downloadnet/          互斥下载方式、统一 URL 改写及脱敏
@@ -46,7 +46,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `system_data.go`：系统部署的 root 路径/文件权限、专用服务身份和 Mihomo 降权执行上下文。
 - `recovery.go`：首次安装和配置应用的恢复日志与回滚。
 - `profiles.go`、`profile_generation.go` 负责显式选用、发布配置代际、热加载及失败恢复。
-- `configuration.go`：完整 Profile 的构建、用户覆写与安全状态查询。
+- `profile_config.go`：完整 Profile 的构建、用户覆写与资料库查询。
 - `source.go`：有界订阅下载和与实际 core home 一致的内核校验上下文。
 - `runtime.go`：端口检查、启动/停止/重启、API 就绪及节点选择。
 - `monitor.go`：有超时的运行采样、活动连接列表与按 ID 关闭；网络采样期间不持有应用锁。
@@ -59,7 +59,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。
 - `mode.go`、`capabilities.go`：模式持久化/动态应用和 user/system 能力边界。
 - `tun.go`：显式 host TUN 配置与 unit 权限事务、就绪/回滚及有限服务生命周期入口。
-- `profile_import.go` 负责导入和刷新，`profile_edit.go` 协调当前项编辑。首次导入先保存资料库，再发布已校验的配置。后续导入和非当前项更新只写资料库。手动选用与首次自动选用共用热加载和恢复流程。
+- `profile_import.go` 负责导入，`profile_refresh.go` 负责刷新与来源变更，`profile_edit.go` 协调当前项编辑。首次导入先保存资料库，再发布已校验的配置。后续导入和非当前项更新只写资料库。手动选用与首次自动选用共用热加载和恢复流程。
 - `removal.go`：验证停止、禁用与所属关系后移除内核，保留用户数据。
 
 ## 内核文件与服务注册

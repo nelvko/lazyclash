@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -68,7 +68,7 @@ func TestRememberedSubscriptionRefreshLoadsNewSourceWithAppliedOverrides(t *test
 	}))
 	defer server.Close()
 	source := server.URL + "/profile?token=private-subscription-token"
-	if err := a.AddSubscription(t.Context(), "remote", source); err != nil {
+	if err := addTestSubscription(t.Context(), a, "remote", source); err != nil {
 		t.Fatal(err)
 	}
 	custom := []byte("prepend-rules: ['DOMAIN,custom.example,REJECT']\n")
@@ -127,7 +127,7 @@ func TestRefreshFailureNeverCommitsCandidateIndexOrControlsService(t *testing.T)
 			source := filepath.Join(t.TempDir(), "source.yaml")
 			original := []byte("proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT]}]\nrules: ['MATCH,ROUTE']\n")
 			write(t, source, original)
-			if err := a.AddSubscription(t.Context(), "saved", source); err != nil {
+			if err := addTestSubscription(t.Context(), a, "saved", source); err != nil {
 				t.Fatal(err)
 			}
 			index := filepath.Join(a.Home, "configuration", "library.json")
@@ -179,9 +179,9 @@ func seedUnvalidatedProfile(t *testing.T, a *App, name, address string, raw []by
 	if err != nil {
 		t.Fatal(err)
 	}
-	lib.Profiles[name] = configuration.ProfileRecord{
-		Spec:    configuration.Profile{Core: "mihomo", Revision: revision},
-		Address: address, Name: name, NameBase: name, NameSource: configuration.NameCustom,
+	lib.Profiles[name] = profile.Record{
+		Spec:    profile.Spec{Core: "mihomo", Revision: revision},
+		Address: address, Name: name, NameBase: name, NameSource: profile.NameCustom,
 	}
 	if err := a.library().Save(lib, old); err != nil {
 		t.Fatal(err)
@@ -204,8 +204,8 @@ func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T
 		}
 	}
 	source := filepath.Join(t.TempDir(), "source.yaml")
-	requireInstall(a.AddSubscription(ctx, "remote", remote))
-	requireInstall(a.AddSubscription(ctx, "local", source))
+	requireInstall(addTestSubscription(ctx, a, "remote", remote))
+	requireInstall(addTestSubscription(ctx, a, "local", source))
 	summary, err := a.RefreshAllProfiles(ctx)
 	requireInstall(err)
 	if summary != (ProfileRefreshSummary{}) {
@@ -226,7 +226,7 @@ func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T
 	if summary != (ProfileRefreshSummary{}) {
 		t.Fatalf("refresh attempted profiles before installation: %+v", summary)
 	}
-	requireInstall(a.UpdateProfileAddress(ctx, "saved", remote))
+	requireInstall(setTestProfileAddress(ctx, a, "saved", remote))
 	settings, err := a.GetProfileSettings(ctx, "remote")
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T
 	if err := a.SaveProfileSettings(ctx, edited); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.DeleteProfile(ctx, "remote"); err != nil {
+	if err := a.DeleteProfileWithReplacement(ctx, "remote", ""); err != nil {
 		t.Fatal(err)
 	}
 	write(t, source, []byte("rules: ['MATCH,REJECT']\n"))
@@ -277,7 +277,7 @@ func TestImportPreservesIncompleteInstallationErrorBeforeDownload(t *testing.T) 
 	if _, err := a.Snapshot(t.Context()); err == nil || err.Error() != expected.Error() {
 		t.Fatalf("snapshot lost damaged installation error %v, got %v", expected, err)
 	}
-	err := a.AddSubscription(t.Context(), "saved", "https://unit.invalid/subscription")
+	err := addTestSubscription(t.Context(), a, "saved", "https://unit.invalid/subscription")
 	if err == nil || err.Error() != expected.Error() {
 		t.Fatalf("expected damaged installation error %v, got %v", expected, err)
 	}
@@ -289,7 +289,7 @@ func TestRefreshAllProfilesListsEachFailureOnItsOwnLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "source.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
 	for _, name := range []string{"Home", "Work"} {
-		if err := a.AddSubscription(t.Context(), name, path); err != nil {
+		if err := addTestSubscription(t.Context(), a, name, path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -325,7 +325,7 @@ func TestSubscriptionErrorsWithholdSourceCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	source.User = url.UserPassword("fixture-user", "fixture-password")
-	if err := a.AddSubscription(t.Context(), "saved", source.String()); err != nil {
+	if err := addTestSubscription(t.Context(), a, "saved", source.String()); err != nil {
 		t.Fatal(err)
 	}
 	status = 500
@@ -346,7 +346,7 @@ func TestProfileRefreshValidatesItsOverridesWithoutChangingOtherProfiles(t *test
 	path := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, path, []byte("proxies: [{name: NODE, type: direct}]\nrules: ['MATCH,DIRECT']"))
 	for _, name := range []string{"custom", "other"} {
-		if err := a.AddSubscription(t.Context(), name, path); err != nil {
+		if err := addTestSubscription(t.Context(), a, name, path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -375,7 +375,7 @@ func TestSelectedRefreshAdvancesEquivalentSourceWithoutRunningValidationOrReload
 	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, path, []byte("mixed-port: 7899\nrules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "active", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "active", path); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "active"); err != nil {
@@ -414,7 +414,7 @@ func TestSelectedRefreshRejectsLossOfTargetUsedBySavedOverrides(t *testing.T) {
 	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, path, []byte("proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT]}]\nrules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "active", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "active", path); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "active"); err != nil {
@@ -450,7 +450,7 @@ func TestRetrySelectedRefreshUsesSavedSourceAndPinnedOverrides(t *testing.T) {
 	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "active", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "active", path); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "active"); err != nil {

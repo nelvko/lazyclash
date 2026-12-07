@@ -1,4 +1,4 @@
-package configuration
+package profile
 
 import (
 	"encoding/base64"
@@ -265,7 +265,7 @@ func NameKey(value string) string {
 
 // UniqueName disambiguates display names without changing profile identity.
 // excludeID lets updates recompute from the original base, not a prior suffix.
-func UniqueName(candidate string, profiles map[string]ProfileRecord, excludeID string) string {
+func UniqueName(candidate string, profiles map[string]Record, excludeID string) string {
 	base := CleanName(candidate)
 	if base == "" {
 		base = FallbackName

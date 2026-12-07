@@ -66,7 +66,7 @@ func TestGeoRecoveryRestoresRequiredCategoryWhenDATTruncatesBetweenEntries(t *te
 	a, svc := installedApp(t)
 	source := filepath.Join(t.TempDir(), "source.yaml")
 	write(t, source, []byte("rules: ['GEOSITE,QA,DIRECT', 'MATCH,REJECT']\n"))
-	if err := a.AddSubscription(t.Context(), "custom-site", source); err != nil {
+	if err := addTestSubscription(t.Context(), a, "custom-site", source); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "custom-site"); err != nil {

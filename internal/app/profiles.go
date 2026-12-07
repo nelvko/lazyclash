@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"net/url"
 	"slices"
+	"time"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -75,11 +77,11 @@ func (a *App) DeactivateProfile(ctx context.Context, expectedID string) error {
 		if expectedID != "" && expectedID != m.Applied {
 			return diagnostic.New("diagnostic.profile.deactivateSelectionChanged", "the selected profile changed; review the selection before deactivating it")
 		}
-		return a.applyProfileLocked(ctx, configuration.Library{}, nil, "default", m, target)
+		return a.applyProfileLocked(ctx, profile.Library{}, nil, "default", m, target)
 	})
 }
 
-func (a *App) applyProfileLocked(ctx context.Context, lib configuration.Library, old []byte, name string, m manifest, target string) error {
+func (a *App) applyProfileLocked(ctx context.Context, lib profile.Library, old []byte, name string, m manifest, target string) error {
 	status, err := a.profileServiceStatus(ctx)
 	if err != nil {
 		return err
@@ -123,4 +125,147 @@ func (a *App) profileServiceStatus(ctx context.Context) (service.Status, error) 
 		return status, diagnostic.New("diagnostic.profile.serviceChanging", "service is changing state")
 	}
 	return status, err
+}
+
+type ProfileInfo struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Description  string    `json:"description,omitempty"`
+	NameSource   string    `json:"name_source"`
+	NameBase     string    `json:"name_base"`
+	Core         string    `json:"core"`
+	Kind         string    `json:"kind"`
+	Origin       string    `json:"origin"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	Pending      bool      `json:"pending"`
+	Validated    bool      `json:"validated"`
+	HasOverrides bool      `json:"has_overrides"`
+
+	ValidationFailure profile.ValidationFailure `json:"validation_failure,omitzero"`
+	Quota             *profile.Quota            `json:"quota,omitempty"`
+}
+
+func (a *App) profileInfo(lib profile.Library, name string, m manifest, installed bool) (ProfileInfo, error) {
+	record, err := recipeRecord(lib, name)
+	if err != nil {
+		return ProfileInfo{}, err
+	}
+	entry, ok := lib.Profiles[name]
+	if !ok {
+		return ProfileInfo{}, diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+	}
+	info := ProfileInfo{
+		ID: name, Name: entry.Name, Description: entry.Description,
+		NameSource: entry.NameSource, NameBase: entry.NameBase,
+		Core: entry.Spec.Core, UpdatedAt: entry.UpdatedAt,
+		Kind: "local", Origin: "Local file", Validated: entry.Validated, ValidationFailure: entry.ValidationFailure,
+		HasOverrides: entry.Spec.Overrides != "",
+	}
+	if quota := entry.Quota; quota != (profile.Quota{}) {
+		info.Quota = &quota
+	}
+	if address, err := url.Parse(entry.Address); err == nil && (address.Scheme == "http" || address.Scheme == "https") {
+		info.Kind, info.Origin = "remote", address.Hostname()
+	}
+	info.Pending = installed && m.Applied == name && (m.Build == nil || m.Build.fingerprint() != record.fingerprint())
+	return info, nil
+}
+
+func (a *App) ListProfiles(ctx context.Context) ([]ProfileInfo, error) {
+	out := []ProfileInfo{}
+	err := a.locked(ctx, func() error {
+		lib, _, err := a.library().Load()
+		if err != nil {
+			return err
+		}
+		m, installed, err := a.buildContext()
+		if err != nil {
+			return err
+		}
+		for _, name := range lib.OrderedProfileIDs() {
+			info, err := a.profileInfo(lib, name, m, installed)
+			if err != nil {
+				return err
+			}
+			out = append(out, info)
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (a *App) ProfileDetails(ctx context.Context, name string) (ProfileInfo, error) {
+	var info ProfileInfo
+	err := a.locked(ctx, func() error {
+		lib, _, err := a.library().Load()
+		if err != nil {
+			return err
+		}
+		m, installed, err := a.buildContext()
+		if err != nil {
+			return err
+		}
+		id, err := resolveProfileID(lib, name)
+		if err != nil {
+			return err
+		}
+		info, err = a.profileInfo(lib, id, m, installed)
+		return err
+	})
+	return info, err
+}
+
+// DeleteProfileWithReplacement switches away from the reviewed selection before
+// deleting it. Both arguments identify stable IDs, never display names.
+// An interruption between those two commits leaves the old record
+// available for an ordinary delete, with a valid selection at every point.
+func (a *App) DeleteProfileWithReplacement(ctx context.Context, id, replacementID string) error {
+	return a.locked(ctx, func() error {
+		lib, old, err := a.library().Load()
+		if err != nil {
+			return err
+		}
+		entry, ok := lib.Profiles[id]
+		if !ok {
+			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+		}
+		m, target, err := a.buildTarget()
+		if err != nil {
+			return err
+		}
+		if target == "" || m.Applied != id {
+			if replacementID != "" {
+				return diagnostic.New("diagnostic.profile.deleteSelectionChanged", "the profile is no longer selected; review the deletion again")
+			}
+			delete(lib.Profiles, id)
+			return a.library().Save(lib, old)
+		}
+		if replacementID == "" {
+			return diagnostic.New("diagnostic.profile.deleteSelected", "choose a replacement profile or confirm using no subscription before deleting the selected profile")
+		}
+		if replacementID != "default" {
+			if _, ok := lib.Profiles[replacementID]; !ok {
+				return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+			}
+		}
+		if id == replacementID {
+			return diagnostic.New("diagnostic.profile.deleteSame", "choose a different replacement profile")
+		}
+		if err := a.applyProfileLocked(ctx, lib, old, replacementID, m, target); err != nil {
+			return err
+		}
+		// Apply may have marked the replacement's revision validated.
+		lib, old, err = a.library().Load()
+		if err == nil && lib.Profiles[id] != entry {
+			return diagnostic.New("diagnostic.profile.deleteTargetChanged", "selection changed; review the updated profile before deleting it")
+		}
+		if err == nil {
+			delete(lib.Profiles, id)
+			err = a.library().Save(lib, old)
+		}
+		if err != nil {
+			return diagnostic.New("diagnostic.profile.deleteAfterSwitch", "selection changed, but the profile could not be removed: %w", err)
+		}
+		return nil
+	})
 }

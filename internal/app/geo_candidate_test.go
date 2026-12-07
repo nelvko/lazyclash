@@ -48,7 +48,7 @@ func TestSubscriptionReusesFourGeoFilesFromFirstInstall(t *testing.T) {
 	}
 	profile := filepath.Join(t.TempDir(), "routing.yaml")
 	write(t, profile, []byte("geodata-mode: true\nrules: ['GEOSITE,cn,DIRECT', 'GEOIP,cn,DIRECT', 'IP-ASN,64512,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "geo", profile); err != nil {
+	if err := addTestSubscription(t.Context(), a, "geo", profile); err != nil {
 		t.Fatal(err)
 	}
 	if validations != 1 {

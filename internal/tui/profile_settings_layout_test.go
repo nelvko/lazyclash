@@ -6,8 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
@@ -62,7 +62,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 		t.Fatalf("narrow name and description should stack: %+v / %+v", name, description)
 	}
 
-	m.snapshot.ProfileDetails[1].Quota = &configuration.SubscriptionQuota{TotalBytes: 100, UsedBytes: 50, ExpiresAt: 1800000000}
+	m.snapshot.ProfileDetails[1].Quota = &profile.Quota{TotalBytes: 100, UsedBytes: 50, ExpiresAt: 1800000000}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	save := findTarget(t, m, "profile-create.save")
 	m, _ = update(m, special(tea.KeyPgDown))

@@ -44,7 +44,7 @@ func TestInstanceAccessPolicySurvivesProfileUpdates(t *testing.T) {
 		write(t, source, []byte("rules: ['MATCH,DIRECT']\nlan-allowed-ips: ["+allowed+"]\nlan-disallowed-ips: ["+denied+"]\nskip-auth-prefixes: ["+exempt+"]\nauthentication: ["+account+"]\n"))
 	}
 	subscription("192.0.2.0/24", "192.0.2.7/32", "192.0.2.9/32", "one:fixture")
-	if err := a.AddSubscription(ctx, "acl", source); err != nil {
+	if err := addTestSubscription(ctx, a, "acl", source); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(ctx, "acl"); err != nil {
@@ -135,7 +135,7 @@ func TestExemptionOnlyEditPreservesInstanceAccounts(t *testing.T) {
 	ctx := t.Context()
 	source := filepath.Join(t.TempDir(), "users.yaml")
 	write(t, source, []byte("rules: ['MATCH,DIRECT']\nauthentication: [one:fixture]\n"))
-	if err := a.AddSubscription(ctx, "users", source); err != nil {
+	if err := addTestSubscription(ctx, a, "users", source); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(ctx, "users"); err != nil {
@@ -200,7 +200,7 @@ func TestInstanceIgnoresMissingEmptyAndNullSubscriptionACL(t *testing.T) {
 	} {
 		path := filepath.Join(t.TempDir(), tc.name+".yaml")
 		write(t, path, []byte("rules: ['MATCH,DIRECT']\n"+tc.field+"\n"))
-		if err := a.AddSubscription(t.Context(), tc.name, path); err != nil {
+		if err := addTestSubscription(t.Context(), a, tc.name, path); err != nil {
 			t.Fatal(err)
 		}
 		if err := a.Apply(t.Context(), tc.name); err != nil {
@@ -225,7 +225,7 @@ func TestLANToggleAndRefreshKeepEmptyInstanceAccounts(t *testing.T) {
 	ctx := t.Context()
 	source := filepath.Join(t.TempDir(), "accounts.yaml")
 	write(t, source, []byte("rules: ['MATCH,DIRECT']\nauthentication: [old:fixture]\n"))
-	if err := a.AddSubscription(ctx, "accounts", source); err != nil {
+	if err := addTestSubscription(ctx, a, "accounts", source); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(ctx, "accounts"); err != nil {

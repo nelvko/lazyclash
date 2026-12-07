@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
@@ -82,7 +82,7 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 		ProfileDetails: []app.ProfileInfo{{ID: "overview-preview", Name: "日常订阅 · 工作与生活.yaml",
 			Core: "mihomo", Kind: "remote", Origin: "subscription.example", Validated: true,
 			UpdatedAt: time.Now().Add(-2 * time.Hour),
-			Quota: &configuration.SubscriptionQuota{UsedBytes: 3 << 30, TotalBytes: 10 << 30,
+			Quota: &profile.Quota{UsedBytes: 3 << 30, TotalBytes: 10 << 30,
 				ExpiresAt: time.Now().AddDate(0, 1, 0).Unix()}}},
 		MixedPort: 17897, Controller: "http://private-user:private-password@127.0.0.1:19097/private-path?token=private-token#private-fragment",
 		Groups: groups, Proxies: map[string]mihomo.Proxy{

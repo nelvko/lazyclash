@@ -30,7 +30,7 @@ func TestSubscriptionErrorResponsesNeverReplacePublishedInputsOrRuntime(t *testi
 			defer server.Close()
 			a.HTTP = server.Client()
 			address := server.URL + "/private-source-token?token=private-source-token"
-			if err := a.AddSubscription(t.Context(), "saved", address); err != nil {
+			if err := addTestSubscription(t.Context(), a, "saved", address); err != nil {
 				t.Fatal(err)
 			}
 			if err := a.Apply(t.Context(), "saved"); err != nil {
@@ -55,8 +55,8 @@ func TestSubscriptionErrorResponsesNeverReplacePublishedInputsOrRuntime(t *testi
 			content.Store([]byte(response.raw))
 			operations := []func() error{
 				func() error { return a.Refresh(t.Context(), "saved") },
-				func() error { return a.AddSubscription(t.Context(), "rejected-profile", address) },
-				func() error { return a.AddSubscription(t.Context(), "rejected-subscription", address) },
+				func() error { return addTestSubscription(t.Context(), a, "rejected-profile", address) },
+				func() error { return addTestSubscription(t.Context(), a, "rejected-subscription", address) },
 			}
 			for _, operation := range operations {
 				err := operation()

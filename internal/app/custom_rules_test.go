@@ -30,7 +30,7 @@ func customRulesApp(t *testing.T, installed bool) (*App, *fakeService, string) {
 	write(t, path, []byte(customRulesSource))
 	if !installed {
 		seedUnvalidatedProfile(t, a, "saved", path, []byte(customRulesSource))
-	} else if err := a.AddSubscription(t.Context(), "saved", path); err != nil {
+	} else if err := addTestSubscription(t.Context(), a, "saved", path); err != nil {
 		t.Fatal(err)
 	}
 	return a, svc, path
@@ -172,7 +172,7 @@ func TestCustomRulesRenamePreservesStableIDAndIgnoresCallerMetadata(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.RenameProfile(t.Context(), "saved", "Renamed profile"); err != nil {
+	if err := setTestProfileName(t.Context(), a, "saved", "Renamed profile"); err != nil {
 		t.Fatal(err)
 	}
 	draft.ProfileName, draft.Applied, draft.Pending, draft.Validated = "untrusted", true, true, true

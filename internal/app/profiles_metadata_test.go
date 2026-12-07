@@ -29,12 +29,12 @@ func TestProfileSnapshotProvidesSafeCardMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	address.User = url.UserPassword("private-user-token", "private-password-token")
-	if err := a.CreateProfile(t.Context(), ProfileDraft{Name: "remote", Address: address.String(), UserAgent: "private-agent-token"}); err != nil {
+	if err := createTestProfile(t.Context(), a, ProfileDraft{Name: "remote", Address: address.String(), UserAgent: "private-agent-token"}); err != nil {
 		t.Fatal(err)
 	}
 	local := filepath.Join(t.TempDir(), "private-local-token.yaml")
 	write(t, local, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "local", local); err != nil {
+	if err := addTestSubscription(t.Context(), a, "local", local); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "remote"); err != nil {
@@ -102,15 +102,15 @@ func TestRefreshAllProfilesPreservesIndependentSuccessesAndReloadsOnlyTheCurrent
 	}))
 	defer server.Close()
 	a.HTTP = server.Client()
-	if err := a.AddSubscription(t.Context(), "a-broken", server.URL+"/bad-private-token?token=query-private-token"); err != nil {
+	if err := addTestSubscription(t.Context(), a, "a-broken", server.URL+"/bad-private-token?token=query-private-token"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSubscription(t.Context(), "z-updated", server.URL+"/good-private-token?token=query-private-token"); err != nil {
+	if err := addTestSubscription(t.Context(), a, "z-updated", server.URL+"/good-private-token?token=query-private-token"); err != nil {
 		t.Fatal(err)
 	}
 	local := filepath.Join(t.TempDir(), "private-local-token.yaml")
 	write(t, local, []byte(current.Load().(response).Content))
-	if err := a.AddSubscription(t.Context(), "local", local); err != nil {
+	if err := addTestSubscription(t.Context(), a, "local", local); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "z-updated"); err != nil {
@@ -158,7 +158,7 @@ func TestRefreshAllProfilesStopsAfterCancellation(t *testing.T) {
 	for _, name := range []string{"a-first", "z-last"} {
 		path := filepath.Join(t.TempDir(), name+".yaml")
 		write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-		if err := a.AddSubscription(t.Context(), name, path); err != nil {
+		if err := addTestSubscription(t.Context(), a, name, path); err != nil {
 			t.Fatal(err)
 		}
 		write(t, path, []byte("rules: ['MATCH,REJECT']\n"))
@@ -185,7 +185,7 @@ func TestRefreshAllProfilesPreservesCancellationAfterSourceWasSaved(t *testing.T
 	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "work.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "work", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "work", path); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "work"); err != nil {
@@ -220,11 +220,11 @@ func TestRefreshAllProfilesSkipsDeletedProfilesAndLeavesNoSourceRecords(t *testi
 	defer server.Close()
 	a.HTTP = server.Client()
 	for _, name := range []string{"visible", "deleted"} {
-		if err := a.AddSubscription(t.Context(), name, server.URL+"/"+name); err != nil {
+		if err := addTestSubscription(t.Context(), a, name, server.URL+"/"+name); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := a.DeleteProfile(t.Context(), "deleted"); err != nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), "deleted", ""); err != nil {
 		t.Fatal(err)
 	}
 	before, index, err := a.library().Load()
@@ -253,7 +253,7 @@ func TestRefreshingUnselectedLocalProfileKeepsRuntimeUnchanged(t *testing.T) {
 	addFixtureProfile(t, a, "current")
 	local := filepath.Join(t.TempDir(), "profile.yaml")
 	write(t, local, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "saved", local); err != nil {
+	if err := addTestSubscription(t.Context(), a, "saved", local); err != nil {
 		t.Fatal(err)
 	}
 	beforeTree, err := installationTree(filepath.Join(a.Home, "installation"))

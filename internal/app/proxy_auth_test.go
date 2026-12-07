@@ -26,7 +26,7 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 	}
 	source := filepath.Join(t.TempDir(), "local.yaml")
 	write(t, source, []byte("rules: ['MATCH,DIRECT']\nauthentication: ['source:inherited-fixture']\nskip-auth-prefixes: ['0.0.0.0/0']\n"))
-	if err := a.AddSubscription(ctx, "source", source); err != nil {
+	if err := addTestSubscription(ctx, a, "source", source); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(ctx, "source"); err != nil {

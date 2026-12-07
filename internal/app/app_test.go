@@ -200,7 +200,7 @@ func addFixtureProfile(t *testing.T, a *App, name string) {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "subscription.yaml")
 	write(t, p, []byte("mode: rule\nproxies: []\nproxy-groups:\n  - name: custom\n    type: select\n    proxies: [DIRECT, REJECT]\nrules: ['MATCH,custom']\n"))
-	if err := a.AddSubscription(t.Context(), name, p); err != nil {
+	if err := addTestSubscription(t.Context(), a, name, p); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -332,7 +332,7 @@ func TestAdditionalHTTPSubscriptionValidatesAndRetriesItsSavedSnapshot(t *testin
 		}
 		return ctx.Err()
 	}
-	if err := a.AddSubscription(t.Context(), "good", server.URL+"/private-token"); err != nil {
+	if err := addTestSubscription(t.Context(), a, "good", server.URL+"/private-token"); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(read(t, savedSourcePath(t, a, "good")), valid) {
@@ -342,12 +342,12 @@ func TestAdditionalHTTPSubscriptionValidatesAndRetriesItsSavedSnapshot(t *testin
 		t.Fatal("add implicitly applied subscription")
 	}
 	fixture.Store([]byte("private-token: ["))
-	if err := a.AddSubscription(t.Context(), "bad-yaml", server.URL); err == nil || strings.Contains(err.Error(), "private-token") {
+	if err := addTestSubscription(t.Context(), a, "bad-yaml", server.URL); err == nil || strings.Contains(err.Error(), "private-token") {
 		t.Fatalf("unsafe invalid YAML error: %v", err)
 	}
 	assertLibraryEntryMissing(t, a, "bad-yaml")
 	fixture.Store([]byte("x-test: reject-engine\nrules: ['MATCH,REJECT']"))
-	if err := a.AddSubscription(t.Context(), "bad-engine", server.URL); err == nil || validations != 2 {
+	if err := addTestSubscription(t.Context(), a, "bad-engine", server.URL); err == nil || validations != 2 {
 		t.Fatalf("additional import error=%v validations=%d", err, validations)
 	}
 	info, err := a.ProfileDetails(t.Context(), "bad-engine")
@@ -401,7 +401,7 @@ func TestAddCancellationAfterResponseHeadersIsPreserved(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- a.AddSubscription(ctx, "cancelled", server.URL) }()
+	go func() { done <- addTestSubscription(ctx, a, "cancelled", server.URL) }()
 	<-headers
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
@@ -646,4 +646,38 @@ func TestSubscriptionRedirectDoesNotForwardTokenInReferer(t *testing.T) {
 	if err != nil || string(download.Raw) != "fixture" {
 		t.Fatal(string(download.Raw), err)
 	}
+}
+
+func addTestSubscription(ctx context.Context, a *App, name, address string) error {
+	return createTestProfile(ctx, a, ProfileDraft{Name: name, Address: address})
+}
+
+func createTestProfile(ctx context.Context, a *App, draft ProfileDraft) error {
+	_, err := a.ImportProfile(ctx, draft)
+	return err
+}
+
+func setTestProfileAddress(ctx context.Context, a *App, ref, address string) error {
+	return editTestProfile(ctx, a, ref, func(s *ProfileSettings) { s.Address = address })
+}
+
+func setTestProfileName(ctx context.Context, a *App, ref, name string) error {
+	return editTestProfile(ctx, a, ref, func(s *ProfileSettings) { s.Name = name })
+}
+
+func setTestProfileDescription(ctx context.Context, a *App, ref, description string) error {
+	return editTestProfile(ctx, a, ref, func(s *ProfileSettings) { s.Description = description })
+}
+
+func editTestProfile(ctx context.Context, a *App, ref string, edit func(*ProfileSettings)) error {
+	info, err := a.ProfileDetails(ctx, ref)
+	if err != nil {
+		return err
+	}
+	settings, err := a.GetProfileSettings(ctx, info.ID)
+	if err != nil {
+		return err
+	}
+	edit(&settings)
+	return a.SaveProfileSettings(ctx, settings)
 }

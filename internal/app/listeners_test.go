@@ -18,7 +18,7 @@ func TestReviewedListenersPersistWithInstanceACLAndWriteOnlySecret(t *testing.T)
 	ctx := t.Context()
 	source := filepath.Join(t.TempDir(), "acl.yaml")
 	write(t, source, []byte("rules: [MATCH,DIRECT]\nauthentication: [fixture:original]\nlan-allowed-ips: [192.0.2.0/24]\nlan-disallowed-ips: [192.0.2.1/32]\n"))
-	if err := a.AddSubscription(ctx, "acl", source); err != nil {
+	if err := addTestSubscription(ctx, a, "acl", source); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(ctx, "acl"); err != nil {

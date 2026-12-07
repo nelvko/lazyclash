@@ -12,13 +12,13 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func TestCreateHTTPSProfileKeepsMetadataAndRunningGenerationSeparate(t *testing.T) {
 	for _, tc := range []struct{ name, explicit, want, source string }{
-		{name: "automatic", want: "机场 HTTPS", source: configuration.NameProvider},
-		{name: "custom", explicit: "我的配置", want: "我的配置", source: configuration.NameCustom},
+		{name: "automatic", want: "机场 HTTPS", source: profile.NameProvider},
+		{name: "custom", explicit: "我的配置", want: "我的配置", source: profile.NameCustom},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, svc := installedApp(t)
@@ -72,21 +72,21 @@ func TestCreateLocalProfileAutomaticallyNamesLiteralFileWithStoppedCore(t *testi
 	path := filepath.Join(t.TempDir(), "配置 #1? literal%20.yaml")
 	body := []byte("rules: ['MATCH,DIRECT']\n")
 	write(t, path, body)
-	if err := a.CreateProfile(t.Context(), ProfileDraft{
+	if err := createTestProfile(t.Context(), a, ProfileDraft{
 		Description: "  本地\t配置  ", Address: path,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	profile := namedProfile(t, a, "配置 #1? literal%20")
-	if profile.NameSource != configuration.NameURL || profile.NameBase != profile.Name || profile.Description != "本地 配置" || profile.Kind != "local" || !profile.Validated {
-		t.Fatalf("local profile metadata is incorrect: %+v", profile)
+	info := namedProfile(t, a, "配置 #1? literal%20")
+	if info.NameSource != profile.NameURL || info.NameBase != info.Name || info.Description != "本地 配置" || info.Kind != "local" || !info.Validated {
+		t.Fatalf("local profile metadata is incorrect: %+v", info)
 	}
 	lib, _, err := a.library().Load()
-	if err != nil || lib.Profiles[profile.ID].Address != path || len(lib.Profiles) != 1 {
+	if err != nil || lib.Profiles[info.ID].Address != path || len(lib.Profiles) != 1 {
 		t.Fatalf("local creation did not publish one remembered profile: %+v %v", lib, err)
 	}
-	snapshotPath := savedSourcePath(t, a, profile.ID)
-	if filepath.Base(snapshotPath) != configuration.Hash(body)+".yaml" || !bytes.Equal(read(t, snapshotPath), body) || !bytes.Equal(read(t, path), body) {
+	snapshotPath := savedSourcePath(t, a, info.ID)
+	if filepath.Base(snapshotPath) != profile.Hash(body)+".yaml" || !bytes.Equal(read(t, snapshotPath), body) || !bytes.Equal(read(t, path), body) {
 		t.Fatal("local creation used the display name as storage or altered its source")
 	}
 	if svc.active || svc.installs != 1 || len(svc.actions) != 0 {
@@ -100,7 +100,7 @@ func TestFailedProfileCreationPublishesNeitherMetadataNorRuntime(t *testing.T) {
 			a, svc := installedApp(t)
 			original := filepath.Join(t.TempDir(), "original.yaml")
 			write(t, original, []byte("rules: ['MATCH,DIRECT']\n"))
-			if err := a.CreateProfile(t.Context(), ProfileDraft{Name: "Original", Description: "Keep this note", Address: original}); err != nil {
+			if err := createTestProfile(t.Context(), a, ProfileDraft{Name: "Original", Description: "Keep this note", Address: original}); err != nil {
 				t.Fatal(err)
 			}
 			svc.active = true
@@ -125,7 +125,7 @@ func TestFailedProfileCreationPublishesNeitherMetadataNorRuntime(t *testing.T) {
 			}))
 			defer server.Close()
 			a.HTTP = server.Client()
-			err = a.CreateProfile(t.Context(), ProfileDraft{
+			err = createTestProfile(t.Context(), a, ProfileDraft{
 				Description: "Unpublished description", Address: server.URL + "/config?token=private-fixture-token",
 			})
 			if err == nil || strings.Contains(err.Error(), "private-fixture-token") || strings.Contains(err.Error(), server.URL) {
@@ -143,7 +143,7 @@ func TestClearingProfileDescriptionPreservesIdentityRecipeAndRunningGeneration(t
 	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "work.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.CreateProfile(t.Context(), ProfileDraft{Name: "Work", Description: "Office routing", Address: path}); err != nil {
+	if err := createTestProfile(t.Context(), a, ProfileDraft{Name: "Work", Description: "Office routing", Address: path}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "Work"); err != nil {
@@ -162,7 +162,7 @@ func TestClearingProfileDescriptionPreservesIdentityRecipeAndRunningGeneration(t
 		t.Fatal("clearing description regenerated or validated the runtime configuration")
 		return nil
 	}
-	if err := a.UpdateProfileDescription(t.Context(), "Work", " \t\n "); err != nil {
+	if err := setTestProfileDescription(t.Context(), a, "Work", " \t\n "); err != nil {
 		t.Fatal(err)
 	}
 	afterLibrary, _, err := a.library().Load()

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 // ProfileSettings is read on demand by the editor. Private request details
@@ -20,7 +20,7 @@ type ProfileSettings struct {
 	reviewed    string
 }
 
-func profileSettings(id string, record configuration.ProfileRecord) ProfileSettings {
+func profileSettings(id string, record profile.Record) ProfileSettings {
 	// Quota, timestamps and recipe revisions can change while the form is
 	// open. They are never copied back from the form.
 	fields := [...]string{id, record.Name, record.NameSource, record.NameBase, record.Description, record.Address, record.UserAgent}
@@ -51,13 +51,13 @@ func (a *App) GetProfileSettings(ctx context.Context, id string) (ProfileSetting
 // SaveProfileSettings commits the edited fields together. An unchanged name
 // keeps its provenance, including when a replacement source provides a title.
 func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) error {
-	edited.Name = configuration.CleanName(edited.Name)
+	edited.Name = profile.CleanName(edited.Name)
 	if edited.Name == "" {
 		return diagnostic.New("diagnostic.profile.emptyName", "profile name must not be empty")
 	}
-	edited.Description = configuration.CleanDescription(edited.Description)
+	edited.Description = profile.CleanDescription(edited.Description)
 	edited.Address = strings.TrimSpace(edited.Address)
-	userAgent, err := configuration.SourceUserAgent(edited.Address, edited.UserAgent)
+	userAgent, err := profile.SourceUserAgent(edited.Address, edited.UserAgent)
 	if err != nil {
 		return err
 	}
@@ -105,12 +105,12 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 	return a.downloadProfileUpdate(ctx, *request)
 }
 
-func (s ProfileSettings) applyMetadata(lib *configuration.Library) {
+func (s ProfileSettings) applyMetadata(lib *profile.Library) {
 	entry := lib.Profiles[s.ID]
 	entry.Description = s.Description
 	lib.Profiles[s.ID] = entry
 	if s.Name != entry.Name {
-		nameProfile(lib, s.ID, configuration.NameCandidate{Name: s.Name, Source: configuration.NameCustom})
+		nameProfile(lib, s.ID, profile.NameCandidate{Name: s.Name, Source: profile.NameCustom})
 	}
 }
 

@@ -11,9 +11,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -375,7 +375,7 @@ func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
 			now := time.Now()
 			info.UpdatedAt = now.Add(-40 * 24 * time.Hour)
 			expiry := now.AddDate(0, 1, 0)
-			info.Quota = &configuration.SubscriptionQuota{TotalBytes: 100, UsedBytes: 25, ExpiresAt: expiry.Unix()}
+			info.Quota = &profile.Quota{TotalBytes: 100, UsedBytes: 25, ExpiresAt: expiry.Unix()}
 			for _, width := range []int{25, 56} {
 				block := overviewProfileCard(m.navigationOptions(), width)
 				card := ansi.Strip(strings.Join(block.lines, "\n"))

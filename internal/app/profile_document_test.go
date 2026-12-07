@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/nelvko/lazyclash/internal/configuration"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,7 +37,7 @@ func TestDocumentSourceEditingUsesOriginalOrPrivateRevision(t *testing.T) {
 				a.HTTP = server.Client()
 				addr = server.URL + "/private?token=secret"
 			}
-			if err := a.CreateProfile(t.Context(), ProfileDraft{Name: "work", Address: addr}); err != nil {
+			if err := createTestProfile(t.Context(), a, ProfileDraft{Name: "work", Address: addr}); err != nil {
 				t.Fatal(err)
 			}
 			if kind == "local" {
@@ -130,7 +130,7 @@ func TestDocumentEffectiveEqualityDoesNotContactService(t *testing.T) {
 	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "src.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "work", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "work", path); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "work"); err != nil {
@@ -159,7 +159,7 @@ func TestLocalDocumentRejectsManagedAliasesAndHardLinks(t *testing.T) {
 	a, _ := installedApp(t)
 	path := filepath.Join(t.TempDir(), "source.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "work", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "work", path); err != nil {
 		t.Fatal(err)
 	}
 	lib, _, _ := a.library().Load()
@@ -173,7 +173,7 @@ func TestLocalDocumentRejectsManagedAliasesAndHardLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, addr := range []string{snapshot, filepath.Join(links, "dir", filepath.Base(snapshot)), hard} {
-		if err := a.UpdateProfileAddress(t.Context(), "work", addr); err != nil {
+		if err := setTestProfileAddress(t.Context(), a, "work", addr); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := a.GetProfileDocument(t.Context(), "work", ProfileConfiguration); err == nil {
@@ -190,7 +190,7 @@ func TestLocalDocumentAllowsUserSubscriptionsInsideHome(t *testing.T) {
 	}
 	path := filepath.Join(dir, "office.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "work", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "work", path); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := a.GetProfileDocument(t.Context(), "work", ProfileConfiguration)
@@ -280,7 +280,7 @@ func TestEditorRejectsInvalidAndOversizedEditsWithoutPublishing(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, old, _ := a.library().Load()
-		for _, edited := range [][]byte{[]byte("yaml: [invalid"), bytes.Repeat([]byte("x"), configuration.MaxDocumentSize+1)} {
+		for _, edited := range [][]byte{[]byte("yaml: [invalid"), bytes.Repeat([]byte("x"), profile.MaxDocumentSize+1)} {
 			if err := a.SaveProfileDocument(t.Context(), doc, edited); err == nil {
 				t.Fatal("invalid edit accepted", kind)
 			}

@@ -8,8 +8,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 // The subscription grid reserves all three detail rows. The overview uses the
@@ -104,7 +104,7 @@ func (m *Model) profileFailureLines(info app.ProfileInfo, width int) []string {
 	return strings.Split(wrapText(m.profileFailureReason(failure), max(1, width-5)), "\n")
 }
 
-func (m *Model) profileFailureReason(failure configuration.ValidationFailure) string {
+func (m *Model) profileFailureReason(failure profile.ValidationFailure) string {
 	var args []any
 	if failure.Field != "" {
 		args = append(args, failure.Field)

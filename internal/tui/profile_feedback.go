@@ -9,14 +9,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 const savedProfileObservationKey = "profile.save-observation"
 
 func (m *Model) profileFeedbackName(id string) string {
-	return configuration.DisplayName(snapshotProfileName(m.snapshot, id, m.locale), id)
+	return profile.DisplayName(snapshotProfileName(m.snapshot, id, m.locale), id)
 }
 
 func (m *Model) importingProfile() bool {
@@ -153,7 +153,7 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 	s := result.snapshot
 	noProfile := s.Applied == "" || s.Applied == "default"
 	targetConfirmed := key == notificationKey("profile.apply", s.Applied) || deactivating && noProfile
-	name := configuration.DisplayName(snapshotProfileName(s, s.Applied, m.locale), s.Applied)
+	name := profile.DisplayName(snapshotProfileName(s, s.Applied, m.locale), s.Applied)
 	current := m.tr("feedback.current", name)
 	if noProfile {
 		current = m.tr("profiles.none_selected")

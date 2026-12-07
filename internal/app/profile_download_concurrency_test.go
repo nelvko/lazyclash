@@ -123,7 +123,7 @@ func TestSlowRefreshPreservesConcurrentStopOrSelection(t *testing.T) {
 	for _, action := range []string{"stop", "select"} {
 		t.Run(action, func(t *testing.T) {
 			a, peer, svc, source := concurrentProfileApps(t, 2)
-			if err := a.AddSubscription(t.Context(), "remote", source.url); err != nil {
+			if err := addTestSubscription(t.Context(), a, "remote", source.url); err != nil {
 				t.Fatal(err)
 			}
 			addFixtureProfile(t, a, "other")
@@ -170,7 +170,7 @@ func TestSlowRefreshPreservesConcurrentStopOrSelection(t *testing.T) {
 
 func TestLateRefreshCannotOverwriteNewerRefresh(t *testing.T) {
 	a, peer, _, source := concurrentProfileApps(t, 2)
-	if err := a.AddSubscription(t.Context(), "remote", source.url); err != nil {
+	if err := addTestSubscription(t.Context(), a, "remote", source.url); err != nil {
 		t.Fatal(err)
 	}
 	finish := source.pause(t, func(ctx context.Context) error { return a.Refresh(ctx, "remote") })

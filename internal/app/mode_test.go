@@ -30,7 +30,7 @@ func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
 	write(t, cache, []byte("engine-owned-persistent-cache"))
 	profile := filepath.Join(t.TempDir(), "subscription.yaml")
 	write(t, profile, []byte("mode: direct\nproxies: []\nrules: [MATCH,DIRECT]\n"))
-	if err := a.AddSubscription(t.Context(), "saved", profile); err != nil {
+	if err := addTestSubscription(t.Context(), a, "saved", profile); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "saved"); err != nil {
@@ -346,7 +346,7 @@ func TestUserServiceTUNBoundary(t *testing.T) {
 	}
 	profile := filepath.Join(t.TempDir(), "tun.yaml")
 	write(t, profile, []byte("mixed-port: 7899\ntun: {enable: true, device: foreign}\nrules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "tun", profile); err != nil {
+	if err := addTestSubscription(t.Context(), a, "tun", profile); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "tun"); err != nil {
@@ -380,7 +380,7 @@ func TestSelectWithSubscriptionSelectionCacheDisabled(t *testing.T) {
 	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "subscription.yaml")
 	write(t, path, []byte("profile: {store-selected: false}\nproxy-groups: [{name: Choice, type: select, proxies: [DIRECT, REJECT]}]\nrules: ['MATCH,Choice']\n"))
-	if err := a.AddSubscription(t.Context(), "saved", path); err != nil {
+	if err := addTestSubscription(t.Context(), a, "saved", path); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "saved"); err != nil {

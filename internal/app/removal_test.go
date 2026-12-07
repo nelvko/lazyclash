@@ -99,7 +99,7 @@ func TestRemoveCorePreservesProfilesSourcesAndPreferences(t *testing.T) {
 	addFixtureProfile(t, a, "saved")
 	source := filepath.Join(t.TempDir(), "subscription.yaml")
 	write(t, source, []byte("mode: rule\nproxies: []\nproxy-groups: []\nrules: ['MATCH,DIRECT']\n"))
-	if err := a.AddSubscription(t.Context(), "subscription", source); err != nil {
+	if err := addTestSubscription(t.Context(), a, "subscription", source); err != nil {
 		t.Fatal(err)
 	}
 	removalRecord(t, a)

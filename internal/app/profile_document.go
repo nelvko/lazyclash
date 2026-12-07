@@ -10,9 +10,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -34,7 +34,7 @@ type ProfileDocument struct {
 	reviewed  string
 }
 
-func documentToken(id string, kind ProfileDocumentKind, entry configuration.ProfileRecord) string {
+func documentToken(id string, kind ProfileDocumentKind, entry profile.Record) string {
 	fields := []string{id, string(kind), entry.Spec.Revision, entry.Spec.Overrides, entry.Address}
 	raw, _ := json.Marshal(fields)
 	return digest(raw)
@@ -85,7 +85,7 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 		doc = ProfileDocument{ID: id, Kind: kind, reviewed: documentToken(id, kind, entry)}
 		switch kind {
 		case ProfileConfiguration:
-			doc.Remote = configuration.IsRemoteSource(entry.Address)
+			doc.Remote = profile.IsRemoteSource(entry.Address)
 			if !doc.Remote {
 				if err := a.editableOriginal(entry.Address); err != nil {
 					return err
@@ -100,7 +100,7 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 		default:
 			return invalidDocumentKind()
 		}
-		if err == nil && len(doc.Bytes) > configuration.MaxDocumentSize {
+		if err == nil && len(doc.Bytes) > profile.MaxDocumentSize {
 			return diagnostic.New("diagnostic.library.documentSize", "configuration must be nonempty and at most 8 MiB")
 		}
 		return err
@@ -137,7 +137,7 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 		}
 		switch doc.Kind {
 		case ProfileConfiguration:
-			if len(edited) > configuration.MaxDocumentSize {
+			if len(edited) > profile.MaxDocumentSize {
 				return diagnostic.New("diagnostic.library.documentSize", "configuration must be nonempty and at most 8 MiB")
 			}
 			if filepath.IsAbs(entry.Address) {
@@ -161,7 +161,7 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 			}
 			entry.Spec.Revision = revision
 		case ProfileOverrides:
-			if len(edited) > configuration.MaxDocumentSize {
+			if len(edited) > profile.MaxDocumentSize {
 				return diagnostic.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB")
 			}
 			if err := mihomo.CheckNewOverrideAccess(edited); err != nil {

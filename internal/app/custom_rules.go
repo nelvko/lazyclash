@@ -3,9 +3,9 @@ package app
 import (
 	"context"
 
-	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 // CustomRulesDraft edits the saved profile's prepend-rules, independently of
@@ -103,7 +103,7 @@ func (a *App) SaveCustomRules(ctx context.Context, draft CustomRulesDraft) (Cust
 	return out, nil
 }
 
-func (a *App) customRulesDraft(lib configuration.Library, id string, m manifest, installed bool) (CustomRulesDraft, error) {
+func (a *App) customRulesDraft(lib profile.Library, id string, m manifest, installed bool) (CustomRulesDraft, error) {
 	if id == "default" {
 		return CustomRulesDraft{}, customRulesReadOnly()
 	}
