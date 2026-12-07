@@ -51,7 +51,7 @@ lazyclash upgrade --yes --download-method environment
 - 正式版：<https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt>
 - Alpha：<https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/version.txt>
 
-请求最多 30 秒，响应最多 256 字节，版本 token 最多 64 个安全 ASCII 字符。拒绝非 2xx、空内容、HTML/JSON、内部空白/控制符、路径及渠道错配；安全但未知的版本格式保留为无法比较。错误沿用 `downloadnet` 的脱敏分类，不输出响应正文或代理凭据。
+请求最多 30 秒，响应最多 256 字节，版本 token 最多 64 个安全 ASCII 字符。拒绝非 2xx、空内容、HTML/JSON、内部空白/控制符、路径及渠道错配；安全但未知的版本格式保留为无法比较。错误沿用 `download` 的脱敏分类，不输出响应正文或代理凭据。
 
 结果包含 `installedVersion`、`latestVersion`、`channel`、`status`、`checkedAt`；必要时包含 `installedError`。
 
