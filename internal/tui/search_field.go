@@ -54,7 +54,7 @@ func (m *Model) filterToolbarRows(width int) int {
 	if m.page == "logs" {
 		return m.logs.ToolbarRows(width, m.logControls())
 	}
-	return m.ruleSearchToolbar().Rows(width)
+	return m.ruleFrame(width, 0, 0).ToolbarRows(width)
 }
 
 func (m *Model) searchControls() components.ControlState {

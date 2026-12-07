@@ -26,32 +26,32 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 					want, action := "rules.empty", ""
 					switch state {
 					case "empty":
-						m.rules.snapshot.Rules = nil
-						m.rules.search.SetValue("unmatched query")
+						m.rules.Snapshot.Rules = nil
+						m.rules.Search.SetValue("unmatched query")
 					case "no matches":
-						m.rules.search.SetValue("unmatched query")
+						m.rules.Search.SetValue("unmatched query")
 						want = "rules.no_matches"
 					case "uninstalled", "stopped":
 						want = "rules.core_idle"
 						m.snapshot.Installed = state == "stopped"
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
-						m.rules.snapshot = app.RuleSnapshot{State: state}
-						m.rules.search.SetValue("unmatched query")
+						m.rules.Snapshot = app.RuleSnapshot{State: state}
+						m.rules.Search.SetValue("unmatched query")
 					case "failed", "read failure while stopped":
 						if state == "read failure while stopped" {
 							m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 						}
-						m.rules.snapshot = app.RuleSnapshot{State: "unavailable"}
-						m.rules.err = errors.New("rule read diagnostic")
-						m.rules.search.SetValue("unmatched query")
+						m.rules.Snapshot = app.RuleSnapshot{State: "unavailable"}
+						m.rules.Err = errors.New("rule read diagnostic")
+						m.rules.Search.SetValue("unmatched query")
 						want, action = "empty.rules.failed", "rules.retry"
 					case "invalid search":
-						m.rules.search.SetValue("[")
-						m.rules.regex = true
+						m.rules.Search.SetValue("[")
+						m.rules.Regex = true
 						want, action = "rules.invalid_regex", "rules.empty.clear"
 					}
 					g := dashboardGeometry(m.dashboardOptions())
-					body := m.rulesBodyWindow(g.width, 0, -1)
+					body := m.rulesView().Window(g.width, 0, -1)
 					plain := ansi.Strip(strings.Join(body.Lines, "\n"))
 					if !strings.Contains(plain, m.tr(want)) {
 						t.Fatalf("wrong empty-state category: %s", plain)
@@ -244,17 +244,17 @@ func TestProxyReadFailureRetryRecoversTheDirectory(t *testing.T) {
 func TestIdleRulesListImmediatelyDropsRowsFromThePreviousProcess(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		m := rulesModel(t, &fakeBackend{})
-		m.rules.search.SetValue("one.example.invalid")
-		if len(m.filteredRules()) != 1 {
+		m.rules.Search.SetValue("one.example.invalid")
+		if len(m.rules.List(m.coreListIdle()).Rows) != 1 {
 			t.Fatal("expected a cached, filtered row before the core stopped")
 		}
 		m.snapshot.Installed = installed
 		m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 		m.layout()
-		if m.ruleCount() != "" || len(m.filteredRules()) != 0 || hasAction(m.targets, "rule.0") {
+		if m.rulesView().CountLabel() != "" || len(m.rules.List(m.coreListIdle()).Rows) != 0 || hasAction(m.targets, "rule.0") {
 			t.Fatal("stopped core exposed a previous process's rule count or row")
 		}
-		if _, ok := m.selectRule("rule.0"); ok || m.rulesEmptyState().Title != m.tr("rules.core_idle") {
+		if _, ok := m.selectRule("rule.0"); ok || m.rulesView().EmptyState().Title != m.tr("rules.core_idle") {
 			t.Fatal("stopped core retained the old rule as a keyboard target")
 		}
 	}
@@ -262,8 +262,8 @@ func TestIdleRulesListImmediatelyDropsRowsFromThePreviousProcess(t *testing.T) {
 
 func TestRulesInvalidSearchRecoveryKeepsPage(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
-	m.rules.search.SetValue("[")
-	m.rules.regex = true
+	m.rules.Search.SetValue("[")
+	m.rules.Regex = true
 	m.focus, m.scroll = "rules.empty.clear", 1000
 	m.layout()
 	assertSearchTabStop(t, m, "rules.empty.clear")
@@ -271,7 +271,7 @@ func TestRulesInvalidSearchRecoveryKeepsPage(t *testing.T) {
 		t.Fatal("rule empty-state recovery did not advertise its Enter action")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.page != "rules" || m.scroll != 0 || m.rules.search.Value() != "" || len(m.filteredRules()) != len(sampleRules()) || !m.rules.editing {
+	if m.page != "rules" || m.scroll != 0 || m.rules.Search.Value() != "" || len(m.rules.List(m.coreListIdle()).Rows) != len(sampleRules()) || !m.rules.Editing {
 		t.Fatal("rule empty-state recovery did not restore the rule search")
 	}
 }

@@ -16,6 +16,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func sidebarRowContaining(t *testing.T, screen, value string) int {
@@ -202,14 +204,14 @@ func TestPopupNavigationDoesNotDuplicateCompactHeaderCoreStatus(t *testing.T) {
 
 func TestCoreStatusMovesAcrossSidebarBreakpointWithoutResettingBody(t *testing.T) {
 	m := headerModel("rules", 120, 24)
-	m.rules.active = true
-	m.rules.source = m.currentRulesSource()
-	m.rules.snapshot.Rules = nil
+	m.rules.Active = true
+	m.rules.Source = rulepage.SourceOf(m.snapshot)
+	m.rules.Snapshot.Rules = nil
 	for index := range 60 {
-		m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, controller.Rule{Index: index, Type: "Domain", Payload: fmt.Sprintf("r%d.invalid", index), Proxy: "DIRECT", Size: -1})
+		m.rules.Snapshot.Rules = append(m.rules.Snapshot.Rules, controller.Rule{Index: index, Type: "Domain", Payload: fmt.Sprintf("r%d.invalid", index), Proxy: "DIRECT", Size: -1})
 	}
-	m.rules.selectedIndex = 20
-	m.rules.selected = ruleIdentity(m.rules.snapshot.Rules[20])
+	m.rules.SelectedIndex = 20
+	m.rules.Selected = rulepage.Identity(m.rules.Snapshot.Rules[20])
 	m.focus, m.scroll = "rule.20", 15
 	m.layout()
 	before := m.scroll

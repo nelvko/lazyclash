@@ -9,6 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func assertRuleExpansionHint(t *testing.T, m Model, action string) {
@@ -43,26 +45,26 @@ func TestRulesExpansionHintsFollowVisibleContent(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%d/%s", language, width, test.name), func(t *testing.T) {
 					m := rulesModel(t, &fakeBackend{})
 					m.locale, m.width, m.height = i18n.New(language), width, 24
-					m.rules.snapshot.Rules = []controller.Rule{test.rule}
+					m.rules.Snapshot.Rules = []controller.Rule{test.rule}
 					m.reconcileRules()
 					m.layout()
 					if !test.expandable {
 						assertRuleExpansionHint(t, m, "")
 						before := m.screen
 						m, _ = update(m, special(tea.KeyEnter))
-						if m.rules.expanded != "" || m.screen != before {
+						if m.rules.Expanded != "" || m.screen != before {
 							t.Fatal("fully visible rule changed on Enter")
 						}
 						return
 					}
 					assertRuleExpansionHint(t, m, "expand")
 					m, _ = update(m, special(tea.KeyEnter))
-					if m.rules.expanded != ruleIdentity(test.rule) {
+					if m.rules.Expanded != rulepage.Identity(test.rule) {
 						t.Fatal("Enter did not reveal hidden content")
 					}
 					assertRuleExpansionHint(t, m, "collapse")
 					m, _ = update(m, special(tea.KeyEnter))
-					if m.rules.expanded != "" {
+					if m.rules.Expanded != "" {
 						t.Fatal("Enter did not collapse the rule")
 					}
 					assertRuleExpansionHint(t, m, "expand")
@@ -75,7 +77,7 @@ func TestRulesExpansionHintsFollowVisibleContent(t *testing.T) {
 func TestRulesExpansionHintsFollowResizeAndFocus(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
 	m.width, m.height = 220, 24
-	m.rules.snapshot.Rules[0].Payload = strings.Repeat("x", 80)
+	m.rules.Snapshot.Rules[0].Payload = strings.Repeat("x", 80)
 	m.reconcileRules()
 	m.layout()
 	assertRuleExpansionHint(t, m, "")
@@ -85,9 +87,9 @@ func TestRulesExpansionHintsFollowResizeAndFocus(t *testing.T) {
 	assertRuleExpansionHint(t, m, "collapse")
 	m, _ = update(m, special(tea.KeyDown))
 	assertRuleExpansionHint(t, m, "")
-	expanded := m.rules.expanded
+	expanded := m.rules.Expanded
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.rules.expanded != expanded {
+	if m.rules.Expanded != expanded {
 		t.Fatal("activating a short rule changed another rule's expansion")
 	}
 	m, _ = update(m, special(tea.KeyUp))
@@ -100,7 +102,7 @@ func TestRulesExpansionHintsFollowResizeAndFocus(t *testing.T) {
 		t.Fatal("search input advertised a row expansion")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.rules.editing || m.rules.expanded != "" {
+	if m.rules.Editing || m.rules.Expanded != "" {
 		t.Fatal("ending search expanded a rule")
 	}
 }

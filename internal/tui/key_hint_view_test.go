@@ -105,7 +105,7 @@ func TestEditingHintExplainsHowToToggleHints(t *testing.T) {
 			case "connections":
 				m.focus, m.connections.editing = "conn.search", true
 			case "rules":
-				m.focus, m.rules.editing = "rules.search", true
+				m.focus, m.rules.Editing = "rules.search", true
 			case "logs":
 				m.logsActivate("logs.search")
 			}

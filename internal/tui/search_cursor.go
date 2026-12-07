@@ -88,7 +88,7 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 	case "connections":
 		return m.connections.search, "conn.search", m.connections.editing && m.focus == "conn.search"
 	case "rules":
-		return m.rules.search, "rules.search", m.rules.editing && m.focus == "rules.search"
+		return m.rules.Search, "rules.search", m.rules.Editing && m.focus == "rules.search"
 	case "logs":
 		return m.logs.Input(), "logs.search", m.logs.Editing() && m.focus == "logs.search"
 	}

@@ -1,4 +1,4 @@
-package tui
+package rules
 
 import (
 	"fmt"
@@ -7,51 +7,73 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (m *Model) ruleFilterButtons() layout.Block {
-	return components.MatchingButtons(m.searchControls(), "rules", m.rules.caseSensitive, m.rules.wholeWord, m.rules.regex)
+// View carries the shell state for one frame. The shell owns global focus and
+// viewport position, while the model owns the query, selection and expansion.
+type View struct {
+	*Model
+	Locale                   i18n.Localizer
+	Controls                 components.ControlState
+	Width, Height, FixedRows int
+	Idle, Busy, Quitting     bool
+	CoreEmpty                components.EmptyStateOptions
+	HasCoreEmpty             bool
+	CanOpenProxy             func(string) bool
 }
 
-func (m *Model) ruleSearchWidth(width int) int {
-	bar := m.ruleSearchToolbar()
+func (m View) FilterButtons() layout.Block {
+	return components.MatchingButtons(m.Controls, "rules", m.CaseSensitive, m.WholeWord, m.Regex)
+}
+
+func (m View) SearchWidth(width int) int {
+	bar := m.SearchToolbar()
 	fieldWidth, _ := bar.SearchGeometry(width)
 	return components.InputFieldTextWidth(fieldWidth, bar.MatchingWidth, true)
 }
 
-func (m *Model) ruleSearchToolbar() components.SearchToolbar {
-	bar := components.SearchToolbar{MatchingWidth: components.SearchControlWidth(m.ruleFilterButtons())}
-	if m.rulesReady() {
-		bar.CountWidth = components.SearchCountWidth(len(m.rules.snapshot.Rules))
+func (m View) SearchToolbar() components.SearchToolbar {
+	bar := components.SearchToolbar{MatchingWidth: components.SearchControlWidth(m.FilterButtons())}
+	if m.ready(m.Idle) {
+		bar.CountWidth = components.SearchCountWidth(len(m.Snapshot.Rules))
 	}
 	return bar
 }
 
-func (m *Model) ruleCount() string {
-	if !m.rulesReady() {
+func (m View) CountLabel() string {
+	if !m.ready(m.Idle) {
 		return ""
 	}
-	total := len(m.rules.snapshot.Rules)
-	if strings.TrimSpace(m.rules.search.Value()) == "" {
-		return m.tr("rules.count", total)
+	total := len(m.Snapshot.Rules)
+	if strings.TrimSpace(m.Search.Value()) == "" {
+		return m.Locale.T("rules.count", total)
 	}
-	return m.tr("rules.filtered_count", len(m.filteredRules()), total)
+	return m.Locale.T("rules.filtered_count", len(m.List(m.Idle).Rows), total)
 }
 
-func (m *Model) rulesToolbar(width, rows int) layout.Block {
-	matchErr := m.rulesList().matchErr
-	bar := m.ruleSearchToolbar()
+func (m View) Toolbar(width, rows int) layout.Block {
+	MatchErr := m.List(m.Idle).MatchErr
+	bar := m.SearchToolbar()
 	fieldWidth, _ := bar.SearchGeometry(width)
-	search := m.searchToolbar("rules.search", m.tr("rules.search_placeholder"), m.rules.search,
-		m.ruleFilterButtons(), fieldWidth, matchErr != nil)
-	b := bar.Render(search, width, m.ruleCount())
+	input := m.Search
+	input.Placeholder = m.Locale.T("rules.search_placeholder")
+	search := components.InputField(input, components.InputFieldOptions{
+		ID: "rules.search", ClearID: "rules.clear", Surface: theme.Background,
+		Width:   min(components.MaxInputWidth, max(1, fieldWidth)),
+		Focused: m.Controls.Focus == "rules.search", Hovered: m.Controls.Hover == "rules.search",
+		Invalid: MatchErr != nil, Disabled: m.Controls.Disabled,
+		ClearFocused: m.Controls.Focus == "rules.clear", ClearHovered: m.Controls.Hover == "rules.clear",
+		Trailing: m.FilterButtons(),
+	})
+	b := bar.Render(search, width, m.CountLabel())
 	for _, item := range []struct{ id, key string }{{"rules.case", "rules.filter_case"}, {"rules.word", "rules.filter_word"}, {"rules.regex", "rules.filter_regex"}, {"rules.clear", "rules.filter_clear"}} {
-		if matchErr == nil && (m.focus == item.id || m.hover == item.id) {
-			hint := " · " + m.tr(item.key)
+		if MatchErr == nil && (m.Controls.Focus == item.id || m.Controls.Hover == item.id) {
+			hint := " · " + m.Locale.T(item.key)
 			if ansi.StringWidth(b.Lines[1])+ansi.StringWidth(hint) <= width {
 				b.Lines[1] += theme.Render(hint, theme.Accent, theme.Background, false)
 			}
@@ -61,7 +83,7 @@ func (m *Model) rulesToolbar(width, rows int) layout.Block {
 	b.Lines = b.Lines[:min(rows, len(b.Lines))]
 	visible := b.Targets[:0]
 	for _, target := range b.Targets {
-		if clipped, ok := layout.Clip(target, 0, 0, width, len(b.Lines)); ok && !m.busy {
+		if clipped, ok := layout.Clip(target, 0, 0, width, len(b.Lines)); ok && !m.Busy {
 			visible = append(visible, clipped)
 		}
 	}
@@ -69,18 +91,18 @@ func (m *Model) rulesToolbar(width, rows int) layout.Block {
 	return b
 }
 
-type ruleBodyWindow struct {
+type Body struct {
 	layout.Block
-	start, total, prefix int
+	Start, Total, Prefix int
 }
 
-func (m *Model) rulesBody(width int) (string, []layout.Region) {
-	body := m.rulesBodyWindow(width, 0, -1)
+func (m View) Full(width int) (string, []layout.Region) {
+	body := m.Window(width, 0, -1)
 	return strings.Join(body.Lines, "\n"), body.Targets
 }
 
-func (m *Model) rulesTargets(width int) []layout.Region {
-	return m.rulesBodyWindow(width, 0, 0).Targets
+func (m View) Targets(width int) []layout.Region {
+	return m.Window(width, 0, 0).Targets
 }
 
 // Only the expanded rule can have a different height for a given width.
@@ -89,14 +111,14 @@ type rulesRowLayout struct {
 	expanded, extraHeight    int
 }
 
-func (m *Model) rulesRowLayout(width, prefix int, list *rulesList) rulesRowLayout {
+func (m View) rulesRowLayout(width, prefix int, list *List) rulesRowLayout {
 	layout := rulesRowLayout{width: width, prefix: prefix, rowHeight: 2, expanded: -1}
-	if _, table := ruleTableColumns(width, list.numberWidth); table {
+	if _, table := TableColumns(width, list.NumberWidth); table {
 		layout.rowHeight = 1
 	}
-	if index, ok := list.identityPosition(m.rules.expanded); ok {
+	if index, ok := list.Position(m.Expanded); ok {
 		layout.expanded = index
-		layout.extraHeight = m.ruleHeight(list.rows[index], width, list.numberWidth) - layout.rowHeight
+		layout.extraHeight = m.RowHeight(list.Rows[index], width, list.NumberWidth) - layout.rowHeight
 	}
 	return layout
 }
@@ -110,7 +132,7 @@ func (l rulesRowLayout) target(rule controller.Rule, index int) layout.Region {
 			height += l.extraHeight
 		}
 	}
-	return layout.Region{ID: ruleID(rule), Y: row, W: l.width, H: height}
+	return layout.Region{ID: ID(rule), Y: row, W: l.width, H: height}
 }
 
 func (l rulesRowLayout) positionAt(y int) int {
@@ -126,28 +148,28 @@ func (l rulesRowLayout) positionAt(y int) int {
 	return row / l.rowHeight
 }
 
-func (m *Model) rulesBodyLeading(width int, list *rulesList) layout.Block {
+func (m View) rulesBodyLeading(width int, list *List) layout.Block {
 	var body layout.Block
 	// Very short terminals fold the fixed toolbar into the scrollable body.
-	if m.dashboardOptions().BodyTopRows == 0 {
-		body = m.rulesToolbar(width, m.filterToolbarRows(width))
+	if m.FixedRows == 0 {
+		body = m.Toolbar(width, m.SearchToolbar().Rows(width))
 	}
-	if len(list.rows) == 0 {
-		state := m.rulesEmptyState()
-		available := max(1, dashboardGeometry(m.dashboardOptions()).height-len(body.Lines))
+	if len(list.Rows) == 0 {
+		state := m.EmptyState()
+		available := max(1, m.Height-len(body.Lines))
 		if state.Error && state.ActionID == "rules.empty.clear" {
 			// Both the error and its action must fit in the scrollable body.
 			available = max(2, available)
 		}
-		body.Append(m.emptyState(width, available, state))
+		body.Append(m.empty(width, available, state))
 		return body
 	}
 	// Keep usable rules and their diagnostic together after a refresh failure.
 	detail := ""
-	if m.rules.err != nil {
-		detail = m.localizeError(m.rules.err)
-	} else if m.rules.snapshot.Error != "" {
-		detail = m.locale.Diagnostic(m.rules.snapshot.Error, m.rules.snapshot.Diagnostic)
+	if m.Err != nil {
+		detail = layout.Clean(m.Locale.Error(m.Err))
+	} else if m.Snapshot.Error != "" {
+		detail = m.Locale.Diagnostic(m.Snapshot.Error, m.Snapshot.Diagnostic)
 	}
 	if detail != "" {
 		diagnostic := theme.Render(layout.Clean(detail), theme.Error, theme.Background, false)
@@ -158,41 +180,41 @@ func (m *Model) rulesBodyLeading(width int, list *rulesList) layout.Block {
 
 // A window includes only the rows it paints. Zero requests the complete
 // logical geometry for keyboard focus, and a negative height exports all rows.
-func (m *Model) rulesBodyWindow(width, start, height int) ruleBodyWindow {
-	list := m.rulesList()
+func (m View) Window(width, start, height int) Body {
+	list := m.List(m.Idle)
 	leading := m.rulesBodyLeading(width, list)
 	prefix := len(leading.Lines)
-	body := ruleBodyWindow{Block: leading, total: prefix, prefix: prefix}
-	if len(list.rows) == 0 {
+	body := Body{Block: leading, Total: prefix, Prefix: prefix}
+	if len(list.Rows) == 0 {
 		return body
 	}
 	rows := m.rulesRowLayout(width, prefix, list)
-	body.total += len(list.rows)*rows.rowHeight + rows.extraHeight
+	body.Total += len(list.Rows)*rows.rowHeight + rows.extraHeight
 	if height < 0 {
-		start, height = 0, body.total
+		start, height = 0, body.Total
 	} else {
-		start = max(0, min(start, max(0, body.total-height)))
+		start = max(0, min(start, max(0, body.Total-height)))
 	}
-	end := min(body.total, start+height)
-	body.start = start
+	end := min(body.Total, start+height)
+	body.Start = start
 	first, last := min(prefix, start), min(prefix, end)
 	body.Lines = leading.Lines[first:last:last]
 	if height == 0 {
-		for index, rule := range list.rows {
+		for index, rule := range list.Rows {
 			body.Targets = append(body.Targets, rows.target(rule, index))
 		}
 		return body
 	}
 
 	var links []layout.Region
-	for index := rows.positionAt(start); index < len(list.rows); index++ {
-		rule := list.rows[index]
+	for index := rows.positionAt(start); index < len(list.Rows); index++ {
+		rule := list.Rows[index]
 		target := rows.target(rule, index)
 		if target.Y >= end {
 			break
 		}
 		body.Targets = append(body.Targets, target)
-		block := m.ruleRowBlock(rule, width, list.numberWidth, rows.expanded == index)
+		block := m.ruleRowBlock(rule, width, list.NumberWidth, rows.expanded == index)
 		body.Lines = append(body.Lines, block.Lines[max(0, start-target.Y):min(target.H, end-target.Y)]...)
 		for _, link := range block.Targets {
 			link.Y += target.Y
@@ -206,96 +228,96 @@ func (m *Model) rulesBodyWindow(width, start, height int) ruleBodyWindow {
 	return body
 }
 
-func (m *Model) rulesEmptyState() components.EmptyStateOptions {
+func (m View) EmptyState() components.EmptyStateOptions {
 	// Snapshot errors take priority over search, including a ready snapshot
 	// whose refresh failed before it returned any rows.
 	detail := ""
-	if m.rules.err != nil {
-		detail = m.localizeError(m.rules.err)
-	} else if m.rules.snapshot.Error != "" {
-		detail = m.locale.Diagnostic(m.rules.snapshot.Error, m.rules.snapshot.Diagnostic)
+	if m.Err != nil {
+		detail = layout.Clean(m.Locale.Error(m.Err))
+	} else if m.Snapshot.Error != "" {
+		detail = m.Locale.Diagnostic(m.Snapshot.Error, m.Snapshot.Diagnostic)
 	}
-	idle := m.coreListIdle()
-	if !idle && (detail != "" || !m.rules.received || m.rules.snapshot.State != "ready" || len(m.rules.snapshot.Rules) == 0) {
-		if state, ok := m.coreEmptyState(); ok {
+	idle := m.Idle
+	if !idle && (detail != "" || !m.Received || m.Snapshot.State != "ready" || len(m.Snapshot.Rules) == 0) {
+		if state, ok := m.CoreEmpty, m.HasCoreEmpty; ok {
 			if state.Error {
 				state.InlineAction = true
 				if state.ActionID == "" {
-					state.ActionID, state.ActionLabel = "rules.retry", m.tr("rules.retry_label")
+					state.ActionID, state.ActionLabel = "rules.retry", m.Locale.T("rules.retry_label")
 				}
 			}
 			return state
 		}
 	}
 	if detail != "" {
-		return components.EmptyStateOptions{Title: m.tr("empty.rules.failed"), Detail: detail, Error: true,
-			ActionID: "rules.retry", ActionLabel: m.tr("rules.retry_label"), InlineAction: true}
+		return components.EmptyStateOptions{Title: m.Locale.T("empty.rules.failed"), Detail: detail, Error: true,
+			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), InlineAction: true}
 	}
 	if idle {
-		switch m.rules.snapshot.State {
+		switch m.Snapshot.State {
 		case "", "ready", "uninstalled", "stopped":
-			return components.EmptyStateOptions{Title: m.tr("rules.core_idle")}
+			return components.EmptyStateOptions{Title: m.Locale.T("rules.core_idle")}
 		}
 	}
-	if !m.rules.received {
-		return components.EmptyStateOptions{Title: m.tr("rules.loading"), Detail: m.tr("rules.description")}
+	if !m.Received {
+		return components.EmptyStateOptions{Title: m.Locale.T("rules.loading"), Detail: m.Locale.T("rules.description")}
 	}
-	if m.rules.snapshot.State != "ready" {
-		title := m.rulesStatus()
-		if m.rules.snapshot.State == "unavailable" {
-			title = m.tr("empty.rules.failed")
+	if m.Snapshot.State != "ready" {
+		title := m.status()
+		if m.Snapshot.State == "unavailable" {
+			title = m.Locale.T("empty.rules.failed")
 		}
 		return components.EmptyStateOptions{Title: title, Error: true,
-			ActionID: "rules.retry", ActionLabel: m.tr("rules.retry_label"), InlineAction: true}
+			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), InlineAction: true}
 	}
-	if m.rulesList().matchErr != nil {
-		return components.EmptyStateOptions{Title: m.tr("rules.invalid_regex"), Detail: m.tr("empty.rules.invalid_search"), Error: true,
-			ActionID: "rules.empty.clear", ActionLabel: m.tr("empty.rules.clear_search")}
+	if m.List(m.Idle).MatchErr != nil {
+		return components.EmptyStateOptions{Title: m.Locale.T("rules.invalid_regex"), Detail: m.Locale.T("empty.rules.invalid_search"), Error: true,
+			ActionID: "rules.empty.clear", ActionLabel: m.Locale.T("empty.rules.clear_search")}
 	}
-	if len(m.rules.snapshot.Rules) > 0 && strings.TrimSpace(m.rules.search.Value()) != "" {
-		return components.EmptyStateOptions{Title: m.tr("rules.no_matches")}
+	if len(m.Snapshot.Rules) > 0 && strings.TrimSpace(m.Search.Value()) != "" {
+		return components.EmptyStateOptions{Title: m.Locale.T("rules.no_matches")}
 	}
-	return components.EmptyStateOptions{Title: m.tr("rules.empty")}
+	return components.EmptyStateOptions{Title: m.Locale.T("rules.empty")}
 }
 
 // Compare the focused row's rendered text so expansion follows actual clipping,
 // including narrow metadata, full-width characters, and optional entry counts.
-func (m *Model) ruleCanExpand(r controller.Rule) bool {
-	width, numberWidth := dashboardBodyWidth(m.dashboardOptions()), m.rulesList().numberWidth
+func (m View) CanExpand(r controller.Rule) bool {
+	width, numberWidth := m.Width, m.List(m.Idle).NumberWidth
 	collapsed := ansi.Strip(strings.Join(m.ruleRowBlock(r, width, numberWidth, false).Lines, "\n"))
 	expanded := ansi.Strip(strings.Join(m.ruleRowBlock(r, width, numberWidth, true).Lines, "\n"))
 	return collapsed != expanded
 }
 
-func (m *Model) ruleRows(r controller.Rule, width, numberWidth int) []string {
-	expanded := m.rules.expanded != "" && m.rules.expanded == ruleIdentity(r)
+func (m View) RowLines(r controller.Rule, width, numberWidth int) []string {
+	expanded := m.Expanded != "" && m.Expanded == Identity(r)
 	return m.ruleRowBlock(r, width, numberWidth, expanded).Lines
 }
 
 // Bubbles textinput owns editing and horizontal scrolling. The dashboard owns
 // list scrolling; a small row renderer preserves its shared keyboard/mouse model
 // and the core's order without introducing a second list viewport.
-func (m *Model) ruleRowBlock(r controller.Rule, width, numberWidth int, expanded bool) layout.Block {
+func (m View) ruleRowBlock(r controller.Rule, width, numberWidth int, expanded bool) layout.Block {
 	index := strconv.Itoa(r.Index)
 	id := "rule." + index
 	surface, marker := theme.Background, "  "
-	if m.focus == id {
+	if m.Controls.Focus == id {
 		marker = "› "
 		surface = theme.Panel
 	}
-	if m.hover == id || m.hover == ruleProxyActionPrefix+index {
+	if m.Controls.Hover == id || m.Controls.Hover == ProxyActionPrefix+index {
 		surface = theme.HoverBackground
 	}
-	if columns, ok := ruleTableColumns(width, numberWidth); ok {
+	if columns, ok := TableColumns(width, numberWidth); ok {
 		return m.ruleTableRows(r, width, numberWidth, columns, surface, marker, expanded)
 	}
 	indent := 2 + numberWidth + 2
 	available := max(1, width-indent-1)
 	payload := r.Payload
 	if payload == "" {
-		payload = m.tr("rules.empty_payload")
+		payload = m.Locale.T("rules.empty_payload")
 		if strings.EqualFold(r.Type, "Match") {
-			payload = m.tr("rules.match_all")
+			payload = m.Locale.T("rules.match_all")
 		}
 	}
 	primaryColor := theme.Foreground
@@ -341,11 +363,11 @@ func (m *Model) ruleRowBlock(r controller.Rule, width, numberWidth int, expanded
 	return block
 }
 
-func (m *Model) ruleHeight(r controller.Rule, width, numberWidth int) int {
-	if m.rules.expanded != "" && m.rules.expanded == ruleIdentity(r) {
-		return len(m.ruleRows(r, width, numberWidth))
+func (m View) RowHeight(r controller.Rule, width, numberWidth int) int {
+	if m.Expanded != "" && m.Expanded == Identity(r) {
+		return len(m.RowLines(r, width, numberWidth))
 	}
-	if _, table := ruleTableColumns(width, numberWidth); table {
+	if _, table := TableColumns(width, numberWidth); table {
 		return 1
 	}
 	return 2
@@ -353,19 +375,19 @@ func (m *Model) ruleHeight(r controller.Rule, width, numberWidth int) int {
 
 // Keep the payload flexible while aligning rule types and targets across rows.
 // Narrow screens retain the two-line reading order instead of tiny columns.
-func ruleTableColumns(width, numberWidth int) ([3]int, bool) {
+func TableColumns(width, numberWidth int) ([3]int, bool) {
 	available := width - (2 + numberWidth + 2) - 1
 	proxy := min(24, max(16, available/4))
 	columns := [3]int{available - 20 - proxy - 5, 20, proxy}
 	return columns, width >= 80 && columns[0] >= 20
 }
 
-func (m *Model) ruleTableRows(r controller.Rule, width, numberWidth int, columns [3]int, surface, marker string, expanded bool) layout.Block {
+func (m View) ruleTableRows(r controller.Rule, width, numberWidth int, columns [3]int, surface, marker string, expanded bool) layout.Block {
 	payload := layout.Clean(r.Payload)
 	if payload == "" {
-		payload = m.tr("rules.empty_payload")
+		payload = m.Locale.T("rules.empty_payload")
 		if strings.EqualFold(r.Type, "Match") {
-			payload = m.tr("rules.match_all")
+			payload = m.Locale.T("rules.match_all")
 		}
 	}
 	proxy := layout.Clean(r.Proxy)
@@ -426,7 +448,7 @@ func (m *Model) ruleTableRows(r controller.Rule, width, numberWidth int, columns
 
 // The target name owns its painted cells. Keeping it separate from the type,
 // arrow and badge also gives each wrapped fragment its own mouse region.
-func (m *Model) ruleProxyBlock(r controller.Rule, label, prefix string, width int, expanded bool, surface string) layout.Block {
+func (m View) ruleProxyBlock(r controller.Rule, label, prefix string, width int, expanded bool, surface string) layout.Block {
 	color := theme.Accent
 	switch strings.ToUpper(r.Proxy) {
 	case "DIRECT":
@@ -436,7 +458,7 @@ func (m *Model) ruleProxyBlock(r controller.Rule, label, prefix string, width in
 	}
 	badge := ""
 	if r.Extra != nil && r.Extra.Disabled {
-		badge = m.tr("rules.disabled_suffix")
+		badge = m.Locale.T("rules.disabled_suffix")
 	}
 	block := layout.Block{}
 	labelWidth := width - ansi.StringWidth(prefix)
@@ -457,15 +479,15 @@ func (m *Model) ruleProxyBlock(r controller.Rule, label, prefix string, width in
 		labels = []string{layout.Crop(label, room-ansi.StringWidth(prefix))}
 	}
 	x := ansi.StringWidth(prefix)
-	_, linked := m.ruleProxyGroup(r.Proxy)
-	action := ruleProxyActionPrefix + strconv.Itoa(r.Index)
+	linked := m.CanOpenProxy != nil && m.CanOpenProxy(r.Proxy)
+	action := ProxyActionPrefix + strconv.Itoa(r.Index)
 	for i, line := range labels {
 		if i > 0 {
 			prefix = strings.Repeat(" ", x)
 		}
 		if cells := ansi.StringWidth(line); linked && cells > 0 {
 			block.Targets = append(block.Targets, layout.Region{ID: action, X: x, Y: len(block.Lines), W: cells, H: 1})
-			if m.hover == action {
+			if m.Controls.Hover == action {
 				line = ansi.NewStyle().Underline(true).Styled(line)
 			}
 		}
@@ -486,9 +508,98 @@ func ruleTypeColumnWidth(proxy string, available int) int {
 	return min(20, max(1, available-proxyWidth-3))
 }
 
-func (m *Model) ruleEntryCountLines(r controller.Rule, width int) []string {
+func (m View) ruleEntryCountLines(r controller.Rule, width int) []string {
 	if r.Size < 0 {
 		return nil
 	}
-	return strings.Split(layout.Wrap(m.tr("rules.entries", r.Size), width), "\n")
+	return strings.Split(layout.Wrap(m.Locale.T("rules.entries", r.Size), width), "\n")
+}
+
+func (m View) Help() string {
+	if m.Editing {
+		return m.Locale.T("navigation.rules.searching")
+	}
+	if m.Controls.Focus == "rules.empty.clear" {
+		return m.Locale.T("empty.rules.clear_hint")
+	}
+	list := m.List(m.Idle)
+	base := m.Locale.T("navigation.rules")
+	if len(list.Rows) == 0 {
+		base = m.Locale.T("navigation.rules.empty")
+		if m.Controls.Focus == "rules.retry" {
+			return "Enter " + m.Locale.T("rules.retry_label") + " · " + base
+		}
+	}
+	index, found := list.Positions[m.Controls.Focus]
+	if !found {
+		return base
+	}
+	rule := list.Rows[index]
+	if m.CanOpenProxy != nil && m.CanOpenProxy(rule.Proxy) {
+		base = m.Locale.T("navigation.rules.open_proxy") + " · " + base
+	}
+	if m.Expanded == Identity(rule) {
+		return m.Locale.T("navigation.rules.collapse") + " · " + base
+	}
+	if m.CanExpand(rule) {
+		return m.Locale.T("navigation.rules.expand") + " · " + base
+	}
+	return base
+}
+
+func (m View) ToolbarRows(width int) int {
+	return m.SearchToolbar().Rows(width)
+}
+
+func (m View) empty(width, height int, state components.EmptyStateOptions) layout.Block {
+	state.Disabled = state.Disabled || m.Quitting
+	action := m.Controls.Button(state.ActionID)
+	action.Kind, action.Surface, action.Disabled = components.ButtonSecondary, state.Surface, m.Busy
+	return components.EmptyState(width, height, state, action)
+}
+
+func (m View) FocusValid() bool {
+	list := m.List(m.Idle)
+	if strings.HasPrefix(m.Controls.Focus, "rule.") {
+		_, found := list.Positions[m.Controls.Focus]
+		return found
+	}
+	leading := m.rulesBodyLeading(m.Width, list)
+	fixed := m.Toolbar(m.Width, m.FixedRows)
+	for _, target := range append(leading.Targets, fixed.Targets...) {
+		if target.ID == m.Controls.Focus {
+			return true
+		}
+	}
+	return false
+}
+
+func (m View) SelectedRegion() (layout.Region, bool) {
+	list := m.List(m.Idle)
+	index, found := list.Position(m.Selected)
+	if !found {
+		return layout.Region{}, false
+	}
+	leading := m.rulesBodyLeading(m.Width, list)
+	rows := m.rulesRowLayout(m.Width, len(leading.Lines), list)
+	hit := rows.target(list.Rows[index], index)
+	hit.H = min(hit.H, max(1, m.Height))
+	return hit, true
+}
+func (m View) status() string {
+	if !m.Received {
+		return m.Locale.T("rules.loading")
+	}
+	switch m.Snapshot.State {
+	case "ready":
+		return m.Locale.T("rules.loaded")
+	case "uninstalled":
+		return m.Locale.T("runtime.status.not_installed")
+	case "stopped":
+		return m.Locale.T("runtime.status.stopped")
+	case "unsupported":
+		return m.Locale.T("rules.unsupported")
+	default:
+		return m.Locale.T("rules.unavailable")
+	}
 }

@@ -60,7 +60,7 @@ func (m *Model) pageBody(width int) (string, []layout.Region) {
 		return m.connectionsBody(width)
 	}
 	if m.page == "rules" {
-		return m.rulesBody(width)
+		return m.rulesView().Full(width)
 	}
 	if m.page == "logs" {
 		return m.logsBody(width)
@@ -93,11 +93,11 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 	}
 	if m.page == "rules" {
 		if o.BodyTopRows > 0 {
-			o.BodyTop = m.rulesToolbar(g.width, o.BodyTopRows)
+			o.BodyTop = m.ruleFrame(g.width, g.height, o.BodyTopRows).Toolbar(g.width, o.BodyTopRows)
 		}
-		body := m.rulesBodyWindow(g.width, m.scroll, g.height)
+		body := m.ruleFrame(g.width, g.height, o.BodyTopRows).Window(g.width, m.scroll, g.height)
 		o.Body, o.BodyTargets = strings.Join(body.Lines, "\n"), body.Targets
-		o.BodyStart, o.BodyTotal = body.start, body.total
+		o.BodyStart, o.BodyTotal = body.Start, body.Total
 		return
 	}
 	if m.page == "profiles" {
@@ -168,7 +168,7 @@ func (m *Model) renderLayout() {
 	o.Header = m.pageHeader()
 	components.ResizeInput(&m.connections.search, m.connectionSearchWidth(g.width))
 	components.ResizeInput(&m.proxies.search, components.SearchInputWidth(g.width))
-	components.ResizeInput(&m.rules.search, m.ruleSearchWidth(g.width))
+	components.ResizeInput(&m.rules.Search, m.rulesView().SearchWidth(g.width))
 	m.logs.ResizeInput(g.width, m.logControls())
 	m.populatePageBody(&o)
 	if m.page == "connections" && o.BodyTopRows > 0 {

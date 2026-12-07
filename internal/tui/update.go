@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -139,9 +140,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.acceptProviderUpdate(v)
 	case providersTickMsg:
 		cmd = m.acceptProviderTick(v)
-	case rulesResultMsg:
-		if m.acceptRules(v) && v.err == nil {
-			cmd = m.observeCoreState(v.snapshot.State)
+	case rulepage.ReadResult:
+		if m.acceptRules(v) && v.Err == nil {
+			cmd = m.observeCoreState(v.Snapshot.State)
 		}
 	case runtimeResultMsg:
 		cmd = m.acceptRuntime(v)
@@ -162,7 +163,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.overview.websiteTests.clear()
 		m.closeProxyTests()
 		m.stopRuntime()
-		m.stopRules()
+		m.rules.Stop()
 		m.stopProviders()
 		m.stopCoreStatus()
 		if m.busy {

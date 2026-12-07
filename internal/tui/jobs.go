@@ -48,7 +48,7 @@ func (m *Model) newJob(kind string, operations ...notificationOperation) context
 		(strings.HasPrefix(operations[0].Key, "service.") || strings.HasPrefix(operations[0].Key, "mode.")) {
 		m.stopProxyTests()
 	}
-	m.stopRules()
+	m.rules.Stop()
 	m.stopProviders()
 	m.stopCoreStatus()
 	if m.cancel != nil {
@@ -153,7 +153,7 @@ func (m *Model) cancelTask(quit bool) {
 		return
 	}
 	m.stopProviders()
-	m.stopRules()
+	m.rules.Stop()
 	if quit {
 		m.closeProxyTests()
 		m.stopRuntime()

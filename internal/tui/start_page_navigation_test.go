@@ -22,8 +22,8 @@ func TestStartPageEntersSelectedPage(t *testing.T) {
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
 			m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-			if m.page != page || m.startPage != page || !m.runtime.active || (page == "rules") != m.rules.pending {
-				t.Fatalf("startup page=%s saved=%s runtime=%t rules pending=%t", m.page, m.startPage, m.runtime.active, m.rules.pending)
+			if m.page != page || m.startPage != page || !m.runtime.active || (page == "rules") != m.rules.Pending {
+				t.Fatalf("startup page=%s saved=%s runtime=%t rules pending=%t", m.page, m.startPage, m.runtime.active, m.rules.Pending)
 			}
 			// The configured destination should have the same focus as a normal visit.
 			focus := m.focus
@@ -44,7 +44,7 @@ func TestStartPageRespectsNavigationDuringInitialSnapshot(t *testing.T) {
 			initial := m.snapshotCmd(m.id, m.opCtx, true)()
 			m, _ = update(m, key(target.key))
 			m, _ = update(m, initial)
-			if m.page != target.page || m.startPage != "rules" || m.rules.active {
+			if m.page != target.page || m.startPage != "rules" || m.rules.Active {
 				t.Fatalf("late startup changed page: page=%s preference=%s", m.page, m.startPage)
 			}
 		})

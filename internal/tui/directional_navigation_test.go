@@ -26,7 +26,7 @@ func directionCleanup(t *testing.T, m *Model) {
 	t.Helper()
 	t.Cleanup(func() {
 		m.stopRuntime()
-		m.stopRules()
+		m.rules.Stop()
 		m.stopCoreStatus()
 		if m.cancel != nil {
 			m.cancel()
@@ -106,7 +106,7 @@ func TestDirectionalNavigationContentBackPreservesPageState(t *testing.T) {
 		}},
 		{"rules", func(t *testing.T) Model {
 			m := rulesModel(t, &fakeBackend{})
-			m.rules.search.SetValue("example")
+			m.rules.Search.SetValue("example")
 			return m
 		}},
 		{"logs", func(*testing.T) Model {
@@ -123,18 +123,18 @@ func TestDirectionalNavigationContentBackPreservesPageState(t *testing.T) {
 				m := fixture.make(t)
 				directionCleanup(t, &m)
 				m.layout()
-				focus, selectedConnection, selectedRule := m.focus, m.connections.selected, m.rules.selected
+				focus, selectedConnection, selectedRule := m.focus, m.connections.selected, m.rules.Selected
 				id, applied := m.id, m.snapshot.Applied
 				m, _ = update(m, directionKey(back))
 				if m.page != fixture.name || m.focus != "nav."+fixture.name || m.id != id || m.snapshot.Applied != applied {
 					t.Fatalf("%s did not return to current-page navigation: page=%s focus=%s", back, m.page, m.focus)
 				}
 				m, _ = update(m, directionKey("right"))
-				if m.focus != focus || m.connections.selected != selectedConnection || m.rules.selected != selectedRule {
+				if m.focus != focus || m.connections.selected != selectedConnection || m.rules.Selected != selectedRule {
 					t.Fatal("returning to content lost its remembered focus or list selection")
 				}
 				if fixture.name == "connections" && m.connections.search.Value() != "example" ||
-					fixture.name == "rules" && m.rules.search.Value() != "example" ||
+					fixture.name == "rules" && m.rules.Search.Value() != "example" ||
 					fixture.name == "logs" && (m.logs.Filters().Query != "retained" || !m.logs.Paused()) {
 					t.Fatal("directional navigation reset page-specific state")
 				}
@@ -149,7 +149,7 @@ func TestDirectionalNavigationDetailsBackOneLayerDuringBackgroundWork(t *testing
 			for _, busy := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/busy=%t", page, back, busy), func(t *testing.T) {
 					m := rulesModel(t, &fakeBackend{})
-					m.rules.snapshot.Rules[0].Type, m.rules.snapshot.Rules[0].Size = "RuleSet", 12
+					m.rules.Snapshot.Rules[0].Type, m.rules.Snapshot.Rules[0].Size = "RuleSet", 12
 					m.reconcileRules()
 					if page == "connections" {
 						m = connectionsModel(t, &fakeBackend{})
@@ -157,7 +157,7 @@ func TestDirectionalNavigationDetailsBackOneLayerDuringBackgroundWork(t *testing
 					directionCleanup(t, &m)
 					selected := m.focus
 					m, _ = update(m, special(tea.KeyEnter))
-					if page == "rules" && m.rules.expanded == "" || page == "connections" && m.connections.detail == nil {
+					if page == "rules" && m.rules.Expanded == "" || page == "connections" && m.connections.detail == nil {
 						t.Fatal("fixture did not open content before testing layered back navigation")
 					}
 					if busy {
@@ -165,7 +165,7 @@ func TestDirectionalNavigationDetailsBackOneLayerDuringBackgroundWork(t *testing
 					}
 					id := m.id
 					m, _ = update(m, directionKey(back))
-					if m.page != page || m.focus != selected || m.connections.detail != nil || m.rules.expanded != "" {
+					if m.page != page || m.focus != selected || m.connections.detail != nil || m.rules.Expanded != "" {
 						t.Fatalf("first %s bypassed the list layer: focus=%s", back, m.focus)
 					}
 					m, _ = update(m, directionKey(back))
@@ -212,7 +212,11 @@ func TestDirectionalNavigationInputsOwnCursorAndPrintableKeys(t *testing.T) {
 			m.focusConnectionSearch()
 			return m
 		}, func(m *Model) *textinput.Model { return &m.connections.search }},
-		{"rule search", func(t *testing.T) Model { m := rulesModel(t, &fakeBackend{}); m.focusRulesSearch(); return m }, func(m *Model) *textinput.Model { return &m.rules.search }},
+		{"rule search", func(t *testing.T) Model {
+			m := rulesModel(t, &fakeBackend{})
+			m.applyRuleAction(m.rulesView().Activate("rules.search"))
+			return m
+		}, func(m *Model) *textinput.Model { return &m.rules.Search }},
 		{"log search", func(*testing.T) Model {
 			m := logsModel()
 			m.width, m.height = 120, 32

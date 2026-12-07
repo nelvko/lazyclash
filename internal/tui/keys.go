@@ -89,8 +89,8 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.page == "proxies" && m.proxies.editing {
 		return m.proxySearchKey(v), false
 	}
-	if m.page == "rules" && m.rules.editing {
-		return m.ruleSearchKey(v), false
+	if m.page == "rules" && m.rules.Editing {
+		return m.applyRuleAction(m.rulesView().SearchKey(v)), false
 	}
 	if m.page == "logs" && m.logs.Editing() {
 		return m.applyLogs(m.logs.SearchKey(v, m.focus)), false
@@ -321,7 +321,8 @@ func (m *Model) listKey(v tea.KeyPressMsg, key string) (bool, tea.Cmd) {
 	case "connections":
 		handled, cmd = m.connectionKey(v)
 	case "rules":
-		handled, cmd = m.ruleKey(v)
+		action, handled := m.rulesView().Key(v)
+		return handled, m.applyRuleAction(action)
 	case "logs":
 		if !m.busy || key != "esc" {
 			var result logs.Result

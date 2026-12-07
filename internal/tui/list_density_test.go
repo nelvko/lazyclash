@@ -8,6 +8,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestRulesUseAlignedSingleRowsAndKeepExpandedValues(t *testing.T) {
@@ -19,16 +21,16 @@ func TestRulesUseAlignedSingleRowsAndKeepExpandedValues(t *testing.T) {
 			r.Type = "UnusuallyLongRuleTypeName"
 			r.Proxy = "完整目标组名-with-a-long-target"
 			r.Extra, r.Size = &controller.RuleExtra{Disabled: true}, 123
-			collapsed := m.ruleRows(r, width, 1)
+			collapsed := m.rulesView().RowLines(r, width, 1)
 			if len(collapsed) != 1 || !strings.Contains(ansi.Strip(collapsed[0]), m.tr("rules.disabled_suffix")) {
 				t.Fatal("wide rules did not use a single row with the disabled state")
 			}
-			m.rules.expanded = ruleIdentity(r)
-			expanded := m.ruleRows(r, width, 1)
-			if len(expanded) != m.ruleHeight(r, width, 1) || len(expanded) <= 1 {
+			m.rules.Expanded = rulepage.Identity(r)
+			expanded := m.rulesView().RowLines(r, width, 1)
+			if len(expanded) != m.rulesView().RowHeight(r, width, 1) || len(expanded) <= 1 {
 				t.Fatal("expanded geometry did not include the complete fields")
 			}
-			columns, _ := ruleTableColumns(width, 1)
+			columns, _ := rulepage.TableColumns(width, 1)
 			for column, expected := range []string{r.Payload, r.Type, r.Proxy + m.tr("rules.disabled_suffix")} {
 				x := 5
 				if column >= 1 {
@@ -59,15 +61,15 @@ func TestRulesUseAlignedSingleRowsAndKeepExpandedValues(t *testing.T) {
 
 func TestRulesRowsHaveNoSeparatorAndPreserveMatchOrder(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
-	m.rules.snapshot.Rules = []controller.Rule{sampleRules()[2], sampleRules()[0], sampleRules()[1]}
+	m.rules.Snapshot.Rules = []controller.Rule{sampleRules()[2], sampleRules()[0], sampleRules()[1]}
 	for _, width := range []int{56, 76, 95, 135} {
-		body := m.rulesBodyWindow(width, 0, -1)
+		body := m.rulesView().Window(width, 0, -1)
 		wantHeight := 2
 		if width >= 80 {
 			wantHeight = 1
 		}
-		if body.total != 3*wantHeight || len(body.Targets) != 3 {
-			t.Fatalf("width %d retained separator rows: total=%d", width, body.total)
+		if body.Total != 3*wantHeight || len(body.Targets) != 3 {
+			t.Fatalf("width %d retained separator rows: total=%d", width, body.Total)
 		}
 		for index, id := range []string{"rule.2", "rule.0", "rule.1"} {
 			target := body.Targets[index]
@@ -84,7 +86,7 @@ func TestListToolbarsReserveOnlyVisibleSearchAndStatusRows(t *testing.T) {
 	for _, page := range []string{"rules", "logs"} {
 		m.page = page
 		rows := m.filterToolbarRows(76)
-		bar := m.rulesToolbar(76, rows)
+		bar := m.rulesView().Toolbar(76, rows)
 		if page == "logs" {
 			bar = m.logs.Toolbar(76, rows, m.logControls())
 		}
@@ -94,10 +96,10 @@ func TestListToolbarsReserveOnlyVisibleSearchAndStatusRows(t *testing.T) {
 			t.Fatalf("%s reserves blank space around its three-row search frame", page)
 		}
 	}
-	m.page, m.rules.regex = "rules", true
-	m.rules.search.SetValue("[")
+	m.page, m.rules.Regex = "rules", true
+	m.rules.Search.SetValue("[")
 	rows := m.filterToolbarRows(76)
-	bar := m.rulesToolbar(76, rows)
+	bar := m.rulesView().Toolbar(76, rows)
 	if rows != 3 || len(bar.Lines) != rows {
 		t.Fatal("invalid search changed the toolbar height")
 	}

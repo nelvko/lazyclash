@@ -22,6 +22,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 type parentCanceledMsg struct{}
@@ -85,7 +87,7 @@ type Model struct {
 	completedInstall      *wizardState
 	runtime               runtimeState
 	connections           connectionsState
-	rules                 rulesState
+	rules                 rulepage.Model
 	providers             providerPanelState
 	logs                  logs.Model
 	ports                 portsState
@@ -130,7 +132,7 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	m.profilesUI = newProfilesState(m.locale)
 	m.message = m.tr("model.loading")
 	m.connections = newConnectionsState(m.locale)
-	m.rules = newRulesState(m.locale)
+	m.rules = rulepage.New(m.locale)
 	m.providers = newProviderPanelState(m.locale)
 	m.logs = logs.New(m.locale)
 	env := theme.ColorEnvironment(os.Environ())

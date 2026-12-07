@@ -17,24 +17,24 @@ import (
 func TestSearchControlsKeepCompactSelectionAndFocusReadableWithoutColor(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
 	m.noColor = false
-	baseline := m.ruleFilterButtons()
+	baseline := m.rulesView().FilterButtons()
 	if len(baseline.Targets) != 3 || ansi.Strip(baseline.Lines[0]) != " Aa ab .*" {
 		t.Fatalf("matching options are not a compact three-option group: %+v", baseline)
 	}
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ASCII} {
 		m.colorProfile = profile
 		for state := range 8 {
-			m.rules.caseSensitive = state&1 != 0
-			m.rules.wholeWord = state&2 != 0
-			m.rules.regex = state&4 != 0
+			m.rules.CaseSensitive = state&1 != 0
+			m.rules.WholeWord = state&2 != 0
+			m.rules.Regex = state&4 != 0
 			m.focus, m.hover = "rules.case", "rules.word"
-			block := m.ruleFilterButtons()
+			block := m.rulesView().FilterButtons()
 			if !reflect.DeepEqual(block.Targets, baseline.Targets) || ansi.StringWidth(block.Lines[0]) != ansi.StringWidth(baseline.Lines[0]) {
 				t.Fatalf("selection or color capability moved matching options: profile=%s state=%d", profile, state)
 			}
 			plain := ansi.Strip(terminalTheme(block.Lines[0], profile))
 			focusMarker := "›"
-			if profile == colorprofile.ASCII && m.rules.caseSensitive {
+			if profile == colorprofile.ASCII && m.rules.CaseSensitive {
 				focusMarker = "+"
 			}
 			if !strings.HasPrefix(plain, focusMarker) {
@@ -58,7 +58,7 @@ func TestSearchControlsKeepCompactSelectionAndFocusReadableWithoutColor(t *testi
 		}
 	}
 	m.busy = true
-	if len(m.ruleFilterButtons().Targets) != 0 {
+	if len(m.rulesView().FilterButtons().Targets) != 0 {
 		t.Fatal("busy matching options remained clickable")
 	}
 }
@@ -69,7 +69,7 @@ func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 			t.Run(fmt.Sprint(language, "/", width), func(t *testing.T) {
 				m := rulesModel(t, &fakeBackend{})
 				m.locale = i18n.New(language)
-				layout := m.ruleSearchToolbar()
+				layout := m.rulesView().SearchToolbar()
 				fieldWidth, _ := layout.SearchGeometry(width)
 				fieldRows := components.InputFieldRows(fieldWidth, layout.MatchingWidth, true)
 				wrapped := width < 34
@@ -78,11 +78,11 @@ func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 					wantRows++
 				}
 				for _, query := range []string{"", " ", "needle"} {
-					m.rules.search.SetValue(query)
-					m.rules.editing = true
+					m.rules.Search.SetValue(query)
+					m.rules.Editing = true
 					for _, id := range []string{"rules.search", "rules.case", "rules.word", "rules.regex", "rules.clear"} {
 						m.focus, m.hover = id, id
-						bar := m.rulesToolbar(width, m.filterToolbarRows(width))
+						bar := m.rulesView().Toolbar(width, m.filterToolbarRows(width))
 						plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
 						want := "3"
 						if strings.TrimSpace(query) != "" {
@@ -105,10 +105,10 @@ func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 						}
 					}
 				}
-				m.rules.regex = true
-				m.rules.search.SetValue("[")
+				m.rules.Regex = true
+				m.rules.Search.SetValue("[")
 				m.focus, m.hover = "rules.case", "rules.word"
-				bar := m.rulesToolbar(width, m.filterToolbarRows(width))
+				bar := m.rulesView().Toolbar(width, m.filterToolbarRows(width))
 				plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
 				wantBorder := components.InputFrame(nil, fieldWidth, theme.Error, theme.Background)[0]
 				if bar.Lines[0] != wantBorder || !strings.Contains(plain, m.tr("rules.filtered_count", 0, len(sampleRules()))) || strings.Contains(plain, m.tr("rules.invalid_regex")) {

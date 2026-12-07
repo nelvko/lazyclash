@@ -318,8 +318,8 @@ func (m *Model) contextHelp() string {
 		return m.connectionsContextHelp()
 	case m.page == "proxies" && m.proxies.editing:
 		return m.proxiesContextHelp()
-	case m.page == "rules" && m.rules.editing:
-		return m.rulesContextHelp()
+	case m.page == "rules" && m.rules.Editing:
+		return m.rulesView().Help()
 	case m.page == "logs" && m.logs.Editing():
 		return m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable())
 	}
@@ -368,7 +368,7 @@ func (m *Model) contextHelp() string {
 	case "connections":
 		return m.connectionsContextHelp()
 	case "rules":
-		return m.rulesContextHelp()
+		return m.rulesView().Help()
 	case "logs":
 		return m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable())
 	case "profiles":
@@ -382,36 +382,4 @@ func (m *Model) contextHelp() string {
 	default:
 		return m.tr("navigation.default")
 	}
-}
-
-func (m *Model) rulesContextHelp() string {
-	if m.rules.editing {
-		return m.tr("navigation.rules.searching")
-	}
-	if m.focus == "rules.empty.clear" {
-		return m.tr("empty.rules.clear_hint")
-	}
-	list := m.rulesList()
-	base := m.tr("navigation.rules")
-	if len(list.rows) == 0 {
-		base = m.tr("navigation.rules.empty")
-		if m.focus == "rules.retry" {
-			return "Enter " + m.tr("rules.retry_label") + " · " + base
-		}
-	}
-	index, found := list.positions[m.focus]
-	if !found {
-		return base
-	}
-	rule := list.rows[index]
-	if _, linked := m.ruleProxyGroup(rule.Proxy); linked {
-		base = m.tr("navigation.rules.open_proxy") + " · " + base
-	}
-	if m.rules.expanded == ruleIdentity(rule) {
-		return m.tr("navigation.rules.collapse") + " · " + base
-	}
-	if m.ruleCanExpand(rule) {
-		return m.tr("navigation.rules.expand") + " · " + base
-	}
-	return base
 }

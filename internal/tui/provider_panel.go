@@ -189,9 +189,8 @@ func (m *Model) openProviders(kind providerKind) tea.Cmd {
 	}
 	m.providers.kind = kind
 	m.providers.search.Placeholder = m.providerSearchPlaceholder()
-	m.rules.editing = false
-	m.rules.search.Blur()
-	m.stopRules()
+	m.rules.Blur()
+	m.rules.Stop()
 	m.providers.open = true
 	m.providers.viewport.GotoTop()
 	m.sidebarOpen = false
@@ -432,7 +431,7 @@ func (m *Model) acceptProviderUpdate(result providerUpdateResultMsg) tea.Cmd {
 	if result.kind == providerRules && result.source == m.providerSource() {
 		// Closing the panel may race a request that already updated the core.
 		// Refresh visible rules even when this row's completion is now stale.
-		m.stopRules()
+		m.rules.Stop()
 	}
 	if result.kind == providerProxies && result.source == m.providerSource() {
 		observed = m.refreshCoreStatus()

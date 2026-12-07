@@ -44,8 +44,8 @@ func headerModel(page string, width, height int) Model {
 	m.backend = &headerProviderBackend{fakeBackend: m.backend.(*fakeBackend)}
 	m.runtime.received = true
 	m.runtime.snapshot = app.RuntimeSnapshot{State: "ready", Connections: &controller.ConnectionSnapshot{Connections: []controller.Connection{{ID: "one"}, {ID: "two"}}}}
-	m.rules.received = true
-	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: sampleRules()}
+	m.rules.Received = true
+	m.rules.Snapshot = app.RuleSnapshot{State: "ready", Rules: sampleRules()}
 	m.logs.Connected(time.Now())
 	m.logs.Append(controller.LogEntry{Message: "Header fixture"})
 	pauseLogFixture(&m)
@@ -283,7 +283,7 @@ func TestPageCountsRequireAvailableObservations(t *testing.T) {
 	if count := strings.TrimSpace(ansi.Strip(ansi.Cut(line, field.X+field.W, m.width))); count != "3" {
 		t.Fatalf("rules count must appear next to the search field: %q", count)
 	}
-	m.rules.received = false
+	m.rules.Received = false
 	m.layout()
 	field = findTarget(t, m, "rules.search")
 	line = strings.Split(m.screen, "\n")[field.Y+1]
@@ -337,7 +337,7 @@ func TestRulesFailureRetryUsesExistingReader(t *testing.T) {
 		calls++
 		return app.RuleSnapshot{State: "ready", Rules: sampleRules()}, nil
 	}}
-	m.rules.snapshot.State = "unavailable"
+	m.rules.Snapshot.State = "unavailable"
 	m.layout()
 	m, cmd := click(m, findTarget(t, m, "rules.retry"))
 	if cmd == nil || m.busy {
@@ -348,7 +348,7 @@ func TestRulesFailureRetryUsesExistingReader(t *testing.T) {
 		t.Fatalf("rules retry read the wrong use case: %d reads", calls)
 	}
 	m.stopRuntime()
-	m.stopRules()
+	m.rules.Stop()
 	m.stopCoreStatus()
 }
 
@@ -357,7 +357,7 @@ func TestRulesReadyHeaderOmitsRefreshAndFailureOffersRetry(t *testing.T) {
 	if hasAction(m.targets, "rules.retry") || hasAction(m.focusTargets(), "rules.retry") || m.pageHeader().owns("rules.retry") {
 		t.Fatal("available rules retained a permanent refresh action")
 	}
-	m.rules.snapshot = app.RuleSnapshot{State: "unavailable", Error: "fixture unavailable"}
+	m.rules.Snapshot = app.RuleSnapshot{State: "unavailable", Error: "fixture unavailable"}
 	m.layout()
 	target := findTarget(t, m, "rules.retry")
 	if target.Y < dashboardGeometry(m.dashboardOptions()).y {

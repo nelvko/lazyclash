@@ -118,7 +118,7 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 func TestBusyToolbarButtonsDoNotExposeMouseTargets(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.busy = true
-	if hits := m.ruleFilterButtons().Targets; len(hits) != 0 {
+	if hits := m.rulesView().FilterButtons().Targets; len(hits) != 0 {
 		t.Fatalf("busy rule buttons retained mouse targets: %+v", hits)
 	}
 	if hits := m.logs.Toolbar(120, 5, m.logControls()).Targets; len(hits) != 0 {

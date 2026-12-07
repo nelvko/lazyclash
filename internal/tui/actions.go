@@ -66,7 +66,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case strings.HasPrefix(id, "logs."):
 		return m.logsActivate(id)
 	case strings.HasPrefix(id, "rule.") || strings.HasPrefix(id, "rules."):
-		return m.ruleActivate(id)
+		return m.applyRuleAction(m.rulesView().Activate(id))
 	case strings.HasPrefix(id, "connection.") || strings.HasPrefix(id, "conn."):
 		return m.connectionActivate(id)
 	case strings.HasPrefix(id, "nav."):

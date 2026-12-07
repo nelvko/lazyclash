@@ -7,6 +7,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestPageRuntimeStoppedSessionKeepsCacheAndRejectsCanceledResult(t *testing.T) {
@@ -34,27 +36,27 @@ func TestPageRuntimeStoppedSessionKeepsCacheAndRejectsCanceledResult(t *testing.
 
 func TestPageRulesDepartureKeepsCacheAndRejectsCanceledResult(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
-	m.rules.pending, m.rules.generation = true, 10
+	m.rules.Pending, m.rules.Generation = true, 10
 	ctx, cancel := context.WithCancel(t.Context())
-	m.rules.cancel = cancel
-	m.rules.search.SetValue("keep query")
-	m.stopRules()
-	if ctx.Err() == nil || m.rules.active || m.rules.pending || !m.rules.received || m.rules.snapshot.State != "ready" {
+	m.rules.Cancel = cancel
+	m.rules.Search.SetValue("keep query")
+	m.rules.Stop()
+	if ctx.Err() == nil || m.rules.Active || m.rules.Pending || !m.rules.Received || m.rules.Snapshot.State != "ready" {
 		t.Fatal("leaving rules did not cancel its request while retaining the observation")
 	}
-	m.acceptRules(rulesResultMsg{generation: 10, snapshot: app.RuleSnapshot{State: "stopped"}})
-	if m.rules.snapshot.State != "ready" || m.rules.search.Value() != "keep query" {
+	m.acceptRules(rulepage.ReadResult{Generation: 10, Snapshot: app.RuleSnapshot{State: "stopped"}})
+	if m.rules.Snapshot.State != "ready" || m.rules.Search.Value() != "keep query" {
 		t.Fatal("late canceled rules result replaced cached state")
 	}
 	request := m.syncRules()
-	if request == nil || !m.rules.pending || !m.rules.received {
+	if request == nil || !m.rules.Pending || !m.rules.Received {
 		t.Fatal("returning rules hid the cache while refreshing")
 	}
-	m.retryRules()
-	if !m.rules.received || m.rules.snapshot.State != "ready" {
+	m.applyRuleAction(rulepage.Action{Retry: true})
+	if !m.rules.Received || m.rules.Snapshot.State != "ready" {
 		t.Fatal("explicit reread discarded a usable same-source observation")
 	}
-	m.stopRules()
+	m.rules.Stop()
 }
 
 func TestPageConnectionRefreshKeepsStableFocusAndScroll(t *testing.T) {
@@ -85,15 +87,15 @@ func TestPageConnectionRefreshKeepsStableFocusAndScroll(t *testing.T) {
 
 func TestPageRuleRefreshKeepsStableFocusAndScroll(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
-	m.rules.selected, m.focus, m.scroll = ruleIdentity(sampleRules()[2]), "rule.2", 20
-	m.rules.selectedIndex = 2
+	m.rules.Selected, m.focus, m.scroll = rulepage.Identity(sampleRules()[2]), "rule.2", 20
+	m.rules.SelectedIndex = 2
 	m.reconcileRules()
-	if m.focus != "rule.2" || m.scroll != 20 || m.rules.selectedIndex != 2 {
+	if m.focus != "rule.2" || m.scroll != 20 || m.rules.SelectedIndex != 2 {
 		t.Fatal("unchanged rule refresh moved the viewport")
 	}
-	m.rules.snapshot.Rules = m.rules.snapshot.Rules[:2]
+	m.rules.Snapshot.Rules = m.rules.Snapshot.Rules[:2]
 	m.reconcileRules()
-	if m.rules.selected != ruleIdentity(sampleRules()[1]) || m.focus != "rule.1" {
+	if m.rules.Selected != rulepage.Identity(sampleRules()[1]) || m.focus != "rule.1" {
 		t.Fatal("removed rule did not choose the closest surviving position")
 	}
 	m.page, m.focus, m.scroll = "settings", "rule.2", 30
@@ -111,15 +113,15 @@ func TestPageRuleReorderingKeepsKeyboardFocusVisible(t *testing.T) {
 		fresh = append(fresh, controller.Rule{Index: 100 + index, Type: "Domain", Payload: fmt.Sprintf("new-%d.example.invalid", index), Proxy: "DIRECT"})
 	}
 	fresh = append(fresh, sampleRules()[0])
-	m.rules.pending = true
-	m.acceptRules(rulesResultMsg{generation: m.rules.generation, snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
+	m.rules.Pending = true
+	m.acceptRules(rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
 	m.layout()
 	if m.focus != "rule.0" || !hasAction(m.targets, "rule.0") {
 		t.Fatal("inserting rules before the selected item hid keyboard focus")
 	}
 	scroll := m.scroll
-	m.rules.pending = true
-	m.acceptRules(rulesResultMsg{generation: m.rules.generation, snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
+	m.rules.Pending = true
+	m.acceptRules(rulepage.ReadResult{Generation: m.rules.Generation, Snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
 	if m.scroll != scroll {
 		t.Fatal("unchanged rule refresh moved an already visible focus")
 	}
@@ -147,17 +149,17 @@ func TestPageDetailsReturnToRememberedListScroll(t *testing.T) {
 	t.Run("rules", func(t *testing.T) {
 		m := rulesModel(t, &fakeBackend{})
 		for index := 3; index < 35; index++ {
-			m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, controller.Rule{Index: index, Type: "Domain", Payload: "example.invalid", Proxy: "DIRECT", Size: -1})
+			m.rules.Snapshot.Rules = append(m.rules.Snapshot.Rules, controller.Rule{Index: index, Type: "Domain", Payload: "example.invalid", Proxy: "DIRECT", Size: -1})
 		}
-		m.rules.snapshot.Rules[8].Type, m.rules.snapshot.Rules[8].Size = "RuleSet", 12
+		m.rules.Snapshot.Rules[8].Type, m.rules.Snapshot.Rules[8].Size = "RuleSet", 12
 		m.selectRule("rule.8")
 		m.scroll = 8
-		m.ruleActivate("rule.8")
-		if m.rules.expanded != ruleIdentity(m.rules.snapshot.Rules[8]) || m.focus != "rule.8" || m.scroll != 8 {
+		m.applyRuleAction(m.rulesView().Activate("rule.8"))
+		if m.rules.Expanded != rulepage.Identity(m.rules.Snapshot.Rules[8]) || m.focus != "rule.8" || m.scroll != 8 {
 			t.Fatal("inline expansion lost the list position")
 		}
-		m.ruleActivate("rule.8")
-		if m.scroll != 8 || m.focus != "rule.8" || m.rules.expanded != "" {
+		m.applyRuleAction(m.rulesView().Activate("rule.8"))
+		if m.scroll != 8 || m.focus != "rule.8" || m.rules.Expanded != "" {
 			t.Fatal("collapsing an inline rule lost the list position")
 		}
 	})
@@ -171,7 +173,7 @@ func TestPageEmptyListsRecoverToSafeContentFocus(t *testing.T) {
 		t.Fatal("empty connections focused a search or mutation control")
 	}
 	r := rulesModel(t, &fakeBackend{})
-	r.rules.snapshot.Rules = nil
+	r.rules.Snapshot.Rules = nil
 	r.reconcileRules()
 	if r.focus != "content" {
 		t.Fatal("empty rules focused a search or mutation control")

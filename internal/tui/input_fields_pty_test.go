@@ -37,7 +37,7 @@ func TestInputFieldsPTYFixture(t *testing.T) {
 	}
 	final := result.(inputFieldsPTY)
 	final.model.stopRuntime()
-	final.model.stopRules()
+	final.model.rules.Stop()
 	final.model.stopProviders()
 	final.writeState()
 }
@@ -171,7 +171,7 @@ func (m *inputFieldsPTY) input() *textinput.Model {
 	case "search-connections":
 		return &m.model.connections.search
 	case "search-rules":
-		return &m.model.rules.search
+		return &m.model.rules.Search
 	case "search-logs":
 		input := m.model.logs.Input()
 		return &input
@@ -216,7 +216,7 @@ func (m inputFieldsPTY) writeState() {
 	}
 	state["clear_id"] = clearID
 	if m.scenario == "search-rules" {
-		state["matching"] = []bool{m.model.rules.caseSensitive, m.model.rules.wholeWord, m.model.rules.regex}
+		state["matching"] = []bool{m.model.rules.CaseSensitive, m.model.rules.WholeWord, m.model.rules.Regex}
 	}
 	for _, target := range m.model.targets {
 		if target.ID == m.fieldID {

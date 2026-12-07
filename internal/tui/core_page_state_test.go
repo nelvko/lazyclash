@@ -25,7 +25,7 @@ func TestIdleCorePagesShowTheirOwnEmptyLists(t *testing.T) {
 				m.width, m.height, m.page = 80, 24, page
 				m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 				m.runtime.snapshot = app.RuntimeSnapshot{State: "stopped", Service: m.snapshot.Service}
-				m.rules.received, m.rules.snapshot = true, app.RuleSnapshot{State: "stopped"}
+				m.rules.Received, m.rules.Snapshot = true, app.RuleSnapshot{State: "stopped"}
 				m.logs = logs.New(m.locale)
 				m.logs.StartReconnect(nil)
 				for _, installed := range []bool{true, false} {

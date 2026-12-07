@@ -111,16 +111,16 @@ func (f *emptyStatesPTYModel) selectCase() {
 	m.logoIntro.used, m.width, m.height, m.page, m.focus = true, f.width, f.height, c.page, "content"
 	m.wizard = newWizard()
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
-	m.rules.active, m.rules.received = true, true
-	m.rules.snapshot = app.RuleSnapshot{State: "ready"}
+	m.rules.Active, m.rules.Received = true, true
+	m.rules.Snapshot = app.RuleSnapshot{State: "ready"}
 	m.runtime.active = true
 	m.logs.Connected(time.Now())
 	if c.page == "proxies" && c.state == "empty" {
 		m.snapshot.Groups = nil
 	}
 	if c.state == "filtered" {
-		m.rules.snapshot.Rules = []controller.Rule{{Index: 0, Type: "Domain", Payload: "fixture.example.invalid", Proxy: "DIRECT", Size: -1}}
-		m.rules.search.SetValue("missing")
+		m.rules.Snapshot.Rules = []controller.Rule{{Index: 0, Type: "Domain", Payload: "fixture.example.invalid", Proxy: "DIRECT", Size: -1}}
+		m.rules.Search.SetValue("missing")
 		m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("fixture", "fixture.example.invalid", 1)}
 		m.connections.search.SetValue("missing")
 		m.logs.Append(controller.LogEntry{Level: "info", Message: "fixture retained event"})
@@ -130,17 +130,17 @@ func (f *emptyStatesPTYModel) selectCase() {
 	if c.state == "stopped" {
 		m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 		m.runtime.snapshot.State, m.runtime.snapshot.Connections = "stopped", nil
-		m.rules.snapshot.State = "stopped"
+		m.rules.Snapshot.State = "stopped"
 	}
 	if c.state == "failed" {
-		m.rules.snapshot.State, m.rules.err = "unavailable", errors.New("Fixture rule source unavailable")
+		m.rules.Snapshot.State, m.rules.Err = "unavailable", errors.New("Fixture rule source unavailable")
 		m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "Fixture connection source unavailable"
 		m.logs.StartReconnect(errors.New("Fixture log source unavailable"))
 		m.snapshot.APIError = "Fixture proxy source unavailable"
 	}
 	if c.state == "initial-failed" {
 		m.snapshotReady, m.busy, m.failure = false, false, "Fixture initial snapshot unavailable"
-		m.runtime.received, m.rules.received, m.runtime.active = false, false, false
+		m.runtime.received, m.rules.Received, m.runtime.active = false, false, false
 	}
 	if c.page == "providers" {
 		m.page = "rules"
@@ -172,7 +172,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 		var state components.EmptyStateOptions
 		switch c.page {
 		case "rules":
-			state = m.rulesEmptyState()
+			state = m.rulesView().EmptyState()
 		case "connections":
 			state = m.connectionsEmptyState()
 		case "logs":

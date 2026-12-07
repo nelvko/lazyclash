@@ -33,7 +33,7 @@ func (m *Model) changeLanguage(language string) tea.Cmd {
 
 func (m *Model) refreshLocalizedInputs() {
 	m.connections.search.Placeholder = m.tr("model.connection_search")
-	m.rules.search.Placeholder = m.tr("model.rule_search")
+	m.rules.Search.Placeholder = m.tr("model.rule_search")
 	m.profilesUI.url.Placeholder = m.tr("profiles.url_placeholder")
 	m.logs.SetLocale(m.locale)
 	if m.form == "source" {

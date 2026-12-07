@@ -67,7 +67,7 @@ func (m *Model) browsePage(page string) {
 		m.blurInlineInput()
 		m.dismissMenu()
 		m.blurPageEditors()
-		m.stopRules()
+		m.rules.Stop()
 		m.page = page
 		m.scroll = m.pageViews[page].scroll
 		m.hover = ""
@@ -125,7 +125,7 @@ func (m *Model) contentTargets() []layout.Region {
 		_, targets := settingsContent(o, width)
 		return o.settingsKeyboardTargets(targets)
 	case "rules":
-		return m.rulesTargets(width)
+		return m.rulesView().Targets(width)
 	case "profiles":
 		return m.profilesTargets(width)
 	case "proxies":
@@ -143,15 +143,14 @@ func (m *Model) fixedContentTargets() []layout.Region {
 	}
 	g := dashboardGeometry(o)
 	var b layout.Block
-	if m.page == "proxies" {
+	switch m.page {
+	case "proxies":
 		b = m.proxiesFixedToolbar(o)
-	} else {
-		b = m.rulesToolbar(g.width, o.BodyTopRows)
-	}
-	if m.page == "connections" {
+	case "rules":
+		b = m.ruleFrame(g.width, g.height, o.BodyTopRows).Toolbar(g.width, o.BodyTopRows)
+	case "connections":
 		b = m.connectionsToolbar(g.width, o.BodyTopRows)
-	}
-	if m.page == "logs" {
+	case "logs":
 		b = m.logs.Toolbar(g.width, o.BodyTopRows, m.logControls())
 	}
 	for i := range b.Targets {
@@ -301,10 +300,7 @@ func (m *Model) enterContent() {
 				chosen = "connection." + m.connections.selected
 			}
 		case "rules":
-			list := m.rulesList()
-			if index, ok := list.identityPosition(m.rules.selected); ok {
-				chosen = ruleID(list.rows[index])
-			}
+			chosen = m.rules.SelectedID(m.coreListIdle())
 		case "proxies":
 			for _, target := range targets {
 				if listTarget(target.ID) {
@@ -446,10 +442,7 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 						m.connections.selected = strings.TrimPrefix(target.ID, "connection.")
 					}
 					if strings.HasPrefix(target.ID, "rule.") {
-						list := m.rulesList()
-						if index, found := list.positions[target.ID]; found {
-							m.focusRule(list, index)
-						}
+						m.selectRule(target.ID)
 					}
 					m.revealBodyTarget(target)
 					return true
@@ -639,7 +632,7 @@ func (m *Model) requestQuit() tea.Cmd {
 	m.stopProviders()
 	m.closeProxyTests()
 	m.stopRuntime()
-	m.stopRules()
+	m.rules.Stop()
 	m.stopCoreStatus()
 	m.quitting = true
 	if m.busy {
@@ -670,7 +663,7 @@ func (m *Model) repairPageFocus() {
 		case m.page == "proxies" && listTarget(m.focus):
 			valid = m.proxyListFocusValid()
 		case m.page == "rules":
-			valid = valid || m.rulesFocusValid()
+			valid = valid || m.rulesView().FocusValid()
 		default:
 			for _, target := range append(m.contentTargets(), m.fixedContentTargets()...) {
 				if target.ID == m.focus {
@@ -776,10 +769,7 @@ func (m *Model) cycleFocus(delta int) {
 		}
 	}
 	if strings.HasPrefix(m.focus, "rule.") {
-		list := m.rulesList()
-		if index, found := list.positions[m.focus]; found {
-			m.focusRule(list, index)
-		}
+		m.selectRule(m.focus)
 	}
 }
 
@@ -790,7 +780,6 @@ func (m *Model) blurPageEditors() {
 	m.connections.search.Blur()
 	m.proxies.editing = false
 	m.proxies.search.Blur()
-	m.rules.editing = false
-	m.rules.search.Blur()
+	m.rules.Blur()
 	m.logs.Blur()
 }

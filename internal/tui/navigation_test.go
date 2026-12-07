@@ -32,7 +32,7 @@ func TestSevenPageKeysDoNotEscapeInputs(t *testing.T) {
 				m.focusConnectionSearch()
 			case "rule-search":
 				m.page = "rules"
-				m.focusRulesSearch()
+				m.applyRuleAction(m.rulesView().Activate("rules.search"))
 			case "log-search":
 				m.page = "logs"
 				m.logsActivate("logs.search")
@@ -53,7 +53,7 @@ func TestSevenPageKeysDoNotEscapeInputs(t *testing.T) {
 			case "connection-search":
 				value = m.connections.search.Value()
 			case "rule-search":
-				value = m.rules.search.Value()
+				value = m.rules.Search.Value()
 			case "log-search":
 				value = m.logs.Filters().Query
 			}
@@ -155,7 +155,7 @@ func TestCompactMenuCapturesPageSearchAndDismissesBeforeBodyClick(t *testing.T) 
 		m.activate("menu")
 		m.layout()
 		m, _ = update(m, key("/"))
-		if !m.sidebarOpen || m.connections.editing || m.rules.editing || m.logs.Editing() || !strings.HasPrefix(m.focus, "nav.") {
+		if !m.sidebarOpen || m.connections.editing || m.rules.Editing || m.logs.Editing() || !strings.HasPrefix(m.focus, "nav.") {
 			t.Fatalf("%s search activated behind the compact menu", page)
 		}
 		m, _ = update(m, tea.MouseClickMsg{X: 60, Y: 5, Button: tea.MouseLeft})

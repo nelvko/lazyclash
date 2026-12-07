@@ -12,6 +12,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func assertRuleSelectionGutter(t *testing.T, screen string, target layout.Region, markers []string, surface string) {
@@ -54,8 +56,8 @@ func assertRuleSelectionGutter(t *testing.T, screen string, target layout.Region
 func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 	m := rulesMouseModel(t, 40, 160, 45)
 	m, _ = click(m, findTarget(t, m, "rule.3"))
-	selected := m.rules.selected
-	if m.focus != "rule.3" || m.rules.expanded != "" {
+	selected := m.rules.Selected
+	if m.focus != "rule.3" || m.rules.Expanded != "" {
 		t.Fatal("click did not select a list rule")
 	}
 	m.returnToNavigation()
@@ -65,17 +67,17 @@ func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 		t.Fatal("navigation did not leave Rules")
 	}
 	m, _ = update(m, special(tea.KeyDown))
-	if m.page != "rules" || m.focus != "nav.rules" || m.rules.selected != selected || m.rules.expanded != "" {
+	if m.page != "rules" || m.focus != "nav.rules" || m.rules.Selected != selected || m.rules.Expanded != "" {
 		t.Fatal("browsing back lost rule selection or navigation focus")
 	}
 	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"  "}, theme.Background)
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.focus != "rule.3" || m.rules.selected != selected || m.rules.expanded != "" {
+	if m.focus != "rule.3" || m.rules.Selected != selected || m.rules.Expanded != "" {
 		t.Fatal("entering content did not restore the selected rule focus")
 	}
 	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"› "}, theme.Panel)
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.rules.expanded != ruleIdentity(m.rules.snapshot.Rules[3]) {
+	if m.rules.Expanded != rulepage.Identity(m.rules.Snapshot.Rules[3]) {
 		t.Fatal("Enter on the focused rule did not expand in place")
 	}
 	m.returnToNavigation()
@@ -93,11 +95,11 @@ func TestRulesSelectionAndHoverKeepIndependentFeedback(t *testing.T) {
 	m, _ = click(m, findTarget(t, m, "rule.3"))
 	m.returnToNavigation()
 	m.layout()
-	selected := m.rules.selected
+	selected := m.rules.Selected
 	for _, id := range []string{"rule.3", "rule.5", "rule.3"} {
 		target := findTarget(t, m, id)
 		m, _ = update(m, tea.MouseMotionMsg{X: target.X + 8, Y: target.Y + target.H - 1})
-		if m.rules.selected != selected || m.focus != "nav.rules" || m.rules.expanded != "" {
+		if m.rules.Selected != selected || m.focus != "nav.rules" || m.rules.Expanded != "" {
 			t.Fatal("hover changed selection or keyboard ownership")
 		}
 		surface := theme.Background
@@ -125,7 +127,7 @@ func TestRulesSelectionDoesNotDecorateClippedRows(t *testing.T) {
 			m.focus = "rules.case"
 			g := dashboardGeometry(m.dashboardOptions())
 			var logical layout.Region
-			for _, target := range m.rulesTargets(g.width) {
+			for _, target := range m.rulesView().Targets(g.width) {
 				if target.ID == "rule.60" {
 					logical = target
 				}
@@ -195,9 +197,9 @@ func TestRulesExpansionKeepsMetadataColumns(t *testing.T) {
 			if width >= 80 {
 				metadataRow = 0
 			}
-			collapsed := ansi.Strip(m.ruleRows(r, width, 1)[metadataRow])
-			m.rules.expanded = ruleIdentity(r)
-			expanded := ansi.Strip(m.ruleRows(r, width, 1)[metadataRow])
+			collapsed := ansi.Strip(m.rulesView().RowLines(r, width, 1)[metadataRow])
+			m.rules.Expanded = rulepage.Identity(r)
+			expanded := ansi.Strip(m.rulesView().RowLines(r, width, 1)[metadataRow])
 			for _, value := range []string{"→", r.Proxy} {
 				before, _, found := strings.Cut(collapsed, value)
 				if !found {
@@ -220,9 +222,9 @@ func TestRulesExpandedMetadataHeightMatchesWrappedRows(t *testing.T) {
 				r := sampleRules()[0]
 				r.Type, r.Proxy = ruleType, "一个完整的目标组名-with-a-long-target"
 				r.Size, r.Extra = 12345, &controller.RuleExtra{Disabled: true}
-				m.rules.expanded = ruleIdentity(r)
-				rows := m.ruleRows(r, width, 1)
-				if height := m.ruleHeight(r, width, 1); height != len(rows) {
+				m.rules.Expanded = rulepage.Identity(r)
+				rows := m.rulesView().RowLines(r, width, 1)
+				if height := m.rulesView().RowHeight(r, width, 1); height != len(rows) {
 					t.Fatalf("geometry height=%d, rendered=%d: %q", height, len(rows), rows)
 				}
 				var complete strings.Builder

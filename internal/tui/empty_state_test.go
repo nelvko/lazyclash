@@ -178,7 +178,7 @@ func TestInitialSnapshotFailureIsNotAnEmptyOrLoadingLivePage(t *testing.T) {
 				t.Fatal("snapshot retry failed to recover or stayed enabled after loading")
 			}
 			m.stopRuntime()
-			m.stopRules()
+			m.rules.Stop()
 			m.stopCoreStatus()
 		}
 	}

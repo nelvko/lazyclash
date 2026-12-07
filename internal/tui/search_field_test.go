@@ -40,7 +40,7 @@ func pageSearchInput(m *Model) *textinput.Model {
 	case "connections":
 		return &m.connections.search
 	case "rules":
-		return &m.rules.search
+		return &m.rules.Search
 	case "logs":
 		input := m.logs.Input()
 		return &input
@@ -74,7 +74,7 @@ func TestSearchFieldsLeaveAltMatchingShortcutsUnbound(t *testing.T) {
 		{"connections", func(m Model) bool {
 			return m.connections.caseSensitive || m.connections.wholeWord || m.connections.regex
 		}},
-		{"rules", func(m Model) bool { return m.rules.caseSensitive || m.rules.wholeWord || m.rules.regex }},
+		{"rules", func(m Model) bool { return m.rules.CaseSensitive || m.rules.WholeWord || m.rules.Regex }},
 		{"logs", func(m Model) bool {
 			return m.logs.Filters().CaseSensitive || m.logs.Filters().WholeWord || m.logs.Filters().Regex
 		}},
@@ -281,7 +281,7 @@ func TestSearchFieldLogOptionsKeepGeometryAcrossChoices(t *testing.T) {
 func TestSearchFieldOutlineKeepsSurfaceAndPlaceholderReadable(t *testing.T) {
 	m, id := searchFieldModel(t, "rules", 120, 32)
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
-	input := m.rules.search
+	input := m.rules.Search
 	input.Blur()
 	m.focus, m.hover = "content", ""
 	blurred := m.searchField(id, "筛选条件", input, 40, false)
@@ -370,7 +370,7 @@ func TestSearchFieldKeepsClearAndTrailingOptionsStableAcrossColorAndFocus(t *tes
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m, id := searchFieldModel(t, "rules", width, 32)
 			m.colorProfile = colorprofile.TrueColor
-			m.rules.caseSensitive, m.rules.wholeWord = true, true
+			m.rules.CaseSensitive, m.rules.WholeWord = true, true
 			m.layout()
 			frame := findTarget(t, m, id)
 			caseTarget, wordTarget, regexTarget := findTarget(t, m, "rules.case"), findTarget(t, m, "rules.word"), findTarget(t, m, "rules.regex")
@@ -379,12 +379,12 @@ func TestSearchFieldKeepsClearAndTrailingOptionsStableAcrossColorAndFocus(t *tes
 					for _, focus := range []string{id, "rules.case", "rules.clear"} {
 						m.noColor = noColor
 						m.focus, m.hover = focus, "rules.word"
-						m.rules.search.SetValue(value)
-						m.rules.editing = focus == id
-						if m.rules.editing {
-							m.rules.search.Focus()
+						m.rules.Search.SetValue(value)
+						m.rules.Editing = focus == id
+						if m.rules.Editing {
+							m.rules.Search.Focus()
 						} else {
-							m.rules.search.Blur()
+							m.rules.Search.Blur()
 						}
 						m.layout()
 						if findTarget(t, m, id) != frame || findTarget(t, m, "rules.case") != caseTarget || findTarget(t, m, "rules.word") != wordTarget || findTarget(t, m, "rules.regex") != regexTarget {

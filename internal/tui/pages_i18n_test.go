@@ -11,6 +11,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
@@ -34,7 +36,7 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 			connections.connections.selected, connections.connections.detail = connection.ID, &connection
 			rules := rulesModel(t, &fakeBackend{})
 			rule := controller.Rule{Index: 0, Type: "Domain", Payload: "Active", Proxy: "Ready", Size: 0}
-			rules.rules.snapshot.Rules, rules.rules.expanded, rules.rules.selected = []controller.Rule{rule}, ruleIdentity(rule), ruleIdentity(rule)
+			rules.rules.Snapshot.Rules, rules.rules.Expanded, rules.rules.Selected = []controller.Rule{rule}, rulepage.Identity(rule), rulepage.Identity(rule)
 			logs := logsModel()
 			logs.logs.Append(controller.LogEntry{Level: "info", Message: "Active Ready Rule"})
 			for _, item := range []struct {

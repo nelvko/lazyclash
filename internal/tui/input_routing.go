@@ -95,8 +95,8 @@ func (m *Model) forwardPageSearch(msg tea.Msg, pasted bool) tea.Cmd {
 		if pasted {
 			m.reconcileConnections()
 		}
-	case m.rules.editing:
-		m.rules.search, cmd = m.rules.search.Update(msg)
+	case m.rules.Editing:
+		cmd = m.rules.UpdateInput(msg)
 		if pasted {
 			m.reconcileRules()
 		}

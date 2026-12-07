@@ -204,7 +204,7 @@ func TestNarrowRulesFiltersKeepEveryLabelAndStableHitRegions(t *testing.T) {
 						baseline[filter.id] = findTarget(t, m, filter.id)
 					}
 					for _, selected := range []bool{false, true} {
-						m.rules.caseSensitive, m.rules.wholeWord, m.rules.regex = selected, selected, selected
+						m.rules.CaseSensitive, m.rules.WholeWord, m.rules.Regex = selected, selected, selected
 						for _, focused := range filters {
 							m.focus, m.hover = focused.id, focused.id
 							m.layout()

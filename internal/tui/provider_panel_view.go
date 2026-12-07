@@ -163,7 +163,12 @@ func (m *Model) providerRows(provider providerRow, width int) []string {
 	}
 }
 
-func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
+type providerBodyWindow struct {
+	layout.Block
+	start, total, prefix int
+}
+
+func (m *Model) providersBodyWindow(width, start, height int) providerBodyWindow {
 	p := m.providers
 	list := m.filteredProviders()
 	if len(list) == 0 {
@@ -203,7 +208,7 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 			}
 		}
 		b := m.emptyState(width, height, o)
-		return ruleBodyWindow{Block: b, total: len(b.Lines), prefix: len(b.Lines)}
+		return providerBodyWindow{Block: b, total: len(b.Lines), prefix: len(b.Lines)}
 	}
 	var b layout.Block
 	add := func(value, color string) {
@@ -251,7 +256,7 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 			b.Lines = append(b.Lines, theme.Render(strings.Repeat("─", max(0, width)), theme.Divider, modalBackground, false))
 		}
 	}
-	return ruleBodyWindow{Block: b, start: start, total: total, prefix: prefix}
+	return providerBodyWindow{Block: b, start: start, total: total, prefix: prefix}
 }
 
 // Shared by the page header and update-all action guards.
@@ -368,7 +373,7 @@ func (m *Model) layoutProviderPanel(base string) (string, []layout.Region) {
 	resized := p.viewport.Width() != inner || p.viewport.Height() != bodyH
 	p.viewport.SetWidth(inner)
 	p.viewport.SetHeight(bodyH)
-	var doc ruleBodyWindow
+	var doc providerBodyWindow
 	if bodyH > 0 {
 		doc = m.providersBodyWindow(inner, 0, -1)
 	}

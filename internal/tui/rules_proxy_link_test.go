@@ -10,6 +10,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
@@ -31,16 +33,16 @@ func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
 				{Name: name, Type: "Selector", Now: "active-node", All: []string{"other-node", "active-node"}},
 			}
 			m.syncProxies()
-			rule := m.rules.snapshot.Rules[23]
+			rule := m.rules.Snapshot.Rules[23]
 			rule.Proxy, rule.Size, rule.Extra = name, -1, &controller.RuleExtra{Disabled: true}
-			m.rules.snapshot.Rules[23] = rule
-			m.rules.search.SetValue("example.invalid")
+			m.rules.Snapshot.Rules[23] = rule
+			m.rules.Search.SetValue("example.invalid")
 			m.selectRule("rule.23")
 			m.revealRule()
 			m.layout()
 			if test.expanded {
 				m, _ = update(m, special(tea.KeyEnter))
-				if m.rules.expanded != ruleIdentity(rule) {
+				if m.rules.Expanded != rulepage.Identity(rule) {
 					t.Fatal("Enter did not expand the long target within Rules")
 				}
 			}
@@ -72,14 +74,14 @@ func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
 				link = findTarget(t, m, link.ID)
 			}
 
-			scroll, expanded := m.scroll, m.rules.expanded
+			scroll, expanded := m.scroll, m.rules.Expanded
 			m, _ = click(m, link)
 			if m.page != "proxies" || m.proxies.activeGroup != name || m.focus != "node.1.1" || !hasAction(m.targets, "node.1.1") {
 				t.Fatalf("click did not reveal the exact group's observed member: page=%s group=%q focus=%s", m.page, m.proxies.activeGroup, m.focus)
 			}
 			m, _ = update(m, key("5"))
 			if m.page != "rules" || m.focus != "rule.23" || m.scroll != scroll ||
-				m.rules.search.Value() != "example.invalid" || m.rules.expanded != expanded {
+				m.rules.Search.Value() != "example.invalid" || m.rules.Expanded != expanded {
 				t.Fatalf("return lost the rule browsing position: page=%s focus=%s scroll=%d want=%d", m.page, m.focus, m.scroll, scroll)
 			}
 			m, _ = update(m, special(tea.KeyRight))
@@ -95,7 +97,7 @@ func TestRulesProxyLinkRequiresAnAvailableGroup(t *testing.T) {
 	m.snapshot.Mode.Actual = "rule"
 	m.snapshot.Groups = []controller.Group{{Name: "PROXY", Type: "Selector", All: []string{"standalone"}}}
 	m.snapshot.Proxies = map[string]controller.Proxy{"standalone": {Type: "Shadowsocks"}}
-	m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, controller.Rule{Index: 3, Type: "Domain", Payload: "single-node.com", Proxy: "standalone"})
+	m.rules.Snapshot.Rules = append(m.rules.Snapshot.Rules, controller.Rule{Index: 3, Type: "Domain", Payload: "single-node.com", Proxy: "standalone"})
 	m.syncProxies()
 	m.layout()
 	if !hasAction(m.targets, "rules.proxy.0") {
@@ -142,9 +144,9 @@ func TestRulesProxyLinkStartsANewReferencePath(t *testing.T) {
 		}
 
 		m.browsePage("rules")
-		m.rules.active, m.rules.received = true, true
-		m.rules.source = m.currentRulesSource()
-		m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{{Index: 0, Type: "Match", Proxy: "YouTube"}}}
+		m.rules.Active, m.rules.Received = true, true
+		m.rules.Source = rulepage.SourceOf(m.snapshot)
+		m.rules.Snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{{Index: 0, Type: "Match", Proxy: "YouTube"}}}
 		m.focus = "rule.0"
 		m, _ = update(m, special(tea.KeyRight))
 		if m.proxies.activeGroup != "YouTube" || m.focus != "node.3.0" || !hasAction(m.targets, "proxies.reference.3.0") {
@@ -168,9 +170,9 @@ func TestRulesProxyLinkStartsANewReferencePath(t *testing.T) {
 func TestRulesProxyLinkReturnGroupDoesNotCountAsAnAncestor(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 32) // Rule directory with PROXY expanded.
 	m.browsePage("rules")
-	m.rules.active, m.rules.received = true, true
-	m.rules.source = m.currentRulesSource()
-	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{{Index: 0, Type: "Match", Proxy: "GLOBAL"}}}
+	m.rules.Active, m.rules.Received = true, true
+	m.rules.Source = rulepage.SourceOf(m.snapshot)
+	m.rules.Snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{{Index: 0, Type: "Match", Proxy: "GLOBAL"}}}
 	m.focus = "rule.0"
 	m, _ = update(m, special(tea.KeyRight))
 	m, _ = update(m, key("o")) // GLOBAL -> PROXY
