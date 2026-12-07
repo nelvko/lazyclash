@@ -1,4 +1,4 @@
-package mihomo
+package release
 
 import (
 	"bytes"
@@ -14,10 +14,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
-func releaseFixture(t *testing.T, version string) (Release, []byte) {
+func releaseFixture(t *testing.T, version string) (Info, []byte) {
 	t.Helper()
 	var archive bytes.Buffer
 	gz := gzip.NewWriter(&archive)
@@ -26,7 +26,7 @@ func releaseFixture(t *testing.T, version string) (Release, []byte) {
 		t.Fatal(err)
 	}
 	asset, _ := releaseAsset(version, "arm64")
-	r := Release{Version: version, Asset: asset, URL: releaseFiles + version + "/" + asset, Platform: "linux/arm64", Size: int64(archive.Len())}
+	r := Info{Version: version, Asset: asset, URL: releaseFiles + version + "/" + asset, Platform: "linux/arm64", Size: int64(archive.Len())}
 	return r, archive.Bytes()
 }
 func fixtureResponse(r *http.Request, status int, media string, body []byte) *http.Response {
@@ -42,7 +42,7 @@ func TestUnsupportedReleaseArchitectureRejectsLatestBeforeNetwork(t *testing.T) 
 		t.Fatal("unsupported architecture made a release request")
 		return nil, nil
 	})}}
-	_, err := resolver.Resolve(t.Context(), "latest", downloadnet.Config{})
+	_, err := resolver.Resolve(t.Context(), "latest", download.Config{})
 	if err == nil || !strings.Contains(err.Error(), "riscv64") {
 		t.Fatal("missing download architecture diagnostic", err)
 	}
@@ -50,7 +50,7 @@ func TestUnsupportedReleaseArchitectureRejectsLatestBeforeNetwork(t *testing.T) 
 
 func TestResolveLatestAndSpecificUseOnlySelectedVersionAndFileRoutes(t *testing.T) {
 	expected, archive := releaseFixture(t, "v1.2.3")
-	for _, cfg := range []downloadnet.Config{{}, {Method: downloadnet.MethodEnvironment}, {Method: downloadnet.MethodAccelerated, Prefix: "https://accelerator.invalid/"}} {
+	for _, cfg := range []download.Config{{}, {Method: download.MethodEnvironment}, {Method: download.MethodAccelerated, Prefix: "https://accelerator.invalid/"}} {
 		t.Run(cfg.Method, func(t *testing.T) {
 			var requests []string
 			versionURL, _ := cfg.URL(stableVersionURL)
@@ -90,7 +90,7 @@ func TestResolveRejectsNonStableVersionsBeforeFileRequest(t *testing.T) {
 			t.Fatalf("invalid version caused a request: %s", r.URL)
 			return nil, errors.New("unexpected request")
 		})}}
-		if _, err := resolver.Resolve(t.Context(), choice, downloadnet.Config{}); err == nil {
+		if _, err := resolver.Resolve(t.Context(), choice, download.Config{}); err == nil {
 			t.Fatalf("accepted non-stable choice %q", choice)
 		}
 	}
@@ -100,7 +100,7 @@ func TestResolveRejectsNonStableVersionsBeforeFileRequest(t *testing.T) {
 		}
 		return fixtureResponse(r, 200, "text/plain", []byte("v2.0\n")), nil
 	})}}
-	if _, err := resolver.Resolve(t.Context(), "latest", downloadnet.Config{}); err == nil {
+	if _, err := resolver.Resolve(t.Context(), "latest", download.Config{}); err == nil {
 		t.Fatal("accepted latest without a stable release tag")
 	}
 }
@@ -139,7 +139,7 @@ func TestResolveAMD64UsesSafeOrderedFallbacks(t *testing.T) {
 				}
 				return fixtureResponse(r, status, "text/plain", nil), nil
 			})}}
-			got, err := resolver.Resolve(t.Context(), "1.2.3", downloadnet.Config{})
+			got, err := resolver.Resolve(t.Context(), "1.2.3", download.Config{})
 			last := test.attempts[len(test.attempts)-1]
 			if slices.Contains(test.available, last) {
 				want := "mihomo-linux-amd64-"
@@ -182,7 +182,7 @@ func TestResolveDoesNotFallbackOnNetworkOrInvalidResponses(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			requests := 0
-			cfg := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://accelerator.invalid/"}
+			cfg := download.Config{Method: download.MethodAccelerated, Prefix: "https://accelerator.invalid/"}
 			resolver := Resolver{Arch: "amd64", AMD64Level: 3, HTTP: &http.Client{Transport: downloadTransportFunc(func(r *http.Request) (*http.Response, error) {
 				requests++
 				if !strings.HasPrefix(r.URL.String(), cfg.Prefix+releaseFiles) {
@@ -229,7 +229,7 @@ func TestFileProbeIsIndependentAndReadsAtMost4KiB(t *testing.T) {
 		response.Body = &limitedProbeBody{Reader: *bytes.NewReader(body), read: &consumed}
 		return response, nil
 	})}}
-	if err := resolver.TestFile(t.Context(), release, downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://accelerator.invalid/"}); err != nil {
+	if err := resolver.TestFile(t.Context(), release, download.Config{Method: download.MethodAccelerated, Prefix: "https://accelerator.invalid/"}); err != nil {
 		t.Fatal(err)
 	}
 	if consumed != 4096 {
@@ -269,7 +269,7 @@ func TestProbeObservesHTTPSizeSemanticsAndRejectsInvalidRanges(t *testing.T) {
 				resp.Header.Set("Content-Range", test.contentRange)
 				return resp, nil
 			})}}
-			got, err := resolver.Resolve(t.Context(), release.Version, downloadnet.Config{})
+			got, err := resolver.Resolve(t.Context(), release.Version, download.Config{})
 			if test.invalid {
 				if err == nil {
 					t.Fatal("invalid size/range accepted")
@@ -283,14 +283,14 @@ func TestProbeObservesHTTPSizeSemanticsAndRejectsInvalidRanges(t *testing.T) {
 
 func TestValidReleaseRequiresFixedOfficialPlatformAndBoundedSize(t *testing.T) {
 	release, _ := releaseFixture(t, "v1.2.3")
-	for _, mutate := range []func(*Release){
-		func(r *Release) { r.Version = "latest" },
-		func(r *Release) { r.Version = "v1.2.3-alpha" },
-		func(r *Release) { r.URL = "https://evil.invalid/private-token" },
-		func(r *Release) { r.Asset = "mihomo-linux-amd64-v1-v1.2.3.gz" },
-		func(r *Release) { r.Platform = "darwin/arm64" },
-		func(r *Release) { r.Size = -1 },
-		func(r *Release) { r.Size = MaxArchiveSize + 1 },
+	for _, mutate := range []func(*Info){
+		func(r *Info) { r.Version = "latest" },
+		func(r *Info) { r.Version = "v1.2.3-alpha" },
+		func(r *Info) { r.URL = "https://evil.invalid/private-token" },
+		func(r *Info) { r.Asset = "mihomo-linux-amd64-v1-v1.2.3.gz" },
+		func(r *Info) { r.Platform = "darwin/arm64" },
+		func(r *Info) { r.Size = -1 },
+		func(r *Info) { r.Size = MaxArchiveSize + 1 },
 	} {
 		bad := release
 		mutate(&bad)
@@ -309,16 +309,16 @@ func TestReleaseCancellationAndFileProbeDoNotRequirePriorQuery(t *testing.T) {
 	resolver := Resolver{Arch: "arm64", HTTP: &http.Client{Transport: downloadTransportFunc(func(r *http.Request) (*http.Response, error) { return nil, context.Canceled })}}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := resolver.Resolve(ctx, "latest", downloadnet.Config{}); !errors.Is(err, context.Canceled) {
+	if _, err := resolver.Resolve(ctx, "latest", download.Config{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("query cancellation lost: %v", err)
 	}
-	if _, err := resolver.Resolve(ctx, release.Version, downloadnet.Config{}); !errors.Is(err, context.Canceled) {
+	if _, err := resolver.Resolve(ctx, release.Version, download.Config{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("probe cancellation lost: %v", err)
 	}
 	resolver.HTTP.Transport = downloadTransportFunc(func(r *http.Request) (*http.Response, error) {
 		return fixtureResponse(r, 200, "application/gzip", archive), nil
 	})
-	if err := resolver.TestFile(t.Context(), release, downloadnet.Config{}); err != nil {
+	if err := resolver.TestFile(t.Context(), release, download.Config{}); err != nil {
 		t.Fatal("file probe depended on a prior failed version query", err)
 	}
 }
@@ -344,7 +344,7 @@ func TestAcceleratedInstallRoutesVersionAndAllFileRequestsThroughOnePrefix(t *te
 	// Acceleration must remain usable with an invalid inherited proxy.
 	t.Setenv("HTTPS_PROXY", "http://private-user:private-pass@127.0.0.1:1")
 	t.Setenv("HTTP_PROXY", "http://private-user:private-pass@127.0.0.1:1")
-	cfg := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL + "/proxy///"}
+	cfg := download.Config{Method: download.MethodAccelerated, Prefix: server.URL + "/proxy///"}
 	resolver := Resolver{Arch: "arm64"}
 	resolved, err := resolver.Resolve(t.Context(), "latest", cfg)
 	if err != nil {
@@ -354,7 +354,7 @@ func TestAcceleratedInstallRoutesVersionAndAllFileRequestsThroughOnePrefix(t *te
 		t.Fatal(err)
 	}
 	dest := filepath.Join(t.TempDir(), "mihomo")
-	if err := DownloadReleaseWithPartial(t.Context(), dest, "", resolved, cfg, nil); err != nil {
+	if err := Download(t.Context(), dest, "", resolved, cfg, nil); err != nil {
 		t.Fatal(err)
 	}
 	var requests []string

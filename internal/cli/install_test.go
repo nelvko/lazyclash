@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -49,10 +49,10 @@ func installBackend(t *testing.T) (*app.App, *installService) {
 	a.CheckPorts = func(string, int) error { return nil }
 	a.Version = func(ctx context.Context, _ string) (string, error) { return "v1.20.0", ctx.Err() }
 	a.Validate = func(ctx context.Context, _, _, _ string) error { return ctx.Err() }
-	a.DownloadRelease = func(ctx context.Context, dest string, r mihomo.Release, cfg downloadnet.Config, p func(mihomo.Progress)) error {
+	a.DownloadRelease = func(ctx context.Context, dest string, r release.Info, cfg download.Config, p func(download.Progress)) error {
 		return os.WriteFile(dest, []byte("fixture core"), 0700)
 	}
-	a.DownloadGeo = func(context.Context, string, string, downloadnet.Config, func(mihomo.Progress)) error {
+	a.DownloadGeo = func(context.Context, string, string, download.Config, func(download.Progress)) error {
 		return errors.New("offline test fixture")
 	}
 	return a, s
@@ -60,21 +60,21 @@ func installBackend(t *testing.T) (*app.App, *installService) {
 
 func TestInstallCLIUsesSharedPlanDefaultsOverridesAndExplicitReinstall(t *testing.T) {
 	a, svc := installBackend(t)
-	saved := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://mirror.example/"}
+	saved := download.Config{Method: download.MethodAccelerated, Prefix: "https://mirror.example/"}
 	if err := a.SaveNetworkPreferences(t.Context(), saved); err != nil {
 		t.Fatal(err)
 	}
 	queries := 0
 	downloads := 0
-	a.Resolve = func(ctx context.Context, selection string, cfg downloadnet.Config) (mihomo.Release, error) {
+	a.Resolve = func(ctx context.Context, selection string, cfg download.Config) (release.Info, error) {
 		queries++
-		if selection != "latest" || cfg.Method != downloadnet.MethodDirect || cfg.Prefix != "" {
+		if selection != "latest" || cfg.Method != download.MethodDirect || cfg.Prefix != "" {
 			t.Fatalf("selection=%s cfg=%+v", selection, cfg)
 		}
-		return mihomo.Release{Version: "v1.20.0"}, ctx.Err()
+		return release.Info{Version: "v1.20.0"}, ctx.Err()
 	}
 	downloader := a.DownloadRelease
-	a.DownloadRelease = func(ctx context.Context, dest string, r mihomo.Release, cfg downloadnet.Config, p func(mihomo.Progress)) error {
+	a.DownloadRelease = func(ctx context.Context, dest string, r release.Info, cfg download.Config, p func(download.Progress)) error {
 		downloads++
 		return downloader(ctx, dest, r, cfg, p)
 	}
@@ -103,11 +103,11 @@ func TestInstallCLIUsesSharedPlanDefaultsOverridesAndExplicitReinstall(t *testin
 func TestInstallCLILocalAndEnvironmentCredentialsAreNotLoggedOrSaved(t *testing.T) {
 	a, _ := installBackend(t)
 	t.Setenv("HTTPS_PROXY", "http://user:private-token@127.0.0.1:18080")
-	a.Resolve = func(ctx context.Context, selection string, cfg downloadnet.Config) (mihomo.Release, error) {
-		if cfg.Method != downloadnet.MethodEnvironment {
+	a.Resolve = func(ctx context.Context, selection string, cfg download.Config) (release.Info, error) {
+		if cfg.Method != download.MethodEnvironment {
 			t.Fatal("explicit environment download method was not passed")
 		}
-		return mihomo.Release{Version: "v1.20.0"}, nil
+		return release.Info{Version: "v1.20.0"}, nil
 	}
 	cmd := newInstallCommand(func() *app.App { return a })
 	var out bytes.Buffer
@@ -124,9 +124,9 @@ func TestInstallCLILocalAndEnvironmentCredentialsAreNotLoggedOrSaved(t *testing.
 		t.Fatal("session settings were implicitly written")
 	}
 	a, _ = installBackend(t)
-	a.Resolve = func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
+	a.Resolve = func(context.Context, string, download.Config) (release.Info, error) {
 		t.Fatal("--bin queried network metadata")
-		return mihomo.Release{}, nil
+		return release.Info{}, nil
 	}
 	local := filepath.Join(t.TempDir(), "mihomo")
 	if err := os.WriteFile(local, []byte("local fixture"), 0700); err != nil {
@@ -145,12 +145,12 @@ func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testi
 	a, _ := installBackend(t)
 	queries := 0
 	wantPrefix := "https://gh-proxy.org/"
-	a.Resolve = func(ctx context.Context, _ string, cfg downloadnet.Config) (mihomo.Release, error) {
+	a.Resolve = func(ctx context.Context, _ string, cfg download.Config) (release.Info, error) {
 		queries++
-		if cfg.Method != downloadnet.MethodAccelerated || cfg.Prefix != wantPrefix {
+		if cfg.Method != download.MethodAccelerated || cfg.Prefix != wantPrefix {
 			t.Fatalf("download route = %+v, want accelerator %s", cfg, wantPrefix)
 		}
-		return mihomo.Release{Version: "v1.20.0"}, ctx.Err()
+		return release.Info{Version: "v1.20.0"}, ctx.Err()
 	}
 	cmd := newInstallCommand(func() *app.App { return a })
 	var out bytes.Buffer
@@ -195,7 +195,7 @@ func TestInstallCLIAppliesOneAcceleratedRouteAndRejectsObsoleteSettings(t *testi
 
 func TestInstallCLIUsesStoredProxyAndKeepsExplicitOverridesPrivate(t *testing.T) {
 	a, _ := installBackend(t)
-	saved := downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "socks5h://localhost:1080"}
+	saved := download.Config{Method: download.MethodProxy, ProxyURL: "socks5h://localhost:1080"}
 	if err := a.SaveNetworkPreferences(t.Context(), saved); err != nil {
 		t.Fatal(err)
 	}
@@ -207,12 +207,12 @@ func TestInstallCLIUsesStoredProxyAndKeepsExplicitOverridesPrivate(t *testing.T)
 		{[]string{"--download-proxy", "http://user:private-password@localhost:8080"}, "http://user:private-password@localhost:8080"},
 	} {
 		called := false
-		a.Resolve = func(ctx context.Context, _ string, cfg downloadnet.Config) (mihomo.Release, error) {
+		a.Resolve = func(ctx context.Context, _ string, cfg download.Config) (release.Info, error) {
 			called = true
-			if cfg.Method != downloadnet.MethodProxy || cfg.ProxyURL != tc.want {
+			if cfg.Method != download.MethodProxy || cfg.ProxyURL != tc.want {
 				t.Fatal("proxy settings were not passed to the version query")
 			}
-			return mihomo.Release{Version: "v1.20.0"}, ctx.Err()
+			return release.Info{Version: "v1.20.0"}, ctx.Err()
 		}
 		cmd := newInstallCommand(func() *app.App { return a })
 		var out bytes.Buffer

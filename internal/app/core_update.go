@@ -9,8 +9,9 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -34,7 +35,7 @@ type CoreUpgradeResult struct {
 // CheckUpdate is an observation, including when recovery is pending. It never
 // creates storage, repairs an installation, downloads a core or controls a unit.
 // Network queries happen after releasing the read lock so Stop stays responsive.
-func (a *App) CheckUpdate(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (CoreUpdateCheck, error) {
+func (a *App) CheckUpdate(ctx context.Context, channel mihomo.Channel, cfg download.Config) (CoreUpdateCheck, error) {
 	var check CoreUpdateCheck
 	if channel != "" && channel != mihomo.ChannelStable && channel != mihomo.ChannelAlpha {
 		return check, diagnostic.New("diagnostic.upgrade.channel", "update channel must be stable, alpha or automatic")
@@ -64,7 +65,7 @@ func (a *App) CheckUpdate(ctx context.Context, channel mihomo.Channel, cfg downl
 	} else {
 		query := a.QueryLatest
 		if query == nil {
-			query = mihomo.LatestVersion
+			query = (release.Resolver{}).LatestVersion
 		}
 		check.LatestVersion, err = query(ctx, channel, cfg)
 		if err != nil {
@@ -132,7 +133,7 @@ func (a *App) updateSeal(check CoreUpdateCheck) string {
 // UpgradeCore uses the reviewed target, never a second mutable latest lookup.
 // The namespace lock serializes upgrades with install/configuration/lifecycle
 // operations, and the check's identity rejects a queued stale request.
-func (a *App) UpgradeCore(ctx context.Context, check CoreUpdateCheck, cfg downloadnet.Config, progress func(mihomo.Progress)) (CoreUpgradeResult, error) {
+func (a *App) UpgradeCore(ctx context.Context, check CoreUpdateCheck, cfg download.Config, progress func(download.Progress)) (CoreUpgradeResult, error) {
 	var result CoreUpgradeResult
 	if check.seal == "" || check.seal != a.updateSeal(check) {
 		return result, diagnostic.New("diagnostic.upgrade.checkChanged", "update check changed or belongs to another installation; check again")
@@ -152,7 +153,7 @@ func (a *App) UpgradeCore(ctx context.Context, check CoreUpdateCheck, cfg downlo
 			return diagnostic.New("diagnostic.upgrade.downgrade", "target is not a newer stable version; refusing to downgrade")
 		}
 		if progress != nil {
-			progress(mihomo.Progress{Stage: "query", Detail: "Resolving the reviewed release for this device"})
+			progress(download.Progress{Stage: "query", Detail: "Resolving the reviewed release for this device"})
 		}
 		release, err := a.ResolveRelease(ctx, check.LatestVersion, cfg)
 		if err != nil {

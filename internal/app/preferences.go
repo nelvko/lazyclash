@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/editor"
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -34,7 +34,7 @@ type Preferences struct {
 	TerminalBypass  string `json:",omitempty"`
 	SystemBypass    string `json:",omitempty"`
 	TerminalDefault bool   `json:",omitempty"`
-	Network         downloadnet.Config
+	Network         download.Config
 	GuideDismissed  bool
 	HasRun          bool
 	Language        string    `json:",omitempty"`
@@ -46,7 +46,7 @@ type Preferences struct {
 }
 
 func defaultPreferences() Preferences {
-	return Preferences{Network: downloadnet.Config{Method: downloadnet.MethodDirect}, Theme: ThemeDark, StartPage: StartPageOverview}
+	return Preferences{Network: download.Config{Method: download.MethodDirect}, Theme: ThemeDark, StartPage: StartPageOverview}
 }
 
 func (a *App) loadPreferencesLocked() (Preferences, []byte, error) {
@@ -138,7 +138,7 @@ func (a *App) editPreferences(ctx context.Context, edit func(*Preferences) error
 	return a.savePreferencesLocked(p, old)
 }
 
-func (a *App) SaveNetworkPreferences(ctx context.Context, cfg downloadnet.Config) error {
+func (a *App) SaveNetworkPreferences(ctx context.Context, cfg download.Config) error {
 	return a.editPreferences(ctx, func(p *Preferences) error {
 		p.Network = p.Network.WithRoute(cfg)
 		return p.Network.ValidateForSave()

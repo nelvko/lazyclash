@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -33,10 +33,10 @@ func coreFixture(t *testing.T) (*App, *fakeService) {
 		}
 		return testMihomoVersion, nil
 	}
-	a.Resolve = func(ctx context.Context, selection string, cfg downloadnet.Config) (mihomo.Release, error) {
-		return mihomo.Release{Version: "v1.20.0", Asset: "fixture.gz", Size: 128}, ctx.Err()
+	a.Resolve = func(ctx context.Context, selection string, cfg download.Config) (release.Info, error) {
+		return release.Info{Version: "v1.20.0", Asset: "fixture.gz", Size: 128}, ctx.Err()
 	}
-	a.DownloadRelease = func(ctx context.Context, dest string, r mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
+	a.DownloadRelease = func(ctx context.Context, dest string, r release.Info, cfg download.Config, progress func(download.Progress)) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -63,11 +63,11 @@ func TestCoreUpdatePreservesRunningInodeConfigurationAndService(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer oldProcess.Close()
-	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0", Size: 128}, "", false)
+	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0", Size: 128}, "", false)
 	if err != nil || plan.BlockedReason != "" || plan.Operation != "update" || plan.RunningVersion != testMihomoVersion {
 		t.Fatalf("plan=%+v err=%v", plan, err)
 	}
-	result, err := a.InstallCore(t.Context(), plan, downloadnet.Config{}, nil)
+	result, err := a.InstallCore(t.Context(), plan, download.Config{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,11 +104,11 @@ func TestCoreUpdateWithUnavailableRunningAPIStillRequiresRestart(t *testing.T) {
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("API unavailable")
 	})}
-	p, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0"}, "", false)
+	p, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
 	if err != nil || !p.ServiceActive || p.RunningVersion != "" || len(p.Warnings) == 0 {
 		t.Fatalf("plan=%+v err=%v", p, err)
 	}
-	r, err := a.InstallCore(t.Context(), p, downloadnet.Config{}, nil)
+	r, err := a.InstallCore(t.Context(), p, download.Config{}, nil)
 	if err != nil || !r.RestartRequired || len(svc.actions) != 0 || !svc.active {
 		t.Fatalf("result=%+v error=%v actions=%v", r, err, svc.actions)
 	}
@@ -117,11 +117,11 @@ func TestCoreUpdateWithUnavailableRunningAPIStillRequiresRestart(t *testing.T) {
 func TestInstallationPlanIsBoundToItsReviewedNamespace(t *testing.T) {
 	a, _ := coreFixture(t)
 	b, _ := coreFixture(t)
-	p, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0"}, "", false)
+	p, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.InstallCore(t.Context(), p, downloadnet.Config{}, nil); err == nil {
+	if _, err := b.InstallCore(t.Context(), p, download.Config{}, nil); err == nil {
 		t.Fatal("plan for another home was accepted")
 	}
 	assertMissing(t, filepath.Join(b.Home, "installation"))
@@ -133,15 +133,15 @@ func TestCoreSameVersionIsNoOpUnlessReinstallWasRequested(t *testing.T) {
 		t.Fatal(err)
 	}
 	downloads := 0
-	download := a.DownloadRelease
-	a.DownloadRelease = func(ctx context.Context, dest string, r mihomo.Release, cfg downloadnet.Config, p func(mihomo.Progress)) error {
+	downloadFixture := a.DownloadRelease
+	a.DownloadRelease = func(ctx context.Context, dest string, r release.Info, cfg download.Config, p func(download.Progress)) error {
 		downloads++
-		return download(ctx, dest, r, cfg, p)
+		return downloadFixture(ctx, dest, r, cfg, p)
 	}
 	bin, _, _ := a.paths()
 	before, _ := os.Stat(bin)
 	for _, reinstall := range []bool{false, true} {
-		plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: testMihomoVersion}, "", reinstall)
+		plan, err := a.PrepareInstall(t.Context(), release.Info{Version: testMihomoVersion}, "", reinstall)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,7 +152,7 @@ func TestCoreSameVersionIsNoOpUnlessReinstallWasRequested(t *testing.T) {
 		if plan.Operation != want {
 			t.Fatalf("operation=%s", plan.Operation)
 		}
-		if _, err := a.InstallCore(t.Context(), plan, downloadnet.Config{}, nil); err != nil {
+		if _, err := a.InstallCore(t.Context(), plan, download.Config{}, nil); err != nil {
 			t.Fatal(err)
 		}
 		after, _ := os.Stat(bin)
@@ -170,32 +170,32 @@ func TestCoreRejectsStaleAndEditedPlansAndChangedLocalBinary(t *testing.T) {
 	if err := installTestCore(t.Context(), a, ""); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0"}, "", false)
+	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	edited := plan
 	edited.Release.Version = "v9.9.9"
-	if _, err := a.InstallCore(t.Context(), edited, downloadnet.Config{}, nil); err == nil {
+	if _, err := a.InstallCore(t.Context(), edited, download.Config{}, nil); err == nil {
 		t.Fatal("edited plan accepted")
 	}
 	addFixtureProfile(t, a, "test")
 	if err := a.Apply(t.Context(), "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.InstallCore(t.Context(), plan, downloadnet.Config{}, nil); err == nil || !strings.Contains(err.Error(), "since preflight") {
+	if _, err := a.InstallCore(t.Context(), plan, download.Config{}, nil); err == nil || !strings.Contains(err.Error(), "since preflight") {
 		t.Fatalf("stale plan accepted: %v", err)
 	}
 	local := filepath.Join(t.TempDir(), "mihomo")
 	write(t, local, []byte("version:v1.20.0"))
-	plan, err = a.PrepareInstall(t.Context(), mihomo.Release{}, local, false)
+	plan, err = a.PrepareInstall(t.Context(), release.Info{}, local, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	write(t, local, []byte("different executable with the same reported version"))
 	// Keep version constant to ensure the digest, rather than version, guards it.
 	a.Version = func(context.Context, string) (string, error) { return "v1.20.0", nil }
-	if _, err := a.InstallCore(t.Context(), plan, downloadnet.Config{}, nil); err == nil {
+	if _, err := a.InstallCore(t.Context(), plan, download.Config{}, nil); err == nil {
 		t.Fatal("changed local executable accepted")
 	}
 }
@@ -209,7 +209,7 @@ func TestCoreCancellationAndValidationFailurePreserveInstallation(t *testing.T) 
 			}
 			bin, config, _ := a.paths()
 			beforeBin, beforeConfig := read(t, bin), read(t, config)
-			plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0"}, "", false)
+			plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -217,7 +217,7 @@ func TestCoreCancellationAndValidationFailurePreserveInstallation(t *testing.T) 
 			defer cancel()
 			switch fail {
 			case "cancel-download":
-				a.DownloadRelease = func(ctx context.Context, dest string, r mihomo.Release, cfg downloadnet.Config, p func(mihomo.Progress)) error {
+				a.DownloadRelease = func(ctx context.Context, dest string, r release.Info, cfg download.Config, p func(download.Progress)) error {
 					write(t, dest, []byte("partial"))
 					cancel()
 					return ctx.Err()
@@ -227,11 +227,11 @@ func TestCoreCancellationAndValidationFailurePreserveInstallation(t *testing.T) 
 					return errors.New("new core rejected configuration")
 				}
 			case "wrong-version":
-				a.DownloadRelease = func(ctx context.Context, dest string, r mihomo.Release, cfg downloadnet.Config, p func(mihomo.Progress)) error {
+				a.DownloadRelease = func(ctx context.Context, dest string, r release.Info, cfg download.Config, p func(download.Progress)) error {
 					return os.WriteFile(dest, []byte("version:v0.0.1"), 0700)
 				}
 			}
-			if _, err := a.InstallCore(ctx, plan, downloadnet.Config{}, nil); err == nil {
+			if _, err := a.InstallCore(ctx, plan, download.Config{}, nil); err == nil {
 				t.Fatal("failed operation accepted")
 			}
 			if !bytes.Equal(beforeBin, read(t, bin)) || !bytes.Equal(beforeConfig, read(t, config)) || len(svc.actions) != 0 {
@@ -339,18 +339,18 @@ func TestCoreRecoveryProtectsUserChanges(t *testing.T) {
 func TestPreflightDiskPermissionsAndUnsupportedPlatform(t *testing.T) {
 	a, _ := coreFixture(t)
 	a.DiskSpace = func(string) (uint64, error) { return 1, nil }
-	p, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0"}, "", false)
+	p, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
 	if err != nil || !strings.Contains(p.BlockedReason, "disk space") || !p.DiskKnown {
 		t.Fatalf("low disk plan=%+v err=%v", p, err)
 	}
 	a.DiskSpace = func(string) (uint64, error) { return 0, errors.New("unavailable") }
-	p, err = a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0"}, "", false)
+	p, err = a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
 	if err != nil || p.DiskKnown || len(p.Warnings) == 0 {
 		t.Fatalf("unknown disk plan=%+v err=%v", p, err)
 	}
 	a.Service = nil
 	a.PlatformError = errors.New("service management requires Linux with systemd")
-	p, err = a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0"}, "", false)
+	p, err = a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
 	if err != nil || !strings.Contains(p.BlockedReason, "Linux") {
 		t.Fatalf("unsupported platform plan=%+v err=%v", p, err)
 	}
@@ -365,7 +365,7 @@ func TestPreflightDiskPermissionsAndUnsupportedPlatform(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(a.Home, 0700)
-	p, err = a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0"}, "", false)
+	p, err = a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0"}, "", false)
 	if err != nil || !strings.Contains(p.BlockedReason, "not writable") {
 		t.Fatalf("permission preflight=%+v err=%v", p, err)
 	}
@@ -385,7 +385,7 @@ func TestPreflightReservesArchiveSpaceWhenHTTPSizeIsUnknown(t *testing.T) {
 				available = 160 << 20
 			}
 			a.DiskSpace = func(string) (uint64, error) { return available, nil }
-			release := mihomo.Release{Version: "v1.20.0"}
+			release := release.Info{Version: "v1.20.0"}
 			plan, err := a.PrepareInstall(t.Context(), release, "", false)
 			if err != nil || !strings.Contains(plan.BlockedReason, "disk space") {
 				t.Fatalf("unknown archive size did not reserve transfer space: plan=%+v err=%v", plan, err)

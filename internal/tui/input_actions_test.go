@@ -6,8 +6,9 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func TestInputClearMouseEditsWithoutSubmitting(t *testing.T) {
@@ -131,7 +132,7 @@ func TestInputClearInvalidatesErrorsCompletionAndPlans(t *testing.T) {
 	t.Run("install", func(t *testing.T) {
 		m, id, _ := inputFieldsScenario(t, "wizard-version", "en")
 		m.wizard.version.SetValue("v1.2.3")
-		m.wizard.release = mihomo.Release{Asset: "stale"}
+		m.wizard.release = release.Info{Asset: "stale"}
 		m.wizard.plan = app.InstallPlan{BlockedReason: "stale"}
 		m.wizard.installRequested, m.wizard.err = true, "invalid release"
 		m.clearInputField(id + ".clear")

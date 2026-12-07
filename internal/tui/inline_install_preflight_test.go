@@ -6,9 +6,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -41,7 +42,7 @@ func TestUnsupportedFirstInstallShowsReasonBeforeOnlineAndLocalShortcuts(t *test
 
 func TestFirstInstallUnsupportedReleaseArchitectureOffersLocalFile(t *testing.T) {
 	s := app.Snapshot{Capabilities: app.Capabilities{Runtime: app.Capability{Supported: true}},
-		ReleaseDownloadDiagnostic: mihomo.CheckReleaseArchitecture("riscv64")}
+		ReleaseDownloadDiagnostic: release.CheckArchitecture("riscv64")}
 	m := ready(&fakeBackend{snapshot: s})
 	m, _ = update(m, key("i"))
 	body, targets := m.inlineInstallBody(76)

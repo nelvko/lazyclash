@@ -226,7 +226,7 @@ func BinaryVersion(ctx context.Context, bin string) (string, error) {
 		if fields[index] == "Meta" {
 			index++
 		}
-		if index < len(fields) && validVersionToken(fields[index]) {
+		if index < len(fields) && ValidVersionToken(fields[index]) {
 			return fields[index], nil
 		}
 	}

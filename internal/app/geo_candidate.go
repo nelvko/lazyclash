@@ -13,9 +13,11 @@ import (
 	"strings"
 	"syscall"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"golang.org/x/sys/unix"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
 
 type geoCandidate struct {
@@ -324,13 +326,13 @@ func inspectGeoFile(ctx context.Context, dir, name string, verify bool) (string,
 		}
 		kind := geoFileKind(name)
 		if kind == "geosite" || kind == "geoip" {
-			if !mihomo.ValidGeoDAT(ctx, kind, raw) {
+			if !geodata.ValidDAT(ctx, kind, raw) {
 				if ctx.Err() != nil {
 					return "", ctx.Err()
 				}
 				return "", errInvalidGeoDAT
 			}
-		} else if !mihomo.ValidGeoMMDB(ctx, kind, raw) {
+		} else if !geodata.ValidMMDB(ctx, kind, raw) {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}

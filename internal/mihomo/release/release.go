@@ -1,4 +1,4 @@
-package mihomo
+package release
 
 import (
 	"bytes"
@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 const releaseFiles = "https://github.com/MetaCubeX/mihomo/releases/download/"
@@ -26,33 +27,12 @@ const probeLimit = 4096
 var stableTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 var probeRange = regexp.MustCompile(`^bytes 0-([0-9]+)/([0-9]+|\*)$`)
 
-type Release struct {
+type Info struct {
 	Version  string `json:"version"`
 	Asset    string `json:"asset"`
 	URL      string `json:"url"`
 	Size     int64  `json:"size"` // Observed HTTP transfer size; zero means unknown.
 	Platform string `json:"platform"`
-}
-
-// FileStatus reports a file's preparation state. An empty status is an ordinary
-// byte-count update. A staged GEO asset still needs publication into the runtime.
-type FileStatus string
-
-const (
-	FileStaged    FileStatus = "staged"
-	FileComplete  FileStatus = "complete"
-	FileFailed    FileStatus = "failed"
-	FileTimedOut  FileStatus = "timeout"
-	FileCancelled FileStatus = "cancelled"
-	FileSkipped   FileStatus = "skipped"
-)
-
-type Progress struct {
-	Stage             string
-	Downloaded, Total int64
-	BytesPerSecond    float64
-	Detail            string
-	FileStatus        FileStatus
 }
 
 // Resolver exposes HTTP and architecture seams for local fixtures. Production
@@ -63,9 +43,6 @@ type Resolver struct {
 	AMD64Level int // 1–3 overrides detection; an explicit Arch defaults to v1.
 }
 
-func Resolve(ctx context.Context, selection string, cfg downloadnet.Config) (Release, error) {
-	return (Resolver{}).Resolve(ctx, selection, cfg)
-}
 func releaseAsset(version, arch string) (string, error) {
 	switch arch {
 	case "arm64":
@@ -77,9 +54,9 @@ func releaseAsset(version, arch string) (string, error) {
 	}
 }
 
-// CheckReleaseArchitecture uses the same asset mapping as the resolver and
+// CheckArchitecture uses the same asset mapping as the resolver and
 // does not need to contact the release server.
-func CheckReleaseArchitecture(arch string) error {
+func CheckArchitecture(arch string) error {
 	_, err := releaseAsset("", arch)
 	return err
 }
@@ -102,37 +79,37 @@ func releaseAssets(version, arch string, amd64Level int) ([]string, error) {
 	// Upstream is retiring compatible; both it and v1 use GOAMD64=v1.
 	return append(candidates, asset, "mihomo-linux-amd64-compatible-"+version+".gz"), nil
 }
-func (r Resolver) client(cfg downloadnet.Config, timeout time.Duration) (*http.Client, error) {
+func (r Resolver) client(cfg download.Config, timeout time.Duration) (*http.Client, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	if r.HTTP != nil {
 		return r.HTTP, nil
 	}
-	return downloadnet.NewClient(cfg, timeout)
+	return download.NewClient(cfg, timeout)
 }
-func (r Resolver) Resolve(ctx context.Context, selection string, cfg downloadnet.Config) (Release, error) {
+func (r Resolver) Resolve(ctx context.Context, selection string, cfg download.Config) (Info, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	arch := r.Arch
 	if arch == "" {
 		arch = runtime.GOARCH
 	}
-	if err := CheckReleaseArchitecture(arch); err != nil {
-		return Release{}, err
+	if err := CheckArchitecture(arch); err != nil {
+		return Info{}, err
 	}
 	version := selection
 	if version == "" || version == "latest" {
 		var err error
-		version, err = r.LatestVersion(ctx, ChannelStable, cfg)
+		version, err = r.LatestVersion(ctx, mihomo.ChannelStable, cfg)
 		if err != nil {
-			return Release{}, err
+			return Info{}, err
 		}
 	} else if !strings.HasPrefix(version, "v") {
 		version = "v" + version
 	}
 	if !stableTag.MatchString(version) {
-		return Release{}, diagnostic.New("diagnostic.release.versionChoice", "choose latest or a stable Mihomo version such as v1.19.33")
+		return Info{}, diagnostic.New("diagnostic.release.versionChoice", "choose latest or a stable Mihomo version such as v1.19.33")
 	}
 	amd64Level := r.AMD64Level
 	if r.Arch == "" && amd64Level == 0 {
@@ -140,20 +117,20 @@ func (r Resolver) Resolve(ctx context.Context, selection string, cfg downloadnet
 	}
 	candidates, err := releaseAssets(version, arch, amd64Level)
 	if err != nil {
-		return Release{}, err
+		return Info{}, err
 	}
 	client, err := r.client(cfg, 30*time.Second)
 	if err != nil {
-		return Release{}, err
+		return Info{}, err
 	}
 	if r.HTTP == nil {
 		defer client.CloseIdleConnections()
 	}
 	for _, asset := range candidates {
-		release := Release{Version: version, Asset: asset, URL: releaseFiles + version + "/" + asset, Platform: "linux/" + arch}
+		release := Info{Version: version, Asset: asset, URL: releaseFiles + version + "/" + asset, Platform: "linux/" + arch}
 		size, missing, err := probeFile(ctx, client, release.URL, cfg)
 		if err != nil {
-			return Release{}, err
+			return Info{}, err
 		}
 		if missing {
 			continue
@@ -161,9 +138,9 @@ func (r Resolver) Resolve(ctx context.Context, selection string, cfg downloadnet
 		release.Size = size
 		return release, nil
 	}
-	return Release{}, diagnostic.New("diagnostic.release.missingArchitecture", "requested Linux architecture asset is missing from the official release")
+	return Info{}, diagnostic.New("diagnostic.release.missingArchitecture", "requested Linux architecture asset is missing from the official release")
 }
-func validRelease(r Release) error {
+func validRelease(r Info) error {
 	if !stableTag.MatchString(r.Version) {
 		return diagnostic.New("diagnostic.release.invalidVersion", "invalid stable release version")
 	}
@@ -185,10 +162,7 @@ func validRelease(r Release) error {
 	return nil
 }
 
-func TestFile(ctx context.Context, release Release, cfg downloadnet.Config) error {
-	return (Resolver{}).TestFile(ctx, release, cfg)
-}
-func (r Resolver) TestFile(ctx context.Context, release Release, cfg downloadnet.Config) error {
+func (r Resolver) TestFile(ctx context.Context, release Info, cfg download.Config) error {
 	if err := validRelease(release); err != nil {
 		return err
 	}
@@ -217,7 +191,7 @@ func (r Resolver) TestFile(ctx context.Context, release Release, cfg downloadnet
 // probeFile never consumes more than 4 KiB, even when the server ignores Range.
 // Only an absent asset permits trying a different compatible build. A response
 // header and gzip probe establish availability, not independent authenticity.
-func probeFile(ctx context.Context, client *http.Client, official string, cfg downloadnet.Config) (size int64, missing bool, err error) {
+func probeFile(ctx context.Context, client *http.Client, official string, cfg download.Config) (size int64, missing bool, err error) {
 	source, err := cfg.URL(official)
 	if err != nil {
 		return 0, false, err
@@ -227,14 +201,14 @@ func probeFile(ctx context.Context, client *http.Client, official string, cfg do
 	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, false, downloadnet.Failure(ctx, "release-file connection test", err)
+		return 0, false, download.Failure(ctx, "release-file connection test", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
 		return 0, true, nil
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return 0, false, downloadnet.HTTPError("release-file connection test", resp.StatusCode)
+		return 0, false, download.HTTPError("release-file connection test", resp.StatusCode)
 	}
 	if badArchiveMedia(resp.Header.Get("Content-Type")) {
 		return 0, false, diagnostic.New("diagnostic.release.testContentType", "release-file connection test returned HTML or JSON instead of gzip")
@@ -245,13 +219,13 @@ func probeFile(ctx context.Context, client *http.Client, official string, cfg do
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, probeLimit))
 	if err != nil {
-		return 0, false, downloadnet.Failure(ctx, "release-file connection test", err)
+		return 0, false, download.Failure(ctx, "release-file connection test", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, false, downloadnet.Failure(ctx, "release-file connection test", err)
+		return 0, false, download.Failure(ctx, "release-file connection test", err)
 	}
 	if expected >= 0 && int64(len(raw)) != expected {
-		return 0, false, downloadnet.Failure(ctx, "release-file connection test", io.ErrUnexpectedEOF)
+		return 0, false, download.Failure(ctx, "release-file connection test", io.ErrUnexpectedEOF)
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {

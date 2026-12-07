@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
 func TestLanguagePreferencePersistsAndPreservesOtherPreferences(t *testing.T) {
 	a, _ := testApp(t)
-	network := downloadnet.Config{Method: downloadnet.MethodEnvironment}
+	network := download.Config{Method: download.MethodEnvironment}
 	if err := a.SaveNetworkPreferences(t.Context(), network); err != nil {
 		t.Fatal(err)
 	}

@@ -15,7 +15,8 @@ func WithIdentity(ctx context.Context, uid, gid int) context.Context {
 	return context.WithValue(ctx, executionIdentityKey{}, executionIdentity{uid, gid})
 }
 
-func prepareDownloadedExecutable(ctx context.Context, file *os.File) error {
+// PrepareExecutable gives the version probe access to a staged executable.
+func PrepareExecutable(ctx context.Context, file *os.File) error {
 	mode := os.FileMode(0700)
 	if identity, set := ctx.Value(executionIdentityKey{}).(executionIdentity); set && os.Geteuid() == 0 {
 		// Keep root ownership while allowing the dedicated probe to execute it.

@@ -21,9 +21,9 @@ const (
 	UpdateUnavailable  UpdateStatus = "unavailable"
 )
 
-// validVersionToken is shared by version.txt and executable output. Unknown
+// ValidVersionToken is shared by version.txt and executable output. Unknown
 // version-shaped tokens remain readable without being assumed to be ordered.
-func validVersionToken(value string) bool {
+func ValidVersionToken(value string) bool {
 	if value == "" || len(value) > 64 {
 		return false
 	}
@@ -43,7 +43,7 @@ func asciiAlphaNumeric(c rune) bool {
 func decimalDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func ChannelForVersion(version string) Channel {
-	if !validVersionToken(version) {
+	if !ValidVersionToken(version) {
 		return ChannelUnknown
 	}
 	if strings.HasPrefix(version, "alpha-") {
@@ -72,7 +72,7 @@ func CompareVersions(installed, latest string, channel Channel) UpdateStatus {
 	if installed == "" {
 		return UpdateNotInstalled
 	}
-	if !validVersionToken(installed) || !validVersionToken(latest) {
+	if !ValidVersionToken(installed) || !ValidVersionToken(latest) {
 		return UpdateIncomparable
 	}
 	if channel == ChannelAlpha {
@@ -106,7 +106,7 @@ type semanticVersion struct {
 
 func parseSemanticVersion(value string) (semanticVersion, bool) {
 	var version semanticVersion
-	if !validVersionToken(value) {
+	if !ValidVersionToken(value) {
 		return version, false
 	}
 	value = strings.TrimPrefix(value, "v")

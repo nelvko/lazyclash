@@ -8,10 +8,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -22,7 +23,7 @@ func TestWizardBilingualInstallKeepsReviewedMachineValues(t *testing.T) {
 	} {
 		t.Run(sample.language, func(t *testing.T) {
 			installs := 0
-			b := &fakeBackend{install: func(_ context.Context, plan app.InstallPlan, cfg downloadnet.Config, _ func(mihomo.Progress)) (app.InstallResult, error) {
+			b := &fakeBackend{install: func(_ context.Context, plan app.InstallPlan, cfg download.Config, _ func(download.Progress)) (app.InstallResult, error) {
 				installs++
 				if plan.Operation != "install" || plan.Release.Asset != testRelease().Asset || cfg.Normalized().Method != "direct" {
 					t.Fatal("translation changed the reviewed operation or release")
@@ -60,8 +61,8 @@ func TestWizardNetworkBilingualLabelsKeepIndependentResults(t *testing.T) {
 		{"zh-Hans", "失败", "通过", "版本信息", "安装包连接"},
 	} {
 		t.Run(sample.language, func(t *testing.T) {
-			b := &fakeBackend{resolve: func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
-				return mihomo.Release{}, errors.New("fixture-metadata-rejected")
+			b := &fakeBackend{resolve: func(context.Context, string, download.Config) (release.Info, error) {
+				return release.Info{}, errors.New("fixture-metadata-rejected")
 			}}
 			m := ready(b)
 			m.locale = i18n.New(sample.language)
@@ -133,7 +134,7 @@ func TestWizardBilingualLayoutKeepsCanvasAndHitRegions(t *testing.T) {
 		m.openManagementWizard(false)
 		m.wizard.release = testRelease()
 		m.wizard.plan = app.InstallPlan{Release: testRelease(), ActualPath: "/tmp/mihomo", Operation: "install", FreeBytes: 1024, DiskKnown: true}
-		m.wizard.progress = mihomo.Progress{Stage: "download", Downloaded: 1024, Total: 4096, Detail: "fixture-progress"}
+		m.wizard.progress = download.Progress{Stage: "download", Downloaded: 1024, Total: 4096, Detail: "fixture-progress"}
 		m.wizard.result = app.InstallResult{InstalledVersion: testRelease().Version, ActualPath: "/tmp/mihomo", Operation: "install"}
 		for _, size := range [][2]int{{160, 45}, {110, 30}, {80, 24}, {60, 20}, {40, 12}, {20, 5}} {
 			m.width, m.height = size[0], size[1]

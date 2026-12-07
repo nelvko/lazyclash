@@ -8,8 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -70,7 +71,7 @@ func TestDownloadTabsFollowDraftAndKeyboardOrder(t *testing.T) {
 
 func TestSavedEnvironmentTabRemainsReachableWithoutProxy(t *testing.T) {
 	clearDownloadProxyEnvironment(t)
-	m := ready(&fakeBackend{prefs: app.Preferences{Network: downloadnet.Config{Method: downloadnet.MethodEnvironment}}})
+	m := ready(&fakeBackend{prefs: app.Preferences{Network: download.Config{Method: download.MethodEnvironment}}})
 	m.openNetwork()
 	doc, _, _ := m.wizardDocument(100)
 	if !hasAction(doc.targets, "method-environment") || m.wizard.focus != "method-environment" {
@@ -83,13 +84,13 @@ func TestOverviewSelectsPresetOrSavedAccelerator(t *testing.T) {
 		{"", "https://gh-proxy.org/"},
 		{"https://custom.example/", "https://custom.example/"},
 	} {
-		m := ready(&fakeBackend{prefs: app.Preferences{Network: downloadnet.Config{Method: downloadnet.MethodDirect, Prefix: tc.saved}}})
-		cmd := m.applyInstallChoice("setup.method", downloadnet.MethodAccelerated)
+		m := ready(&fakeBackend{prefs: app.Preferences{Network: download.Config{Method: download.MethodDirect, Prefix: tc.saved}}})
+		cmd := m.applyInstallChoice("setup.method", download.MethodAccelerated)
 		if m.job != "save-network" || m.wizard.prefix.Value() != tc.want {
 			t.Fatalf("saved prefix %q: job=%q, editor=%q", tc.saved, m.job, m.wizard.prefix.Value())
 		}
 		m, _ = update(m, inlineOperationMsg(t, cmd))
-		want := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: tc.want}
+		want := download.Config{Method: download.MethodAccelerated, Prefix: tc.want}
 		if m.wizard.networkOpen || m.wizard.cfg != want {
 			t.Fatalf("saved prefix %q: overview route=%+v", tc.saved, m.wizard.cfg)
 		}
@@ -97,13 +98,13 @@ func TestOverviewSelectsPresetOrSavedAccelerator(t *testing.T) {
 }
 
 func TestInlineProxyAddressValidatesSavesAndRechecks(t *testing.T) {
-	var writes, checks []downloadnet.Config
+	var writes, checks []download.Config
 	b := &fakeBackend{
-		save: func(_ context.Context, cfg downloadnet.Config) error {
+		save: func(_ context.Context, cfg download.Config) error {
 			writes = append(writes, cfg)
 			return nil
 		},
-		checkUpdate: func(_ context.Context, channel mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+		checkUpdate: func(_ context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 			checks = append(checks, cfg)
 			return app.CoreUpdateCheck{LatestVersion: "v1.19.34", Channel: channel}, nil
 		},
@@ -147,7 +148,7 @@ func TestInlineProxyAddressValidatesSavesAndRechecks(t *testing.T) {
 	}
 	m, check := update(m, inlineOperationMsg(t, save))
 	m, _ = update(m, inlineOperationMsg(t, check))
-	want := downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: address}
+	want := download.Config{Method: download.MethodProxy, ProxyURL: address}
 	if len(writes) != 1 || writes[0] != want || len(checks) != 1 || checks[0] != want || m.wizard.cfg != want ||
 		m.job != "resolve" || !m.wizard.installRequested || m.wizard.networkOpen {
 		t.Fatalf("expected one save followed by installation through the selected proxy: writes=%+v checks=%+v", writes, checks)
@@ -156,14 +157,14 @@ func TestInlineProxyAddressValidatesSavesAndRechecks(t *testing.T) {
 
 func TestInlineInstallRetainsProxyAfterSaveFailure(t *testing.T) {
 	var writes int
-	m := ready(&fakeBackend{save: func(context.Context, downloadnet.Config) error {
+	m := ready(&fakeBackend{save: func(context.Context, download.Config) error {
 		writes++
 		if writes == 1 {
 			return errors.New("preferences are read-only")
 		}
 		return nil
 	}})
-	m.applyInstallChoice("setup.method", downloadnet.MethodProxy)
+	m.applyInstallChoice("setup.method", download.MethodProxy)
 	const address = "http://127.0.0.1:7890"
 	m, _ = update(m, tea.PasteMsg{Content: address})
 	m, _ = update(m, special(tea.KeyEnter))
@@ -182,7 +183,7 @@ func TestInlineInstallRetainsProxyAfterSaveFailure(t *testing.T) {
 func TestDiscardingInvalidInlineRouteRestoresInstall(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.wizard.updateCheck.LatestVersion = "v1.19.34"
-	m.applyInstallChoice("setup.method", downloadnet.MethodProxy)
+	m.applyInstallChoice("setup.method", download.MethodProxy)
 	m, _ = update(m, tea.PasteMsg{Content: "invalid"})
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.wizard.failedKind != "save-network" || m.inlineCanInstall() {
@@ -198,7 +199,7 @@ func TestDiscardingInvalidInlineRouteRestoresInstall(t *testing.T) {
 func TestAccelerationPreviewExpandsTheActualFullURL(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.openNetwork()
-	m.wizard.draft = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
+	m.wizard.draft = download.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
 	m.wizard.release = testRelease()
 	setProxyTestGroup(&m, "PROXY")
 	doc, _, _ := m.wizardDocument(300)

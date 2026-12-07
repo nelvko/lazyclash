@@ -5,8 +5,9 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/netprobe"
 )
 
@@ -20,7 +21,7 @@ type Backend interface {
 	RemoveWebsite(context.Context, app.Website) ([]app.Website, error)
 	TestWebsite(context.Context, app.Website) (netprobe.WebsiteResult, error)
 	ReadPreferences(context.Context) (app.Preferences, error)
-	SaveNetworkPreferences(context.Context, downloadnet.Config) error
+	SaveNetworkPreferences(context.Context, download.Config) error
 	SaveSystemProxyBypass(context.Context, string, string) error
 	SaveLanguagePreference(context.Context, string) error
 	SaveStartPagePreference(context.Context, string) error
@@ -33,16 +34,16 @@ type Backend interface {
 	SetKeepAliveSetting(context.Context, string, string) (*app.KeepAliveRestartConfirmation, error)
 	ConfirmKeepAliveSetting(context.Context, app.KeepAliveRestartConfirmation) error
 	UpdateActiveGeo(context.Context) error
-	PrepareDefaultGeo(context.Context, downloadnet.Config, func(mihomo.Progress)) (app.GeoPreparation, error)
+	PrepareDefaultGeo(context.Context, download.Config, func(download.Progress)) (app.GeoPreparation, error)
 	SetMode(context.Context, string) error
 	ReapplySavedMode(context.Context) error
 	SetTUN(context.Context, bool) error
-	CheckUpdate(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error)
-	UpgradeCore(context.Context, app.CoreUpdateCheck, downloadnet.Config, func(mihomo.Progress)) (app.CoreUpgradeResult, error)
-	ResolveRelease(context.Context, string, downloadnet.Config) (mihomo.Release, error)
-	TestReleaseFile(context.Context, mihomo.Release, downloadnet.Config) error
-	PrepareInstall(context.Context, mihomo.Release, string, bool) (app.InstallPlan, error)
-	InstallCore(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error)
+	CheckUpdate(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error)
+	UpgradeCore(context.Context, app.CoreUpdateCheck, download.Config, func(download.Progress)) (app.CoreUpgradeResult, error)
+	ResolveRelease(context.Context, string, download.Config) (release.Info, error)
+	TestReleaseFile(context.Context, release.Info, download.Config) error
+	PrepareInstall(context.Context, release.Info, string, bool) (app.InstallPlan, error)
+	InstallCore(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error)
 	SaveProfile(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error)
 	CompleteProfileImport(context.Context, app.ProfileSaveResult) error
 	ValidateSavedProfile(context.Context, string) error

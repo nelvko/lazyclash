@@ -9,8 +9,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -45,24 +46,24 @@ func TestCoreManagementShowsVersionsAndConfirmedUptime(t *testing.T) {
 
 func TestCoreUpdateRequiresManualCheckAndConfirmation(t *testing.T) {
 	checks, upgrades := 0, 0
-	download := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://accelerator.example.invalid/"}
+	route := download.Config{Method: download.MethodAccelerated, Prefix: "https://accelerator.example.invalid/"}
 	b := &fakeBackend{
-		checkUpdate: func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+		checkUpdate: func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 			checks++
-			if channel != "" || cfg != download {
+			if channel != "" || cfg != route {
 				t.Fatal("check did not use automatic channel and existing network settings")
 			}
 			return app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Now()}, ctx.Err()
 		},
-		upgradeCore: func(ctx context.Context, check app.CoreUpdateCheck, cfg downloadnet.Config, report func(mihomo.Progress)) (app.CoreUpgradeResult, error) {
+		upgradeCore: func(ctx context.Context, check app.CoreUpdateCheck, cfg download.Config, report func(download.Progress)) (app.CoreUpgradeResult, error) {
 			upgrades++
-			if cfg != download {
-				t.Fatalf("upgrade used download settings %+v, want %+v", cfg, download)
+			if cfg != route {
+				t.Fatalf("upgrade used download settings %+v, want %+v", cfg, route)
 			}
 			if check.InstalledVersion != "v1.19.32" || check.LatestVersion != "v1.19.33" {
 				t.Fatal("reviewed target changed")
 			}
-			report(mihomo.Progress{Stage: "restart", Detail: "fixture readiness"})
+			report(download.Progress{Stage: "restart", Detail: "fixture readiness"})
 			return app.CoreUpgradeResult{PreviousVersion: check.InstalledVersion, InstalledVersion: check.LatestVersion, Restarted: true}, ctx.Err()
 		},
 	}
@@ -78,7 +79,7 @@ func TestCoreUpdateRequiresManualCheckAndConfirmation(t *testing.T) {
 	m, _ = update(m, special(tea.KeyRight))
 	m, _ = update(m, special(tea.KeyTab))
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: download.Prefix})
+	m, _ = update(m, tea.PasteMsg{Content: route.Prefix})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 16})
 	m, save := activateWizard(m, "save-network")
 	m, _ = update(m, actionCmd(t, save)())
@@ -332,7 +333,7 @@ func TestCoreUpdateCompactReviewShowsVersionsStatusAndRestartWarning(t *testing.
 }
 
 func TestCoreUpdateCheckFailureHasRetryFocusAndClosedWizardDoesNotRetryOnNetworkSave(t *testing.T) {
-	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "v1.19.32"}, checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "v1.19.32"}, checkUpdate: func(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error) {
 		return app.CoreUpdateCheck{}, errors.New("fixture network error")
 	}})
 	m.openWizard(false)
@@ -343,10 +344,10 @@ func TestCoreUpdateCheckFailureHasRetryFocusAndClosedWizardDoesNotRetryOnNetwork
 	}
 	m.wizard.open = false
 	m.openNetwork()
-	m.wizard.draft = downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "socks5://127.0.0.1:1080"}
+	m.wizard.draft = download.Config{Method: download.MethodProxy, ProxyURL: "socks5://127.0.0.1:1080"}
 	m, save := activateWizard(m, "save-network")
 	m, _ = update(m, actionCmd(t, save)())
-	if m.wizard.networkOpen || m.busy || m.wizard.cfg.Method != downloadnet.MethodProxy {
+	if m.wizard.networkOpen || m.busy || m.wizard.cfg.Method != download.MethodProxy {
 		t.Fatal("network-only settings triggered a stale update operation")
 	}
 }

@@ -8,9 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func installTextPosition(t *testing.T, screen, label string) (int, int) {
@@ -41,7 +42,7 @@ func TestInlineInstallSelectorsReflowWithCardWidth(t *testing.T) {
 				if statusY != titleY || statusX <= titleX {
 					t.Fatalf("title and status are not grouped:\n%s", screen)
 				}
-				platform := runtime.GOOS + " / " + mihomo.RecommendedVariant()
+				platform := runtime.GOOS + " / " + release.RecommendedVariant()
 				_, platformY := installTextPosition(t, strings.ToLower(screen), strings.ToLower(platform))
 				_, managerY := installTextPosition(t, screen, m.installManagerLabel())
 				if platformY <= titleY || managerY != platformY {

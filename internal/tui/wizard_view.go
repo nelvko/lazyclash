@@ -9,9 +9,10 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 type wizardButton struct{ ID, Label string }
@@ -171,7 +172,7 @@ func (d *wizardDocument) check(label string, state checkState) {
 func (d *wizardDocument) pair(label, value string) {
 	d.line(themed(label+": ", muted, modalBackground, false) + themed(clean(value), text, modalBackground, false))
 }
-func (m *Model) wizardSourceName(cfg downloadnet.Config) string {
+func (m *Model) wizardSourceName(cfg download.Config) string {
 	return m.tr("wizard.method." + cfg.Normalized().Method)
 }
 func (m *Model) wizardByteSize(n int64) string {
@@ -269,7 +270,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 				d.pair(m.tr("wizard.uptime"), formatCoreUptime(elapsed))
 			}
 		}
-		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+mihomo.RecommendedVariant())
+		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+release.RecommendedVariant())
 		d.pair(m.tr("dashboard.setup.manager"), m.installManagerLabel())
 		d.space()
 		d.line(m.tr("core_update.read_only"))
@@ -290,7 +291,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			existing = m.tr("wizard.not_installed")
 		}
 		d.pair(m.tr("wizard.installed_version"), existing)
-		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+mihomo.RecommendedVariant())
+		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+release.RecommendedVariant())
 		if m.height >= 20 {
 			d.space()
 		}

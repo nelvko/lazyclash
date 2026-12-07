@@ -6,48 +6,16 @@ import (
 	"encoding/hex"
 	"os/exec"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"gopkg.in/yaml.v3"
+
+	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
-
-const geoRelease = "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/"
-
-type GeoAsset struct {
-	Kind, Filename string
-	upstream       string
-}
-
-// DefaultGeoAssets lists the runtime filenames and their official assets in install display order.
-func DefaultGeoAssets() []GeoAsset {
-	return []GeoAsset{
-		{"mmdb", "geoip.metadb", "geoip.metadb"},
-		{"geosite", "GeoSite.dat", "geosite.dat"},
-		{"geoip", "GeoIP.dat", "geoip.dat"},
-		{"asn", "ASN.mmdb", "GeoLite2-ASN.mmdb"},
-	}
-}
-
-func defaultGeoAsset(kind string) (GeoAsset, bool) {
-	for _, asset := range DefaultGeoAssets() {
-		if asset.Kind == kind {
-			return asset, true
-		}
-	}
-	return GeoAsset{}, false
-}
-
-func DefaultGeoURLs() map[string]string {
-	urls := make(map[string]string)
-	for _, asset := range DefaultGeoAssets() {
-		urls[asset.Kind] = geoRelease + asset.upstream
-	}
-	return urls
-}
 
 // GeoSources identifies sources without retaining URL credentials in a journal.
 // Omitted fields have the same defaults as the managed runtime configuration.
 func GeoSources(raw []byte) (map[string]string, error) {
-	defaults := DefaultGeoURLs()
+	defaults := geodata.DefaultURLs()
 	var cfg struct {
 		URLs map[string]string `yaml:"geox-url"`
 	}

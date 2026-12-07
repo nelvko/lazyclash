@@ -1,4 +1,4 @@
-package mihomo
+package release
 
 import (
 	"bytes"
@@ -9,20 +9,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 func TestLatestVersionUsesSelectedTextRouteWithoutReleaseAPI(t *testing.T) {
 	for _, test := range []struct {
-		channel Channel
+		channel mihomo.Channel
 		url     string
 		body    string
 		want    string
 	}{
-		{ChannelStable, stableVersionURL, "v1.19.33\n", "v1.19.33"},
-		{ChannelStable, stableVersionURL, "1.19.33\r\n", "1.19.33"},
-		{ChannelAlpha, alphaVersionURL, "alpha-69c1631\n", "alpha-69c1631"},
-		{ChannelStable, stableVersionURL, "v2.0\n", "v2.0"},
+		{mihomo.ChannelStable, stableVersionURL, "v1.19.33\n", "v1.19.33"},
+		{mihomo.ChannelStable, stableVersionURL, "1.19.33\r\n", "1.19.33"},
+		{mihomo.ChannelAlpha, alphaVersionURL, "alpha-69c1631\n", "alpha-69c1631"},
+		{mihomo.ChannelStable, stableVersionURL, "v2.0\n", "v2.0"},
 	} {
 		t.Run(string(test.channel)+"/"+test.want, func(t *testing.T) {
 			requests := 0
@@ -37,7 +38,7 @@ func TestLatestVersionUsesSelectedTextRouteWithoutReleaseAPI(t *testing.T) {
 				}
 				return fixtureResponse(r, 200, "application/octet-stream", []byte(test.body)), nil
 			})}}
-			cfg := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://accelerator.invalid/"}
+			cfg := download.Config{Method: download.MethodAccelerated, Prefix: "https://accelerator.invalid/"}
 			got, err := resolver.LatestVersion(t.Context(), test.channel, cfg)
 			if err != nil || got != test.want || requests != 1 {
 				t.Fatalf("version=%q err=%v requests=%d", got, err, requests)
@@ -69,20 +70,20 @@ func TestLatestVersionRejectsInvalidResponsesWithoutRetainingBody(t *testing.T) 
 			resolver := Resolver{HTTP: &http.Client{Transport: downloadTransportFunc(func(r *http.Request) (*http.Response, error) {
 				return fixtureResponse(r, test.status, test.media, []byte(test.body)), nil
 			})}}
-			if _, err := resolver.LatestVersion(t.Context(), ChannelStable, downloadnet.Config{}); err == nil || strings.Contains(err.Error(), "private-token") {
+			if _, err := resolver.LatestVersion(t.Context(), mihomo.ChannelStable, download.Config{}); err == nil || strings.Contains(err.Error(), "private-token") {
 				t.Fatalf("invalid response accepted or exposed: %v", err)
 			}
 		})
 	}
-	for _, channel := range []Channel{ChannelStable, ChannelAlpha} {
+	for _, channel := range []mihomo.Channel{mihomo.ChannelStable, mihomo.ChannelAlpha} {
 		body := "v1.19.33"
-		if channel == ChannelStable {
+		if channel == mihomo.ChannelStable {
 			body = "alpha-69c1631"
 		}
 		resolver := Resolver{HTTP: &http.Client{Transport: downloadTransportFunc(func(r *http.Request) (*http.Response, error) {
 			return fixtureResponse(r, 200, "text/plain", []byte(body)), nil
 		})}}
-		if _, err := resolver.LatestVersion(t.Context(), channel, downloadnet.Config{}); err == nil {
+		if _, err := resolver.LatestVersion(t.Context(), channel, download.Config{}); err == nil {
 			t.Fatal("cross-channel response accepted")
 		}
 	}
@@ -95,7 +96,7 @@ func TestLatestVersionBoundsReading(t *testing.T) {
 		response.Body = &limitedProbeBody{Reader: *bytes.NewReader(bytes.Repeat([]byte("x"), 10000)), read: &consumed}
 		return response, nil
 	})}}
-	if _, err := resolver.LatestVersion(t.Context(), ChannelStable, downloadnet.Config{}); err == nil || consumed != 257 {
+	if _, err := resolver.LatestVersion(t.Context(), mihomo.ChannelStable, download.Config{}); err == nil || consumed != 257 {
 		t.Fatalf("response unbounded: read=%d err=%v", consumed, err)
 	}
 }
@@ -107,15 +108,15 @@ func TestLatestVersionTimeoutCancellationAndUnknownChannel(t *testing.T) {
 	})}}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer cancel()
-	if _, err := resolver.LatestVersion(ctx, ChannelStable, downloadnet.Config{}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := resolver.LatestVersion(ctx, mihomo.ChannelStable, download.Config{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout lost: %v", err)
 	}
 	ctx, cancel = context.WithCancel(t.Context())
 	cancel()
-	if _, err := resolver.LatestVersion(ctx, ChannelAlpha, downloadnet.Config{}); !errors.Is(err, context.Canceled) {
+	if _, err := resolver.LatestVersion(ctx, mihomo.ChannelAlpha, download.Config{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation lost: %v", err)
 	}
-	if _, err := resolver.LatestVersion(t.Context(), ChannelUnknown, downloadnet.Config{}); err == nil {
+	if _, err := resolver.LatestVersion(t.Context(), mihomo.ChannelUnknown, download.Config{}); err == nil {
 		t.Fatal("unknown channel accepted")
 	}
 }

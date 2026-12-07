@@ -9,8 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
@@ -22,14 +23,14 @@ func TestSubscriptionReusesFourGeoFilesFromFirstInstall(t *testing.T) {
 		"GeoIP.dat":    testfixture.GeoIP(),
 		"ASN.mmdb":     testfixture.ASNMMDB(),
 	}
-	a.DownloadGeo = func(_ context.Context, _, path string, _ downloadnet.Config, _ func(mihomo.Progress)) error {
+	a.DownloadGeo = func(_ context.Context, _, path string, _ download.Config, _ func(download.Progress)) error {
 		return os.WriteFile(path, assets[filepath.Base(path)], 0600)
 	}
-	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0", Size: 128}, "", false)
+	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0", Size: 128}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.InstallCore(t.Context(), plan, downloadnet.Config{}, nil); err != nil {
+	if _, err := a.InstallCore(t.Context(), plan, download.Config{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, _, live := a.paths()

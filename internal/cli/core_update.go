@@ -8,10 +8,12 @@ import (
 	"strings"
 
 	"github.com/muesli/cancelreader"
+	"github.com/spf13/cobra"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/spf13/cobra"
 )
 
 func newUpgradeCommand(backend func() *app.App) *cobra.Command {
@@ -77,7 +79,7 @@ func newUpgradeCommand(backend func() *app.App) *cobra.Command {
 				return diagnostic.New("diagnostic.cli.upgradeDeclined", "upgrade canceled")
 			}
 		}
-		result, err := a.UpgradeCore(cmd.Context(), check, cfg, func(p mihomo.Progress) {
+		result, err := a.UpgradeCore(cmd.Context(), check, cfg, func(p download.Progress) {
 			if p.Total > 0 {
 				fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.install.progress", safe(p.Stage), p.Downloaded, p.Total, p.BytesPerSecond, locale.Detail(safe(p.Detail))))
 			} else {

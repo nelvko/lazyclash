@@ -1,4 +1,4 @@
-package mihomo
+package release
 
 import (
 	"context"
@@ -9,24 +9,21 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 const stableVersionURL = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt"
 const alphaVersionURL = "https://github.com/MetaCubeX/mihomo/releases/download/Prerelease-Alpha/version.txt"
 
-func LatestVersion(ctx context.Context, channel Channel, cfg downloadnet.Config) (string, error) {
-	return (Resolver{}).LatestVersion(ctx, channel, cfg)
-}
-
 // LatestVersion reads official version.txt through the selected download method.
 // It downloads no core assets and keeps no persistent cache.
-func (r Resolver) LatestVersion(ctx context.Context, channel Channel, cfg downloadnet.Config) (string, error) {
+func (r Resolver) LatestVersion(ctx context.Context, channel mihomo.Channel, cfg download.Config) (string, error) {
 	var endpoint string
 	switch channel {
-	case ChannelStable:
+	case mihomo.ChannelStable:
 		endpoint = stableVersionURL
-	case ChannelAlpha:
+	case mihomo.ChannelAlpha:
 		endpoint = alphaVersionURL
 	default:
 		return "", diagnostic.New("diagnostic.update.channel", "choose the stable or alpha Mihomo channel")
@@ -48,11 +45,11 @@ func (r Resolver) LatestVersion(ctx context.Context, channel Channel, cfg downlo
 	req.Header.Set("Accept", "text/plain, application/octet-stream")
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", downloadnet.Failure(ctx, "official version query", err)
+		return "", download.Failure(ctx, "official version query", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", downloadnet.HTTPError("official version query", resp.StatusCode)
+		return "", download.HTTPError("official version query", resp.StatusCode)
 	}
 	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if media == "text/html" || media == "application/xhtml+xml" || media == "application/json" || strings.HasSuffix(media, "+json") {
@@ -63,10 +60,10 @@ func (r Resolver) LatestVersion(ctx context.Context, channel Channel, cfg downlo
 	const responseLimit = 256
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseLimit+1))
 	if err != nil {
-		return "", downloadnet.Failure(ctx, "official version response", err)
+		return "", download.Failure(ctx, "official version response", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return "", downloadnet.Failure(ctx, "official version response", err)
+		return "", download.Failure(ctx, "official version response", err)
 	}
 	if len(raw) > responseLimit {
 		return "", diagnostic.New("diagnostic.update.responseLimit", "official version response exceeds 256 bytes")
@@ -74,10 +71,10 @@ func (r Resolver) LatestVersion(ctx context.Context, channel Channel, cfg downlo
 	// Only HTTP text whitespace around the token is permitted, never internal
 	// whitespace, terminal controls, a BOM, HTML, or URL/path punctuation.
 	version := strings.Trim(string(raw), " \t\r\n")
-	if !validVersionToken(version) {
+	if !mihomo.ValidVersionToken(version) {
 		return "", diagnostic.New("diagnostic.update.invalidVersion", "official version query returned an invalid Mihomo version")
 	}
-	if channel == ChannelStable && ChannelForVersion(version) == ChannelAlpha || channel == ChannelAlpha && ChannelForVersion(version) == ChannelStable {
+	if channel == mihomo.ChannelStable && mihomo.ChannelForVersion(version) == mihomo.ChannelAlpha || channel == mihomo.ChannelAlpha && mihomo.ChannelForVersion(version) == mihomo.ChannelStable {
 		return "", diagnostic.New("diagnostic.update.channelMismatch", "official version response does not match the requested channel")
 	}
 	return version, nil

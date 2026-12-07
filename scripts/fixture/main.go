@@ -17,13 +17,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spf13/pflag"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/cli"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/testfixture"
-	"github.com/spf13/pflag"
 )
 
 func main() {
@@ -163,7 +164,7 @@ func run(ctx context.Context, a *app.App, args []string) error {
 			return output(a.ApplyRuntimeSettings(ctx, plan))
 		}
 		if len(args) == 3 && args[1] == "download-prefix" {
-			return a.SaveNetworkPreferences(ctx, downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: args[2]})
+			return a.SaveNetworkPreferences(ctx, download.Config{Method: download.MethodAccelerated, Prefix: args[2]})
 		}
 		if len(args) == 2 && args[1] == "show" {
 			return output(a.GetRuntimeSettings(ctx))

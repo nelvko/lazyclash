@@ -9,10 +9,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func startFailedInlineLookup(t *testing.T, b *fakeBackend, width int) Model {
@@ -37,7 +39,7 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var routes []string
-			b := &fakeBackend{checkUpdate: func(_ context.Context, _ mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+			b := &fakeBackend{checkUpdate: func(_ context.Context, _ mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 				routes = append(routes, cfg.Normalized().Method)
 				return app.CoreUpdateCheck{}, errors.New(tc.detail)
 			}}
@@ -57,7 +59,7 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 				m, cmd = activateWizard(m, "save-network")
 				m, cmd = update(m, inlineOperationMsg(t, cmd))
 				m, _ = update(m, inlineOperationMsg(t, cmd))
-				if len(routes) != 2 || routes[1] != downloadnet.MethodProxy || m.focus != "setup.resolve" || m.inlineCanInstall() {
+				if len(routes) != 2 || routes[1] != download.MethodProxy || m.focus != "setup.resolve" || m.inlineCanInstall() {
 					t.Fatalf("failed recheck on new route: routes=%v, focus=%q", routes, m.focus)
 				}
 			}
@@ -104,10 +106,10 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	var routes []string
 	b := &fakeBackend{
-		prefs: app.Preferences{Network: downloadnet.Config{Method: downloadnet.MethodDirect}},
-		checkUpdate: func(_ context.Context, channel mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+		prefs: app.Preferences{Network: download.Config{Method: download.MethodDirect}},
+		checkUpdate: func(_ context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 			routes = append(routes, cfg.Method)
-			if cfg.Method == downloadnet.MethodDirect {
+			if cfg.Method == download.MethodDirect {
 				return app.CoreUpdateCheck{}, errors.New("direct connection unavailable")
 			}
 			return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: channel}, nil
@@ -148,7 +150,7 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 		t.Fatal("saving the new route did not start a read-only check")
 	}
 	m, _ = update(m, inlineOperationMsg(t, cmd))
-	if len(routes) != 2 || routes[0] != downloadnet.MethodDirect || routes[1] != downloadnet.MethodProxy || !m.inlineCanInstall() || m.busy {
+	if len(routes) != 2 || routes[0] != download.MethodDirect || routes[1] != download.MethodProxy || !m.inlineCanInstall() || m.busy {
 		t.Fatalf("unexpected query routes %v or install readiness after recovery", routes)
 	}
 }
@@ -157,7 +159,7 @@ func TestInlineSuccessfulVersionRetryKeepsFocusOnAvailableControl(t *testing.T) 
 	for _, focus := range []string{"setup.resolve", "setup.version"} {
 		t.Run(focus, func(t *testing.T) {
 			checks := 0
-			b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+			b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error) {
 				checks++
 				if checks == 1 {
 					return app.CoreUpdateCheck{}, errors.New("version unavailable")
@@ -231,11 +233,11 @@ func TestPendingInstallLookupShowsStatusAndKeepsLocalOptionAvailable(t *testing.
 
 func TestSpecificInstallVersionIsIndependentOfLatestLookup(t *testing.T) {
 	var tags []string
-	b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+	b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error) {
 		return app.CoreUpdateCheck{}, errors.New("unreachable")
-	}, resolve: func(_ context.Context, tag string, _ downloadnet.Config) (mihomo.Release, error) {
+	}, resolve: func(_ context.Context, tag string, _ download.Config) (release.Info, error) {
 		tags = append(tags, tag)
-		return mihomo.Release{}, errors.New("unknown tag")
+		return release.Info{}, errors.New("unknown tag")
 	}}
 	m := startFailedInlineLookup(t, b, 120)
 	m, query := click(m, findTarget(t, m, "setup.resolve"))
@@ -292,23 +294,23 @@ func TestInlineInstallRetriesOnlyFailedStep(t *testing.T) {
 			}
 			r := testRelease()
 			b := &fakeBackend{}
-			b.checkUpdate = func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+			b.checkUpdate = func(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error) {
 				return app.CoreUpdateCheck{LatestVersion: r.Version}, record("check")
 			}
-			b.resolve = func(_ context.Context, tag string, _ downloadnet.Config) (mihomo.Release, error) {
+			b.resolve = func(_ context.Context, tag string, _ download.Config) (release.Info, error) {
 				if tag != r.Version {
 					t.Fatalf("resolved %q, want pinned %q", tag, r.Version)
 				}
 				return r, record("resolve")
 			}
-			b.prepare = func(_ context.Context, release mihomo.Release, path string, _ bool) (app.InstallPlan, error) {
+			b.prepare = func(_ context.Context, release release.Info, path string, _ bool) (app.InstallPlan, error) {
 				if tc.local && path != "/tmp/mihomo" || !tc.local && release != r {
 					t.Fatalf("lost the selected source: %+v, %q", release, path)
 				}
 				return app.InstallPlan{Operation: "install", Release: r, Local: path}, record("prepare")
 			}
-			b.install = func(_ context.Context, p app.InstallPlan, cfg downloadnet.Config, _ func(mihomo.Progress)) (app.InstallResult, error) {
-				if tc.changeRoute && slices.Contains(calls, "install") && cfg.Method != downloadnet.MethodProxy {
+			b.install = func(_ context.Context, p app.InstallPlan, cfg download.Config, _ func(download.Progress)) (app.InstallResult, error) {
+				if tc.changeRoute && slices.Contains(calls, "install") && cfg.Method != download.MethodProxy {
 					t.Fatalf("retry used stale route %q", cfg.Method)
 				}
 				err := record("install")
@@ -336,7 +338,7 @@ func TestInlineInstallRetriesOnlyFailedStep(t *testing.T) {
 			}
 			if tc.changeRoute {
 				m.inlineInstallActivate("setup.job-route")
-				m.wizard.draft = downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "http://localhost:3128"}
+				m.wizard.draft = download.Config{Method: download.MethodProxy, ProxyURL: "http://localhost:3128"}
 				m, cmd = activateWizard(m, "save-network")
 				m, _ = update(m, inlineOperationMsg(t, cmd))
 				if m.busy || m.wizard.step != stepResult || m.wizard.failedKind != "install" {
@@ -361,7 +363,7 @@ func TestInstallRetryRechecksChangedPlanBeforeReplacement(t *testing.T) {
 	m.wizard.plan = app.InstallPlan{Release: m.wizard.release, Operation: "install"}
 	m.wizard.step, m.focus = stepInstalling, "content"
 	updated := onboardingDefaultSnapshot()
-	b.prepare = func(_ context.Context, release mihomo.Release, _ string, _ bool) (app.InstallPlan, error) {
+	b.prepare = func(_ context.Context, release release.Info, _ string, _ bool) (app.InstallPlan, error) {
 		if release != testRelease() {
 			t.Fatalf("preflight lost the selected release: %+v", release)
 		}

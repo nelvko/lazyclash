@@ -1,4 +1,4 @@
-package downloadnet
+package download
 
 import (
 	"net/url"

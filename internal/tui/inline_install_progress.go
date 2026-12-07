@@ -10,14 +10,15 @@ import (
 	"charm.land/bubbles/v2/progress"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
 const stalledTransfer = 10 * time.Second
 
 type installFile struct {
-	mihomo.Progress
+	download.Progress
 	sampling, lastData time.Time
 	baseBytes          int64
 	etaSeconds         float64
@@ -80,7 +81,7 @@ func (s installTransfers) file(name string) installFile {
 }
 
 // GEO workers may report progress while the UI renders an earlier snapshot.
-func (s installTransfers) observe(p mihomo.Progress, now time.Time) installTransfers {
+func (s installTransfers) observe(p download.Progress, now time.Time) installTransfers {
 	switch p.Stage {
 	case "geodata":
 		s.geoStarted, s.archiveComplete = true, true
@@ -163,25 +164,25 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 	done := w.step == stepResult
 	outcome := f.FileStatus
 	if core && w.err == "" && (w.coreInstalled() || w.transfers.archiveComplete && !local) {
-		outcome = mihomo.FileComplete
+		outcome = download.FileComplete
 	}
 	if geo := w.result.GeoData; !core && done && geo != nil {
 		final := geo.FileStatus(name)
 		switch {
 		case final != "":
 			outcome = final
-		case geo.Cancelled && (outcome == "" || outcome == mihomo.FileStaged || outcome == mihomo.FileComplete):
-			outcome = mihomo.FileCancelled
-		case outcome == mihomo.FileStaged || outcome == mihomo.FileComplete:
+		case geo.Cancelled && (outcome == "" || outcome == download.FileStaged || outcome == download.FileComplete):
+			outcome = download.FileCancelled
+		case outcome == download.FileStaged || outcome == download.FileComplete:
 			// Transfer finished, but publication did not confirm this asset.
 			row.state = m.tr("dashboard.setup.transferNotReady")
 			return row
 		}
 	}
 	switch outcome {
-	case mihomo.FileStaged, mihomo.FileComplete:
+	case download.FileStaged, download.FileComplete:
 		row.fraction = 1
-		if outcome == mihomo.FileComplete {
+		if outcome == download.FileComplete {
 			row.state, row.stateColor, row.ready = "✓", success, true
 		} else {
 			row.state = m.tr("dashboard.setup.transferStaged")
@@ -190,16 +191,16 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 			row.size = m.wizardByteSize(max(total, f.Downloaded))
 		}
 		return row
-	case mihomo.FileFailed, mihomo.FileTimedOut:
+	case download.FileFailed, download.FileTimedOut:
 		row.state, row.stateColor = m.tr("dashboard.setup.transferFailed"), errorColor
-		if f.FileStatus == mihomo.FileTimedOut {
+		if f.FileStatus == download.FileTimedOut {
 			row.detail, row.detailColor = m.tr("dashboard.setup.transferTimeout"), errorColor
 		}
 		return row
-	case mihomo.FileSkipped:
+	case download.FileSkipped:
 		row.state = m.tr("dashboard.setup.transferSkipped")
 		return row
-	case mihomo.FileCancelled:
+	case download.FileCancelled:
 		row.state, row.meterColor = m.tr("dashboard.setup.transferCancelled"), disabled
 		return row
 	}

@@ -10,13 +10,14 @@ import (
 	"regexp"
 	"runtime"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 // DefaultService is overridden at link time only by the competing system instance in scope tests.
@@ -47,11 +48,11 @@ type App struct {
 	CheckPorts          func(controller string, mixedPort int) error
 	ProbeProxy          func(context.Context, int) error
 	ProbeUDP            func(int, []int) bool
-	Resolve             func(context.Context, string, downloadnet.Config) (mihomo.Release, error)
-	QueryLatest         func(context.Context, mihomo.Channel, downloadnet.Config) (string, error)
-	DownloadRelease     func(context.Context, string, mihomo.Release, downloadnet.Config, func(mihomo.Progress)) error
-	DownloadGeo         func(context.Context, string, string, downloadnet.Config, func(mihomo.Progress)) error
-	TestFile            func(context.Context, mihomo.Release, downloadnet.Config) error
+	Resolve             func(context.Context, string, download.Config) (release.Info, error)
+	QueryLatest         func(context.Context, mihomo.Channel, download.Config) (string, error)
+	DownloadRelease     func(context.Context, string, release.Info, download.Config, func(download.Progress)) error
+	DownloadGeo         func(context.Context, string, string, download.Config, func(download.Progress)) error
+	TestFile            func(context.Context, release.Info, download.Config) error
 	DiskSpace           func(string) (uint64, error)
 }
 

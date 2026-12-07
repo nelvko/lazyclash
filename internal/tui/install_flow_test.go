@@ -11,38 +11,40 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func TestInstallUsesSharedStableCheckAndPinsItsVersionWithoutAnotherConfirmation(t *testing.T) {
 	var events []string
-	cfg := downloadnet.Config{Method: "environment"}
+	cfg := download.Config{Method: "environment"}
 	b := &fakeBackend{prefs: app.Preferences{Network: cfg}}
-	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, used downloadnet.Config) (app.CoreUpdateCheck, error) {
+	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, used download.Config) (app.CoreUpdateCheck, error) {
 		events = append(events, "check")
 		if channel != mihomo.ChannelStable || used != cfg {
 			t.Fatal("installation did not reuse the stable update checker and selected network")
 		}
 		return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Status: mihomo.UpdateNotInstalled, Channel: channel, CheckedAt: time.Now()}, ctx.Err()
 	}
-	b.resolve = func(ctx context.Context, selection string, used downloadnet.Config) (mihomo.Release, error) {
+	b.resolve = func(ctx context.Context, selection string, used download.Config) (release.Info, error) {
 		events = append(events, "resolve:"+selection)
 		if selection != "v1.19.33" || used != cfg {
 			t.Fatal("installation looked up mutable latest or changed the selected network")
 		}
 		return testRelease(), ctx.Err()
 	}
-	b.prepare = func(ctx context.Context, release mihomo.Release, local string, reinstall bool) (app.InstallPlan, error) {
+	b.prepare = func(ctx context.Context, release release.Info, local string, reinstall bool) (app.InstallPlan, error) {
 		events = append(events, "prepare")
 		if release.Version != "v1.19.33" || local != "" || reinstall {
 			t.Fatal("preflight changed the selected release")
 		}
 		return app.InstallPlan{Release: release, ActualPath: "/tmp/mihomo", Operation: "install"}, ctx.Err()
 	}
-	b.install = func(ctx context.Context, plan app.InstallPlan, used downloadnet.Config, report func(mihomo.Progress)) (app.InstallResult, error) {
+	b.install = func(ctx context.Context, plan app.InstallPlan, used download.Config, report func(download.Progress)) (app.InstallResult, error) {
 		events = append(events, "install")
 		if plan.Release.Version != "v1.19.33" || used != cfg {
 			t.Fatal("installation lost its fixed release or selected network")
@@ -76,24 +78,24 @@ func TestInstallSpecificAndLocalSourcesNeedOnlyOneInstallAction(t *testing.T) {
 		t.Run(map[bool]string{false: "specific", true: "local"}[local], func(t *testing.T) {
 			checks, resolves, installs := 0, 0, 0
 			b := &fakeBackend{}
-			b.checkUpdate = func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+			b.checkUpdate = func(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error) {
 				checks++
 				return app.CoreUpdateCheck{}, errors.New("not needed for this source")
 			}
-			b.resolve = func(_ context.Context, version string, _ downloadnet.Config) (mihomo.Release, error) {
+			b.resolve = func(_ context.Context, version string, _ download.Config) (release.Info, error) {
 				resolves++
 				if local || version != "v1.19.33" {
 					t.Fatal("source resolved through the wrong path")
 				}
 				return testRelease(), nil
 			}
-			b.prepare = func(_ context.Context, release mihomo.Release, path string, _ bool) (app.InstallPlan, error) {
+			b.prepare = func(_ context.Context, release release.Info, path string, _ bool) (app.InstallPlan, error) {
 				if local && path != "/tmp/local-mihomo" || !local && path != "" {
 					t.Fatal("local executable path changed")
 				}
 				return app.InstallPlan{Release: testRelease(), Local: path, Operation: "install"}, nil
 			}
-			b.install = func(_ context.Context, _ app.InstallPlan, _ downloadnet.Config, _ func(mihomo.Progress)) (app.InstallResult, error) {
+			b.install = func(_ context.Context, _ app.InstallPlan, _ download.Config, _ func(download.Progress)) (app.InstallResult, error) {
 				installs++
 				return app.InstallResult{InstalledVersion: "v1.19.33"}, nil
 			}
@@ -124,12 +126,12 @@ func TestInstallPreflightBlockAndFailureNeverDownload(t *testing.T) {
 	for _, failure := range []string{"blocked", "error"} {
 		t.Run(failure, func(t *testing.T) {
 			installs := 0
-			b := &fakeBackend{prepare: func(context.Context, mihomo.Release, string, bool) (app.InstallPlan, error) {
+			b := &fakeBackend{prepare: func(context.Context, release.Info, string, bool) (app.InstallPlan, error) {
 				if failure == "error" {
 					return app.InstallPlan{}, errors.New("preflight rejected")
 				}
 				return app.InstallPlan{Release: testRelease(), BlockedReason: "service unavailable"}, nil
-			}, install: func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+			}, install: func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error) {
 				installs++
 				return app.InstallResult{}, nil
 			}}
@@ -157,7 +159,7 @@ func TestInstallPendingPreflightCannotContinueAfterLeavingOrEditing(t *testing.T
 	for _, action := range []string{"escape", "network", "edit"} {
 		t.Run(action, func(t *testing.T) {
 			installs := 0
-			b := &fakeBackend{install: func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+			b := &fakeBackend{install: func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error) {
 				installs++
 				return app.InstallResult{}, nil
 			}}
@@ -187,10 +189,10 @@ func TestInstallEmptyVersionFailsAfterOneSharedCheck(t *testing.T) {
 	for _, requested := range []bool{false, true} {
 		t.Run(map[bool]string{false: "initial", true: "explicit"}[requested], func(t *testing.T) {
 			checks, resolves := 0, 0
-			b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+			b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error) {
 				checks++
 				return app.CoreUpdateCheck{Channel: mihomo.ChannelStable, Status: mihomo.UpdateNotInstalled}, nil
-			}, resolve: func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
+			}, resolve: func(context.Context, string, download.Config) (release.Info, error) {
 				resolves++
 				return testRelease(), nil
 			}}
@@ -215,13 +217,13 @@ func TestDownloadSaveDuringResolveOrPreflightKeepsVersionWithoutResumingInstall(
 	for _, stage := range []string{"resolve", "prepare"} {
 		t.Run(stage, func(t *testing.T) {
 			checks, resolves, installs := 0, 0, 0
-			b := &fakeBackend{checkUpdate: func(_ context.Context, _ mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+			b := &fakeBackend{checkUpdate: func(_ context.Context, _ mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 				checks++
 				return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateNotInstalled, CheckedAt: time.Now()}, nil
-			}, resolve: func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
+			}, resolve: func(context.Context, string, download.Config) (release.Info, error) {
 				resolves++
 				return testRelease(), nil
-			}, install: func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+			}, install: func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error) {
 				installs++
 				return app.InstallResult{}, nil
 			}}
@@ -234,10 +236,10 @@ func TestDownloadSaveDuringResolveOrPreflightKeepsVersionWithoutResumingInstall(
 			}
 			late := actionCmd(t, cmd)()
 			m, _ = activateWizard(m, "network")
-			m.wizard.draft = downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "http://localhost:3128"}
+			m.wizard.draft = download.Config{Method: download.MethodProxy, ProxyURL: "http://localhost:3128"}
 			m, save := activateWizard(m, "save-network")
 			m, _ = update(m, actionCmd(t, save)())
-			if m.wizard.networkOpen || m.busy || m.wizard.installRequested || m.wizard.cfg.Method != downloadnet.MethodProxy || m.wizard.updateCheck.LatestVersion != "v1.19.33" {
+			if m.wizard.networkOpen || m.busy || m.wizard.installRequested || m.wizard.cfg.Method != download.MethodProxy || m.wizard.updateCheck.LatestVersion != "v1.19.33" {
 				t.Fatal("saving replaced the completed version query or retained an earlier install authorization")
 			}
 			m, _ = update(m, late)
@@ -249,7 +251,7 @@ func TestDownloadSaveDuringResolveOrPreflightKeepsVersionWithoutResumingInstall(
 }
 
 func TestInstallRemoteFailureCanSwitchToLocalWithoutRetainingTheError(t *testing.T) {
-	m := ready(&fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+	m := ready(&fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error) {
 		return app.CoreUpdateCheck{}, errors.New("fixture remote unavailable")
 	}})
 	cmd := m.openManagementWizard(false)
@@ -266,10 +268,10 @@ func TestInstallRemoteFailureCanSwitchToLocalWithoutRetainingTheError(t *testing
 func TestInstalledCoreManualReplacementStillReviewsThePlan(t *testing.T) {
 	installs := 0
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "v1.20.0"}}
-	b.prepare = func(ctx context.Context, release mihomo.Release, local string, _ bool) (app.InstallPlan, error) {
+	b.prepare = func(ctx context.Context, release release.Info, local string, _ bool) (app.InstallPlan, error) {
 		return app.InstallPlan{Release: testRelease(), Local: local, ExistingVersion: "v1.20.0", Operation: "update", ActualPath: "/tmp/mihomo"}, ctx.Err()
 	}
-	b.install = func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+	b.install = func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error) {
 		installs++
 		return app.InstallResult{}, nil
 	}
@@ -418,7 +420,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		b.observation.Store(&snap)
 		return nil
 	}
-	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, _ downloadnet.Config) (app.CoreUpdateCheck, error) {
+	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, _ download.Config) (app.CoreUpdateCheck, error) {
 		attempt := checks.Add(1)
 		select {
 		case <-ctx.Done():
@@ -438,20 +440,20 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		}
 		return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: channel, Status: mihomo.UpdateNotInstalled, CheckedAt: time.Now()}, nil
 	}
-	b.resolve = func(ctx context.Context, version string, _ downloadnet.Config) (mihomo.Release, error) {
+	b.resolve = func(ctx context.Context, version string, _ download.Config) (release.Info, error) {
 		if resolves.Add(1) == 1 && scenario == "resolve-retry" {
-			return mihomo.Release{}, errors.New("fixture resolve failed")
+			return release.Info{}, errors.New("fixture resolve failed")
 		}
-		release := testRelease()
+		asset := testRelease()
 		if scenario == "pinned" {
-			release.Version = "v1.19.32"
+			asset.Version = "v1.19.32"
 		}
-		if version != release.Version {
-			return mihomo.Release{}, errors.New("fixture expected the selected version")
+		if version != asset.Version {
+			return release.Info{}, errors.New("fixture expected the selected version")
 		}
-		return release, ctx.Err()
+		return asset, ctx.Err()
 	}
-	b.prepare = func(ctx context.Context, release mihomo.Release, local string, _ bool) (app.InstallPlan, error) {
+	b.prepare = func(ctx context.Context, release release.Info, local string, _ bool) (app.InstallPlan, error) {
 		attempt := prepares.Add(1)
 		if scenario == "local-retry" {
 			if local != "/opt/mihomo" {
@@ -464,7 +466,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		}
 		return app.InstallPlan{Release: release, Local: local, ActualPath: "/tmp/fixture/mihomo", Operation: "install"}, ctx.Err()
 	}
-	b.install = func(ctx context.Context, plan app.InstallPlan, _ downloadnet.Config, progress func(mihomo.Progress)) (app.InstallResult, error) {
+	b.install = func(ctx context.Context, plan app.InstallPlan, _ download.Config, progress func(download.Progress)) (app.InstallResult, error) {
 		attempt := installs.Add(1)
 		installed := onboardingDefaultSnapshot()
 		installed.Version = plan.Release.Version
@@ -476,7 +478,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		if scenario == "restart" && attempt == 2 {
 			received = 1 << 20
 		}
-		progress(mihomo.Progress{Stage: "download", Downloaded: received, Total: 20 << 20, BytesPerSecond: 2 << 20,
+		progress(download.Progress{Stage: "download", Downloaded: received, Total: 20 << 20, BytesPerSecond: 2 << 20,
 			Detail: "Fixture transfer is copying the selected release to the staging directory before verifying the archive checksum."})
 		if scenario != "cancel" {
 			if err := waitForCapture(ctx, "download"); err != nil {
@@ -484,7 +486,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 			}
 			if scenario == "resume" || scenario == "restart" {
 				if attempt == 1 {
-					return app.InstallResult{}, &downloadnet.Error{Kind: "connection", Operation: "download"}
+					return app.InstallResult{}, &download.Error{Kind: "connection", Operation: "download"}
 				}
 				if err := waitForCapture(ctx, "retry"); err != nil {
 					return app.InstallResult{}, err
@@ -492,26 +494,26 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 			}
 			if scenario == "phases" {
 				for _, stage := range []string{"extract", "verify", "deploy"} {
-					progress(mihomo.Progress{Stage: stage})
+					progress(download.Progress{Stage: stage})
 					if err := waitForCapture(ctx, stage); err != nil {
 						return app.InstallResult{}, err
 					}
 				}
 			} else {
-				progress(mihomo.Progress{Stage: "deploy", Detail: "Validating configuration and committing the staged installation"})
+				progress(download.Progress{Stage: "deploy", Detail: "Validating configuration and committing the staged installation"})
 			}
-			progress(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 3 << 20, Total: 4 << 20, BytesPerSecond: 1 << 20})
+			progress(download.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 3 << 20, Total: 4 << 20, BytesPerSecond: 1 << 20})
 			if scenario == "geo-cancel" {
-				progress(mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", Downloaded: 728 << 10, Total: 16 << 20, BytesPerSecond: 1 << 20})
-				progress(mihomo.Progress{Stage: "geodata", Detail: "ASN.mmdb", Downloaded: 712 << 10, Total: 9 << 20, BytesPerSecond: 1 << 20})
+				progress(download.Progress{Stage: "geodata", Detail: "GeoIP.dat", Downloaded: 728 << 10, Total: 16 << 20, BytesPerSecond: 1 << 20})
+				progress(download.Progress{Stage: "geodata", Detail: "ASN.mmdb", Downloaded: 712 << 10, Total: 9 << 20, BytesPerSecond: 1 << 20})
 			}
-			progress(mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 2 << 20, Total: 8 << 20, BytesPerSecond: 1 << 20})
+			progress(download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 2 << 20, Total: 8 << 20, BytesPerSecond: 1 << 20})
 			if scenario == "slow-stall" {
 				if err := waitForCapture(ctx, "sample"); err != nil {
 					return app.InstallResult{}, err
 				}
-				progress(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 4 << 20, Total: 4 << 20, FileStatus: mihomo.FileStaged})
-				site := mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 2 << 20, Total: 8 << 20, BytesPerSecond: 16 << 10}
+				progress(download.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 4 << 20, Total: 4 << 20, FileStatus: download.FileStaged})
+				site := download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 2 << 20, Total: 8 << 20, BytesPerSecond: 16 << 10}
 				ticker := time.NewTicker(time.Second)
 				defer ticker.Stop()
 				for range 4 {
@@ -538,10 +540,10 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 				}
 				geo.Cancelled = true
 			} else {
-				var staged []mihomo.Progress
+				var staged []download.Progress
 				finish := func(name string) {
 					if scenario == "partial" && name == "GeoSite.dat" {
-						progress(mihomo.Progress{Stage: "geodata", Detail: name, Downloaded: 2 << 20, Total: 8 << 20, FileStatus: mihomo.FileTimedOut})
+						progress(download.Progress{Stage: "geodata", Detail: name, Downloaded: 2 << 20, Total: 8 << 20, FileStatus: download.FileTimedOut})
 						geo.Failed = append(geo.Failed, name)
 						return
 					}
@@ -549,7 +551,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 					if name == "GeoSite.dat" {
 						size = 8 << 20
 					}
-					file := mihomo.Progress{Stage: "geodata", Detail: name, Downloaded: size, Total: size, FileStatus: mihomo.FileStaged}
+					file := download.Progress{Stage: "geodata", Detail: name, Downloaded: size, Total: size, FileStatus: download.FileStaged}
 					staged = append(staged, file)
 					progress(file)
 				}
@@ -559,7 +561,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 						finish(name)
 					} else {
 						remaining = append(remaining, name)
-						progress(mihomo.Progress{Stage: "geodata", Detail: name, Downloaded: 2 << 20, Total: 4 << 20, BytesPerSecond: 1 << 20})
+						progress(download.Progress{Stage: "geodata", Detail: name, Downloaded: 2 << 20, Total: 4 << 20, BytesPerSecond: 1 << 20})
 					}
 				}
 				if scenario == "success" || scenario == "partial" {
@@ -577,10 +579,10 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 				}
 				for _, file := range staged {
 					if scenario == "publish-fail" {
-						file.FileStatus = mihomo.FileFailed
+						file.FileStatus = download.FileFailed
 						geo.Failed = append(geo.Failed, file.Detail)
 					} else {
-						file.FileStatus = mihomo.FileComplete
+						file.FileStatus = download.FileComplete
 						geo.Prepared = append(geo.Prepared, file.Detail)
 					}
 					progress(file)

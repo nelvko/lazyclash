@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
 
 func buildOptions(base string) BuildOptions {
@@ -56,14 +58,14 @@ func TestGeoDefaultsFillOnlyMissingProfileFields(t *testing.T) {
 		t.Fatal("missing cold-start mode, incomplete URL resolution or lost custom source")
 	}
 	for _, kind := range []string{"mmdb", "geoip", "asn"} {
-		if urls[kind] != DefaultGeoURLs()[kind] {
+		if urls[kind] != geodata.DefaultURLs()[kind] {
 			t.Fatalf("unexpected %s source", kind)
 		}
 	}
 	opts.Overrides = []byte("set: {geodata-mode: true, geox-url: {mmdb: https://rules.invalid/override}}")
 	cfg = builtConfig(t, opts)
 	urls = cfg["geox-url"].(map[string]any)
-	if cfg["geodata-mode"] != true || urls["mmdb"] != "https://rules.invalid/override" || urls["geosite"] != DefaultGeoURLs()["geosite"] {
+	if cfg["geodata-mode"] != true || urls["mmdb"] != "https://rules.invalid/override" || urls["geosite"] != geodata.DefaultURLs()["geosite"] {
 		t.Fatal("defaults did not follow the profile override")
 	}
 }

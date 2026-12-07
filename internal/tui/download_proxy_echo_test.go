@@ -7,15 +7,16 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
-func openDownloadProxyEditor(t *testing.T, saved downloadnet.Config) (Model, *[]downloadnet.Config) {
+func openDownloadProxyEditor(t *testing.T, saved download.Config) (Model, *[]download.Config) {
 	t.Helper()
-	var writes []downloadnet.Config
+	var writes []download.Config
 	b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: app.Preferences{Network: saved}}
-	b.save = func(_ context.Context, cfg downloadnet.Config) error {
+	b.save = func(_ context.Context, cfg download.Config) error {
 		writes = append(writes, cfg)
 		return nil
 	}
@@ -46,7 +47,7 @@ func checkDownloadProxyFrame(t *testing.T, m Model, want string) {
 }
 
 func TestDownloadProxyDisplaysCompleteURLWhileTyping(t *testing.T) {
-	m, writes := openDownloadProxyEditor(t, downloadnet.Config{})
+	m, writes := openDownloadProxyEditor(t, download.Config{})
 	const address = "socks5://user:7QZ@host.test:1080"
 	for i, char := range address {
 		m, _ = update(m, key(string(char)))
@@ -64,7 +65,7 @@ func TestDownloadProxyDisplaysCompleteURLWhileTyping(t *testing.T) {
 
 func TestDownloadProxyCanEditSavedAddressAndReplaceCredentialDraft(t *testing.T) {
 	const before = "http://proxy.invalid:4555"
-	m, writes := openDownloadProxyEditor(t, downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: before})
+	m, writes := openDownloadProxyEditor(t, download.Config{Method: download.MethodProxy, ProxyURL: before})
 	if !strings.Contains(visibleDownloadProxyInput(t, m), before) {
 		t.Fatal("the saved ordinary address was unreadable before the first edit")
 	}
@@ -108,7 +109,7 @@ func TestDownloadProxyCanEditSavedAddressAndReplaceCredentialDraft(t *testing.T)
 
 func TestDownloadProxyClearAndCancelRestoreReadableSavedValue(t *testing.T) {
 	const saved = "http://localhost:4555"
-	m, writes := openDownloadProxyEditor(t, downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: saved})
+	m, writes := openDownloadProxyEditor(t, download.Config{Method: download.MethodProxy, ProxyURL: saved})
 	m, _ = click(m, findTarget(t, m, "proxy-url.clear"))
 	m, _ = update(m, tea.PasteMsg{Content: "socks5://fixture-user:QZ789@proxy.invalid:4555"})
 	checkDownloadProxyFrame(t, m, "QZ789")

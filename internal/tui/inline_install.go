@@ -10,9 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -149,7 +150,7 @@ func (m *Model) handleInlineWizardResult(v wizardMsg) tea.Cmd {
 	if !m.wizard.inline || v.kind == "save-network" {
 		return cmd
 	}
-	var transport *downloadnet.Error
+	var transport *download.Error
 	if v.kind == "install" && m.wizard.failedStage == "download" && v.refreshError == nil &&
 		errors.As(v.err, &transport) && !diagnostic.RequiresAttention(v.err) && !m.wizard.cancelling {
 		m.wizard.err = m.tr("dashboard.setup.packageInterrupted")

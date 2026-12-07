@@ -10,10 +10,12 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 type wizardStep string
@@ -49,7 +51,7 @@ type wizardState struct {
 	startError                     string
 	open, networkOpen, inline      bool
 	step                           wizardStep
-	cfg, draft                     downloadnet.Config
+	cfg, draft                     download.Config
 	focus                          string
 	controls                       []string
 	scroll                         int
@@ -58,10 +60,10 @@ type wizardState struct {
 	installRequested               bool
 	installCancelled               bool // Show the acknowledged cancellation on the inline setup form.
 	version, local, prefix, proxy  textinput.Model
-	release                        mihomo.Release
+	release                        release.Info
 	plan                           app.InstallPlan
 	result                         app.InstallResult
-	progress                       mihomo.Progress
+	progress                       download.Progress
 	transfers                      installTransfers
 	logs                           []string
 	details, cancelling            bool
@@ -71,9 +73,9 @@ type wizardState struct {
 	resumeVersionCheck             bool
 	previewURL, testDetails        bool
 	versionTest, fileTest          checkState
-	testRelease                    mihomo.Release
+	testRelease                    release.Info
 	testPending                    int
-	cachedRelease                  mihomo.Release
+	cachedRelease                  release.Info
 	cachedSelection                string
 }
 
@@ -88,7 +90,7 @@ func newWizard() wizardState {
 	}
 	return wizardState{
 		step: stepCore, focus: "continue",
-		cfg:     downloadnet.Config{Method: downloadnet.MethodDirect},
+		cfg:     download.Config{Method: download.MethodDirect},
 		version: input("v1.19.33"), local: input("/absolute/path/to/mihomo"),
 		prefix: input(""), proxy: input("socks5://127.0.0.1:1080"),
 	}
@@ -150,7 +152,7 @@ func (m *Model) resolveVersion(operation ...notificationOperation) tea.Cmd {
 	backend := m.backend
 	m.wizard.err = ""
 	m.wizard.failedKind = ""
-	m.wizard.release = mihomo.Release{}
+	m.wizard.release = release.Info{}
 	m.wizard.plan = app.InstallPlan{}
 	m.message = m.tr("wizard.version.querying")
 	return tea.Batch(func() tea.Msg {
@@ -202,7 +204,7 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 	m.wizard.cancelling = false
 	m.wizard.err = ""
 	m.wizard.failedStage = ""
-	m.wizard.progress = mihomo.Progress{Stage: "deploy", Detail: "Rechecking installation requirements"}
+	m.wizard.progress = download.Progress{Stage: "deploy", Detail: "Rechecking installation requirements"}
 	m.wizard.transfers = m.wizard.transfers.start(plan, time.Now())
 	m.wizard.logs = nil
 	m.wizard.scroll = 0
@@ -225,7 +227,7 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 		}
 		updates <- latest
 	}
-	report := func(p mihomo.Progress) {
+	report := func(p download.Progress) {
 		latestMu.Lock()
 		defer latestMu.Unlock()
 		latest.progress = p
@@ -516,7 +518,7 @@ func (m *Model) updateWizardInput(msg tea.Msg) tea.Cmd {
 			if m.busy {
 				m.abortLookup()
 			}
-			w.release = mihomo.Release{}
+			w.release = release.Info{}
 			w.plan = app.InstallPlan{}
 			w.err, w.failedKind = "", ""
 		}
@@ -622,7 +624,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		w.installRequested = false
 		w.localMode = !w.localMode
 		w.err, w.failedKind = "", ""
-		w.release = mihomo.Release{}
+		w.release = release.Info{}
 		w.plan = app.InstallPlan{}
 		if w.localMode {
 			w.focus = "local"
@@ -641,9 +643,9 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		}
 		w.specific = !w.specific
 		w.installRequested = false
-		w.cachedRelease = mihomo.Release{}
+		w.cachedRelease = release.Info{}
 		w.cachedSelection = ""
-		w.release = mihomo.Release{}
+		w.release = release.Info{}
 		w.plan = app.InstallPlan{}
 		w.err, w.failedKind = "", ""
 		if w.specific {
@@ -740,7 +742,7 @@ func (m *Model) openManagementWizard(local bool) tea.Cmd {
 	m.wizard.specific = false
 	m.wizard.reinstall = false
 	m.wizard.installRequested = false
-	m.wizard.release = mihomo.Release{}
+	m.wizard.release = release.Info{}
 	m.wizard.plan = app.InstallPlan{}
 	m.wizard.directUpdate = false
 	m.wizard.updateMode, m.wizard.upgrading = false, false

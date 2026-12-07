@@ -11,8 +11,9 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
 
 type GeoPreparation struct {
@@ -24,18 +25,18 @@ type GeoPreparation struct {
 
 // FileStatus reports the final published outcome for a requested filename.
 // Preparation can preserve an existing valid database under a Mihomo alias.
-func (p GeoPreparation) FileStatus(name string) mihomo.FileStatus {
+func (p GeoPreparation) FileStatus(name string) download.FileStatus {
 	kind := geoFileKind(name)
 	matches := func(actual string) bool {
 		return actual == name || kind != "" && geoFileKind(actual) == kind
 	}
 	switch {
 	case slices.ContainsFunc(p.Failed, matches):
-		return mihomo.FileFailed
+		return download.FileFailed
 	case slices.ContainsFunc(p.Prepared, matches), slices.ContainsFunc(p.Present, matches):
-		return mihomo.FileComplete
+		return download.FileComplete
 	case slices.ContainsFunc(p.Skipped, matches):
-		return mihomo.FileSkipped
+		return download.FileSkipped
 	}
 	return ""
 }
@@ -61,7 +62,7 @@ func (p *GeoPreparation) setWarning(err error) {
 // PrepareDefaultGeo fills missing official assets only for a stopped instance.
 // It uses the same transaction as profile changes, so a new service cannot
 // observe a partial replacement or consume a file validated under another URL.
-func (a *App) PrepareDefaultGeo(ctx context.Context, cfg downloadnet.Config, progress func(mihomo.Progress)) (GeoPreparation, error) {
+func (a *App) PrepareDefaultGeo(ctx context.Context, cfg download.Config, progress func(download.Progress)) (GeoPreparation, error) {
 	var result GeoPreparation
 	err := a.locked(ctx, func() error {
 		var err error
@@ -74,7 +75,7 @@ func (a *App) PrepareDefaultGeo(ctx context.Context, cfg downloadnet.Config, pro
 
 // DefaultGeoFiles lists the optional first-install transfers in display order.
 func DefaultGeoFiles() []string {
-	geoSeedFiles := mihomo.DefaultGeoAssets()
+	geoSeedFiles := geodata.Defaults()
 	names := make([]string, 0, len(geoSeedFiles))
 	for _, asset := range geoSeedFiles {
 		names = append(names, asset.Filename)
@@ -88,13 +89,13 @@ type geoSeedResult struct {
 	skipped bool
 	err     error
 	hash    string
-	file    mihomo.Progress
+	file    download.Progress
 }
 
-func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Config, progress func(mihomo.Progress)) (GeoPreparation, error) {
+func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg download.Config, progress func(download.Progress)) (GeoPreparation, error) {
 	var result GeoPreparation
 	if progress != nil {
-		progress(mihomo.Progress{Stage: "geodata"})
+		progress(download.Progress{Stage: "geodata"})
 	}
 	if err := ctx.Err(); err != nil {
 		return result, err
@@ -138,26 +139,26 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Confi
 	// Download workers never write into the live runtime. Keep the existing
 	// caller progress contract (including CLI writers) single-threaded.
 	var progressMu sync.Mutex
-	report := func(p mihomo.Progress) {
+	report := func(p download.Progress) {
 		if progress != nil {
 			progressMu.Lock()
 			defer progressMu.Unlock()
 			progress(p)
 		}
 	}
-	geoSeedFiles := mihomo.DefaultGeoAssets()
+	geoSeedFiles := geodata.Defaults()
 	outcomes := make([]geoSeedResult, len(geoSeedFiles))
 	var workers sync.WaitGroup
 	for i, asset := range geoSeedFiles {
-		file := mihomo.Progress{Stage: "geodata", Detail: asset.Filename}
+		file := download.Progress{Stage: "geodata", Detail: asset.Filename}
 		if sources[asset.Kind] != defaults[asset.Kind] {
 			outcomes[i].skipped = true
-			file.FileStatus = mihomo.FileSkipped
+			file.FileStatus = download.FileSkipped
 			report(file)
 			continue
 		}
 		workers.Go(func() {
-			observe := func(p mihomo.Progress) {
+			observe := func(p download.Progress) {
 				file.Downloaded, file.Total, file.BytesPerSecond = p.Downloaded, p.Total, p.BytesPerSecond
 				report(file)
 			}
@@ -165,18 +166,18 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Confi
 			if outcome.err == nil && !outcome.present {
 				outcome.hash, outcome.err = fileDigest(filepath.Join(stage, outcome.name))
 			}
-			var transport *downloadnet.Error
+			var transport *download.Error
 			switch {
 			case errors.Is(outcome.err, context.Canceled):
-				file.FileStatus = mihomo.FileCancelled
+				file.FileStatus = download.FileCancelled
 			case errors.Is(outcome.err, context.DeadlineExceeded), errors.As(outcome.err, &transport) && transport.Kind == "timeout":
-				file.FileStatus = mihomo.FileTimedOut
+				file.FileStatus = download.FileTimedOut
 			case outcome.err != nil:
-				file.FileStatus = mihomo.FileFailed
+				file.FileStatus = download.FileFailed
 			case outcome.present:
-				file.FileStatus = mihomo.FileComplete
+				file.FileStatus = download.FileComplete
 			default:
-				file.FileStatus = mihomo.FileStaged
+				file.FileStatus = download.FileStaged
 			}
 			file.BytesPerSecond = 0
 			outcome.file = file
@@ -218,9 +219,9 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Confi
 		publishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		err := a.publishPreparedGeo(publishCtx, current, m, config, status, c)
-		final := mihomo.FileComplete
+		final := download.FileComplete
 		if err != nil {
-			final = mihomo.FileFailed
+			final = download.FileFailed
 			result.Failed = append(result.Failed, completed...)
 			slices.Sort(result.Failed)
 			// Preserve the transaction diagnostic ahead of individual transfer errors.
@@ -229,7 +230,7 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Confi
 			result.Prepared = completed
 		}
 		for _, outcome := range outcomes {
-			if outcome.file.FileStatus == mihomo.FileStaged {
+			if outcome.file.FileStatus == download.FileStaged {
 				outcome.file.FileStatus = final
 				report(outcome.file)
 			}
@@ -240,7 +241,7 @@ func (a *App) prepareDefaultGeoLocked(ctx context.Context, cfg downloadnet.Confi
 
 // Mihomo selects the first recognized alias in directory order. If an earlier
 // alias is broken, promote a later valid one and discard the obsolete aliases.
-func (a *App) stageGeoSeed(ctx context.Context, kind, canonical, live, stage string, before map[string]string, trusted bool, cfg downloadnet.Config, progress func(mihomo.Progress)) geoSeedResult {
+func (a *App) stageGeoSeed(ctx context.Context, kind, canonical, live, stage string, before map[string]string, trusted bool, cfg download.Config, progress func(download.Progress)) geoSeedResult {
 	if trusted {
 		var names []string
 		for name := range before {
@@ -250,7 +251,7 @@ func (a *App) stageGeoSeed(ctx context.Context, kind, canonical, live, stage str
 		}
 		slices.Sort(names)
 		for i, name := range names {
-			if err := mihomo.ValidateDefaultGeo(ctx, kind, filepath.Join(live, name)); err == nil {
+			if err := geodata.Validate(ctx, kind, filepath.Join(live, name)); err == nil {
 				if i == 0 {
 					return geoSeedResult{name: name, present: true}
 				}
@@ -263,7 +264,7 @@ func (a *App) stageGeoSeed(ctx context.Context, kind, canonical, live, stage str
 	}
 	download := a.DownloadGeo
 	if download == nil {
-		download = mihomo.DownloadDefaultGeo
+		download = geodata.Download
 	}
 	return geoSeedResult{name: canonical, err: download(ctx, kind, filepath.Join(stage, canonical), cfg, progress)}
 }

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -157,7 +157,7 @@ func TestUnsupportedLocalPreflightNeverExecutesBinary(t *testing.T) {
 	a.Service = nil
 	a.PlatformError = errors.New("unprivileged Linux service required")
 	a.Version = func(context.Context, string) (string, error) { t.Fatal("unauthorized binary executed"); return "", nil }
-	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{}, "/some/local/binary", false)
+	plan, err := a.PrepareInstall(t.Context(), release.Info{}, "/some/local/binary", false)
 	if err != nil || plan.BlockedReason == "" {
 		t.Fatalf("missing platform block: %+v %v", plan, err)
 	}

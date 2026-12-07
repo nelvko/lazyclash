@@ -13,9 +13,10 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -115,7 +116,7 @@ func themeSample(name string) Model {
 		case "installing", "disabled":
 			m.wizard.step, m.wizard.focus = stepInstalling, "cancel"
 			m.wizard.plan.Release = testRelease()
-			m.wizard.progress = mihomo.Progress{Stage: "download", Downloaded: 9 << 20, Total: 16 << 20, BytesPerSecond: 2 << 20, Detail: "Downloading the selected release asset"}
+			m.wizard.progress = download.Progress{Stage: "download", Downloaded: 9 << 20, Total: 16 << 20, BytesPerSecond: 2 << 20, Detail: "Downloading the selected release asset"}
 			m.busy, m.job = true, "install"
 			if name == "disabled" {
 				m.wizard.cancelling = true

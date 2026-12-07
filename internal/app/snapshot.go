@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
@@ -74,7 +75,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 	err := a.locked(ctx, func() error {
 		out.Capabilities = a.serviceCapabilities()
 		if out.Capabilities.Runtime.Supported {
-			out.ReleaseDownloadDiagnostic = mihomo.CheckReleaseArchitecture(runtime.GOARCH)
+			out.ReleaseDownloadDiagnostic = release.CheckArchitecture(runtime.GOARCH)
 		}
 		prefs, _, err := a.loadPreferencesLocked()
 		if err != nil {

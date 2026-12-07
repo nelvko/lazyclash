@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -32,7 +32,7 @@ func settingsCore(o dashboardOptions, width int) dashboardBlock {
 	tr, s := o.Locale.T, o.Snapshot
 	title := tr("settings.core")
 	download := settingsRow{
-		label: tr("settings.downloadSettings"), value: tr("wizard.method." + cmp.Or(o.DownloadMethod, downloadnet.MethodDirect)),
+		label: tr("settings.downloadSettings"), value: tr("wizard.method." + cmp.Or(o.DownloadMethod, download.MethodDirect)),
 		control: settingsLink, rightAlign: true,
 		actions: []overviewControlButton{{id: "network", label: settingsDetailChevron, enabled: !o.Busy}},
 	}

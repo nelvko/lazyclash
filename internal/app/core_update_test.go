@@ -17,8 +17,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -38,7 +39,7 @@ func updateFixture(t *testing.T, installed string) (*App, *fakeService) {
 		}
 		return installed, nil
 	}
-	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (string, error) {
+	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (string, error) {
 		return "v1.20.0", ctx.Err()
 	}
 	if err := installTestRelease(t.Context(), a, installed, ""); err != nil {
@@ -60,7 +61,7 @@ func updateFixture(t *testing.T, installed string) (*App, *fakeService) {
 
 func checkedUpgrade(t *testing.T, a *App) CoreUpdateCheck {
 	t.Helper()
-	check, err := a.CheckUpdate(t.Context(), "", downloadnet.Config{})
+	check, err := a.CheckUpdate(t.Context(), "", download.Config{})
 	if err != nil || check.Status != mihomo.UpdateAvailable || check.LatestVersion != "v1.20.0" {
 		t.Fatalf("check=%+v error=%v", check, err)
 	}
@@ -125,19 +126,19 @@ func TestCheckUpdateComparesInstalledExecutableWithLatestVersion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a, svc := updateFixture(t, tc.installed)
 			calls := 0
-			a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (string, error) {
+			a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (string, error) {
 				calls++
 				if channel != tc.channel {
 					t.Fatalf("queried channel=%q want=%q", channel, tc.channel)
 				}
 				return tc.latest, ctx.Err()
 			}
-			a.DownloadRelease = func(context.Context, string, mihomo.Release, downloadnet.Config, func(mihomo.Progress)) error {
+			a.DownloadRelease = func(context.Context, string, release.Info, download.Config, func(download.Progress)) error {
 				t.Fatal("checking downloaded an executable")
 				return nil
 			}
 			before := updateTree(t, a.Home)
-			check, err := a.CheckUpdate(t.Context(), "", downloadnet.Config{})
+			check, err := a.CheckUpdate(t.Context(), "", download.Config{})
 			if err != nil || check.Status != tc.status || check.Channel != tc.channel || check.InstalledVersion != tc.installed || check.LatestVersion != tc.latest || check.CheckedAt.IsZero() || calls != 1 {
 				t.Fatalf("check=%+v error=%v calls=%d", check, err, calls)
 			}
@@ -151,13 +152,13 @@ func TestCheckUpdateComparesInstalledExecutableWithLatestVersion(t *testing.T) {
 func TestCheckUpdateAbsentHomeDoesNotCreateLockOrInstallation(t *testing.T) {
 	a, svc := coreFixture(t)
 	a.Home = filepath.Join(t.TempDir(), "not-created")
-	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (string, error) {
+	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (string, error) {
 		if channel != mihomo.ChannelStable {
 			t.Fatalf("default channel=%q", channel)
 		}
 		return "v1.20.0", ctx.Err()
 	}
-	check, err := a.CheckUpdate(t.Context(), "", downloadnet.Config{})
+	check, err := a.CheckUpdate(t.Context(), "", download.Config{})
 	if err != nil || check.Status != mihomo.UpdateNotInstalled || check.LatestVersion != "v1.20.0" || check.InstalledVersion != "" {
 		t.Fatalf("check=%+v error=%v", check, err)
 	}
@@ -171,7 +172,7 @@ func TestCheckUpdateUnreadableVersionCannotReportCurrent(t *testing.T) {
 	a, svc := updateFixture(t, "v1.19.33")
 	a.Version = func(context.Context, string) (string, error) { return "", errors.New("version probe failed") }
 	before := updateTree(t, a.Home)
-	check, err := a.CheckUpdate(t.Context(), mihomo.ChannelStable, downloadnet.Config{})
+	check, err := a.CheckUpdate(t.Context(), mihomo.ChannelStable, download.Config{})
 	if err != nil || check.Status != mihomo.UpdateUnavailable || check.InstalledError == "" || check.LatestVersion != "v1.20.0" {
 		t.Fatalf("check=%+v error=%v", check, err)
 	}
@@ -182,11 +183,11 @@ func TestCheckUpdateUnreadableVersionCannotReportCurrent(t *testing.T) {
 
 func TestCheckUpdateUnknownChannelDoesNotAssumeStable(t *testing.T) {
 	a, _ := updateFixture(t, "custom-development-build")
-	a.QueryLatest = func(context.Context, mihomo.Channel, downloadnet.Config) (string, error) {
+	a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) {
 		t.Fatal("unknown local channel triggered a stable query")
 		return "", nil
 	}
-	check, err := a.CheckUpdate(t.Context(), "", downloadnet.Config{})
+	check, err := a.CheckUpdate(t.Context(), "", download.Config{})
 	if err != nil || check.Status != mihomo.UpdateIncomparable || check.Channel != mihomo.ChannelUnknown {
 		t.Fatalf("check=%+v error=%v", check, err)
 	}
@@ -197,9 +198,9 @@ func TestCheckUpdateNetworkFailureAndPendingRecoveryRemainReadOnly(t *testing.T)
 	journal := filepath.Join(a.Home, "core-pending.json")
 	write(t, journal, []byte("interrupted transaction requiring manual recovery"))
 	networkErr := errors.New("official version query failed")
-	a.QueryLatest = func(context.Context, mihomo.Channel, downloadnet.Config) (string, error) { return "", networkErr }
+	a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) { return "", networkErr }
 	before := updateTree(t, a.Home)
-	check, err := a.CheckUpdate(t.Context(), "", downloadnet.Config{})
+	check, err := a.CheckUpdate(t.Context(), "", download.Config{})
 	if err == nil || check.Status == mihomo.UpdateCurrent || check.Status == mihomo.UpdateAvailable {
 		t.Fatalf("network or pending state reported success: check=%+v error=%v", check, err)
 	}
@@ -213,7 +214,7 @@ func TestCheckUpdateReportsPendingProfileEditWithoutRecovery(t *testing.T) {
 	path := filepath.Join(a.Home, profileEditJournalName)
 	write(t, path, []byte("interrupted profile edit"))
 	before := updateTree(t, a.Home)
-	check, err := a.CheckUpdate(t.Context(), "", downloadnet.Config{})
+	check, err := a.CheckUpdate(t.Context(), "", download.Config{})
 	if err != nil || check.Status != mihomo.UpdateUnavailable || check.InstalledVersion != "" {
 		t.Fatalf("pending profile edit omitted from read-only version check: %+v, %v", check, err)
 	}
@@ -226,19 +227,19 @@ func TestCheckUpdateReportsPendingProfileEditWithoutRecovery(t *testing.T) {
 func TestUpgradeCorePinsReviewedVersionAndPreservesStoppedState(t *testing.T) {
 	a, svc := updateFixture(t, "v1.19.33")
 	check := checkedUpgrade(t, a)
-	a.QueryLatest = func(context.Context, mihomo.Channel, downloadnet.Config) (string, error) {
+	a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) {
 		t.Fatal("upgrade queried mutable latest instead of the reviewed target")
 		return "", nil
 	}
-	a.Resolve = func(ctx context.Context, selection string, cfg downloadnet.Config) (mihomo.Release, error) {
+	a.Resolve = func(ctx context.Context, selection string, cfg download.Config) (release.Info, error) {
 		if selection != check.LatestVersion {
 			t.Fatalf("resolved selection=%q want=%q", selection, check.LatestVersion)
 		}
-		return mihomo.Release{Version: selection, Asset: "fixture.gz", Size: 128}, ctx.Err()
+		return release.Info{Version: selection, Asset: "fixture.gz", Size: 128}, ctx.Err()
 	}
 	bin, config, _ := a.paths()
 	beforeConfig := read(t, config)
-	result, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil)
+	result, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil)
 	if err != nil || result.InstalledVersion != "v1.20.0" || result.PreviousVersion != "v1.19.33" || result.Restarted {
 		t.Fatalf("result=%+v error=%v", result, err)
 	}
@@ -259,12 +260,12 @@ func TestUpgradeCoreRunningServiceRestartsAfterAtomicPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer oldProcess.Close()
-	download := a.DownloadRelease
-	a.DownloadRelease = func(ctx context.Context, dest string, release mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
+	downloadFixture := a.DownloadRelease
+	a.DownloadRelease = func(ctx context.Context, dest string, release release.Info, cfg download.Config, progress func(download.Progress)) error {
 		if !svc.active || len(svc.actions) != 0 || !bytes.Equal(read(t, bin), beforeBin) {
 			t.Fatal("service stopped or binary changed before download completed")
 		}
-		return download(ctx, dest, release, cfg, progress)
+		return downloadFixture(ctx, dest, release, cfg, progress)
 	}
 	svc.actionHook = func(ctx context.Context, action string) error {
 		if action == "restart" && string(read(t, bin)) != "version:v1.20.0" {
@@ -272,7 +273,7 @@ func TestUpgradeCoreRunningServiceRestartsAfterAtomicPublication(t *testing.T) {
 		}
 		return ctx.Err()
 	}
-	result, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil)
+	result, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil)
 	if err != nil || !result.Restarted || !svc.active {
 		t.Fatalf("result=%+v error=%v active=%v", result, err, svc.active)
 	}
@@ -308,7 +309,7 @@ func TestUpgradeCoreFailuresBeforePublicationPreserveFilesAndProcess(t *testing.
 			defer cancel()
 			switch failure {
 			case "download", "cancel-download":
-				a.DownloadRelease = func(ctx context.Context, dest string, release mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
+				a.DownloadRelease = func(ctx context.Context, dest string, release release.Info, cfg download.Config, progress func(download.Progress)) error {
 					if err := os.WriteFile(dest, []byte("partial"), 0700); err != nil {
 						return err
 					}
@@ -319,7 +320,7 @@ func TestUpgradeCoreFailuresBeforePublicationPreserveFilesAndProcess(t *testing.
 					return io.ErrUnexpectedEOF
 				}
 			case "wrong-version":
-				a.DownloadRelease = func(ctx context.Context, dest string, release mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
+				a.DownloadRelease = func(ctx context.Context, dest string, release release.Info, cfg download.Config, progress func(download.Progress)) error {
 					return os.WriteFile(dest, []byte("version:v1.0.0"), 0700)
 				}
 			case "configuration":
@@ -327,11 +328,11 @@ func TestUpgradeCoreFailuresBeforePublicationPreserveFilesAndProcess(t *testing.
 					return errors.New("new core rejected existing configuration")
 				}
 			case "release-version":
-				a.Resolve = func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
-					return mihomo.Release{Version: "v1.21.0", Size: 128}, nil
+				a.Resolve = func(context.Context, string, download.Config) (release.Info, error) {
+					return release.Info{Version: "v1.21.0", Size: 128}, nil
 				}
 			}
-			if _, err := a.UpgradeCore(ctx, check, downloadnet.Config{}, nil); err == nil {
+			if _, err := a.UpgradeCore(ctx, check, download.Config{}, nil); err == nil {
 				t.Fatal("failed upgrade succeeded")
 			}
 			afterManifest, afterGeneration, err := a.load()
@@ -373,7 +374,7 @@ func TestUpgradeCoreRestartFailureRestoresBinaryGenerationAndRunningState(t *tes
 		}
 		return ctx.Err()
 	}
-	_, err = a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil)
+	_, err = a.UpgradeCore(t.Context(), check, download.Config{}, nil)
 	if err == nil || !strings.Contains(err.Error(), newStartFailed.Error()) || starts < 2 {
 		t.Fatalf("error=%v starts=%d actions=%v", err, starts, svc.actions)
 	}
@@ -400,7 +401,7 @@ func TestUpgradeCoreCancellationAfterPublicationStillRestoresRunningState(t *tes
 		}
 		return actionCtx.Err()
 	}
-	if _, err := a.UpgradeCore(ctx, check, downloadnet.Config{}, nil); !errors.Is(err, context.Canceled) {
+	if _, err := a.UpgradeCore(ctx, check, download.Config{}, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation cause lost: %v", err)
 	}
 	if !svc.active || !bytes.Equal(beforeBin, read(t, bin)) {
@@ -432,7 +433,7 @@ func TestUpgradeCoreFailedReadinessRollsBackEvenWhenRestartJobSucceeded(t *testi
 	a.Service = &upgradeReadinessService{fakeService: svc, bin: bin}
 	check := checkedUpgrade(t, a)
 	beforeBin := read(t, bin)
-	_, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil)
+	_, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "service failed") {
 		t.Fatalf("failed service readiness was accepted: %v", err)
 	}
@@ -451,7 +452,7 @@ func TestUpgradeCoreWrongRunningVersionRollsBack(t *testing.T) {
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"version":"v1.19.33","meta":true}`)), Header: make(http.Header), Request: r}, nil
 	})}
-	if _, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil); err == nil {
+	if _, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil); err == nil {
 		t.Fatal("wrong running version was accepted as a successful upgrade")
 	}
 	if !svc.active || !bytes.Equal(beforeBin, read(t, bin)) {
@@ -542,7 +543,7 @@ func TestUpgradeCoreRecoveryFailurePreservesJournalAndReportsBothFailures(t *tes
 		}
 		return errors.New("old restart also failed")
 	}
-	_, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil)
+	_, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "new restart failed") || !strings.Contains(err.Error(), "old restart also failed") {
 		t.Fatalf("missing original or recovery cause: %v", err)
 	}
@@ -587,12 +588,12 @@ func TestUpgradeCoreRejectsUnreviewedEditedAndStaleChecks(t *testing.T) {
 			case "other-home":
 				a, svc = updateFixture(t, "v1.19.33")
 			}
-			a.DownloadRelease = func(context.Context, string, mihomo.Release, downloadnet.Config, func(mihomo.Progress)) error {
+			a.DownloadRelease = func(context.Context, string, release.Info, download.Config, func(download.Progress)) error {
 				t.Fatal("invalid check downloaded a core")
 				return nil
 			}
 			before := updateTree(t, a.Home)
-			if _, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil); err == nil {
+			if _, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil); err == nil {
 				t.Fatal("invalid check authorized an upgrade")
 			}
 			if !reflect.DeepEqual(before, updateTree(t, a.Home)) || len(svc.actions) != 0 {
@@ -610,12 +611,12 @@ func TestUpgradeCoreCannotDowngradeOrOrderAlphaHashes(t *testing.T) {
 	} {
 		t.Run(tc.installed, func(t *testing.T) {
 			a, svc := updateFixture(t, tc.installed)
-			a.QueryLatest = func(context.Context, mihomo.Channel, downloadnet.Config) (string, error) { return tc.latest, nil }
-			check, err := a.CheckUpdate(t.Context(), "", downloadnet.Config{})
+			a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) { return tc.latest, nil }
+			check, err := a.CheckUpdate(t.Context(), "", download.Config{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil); err == nil {
+			if _, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil); err == nil {
 				t.Fatalf("unsafe upgrade accepted: %+v", check)
 			}
 			if len(svc.actions) != 0 {
@@ -629,10 +630,10 @@ func TestConcurrentUpgradeRequestsPublishOneReviewedTarget(t *testing.T) {
 	a, svc := updateFixture(t, "v1.19.33")
 	check := checkedUpgrade(t, a)
 	var downloads atomic.Int32
-	download := a.DownloadRelease
-	a.DownloadRelease = func(ctx context.Context, dest string, release mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
+	downloadFixture := a.DownloadRelease
+	a.DownloadRelease = func(ctx context.Context, dest string, release release.Info, cfg download.Config, progress func(download.Progress)) error {
 		downloads.Add(1)
-		return download(ctx, dest, release, cfg, progress)
+		return downloadFixture(ctx, dest, release, cfg, progress)
 	}
 	start := make(chan struct{})
 	results := make(chan error, 2)
@@ -640,7 +641,7 @@ func TestConcurrentUpgradeRequestsPublishOneReviewedTarget(t *testing.T) {
 	for range 2 {
 		workers.Go(func() {
 			<-start
-			_, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil)
+			_, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil)
 			results <- err
 		})
 	}
@@ -686,12 +687,12 @@ func TestUpgradeCoreRejectsActiveServiceAgainstSavedStopIntent(t *testing.T) {
 			// saved Stop or lead to rollback violating that Stop later.
 			svc.active = true
 			check := checkedUpgrade(t, a)
-			a.DownloadRelease = func(context.Context, string, mihomo.Release, downloadnet.Config, func(mihomo.Progress)) error {
+			a.DownloadRelease = func(context.Context, string, release.Info, download.Config, func(download.Progress)) error {
 				t.Fatal("upgrade downloaded before resolving the saved stop intent")
 				return nil
 			}
 			before := updateTree(t, a.Home)
-			if _, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil); err == nil {
+			if _, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil); err == nil {
 				t.Fatal("upgrade accepted an active unit against saved stop intent")
 			}
 			if !reflect.DeepEqual(before, updateTree(t, a.Home)) || len(svc.actions) != 0 || !svc.active {
@@ -751,7 +752,7 @@ func TestUpgradeRollbackResetsOwnedStartLimitBeforeRestartingOldCore(t *testing.
 	a.Service = startLimited
 	check := checkedUpgrade(t, a)
 	beforeBin := read(t, bin)
-	_, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil)
+	_, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "new core hit systemd start limit") {
 		t.Fatalf("upgrade failure not reported: %v", err)
 	}
@@ -769,7 +770,7 @@ func TestUpgradeRollbackResetFailurePreservesRecoveryMaterials(t *testing.T) {
 	a.Service = startLimited
 	check := checkedUpgrade(t, a)
 	beforeBin := read(t, bin)
-	_, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil)
+	_, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "new core hit systemd start limit") || !strings.Contains(err.Error(), "owned unit reset failed") {
 		t.Fatalf("missing original or reset failure: %v", err)
 	}
@@ -805,9 +806,9 @@ func TestUpgradeCoreRejectsExternalServiceStateChangeDuringStaging(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			download := a.DownloadRelease
-			a.DownloadRelease = func(ctx context.Context, dest string, release mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
-				if err := download(ctx, dest, release, cfg, progress); err != nil {
+			downloadFixture := a.DownloadRelease
+			a.DownloadRelease = func(ctx context.Context, dest string, release release.Info, cfg download.Config, progress func(download.Progress)) error {
+				if err := downloadFixture(ctx, dest, release, cfg, progress); err != nil {
 					return err
 				}
 				// Simulate a direct systemctl action outside the app's namespace
@@ -815,7 +816,7 @@ func TestUpgradeCoreRejectsExternalServiceStateChangeDuringStaging(t *testing.T)
 				svc.active = !active
 				return nil
 			}
-			if _, err := a.UpgradeCore(t.Context(), check, downloadnet.Config{}, nil); err == nil {
+			if _, err := a.UpgradeCore(t.Context(), check, download.Config{}, nil); err == nil {
 				t.Fatal("upgrade continued after external service state changed")
 			}
 			_, generation, err := a.load()

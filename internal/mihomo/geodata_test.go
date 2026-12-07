@@ -3,6 +3,8 @@ package mihomo
 import (
 	"maps"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
 
 func TestGeoSourcesRespectPartialOverridesAndCredentials(t *testing.T) {
@@ -18,7 +20,7 @@ func TestGeoSourcesRespectPartialOverridesAndCredentials(t *testing.T) {
 		}
 		return result
 	}
-	if !maps.Equal(defaults, sources("geox-url: {mmdb: "+DefaultGeoURLs()["mmdb"]+"}")) {
+	if !maps.Equal(defaults, sources("geox-url: {mmdb: "+geodata.DefaultURLs()["mmdb"]+"}")) {
 		t.Fatal("explicit official source should be reusable")
 	}
 	a := sources("geox-url: {geosite: 'https://example.invalid/private?key=a'}")

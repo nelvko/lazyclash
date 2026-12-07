@@ -5,20 +5,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
+
 	"golang.org/x/sys/unix"
+
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/store"
 )
 
 type InstallPlan struct {
-	Release           mihomo.Release
+	Release           release.Info
 	Local             string
 	ActualPath        string
 	Backend           string
@@ -47,36 +50,36 @@ type InstallResult struct {
 	GeoData          *GeoPreparation `json:",omitempty"`
 }
 
-func (a *App) ResolveRelease(ctx context.Context, selection string, cfg downloadnet.Config) (mihomo.Release, error) {
+func (a *App) ResolveRelease(ctx context.Context, selection string, cfg download.Config) (release.Info, error) {
 	if selection == "" {
 		selection = "latest"
 	}
 	if a.Resolve != nil {
 		return a.Resolve(ctx, selection, cfg)
 	}
-	return mihomo.Resolve(ctx, selection, cfg)
+	return (release.Resolver{}).Resolve(ctx, selection, cfg)
 }
 
-func (a *App) TestReleaseFile(ctx context.Context, release mihomo.Release, cfg downloadnet.Config) error {
+func (a *App) TestReleaseFile(ctx context.Context, asset release.Info, cfg download.Config) error {
 	if a.TestFile != nil {
-		return a.TestFile(ctx, release, cfg)
+		return a.TestFile(ctx, asset, cfg)
 	}
-	return mihomo.TestFile(ctx, release, cfg)
+	return (release.Resolver{}).TestFile(ctx, asset, cfg)
 }
 
-func (a *App) PrepareInstall(ctx context.Context, release mihomo.Release, local string, reinstall bool) (InstallPlan, error) {
+func (a *App) PrepareInstall(ctx context.Context, asset release.Info, local string, reinstall bool) (InstallPlan, error) {
 	var plan InstallPlan
 	err := a.locked(ctx, func() error {
 		var err error
-		plan, err = a.prepareInstallLocked(ctx, release, local, reinstall)
+		plan, err = a.prepareInstallLocked(ctx, asset, local, reinstall)
 		return err
 	})
 	return plan, err
 }
 
-func (a *App) prepareInstallLocked(ctx context.Context, release mihomo.Release, local string, reinstall bool) (InstallPlan, error) {
+func (a *App) prepareInstallLocked(ctx context.Context, asset release.Info, local string, reinstall bool) (InstallPlan, error) {
 	bin, config, data := a.paths()
-	p := InstallPlan{Release: release, Local: local, ActualPath: bin, Backend: a.backendName(), Operation: "install", reinstall: reinstall}
+	p := InstallPlan{Release: asset, Local: local, ActualPath: bin, Backend: a.backendName(), Operation: "install", reinstall: reinstall}
 	// A local version probe executes that file. Never do this before checking
 	// that the application has an authorized runtime (in particular as root).
 	if err := a.requireService(); err != nil && local != "" {
@@ -99,7 +102,7 @@ func (a *App) prepareInstallLocked(ctx context.Context, release mihomo.Release, 
 		if err != nil {
 			return p, err
 		}
-		p.Release = mihomo.Release{Version: version, Asset: filepath.Base(local), Size: info.Size(), Platform: runtime.GOOS + "/" + runtime.GOARCH}
+		p.Release = release.Info{Version: version, Asset: filepath.Base(local), Size: info.Size(), Platform: runtime.GOOS + "/" + runtime.GOARCH}
 		p.localSHA, err = fileDigest(local)
 		if err != nil {
 			return p, err
@@ -179,7 +182,7 @@ func (a *App) prepareInstallLocked(ctx context.Context, release mihomo.Release, 
 		} else if local == "" {
 			// HTTP servers may omit the archive's total length. Reserve the
 			// download limit rather than assuming an unknown archive is empty.
-			need += mihomo.MaxArchiveSize
+			need += release.MaxArchiveSize
 		}
 		if p.FreeBytes < need {
 			block(diagnostic.New("diagnostic.install.diskSpace", "insufficient free disk space for staging and recovery"))
@@ -222,7 +225,7 @@ func planSeal(p InstallPlan) string {
 
 // InstallCore never stops or restarts a running service. A plan is an immutable
 // review result; it is checked again under the same lock used for publication.
-func (a *App) InstallCore(ctx context.Context, plan InstallPlan, cfg downloadnet.Config, progress func(mihomo.Progress)) (InstallResult, error) {
+func (a *App) InstallCore(ctx context.Context, plan InstallPlan, cfg download.Config, progress func(download.Progress)) (InstallResult, error) {
 	var result InstallResult
 	err := a.locked(ctx, func() error {
 		if plan.seal == "" || plan.seal != planSeal(plan) {
@@ -249,7 +252,7 @@ func (a *App) InstallCore(ctx context.Context, plan InstallPlan, cfg downloadnet
 			preparation.setWarning(prepErr)
 			result.GeoData = &preparation
 			if progress != nil {
-				progress(mihomo.Progress{Stage: "done", Detail: "Mihomo binary installation complete"})
+				progress(download.Progress{Stage: "done", Detail: "Mihomo binary installation complete"})
 			}
 		}
 		return err
@@ -258,7 +261,7 @@ func (a *App) InstallCore(ctx context.Context, plan InstallPlan, cfg downloadnet
 }
 
 // installCoreLocked shares staging and validation between installation and upgrade.
-func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg downloadnet.Config, progress func(mihomo.Progress), upgrading bool) (InstallResult, error) {
+func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg download.Config, progress func(download.Progress), upgrading bool) (InstallResult, error) {
 	restart := upgrading && fresh.ServiceActive
 	result := InstallResult{InstalledVersion: fresh.Release.Version, RunningVersion: fresh.RunningVersion, Operation: fresh.Operation, ActualPath: fresh.ActualPath, RestartRequired: fresh.ServiceActive && fresh.RunningVersion != fresh.Release.Version}
 	if fresh.Operation == "use existing" {
@@ -266,7 +269,7 @@ func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg down
 	}
 	report := func(stage, detail string) {
 		if progress != nil {
-			progress(mihomo.Progress{Stage: stage, Detail: detail})
+			progress(download.Progress{Stage: stage, Detail: detail})
 		}
 	}
 	if err := a.prepareSystemHome(ctx); err != nil {
@@ -293,7 +296,7 @@ func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg down
 	} else if a.DownloadRelease != nil {
 		err = a.DownloadRelease(ctx, newBin, fresh.Release, cfg, progress)
 	} else {
-		err = mihomo.DownloadReleaseWithPartial(ctx, newBin, partial, fresh.Release, cfg, progress)
+		err = release.Download(ctx, newBin, partial, fresh.Release, cfg, progress)
 	}
 	if err != nil {
 		return result, err
@@ -354,7 +357,7 @@ type coreJournal struct {
 
 // A restarting upgrade keeps its rollback journal until the new process is
 // ready. Ordinary installation retains its existing no-restart contract.
-func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, restart bool, progress func(mihomo.Progress)) (result error) {
+func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, restart bool, progress func(download.Progress)) (result error) {
 	m, old, err := a.load()
 	if err != nil {
 		return err
@@ -429,7 +432,7 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 	defer func() {
 		if !committed {
 			if progress != nil {
-				progress(mihomo.Progress{Stage: "rollback", Detail: "Restoring the previous Mihomo binary and service state"})
+				progress(download.Progress{Stage: "rollback", Detail: "Restoring the previous Mihomo binary and service state"})
 			}
 			c, cancel := cleanupContext()
 			defer cancel()
@@ -450,7 +453,7 @@ func (a *App) replaceCoreLocked(ctx context.Context, newBin, version string, res
 	}
 	if restart {
 		if progress != nil {
-			progress(mihomo.Progress{Stage: "restart", Detail: "Restarting Mihomo and checking the running version, API and proxy listener"})
+			progress(download.Progress{Stage: "restart", Detail: "Restarting Mihomo and checking the running version, API and proxy listener"})
 		}
 		if err := a.restartReady(ctx, m); err != nil {
 			return diagnostic.New("diagnostic.upgrade.restart", "new Mihomo failed to restart; attempting rollback: %w", err)

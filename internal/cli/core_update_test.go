@@ -12,8 +12,9 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func TestCoreCheckCLIIsReadOnlyAndUsesSessionNetworkSettings(t *testing.T) {
@@ -24,14 +25,14 @@ func TestCoreCheckCLIIsReadOnlyAndUsesSessionNetworkSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	queries := 0
-	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (string, error) {
+	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (string, error) {
 		queries++
-		if channel != mihomo.ChannelAlpha || cfg.Method != downloadnet.MethodEnvironment {
+		if channel != mihomo.ChannelAlpha || cfg.Method != download.MethodEnvironment {
 			t.Fatal("check did not use explicit channel/environment proxy")
 		}
 		return "alpha-1234567", ctx.Err()
 	}
-	a.DownloadRelease = func(context.Context, string, mihomo.Release, downloadnet.Config, func(mihomo.Progress)) error {
+	a.DownloadRelease = func(context.Context, string, release.Info, download.Config, func(download.Progress)) error {
 		t.Fatal("version check downloaded a core")
 		return nil
 	}
@@ -74,7 +75,7 @@ func TestCoreCheckCLIReportsNetworkAndPreferenceFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.QueryLatest = func(context.Context, mihomo.Channel, downloadnet.Config) (string, error) {
+	a.QueryLatest = func(context.Context, mihomo.Channel, download.Config) (string, error) {
 		return "", errors.New("fixture query timed out")
 	}
 	for _, corrupted := range []bool{false, true} {
@@ -100,8 +101,8 @@ func TestCoreCheckCLIReportsNetworkAndPreferenceFailures(t *testing.T) {
 
 func TestCoreUpgradeCLIUsesReviewedVersionAndSharedUpdater(t *testing.T) {
 	a, svc := installBackend(t)
-	a.Resolve = func(ctx context.Context, selection string, cfg downloadnet.Config) (mihomo.Release, error) {
-		return mihomo.Release{Version: "v1.20.0"}, ctx.Err()
+	a.Resolve = func(ctx context.Context, selection string, cfg download.Config) (release.Info, error) {
+		return release.Info{Version: "v1.20.0"}, ctx.Err()
 	}
 	install := newInstallCommand(func() *app.App { return a })
 	var setup bytes.Buffer
@@ -110,17 +111,17 @@ func TestCoreUpgradeCLIUsesReviewedVersionAndSharedUpdater(t *testing.T) {
 	if err := install.ExecuteContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (string, error) {
+	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (string, error) {
 		return "v1.21.0", ctx.Err()
 	}
-	a.Resolve = func(ctx context.Context, selection string, cfg downloadnet.Config) (mihomo.Release, error) {
+	a.Resolve = func(ctx context.Context, selection string, cfg download.Config) (release.Info, error) {
 		if selection != "v1.21.0" {
 			t.Fatal("upgrade resolved a moving latest target", selection)
 		}
-		return mihomo.Release{Version: selection}, ctx.Err()
+		return release.Info{Version: selection}, ctx.Err()
 	}
-	a.DownloadRelease = func(ctx context.Context, dest string, release mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
-		progress(mihomo.Progress{Stage: "download", Downloaded: 64, Total: 64, Detail: "fixture download"})
+	a.DownloadRelease = func(ctx context.Context, dest string, release release.Info, cfg download.Config, progress func(download.Progress)) error {
+		progress(download.Progress{Stage: "download", Downloaded: 64, Total: 64, Detail: "fixture download"})
 		return os.WriteFile(dest, []byte("version:"+release.Version), 0700)
 	}
 	a.Version = func(ctx context.Context, path string) (string, error) {

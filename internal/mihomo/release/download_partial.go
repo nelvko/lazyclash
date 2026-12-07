@@ -1,4 +1,4 @@
-package mihomo
+package release
 
 import (
 	"bufio"
@@ -11,9 +11,10 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"golang.org/x/sys/unix"
+
+	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
 // Only the source fingerprint reaches disk. A download route can include
@@ -90,7 +91,7 @@ func releaseResponse(ctx context.Context, client *http.Client, source string, sa
 	get := func(r *http.Request) (*http.Response, error) {
 		resp, err := client.Do(r)
 		if err != nil {
-			return nil, downloadnet.Failure(ctx, "release-file download", err)
+			return nil, download.Failure(ctx, "release-file download", err)
 		}
 		return resp, nil
 	}
@@ -116,7 +117,7 @@ func releaseResponse(ctx context.Context, client *http.Client, source string, sa
 			// Fall back to one unconditional request using the selected route.
 		default:
 			resp.Body.Close()
-			return nil, 0, downloadnet.HTTPError("release-file download", resp.StatusCode)
+			return nil, 0, download.HTTPError("release-file download", resp.StatusCode)
 		}
 		resp.Body.Close()
 	}
@@ -126,7 +127,7 @@ func releaseResponse(ctx context.Context, client *http.Client, source string, sa
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, 0, downloadnet.HTTPError("release-file download", resp.StatusCode)
+		return nil, 0, download.HTTPError("release-file download", resp.StatusCode)
 	}
 	return resp, 0, nil
 }

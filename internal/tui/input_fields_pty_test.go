@@ -13,8 +13,9 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -70,7 +71,7 @@ func inputFieldsScenario(t *testing.T, scenario, language string) (Model, string
 		control: write, refresh: write, deleteProfile: write,
 		add:           func(context.Context, string, string) error { writes.Add(1); return nil },
 		createProfile: func(context.Context, app.ProfileDraft) error { writes.Add(1); return nil },
-		save:          func(context.Context, downloadnet.Config) error { writes.Add(1); return nil },
+		save:          func(context.Context, download.Config) error { writes.Add(1); return nil },
 		applySettings: func(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {
 			writes.Add(1)
 			return app.RuntimeSettingsResult{}, nil

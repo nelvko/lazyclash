@@ -10,10 +10,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func inlineOperationMsg(t *testing.T, cmd tea.Cmd) tea.Msg {
@@ -38,10 +40,10 @@ func TestInlineStartupChecksOnceAndPreservesLateNavigation(t *testing.T) {
 	for _, leaveBefore := range []bool{false, true} {
 		t.Run(fmt.Sprint(leaveBefore), func(t *testing.T) {
 			checks, writes := 0, 0
-			b := &fakeBackend{checkUpdate: func(ctx context.Context, channel mihomo.Channel, _ downloadnet.Config) (app.CoreUpdateCheck, error) {
+			b := &fakeBackend{checkUpdate: func(ctx context.Context, channel mihomo.Channel, _ download.Config) (app.CoreUpdateCheck, error) {
 				checks++
 				return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: channel, CheckedAt: time.Now()}, ctx.Err()
-			}, install: func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+			}, install: func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error) {
 				writes++
 				return app.InstallResult{}, nil
 			}}
@@ -82,7 +84,7 @@ func TestInlineStartupChecksOnceAndPreservesLateNavigation(t *testing.T) {
 
 func TestInlineCheckFailureDisablesInstallAndRetriesInPlace(t *testing.T) {
 	checks := 0
-	b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error) {
+	b := &fakeBackend{checkUpdate: func(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error) {
 		checks++
 		if checks == 1 {
 			return app.CoreUpdateCheck{}, errors.New("version unavailable")
@@ -233,9 +235,9 @@ func TestInlineInstallKeepsResultUntilUserReturnsToOverview(t *testing.T) {
 		}
 		return nil
 	}}
-	b.install = func(_ context.Context, plan app.InstallPlan, _ downloadnet.Config, report func(mihomo.Progress)) (app.InstallResult, error) {
+	b.install = func(_ context.Context, plan app.InstallPlan, _ download.Config, report func(download.Progress)) (app.InstallResult, error) {
 		installs++
-		report(mihomo.Progress{Stage: "download", Downloaded: 5, Total: 10})
+		report(download.Progress{Stage: "download", Downloaded: 5, Total: 10})
 		b.snapshot = onboardingDefaultSnapshot()
 		return app.InstallResult{InstalledVersion: plan.Release.Version}, nil
 	}
@@ -275,7 +277,7 @@ func TestInlineInstallKeepsResultUntilUserReturnsToOverview(t *testing.T) {
 func TestInlineReplacementDefaultsToBackEvenAfterLeavingOverview(t *testing.T) {
 	for _, background := range []bool{false, true} {
 		t.Run(fmt.Sprint("background=", background), func(t *testing.T) {
-			m := ready(&fakeBackend{prepare: func(_ context.Context, r mihomo.Release, _ string, _ bool) (app.InstallPlan, error) {
+			m := ready(&fakeBackend{prepare: func(_ context.Context, r release.Info, _ string, _ bool) (app.InstallPlan, error) {
 				return app.InstallPlan{Release: r, ExistingVersion: "v1.20.0", Operation: "update"}, nil
 			}})
 			m.width, m.height = 120, 32
@@ -463,7 +465,7 @@ func TestInlineCancelWaitsForCleanupAndKeepsNavigation(t *testing.T) {
 	m := ready(&fakeBackend{})
 	ctx := m.newJob("install")
 	m.wizard.step, m.focus = stepInstalling, "setup.cancel"
-	m.wizard.progress = mihomo.Progress{Stage: "download", Downloaded: 10, Total: 100}
+	m.wizard.progress = download.Progress{Stage: "download", Downloaded: 10, Total: 100}
 	m, _ = update(m, special(tea.KeyEscape))
 	if ctx.Err() == nil || !m.busy || !m.wizard.cancelling || !m.inlineInstallVisible() || m.wizard.open {
 		t.Fatal("cancel did not wait for installation cleanup in the inline region")
@@ -499,13 +501,13 @@ func TestInlineInstallCancelRequiresFreshActivation(t *testing.T) {
 func TestDownloadEditorResumesInterruptedVersionQueryWithCommittedRoute(t *testing.T) {
 	for _, save := range []bool{false, true} {
 		t.Run(fmt.Sprintf("save=%v", save), func(t *testing.T) {
-			var checked, written []downloadnet.Config
+			var checked, written []download.Config
 			b := &fakeBackend{
-				checkUpdate: func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+				checkUpdate: func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 					checked = append(checked, cfg)
 					return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: channel}, ctx.Err()
 				},
-				save: func(ctx context.Context, cfg downloadnet.Config) error {
+				save: func(ctx context.Context, cfg download.Config) error {
 					written = append(written, cfg)
 					return ctx.Err()
 				},
@@ -518,7 +520,7 @@ func TestDownloadEditorResumesInterruptedVersionQueryWithCommittedRoute(t *testi
 			m, _ = update(m, key("n"))
 			m, _ = activateWizard(m, "method-proxy")
 			m, _ = update(m, special(tea.KeyTab))
-			proxy := downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "socks5://127.0.0.1:1080"}
+			proxy := download.Config{Method: download.MethodProxy, ProxyURL: "socks5://127.0.0.1:1080"}
 			m, _ = update(m, tea.PasteMsg{Content: proxy.ProxyURL})
 			m, _ = update(m, stale)
 			if !m.wizard.networkOpen || m.busy || m.wizard.updateCheck.LatestVersion != "" {
@@ -556,14 +558,14 @@ func TestInstallerDisplaysAuthenticatedProxyInEditorWithoutSavingCredentials(t *
 	const endpoint = "http://fixture-user:fixture-password@127.0.0.1:3128"
 	probes := 0
 	m := ready(&fakeBackend{
-		checkUpdate: func(_ context.Context, _ mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+		checkUpdate: func(_ context.Context, _ mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 			probes++
-			if cfg.Method != downloadnet.MethodProxy || cfg.ProxyURL != endpoint {
+			if cfg.Method != download.MethodProxy || cfg.ProxyURL != endpoint {
 				t.Fatal("the proxy connection test lost its configured endpoint")
 			}
 			return app.CoreUpdateCheck{}, errors.New("proxy is unavailable")
 		},
-		save: func(context.Context, downloadnet.Config) error {
+		save: func(context.Context, download.Config) error {
 			t.Fatal("authenticated URL reached persistent preferences")
 			return nil
 		},
@@ -587,7 +589,7 @@ func TestInstallerDisplaysAuthenticatedProxyInEditorWithoutSavingCredentials(t *
 		t.Fatal("probe diagnostics repeated the password outside the editor")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.wizard.proxy.Value() != "" || m.wizard.draft.ProxyURL != "" || m.wizard.cfg.Method != downloadnet.MethodDirect {
+	if m.wizard.proxy.Value() != "" || m.wizard.draft.ProxyURL != "" || m.wizard.cfg.Method != download.MethodDirect {
 		t.Fatal("cancel retained the temporary authenticated endpoint")
 	}
 }
@@ -600,14 +602,14 @@ func TestInlineDownloadMethodChangeInvalidatesPendingInstallation(t *testing.T) 
 	if !m.wizard.networkOpen || m.busy || m.wizard.installRequested {
 		t.Fatal("network editor retained an earlier installation authorization")
 	}
-	m.wizard.draft = downloadnet.Config{Method: downloadnet.MethodProxy, ProxyURL: "http://localhost:3128"}
+	m.wizard.draft = download.Config{Method: download.MethodProxy, ProxyURL: "http://localhost:3128"}
 	m, cmd = activateWizard(m, "save-network")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.busy || m.wizard.networkOpen || m.wizard.installRequested || !m.inlineCanInstall() {
 		t.Fatal("saving should return to the available pinned version and wait for an explicit install")
 	}
 	m, _ = update(m, late)
-	if m.busy || m.wizard.step != stepVersion || m.wizard.release.Asset != "" || m.wizard.cfg.Method != downloadnet.MethodProxy {
+	if m.busy || m.wizard.step != stepVersion || m.wizard.release.Asset != "" || m.wizard.cfg.Method != download.MethodProxy {
 		t.Fatal("stale resolution resumed installation after the download method changed")
 	}
 }
@@ -730,7 +732,7 @@ func TestInlineResultRetainsInstalledCoreUntilStartSucceeds(t *testing.T) {
 
 func TestInlineCommittedInstallRemainsAcknowledgableAfterRefreshFailure(t *testing.T) {
 	b := &fakeBackend{}
-	b.install = func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+	b.install = func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error) {
 		return app.InstallResult{InstalledVersion: "v1.19.33"}, nil
 	}
 	m := ready(b)
@@ -831,7 +833,7 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 	for _, saveFails := range []bool{false, true} {
 		t.Run(fmt.Sprintf("saveFails=%v", saveFails), func(t *testing.T) {
 			const saveError = "cannot write test preferences"
-			b := &fakeBackend{save: func(context.Context, downloadnet.Config) error {
+			b := &fakeBackend{save: func(context.Context, download.Config) error {
 				if saveFails {
 					return errors.New(saveError)
 				}
@@ -841,7 +843,7 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 			m.width, m.height = 160, 45
 			now := time.Now()
 			m.wizard.transfers = installTransfers{started: now.Add(-13 * time.Second), stopped: now}
-			m.wizard.transfers = m.wizard.transfers.observe(mihomo.Progress{
+			m.wizard.transfers = m.wizard.transfers.observe(download.Progress{
 				Stage: "download", Downloaded: 5 << 20, Total: 5 << 20,
 			}, now)
 			b.snapshot = onboardingDefaultSnapshot()
@@ -863,7 +865,7 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 				}
 				m, _ = update(m, special(tea.KeyEscape))
 			} else {
-				if m.wizard.networkOpen || m.busy || m.wizard.cfg.Method != downloadnet.MethodProxy {
+				if m.wizard.networkOpen || m.busy || m.wizard.cfg.Method != download.MethodProxy {
 					t.Fatalf("saving download settings launched another job or lost the new method: %s %+v", m.job, m.wizard.cfg)
 				}
 				m, cmd = click(m, findTarget(t, m, "core.checkUpdate"))
@@ -934,7 +936,7 @@ func TestInlinePresentationRetainsSidebarAndFitsTerminal(t *testing.T) {
 					switch state {
 					case "progress":
 						m.busy, m.job, m.wizard.step = true, "install", stepInstalling
-						m.wizard.progress = mihomo.Progress{Stage: "download", Downloaded: 1 << 20, Total: 4 << 20}
+						m.wizard.progress = download.Progress{Stage: "download", Downloaded: 1 << 20, Total: 4 << 20}
 					case "success":
 						m.snapshot = onboardingDefaultSnapshot()
 						m.wizard.step = stepResult

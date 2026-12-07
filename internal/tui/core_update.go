@@ -5,10 +5,12 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 type inlineVersionMsg struct {
@@ -71,7 +73,7 @@ func (m *Model) checkInstallVersion(operation ...notificationOperation) tea.Cmd 
 	}
 	w.updateMode, w.upgrading = false, false
 	w.step, w.focus, w.reveal = stepVersion, "install", true
-	w.release, w.plan = mihomo.Release{}, app.InstallPlan{}
+	w.release, w.plan = release.Info{}, app.InstallPlan{}
 	if w.inline && !w.installRequested {
 		w.updateCheck, w.err, w.failedKind, w.refreshError = app.CoreUpdateCheck{}, "", "", ""
 		ctx, cancel := context.WithCancel(m.ctx)
@@ -100,7 +102,7 @@ func (m *Model) queryCoreVersion(kind string, channel mihomo.Channel, operation 
 	}, m.spinner.Tick)
 }
 
-func readCoreVersion(ctx context.Context, backend Backend, channel mihomo.Channel, cfg downloadnet.Config, kind string) (app.CoreUpdateCheck, error) {
+func readCoreVersion(ctx context.Context, backend Backend, channel mihomo.Channel, cfg download.Config, kind string) (app.CoreUpdateCheck, error) {
 	check, err := backend.CheckUpdate(ctx, channel, cfg)
 	if err == nil && kind == "install-check" && check.LatestVersion == "" {
 		err = diagnostic.New("diagnostic.release.versionChoice", "choose latest or a stable Mihomo version such as v1.19.33")

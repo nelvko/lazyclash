@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/desktopproxy"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func TestDesktopProxyRequiresCredentialFreeListener(t *testing.T) {
@@ -103,11 +103,11 @@ func runLiveDesktopSystemProxy(t *testing.T, binary string, traffic func(*App, i
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := a.PrepareInstall(ctx, mihomo.Release{}, binary, false)
+	plan, err := a.PrepareInstall(ctx, release.Info{}, binary, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = a.InstallCore(ctx, plan, downloadnet.Config{}, nil); err != nil {
+	if _, err = a.InstallCore(ctx, plan, download.Config{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {

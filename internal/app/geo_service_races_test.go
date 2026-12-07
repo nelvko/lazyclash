@@ -8,8 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/testfixture"
 )
@@ -83,7 +82,7 @@ func TestStoppedGeoFencePreservesAnExternalStart(t *testing.T) {
 				}
 				return svc.Inspect(ctx)
 			}}
-			a.DownloadGeo = func(_ context.Context, kind, path string, _ downloadnet.Config, _ func(mihomo.Progress)) error {
+			a.DownloadGeo = func(_ context.Context, kind, path string, _ download.Config, _ func(download.Progress)) error {
 				data := map[string][]byte{"mmdb": testfixture.CountryMMDB(), "geosite": testfixture.GeoSite(),
 					"geoip": testfixture.GeoIP(), "asn": testfixture.ASNMMDB()}
 				return os.WriteFile(path, data[kind], 0600)
@@ -95,7 +94,7 @@ func TestStoppedGeoFencePreservesAnExternalStart(t *testing.T) {
 							t.Fatal("did not interrupt inspection at the durable fence")
 						}
 					}()
-					_, _ = a.PrepareDefaultGeo(t.Context(), downloadnet.Config{}, nil)
+					_, _ = a.PrepareDefaultGeo(t.Context(), download.Config{}, nil)
 				}()
 				if target, err := os.Readlink(current); err != nil || target != geoBarrier(old) {
 					t.Fatalf("missing interrupted fence: %q, %v", target, err)
@@ -106,7 +105,7 @@ func TestStoppedGeoFencePreservesAnExternalStart(t *testing.T) {
 					}
 				}
 			} else {
-				result, err := a.PrepareDefaultGeo(t.Context(), downloadnet.Config{}, nil)
+				result, err := a.PrepareDefaultGeo(t.Context(), download.Config{}, nil)
 				if err == nil || len(result.Prepared) != 0 {
 					t.Fatalf("reported preparation success after external start: %+v", result)
 				}

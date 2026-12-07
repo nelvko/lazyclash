@@ -11,8 +11,9 @@ import (
 	"time"
 
 	"github.com/charmbracelet/colorprofile"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -37,7 +38,7 @@ func TestExportCoreUpdateViews(t *testing.T) {
 			m.wizard.updateMode = true
 			m.wizard.updateCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)}
 			m.wizard.upgradeResult = app.CoreUpgradeResult{PreviousVersion: "v1.19.32", InstalledVersion: "v1.19.33", Restarted: true}
-			m.wizard.progress = mihomo.Progress{Stage: "download", Downloaded: 12 << 20, Total: 20 << 20, BytesPerSecond: 2 << 20, Detail: "Downloading verified release bytes"}
+			m.wizard.progress = download.Progress{Stage: "download", Downloaded: 12 << 20, Total: 20 << 20, BytesPerSecond: 2 << 20, Detail: "Downloading verified release bytes"}
 			for _, step := range []wizardStep{stepUpdate, stepInstalling, stepResult} {
 				m.wizard.step, m.wizard.upgrading = step, step != stepUpdate
 				m.wizard.focus = "upgrade"
@@ -65,7 +66,7 @@ func TestCoreUpdatePTYFixture(t *testing.T) {
 	}
 	var checks, upgrades atomic.Int32
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, HasRun: true, Version: "v1.19.32", Service: service.Status{State: "inactive"}, Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}}}}
-	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 		checks.Add(1)
 		select {
 		case <-ctx.Done():
@@ -74,11 +75,11 @@ func TestCoreUpdatePTYFixture(t *testing.T) {
 		}
 		return app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Now()}, nil
 	}
-	b.upgradeCore = func(ctx context.Context, check app.CoreUpdateCheck, cfg downloadnet.Config, progress func(mihomo.Progress)) (app.CoreUpgradeResult, error) {
+	b.upgradeCore = func(ctx context.Context, check app.CoreUpdateCheck, cfg download.Config, progress func(download.Progress)) (app.CoreUpgradeResult, error) {
 		upgrades.Add(1)
-		progress(mihomo.Progress{Stage: "download", Downloaded: 1024, Total: 4096, Detail: "Fixture transfer; cancellation is safe"})
+		progress(download.Progress{Stage: "download", Downloaded: 1024, Total: 4096, Detail: "Fixture transfer; cancellation is safe"})
 		<-ctx.Done()
-		progress(mihomo.Progress{Stage: "rollback", Detail: "Fixture recovery in progress"})
+		progress(download.Progress{Stage: "rollback", Detail: "Fixture recovery in progress"})
 		time.Sleep(150 * time.Millisecond)
 		return app.CoreUpgradeResult{}, ctx.Err()
 	}

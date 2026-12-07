@@ -1,12 +1,9 @@
-package mihomo
+package release
 
 import (
-	"os"
 	"runtime"
 	"strconv"
 	"strings"
-
-	"golang.org/x/sys/cpu"
 )
 
 // RecommendedVariant names the native build selected before probing release
@@ -16,20 +13,6 @@ func RecommendedVariant() string {
 		return "amd64-v" + strconv.Itoa(nativeAMD64Level())
 	}
 	return runtime.GOARCH
-}
-
-func nativeAMD64Level() int {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		return 1
-	}
-	raw, err := os.ReadFile("/proc/cpuinfo")
-	if err != nil {
-		return 1
-	}
-	// AVX also needs kernel support for saving XMM/YMM state. x/sys/cpu
-	// checks both CPUID and XGETBV, unlike a CPU model or /proc flag alone.
-	avxOS := cpu.X86.HasOSXSAVE && cpu.X86.HasAVX && cpu.X86.HasAVX2
-	return amd64Level(raw, avxOS)
 }
 
 // amd64Level uses the weakest visible CPU. A guest therefore uses the features

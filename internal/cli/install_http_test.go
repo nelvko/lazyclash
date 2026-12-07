@@ -15,6 +15,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
@@ -91,9 +93,9 @@ func TestInstallCLIUsesVersionTextAndReleaseFilesWithoutGitHubAPI(t *testing.T) 
 	}))
 	defer server.Close()
 	a, svc := installBackend(t)
-	a.Resolve = (mihomo.Resolver{Arch: "arm64"}).Resolve
+	a.Resolve = (release.Resolver{Arch: "arm64"}).Resolve
 	a.DownloadRelease = nil // Exercise the instance-scoped downloader used by the TUI and CLI.
-	a.DownloadGeo = mihomo.DownloadDefaultGeo
+	a.DownloadGeo = geodata.Download
 	a.Version = mihomo.BinaryVersion
 	run := func(wantFailure bool, args ...string) string {
 		t.Helper()

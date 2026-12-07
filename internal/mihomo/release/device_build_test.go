@@ -1,4 +1,4 @@
-package mihomo
+package release
 
 import (
 	"strings"

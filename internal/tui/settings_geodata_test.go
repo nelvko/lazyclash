@@ -7,21 +7,20 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
 func TestGeoMaintenanceUsesServiceStateAndSupportsStoppingTheWait(t *testing.T) {
 	for _, running := range []bool{false, true} {
 		b := &fakeBackend{snapshot: settingsTestSnapshot()}
-		network := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://example.invalid/"}
+		network := download.Config{Method: download.MethodAccelerated, Prefix: "https://example.invalid/"}
 		b.prefs.Network = network
 		b.snapshot.Service.Active = running
 		if running {
 			b.snapshot.Service.State = "active"
 		}
 		stops, updates := 0, 0
-		b.prepareGeo = func(_ context.Context, cfg downloadnet.Config, _ func(mihomo.Progress)) (app.GeoPreparation, error) {
+		b.prepareGeo = func(_ context.Context, cfg download.Config, _ func(download.Progress)) (app.GeoPreparation, error) {
 			stops++
 			if cfg != network.Normalized() {
 				t.Fatalf("download method changed: %+v", cfg)

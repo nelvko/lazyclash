@@ -1,4 +1,4 @@
-package mihomo
+package geodata
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
@@ -40,9 +40,9 @@ func TestDownloadDefaultGeoVerifiesBeforePublishing(t *testing.T) {
 			}))
 			defer server.Close()
 			dest := filepath.Join(t.TempDir(), fixture.local)
-			cfg := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL}
-			var last Progress
-			if err := DownloadDefaultGeo(t.Context(), fixture.kind, dest, cfg, func(p Progress) {
+			cfg := download.Config{Method: download.MethodAccelerated, Prefix: server.URL}
+			var last download.Progress
+			if err := Download(t.Context(), fixture.kind, dest, cfg, func(p download.Progress) {
 				if p.Stage != "geodata" || p.Detail != fixture.local {
 					t.Fatalf("unexpected progress: %+v", p)
 				}
@@ -61,7 +61,7 @@ func TestDownloadDefaultGeoVerifiesBeforePublishing(t *testing.T) {
 			if err != nil || !bytes.Equal(data, fixture.data) {
 				t.Fatalf("published bytes: %v", err)
 			}
-			if err := ValidateDefaultGeo(t.Context(), fixture.kind, dest); err != nil {
+			if err := Validate(t.Context(), fixture.kind, dest); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -106,8 +106,8 @@ func TestDownloadDefaultGeoFailureKeepsDestination(t *testing.T) {
 			if err := os.WriteFile(dest, []byte("previous"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			var last Progress
-			err := DownloadDefaultGeo(ctx, "geosite", dest, downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL}, func(p Progress) { last = p })
+			var last download.Progress
+			err := Download(ctx, "geosite", dest, download.Config{Method: download.MethodAccelerated, Prefix: server.URL}, func(p download.Progress) { last = p })
 			if tc.name == "truncated transfer" && (last.Downloaded != 1 || last.Total != int64(len(valid))) {
 				t.Fatalf("lost final interrupted byte count: %+v", last)
 			}
@@ -146,7 +146,7 @@ func TestValidateDefaultGeoRejectsWrongFamilyAndCorruption(t *testing.T) {
 		if err := os.WriteFile(path, tc.raw, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := ValidateDefaultGeo(t.Context(), tc.kind, path); err == nil {
+		if err := Validate(t.Context(), tc.kind, path); err == nil {
 			t.Fatalf("%s accepted wrong, truncated, or unusable database", tc.kind)
 		}
 	}
@@ -186,7 +186,7 @@ func TestGeoMMDBUsesMihomoRecordTypes(t *testing.T) {
 			}
 			raw := bytes.Replace(testfixture.CountryMMDB(), []byte("\x42cn"), []byte(tc.record), 1)
 			raw = bytes.Replace(raw, []byte("\x4bMeta-geoip0"), append(typ, tc.dbType...), 1)
-			if got := ValidGeoMMDB(t.Context(), tc.kind, raw); got != tc.want {
+			if got := ValidMMDB(t.Context(), tc.kind, raw); got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})

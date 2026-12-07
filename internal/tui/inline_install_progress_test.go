@@ -13,10 +13,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
@@ -28,22 +28,22 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 			m.wizard.step = stepInstalling
 			m.wizard.plan = app.InstallPlan{Operation: "install", Release: testRelease()}
 			for _, tc := range []struct {
-				progress           mihomo.Progress
+				progress           download.Progress
 				badge, card, group string
 			}{
-				{mihomo.Progress{Stage: "query"}, "◌ Installing", "· Connecting", "Ready 0/4"},
-				{mihomo.Progress{Stage: "download"}, "◌ Downloading", "· Downloading", "Ready 0/4"},
-				{mihomo.Progress{Stage: "extract"}, "◌ Installing", "· Extracting and checking archive", "Ready 0/4"},
-				{mihomo.Progress{Stage: "done"}, "◌ Installing", "· Installing", "Ready 0/4"},
-				{mihomo.Progress{Stage: "verify"}, "◌ Installing", "· Checking executable", "Ready 0/4"},
-				{mihomo.Progress{Stage: "deploy"}, "◌ Installing", "· Installing", "Ready 0/4"},
-				{mihomo.Progress{Stage: "geodata"}, "○ Stopped", "Installed", "Ready 0/4"},
-				{mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 30, Total: 100}, "○ Stopped", "Installed", "Downloading · Ready 0/4"},
-				{mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: mihomo.FileStaged}, "○ Stopped", "Installed", "Downloading · Ready 0/4"},
-				{mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: mihomo.FileComplete}, "○ Stopped", "Installed", "Downloading · Ready 1/4"},
-				{mihomo.Progress{Stage: "geodata", Detail: "ASN.mmdb", FileStatus: mihomo.FileComplete}, "○ Stopped", "Installed", "Downloading · Ready 2/4"},
-				{mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 100, Total: 100}, "○ Stopped", "Installed", "Ready 2/4"},
-				{mihomo.Progress{Stage: "done"}, "○ Stopped", "Installed", "Ready 2/4"},
+				{download.Progress{Stage: "query"}, "◌ Installing", "· Connecting", "Ready 0/4"},
+				{download.Progress{Stage: "download"}, "◌ Downloading", "· Downloading", "Ready 0/4"},
+				{download.Progress{Stage: "extract"}, "◌ Installing", "· Extracting and checking archive", "Ready 0/4"},
+				{download.Progress{Stage: "done"}, "◌ Installing", "· Installing", "Ready 0/4"},
+				{download.Progress{Stage: "verify"}, "◌ Installing", "· Checking executable", "Ready 0/4"},
+				{download.Progress{Stage: "deploy"}, "◌ Installing", "· Installing", "Ready 0/4"},
+				{download.Progress{Stage: "geodata"}, "○ Stopped", "Installed", "Ready 0/4"},
+				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 30, Total: 100}, "○ Stopped", "Installed", "Downloading · Ready 0/4"},
+				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileStaged}, "○ Stopped", "Installed", "Downloading · Ready 0/4"},
+				{download.Progress{Stage: "geodata", Detail: "GeoIP.dat", FileStatus: download.FileComplete}, "○ Stopped", "Installed", "Downloading · Ready 1/4"},
+				{download.Progress{Stage: "geodata", Detail: "ASN.mmdb", FileStatus: download.FileComplete}, "○ Stopped", "Installed", "Downloading · Ready 2/4"},
+				{download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 100, Total: 100}, "○ Stopped", "Installed", "Ready 2/4"},
+				{download.Progress{Stage: "done"}, "○ Stopped", "Installed", "Ready 2/4"},
 			} {
 				p := tc.progress
 				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, time.Now())}})
@@ -64,7 +64,7 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 			if !strings.Contains(ansi.Strip(body), title) {
 				t.Fatalf("expected observed status beside the title:\n%s", ansi.Strip(body))
 			}
-			local := wizardState{step: stepInstalling, plan: app.InstallPlan{Local: "/tmp/mihomo"}, progress: mihomo.Progress{Stage: "download"}}
+			local := wizardState{step: stepInstalling, plan: app.InstallPlan{Local: "/tmp/mihomo"}, progress: download.Progress{Stage: "download"}}
 			for _, tc := range []struct{ lang, downloading, copying string }{{"en", "Downloading", "Copying core"}, {"zh-Hans", "下载中", "正在复制内核"}} {
 				m.locale = i18n.New(tc.lang)
 				if got := m.inlineInstallPhase(local); got != tc.copying {
@@ -85,12 +85,12 @@ func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
 }
 
 func TestInlineInstallationRetainsOverlappingTransfersWhenUpdatesQueueFills(t *testing.T) {
-	b := &fakeBackend{install: func(_ context.Context, _ app.InstallPlan, _ downloadnet.Config, report func(mihomo.Progress)) (app.InstallResult, error) {
-		report(mihomo.Progress{Stage: "download", Downloaded: 120, Total: 120})
-		report(mihomo.Progress{Stage: "geodata"})
-		report(mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 66, BytesPerSecond: 11})
+	b := &fakeBackend{install: func(_ context.Context, _ app.InstallPlan, _ download.Config, report func(download.Progress)) (app.InstallResult, error) {
+		report(download.Progress{Stage: "download", Downloaded: 120, Total: 120})
+		report(download.Progress{Stage: "geodata"})
+		report(download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 66, BytesPerSecond: 11})
 		for n := int64(1); n <= 80; n++ {
-			report(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: n, Total: 100, BytesPerSecond: 17})
+			report(download.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: n, Total: 100, BytesPerSecond: 17})
 		}
 		return app.InstallResult{InstalledVersion: testRelease().Version}, nil
 	}}
@@ -122,7 +122,7 @@ func TestInlineInstallationRetainsOverlappingTransfersWhenUpdatesQueueFills(t *t
 		}
 	}
 	m, _ = update(m, result)
-	m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: mihomo.Progress{Stage: "download"}}})
+	m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: download.Progress{Stage: "download"}}})
 	if len(m.wizard.transfers.files) != 3 || m.wizard.step != stepResult {
 		t.Fatal("late progress changed the completed install")
 	}
@@ -136,7 +136,7 @@ func TestInlineInstallSlowTransferLosesETAWhileStalledAndResamples(t *testing.T)
 	m := ready(&fakeBackend{})
 	m.wizard.step = stepInstalling
 	t0 := time.Now()
-	file := mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 100, Total: 1000, BytesPerSecond: 10}
+	file := download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 100, Total: 1000, BytesPerSecond: 10}
 	sample := func(at time.Duration, received int64) {
 		file.Downloaded = received
 		m.wizard.transfers = m.wizard.transfers.observe(file, t0.Add(at))
@@ -186,7 +186,7 @@ func TestInstallFileETARemainsVisibleBelowTheSlowThreshold(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.wizard.step = stepInstalling
 	t0 := time.Now()
-	file := mihomo.Progress{Stage: "download", Total: 500, BytesPerSecond: 10}
+	file := download.Progress{Stage: "download", Total: 500, BytesPerSecond: 10}
 	for _, tc := range []struct {
 		sec      int
 		received int64
@@ -215,14 +215,14 @@ func TestInstallRetryElapsedMeasuresOnlyActiveAttempts(t *testing.T) {
 	t0 := time.Now()
 	plan := app.InstallPlan{Release: testRelease()}
 	s := installTransfers{}.start(plan, t0)
-	s = s.observe(mihomo.Progress{Stage: "download", Downloaded: 300, Total: 1000}, t0)
+	s = s.observe(download.Progress{Stage: "download", Downloaded: 300, Total: 1000}, t0)
 	s.retryable, s.stopped = true, t0.Add(8*time.Second)
 	retryAt := t0.Add(9 * time.Minute)
 	if got := s.elapsed(retryAt); got != 8*time.Second {
 		t.Fatalf("result time includes reading the result: %s", got)
 	}
 	for _, offset := range []int64{0, 300} {
-		retry := s.start(plan, retryAt).observe(mihomo.Progress{Stage: "download", Downloaded: offset, Total: 1000}, retryAt)
+		retry := s.start(plan, retryAt).observe(download.Progress{Stage: "download", Downloaded: offset, Total: 1000}, retryAt)
 		if retry.elapsed(retryAt.Add(time.Second)) != 9*time.Second || retry.file("Mihomo").Downloaded != offset || retry.file("Mihomo").BytesPerSecond != 0 {
 			t.Fatalf("retry timing or server offset changed: %+v", retry)
 		}
@@ -249,7 +249,7 @@ func (b *delayedInstallReadback) Snapshot(ctx context.Context) (app.Snapshot, er
 
 func TestCompletedInstallFreezesElapsedTimeBeforeStatusReadback(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		b := &fakeBackend{install: func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+		b := &fakeBackend{install: func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error) {
 			time.Sleep(2 * time.Second)
 			return app.InstallResult{InstalledVersion: testRelease().Version}, nil
 		}}
@@ -284,7 +284,7 @@ func TestCompletedInstallFreezesElapsedTimeBeforeStatusReadback(t *testing.T) {
 func TestInstallTotalTimeRemainsVisibleWhileScrolling(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := &fakeBackend{}
-		b.install = func(_ context.Context, plan app.InstallPlan, _ downloadnet.Config, report func(mihomo.Progress)) (app.InstallResult, error) {
+		b.install = func(_ context.Context, plan app.InstallPlan, _ download.Config, report func(download.Progress)) (app.InstallResult, error) {
 			b.snapshot = onboardingDefaultSnapshot()
 			return app.InstallResult{InstalledVersion: plan.Release.Version, GeoData: &app.GeoPreparation{Prepared: app.DefaultGeoFiles()}}, nil
 		}
@@ -420,7 +420,7 @@ func TestInstallClockFitsTheCardHeading(t *testing.T) {
 			m.locale = i18n.New(tc.lang)
 			m.width, m.height = tc.width, 32
 			m.wizard.step = stepInstalling
-			m.wizard.progress = mihomo.Progress{Stage: "download"}
+			m.wizard.progress = download.Progress{Stage: "download"}
 			m.wizard.transfers.previous = time.Hour + 23*time.Minute + 45*time.Second
 			card := m.inlineInstallCard(m.navigationOptions(), tc.width)
 			line := ansi.Strip(card.lines[tc.row])
@@ -440,10 +440,10 @@ func TestInlineTransferResultsKeepFileOutcomesAndFitAtEveryWidth(t *testing.T) {
 	now := time.Now()
 	w := wizardState{step: stepResult, plan: app.InstallPlan{Operation: "install", Release: testRelease()},
 		result: app.InstallResult{GeoData: &app.GeoPreparation{Prepared: []string{"geoip.metadb"}, Failed: []string{"GeoSite.dat"}}}}
-	w.transfers = w.transfers.observe(mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 120, Total: 120, FileStatus: mihomo.FileComplete}, now)
-	w.transfers = w.transfers.observe(mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 40, Total: 80, FileStatus: mihomo.FileTimedOut}, now)
+	w.transfers = w.transfers.observe(download.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: 120, Total: 120, FileStatus: download.FileComplete}, now)
+	w.transfers = w.transfers.observe(download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: 40, Total: 80, FileStatus: download.FileTimedOut}, now)
 	// The bytes arrived, but this file was not published in the final result.
-	w.transfers = w.transfers.observe(mihomo.Progress{Stage: "geodata", Detail: "GeoIP.dat", Downloaded: 50, Total: 50, FileStatus: mihomo.FileStaged}, now)
+	w.transfers = w.transfers.observe(download.Progress{Stage: "geodata", Detail: "GeoIP.dat", Downloaded: 50, Total: 50, FileStatus: download.FileStaged}, now)
 	if row := m.installTransferRow(w, "GeoSite.dat", now); row.detail != m.tr("dashboard.setup.transferTimeout") {
 		t.Fatalf("file-specific timeout was lost: %+v", row)
 	}
@@ -469,7 +469,7 @@ func TestInlineTransferResultsKeepFileOutcomesAndFitAtEveryWidth(t *testing.T) {
 	}
 	w.step, w.failedStage, w.err = stepResult, "download", "test-interruption"
 	w.result = app.InstallResult{}
-	w.transfers = installTransfers{}.observe(mihomo.Progress{Stage: "download", Downloaded: 25, Total: 60}, now)
+	w.transfers = installTransfers{}.observe(download.Progress{Stage: "download", Downloaded: 25, Total: 60}, now)
 	for _, name := range append([]string{"Mihomo"}, app.DefaultGeoFiles()...) {
 		want := "Not started"
 		if name == "Mihomo" {
@@ -517,13 +517,13 @@ func TestInstallMetersFollowReferenceGrid(t *testing.T) {
 	t0 := time.Unix(100, 0)
 	now := t0.Add(8 * time.Second)
 	w := wizardState{step: stepInstalling, plan: app.InstallPlan{Operation: "install"}}
-	w.transfers = w.transfers.observe(mihomo.Progress{Stage: "download", Downloaded: 8 * mib, Total: 8 * mib}, t0)
-	file := mihomo.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: mib, Total: 8 * mib}
+	w.transfers = w.transfers.observe(download.Progress{Stage: "download", Downloaded: 8 * mib, Total: 8 * mib}, t0)
+	file := download.Progress{Stage: "geodata", Detail: "geoip.metadb", Downloaded: mib, Total: 8 * mib}
 	w.transfers = w.transfers.observe(file, t0)
 	file.Downloaded, file.BytesPerSecond = 2*mib, mib/8
 	w.transfers = w.transfers.observe(file, now)
 	// Receiving the last byte is not confirmation that the file is usable.
-	w.transfers = w.transfers.observe(mihomo.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: mib, Total: mib}, now)
+	w.transfers = w.transfers.observe(download.Progress{Stage: "geodata", Detail: "GeoSite.dat", Downloaded: mib, Total: mib}, now)
 	for _, width := range []int{128, 80, 40, 32} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m := ready(&fakeBackend{})
@@ -631,7 +631,7 @@ func TestInstallMetersStayInPlaceAcrossStagesAndTransferUpdates(t *testing.T) {
 				}
 				waiting := measure(start)
 				for _, stage := range []string{"query", "download", "extract", "done", "verify", "deploy", "geodata"} {
-					m.wizard.progress = mihomo.Progress{Stage: stage}
+					m.wizard.progress = download.Progress{Stage: stage}
 					m.wizard.transfers = m.wizard.transfers.observe(m.wizard.progress, start)
 					if got := measure(start); !slices.Equal(got, waiting) {
 						t.Fatalf("at %s: got tracks (x,y,width) %v, waiting %v", stage, got, waiting)
@@ -651,21 +651,21 @@ func TestInstallMetersStayInPlaceAcrossStagesAndTransferUpdates(t *testing.T) {
 					seconds      int
 					file         string
 					bytes, total int64
-					status       mihomo.FileStatus
+					status       download.FileStatus
 				}{
 					{1, files[1], 1023 * 1024, 128 * mib, ""},
 					{2, files[0], 650 * 1024, 0, ""},      // Unknown length.
 					{6, files[1], 2 * mib, 128 * mib, ""}, // Speed and estimate.
-					{7, files[2], mib, mib, mihomo.FileStaged},
+					{7, files[2], mib, mib, download.FileStaged},
 					{20, "", 0, 0, ""},                     // No bytes arrive while the clock ticks.
 					{21, files[1], 3 * mib, 128 * mib, ""}, // Receiving again.
-					{22, files[0], 650 * 1024, 0, mihomo.FileTimedOut},
-					{23, files[3], mib, mib, mihomo.FileComplete},
-					{24, files[1], 128 * mib, 128 * mib, mihomo.FileComplete},
+					{22, files[0], 650 * 1024, 0, download.FileTimedOut},
+					{23, files[3], mib, mib, download.FileComplete},
+					{24, files[1], 128 * mib, 128 * mib, download.FileComplete},
 				} {
 					now := start.Add(time.Duration(frame.seconds) * time.Second)
 					if frame.file != "" {
-						p := mihomo.Progress{Stage: "geodata", Detail: frame.file, Downloaded: frame.bytes, Total: frame.total, FileStatus: frame.status}
+						p := download.Progress{Stage: "geodata", Detail: frame.file, Downloaded: frame.bytes, Total: frame.total, FileStatus: frame.status}
 						m.wizard.transfers = m.wizard.transfers.observe(p, now)
 					}
 					if got := measure(now); !slices.Equal(got, waiting) {

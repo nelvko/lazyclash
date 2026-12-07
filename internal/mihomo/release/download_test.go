@@ -1,4 +1,4 @@
-package mihomo
+package release
 
 import (
 	"bytes"
@@ -16,8 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
+
+func transfer(ctx context.Context, dest string, source string, expectedSize int64, expectedVersion string, client *http.Client, progress func(download.Progress)) error {
+	return transferRelease(ctx, dest, source, expectedSize, expectedVersion, client, progress, "")
+}
 
 func TestDownloadChecksBeforePublishAndKeepsExistingFiles(t *testing.T) {
 	release, archive := releaseFixture(t, "v1.2.3")
@@ -28,9 +33,9 @@ func TestDownloadChecksBeforePublishAndKeepsExistingFiles(t *testing.T) {
 	defer server.Close()
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "mihomo")
-	cfg := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL}
-	var events []Progress
-	if err := DownloadReleaseWithPartial(t.Context(), dest, "", release, cfg, func(p Progress) { events = append(events, p) }); err != nil {
+	cfg := download.Config{Method: download.MethodAccelerated, Prefix: server.URL}
+	var events []download.Progress
+	if err := Download(t.Context(), dest, "", release, cfg, func(p download.Progress) { events = append(events, p) }); err != nil {
 		t.Fatal(err)
 	}
 	var stages []string
@@ -49,7 +54,7 @@ func TestDownloadChecksBeforePublishAndKeepsExistingFiles(t *testing.T) {
 	if final.Downloaded != release.Size || final.Total != release.Size {
 		t.Fatalf("incorrect measured transfer size: %+v", final)
 	}
-	if !slices.ContainsFunc(events, func(p Progress) bool {
+	if !slices.ContainsFunc(events, func(p download.Progress) bool {
 		return p.Stage == "download" && p.Downloaded == release.Size && p.BytesPerSecond > 0
 	}) {
 		t.Fatal("missing actual transfer rate")
@@ -58,11 +63,11 @@ func TestDownloadChecksBeforePublishAndKeepsExistingFiles(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0700 {
 		t.Fatalf("installed permissions=%v err=%v", info, err)
 	}
-	if version, err := BinaryVersion(t.Context(), dest); err != nil || version != release.Version {
+	if version, err := mihomo.BinaryVersion(t.Context(), dest); err != nil || version != release.Version {
 		t.Fatalf("installed version=%q err=%v", version, err)
 	}
 	original, _ := os.ReadFile(dest)
-	if err := DownloadReleaseWithPartial(t.Context(), dest, "", release, cfg, nil); err == nil {
+	if err := Download(t.Context(), dest, "", release, cfg, nil); err == nil {
 		t.Fatal("silently replaced existing binary")
 	}
 	actual, _ := os.ReadFile(dest)
@@ -115,7 +120,7 @@ func TestDownloadRejectsInvalidBytesAndWrongExecutablesWithoutPublishing(t *test
 			})}
 			dir := t.TempDir()
 			var stages []string
-			err := transfer(t.Context(), filepath.Join(dir, "mihomo"), "https://fixture.invalid/core", test.expectedSize, "v1.2.3", client, func(p Progress) { stages = append(stages, p.Stage) })
+			err := transfer(t.Context(), filepath.Join(dir, "mihomo"), "https://fixture.invalid/core", test.expectedSize, "v1.2.3", client, func(p download.Progress) { stages = append(stages, p.Stage) })
 			if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "private-") {
 				t.Fatalf("invalid payload accepted or error leaked: %v", err)
 			}
@@ -139,8 +144,8 @@ func TestDownloadUnknownTotalReportsActualBytes(t *testing.T) {
 	}))
 	defer server.Close()
 	dest := filepath.Join(t.TempDir(), "mihomo")
-	var final Progress
-	err := transfer(t.Context(), dest, server.URL, 0, "v1.2.3", server.Client(), func(p Progress) { final = p })
+	var final download.Progress
+	err := transfer(t.Context(), dest, server.URL, 0, "v1.2.3", server.Client(), func(p download.Progress) { final = p })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +206,7 @@ func TestDownloadDoesNotReplaceDestinationCreatedDuringVerification(t *testing.T
 	})}
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "mihomo")
-	err := transfer(t.Context(), dest, "https://fixture.invalid/core", 0, "v1.2.3", client, func(p Progress) {
+	err := transfer(t.Context(), dest, "https://fixture.invalid/core", 0, "v1.2.3", client, func(p download.Progress) {
 		if p.Stage == "verify" {
 			if err := os.WriteFile(dest, []byte("existing"), 0600); err != nil {
 				t.Fatal(err)

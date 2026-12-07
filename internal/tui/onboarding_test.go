@@ -11,11 +11,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -45,11 +46,11 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 				t.Run(fmt.Sprintf("%s/%dx%d/%v", language, size[0], size[1], order), func(t *testing.T) {
 					calls := 0
 					b := &fakeBackend{
-						resolve: func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
+						resolve: func(context.Context, string, download.Config) (release.Info, error) {
 							calls++
 							return testRelease(), nil
 						},
-						install: func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error) {
+						install: func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error) {
 							calls++
 							return app.InstallResult{}, nil
 						},
@@ -133,7 +134,7 @@ func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
 				t.Fatalf("install opened at focus=%s scroll=%d job=%s", m.focus, m.scroll, m.job)
 			}
 			transfer := func(downloaded int64) {
-				p := mihomo.Progress{Stage: "download", Downloaded: downloaded, Total: 20 << 20, BytesPerSecond: 2 << 20}
+				p := download.Progress{Stage: "download", Downloaded: downloaded, Total: 20 << 20, BytesPerSecond: 2 << 20}
 				m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: m.id, progress: p, transfers: m.wizard.transfers.observe(p, time.Now())}})
 			}
 			transfer(12 << 20)
@@ -270,7 +271,7 @@ func TestOnboardingDefaultConfigurationNeedsNoSubscriptionOrGuideCompletion(t *t
 func TestOnboardingInstallationResultKeepsDefaultReadyAndStopped(t *testing.T) {
 	calls := 0
 	b := &fakeBackend{control: func(context.Context, string) error { calls++; return nil }}
-	b.install = func(_ context.Context, plan app.InstallPlan, _ downloadnet.Config, _ func(mihomo.Progress)) (app.InstallResult, error) {
+	b.install = func(_ context.Context, plan app.InstallPlan, _ download.Config, _ func(download.Progress)) (app.InstallResult, error) {
 		b.snapshot = onboardingDefaultSnapshot()
 		return app.InstallResult{InstalledVersion: plan.Release.Version, Operation: "install"}, nil
 	}

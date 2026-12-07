@@ -8,6 +8,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo/geodata"
 )
 
 // BuildOptions describes reproducible inputs, independent of service state.
@@ -99,7 +100,7 @@ func applyGeoDefaults(cfg map[string]any) error {
 		urls = make(map[string]any)
 		cfg["geox-url"] = urls
 	}
-	for kind, source := range DefaultGeoURLs() {
+	for kind, source := range geodata.DefaultURLs() {
 		if urls[kind] == nil {
 			urls[kind] = source
 		}

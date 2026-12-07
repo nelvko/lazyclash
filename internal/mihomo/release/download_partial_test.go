@@ -1,4 +1,4 @@
-package mihomo
+package release
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
 func TestReleaseRetryResumesOnlyMatchingBytes(t *testing.T) {
@@ -79,12 +79,12 @@ func TestReleaseRetryResumesOnlyMatchingBytes(t *testing.T) {
 
 			dir := t.TempDir()
 			checkpoint := filepath.Join(dir, ".partial")
-			cfg := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL}
+			cfg := download.Config{Method: download.MethodAccelerated, Prefix: server.URL}
 			attempt := func() ([]int64, error) {
 				var sizes []int64
 				dest := filepath.Join(t.TempDir(), "mihomo")
 				// Use a different staging location for each attempt, as InstallCore does.
-				err := DownloadReleaseWithPartial(t.Context(), dest, checkpoint, r, cfg, func(p Progress) {
+				err := Download(t.Context(), dest, checkpoint, r, cfg, func(p download.Progress) {
 					if p.Stage == "download" {
 						sizes = append(sizes, p.Downloaded)
 					}

@@ -16,9 +16,10 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -115,7 +116,7 @@ func testApp(t *testing.T) (*App, *fakeService) {
 	a.ProbeProxy = func(context.Context, int) error { return nil }
 	a.ProbeUDP = func(int, []int) bool { return true }
 	a.controlClient = fixtureControlClient(a)
-	a.DownloadRelease = func(ctx context.Context, dest string, _ mihomo.Release, _ downloadnet.Config, _ func(mihomo.Progress)) error {
+	a.DownloadRelease = func(ctx context.Context, dest string, _ release.Info, _ download.Config, _ func(download.Progress)) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -123,7 +124,7 @@ func testApp(t *testing.T) (*App, *fakeService) {
 	}
 	a.Version = func(ctx context.Context, bin string) (string, error) { return testMihomoVersion, ctx.Err() }
 	a.Validate = func(ctx context.Context, bin, config, data string) error { return ctx.Err() }
-	a.DownloadGeo = func(context.Context, string, string, downloadnet.Config, func(mihomo.Progress)) error {
+	a.DownloadGeo = func(context.Context, string, string, download.Config, func(download.Progress)) error {
 		return errors.New("offline GEO fixture")
 	}
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
@@ -153,11 +154,11 @@ func installTestCore(ctx context.Context, a *App, local string) error {
 }
 
 func installTestRelease(ctx context.Context, a *App, version, local string) error {
-	plan, err := a.PrepareInstall(ctx, mihomo.Release{Version: version}, local, false)
+	plan, err := a.PrepareInstall(ctx, release.Info{Version: version}, local, false)
 	if err != nil {
 		return err
 	}
-	_, err = a.InstallCore(ctx, plan, downloadnet.Config{}, nil)
+	_, err = a.InstallCore(ctx, plan, download.Config{}, nil)
 	return err
 }
 

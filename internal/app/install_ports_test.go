@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func TestOccupiedDefaultPortsAllowStoppedInstallationButPreventStart(t *testing.T) {
@@ -25,11 +25,11 @@ func TestOccupiedDefaultPortsAllowStoppedInstallationButPreventStart(t *testing.
 	if err := os.WriteFile(local, []byte("fixture engine"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{}, local, false)
+	plan, err := a.PrepareInstall(t.Context(), release.Info{}, local, false)
 	if err != nil || plan.BlockedReason != "" || len(plan.Warnings) != 0 {
 		t.Fatalf("install preflight incorrectly blocked on ports it will not open: %+v %v", plan, err)
 	}
-	if _, err := a.InstallCore(t.Context(), plan, downloadnet.Config{}, nil); err != nil {
+	if _, err := a.InstallCore(t.Context(), plan, download.Config{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Snapshot(t.Context()); err != nil {

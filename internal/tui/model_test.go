@@ -14,9 +14,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -25,11 +26,11 @@ type fakeBackend struct {
 	getDocument  func(context.Context, string, app.ProfileDocumentKind) (app.ProfileDocument, error)
 	saveDocument func(context.Context, app.ProfileDocument, []byte) error
 	updateGeo    func(context.Context) error
-	prepareGeo   func(context.Context, downloadnet.Config, func(mihomo.Progress)) (app.GeoPreparation, error)
+	prepareGeo   func(context.Context, download.Config, func(download.Progress)) (app.GeoPreparation, error)
 
 	deleteAndSwitch     func(context.Context, string, string) error
-	checkUpdate         func(context.Context, mihomo.Channel, downloadnet.Config) (app.CoreUpdateCheck, error)
-	upgradeCore         func(context.Context, app.CoreUpdateCheck, downloadnet.Config, func(mihomo.Progress)) (app.CoreUpgradeResult, error)
+	checkUpdate         func(context.Context, mihomo.Channel, download.Config) (app.CoreUpdateCheck, error)
+	upgradeCore         func(context.Context, app.CoreUpdateCheck, download.Config, func(download.Progress)) (app.CoreUpgradeResult, error)
 	snapshot            app.Snapshot
 	snapshotErr         error
 	lookupIPInfo        func(context.Context) (netprobe.IPInfo, error)
@@ -43,11 +44,11 @@ type fakeBackend struct {
 	saveLanguage        func(context.Context, string) error
 	saveStartPage       func(context.Context, string) error
 	saveTheme           func(context.Context, string) error
-	resolve             func(context.Context, string, downloadnet.Config) (mihomo.Release, error)
-	testFile            func(context.Context, mihomo.Release, downloadnet.Config) error
-	prepare             func(context.Context, mihomo.Release, string, bool) (app.InstallPlan, error)
-	install             func(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error)
-	save                func(context.Context, downloadnet.Config) error
+	resolve             func(context.Context, string, download.Config) (release.Info, error)
+	testFile            func(context.Context, release.Info, download.Config) error
+	prepare             func(context.Context, release.Info, string, bool) (app.InstallPlan, error)
+	install             func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error)
+	save                func(context.Context, download.Config) error
 	add                 func(context.Context, string, string) error
 	createProfile       func(context.Context, app.ProfileDraft) error
 	saveProfile         func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error)
@@ -95,7 +96,7 @@ func (f *fakeBackend) UpdateActiveGeo(ctx context.Context) error {
 	return ctx.Err()
 }
 
-func (f *fakeBackend) PrepareDefaultGeo(ctx context.Context, cfg downloadnet.Config, p func(mihomo.Progress)) (app.GeoPreparation, error) {
+func (f *fakeBackend) PrepareDefaultGeo(ctx context.Context, cfg download.Config, p func(download.Progress)) (app.GeoPreparation, error) {
 	if f.prepareGeo != nil {
 		return f.prepareGeo(ctx, cfg, p)
 	}
@@ -280,7 +281,7 @@ func (f *fakeBackend) SaveStartPagePreference(ctx context.Context, page string) 
 	f.prefs.StartPage = page
 	return ctx.Err()
 }
-func (f *fakeBackend) SaveNetworkPreferences(ctx context.Context, cfg downloadnet.Config) error {
+func (f *fakeBackend) SaveNetworkPreferences(ctx context.Context, cfg download.Config) error {
 	if f.save != nil {
 		return f.save(ctx, cfg)
 	}
@@ -316,25 +317,25 @@ func (f *fakeBackend) SetTUN(ctx context.Context, enabled bool) error {
 	}
 	return ctx.Err()
 }
-func (f *fakeBackend) ResolveRelease(ctx context.Context, selection string, cfg downloadnet.Config) (mihomo.Release, error) {
+func (f *fakeBackend) ResolveRelease(ctx context.Context, selection string, cfg download.Config) (release.Info, error) {
 	if f.resolve != nil {
 		return f.resolve(ctx, selection, cfg)
 	}
 	return testRelease(), nil
 }
-func (f *fakeBackend) TestReleaseFile(ctx context.Context, r mihomo.Release, cfg downloadnet.Config) error {
+func (f *fakeBackend) TestReleaseFile(ctx context.Context, r release.Info, cfg download.Config) error {
 	if f.testFile != nil {
 		return f.testFile(ctx, r, cfg)
 	}
 	return nil
 }
-func (f *fakeBackend) PrepareInstall(ctx context.Context, r mihomo.Release, local string, reinstall bool) (app.InstallPlan, error) {
+func (f *fakeBackend) PrepareInstall(ctx context.Context, r release.Info, local string, reinstall bool) (app.InstallPlan, error) {
 	if f.prepare != nil {
 		return f.prepare(ctx, r, local, reinstall)
 	}
 	return app.InstallPlan{Release: r, Local: local, ActualPath: "/tmp/lazyclash/installation/mihomo", Operation: "install", DiskKnown: true, FreeBytes: 1 << 30}, nil
 }
-func (f *fakeBackend) InstallCore(ctx context.Context, p app.InstallPlan, cfg downloadnet.Config, progress func(mihomo.Progress)) (app.InstallResult, error) {
+func (f *fakeBackend) InstallCore(ctx context.Context, p app.InstallPlan, cfg download.Config, progress func(download.Progress)) (app.InstallResult, error) {
 	if f.install != nil {
 		return f.install(ctx, p, cfg, progress)
 	}
@@ -590,8 +591,8 @@ func (f *fakeBackend) CloseAllConnections(ctx context.Context) error {
 	return ctx.Err()
 }
 
-func testRelease() mihomo.Release {
-	return mihomo.Release{Version: "v1.19.33", Asset: "mihomo-linux-arm64-v1.19.33.gz", URL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.33/mihomo-linux-arm64-v1.19.33.gz", Platform: "linux/arm64", Size: 1024}
+func testRelease() release.Info {
+	return release.Info{Version: "v1.19.33", Asset: "mihomo-linux-arm64-v1.19.33.gz", URL: "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.33/mihomo-linux-arm64-v1.19.33.gz", Platform: "linux/arm64", Size: 1024}
 }
 func update(m Model, msg tea.Msg) (Model, tea.Cmd) {
 	next, cmd := m.Update(msg)
@@ -737,7 +738,7 @@ func TestResizePreservesWizardInputNetworkFocusAndJob(t *testing.T) {
 	m.wizard.focus = "version-input"
 	m.wizard.version.SetValue("v1.19.33")
 	m.wizard.local.SetValue("/tmp/中文/mihomo")
-	m.wizard.cfg = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
+	m.wizard.cfg = download.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
 	m.wizard.draft = m.wizard.cfg
 	ctx := m.newJob("resolve")
 	id := m.id
@@ -792,9 +793,9 @@ func TestInstallCancellationWaitsForCleanupAndRejectsDuplicates(t *testing.T) {
 		t.Run(cancelWith, func(t *testing.T) {
 			started, canceled, allowCleanup := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			defer close(allowCleanup)
-			b := &fakeBackend{install: func(ctx context.Context, _ app.InstallPlan, _ downloadnet.Config, p func(mihomo.Progress)) (app.InstallResult, error) {
+			b := &fakeBackend{install: func(ctx context.Context, _ app.InstallPlan, _ download.Config, p func(download.Progress)) (app.InstallResult, error) {
 				close(started)
-				p(mihomo.Progress{Stage: "download", Downloaded: 10, Total: 100})
+				p(download.Progress{Stage: "download", Downloaded: 10, Total: 100})
 				<-ctx.Done()
 				close(canceled)
 				<-allowCleanup
@@ -874,7 +875,7 @@ func TestLateMessagesCannotReplaceCurrentOperation(t *testing.T) {
 	m.openNetwork()
 	m.wizard.versionTest = checkState{Status: "Not tested"}
 	id := m.id
-	stale := []tea.Msg{resultMsg{id: old, snapshot: app.Snapshot{Installed: true}, hasSnapshot: true}, wizardMsg{id: old, kind: "prepare", plan: app.InstallPlan{Release: testRelease()}}, networkMsg{id: old, kind: "version", release: testRelease()}, nextProgressMsg{progressMsg: progressMsg{id: old, progress: mihomo.Progress{Stage: "done"}}}}
+	stale := []tea.Msg{resultMsg{id: old, snapshot: app.Snapshot{Installed: true}, hasSnapshot: true}, wizardMsg{id: old, kind: "prepare", plan: app.InstallPlan{Release: testRelease()}}, networkMsg{id: old, kind: "version", release: testRelease()}, nextProgressMsg{progressMsg: progressMsg{id: old, progress: download.Progress{Stage: "done"}}}}
 	for _, msg := range stale {
 		m, _ = update(m, msg)
 		if m.id != id || m.snapshot.Installed || m.wizard.step != stepVersion || m.wizard.versionTest.Status != "Not tested" || m.wizard.progress.Stage != "" {
@@ -884,13 +885,13 @@ func TestLateMessagesCannotReplaceCurrentOperation(t *testing.T) {
 }
 
 func TestNetworkDraftIsPersistedOnlyOnSave(t *testing.T) {
-	var saves []downloadnet.Config
-	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, save: func(_ context.Context, cfg downloadnet.Config) error {
+	var saves []download.Config
+	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, save: func(_ context.Context, cfg download.Config) error {
 		saves = append(saves, cfg)
 		return nil
 	}})
 	original := m.wizard.cfg
-	draft := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://accelerator.example.invalid/"}
+	draft := download.Config{Method: download.MethodAccelerated, Prefix: "https://accelerator.example.invalid/"}
 	m, _ = update(m, key("n"))
 	m.wizard.draft = draft
 	m, _ = activateWizard(m, "back")
@@ -936,12 +937,12 @@ func TestNetworkEditInvalidatesChecksAndLateRequests(t *testing.T) {
 
 func TestMetadataFailureKeepsNetworkReachableAndWaitsForExplicitRetry(t *testing.T) {
 	calls := 0
-	var used downloadnet.Config
-	b := &fakeBackend{resolve: func(_ context.Context, _ string, cfg downloadnet.Config) (mihomo.Release, error) {
+	var used download.Config
+	b := &fakeBackend{resolve: func(_ context.Context, _ string, cfg download.Config) (release.Info, error) {
 		calls++
 		used = cfg
 		if calls == 1 {
-			return mihomo.Release{}, errors.New("metadata unavailable")
+			return release.Info{}, errors.New("metadata unavailable")
 		}
 		return testRelease(), nil
 	}}
@@ -961,7 +962,7 @@ func TestMetadataFailureKeepsNetworkReachableAndWaitsForExplicitRetry(t *testing
 	if cmd != nil || !m.wizard.networkOpen {
 		t.Fatal("network settings inaccessible after metadata failure")
 	}
-	m.wizard.draft = downloadnet.Config{Method: "environment"}
+	m.wizard.draft = download.Config{Method: "environment"}
 	m, cmd = activateWizard(m, "save-network")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if m.busy || m.wizard.networkOpen || calls != 1 {
@@ -977,12 +978,12 @@ func TestMetadataFailureKeepsNetworkReachableAndWaitsForExplicitRetry(t *testing
 func TestVersionAndFileTestsRemainIndependent(t *testing.T) {
 	for _, versionFails := range []bool{false, true} {
 		t.Run(fmt.Sprint(versionFails), func(t *testing.T) {
-			b := &fakeBackend{resolve: func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
+			b := &fakeBackend{resolve: func(context.Context, string, download.Config) (release.Info, error) {
 				if versionFails {
-					return mihomo.Release{}, errors.New("API blocked")
+					return release.Info{}, errors.New("API blocked")
 				}
 				return testRelease(), nil
-			}, testFile: func(context.Context, mihomo.Release, downloadnet.Config) error {
+			}, testFile: func(context.Context, release.Info, download.Config) error {
 				if versionFails {
 					return nil
 				}
@@ -1016,8 +1017,8 @@ func TestVersionAndFileTestsRemainIndependent(t *testing.T) {
 	}
 	// Without an asset URL, a metadata failure must say Not applicable rather than
 	// claim the independent file request succeeded.
-	m := ready(&fakeBackend{resolve: func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
-		return mihomo.Release{}, errors.New("API blocked")
+	m := ready(&fakeBackend{resolve: func(context.Context, string, download.Config) (release.Info, error) {
+		return release.Info{}, errors.New("API blocked")
 	}})
 	m, _ = update(m, key("n"))
 	m, cmd := activateWizard(m, "test")
@@ -1182,7 +1183,7 @@ func TestWizardLongContentAndProgressRemainWithinTerminal(t *testing.T) {
 				m.wizard.release = testRelease()
 				m.wizard.plan = app.InstallPlan{Release: testRelease(), ActualPath: long, Warnings: []string{long}}
 				m.wizard.result = app.InstallResult{InstalledVersion: long, ActualPath: long}
-				m.wizard.progress = mihomo.Progress{Stage: "download", Downloaded: 256, Total: 0, Detail: long}
+				m.wizard.progress = download.Progress{Stage: "download", Downloaded: 256, Total: 0, Detail: long}
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				assertCanvas(t, m.View().Content, size[0], size[1])
 				assertRegions(t, m.targets, size[0], size[1])
@@ -1192,7 +1193,7 @@ func TestWizardLongContentAndProgressRemainWithinTerminal(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.openManagementWizard(false)
 	m.wizard.step = stepInstalling
-	m.wizard.progress = mihomo.Progress{Stage: "download", Downloaded: 512, Total: 0}
+	m.wizard.progress = download.Progress{Stage: "download", Downloaded: 512, Total: 0}
 	m.layout()
 	if !strings.Contains(ansi.Strip(m.View().Content), "indeterminate") {
 		t.Fatal("unknown total not clearly indicated")
@@ -1219,7 +1220,7 @@ func TestFailedRefreshPreservesLastSnapshotAndProfilesDeduplicate(t *testing.T) 
 }
 
 func TestNetworkSaveFailureKeepsDraftAndOriginalInstallFailure(t *testing.T) {
-	b := &fakeBackend{save: func(context.Context, downloadnet.Config) error {
+	b := &fakeBackend{save: func(context.Context, download.Config) error {
 		return errors.New("credentials must remain session-only")
 	}}
 	m := ready(b)
@@ -1230,7 +1231,7 @@ func TestNetworkSaveFailureKeepsDraftAndOriginalInstallFailure(t *testing.T) {
 	m.layout()
 	m, _ = activateWizard(m, "network")
 	original := m.wizard.cfg
-	m.wizard.draft = downloadnet.Config{Method: "environment"}
+	m.wizard.draft = download.Config{Method: "environment"}
 	m, cmd := activateWizard(m, "save-network")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if !m.wizard.networkOpen || m.wizard.cfg != original || !strings.Contains(m.wizard.err, "session-only") {
@@ -1244,7 +1245,7 @@ func TestNetworkSaveFailureKeepsDraftAndOriginalInstallFailure(t *testing.T) {
 
 func TestNetworkVersionSuccessStartsFileTestForResolvedAsset(t *testing.T) {
 	files := 0
-	b := &fakeBackend{testFile: func(_ context.Context, r mihomo.Release, _ downloadnet.Config) error {
+	b := &fakeBackend{testFile: func(_ context.Context, r release.Info, _ download.Config) error {
 		files++
 		if r.URL != testRelease().URL {
 			t.Fatal("file test did not use the resolved release")
@@ -1267,7 +1268,7 @@ func TestNetworkVersionSuccessStartsFileTestForResolvedAsset(t *testing.T) {
 	}
 }
 
-func (f *fakeBackend) CheckUpdate(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (app.CoreUpdateCheck, error) {
+func (f *fakeBackend) CheckUpdate(ctx context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 	if f.checkUpdate != nil {
 		return f.checkUpdate(ctx, channel, cfg)
 	}
@@ -1277,7 +1278,7 @@ func (f *fakeBackend) CheckUpdate(ctx context.Context, channel mihomo.Channel, c
 	}
 	return check, ctx.Err()
 }
-func (f *fakeBackend) UpgradeCore(ctx context.Context, check app.CoreUpdateCheck, cfg downloadnet.Config, progress func(mihomo.Progress)) (app.CoreUpgradeResult, error) {
+func (f *fakeBackend) UpgradeCore(ctx context.Context, check app.CoreUpdateCheck, cfg download.Config, progress func(download.Progress)) (app.CoreUpgradeResult, error) {
 	if f.upgradeCore != nil {
 		return f.upgradeCore(ctx, check, cfg, progress)
 	}

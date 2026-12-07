@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
 func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.T) {
 	a, svc := coreFixture(t)
-	cfg := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: "https://mirror.example"}
+	cfg := download.Config{Method: download.MethodAccelerated, Prefix: "https://mirror.example"}
 	successful := []string{"GeoSite.dat", "GeoIP.dat", "ASN.mmdb"}
 	data := map[string][]byte{
 		"geosite": testfixture.GeoSite(),
@@ -28,7 +28,7 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 	}
 	var calls atomic.Int32
 	started := make(chan struct{})
-	a.DownloadGeo = func(ctx context.Context, kind, target string, actual downloadnet.Config, report func(mihomo.Progress)) error {
+	a.DownloadGeo = func(ctx context.Context, kind, target string, actual download.Config, report func(download.Progress)) error {
 		if actual != cfg || svc.installs != 1 {
 			t.Errorf("wrong route or uncommitted installation: route=%+v, installs=%d", actual, svc.installs)
 		}
@@ -43,29 +43,29 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 		case <-time.After(2 * time.Second):
 			return errors.New("downloads did not run in parallel")
 		}
-		report(mihomo.Progress{Stage: "geodata", Detail: kind, Downloaded: 15, Total: 30})
+		report(download.Progress{Stage: "geodata", Detail: kind, Downloaded: 15, Total: 30})
 		if kind == "mmdb" {
 			return errors.Join(context.DeadlineExceeded, errors.New("private fixture transport failure https://private.example/?token=secret"))
 		}
 		return os.WriteFile(target, data[kind], 0600)
 	}
-	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0", Size: 128}, "", false)
+	plan, err := a.PrepareInstall(t.Context(), release.Info{Version: "v1.20.0", Size: 128}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var stages []string
-	terminal := map[string]mihomo.Progress{}
+	terminal := map[string]download.Progress{}
 	bin, _, live := a.paths()
-	installed, err := a.InstallCore(t.Context(), plan, cfg, func(p mihomo.Progress) {
+	installed, err := a.InstallCore(t.Context(), plan, cfg, func(p download.Progress) {
 		stages = append(stages, p.Stage)
 		if p.FileStatus != "" {
 			switch p.FileStatus {
-			case mihomo.FileStaged:
+			case download.FileStaged:
 				if _, err := os.Stat(filepath.Join(live, p.Detail)); !errors.Is(err, os.ErrNotExist) {
 					t.Errorf("staged file %s already in runtime: %v", p.Detail, err)
 				}
-			case mihomo.FileComplete:
-				if terminal[p.Detail].FileStatus != mihomo.FileStaged ||
+			case download.FileComplete:
+				if terminal[p.Detail].FileStatus != download.FileStaged ||
 					!bytes.Equal(read(t, filepath.Join(live, p.Detail)), data[geoFileKind(p.Detail)]) {
 					t.Errorf("%s was reported ready without staging and publication", p.Detail)
 				}
@@ -73,11 +73,11 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 			terminal[p.Detail] = p
 		}
 	})
-	if file := terminal["geoip.metadb"]; file.FileStatus != mihomo.FileTimedOut || file.Downloaded != 15 || file.Total != 30 {
+	if file := terminal["geoip.metadb"]; file.FileStatus != download.FileTimedOut || file.Downloaded != 15 || file.Total != 30 {
 		t.Fatalf("incorrect terminal transfer samples: %+v", terminal)
 	}
 	for _, name := range successful {
-		if terminal[name].FileStatus != mihomo.FileComplete {
+		if terminal[name].FileStatus != download.FileComplete {
 			t.Errorf("missing completed transfer for %s: %+v", name, terminal[name])
 		}
 	}
@@ -99,15 +99,15 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 	}
 	assertMissing(t, filepath.Join(live, "geoip.metadb"))
 	calls.Store(0)
-	a.DownloadGeo = func(ctx context.Context, kind, target string, _ downloadnet.Config, _ func(mihomo.Progress)) error {
+	a.DownloadGeo = func(ctx context.Context, kind, target string, _ download.Config, _ func(download.Progress)) error {
 		calls.Add(1)
 		if kind != "mmdb" {
 			return errors.New("already-installed GEO file requested")
 		}
 		return os.WriteFile(target, testfixture.CountryMMDB(), 0600)
 	}
-	events := map[string][]mihomo.FileStatus{}
-	retry, err := a.PrepareDefaultGeo(t.Context(), cfg, func(p mihomo.Progress) {
+	events := map[string][]download.FileStatus{}
+	retry, err := a.PrepareDefaultGeo(t.Context(), cfg, func(p download.Progress) {
 		if p.FileStatus != "" {
 			events[p.Detail] = append(events[p.Detail], p.FileStatus)
 		}
@@ -116,11 +116,11 @@ func TestOnlineInstallPreparesGeoAfterCommitAndRetainsPartialSuccess(t *testing.
 		t.Fatalf("retry result=%+v err=%v", retry, err)
 	}
 	for _, name := range successful {
-		if !slices.Equal(events[name], []mihomo.FileStatus{mihomo.FileComplete}) {
+		if !slices.Equal(events[name], []download.FileStatus{download.FileComplete}) {
 			t.Errorf("already-present file %s: %v", name, events[name])
 		}
 	}
-	if !slices.Equal(events["geoip.metadb"], []mihomo.FileStatus{mihomo.FileStaged, mihomo.FileComplete}) {
+	if !slices.Equal(events["geoip.metadb"], []download.FileStatus{download.FileStaged, download.FileComplete}) {
 		t.Fatalf("published file events: %v", events)
 	}
 	again, err := a.PrepareDefaultGeo(t.Context(), cfg, nil)
@@ -134,7 +134,7 @@ func TestPrepareDefaultGeoCancellationKeepsCompletedAsset(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	completed := make(chan struct{})
-	a.DownloadGeo = func(ctx context.Context, kind, target string, _ downloadnet.Config, _ func(mihomo.Progress)) error {
+	a.DownloadGeo = func(ctx context.Context, kind, target string, _ download.Config, _ func(download.Progress)) error {
 		if kind == "mmdb" {
 			err := os.WriteFile(target, testfixture.CountryMMDB(), 0600)
 			close(completed)
@@ -144,7 +144,7 @@ func TestPrepareDefaultGeoCancellationKeepsCompletedAsset(t *testing.T) {
 		cancel()
 		return ctx.Err()
 	}
-	prepared, err := a.PrepareDefaultGeo(ctx, downloadnet.Config{}, nil)
+	prepared, err := a.PrepareDefaultGeo(ctx, download.Config{}, nil)
 	if !errors.Is(err, context.Canceled) || !prepared.Cancelled || prepared.Warning != "" || !slices.Equal(prepared.Prepared, []string{"geoip.metadb"}) {
 		t.Fatalf("outcome=%+v, err=%v", prepared, err)
 	}
@@ -173,11 +173,11 @@ func TestPrepareDefaultGeoRepairsAliasAndRespectsCustomSource(t *testing.T) {
 	write(t, filepath.Join(live, "GeoIP.dat"), []byte("custom IP data"))
 	write(t, filepath.Join(live, "ASN.mmdb"), testfixture.ASNMMDB())
 	var calls atomic.Int32
-	a.DownloadGeo = func(context.Context, string, string, downloadnet.Config, func(mihomo.Progress)) error {
+	a.DownloadGeo = func(context.Context, string, string, download.Config, func(download.Progress)) error {
 		calls.Add(1)
 		return errors.New("unexpected download")
 	}
-	result, err := a.PrepareDefaultGeo(t.Context(), downloadnet.Config{}, nil)
+	result, err := a.PrepareDefaultGeo(t.Context(), download.Config{}, nil)
 	if err != nil || !slices.Equal(result.Prepared, []string{"geoip.metadb"}) || !slices.Equal(result.Skipped, []string{"GeoSite.dat", "GeoIP.dat", "ASN.mmdb"}) || calls.Load() != 0 {
 		t.Fatalf("alias repair = %+v, calls = %d, err = %v", result, calls.Load(), err)
 	}
@@ -188,7 +188,7 @@ func TestPrepareDefaultGeoRepairsAliasAndRespectsCustomSource(t *testing.T) {
 		t.Fatal("custom GEO data replaced")
 	}
 	svc.active = true
-	result, err = a.PrepareDefaultGeo(t.Context(), downloadnet.Config{}, nil)
+	result, err = a.PrepareDefaultGeo(t.Context(), download.Config{}, nil)
 	if err == nil || !strings.Contains(result.Warning, "stop") || calls.Load() != 0 || len(svc.actions) != 0 || !svc.active {
 		t.Fatalf("active service preparation=%+v, actions=%v, error=%v", result, svc.actions, err)
 	}
@@ -196,14 +196,14 @@ func TestPrepareDefaultGeoRepairsAliasAndRespectsCustomSource(t *testing.T) {
 
 func TestPrepareDefaultGeoRechecksServiceAfterDownloads(t *testing.T) {
 	a, svc := installedApp(t)
-	a.DownloadGeo = func(ctx context.Context, kind, target string, _ downloadnet.Config, _ func(mihomo.Progress)) error {
+	a.DownloadGeo = func(ctx context.Context, kind, target string, _ download.Config, _ func(download.Progress)) error {
 		if kind == "mmdb" {
 			return os.WriteFile(target, testfixture.CountryMMDB(), 0600)
 		}
 		return os.WriteFile(target, testfixture.GeoSite(), 0600)
 	}
-	events := map[string][]mihomo.FileStatus{}
-	result, err := a.PrepareDefaultGeo(t.Context(), downloadnet.Config{}, func(p mihomo.Progress) {
+	events := map[string][]download.FileStatus{}
+	result, err := a.PrepareDefaultGeo(t.Context(), download.Config{}, func(p download.Progress) {
 		if p.FileStatus != "" {
 			events[p.Detail] = append(events[p.Detail], p.FileStatus)
 			if len(events) == 4 {
@@ -216,7 +216,7 @@ func TestPrepareDefaultGeoRechecksServiceAfterDownloads(t *testing.T) {
 	}
 	_, _, live := a.paths()
 	for _, name := range DefaultGeoFiles() {
-		if !slices.Equal(events[name], []mihomo.FileStatus{mihomo.FileStaged, mihomo.FileFailed}) {
+		if !slices.Equal(events[name], []download.FileStatus{download.FileStaged, download.FileFailed}) {
 			t.Errorf("%s: expected staged then failed, got %v", name, events[name])
 		}
 		assertMissing(t, filepath.Join(live, name))
@@ -229,7 +229,7 @@ func TestCoreLocalInstallAndLaterReplacementsSkipGeoSeeding(t *testing.T) {
 	local := filepath.Join(t.TempDir(), "binary")
 	write(t, local, []byte("version:v1.20.0"))
 	var calls atomic.Int32
-	a.DownloadGeo = func(context.Context, string, string, downloadnet.Config, func(mihomo.Progress)) error {
+	a.DownloadGeo = func(context.Context, string, string, download.Config, func(download.Progress)) error {
 		calls.Add(1)
 		return errors.New("unexpected download")
 	}
@@ -242,11 +242,11 @@ func TestCoreLocalInstallAndLaterReplacementsSkipGeoSeeding(t *testing.T) {
 		{"v1.20.0", "", true},
 		{"v1.21.0", "", false},
 	} {
-		plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: step.version, Size: 128}, step.local, step.reinstall)
+		plan, err := a.PrepareInstall(t.Context(), release.Info{Version: step.version, Size: 128}, step.local, step.reinstall)
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := a.InstallCore(t.Context(), plan, downloadnet.Config{}, nil)
+		result, err := a.InstallCore(t.Context(), plan, download.Config{}, nil)
 		if err != nil || result.GeoData != nil || calls.Load() != 0 {
 			t.Fatalf("operation %s: GEO=%+v, calls=%d, err=%v", plan.Operation, result.GeoData, calls.Load(), err)
 		}

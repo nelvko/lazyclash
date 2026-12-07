@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
 func TestKeyHintsPreferenceDefaultsAndPreservesOtherSettings(t *testing.T) {
@@ -26,7 +26,7 @@ func TestKeyHintsPreferenceDefaultsAndPreservesOtherSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		p, err = other.LoadPreferences(t.Context())
-		if err != nil || p.HideKeyHints != hidden || p.Language != "zh-Hans" || !p.HasRun || !p.GuideDismissed || p.Network != (downloadnet.Config{Method: downloadnet.MethodEnvironment}) {
+		if err != nil || p.HideKeyHints != hidden || p.Language != "zh-Hans" || !p.HasRun || !p.GuideDismissed || p.Network != (download.Config{Method: download.MethodEnvironment}) {
 			t.Fatalf("save replaced another preference: %+v, %v", p, err)
 		}
 	}

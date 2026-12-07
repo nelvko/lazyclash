@@ -13,10 +13,13 @@ internal/
   diagnostic/           稳定消息标识、安全参数与原始错误链
   app/                  CLI/TUI 共享用例、安装事务和失败恢复
   profile/              Profile 元数据、私有快照与原子索引
-  mihomo/               Mihomo 配置、内核校验、发行下载与 GeoData
+  mihomo/               Mihomo 配置、内核执行身份与校验
     controller/         REST、WebSocket、代理与运行状态协议
+    release/            发行版本解析、设备变体、续传和可执行版本核验
+    geodata/            默认数据库、校验和下载及数据格式验证
   service/              systemd 服务、Linux 内置托管、TUN 协调与生命周期钩子
-  downloadnet/          互斥下载方式、统一 URL 改写及脱敏
+  download/             下载路由、URL 脱敏及传输进度
+  netprobe/             出口 IP 与站点响应探测
   store/                作用域数据路径、私有目录、原子写入与可取消进程锁
   shellintegration/     Shell 启动文件、每会话请求与环境恢复
   desktopproxy/         桌面会话核验、代理配置接管与恢复
@@ -41,7 +44,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 
 - `app.go`：应用依赖、构造与共用锁入口。
 - `core.go`：安装计划、共享暂存/校验/原子发布与内核事务恢复。
-- `core_update.go`：独立只读版本检查、固定正式版升级目标、重启验证与回滚编排；版本文本和比较规则位于 `mihomo/update.go`、`mihomo/version.go`。
+- `core_update.go`：独立只读版本检查、固定正式版升级目标、重启验证与回滚编排；版本文本和比较规则位于 `mihomo/release/update.go`、`mihomo/version.go`。
 - `install.go`：首次安装的文件准备、发布、服务注册及提交编排。
 - `installation.go`：安装记录、配置代际、文件树和所属关系。
 - `system_data.go`：系统部署的 root 路径/文件权限、专用服务身份和 Mihomo 降权执行上下文。
@@ -99,9 +102,9 @@ TUI 只有一个 Bubble Tea Program。根 Model 持有应用快照、运行监�
 
 平台服务适配器负责作用域、权限、启动和退出钩子，`app` 负责持久化运行意图和中断恢复。Linux 的 `/proc` 监听归属和网卡探测分别位于 `listener_proc_linux.go` 和 `bind_addresses_linux.go`。端口冲突及设置事务复用探测结果。文件锁的 Unix 实现在 `store/lock_unix.go`。[持久运行](runtime-lifecycle.md) · [权限边界](permissions.md)
 
-未安装时，`tui/inline_install.go` 在 Overview 只呈现一张整行内核状态卡，复用 wizard 的检查、解析、预检与安装状态机。`wizard.inline` 与管理弹窗互斥，页面导航、焦点、滚动仍由概览管理；后台结果不会抢夺其他页面焦点。首屏只读查询最新稳定版，明确点击安装后才继续下载。摘要与编辑视图共享安装参数，平台和服务管理由当前实例确定。卡内按文件记录传输进度、活动时间与终态。安装包的可续传前缀按实例保存，重试时用 Range 和强 ETag 的 If-Range 校验响应。安装完成后保留结果。「查看概览」收起结果卡。「启动内核」复用概览的服务启动操作，仅在该次操作成功且最新快照确认内核运行后收起结果卡。设置页和安装向导共用下载弹窗。`downloadnet.Config` 将直连、GitHub 加速、指定代理或环境代理应用到版本查询、安装包探测及下载。弹窗单独维护草稿，后端成功保存之后才更新使用中的方式。
+未安装时，`tui/inline_install.go` 在 Overview 只呈现一张整行内核状态卡，复用 wizard 的检查、解析、预检与安装状态机。`wizard.inline` 与管理弹窗互斥，页面导航、焦点、滚动仍由概览管理；后台结果不会抢夺其他页面焦点。首屏只读查询最新稳定版，明确点击安装后才继续下载。摘要与编辑视图共享安装参数，平台和服务管理由当前实例确定。卡内按文件记录传输进度、活动时间与终态。安装包的可续传前缀按实例保存，重试时用 Range 和强 ETag 的 If-Range 校验响应。安装完成后保留结果。「查看概览」收起结果卡。「启动内核」复用概览的服务启动操作，仅在该次操作成功且最新快照确认内核运行后收起结果卡。设置页和安装向导共用下载弹窗。`download.Config` 将直连、GitHub 加速、指定代理或环境代理应用到版本查询、安装包探测及下载。弹窗单独维护草稿，后端成功保存之后才更新使用中的方式。
 
-latest 安装和升级检查从官方 `version.txt` 固定稳定标签，指定版本安装直接固定用户输入的标签；再由 `mihomo.Resolver` 按设备能力构造资源 URL，并以有限 Range 请求探测兼容候选。不存在 GitHub Release API 生产路径。下载器检查响应、大小、gzip 完整性和精确可执行版本，应用层继续负责配置验证、事务发布与回滚；不提供上游预期摘要或签名验证。本地安装记录中的摘要用于文件变化和恢复身份检测，不能冒充上游真实性证明。
+latest 安装和升级检查从官方 `version.txt` 固定稳定标签，指定版本安装直接固定用户输入的标签；再由 `release.Resolver` 按设备能力构造资源 URL，并以有限 Range 请求探测兼容候选。不存在 GitHub Release API 生产路径。下载器检查响应、大小、gzip 完整性和精确可执行版本，应用层继续负责配置验证、事务发布与回滚；不提供上游预期摘要或签名验证。本地安装记录中的摘要用于文件变化和恢复身份检测，不能冒充上游真实性证明。
 
 ## 终端代理集成
 

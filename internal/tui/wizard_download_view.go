@@ -3,7 +3,8 @@ package tui
 import (
 	"charm.land/bubbles/v2/textinput"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+
+	"github.com/nelvko/lazyclash/internal/download"
 )
 
 func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButton, string) {
@@ -30,15 +31,15 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 		}
 	}
 	switch method {
-	case downloadnet.MethodDirect:
+	case download.MethodDirect:
 		d.line(m.tr("wizard.network.direct_help"))
-	case downloadnet.MethodEnvironment:
-		status, err := downloadnet.EnvironmentStatus()
+	case download.MethodEnvironment:
+		status, err := download.EnvironmentStatus()
 		if err != nil {
 			status = "invalid"
 		}
 		d.line(m.tr("wizard.environment." + status))
-	case downloadnet.MethodAccelerated:
+	case download.MethodAccelerated:
 		address("prefix", "wizard.network.prefix", &w.prefix)
 		label := m.tr("wizard.network.preview_toggle")
 		if w.previewURL {
@@ -56,7 +57,7 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 				d.line(themed(m.localizeError(err), errorColor, modalBackground, false))
 			}
 		}
-	case downloadnet.MethodProxy:
+	case download.MethodProxy:
 		address("proxy-url", "wizard.network.proxy_url", &w.proxy)
 		d.line(themed(m.tr("wizard.network.proxy_protocols"), muted, modalBackground, false))
 	}

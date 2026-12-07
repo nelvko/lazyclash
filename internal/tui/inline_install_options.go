@@ -7,10 +7,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -68,9 +69,9 @@ func (m *Model) applyInstallChoice(trigger, choice string) tea.Cmd {
 		}
 		if m.inlineDownloadRoute().ValidateForSave() != nil {
 			switch choice {
-			case downloadnet.MethodAccelerated:
+			case download.MethodAccelerated:
 				return m.focusInlineAddress("prefix")
-			case downloadnet.MethodProxy:
+			case download.MethodProxy:
 				return m.focusInlineAddress("proxy-url")
 			}
 		}
@@ -124,7 +125,7 @@ func (d *inlineInstallDocument) installOptions(o dashboardOptions) {
 	if osName == "linux" {
 		osName = "Linux"
 	}
-	d.line(osName+" / "+mihomo.RecommendedVariant()+" · "+m.installManagerLabel(), muted)
+	d.line(osName+" / "+release.RecommendedVariant()+" · "+m.installManagerLabel(), muted)
 	d.space()
 	d.line(strings.Repeat("─", d.width), divider)
 	if err := m.snapshot.ReleaseDownloadDiagnostic; err != nil {
@@ -275,10 +276,10 @@ func (d *inlineInstallDocument) installRouteAddress(width int) dashboardBlock {
 	var id, label string
 	input := w.prefix
 	switch m.inlineDownloadRoute().Method {
-	case downloadnet.MethodAccelerated:
+	case download.MethodAccelerated:
 		id, label = "prefix", m.tr("wizard.network.prefix")
 		input.Placeholder = "https://mirror.example/"
-	case downloadnet.MethodProxy:
+	case download.MethodProxy:
 		id, label, input = "proxy-url", m.tr("wizard.network.proxy_url"), w.proxy
 		input.Placeholder = "http://127.0.0.1:7890"
 	default:

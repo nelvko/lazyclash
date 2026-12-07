@@ -9,9 +9,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func (m *Model) startingInstalledCore() bool {
@@ -368,11 +370,11 @@ type wizardMsg struct {
 	updateCheck      app.CoreUpdateCheck
 	upgradeResult    app.CoreUpgradeResult
 	refreshError     error
-	progress         mihomo.Progress
+	progress         download.Progress
 	transfers        installTransfers
 	id               uint64
 	kind             string
-	release          mihomo.Release
+	release          release.Info
 	plan             app.InstallPlan
 	result           app.InstallResult
 	snapshot         app.Snapshot
@@ -382,7 +384,7 @@ type wizardMsg struct {
 
 type progressMsg struct {
 	id        uint64
-	progress  mihomo.Progress
+	progress  download.Progress
 	transfers installTransfers
 }
 

@@ -1,4 +1,4 @@
-package mihomo
+package release
 
 import (
 	"compress/gzip"
@@ -11,17 +11,18 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
-// DownloadReleaseWithPartial can save an interrupted transfer between attempts.
+// Download can save an interrupted transfer between attempts.
 // The caller owns partialPath in its private instance directory and serializes
 // access under the installation lock. An empty path disables retention.
-func DownloadReleaseWithPartial(ctx context.Context, dest, partialPath string, release Release, cfg downloadnet.Config, progress func(Progress)) error {
+func Download(ctx context.Context, dest, partialPath string, release Info, cfg download.Config, progress func(download.Progress)) error {
 	if err := validRelease(release); err != nil {
 		return err
 	}
-	client, err := downloadnet.NewClient(cfg, 5*time.Minute)
+	client, err := download.NewClient(cfg, 5*time.Minute)
 	if err != nil {
 		return err
 	}
@@ -33,33 +34,8 @@ func DownloadReleaseWithPartial(ctx context.Context, dest, partialPath string, r
 	return transferRelease(ctx, dest, source, release.Size, release.Version, client, progress, partialPath)
 }
 
-type downloadWriter struct {
-	writer                    io.Writer
-	stage, detail             string
-	report                    func(Progress)
-	downloaded, total, offset int64
-	writeErr                  error
-	started, last             time.Time
-}
-
-func (w *downloadWriter) Write(p []byte) (int, error) {
-	n, err := w.writer.Write(p)
-	w.writeErr = err
-	w.downloaded += int64(n)
-	now := time.Now()
-	if now.Sub(w.last) >= 100*time.Millisecond {
-		w.last = now
-		w.report(Progress{Stage: w.stage, Downloaded: w.offset + w.downloaded, Total: w.total, BytesPerSecond: float64(w.downloaded) / now.Sub(w.started).Seconds(), Detail: w.detail})
-	}
-	return n, err
-}
-
-func transfer(ctx context.Context, dest string, source string, expectedSize int64, expectedVersion string, client *http.Client, progress func(Progress)) error {
-	return transferRelease(ctx, dest, source, expectedSize, expectedVersion, client, progress, "")
-}
-
-func transferRelease(ctx context.Context, dest string, source string, expectedSize int64, expectedVersion string, client *http.Client, progress func(Progress), partialPath string) error {
-	report := func(p Progress) {
+func transferRelease(ctx context.Context, dest string, source string, expectedSize int64, expectedVersion string, client *http.Client, progress func(download.Progress), partialPath string) error {
+	report := func(p download.Progress) {
 		if progress != nil {
 			progress(p)
 		}
@@ -79,7 +55,7 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	report(Progress{Stage: "query", Total: expectedSize, Detail: "Connecting to selected release-file source"})
+	report(download.Progress{Stage: "query", Total: expectedSize, Detail: "Connecting to selected release-file source"})
 	key := releasePartialKey(source, expectedVersion)
 	saved := readReleasePartial(partialPath, key, expectedSize)
 	if saved != nil {
@@ -132,36 +108,38 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 		}
 	}
 	started := time.Now()
-	writer := &downloadWriter{writer: archive, report: report, stage: "download", detail: "Downloading Mihomo release bytes", total: total, offset: offset, started: started, last: started}
-	report(Progress{Stage: "download", Downloaded: offset, Total: total, Detail: writer.detail})
+	const detail = "Downloading Mihomo release bytes"
+	initial := download.Progress{Stage: "download", Downloaded: offset, Total: total, Detail: detail}
+	writer := download.NewProgressWriter(archive, started, initial, report)
+	report(initial)
 	copied, err := io.Copy(writer, io.LimitReader(resp.Body, MaxArchiveSize-offset+1))
 	n := offset + copied
 	if ctx.Err() != nil {
-		report(Progress{Stage: "download", Downloaded: n, Total: total, Detail: writer.detail})
+		report(download.Progress{Stage: "download", Downloaded: n, Total: total, Detail: detail})
 		return ctx.Err()
 	}
 	if n > MaxArchiveSize {
 		return diagnostic.New("diagnostic.download.archiveLimit", "Mihomo archive exceeds 64 MiB")
 	}
 	if err != nil || (total > 0 && n != total) {
-		report(Progress{Stage: "download", Downloaded: n, Total: total, Detail: writer.detail})
-		if writer.writeErr != nil {
-			return writer.writeErr
+		report(download.Progress{Stage: "download", Downloaded: n, Total: total, Detail: detail})
+		if writer.WriteError() != nil {
+			return writer.WriteError()
 		}
 		if retain && copied > 0 && n < total && archive.Sync() == nil {
 			// Caching is best-effort. Preserve the actual download error.
 			_ = os.Rename(archive.Name(), partialPath)
 		}
 		if err != nil {
-			return downloadnet.Failure(ctx, "release-file download", err)
+			return download.Failure(ctx, "release-file download", err)
 		}
 		return diagnostic.New("diagnostic.download.assetSize", "release-file size differs from the probed release size")
 	}
 	if saved != nil {
 		os.Remove(partialPath)
 	}
-	elapsed := time.Since(writer.started).Seconds()
-	report(Progress{Stage: "download", Downloaded: n, Total: total, BytesPerSecond: float64(copied) / elapsed, Detail: "Release-file transfer complete"})
+	elapsed := time.Since(started).Seconds()
+	report(download.Progress{Stage: "download", Downloaded: n, Total: total, BytesPerSecond: float64(copied) / elapsed, Detail: "Release-file transfer complete"})
 	if _, err = archive.Seek(archiveStart, io.SeekStart); err != nil {
 		return err
 	}
@@ -170,7 +148,7 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 		return diagnostic.New("diagnostic.download.invalidArchive", "Mihomo release archive is invalid")
 	}
 	defer gz.Close()
-	report(Progress{Stage: "extract", Downloaded: n, Total: total, Detail: "Extracting and checking gzip integrity"})
+	report(download.Progress{Stage: "extract", Downloaded: n, Total: total, Detail: "Extracting and checking gzip integrity"})
 	out, err := os.CreateTemp(filepath.Dir(dest), ".mihomo-binary-*")
 	if err != nil {
 		return err
@@ -188,7 +166,7 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 	if extracted > binaryLimit {
 		return diagnostic.New("diagnostic.download.executableLimit", "Mihomo executable exceeds 128 MiB")
 	}
-	if err = prepareDownloadedExecutable(ctx, out); err != nil {
+	if err = mihomo.PrepareExecutable(ctx, out); err != nil {
 		return err
 	}
 	if err = out.Sync(); err != nil {
@@ -197,8 +175,8 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 	if err = out.Close(); err != nil {
 		return err
 	}
-	report(Progress{Stage: "verify", Downloaded: n, Total: total, Detail: "Verifying Mihomo executable"})
-	version, err := BinaryVersion(ctx, out.Name())
+	report(download.Progress{Stage: "verify", Downloaded: n, Total: total, Detail: "Verifying Mihomo executable"})
+	version, err := mihomo.BinaryVersion(ctx, out.Name())
 	if err != nil {
 		return err
 	}
@@ -211,6 +189,6 @@ func transferRelease(ctx context.Context, dest string, source string, expectedSi
 	if err = os.Link(out.Name(), dest); err != nil {
 		return diagnostic.New("diagnostic.download.commit", "commit downloaded Mihomo: %w", err)
 	}
-	report(Progress{Stage: "done", Downloaded: n, Total: total, Detail: "Mihomo release downloaded and checked"})
+	report(download.Progress{Stage: "done", Downloaded: n, Total: total, Detail: "Mihomo release downloaded and checked"})
 	return nil
 }

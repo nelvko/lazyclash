@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/spf13/cobra"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/spf13/cobra"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func newInstallCommand(backend func() *app.App) *cobra.Command {
@@ -44,7 +46,7 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		var release mihomo.Release
+		var release release.Info
 		if bin == "" {
 			fmt.Fprintln(cmd.ErrOrStderr(), locale.T("cli.install.query"))
 			release, err = a.ResolveRelease(cmd.Context(), version, cfg)
@@ -85,7 +87,7 @@ func newInstallCommand(backend func() *app.App) *cobra.Command {
 				DiskKnown                                             bool
 			}{plan.Release.Version, plan.Operation, plan.ActualPath, plan.Backend, plan.ExistingVersion, plan.RunningVersion, plan.FreeBytes, plan.DiskKnown})
 		}
-		result, err := a.InstallCore(cmd.Context(), plan, cfg, func(p mihomo.Progress) {
+		result, err := a.InstallCore(cmd.Context(), plan, cfg, func(p download.Progress) {
 			if p.Total > 0 {
 				fmt.Fprint(cmd.ErrOrStderr(), locale.T("cli.install.progress", safe(p.Stage), p.Downloaded, p.Total, p.BytesPerSecond, locale.Detail(safe(p.Detail))))
 			} else {

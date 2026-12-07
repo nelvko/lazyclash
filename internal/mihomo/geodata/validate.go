@@ -1,150 +1,32 @@
-package mihomo
+package geodata
 
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"math"
 	"net"
-	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 	"unicode/utf8"
 
-	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/oschwald/maxminddb-golang"
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/encoding/protowire"
+
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
-const maxDefaultGeoSize = 64 << 20
-
-// DownloadDefaultGeo verifies an official asset in a private staging directory.
-// Publishing these bytes in a service-writable runtime is the caller's transaction.
-func DownloadDefaultGeo(ctx context.Context, kind, dest string, cfg downloadnet.Config, progress func(Progress)) error {
-	asset, ok := defaultGeoAsset(kind)
-	if !ok {
-		return diagnostic.New("diagnostic.geo.seedKind", "unsupported default GEO asset")
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	client, err := downloadnet.NewClient(cfg, 5*time.Minute)
-	if err != nil {
-		return err
-	}
-	defer client.CloseIdleConnections()
-	official := geoRelease + asset.upstream
-	label := asset.Filename
-	report := func(p Progress) {
-		if progress != nil {
-			progress(p)
-		}
-	}
-	report(Progress{Stage: "geodata", Detail: label})
-	sumResponse, err := fetchGeo(ctx, client, cfg, official+".sha256sum")
-	if err != nil {
-		return err
-	}
-	const maxChecksum = 512
-	sum, err := io.ReadAll(io.LimitReader(sumResponse.Body, maxChecksum+1))
-	sumResponse.Body.Close()
-	if err != nil {
-		return downloadnet.Failure(ctx, "GEO data download", err)
-	}
-	fields := strings.Fields(string(sum))
-	if len(sum) > maxChecksum || len(fields) != 2 || fields[1] != asset.upstream {
-		return diagnostic.New("diagnostic.geo.seedChecksum", "invalid official GEO checksum file")
-	}
-	want, err := hex.DecodeString(fields[0])
-	if err != nil || len(want) != sha256.Size {
-		return diagnostic.New("diagnostic.geo.seedChecksum", "invalid official GEO checksum file")
-	}
-
-	resp, err := fetchGeo(ctx, client, cfg, official)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.ContentLength > maxDefaultGeoSize {
-		return diagnostic.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
-	}
-	file, err := os.CreateTemp(filepath.Dir(dest), ".geo-download-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	h := sha256.New()
-	start := time.Now()
-	total := max(resp.ContentLength, 0)
-	writer := &downloadWriter{writer: io.MultiWriter(file, h), report: report, stage: "geodata", detail: label, total: total, started: start, last: start}
-	n, err := io.Copy(writer, io.LimitReader(resp.Body, maxDefaultGeoSize+1))
-	report(Progress{Stage: "geodata", Detail: label, Downloaded: n, Total: total, BytesPerSecond: float64(n) / time.Since(start).Seconds()})
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil {
-		return downloadnet.Failure(ctx, "GEO data download", err)
-	}
-	if n > maxDefaultGeoSize {
-		return diagnostic.New("diagnostic.geo.seedSize", "default GEO file exceeds 64 MiB")
-	}
-	if !bytes.Equal(want, h.Sum(nil)) {
-		return diagnostic.New("diagnostic.geo.seedMismatch", "downloaded GEO data differs from the official checksum")
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := ValidateDefaultGeo(ctx, kind, file.Name()); err != nil {
-		return err
-	}
-	// No replace: a concurrent writer may have filled this destination.
-	if err := os.Link(file.Name(), dest); err != nil {
-		return err
-	}
-	return nil
-}
-
-func fetchGeo(ctx context.Context, client *http.Client, cfg downloadnet.Config, official string) (*http.Response, error) {
-	source, err := cfg.URL(official)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
-	if err != nil {
-		return nil, diagnostic.New("diagnostic.geo.seedRequest", "cannot construct GEO asset request")
-	}
-	req.Header.Set("Accept-Encoding", "identity")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, downloadnet.Failure(ctx, "GEO data download", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, downloadnet.HTTPError("GEO data download", resp.StatusCode)
-	}
-	return resp, nil
-}
-
-// ValidateDefaultGeo does not reach the network. Validate a bounded, stable
+// Validate does not reach the network. Validate a bounded, stable
 // copy of the file, not a memory mapping that the running core could truncate.
-func ValidateDefaultGeo(ctx context.Context, kind, filename string) error {
+func Validate(ctx context.Context, kind, filename string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, ok := defaultGeoAsset(kind); !ok {
+	if _, ok := defaultAsset(kind); !ok {
 		return diagnostic.New("diagnostic.geo.seedKind", "unsupported default GEO asset")
 	}
 	f, err := os.OpenFile(filename, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
@@ -172,14 +54,14 @@ func ValidateDefaultGeo(ctx context.Context, kind, filename string) error {
 	}
 	switch kind {
 	case "mmdb":
-		if !ValidGeoMMDB(ctx, kind, raw) {
+		if !ValidMMDB(ctx, kind, raw) {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			return diagnostic.New("diagnostic.geo.seedCountry", "invalid default GEO country database")
 		}
 	case "asn":
-		if !ValidGeoMMDB(ctx, kind, raw) {
+		if !ValidMMDB(ctx, kind, raw) {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -200,9 +82,9 @@ func ValidateDefaultGeo(ctx context.Context, kind, filename string) error {
 	return ctx.Err()
 }
 
-// ValidGeoMMDB checks that a network yields data Mihomo can use for the
+// ValidMMDB checks that a network yields data Mihomo can use for the
 // requested role. Country/City databases may contain networks without a country.
-func ValidGeoMMDB(ctx context.Context, kind string, raw []byte) bool {
+func ValidMMDB(ctx context.Context, kind string, raw []byte) bool {
 	db, err := maxminddb.FromBytes(raw)
 	if err != nil {
 		return false
@@ -268,9 +150,9 @@ func validDefaultGeoDAT(ctx context.Context, kind string, raw []byte) bool {
 	return validGeoDAT(ctx, kind, raw, true)
 }
 
-// ValidGeoDAT checks a possibly interrupted update of a custom database.
+// ValidDAT checks a possibly interrupted update of a custom database.
 // Its lists need not include the official sources' CN list.
-func ValidGeoDAT(ctx context.Context, kind string, raw []byte) bool {
+func ValidDAT(ctx context.Context, kind string, raw []byte) bool {
 	return validGeoDAT(ctx, kind, raw, false)
 }
 

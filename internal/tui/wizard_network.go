@@ -7,9 +7,11 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func (m *Model) openNetwork() {
@@ -52,15 +54,15 @@ func (w *wizardState) resetDownloadDraft() {
 
 func (w *wizardState) downloadField(id string) *textinput.Model {
 	switch {
-	case id == "prefix" && w.draft.Method == downloadnet.MethodAccelerated:
+	case id == "prefix" && w.draft.Method == download.MethodAccelerated:
 		return &w.prefix
-	case id == "proxy-url" && w.draft.Method == downloadnet.MethodProxy:
+	case id == "proxy-url" && w.draft.Method == download.MethodProxy:
 		return &w.proxy
 	}
 	return nil
 }
 
-func (m *Model) inlineDownloadRoute() downloadnet.Config {
+func (m *Model) inlineDownloadRoute() download.Config {
 	w := &m.wizard
 	if w.draft.Method == "" {
 		return w.cfg.Normalized()
@@ -91,10 +93,10 @@ func (m *Model) saveInlineRoute() tea.Cmd {
 }
 
 func (m *Model) downloadMethods() []string {
-	methods := []string{downloadnet.MethodDirect, downloadnet.MethodAccelerated, downloadnet.MethodProxy}
-	status, err := downloadnet.EnvironmentStatus()
-	if status != "missing" || err != nil || m.wizard.cfg.Method == downloadnet.MethodEnvironment || m.wizard.draft.Method == downloadnet.MethodEnvironment {
-		methods = append(methods, downloadnet.MethodEnvironment)
+	methods := []string{download.MethodDirect, download.MethodAccelerated, download.MethodProxy}
+	status, err := download.EnvironmentStatus()
+	if status != "missing" || err != nil || m.wizard.cfg.Method == download.MethodEnvironment || m.wizard.draft.Method == download.MethodEnvironment {
+		methods = append(methods, download.MethodEnvironment)
 	}
 	return methods
 }
@@ -104,7 +106,7 @@ func (m *Model) selectDownloadMethod(method string) {
 	w.focus = "method-" + method
 	if method != w.draft.Method {
 		w.draft = w.draft.WithMethod(method)
-		if method == downloadnet.MethodAccelerated {
+		if method == download.MethodAccelerated {
 			w.prefix.SetValue(w.draft.Prefix)
 		}
 		w.previewURL = false
@@ -188,9 +190,9 @@ func (m *Model) downloadFieldError(err error) {
 	w := &m.wizard
 	w.err = m.localizeError(err)
 	switch w.draft.Method {
-	case downloadnet.MethodAccelerated:
+	case download.MethodAccelerated:
 		w.focus = "prefix"
-	case downloadnet.MethodProxy:
+	case download.MethodProxy:
 		w.focus = "proxy-url"
 	}
 	if input := m.wizardInput(); input != nil {
@@ -289,7 +291,7 @@ func (m *Model) testNetwork() tea.Cmd {
 	}
 	return tea.Batch(cmds...)
 }
-func (m *Model) fileTestCmd(ctx context.Context, id uint64, r mihomo.Release, cfg downloadnet.Config) tea.Cmd {
+func (m *Model) fileTestCmd(ctx context.Context, id uint64, r release.Info, cfg download.Config) tea.Cmd {
 	backend := m.backend
 	return func() tea.Msg {
 		err := backend.TestReleaseFile(ctx, r, cfg)
@@ -339,6 +341,6 @@ func (m *Model) handleNetworkResult(v networkMsg) tea.Cmd {
 type networkMsg struct {
 	id      uint64
 	kind    string
-	release mihomo.Release
+	release release.Info
 	err     error
 }

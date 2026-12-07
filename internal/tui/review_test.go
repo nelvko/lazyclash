@@ -9,23 +9,25 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 )
 
 func TestCachedReleaseRemainsAvailableForIndependentFileTest(t *testing.T) {
 	for _, changedSelection := range []bool{false, true} {
 		t.Run(fmt.Sprint(changedSelection), func(t *testing.T) {
 			calls, files := 0, 0
-			b := &fakeBackend{resolve: func(context.Context, string, downloadnet.Config) (mihomo.Release, error) {
+			b := &fakeBackend{resolve: func(context.Context, string, download.Config) (release.Info, error) {
 				calls++
 				if calls == 1 {
 					return testRelease(), nil
 				}
-				return mihomo.Release{}, errors.New("metadata unavailable")
-			}, testFile: func(_ context.Context, r mihomo.Release, _ downloadnet.Config) error {
+				return release.Info{}, errors.New("metadata unavailable")
+			}, testFile: func(_ context.Context, r release.Info, _ download.Config) error {
 				files++
 				if r.Asset != testRelease().Asset {
 					t.Fatal("wrong cached file")
@@ -73,24 +75,24 @@ func TestCachedReleaseRemainsAvailableForIndependentFileTest(t *testing.T) {
 }
 
 func TestNetworkTestPinsSharedStableVersionAndSelectedNetwork(t *testing.T) {
-	cfg := downloadnet.Config{Method: "environment"}
+	cfg := download.Config{Method: "environment"}
 	var calls []string
 	b := &fakeBackend{
-		checkUpdate: func(ctx context.Context, channel mihomo.Channel, used downloadnet.Config) (app.CoreUpdateCheck, error) {
+		checkUpdate: func(ctx context.Context, channel mihomo.Channel, used download.Config) (app.CoreUpdateCheck, error) {
 			calls = append(calls, "check")
 			if channel != mihomo.ChannelStable || used != cfg {
 				t.Fatal("network test did not reuse the stable checker and selected download method")
 			}
 			return app.CoreUpdateCheck{LatestVersion: testRelease().Version, Channel: channel}, ctx.Err()
 		},
-		resolve: func(ctx context.Context, selection string, used downloadnet.Config) (mihomo.Release, error) {
+		resolve: func(ctx context.Context, selection string, used download.Config) (release.Info, error) {
 			calls = append(calls, "resolve")
 			if selection != testRelease().Version || used != cfg {
 				t.Fatal("network test did not pin the checked version before resolving its package")
 			}
 			return testRelease(), ctx.Err()
 		},
-		testFile: func(ctx context.Context, release mihomo.Release, used downloadnet.Config) error {
+		testFile: func(ctx context.Context, release release.Info, used download.Config) error {
 			calls = append(calls, "file")
 			if release != testRelease() || used != cfg {
 				t.Fatal("package test changed the resolved release or selected download method")
@@ -115,21 +117,21 @@ func TestNetworkTestPinsSharedStableVersionAndSelectedNetwork(t *testing.T) {
 func TestChangedReleaseIdentityReprobesFileAndIgnoresOldResult(t *testing.T) {
 	for _, sample := range []struct {
 		name   string
-		change func(*mihomo.Release)
+		change func(*release.Info)
 	}{
-		{"version", func(r *mihomo.Release) { r.Version = "v1.20.0" }},
-		{"asset", func(r *mihomo.Release) { r.Asset = "mihomo-linux-amd64-v1-v1.19.33.gz" }},
-		{"url", func(r *mihomo.Release) { r.URL += "?download=1" }},
-		{"platform", func(r *mihomo.Release) { r.Platform = "linux/amd64" }},
-		{"size", func(r *mihomo.Release) { r.Size++ }},
+		{"version", func(r *release.Info) { r.Version = "v1.20.0" }},
+		{"asset", func(r *release.Info) { r.Asset = "mihomo-linux-amd64-v1-v1.19.33.gz" }},
+		{"url", func(r *release.Info) { r.URL += "?download=1" }},
+		{"platform", func(r *release.Info) { r.Platform = "linux/amd64" }},
+		{"size", func(r *release.Info) { r.Size++ }},
 	} {
 		for _, oldFirst := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/oldFirst=%v", sample.name, oldFirst), func(t *testing.T) {
 				old := testRelease()
 				current := old
 				sample.change(&current)
-				var probes []mihomo.Release
-				b := &fakeBackend{resolve: func(context.Context, string, downloadnet.Config) (mihomo.Release, error) { return current, nil }, testFile: func(_ context.Context, r mihomo.Release, _ downloadnet.Config) error {
+				var probes []release.Info
+				b := &fakeBackend{resolve: func(context.Context, string, download.Config) (release.Info, error) { return current, nil }, testFile: func(_ context.Context, r release.Info, _ download.Config) error {
 					probes = append(probes, r)
 					if r == old {
 						return errors.New("old file unavailable")
@@ -170,7 +172,7 @@ func TestNetworkSaveLocksDraftAgainstKeyboardPasteAndMouse(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 40})
 	m.openNetwork()
-	m.wizard.draft = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
+	m.wizard.draft = download.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
 	m.wizard.prefix.SetValue(m.wizard.draft.Prefix)
 	m.wizard.focus = "method-accelerated"
 	m.wizard.reveal = true
@@ -247,7 +249,7 @@ func TestWrappedPageBodyTargetsMatchTheirPaintedRows(t *testing.T) {
 func TestResizeKeepsFocusedWizardBodyControlVisible(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.openNetwork()
-	m.wizard.draft.Method = downloadnet.MethodAccelerated
+	m.wizard.draft.Method = download.MethodAccelerated
 	m.wizard.focus = "url-preview"
 	m.wizard.reveal = true
 	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
@@ -265,11 +267,11 @@ func TestResizeKeepsFocusedWizardBodyControlVisible(t *testing.T) {
 }
 
 func TestInstallResultCarriesFinalProgressBeforeErrorClassification(t *testing.T) {
-	b := &fakeBackend{install: func(_ context.Context, _ app.InstallPlan, _ downloadnet.Config, report func(mihomo.Progress)) (app.InstallResult, error) {
+	b := &fakeBackend{install: func(_ context.Context, _ app.InstallPlan, _ download.Config, report func(download.Progress)) (app.InstallResult, error) {
 		for i := 0; i < 80; i++ {
-			report(mihomo.Progress{Stage: "download", Downloaded: int64(i)})
+			report(download.Progress{Stage: "download", Downloaded: int64(i)})
 		}
-		report(mihomo.Progress{Stage: "extract", Detail: "final verification"})
+		report(download.Progress{Stage: "extract", Detail: "final verification"})
 		return app.InstallResult{}, errors.New("gzip integrity check failed")
 	}}
 	m := confirmModel(t, b)
@@ -282,7 +284,7 @@ func TestInstallResultCarriesFinalProgressBeforeErrorClassification(t *testing.T
 	if m.wizard.failedStage != "extract" || m.wizard.progress.Stage != "extract" || m.wizard.step != stepResult {
 		t.Fatal("result classified failure using stale deploy/download progress")
 	}
-	m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: id, progress: mihomo.Progress{Stage: "download"}}})
+	m, _ = update(m, nextProgressMsg{progressMsg: progressMsg{id: id, progress: download.Progress{Stage: "download"}}})
 	if m.wizard.progress.Stage != "extract" || m.wizard.failedStage != "extract" {
 		t.Fatal("late progress overwrote final result stage")
 	}
@@ -351,7 +353,7 @@ func TestNewWizardClearsPreviousFailureAndNetworkPreviewIsActual(t *testing.T) {
 	}
 	m.wizard.release = testRelease()
 	m.openNetwork()
-	m.wizard.draft = downloadnet.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
+	m.wizard.draft = download.Config{Method: "accelerated", Prefix: "https://accelerator.example.invalid/"}
 	m.wizard.previewURL = true
 	doc, _, _ := m.wizardDocument(300)
 	preview := ansi.Strip(strings.Join(doc.lines, "\n"))
@@ -359,7 +361,7 @@ func TestNewWizardClearsPreviousFailureAndNetworkPreviewIsActual(t *testing.T) {
 	if !strings.Contains(preview, actual) {
 		t.Fatal("preview did not show exact nested official release URL")
 	}
-	m.wizard.release = mihomo.Release{}
+	m.wizard.release = release.Info{}
 	doc, _, _ = m.wizardDocument(300)
 	preview = ansi.Strip(strings.Join(doc.lines, "\n"))
 	if !strings.Contains(preview, "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt") || strings.Contains(preview, testRelease().Asset) {

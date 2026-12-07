@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -59,10 +59,10 @@ func TestFirstInstallationRegistersValidatedPublishedPathsBeforeCommitting(t *te
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var events []string
-			download, version, validate := a.DownloadRelease, a.Version, a.Validate
-			a.DownloadRelease = func(ctx context.Context, dest string, release mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
+			downloadFixture, version, validate := a.DownloadRelease, a.Version, a.Validate
+			a.DownloadRelease = func(ctx context.Context, dest string, release release.Info, cfg download.Config, progress func(download.Progress)) error {
 				events = append(events, "download")
-				return download(ctx, dest, release, cfg, progress)
+				return downloadFixture(ctx, dest, release, cfg, progress)
 			}
 			a.Version = func(ctx context.Context, bin string) (string, error) {
 				events = append(events, "executable")
@@ -138,7 +138,7 @@ func TestFreshStagingFailureCannotRegisterService(t *testing.T) {
 			failure := errors.New("staging rejected")
 			switch phase {
 			case "download":
-				a.DownloadRelease = func(_ context.Context, dest string, _ mihomo.Release, _ downloadnet.Config, _ func(mihomo.Progress)) error {
+				a.DownloadRelease = func(_ context.Context, dest string, _ release.Info, _ download.Config, _ func(download.Progress)) error {
 					write(t, dest, []byte("partial executable"))
 					return failure
 				}
