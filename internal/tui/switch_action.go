@@ -1,9 +1,9 @@
 package tui
 
 import (
-	"github.com/nelvko/lazyclash/internal/tui/components"
-
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func (o dashboardOptions) switchOptions(id, surface string) components.SwitchOptions {
@@ -18,7 +18,7 @@ func (m *Model) activateSwitch(id string, key *tea.KeyPressMsg) (bool, tea.Cmd) 
 	var apply func(string, bool) tea.Cmd
 	switch {
 	case m.page == "settings" || id == "key-hints.toggle":
-		control, found = m.navigationOptions().settingsSwitch(id)
+		control, found = m.navigationOptions().settingsView().Switch(id)
 		apply = m.applySettingsSwitch
 	case m.page == "overview":
 		control, found = m.navigationOptions().overviewSwitch(id)

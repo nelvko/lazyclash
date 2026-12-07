@@ -8,12 +8,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
-	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -100,26 +98,13 @@ func (m *Model) applyInstallChoice(trigger, choice string) tea.Cmd {
 }
 
 func (m *Model) installManagerLabel() string {
-	return managerLabel(m.locale, m.snapshot.Capabilities)
-}
-
-func managerLabel(locale i18n.Localizer, c app.Capabilities) string {
-	if c.Runtime.Supported && (c.Backend == service.SystemdBackend || c.Backend == service.BuiltinBackend) {
-		manager := locale.T("runtime.backend." + c.Backend)
-		switch c.Scope {
-		case "system":
-			return locale.T("dashboard.setup.systemManager", manager)
-		case "user":
-			return locale.T("dashboard.setup.userManager", manager)
-		}
-	}
-	return locale.T("dashboard.status.unavailable")
+	return corestatus.ManagerLabel(m.locale, m.snapshot.Capabilities)
 }
 
 func (d *inlineInstallDocument) installOptions(o dashboardOptions) {
 	m := d.model
 	w := &m.wizard
-	if reason := installPlatformReason(m.snapshot, m.locale); reason != "" {
+	if reason := corestatus.InstallIssue(m.snapshot, m.locale); reason != "" {
 		d.space()
 		d.line(reason, theme.Warning)
 		return

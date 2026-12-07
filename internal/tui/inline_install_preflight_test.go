@@ -1,6 +1,8 @@
 package tui
 
 import (
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+
 	"strings"
 	"testing"
 
@@ -35,7 +37,7 @@ func TestUnsupportedFirstInstallShowsReasonBeforeOnlineAndLocalShortcuts(t *test
 	if m.page != "profiles" || m.form != "" || hasAction(m.contentTargets(), "profiles.install") || strings.Contains(m.screen, m.tr("profiles.go_install")) {
 		t.Fatal("unsupported import shortcut left an unusable installation button")
 	}
-	if hasAction(settingsCore(m.navigationOptions(), 76).Targets, "install") {
+	if hasAction(settingspage.Core(m.navigationOptions().settingsView(), 76).Targets, "install") {
 		t.Fatal("settings offered an install action on an unsupported platform")
 	}
 }

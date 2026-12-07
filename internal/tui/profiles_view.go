@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -81,7 +82,7 @@ func (m *Model) profilesInstallNotice(width int, empty bool) layout.Block {
 			notice.Lines = append(notice.Lines, theme.Render(line, theme.Muted, theme.Background, false))
 		}
 	}
-	if reason := installPlatformReason(m.snapshot, m.locale); reason != "" {
+	if reason := corestatus.InstallIssue(m.snapshot, m.locale); reason != "" {
 		notice.Lines = append(notice.Lines, strings.Split(layout.Wrap(theme.Render(reason, theme.Warning, theme.Background, false), width), "\n")...)
 		return notice
 	}

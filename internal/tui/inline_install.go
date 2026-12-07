@@ -11,11 +11,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -54,23 +53,8 @@ func (m *Model) syncInlineInstall() tea.Cmd {
 	return m.beginInlineInstall(false, false)
 }
 
-func installPlatformReason(s app.Snapshot, locale i18n.Localizer) string {
-	runtime := s.Capabilities.Runtime
-	if runtime.Supported || runtime.Reason == "" && s.Service.State != "unsupported" {
-		return ""
-	}
-	reason := runtime.Reason
-	if reason == "" {
-		reason = s.ServiceError
-	}
-	if reason == "" {
-		return locale.T("diagnostic.service.platform")
-	}
-	return layout.Clean(locale.Diagnostic(reason, s.ServiceDiagnostic))
-}
-
 func (m *Model) installPlatformUnavailable() bool {
-	return installPlatformReason(m.snapshot, m.locale) != ""
+	return corestatus.InstallIssue(m.snapshot, m.locale) != ""
 }
 
 func (m *Model) beginInlineInstall(local, takeFocus bool) tea.Cmd {
@@ -670,7 +654,7 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 	}
 	d := inlineInstallDocument{model: m, width: width}
 	if m.inlineInstallCompact(width) {
-		if reason := installPlatformReason(m.snapshot, m.locale); w.step == stepVersion && reason != "" {
+		if reason := corestatus.InstallIssue(m.snapshot, m.locale); w.step == stepVersion && reason != "" {
 			d.heading(layout.Crop(title, width), "", theme.Background, w, o.Now)
 			d.line(reason, theme.Warning)
 			return d

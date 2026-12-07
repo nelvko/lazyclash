@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestSettingsColumnNavigation(t *testing.T) {
@@ -43,14 +45,14 @@ func TestSettingsColumnNavigation(t *testing.T) {
 	t.Run("wide top boundaries and global Tab", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.language")
 		m = move(t, m, key("k"), "settings.language")
-		tab := coreSettingsTabs[accessTab]
+		tab := settingspage.Access.ID()
 		m = move(t, m, special(tea.KeyTab), tab)
 		m = move(t, m, special(tea.KeyUp), tab)
 		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, "settings.language")
 	})
 	t.Run("wide right column skips disabled keepalive times", func(t *testing.T) {
-		m := model(t, 160, 45, coreSettingsTabs[accessTab])
-		m.settings.tab, m.focus = networkTab, "settings.tcpKeepAlive"
+		m := model(t, 160, 45, settingspage.Access.ID())
+		m.settings.Tab, m.focus = settingspage.Network, "settings.tcpKeepAlive"
 		m.snapshot.CoreSettings.DisableKeepAlive = "on"
 		m.layout()
 		m = move(t, m, key("j"), "settings.unifiedDelay")
@@ -63,13 +65,13 @@ func TestSettingsColumnNavigation(t *testing.T) {
 	t.Run("narrow crosses cards and reveals focus", func(t *testing.T) {
 		m := model(t, 40, 10, "editor.configure")
 		before := m.scroll
-		m = move(t, m, special(tea.KeyDown), coreSettingsTabs[accessTab])
+		m = move(t, m, special(tea.KeyDown), settingspage.Access.ID())
 		m = move(t, m, key("j"), "runtime-settings")
 		findTarget(t, m, "runtime-settings")
 		if m.scroll <= before {
 			t.Fatalf("focus moved into the next card without scrolling in the short viewport: %d → %d", before, m.scroll)
 		}
-		m = move(t, m, key("k"), coreSettingsTabs[accessTab])
+		m = move(t, m, key("k"), settingspage.Access.ID())
 		move(t, m, special(tea.KeyUp), "editor.configure")
 	})
 	t.Run("open controls own their keys", func(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 const notificationSuccessDuration = 3 * time.Second
@@ -156,7 +157,7 @@ func (m *Model) syncNotification() {
 	if source.busy && n.retainDialog {
 		item.Critical = true
 	}
-	item.Silent = !item.Critical && !op.profileImport && (kind == "info" && op.Key != geoMaintenanceID || kind == "done" && !op.announcesSuccess(m.page))
+	item.Silent = !item.Critical && !op.profileImport && (kind == "info" && op.Key != settingspage.GeoID || kind == "done" && !op.announcesSuccess(m.page))
 	if kind == "working" && !item.Critical {
 		item.showAfter = time.Now().Add(500 * time.Millisecond)
 		if index >= 0 && n.items[index].Kind == "working" {
@@ -429,7 +430,7 @@ func (m *Model) dashboardOptions() dashboardOptions {
 			}
 		}
 	}
-	o := dashboardOptions{settingsTab: m.settings.tab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible(), BodyRange: m.page == "proxies" && m.proxiesReady() && !m.proxiesDirect() && m.hasExpandedProxyGroups()}
+	o := dashboardOptions{settingsTab: m.settings.Tab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible(), BodyRange: m.page == "proxies" && m.proxiesReady() && !m.proxiesDirect() && m.hasExpandedProxyGroups()}
 	o.heldNotice = m.heldNotification()
 	o.Snapshot = m.snapshot
 	if m.page == "profiles" {
@@ -440,9 +441,9 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		o.PendingOperation = m.notification.operation.Key
 	}
 	o.Now = time.Now()
-	o.geoMaintenanceBusy = o.PendingOperation == geoMaintenanceID
-	if m.settings.number.id != "" {
-		o.coreNumber = &m.settings.number
+	o.geoMaintenanceBusy = o.PendingOperation == settingspage.GeoID
+	if m.settings.Number.ID != "" {
+		o.coreNumber = &m.settings.Number
 	}
 	o.SelectedGroup = cmp.Or(m.overview.group, m.proxies.activeGroup)
 	o.LanguagePreference = m.savedLanguage

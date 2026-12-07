@@ -151,7 +151,7 @@ func (m *Model) renderLayout() {
 	o := m.navigationOptions()
 	o.tooltips = &m.tooltip
 	o.Sidebar = &m.sidebar
-	o.settingsPointerFocus = m.settings.pointerFocus
+	o.settingsPointerFocus = m.settings.PointerFocus
 	// Lay out the expanded controls before deriving their keyboard hints.
 	p := &m.notification.panel
 	var expanded string

@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 )
 
 func observedRoutingMode(s app.Snapshot) string {
@@ -50,7 +51,7 @@ func (m *Model) activateMode(id string) tea.Cmd {
 		m.failure = m.tr("model.invalid_mode")
 		return nil
 	}
-	if issue := runtimeControlIssue(m.snapshot, m.locale); issue != "" {
+	if issue := corestatus.ControlIssue(m.snapshot, m.locale); issue != "" {
 		m.prepareNotification(id, label)
 		m.failure = issue
 		return nil

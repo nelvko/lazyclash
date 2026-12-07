@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/service"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestQuittingDoesNotIssueServiceStop(t *testing.T) {
@@ -64,8 +65,8 @@ func TestPersistentSettingsUseAsyncApplicationActionsAndShowErrors(t *testing.T)
 		id               string
 		autostartEnabled bool
 	}{
-		{autostartToggleTarget, false},
-		{autostartToggleTarget, true},
+		{settingspage.AutostartID, false},
+		{settingspage.AutostartID, true},
 		{id: "mode.rule"},
 		{id: "mode.global"},
 		{id: "mode.direct"},
@@ -95,7 +96,7 @@ func TestPersistentSettingsUseAsyncApplicationActionsAndShowErrors(t *testing.T)
 				return expected
 			}
 			m := ready(b)
-			if tc.id == autostartToggleTarget {
+			if tc.id == settingspage.AutostartID {
 				m.page = "settings"
 			}
 			cmd := m.activate(tc.id)
@@ -120,14 +121,14 @@ func TestAutostartToggleRetainsFocusAfterRefresh(t *testing.T) {
 	directionCleanup(t, &m)
 	m.page, m.focus, m.width, m.height = "settings", "settings.language", 160, 45
 	m.layout()
-	m, cmd := click(m, findTarget(t, m, autostartToggleTarget))
+	m, cmd := click(m, findTarget(t, m, settingspage.AutostartID))
 	m = finishProfileJob(t, m, cmd)
-	if !m.snapshot.Service.Enabled || m.focus != autostartToggleTarget || !strings.Contains(m.contextHelp(), m.tr("dashboard.settings.disableAutostart")) {
+	if !m.snapshot.Service.Enabled || m.focus != settingspage.AutostartID || !strings.Contains(m.contextHelp(), m.tr("dashboard.settings.disableAutostart")) {
 		t.Fatalf("enabling autostart should leave its disable action focused, got %q", m.focus)
 	}
 	m, cmd = update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
-	if m.snapshot.Service.Enabled || m.focus != autostartToggleTarget || !strings.Contains(m.contextHelp(), m.tr("dashboard.settings.enableAutostart")) {
+	if m.snapshot.Service.Enabled || m.focus != settingspage.AutostartID || !strings.Contains(m.contextHelp(), m.tr("dashboard.settings.enableAutostart")) {
 		t.Fatalf("disabling autostart should leave its enable action focused, got %q", m.focus)
 	}
 }

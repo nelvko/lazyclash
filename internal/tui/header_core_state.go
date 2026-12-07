@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -101,7 +102,7 @@ func (o dashboardOptions) coreStatus() (components.Switch, string) {
 		return control, "ERR"
 	}
 
-	control.Disabled = o.Busy || runtimeStopIssue(s, o.Locale) != ""
+	control.Disabled = o.Busy || corestatus.StopIssue(s, o.Locale) != ""
 	switch {
 	case s.Service.State == "failed":
 		control.Disabled = control.Disabled || s.Service.Active

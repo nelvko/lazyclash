@@ -8,6 +8,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -17,7 +18,7 @@ const overviewReapplyMode = "overview.reapplyMode"
 func (o dashboardOptions) overviewModeControl() (components.SegmentedControl, string) {
 	s := o.Snapshot
 	modes := routingModeControl(s, o.Locale)
-	issue := runtimeControlIssue(s, o.Locale)
+	issue := corestatus.ControlIssue(s, o.Locale)
 	if issue == "" && s.Service.Active {
 		if s.Mode.Error != "" {
 			// Only the saved segment can be activated until a live mode is observed.

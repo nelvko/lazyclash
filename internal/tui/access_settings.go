@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 // Each ID appears in the editor and in the same order on the review screen.
@@ -87,22 +88,11 @@ func (p *portsState) field(id string) *textinput.Model {
 
 func accessKey(id string) string { return "access." + strings.TrimPrefix(id, "ports.") }
 
-func accessControllerAddress(s app.RuntimeSettings) string {
-	if s.ControllerPort == 0 {
-		return ""
-	}
-	host := s.ControllerHost
-	if host == "" {
-		host = "127.0.0.1"
-	}
-	return net.JoinHostPort(host, strconv.Itoa(s.ControllerPort))
-}
-
 func accessValues(s app.RuntimeSettings) map[string]string {
 	return map[string]string{
 		"ports.mixed": optionalPort(s.MixedPort), "ports.http": optionalPort(s.HTTPPort),
 		"ports.socks": optionalPort(s.SOCKSPort), "ports.redir": optionalPort(s.RedirPort),
-		"ports.tproxy": optionalPort(s.TProxyPort), "ports.address": accessControllerAddress(s),
+		"ports.tproxy": optionalPort(s.TProxyPort), "ports.address": settingspage.ControllerAddress(s),
 		controlEnabledID: strconv.FormatBool(s.ExternalControlEnabled()),
 		"ports.https":    s.HTTPSAddress, "ports.cert": s.CertificatePath, "ports.key": s.PrivateKeyPath,
 		"ports.origins": s.AllowedOrigins, "ports.private": strconv.FormatBool(s.AllowPrivateNetwork),
@@ -188,7 +178,7 @@ func (m *Model) revealControlError(err error) {
 		field = "ports.secret"
 	case "diagnostic.settings.controllerLocal", "diagnostic.settings.controllerAddress":
 		field = "ports.address"
-		if p.field(field).Value() == accessControllerAddress(p.current) && p.field("ports.https").Value() != "" {
+		if p.field(field).Value() == settingspage.ControllerAddress(p.current) && p.field("ports.https").Value() != "" {
 			field, section = "ports.https", "ports.tlsSection"
 		}
 	default:
@@ -324,7 +314,7 @@ func (m *Model) proxyPortProposal() (app.RuntimeSettings, bool) {
 		used[port] = id
 		if next.ExternalControlEnabled() {
 			listener := mihomo.ListenerEndpoint{Network: "tcp", Address: next.ProxyListenAddress(port)}
-			for _, address := range []string{accessControllerAddress(next), next.HTTPSAddress} {
+			for _, address := range []string{settingspage.ControllerAddress(next), next.HTTPSAddress} {
 				if address != "" && listener.Conflicts(mihomo.ListenerEndpoint{Network: "tcp", Address: address}) {
 					field.Err = errors.New(m.tr("access.portControllerConflict", port))
 				}

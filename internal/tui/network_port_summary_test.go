@@ -9,6 +9,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestOnlySettingsSummarizesSavedMixedPort(t *testing.T) {
@@ -22,11 +24,10 @@ func TestOnlySettingsSummarizesSavedMixedPort(t *testing.T) {
 		for _, width := range []int{40, 100} {
 			o := m.dashboardOptions()
 			o.Snapshot = m.snapshot
-			for name, render := range map[string]func(dashboardOptions, int) cardBlock{
-				"overview": overviewNetworkCard, "settings": settingsMihomo,
+			for name, card := range map[string]layout.Block{
+				"overview": overviewNetworkCard(o, width).Block, "settings": settingspage.Mihomo(o.settingsView(), width).Block,
 			} {
 				t.Run(fmt.Sprintf("%s/%s/%d", language, name, width), func(t *testing.T) {
-					card := render(o, width)
 					plain := ansi.Strip(strings.Join(card.Lines, "\n"))
 					label := "7897 ❯"
 					if name == "settings" && strings.Count(plain, label) != 1 {
@@ -61,7 +62,7 @@ func TestProxyPortSummaryCountsEnabledListeners(t *testing.T) {
 	} {
 		settings := &o.Snapshot.RuntimeSettings
 		settings.MixedPort, settings.SOCKSPort, settings.HTTPPort = tc.mixed, tc.socks, tc.http
-		card := settingsMihomo(o, 60)
+		card := settingspage.Mihomo(o.settingsView(), 60)
 		if !strings.Contains(settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, "runtime-settings"), tc.summary) {
 			t.Fatalf("missing %q", tc.summary)
 		}
@@ -83,9 +84,9 @@ func TestControlSummaryUsesSavedActiveProtocolsAtEachWidth(t *testing.T) {
 		{120, true, o.Locale.T("dashboard.status.disabled")},
 	} {
 		settings.ExternalControlPaused = tc.paused
-		card := settingsMihomo(o, tc.width)
+		card := settingspage.Mihomo(o.settingsView(), tc.width)
 		row := settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, "settings.externalControl")
-		if !strings.Contains(row, tc.want+" "+settingsDetailChevron) || strings.Contains(row, "panel.example") ||
+		if !strings.Contains(row, tc.want+" "+"❯") || strings.Contains(row, "panel.example") ||
 			tc.paused && strings.Contains(row, "9443") {
 			t.Fatalf("width %d, paused %t: unexpected external control summary %q", tc.width, tc.paused, row)
 		}

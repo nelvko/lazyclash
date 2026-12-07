@@ -29,7 +29,7 @@ func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
 					width := dashboardBodyWidth(o)
 					body, _ := overviewContent(o, width)
 					if page == "settings" {
-						body, _ = settingsContent(o, width)
+						body, _ = o.settingsView().Content(width)
 					}
 					return ansi.Strip(body)
 				}

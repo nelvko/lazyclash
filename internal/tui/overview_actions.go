@@ -6,10 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/preferences"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 )
 
 type overviewState struct {
@@ -25,44 +23,6 @@ type overviewState struct {
 	tunFocus      string
 }
 
-// Stopping remains available for recovery while service status is uncertain or
-// a transition is in progress. The application still verifies service ownership.
-func runtimeStopIssue(s app.Snapshot, locales ...i18n.Localizer) string {
-	var locale i18n.Localizer
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
-	if !s.Installed {
-		return locale.T("runtime.not_installed")
-	}
-	capability := s.Capabilities.Runtime
-	if s.Service.State == "unsupported" || !capability.Supported && (s.Capabilities.Scope != "" || capability.Reason != "") {
-		if reason := layout.Clean(capability.Reason); reason != "" {
-			return locale.Detail(reason)
-		}
-		return locale.T("runtime.management_unavailable")
-	}
-	return ""
-}
-
-func runtimeControlIssue(s app.Snapshot, locales ...i18n.Localizer) string {
-	var locale i18n.Localizer
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
-	if issue := runtimeStopIssue(s, locale); issue != "" {
-		return issue
-	}
-	if s.ServiceError != "" {
-		return layout.Clean(locale.Diagnostic(s.ServiceError, s.ServiceDiagnostic))
-	}
-	switch s.Service.State {
-	case "activating", "deactivating", "reloading":
-		return locale.T("runtime.transition")
-	}
-	return ""
-}
-
 func (m *Model) serviceAction(action string) tea.Cmd {
 	if m.busy || m.quitting {
 		return nil
@@ -72,9 +32,9 @@ func (m *Model) serviceAction(action string) tea.Cmd {
 		m.failure = m.tr("model.unsupported_action")
 		return nil
 	}
-	issue := runtimeControlIssue(m.snapshot, m.locale)
+	issue := corestatus.ControlIssue(m.snapshot, m.locale)
 	if action == "stop" {
-		issue = runtimeStopIssue(m.snapshot, m.locale)
+		issue = corestatus.StopIssue(m.snapshot, m.locale)
 	}
 	if issue != "" {
 		m.failure = issue

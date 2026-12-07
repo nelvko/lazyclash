@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -250,7 +251,7 @@ func (o dashboardOptions) tunSwitch() components.Switch {
 		control.Disabled, control.Message = true, tr("dashboard.status.unavailable")
 	case o.PendingOperation == "tun":
 		control.Pending, control.Message = true, tr("tun.applying")
-	case runtimeControlIssue(s, o.Locale) != "":
+	case corestatus.ControlIssue(s, o.Locale) != "":
 		control.Disabled, control.Message = true, tr("dashboard.status.unknown")
 	case !s.Service.Active && (s.Service.State == "inactive" || s.Service.State == "failed"):
 		control.OnLabel = tr("tun.onNextStart")

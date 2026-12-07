@@ -8,13 +8,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
 	b := &fakeBackend{snapshot: settingsTestSnapshot()}
 	m := ready(b)
 	directionCleanup(t, &m)
-	m.page, m.focus, m.settings.tab, m.width, m.height = "settings", "settings.keepAliveIdle", networkTab, 160, 45
+	m.page, m.focus, m.settings.Tab, m.width, m.height = "settings", "settings.keepAliveIdle", settingspage.Network, 160, 45
 	b.setCoreSetting = func(_ context.Context, key, value string) error {
 		if key != "keep-alive-idle" {
 			t.Fatalf("edited %s", key)
@@ -27,16 +28,16 @@ func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	hit := findTarget(t, m, "settings.keepAliveIdle")
-	if m.form != "" || hit.InputWidth == 0 || m.settings.number.id != m.focus {
+	if m.form != "" || hit.InputWidth == 0 || m.settings.Number.ID != m.focus {
 		t.Fatal("expected an editable field in the row")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "invalid"})
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.settings.number.invalid || m.busy || m.contextHelp() != m.tr("settings.numberInvalid") {
+	if !m.settings.Number.Invalid || m.busy || m.contextHelp() != m.tr("settings.numberInvalid") {
 		t.Fatal("invalid draft escaped validation")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.settings.number.id != "" || m.focus != "settings.keepAliveIdle" {
+	if m.settings.Number.ID != "" || m.focus != "settings.keepAliveIdle" {
 		t.Fatal("cancel lost focus")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
@@ -48,14 +49,14 @@ func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
 		t.Fatalf("saved %q", got)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if got := m.settings.number.input.Value(); got != "33" {
+	if got := m.settings.Number.Input.Value(); got != "33" {
 		t.Fatalf("editor opened with %q", got)
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.PasteMsg{Content: "19"})
 	tab := findTarget(t, m, "settings.tab.resources")
 	m, cmd = update(m, tea.MouseClickMsg{X: tab.X, Y: tab.Y, Button: tea.MouseLeft})
-	if m.settings.tab != resourcesTab || m.settings.number.id != "" || !m.busy {
+	if m.settings.Tab != settingspage.Resources || m.settings.Number.ID != "" || !m.busy {
 		t.Fatal("clicking another tab should save the valid draft and switch tabs")
 	}
 	m = finishProfileJob(t, m, cmd)
@@ -85,7 +86,7 @@ func TestKeepAliveSwitchPreservesReadOnlyTimers(t *testing.T) {
 			t.Fatalf("disabled %s should display its saved duration without an input", timer.id)
 		}
 		m, _ = click(m, timer.hit)
-		if m.settings.number.id != "" || m.openCoreNumber(timer.id) != nil {
+		if m.settings.Number.ID != "" || m.openCoreNumber(timer.id) != nil {
 			t.Fatalf("disabled %s opened for editing", timer.id)
 		}
 	}
@@ -102,7 +103,7 @@ func TestKeepAliveSwitchPreservesReadOnlyTimers(t *testing.T) {
 	m = finishProfileJob(t, m, cmd)
 	for _, timer := range timers {
 		m, _ = click(m, findTarget(t, m, timer.id))
-		if m.settings.number.id != timer.id || m.settings.number.input.Value() != timer.seconds {
+		if m.settings.Number.ID != timer.id || m.settings.Number.Input.Value() != timer.seconds {
 			t.Fatalf("enabling keepalive did not restore %s", timer.id)
 		}
 		m, _ = update(m, special(tea.KeyEscape))
@@ -118,17 +119,17 @@ func TestLeavingEmptyKeepAlivePreservesSavedSeconds(t *testing.T) {
 			b := &fakeBackend{snapshot: settingsTestSnapshot()}
 			m := ready(b)
 			directionCleanup(t, &m)
-			m.page, m.focus, m.settings.tab, m.width, m.height = "settings", id, networkTab, 160, 45
+			m.page, m.focus, m.settings.Tab, m.width, m.height = "settings", id, settingspage.Network, 160, 45
 			m.snapshot.CoreSettings.KeepAliveIdle, m.snapshot.CoreSettings.KeepAliveInterval = "45", "9"
-			_, before, _ := coreNumberSetting(id, m.snapshot.CoreSettings)
+			_, before, _ := settingspage.NumberSetting(id, m.snapshot.CoreSettings)
 			m.layout()
 			m, _ = update(m, special(tea.KeyEnter))
 			m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 			tab := findTarget(t, m, "settings.tab.resources")
 			m, _ = update(m, tea.MouseClickMsg{X: tab.X, Y: tab.Y, Button: tea.MouseLeft})
-			_, value, _ := coreNumberSetting(id, m.snapshot.CoreSettings)
-			if m.busy || m.settings.number.id != "" || m.settings.tab != resourcesTab || value != before {
-				t.Fatalf("leaving empty editor: busy=%t, editor=%q, tab=%v, value=%q", m.busy, m.settings.number.id, m.settings.tab, value)
+			_, value, _ := settingspage.NumberSetting(id, m.snapshot.CoreSettings)
+			if m.busy || m.settings.Number.ID != "" || m.settings.Tab != settingspage.Resources || value != before {
+				t.Fatalf("leaving empty editor: busy=%t, editor=%q, tab=%v, value=%q", m.busy, m.settings.Number.ID, m.settings.Tab, value)
 			}
 		})
 	}
@@ -142,7 +143,7 @@ func TestKeepAliveRefreshClosesDisabledTimer(t *testing.T) {
 	b.snapshot.CoreSettings.DisableKeepAlive = "on"
 	m.adoptSnapshot(b.snapshot)
 	m.layout()
-	if m.settings.number.id != "" || hasAction(m.targets, "settings.keepAliveIdle") || len(b.requests) != 0 {
+	if m.settings.Number.ID != "" || hasAction(m.targets, "settings.keepAliveIdle") || len(b.requests) != 0 {
 		t.Fatal("refresh retained or saved the disabled timer editor")
 	}
 }

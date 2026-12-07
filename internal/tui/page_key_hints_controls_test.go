@@ -9,6 +9,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestProfilesHintsFollowInputAndDetailActions(t *testing.T) {
@@ -99,7 +100,7 @@ func TestSettingsHintsNameTheFocusedControl(t *testing.T) {
 			{"settings.language", "settings.chooseLanguage"}, {"mode.direct", "navigation.controls.applyMode"},
 			{"runtime-settings", "navigation.controls.editPorts"}, {"key-hints.toggle", "navigation.controls.hideHints"},
 			{"editor.configure", "settings.editEditor"},
-			{"install", "navigation.controls.manageCore"}, {autostartToggleTarget, "dashboard.settings.enableAutostart"},
+			{"install", "navigation.controls.manageCore"}, {settingspage.AutostartID, "dashboard.settings.enableAutostart"},
 		} {
 			m.focus = test.focus
 			if m.contextHelp() != m.tr("settings.columnsActionHelp", m.tr(test.label)) {

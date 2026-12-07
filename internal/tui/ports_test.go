@@ -676,7 +676,7 @@ func TestExternalControlCanEnableHTTPFromDisabled(t *testing.T) {
 		getSettings: func(context.Context) (app.RuntimeSettings, error) { return current, nil },
 	}
 	m := focusedPortsEntry(b, 120, 60)
-	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !strings.Contains(plain, m.tr("dashboard.status.disabled")+" "+settingsDetailChevron) {
+	if plain := ansi.Strip(m.screen); !strings.Contains(plain, m.tr("settings.externalControl")) || !strings.Contains(plain, m.tr("dashboard.status.disabled")+" "+"❯") {
 		t.Fatalf("settings did not show the external controller as disabled: %s", plain)
 	}
 	m, cmd := click(m, findTarget(t, m, "settings.externalControl"))

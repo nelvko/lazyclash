@@ -8,6 +8,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -62,7 +63,7 @@ func overviewCoreCard(o dashboardOptions, width int) cardBlock {
 	} else if compact == "?" && !o.StateUnavailable {
 		diagnostics = append(diagnostics, style(tr("dashboard.core.unknownHint"), theme.Muted))
 	}
-	if issue := runtimeStopIssue(s, o.Locale); !o.StateUnavailable && issue != "" {
+	if issue := corestatus.StopIssue(s, o.Locale); !o.StateUnavailable && issue != "" {
 		diagnostics = append(diagnostics, style(issue, theme.Muted))
 	}
 	var content layout.Block
@@ -89,7 +90,7 @@ func overviewCoreCard(o dashboardOptions, width int) cardBlock {
 		identity += " · " + tr("settings.systemService")
 	}
 	if s.Capabilities.Backend == service.BuiltinBackend {
-		identity = "Mihomo · " + managerLabel(o.Locale, s.Capabilities)
+		identity = "Mihomo · " + corestatus.ManagerLabel(o.Locale, s.Capabilities)
 	}
 	content.Append(overviewTextBlock([]string{style(identity, theme.Muted)}, inner))
 

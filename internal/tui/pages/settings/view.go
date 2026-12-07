@@ -1,4 +1,4 @@
-package tui
+package settings
 
 import (
 	"cmp"
@@ -35,14 +35,14 @@ const (
 type settingsRow struct {
 	label, value, note string
 	color              string
-	actions            []overviewControlButton
+	actions            []action
 	control            settingsControl
 	switchValue        components.Switch
 	tip                layout.Tooltip
 	rightAlign         bool // Keep the current value at the trailing edge when the label wraps.
 }
 
-func themeMenuItems(locale i18n.Localizer) []components.MenuItem {
+func ThemeItems(locale i18n.Localizer) []components.MenuItem {
 	return []components.MenuItem{
 		{ID: preferences.ThemeAuto, Label: locale.T("settings.theme.auto")},
 		{ID: preferences.ThemeLight, Label: locale.T("settings.theme.light")},
@@ -50,7 +50,7 @@ func themeMenuItems(locale i18n.Localizer) []components.MenuItem {
 	}
 }
 
-func (o dashboardOptions) settingsDropdown(id string) components.Dropdown {
+func (o Options) Dropdown(id string) components.Dropdown {
 	switch id {
 	case "settings.language":
 		return components.Dropdown{Value: cmp.Or(o.LanguagePreference, i18n.Auto), Items: []components.MenuItem{
@@ -59,14 +59,14 @@ func (o dashboardOptions) settingsDropdown(id string) components.Dropdown {
 			{ID: i18n.Chinese, Label: "简体中文"},
 		}}
 	case "settings.startPage":
-		pages := navPages()
+		pages := preferences.StartPages()
 		items := make([]components.MenuItem, len(pages))
 		for i, page := range pages {
-			items[i] = components.MenuItem{ID: page, Label: pageTitle(page, o.Locale)}
+			items[i] = components.MenuItem{ID: page, Label: o.Locale.T("dashboard.page." + page)}
 		}
 		return components.Dropdown{Items: items, Value: cmp.Or(o.StartPage, preferences.StartPageOverview)}
 	case "settings.theme":
-		return components.Dropdown{Items: themeMenuItems(o.Locale), Value: cmp.Or(o.Theme, preferences.ThemeDark)}
+		return components.Dropdown{Items: ThemeItems(o.Locale), Value: cmp.Or(o.Theme, preferences.ThemeDark)}
 	case "settings.logLevel":
 		return components.Dropdown{Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
 	case "settings.geodataLoader":
@@ -84,26 +84,26 @@ func (o dashboardOptions) settingsDropdown(id string) components.Dropdown {
 	return components.Dropdown{}
 }
 
-func settingsSelectRow(o dashboardOptions, id, label string) settingsRow {
-	return settingsRow{label: label, control: settingsSelect, actions: []overviewControlButton{
+func settingsSelectRow(o Options, id, label string) settingsRow {
+	return settingsRow{label: label, control: settingsSelect, actions: []action{
 		{id: id, enabled: !o.Busy},
 	}}
 }
 
-func (o dashboardOptions) switchRow(id, label string) settingsRow {
-	control, _ := o.settingsSwitch(id)
+func (o Options) switchRow(id, label string) settingsRow {
+	control, _ := o.Switch(id)
 	return settingsRow{label: label, control: settingsSwitch, switchValue: control,
-		actions: []overviewControlButton{{id: id, enabled: control.Enabled()}}}
+		actions: []action{{id: id, enabled: control.Enabled()}}}
 }
 
 const (
-	settingsColumnGap       = 2
-	settingsColumnsMinWidth = 80
+	settingsColumnGap = 2
+	ColumnsMinWidth   = 80
 )
 
-func settingsColumns(o dashboardOptions, width int) (left, right cardBlock, leftWidth int) {
-	stack := func(cardWidth int, sections ...func(dashboardOptions, int) cardBlock) cardBlock {
-		var column cardBlock
+func (o Options) Columns(width int) (left, right Card, leftWidth int) {
+	stack := func(cardWidth int, sections ...func(Options, int) Card) Card {
+		var column Card
 		for _, section := range sections {
 			card := section(o, cardWidth)
 			if len(card.Lines) == 0 {
@@ -112,24 +112,24 @@ func settingsColumns(o dashboardOptions, width int) (left, right cardBlock, left
 			if len(column.Lines) > 0 {
 				column.Blank()
 			}
-			column.appendCards(card)
+			column.append(card)
 		}
 		return column
 	}
-	if width < settingsColumnsMinWidth {
+	if width < ColumnsMinWidth {
 		if !o.Snapshot.Installed {
-			return stack(width, settingsInterface, settingsCore, settingsMihomo, settingsNetwork), cardBlock{}, width
+			return stack(width, Interface, Core, Mihomo, NetworkCard), Card{}, width
 		}
-		return stack(width, settingsInterface, settingsMihomo, settingsCore, settingsNetwork), cardBlock{}, width
+		return stack(width, Interface, Mihomo, Core, NetworkCard), Card{}, width
 	}
 	leftWidth = (width - settingsColumnGap) / 2
-	left = stack(leftWidth, settingsInterface, settingsCore, settingsNetwork)
-	right = settingsMihomo(o, width-leftWidth-settingsColumnGap)
+	left = stack(leftWidth, Interface, Core, NetworkCard)
+	right = Mihomo(o, width-leftWidth-settingsColumnGap)
 	return left, right, leftWidth
 }
 
-func settingsContent(o dashboardOptions, width int) (string, []layout.Region) {
-	left, right, leftWidth := settingsColumns(o, width)
+func (o Options) Content(width int) (string, []layout.Region) {
+	left, right, leftWidth := o.Columns(width)
 	if leftWidth == width {
 		return strings.Join(left.Lines, "\n"), left.Targets
 	}
@@ -156,7 +156,7 @@ func settingsContent(o dashboardOptions, width int) (string, []layout.Region) {
 	return strings.Join(lines, "\n"), targets
 }
 
-func settingsInterface(o dashboardOptions, width int) cardBlock {
+func Interface(o Options, width int) Card {
 	tr := o.Locale.T
 	hints := o.switchRow("key-hints.toggle", tr("dashboard.interface.keyHints"))
 	hints.tip = layout.Tooltip{Owner: "key-hints.toggle", Text: tr("settings.keyHints.tooltip")}
@@ -166,42 +166,42 @@ func settingsInterface(o dashboardOptions, width int) cardBlock {
 		hints,
 		settingsThemeRow(o),
 		{label: tr("settings.editor"), value: layout.Clean(o.EditorCommand), control: settingsLink, rightAlign: true,
-			actions: []overviewControlButton{{id: "editor.configure", label: settingsDetailChevron, enabled: !o.Busy}}},
+			actions: []action{{id: "editor.configure", label: settingsDetailChevron, enabled: !o.Busy}}},
 		{label: tr("settings.clientVersion"), value: buildinfo.Version, control: settingsReadOnly, rightAlign: true},
 	})
 }
 
-func settingsThemeRow(o dashboardOptions) settingsRow {
+func settingsThemeRow(o Options) settingsRow {
 	row := settingsSelectRow(o, "settings.theme", o.Locale.T("settings.theme"))
 	if o.Theme == preferences.ThemeAuto {
-		effective := components.Dropdown{Items: themeMenuItems(o.Locale), Value: o.EffectiveTheme}
+		effective := components.Dropdown{Items: ThemeItems(o.Locale), Value: o.EffectiveTheme}
 		row.note = o.Locale.T("settings.themeAuto", effective.Label())
 	}
 	return row
 }
 
 // Keep keyboard focus distinct from both the card and the inactive rail in ANSI 256.
-func (o dashboardOptions) markSettingsRow() bool {
+func (o Options) markSettingsRow() bool {
 	return o.Monochrome || o.EffectiveTheme == preferences.ThemeLight
 }
 
 // Navigation, hints and tooltips use the logical focus even when the settings
 // control itself has no visible focus indicator.
-func (o dashboardOptions) settingsControlAppearance() dashboardOptions {
+func (o Options) settingsControlAppearance() Options {
 	o.Hover = ""
-	if o.settingsPointerFocus || o.markSettingsRow() && o.OpenDropdown == o.Focus {
+	if o.PointerFocus || o.markSettingsRow() && o.OpenDropdown == o.Focus {
 		o.Focus = ""
 	}
 	return o
 }
 
-func settingsSection(o dashboardOptions, width int, title, description string, rows []settingsRow) cardBlock {
+func settingsSection(o Options, width int, title, description string, rows []settingsRow) Card {
 	o = o.settingsControlAppearance()
 	inset := min(2, max(0, (width-1)/2))
 	inner := max(1, width-2*inset)
 	padding := strings.Repeat(" ", inset)
 	blank := theme.Render(strings.Repeat(" ", width), theme.Foreground, theme.Panel, o.Dim)
-	b := cardBlock{Block: layout.Block{Lines: []string{blank}}}
+	b := Card{Block: layout.Block{Lines: []string{blank}}}
 	header := lipgloss.NewStyle().Bold(true).Render(title)
 	for _, line := range strings.Split(layout.Wrap(header, inner), "\n") {
 		b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Foreground, theme.Panel, o.Dim))
@@ -273,9 +273,9 @@ func settingsSection(o dashboardOptions, width int, title, description string, r
 	return b
 }
 
-func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn int, surface string) layout.Block {
-	if o.coreNumber != nil && len(row.actions) == 1 && row.actions[0].id == o.coreNumber.id {
-		return o.coreNumber.row(o, row.label, inner, surface)
+func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surface string) layout.Block {
+	if o.Number != nil && len(row.actions) == 1 && row.actions[0].id == o.Number.ID {
+		return o.Number.row(row.label, inner, surface, o.Dim)
 	}
 	var b layout.Block
 	style := func(s, color string) string { return theme.Render(s, color, surface, o.Dim) }
@@ -298,7 +298,7 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 		color = theme.Muted
 	}
 	if row.tip.Text != "" {
-		b = tooltipLabel(row.tip, row.label, o, surface, inner)
+		b = components.TooltipLabel(row.tip, row.label, surface, inner, o.Hover, o.Dim, o.Tooltips)
 	} else if row.label != "" {
 		addText(row.label, theme.Foreground)
 	}
@@ -335,7 +335,7 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 		var values []string
 		total := 0
 		for _, action := range row.actions {
-			options := dashboardButtonOptions(action.id, o, action.primary, surface)
+			options := o.button(action.id, action.primary, surface)
 			options.Disabled = !action.enabled
 			// One row marker suffices for a single control. When actions share
 			// a row, mark the focused action as well.
@@ -345,7 +345,7 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 			var face string
 			switch row.control {
 			case settingsSelect:
-				face, _ = o.settingsDropdown(action.id).Render(action.id, options, o.OpenDropdown == action.id, inner)
+				face, _ = o.Dropdown(action.id).Render(action.id, options, o.OpenDropdown == action.id, inner)
 			case settingsLink:
 				ink := theme.Foreground
 				if !action.enabled {
@@ -432,8 +432,8 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 			}
 			if action.enabled {
 				hit := layout.Region{ID: action.id, X: x, Y: len(b.Lines) - 1, W: w, H: 1, DropdownRight: row.control == settingsSelect && x > 0}
-				if action.id == "settings.copyProxyAddress" && o.tooltips != nil {
-					hit.Tooltip = layout.Tooltip{Owner: action.id, Text: o.Locale.T(proxyAddressCopyHelpKey(o.Snapshot.RuntimeSettings.ProxyUserCount))}
+				if action.id == "settings.copyProxyAddress" && o.Tooltips {
+					hit.Tooltip = layout.Tooltip{Owner: action.id, Text: o.Locale.T(CopyAddressHint(o.Snapshot.RuntimeSettings.ProxyUserCount))}
 				}
 				b.Targets = append(b.Targets, hit)
 			}

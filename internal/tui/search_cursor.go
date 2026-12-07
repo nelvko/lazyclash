@@ -45,8 +45,8 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 		}
 		return textinput.Model{}, "", false
 	}
-	if m.settings.number.id != "" {
-		return m.settings.number.input, m.settings.number.id, true
+	if m.settings.Number.ID != "" {
+		return m.settings.Number.Input, m.settings.Number.ID, true
 	}
 	if m.wizard.open || m.wizard.networkOpen {
 		if input := m.wizardInput(); input != nil {

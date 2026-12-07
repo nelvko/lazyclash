@@ -71,7 +71,7 @@ func (m *Model) accessFieldLabel(id, label string, width int) layout.Block {
 		return layout.Block{Lines: strings.Split(layout.Wrap(theme.Render(label, theme.Foreground, modalBackground, false), width), "\n")}
 	}
 	tip := layout.Tooltip{Owner: id, Text: help}
-	return tooltipLabel(tip, label, dashboardOptions{tooltips: &m.tooltip}, modalBackground, width)
+	return components.TooltipLabel(tip, label, modalBackground, width, "", false, true)
 }
 
 func appendAccessFields(d *wizardDocument, gap int, fields ...layout.Block) {
@@ -170,7 +170,7 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 		}
 		var caption layout.Block
 		if tip := m.proxyPortTooltip(id); tip.Text != "" {
-			caption = tooltipLabel(tip, label, dashboardOptions{tooltips: &m.tooltip}, modalBackground, captionWidth)
+			caption = components.TooltipLabel(tip, label, modalBackground, captionWidth, "", false, true)
 		} else {
 			caption.Lines = strings.Split(layout.Wrap(label, captionWidth), "\n")
 		}

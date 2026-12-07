@@ -9,7 +9,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func (f *fakeBackend) SetKeepAliveSetting(ctx context.Context, key, value string) (*app.KeepAliveRestartConfirmation, error) {
@@ -58,7 +60,7 @@ func keepAliveModel(t *testing.T, id string, active, restart bool) (Model, *keep
 	}
 	m := ready(b.fakeBackend)
 	m.backend = b
-	m.page, m.settings.tab, m.focus, m.width, m.height = "settings", networkTab, id, 160, 45
+	m.page, m.settings.Tab, m.focus, m.width, m.height = "settings", settingspage.Network, id, 160, 45
 	m.layout()
 	return m, b
 }
@@ -113,8 +115,8 @@ func TestKeepAliveRestartReviewFromSettings(t *testing.T) {
 				t.Fatal("default Enter committed or repeated the proposed setting")
 			}
 			if tc.submit == "click" {
-				if m.settings.tab != resourcesTab || m.focus != "settings.tab.resources" {
-					t.Fatalf("cancel lost the clicked tab: %v/%s", m.settings.tab, m.focus)
+				if m.settings.Tab != settingspage.Resources || m.focus != "settings.tab.resources" {
+					t.Fatalf("cancel lost the clicked tab: %v/%s", m.settings.Tab, m.focus)
 				}
 				m, _ = click(m, findTarget(t, m, "settings.tab.network"))
 			}
@@ -176,10 +178,10 @@ func TestKeepAliveUnchangedAndInvalidDraftsNeverRequestRestart(t *testing.T) {
 				t.Fatal("leaving the field initiated a write or a review")
 			}
 			if tc.invalid {
-				if !m.settings.number.invalid || m.settings.number.id != id || m.settings.tab != networkTab {
+				if !m.settings.Number.Invalid || m.settings.Number.ID != id || m.settings.Tab != settingspage.Network {
 					t.Fatal("invalid blur lost the draft or switched tabs")
 				}
-			} else if m.settings.number.id != "" || m.settings.tab != resourcesTab {
+			} else if m.settings.Number.ID != "" || m.settings.Tab != settingspage.Resources {
 				t.Fatal("unchanged blur blocked navigation")
 			}
 		})

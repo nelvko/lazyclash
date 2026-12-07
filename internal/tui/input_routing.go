@@ -7,7 +7,7 @@ import tea "charm.land/bubbletea/v2"
 func (m *Model) forwardTextInput(msg tea.Msg) tea.Cmd {
 	paste, pasted := msg.(tea.PasteMsg)
 	switch {
-	case m.settings.number.id != "":
+	case m.settings.Number.ID != "":
 		return m.updateCoreNumber(msg)
 	case pasted && (m.notification.panel.open || m.menu.IsOpen()):
 		return nil

@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestLocalizedDashboardPreservesCanvasAndActions(t *testing.T) {
@@ -71,7 +72,7 @@ func TestLanguageDropdownUsesCurrentNativeNameAndDisplayCellHit(t *testing.T) {
 	for language, label := range map[string]string{i18n.English: "English ▾", i18n.Chinese: "简体中文 ▾"} {
 		for _, width := range []int{20, 30, 56, 80} {
 			o := dashboardOptions{Locale: i18n.New(language), LanguagePreference: language, PlainButtons: true}
-			block := settingsInterface(o, width)
+			block := settingspage.Interface(o.settingsView(), width)
 			assertCanvas(t, strings.Join(block.Lines, "\n"), width, len(block.Lines))
 			assertRegions(t, block.Targets, width, len(block.Lines))
 			hit := findTarget(t, Model{targets: block.Targets}, "settings.language")
@@ -83,7 +84,7 @@ func TestLanguageDropdownUsesCurrentNativeNameAndDisplayCellHit(t *testing.T) {
 				t.Fatalf("%s/%d: a hint occupies the row below the language control", language, width)
 			}
 			o.Busy = true
-			if hasAction(settingsInterface(o, width).Targets, "settings.language") {
+			if hasAction(settingspage.Interface(o.settingsView(), width).Targets, "settings.language") {
 				t.Fatal("language switching remains clickable during an operation")
 			}
 		}

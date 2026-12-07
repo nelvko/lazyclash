@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 type systemProxyBackend struct {
@@ -100,7 +101,7 @@ func TestUninstalledCoreCanReleaseOwnedDesktopSettings(t *testing.T) {
 	m.backend, m.page, m.focus = b, "settings", "network.systemDetails"
 	m.width, m.height = 120, 32
 	m.layout()
-	card := settingsNetwork(m.navigationOptions(), 80)
+	card := settingspage.NetworkCard(m.navigationOptions().settingsView(), 80)
 	if !hasAction(card.Targets, m.focus) || len(card.Targets) != 1 {
 		t.Fatalf("expected the remaining desktop receipt only: %v", card.Targets)
 	}
@@ -113,7 +114,7 @@ func TestUninstalledCoreCanReleaseOwnedDesktopSettings(t *testing.T) {
 	cmd := m.portsActivate("system.release")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if !slices.Equal(b.requests, []bool{false}) || m.ports.open || m.focus != "install" ||
-		len(settingsNetwork(m.navigationOptions(), 80).Targets) != 0 {
+		len(settingspage.NetworkCard(m.navigationOptions().settingsView(), 80).Targets) != 0 {
 		t.Fatal("release did not clear the residual desktop settings entry")
 	}
 }
@@ -124,7 +125,7 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 		o.Snapshot.TerminalProxy.State = "off"
 		o.Snapshot.SystemProxy = app.SystemProxyStatus{State: "unavailable", CanDisable: true}
 		for _, width := range []int{16, 36, 80} {
-			if hasAction(overviewNetworkCard(o, width).Targets, "system.toggle") || !hasAction(settingsNetwork(o, width).Targets, "network.systemDetails") {
+			if hasAction(overviewNetworkCard(o, width).Targets, "system.toggle") || !hasAction(settingspage.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
 				t.Fatal("headless session must expose saved settings without a desktop switch")
 			}
 			o.Snapshot.Capabilities.SystemProxy.Supported = true
@@ -138,7 +139,7 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 			}
 			o.Snapshot.SystemProxy.State = "error"
 			o.Snapshot.SystemProxy.CanDisable = false
-			if hasAction(overviewNetworkCard(o, width).Targets, "system.toggle") || !hasAction(settingsNetwork(o, width).Targets, "network.systemDetails") {
+			if hasAction(overviewNetworkCard(o, width).Targets, "system.toggle") || !hasAction(settingspage.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
 				t.Fatal("failed desktop readback must leave only the settings diagnostic")
 			}
 			o.Snapshot.Capabilities.SystemProxy.Supported = false

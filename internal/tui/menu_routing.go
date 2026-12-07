@@ -5,9 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/tui/layout"
-
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 // Each menu shares presentation and input; its owner validates the result
@@ -83,7 +82,7 @@ func (m *Model) reconcileMenu() {
 			if !m.pageSelectionMenuAvailable("settings") {
 				m.menu.Dismiss()
 			} else {
-				m.navigationOptions().settingsDropdown(m.menu.Anchor().ID).Sync(&m.menu)
+				m.navigationOptions().settingsView().Dropdown(m.menu.Anchor().ID).Sync(&m.menu)
 			}
 		}
 	default:

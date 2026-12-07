@@ -51,7 +51,7 @@ func (m *Model) rememberPageView() {
 
 // Browsing changes the page while retaining ownership of the navigation keys.
 func (m *Model) browsePage(page string) {
-	m.settings.shortcut = ""
+	m.settings.Shortcut = ""
 	if m.providers.open {
 		m.providersActivate("providers.back")
 	}
@@ -122,8 +122,8 @@ func (m *Model) contentTargets() []layout.Region {
 		body := overviewLayout(o, width)
 		return overviewFocusRegions(body.cards, body.Targets)
 	case "settings":
-		_, targets := settingsContent(o, width)
-		return o.settingsKeyboardTargets(targets)
+		_, targets := o.settingsView().Content(width)
+		return o.settingsView().KeyboardTargets(targets)
 	case "rules":
 		return m.rulesView().Targets(width)
 	case "profiles":
@@ -454,83 +454,6 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 }
 
 // Keyboard navigation visits the open pane once. Left and Right switch panes from that stop.
-func (o dashboardOptions) settingsKeyboardTargets(targets []layout.Region) []layout.Region {
-	return slices.DeleteFunc(targets, func(hit layout.Region) bool {
-		return strings.HasPrefix(hit.ID, "settings.tab.") && hit.ID != coreSettingsTabs[o.settingsTab]
-	})
-}
-
-func (m *Model) settingsDirectionKey(key string) bool {
-	if m.page != "settings" || m.sidebarOpen || m.focus == "menu" || m.focus == "nav.settings" {
-		return false
-	}
-	var dx, dy int
-	switch key {
-	case "left", "h":
-		dx = -1
-	case "right", "l":
-		dx = 1
-	case "up", "k":
-		dy = -1
-	case "down", "j":
-		dy = 1
-	default:
-		return false
-	}
-	o := m.navigationOptions()
-	width := dashboardBodyWidth(o)
-	left, right, leftWidth := settingsColumns(o, width)
-	if dx != 0 && leftWidth == width {
-		return false
-	}
-	columns := [...][]layout.Region{o.settingsKeyboardTargets(left.Targets), o.settingsKeyboardTargets(right.Targets)}
-	origins := columns
-	if dx != 0 && o.Busy {
-		// A save can temporarily disable the focused control. Locate its row
-		// in the idle layout, while keeping destinations limited to enabled controls.
-		o.Busy = false
-		left, right, _ := settingsColumns(o, width)
-		origins = [2][]layout.Region{o.settingsKeyboardTargets(left.Targets), o.settingsKeyboardTargets(right.Targets)}
-	}
-	for c, column := range origins {
-		for i, target := range column {
-			if target.ID != m.focus {
-				continue
-			}
-			switch {
-			case dy != 0:
-				for j := i + dy; j >= 0 && j < len(column); j += dy {
-					if column[j].Y != target.Y {
-						target = column[j]
-						break
-					}
-				}
-			case c+dx < 0:
-				m.returnToNavigation()
-				return true
-			case c+dx < len(columns):
-				target = nearestSettingsRow(target, columns[c+dx])
-			}
-			m.focus = target.ID
-			m.revealBodyTarget(target)
-			return true
-		}
-	}
-	return false
-}
-
-func nearestSettingsRow(source layout.Region, candidates []layout.Region) layout.Region {
-	nearest, bestDistance := source, 0
-	for i, target := range candidates {
-		// Overlapping rows have distance zero. Visual order breaks ties upwards.
-		distance := max(0, target.Y-(source.Y+source.H-1), source.Y-(target.Y+target.H-1))
-		if i == 0 || distance < bestDistance {
-			nearest, bestDistance = target, distance
-		}
-	}
-	return nearest
-}
-
 func overviewCardRegionsFromModel(m Model) []layout.Region {
 	if m.inlineInstallVisible() {
 		return nil

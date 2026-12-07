@@ -22,6 +22,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 type fakeBackend struct {
@@ -166,9 +167,9 @@ func (f *fakeBackend) PrepareRuntimeSettingsEdit(ctx context.Context, current, s
 	if f.prepareSettings != nil {
 		return f.prepareSettings(ctx, settings)
 	}
-	host, _, _ := net.SplitHostPort(accessControllerAddress(settings))
+	host, _, _ := net.SplitHostPort(settingspage.ControllerAddress(settings))
 	active := f.snapshot.Service.Active
-	restart := active && (accessControllerAddress(current) != accessControllerAddress(settings) || settings.NewSecret != "")
+	restart := active && (settingspage.ControllerAddress(current) != settingspage.ControllerAddress(settings) || settings.NewSecret != "")
 	return app.RuntimeSettingsPlan{Current: current, Proposed: settings, ControllerHost: host, Active: active, Changed: current != settings, RestartRequired: restart, AppliedProfile: f.snapshot.Applied}, ctx.Err()
 }
 func (f *fakeBackend) SaveSystemProxyBypass(_ context.Context, original, custom string) error {
@@ -198,7 +199,7 @@ func (f *fakeBackend) ApplyRuntimeSettings(ctx context.Context, plan app.Runtime
 	if f.applySettings != nil {
 		return f.applySettings(ctx, plan)
 	}
-	return app.RuntimeSettingsResult{Settings: plan.Proposed, Controller: accessControllerAddress(plan.Proposed), Changed: plan.Changed, Restarted: plan.RestartRequired, HotApplied: plan.Active && plan.Changed && !plan.RestartRequired}, ctx.Err()
+	return app.RuntimeSettingsResult{Settings: plan.Proposed, Controller: settingspage.ControllerAddress(plan.Proposed), Changed: plan.Changed, Restarted: plan.RestartRequired, HotApplied: plan.Active && plan.Changed && !plan.RestartRequired}, ctx.Err()
 }
 
 func (f *fakeBackend) StreamLogs(ctx context.Context, emit func(controller.LogEntry)) error {

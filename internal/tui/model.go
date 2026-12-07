@@ -8,8 +8,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
-
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -21,9 +19,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
-
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type parentCanceledMsg struct{}
@@ -68,7 +67,7 @@ type Model struct {
 	form, name            string
 	inputFocus            string // The single-field dialog owns focus while its page keeps the opener.
 	overview              overviewState
-	settings              settingsState
+	settings              settingspage.Model
 	profilesUI            profilesState
 	proxies               proxiesState
 	menu                  components.Menu

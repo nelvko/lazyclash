@@ -211,8 +211,8 @@ func (m *Model) contextHelp() string {
 		}
 		return m.tr("websiteEditor.keys")
 	}
-	if m.settings.number.id != "" {
-		if m.settings.number.invalid {
+	if m.settings.Number.ID != "" {
+		if m.settings.Number.Invalid {
 			return m.tr("settings.numberInvalid")
 		}
 		return m.tr("settings.saveKeys")

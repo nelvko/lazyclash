@@ -8,13 +8,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func settingsTooltipModel() Model {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 	m.locale = i18n.New(i18n.Chinese)
-	m.page, m.settings.tab, m.focus = "settings", networkTab, "settings.tcpConcurrent"
+	m.page, m.settings.Tab, m.focus = "settings", settingspage.Network, "settings.tcpConcurrent"
 	m.width, m.height = 160, 45
 	m.layout()
 	return m
@@ -23,11 +25,11 @@ func settingsTooltipModel() Model {
 func TestFooterShortcutAppearsInSettingTooltipOnly(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := settingsTooltipModel()
-		m.locale, m.settings.tab, m.focus = i18n.New(language), accessTab, "key-hints.toggle"
+		m.locale, m.settings.Tab, m.focus = i18n.New(language), settingspage.Access, "key-hints.toggle"
 		m.layout()
 		icon := findTarget(t, m, layout.TooltipPrefix+m.focus)
 		row := ansi.Strip(strings.Split(m.screen, "\n")[icon.Y])
-		if !strings.Contains(row, m.tr("dashboard.interface.keyHints")+" "+tooltipIcon) || strings.Contains(row, "Ctrl+T") {
+		if !strings.Contains(row, m.tr("dashboard.interface.keyHints")+" "+components.TooltipIcon) || strings.Contains(row, "Ctrl+T") {
 			t.Fatalf("unexpected footer setting label: %q", row)
 		}
 		m, _ = update(m, key("?"))
@@ -127,7 +129,7 @@ func TestTooltipRevealsFocusedSettingAfterScrolling(t *testing.T) {
 
 func TestTooltipReadOnlyIconDoesNotActivateTheSetting(t *testing.T) {
 	m := settingsTooltipModel()
-	m.snapshotStale, m.focus = true, coreSettingsTabs[networkTab]
+	m.snapshotStale, m.focus = true, settingspage.Network.ID()
 	m.layout()
 	icon := findTarget(t, m, layout.TooltipPrefix+"settings.unifiedDelay")
 	before := strings.Split(m.screen, "\n")[icon.Y]

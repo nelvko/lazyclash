@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -95,7 +96,7 @@ func TestAccessPortFormAlignsFiveRowsAtAllSizes(t *testing.T) {
 				}
 				want := label
 				if id != "ports.http" {
-					want += " " + tooltipIcon
+					want += " " + components.TooltipIcon
 					icon := findTarget(t, Model{targets: d.targets}, layout.TooltipPrefix+id)
 					if icon.Y != labelY || icon.X != labelX+ansi.StringWidth(label)+1 || icon.Tooltip.Owner != id || icon.Tooltip.Text == "" {
 						t.Fatalf("%s %v: misplaced or missing tooltip for %s: %+v", language, size, label, icon)

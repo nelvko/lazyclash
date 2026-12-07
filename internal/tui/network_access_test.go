@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -107,7 +108,7 @@ func TestAccessRulesSummary(t *testing.T) {
 			o.Snapshot.RuntimeSettings.AccessRules = rules
 			want := o.Locale.T("settings.accessRules") + " " + value
 			for _, width := range []int{40, 160} {
-				body, hits := settingsContent(o, width)
+				body, hits := o.settingsView().Content(width)
 				row := settingsPaintedTarget(t, body, hits, "settings.accessRules")
 				if got := strings.Join(strings.Fields(row), " "); got != want {
 					t.Errorf("%s/%d columns, %s: got %q, want %q", lang, width, tc.config, got, want)

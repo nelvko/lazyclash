@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func assertCanvas(t *testing.T, value string, width, height int) {
@@ -446,7 +447,7 @@ func TestSettingsOnlyOffersAvailableActions(t *testing.T) {
 			t.Errorf("missing %s", id)
 		}
 	}
-	for _, id := range []string{"runtime-settings", autostartToggleTarget, "restart"} {
+	for _, id := range []string{"runtime-settings", settingspage.AutostartID, "restart"} {
 		if hasAction(regions, id) {
 			t.Errorf("uninstalled core offers %s", id)
 		}
@@ -455,7 +456,7 @@ func TestSettingsOnlyOffersAvailableActions(t *testing.T) {
 	o.Snapshot.Capabilities.Autostart.Supported = true
 	o.Snapshot.Service.EnableState = "disabled"
 	_, regions, _ = renderDashboard(o)
-	for _, id := range []string{"install", "runtime-settings", autostartToggleTarget, "restart"} {
+	for _, id := range []string{"install", "runtime-settings", settingspage.AutostartID, "restart"} {
 		if !hasAction(regions, id) {
 			t.Errorf("installed settings missing %s", id)
 		}

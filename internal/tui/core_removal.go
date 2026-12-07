@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -36,7 +37,7 @@ func (m *Model) coreRemovalIssue() string {
 		return m.tr("settings.removeUnknown")
 	case s.Service.Enabled || strings.HasPrefix(s.Service.EnableState, "enabled"):
 		return m.tr("settings.removeDisable")
-	case s.Capabilities.Autostart.Supported && !autostartStateKnown(s):
+	case s.Capabilities.Autostart.Supported && !settingspage.AutostartKnown(s):
 		return m.tr("settings.removeUnknown")
 	}
 	return ""

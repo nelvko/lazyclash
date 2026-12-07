@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestSettingsHorizontalNavigation(t *testing.T) {
@@ -45,7 +47,7 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 	t.Run("nearest row and upper tie", func(t *testing.T) {
 		// Start page is just below the active two-line tab strip.
 		m := model(t, 160, 45, "settings.startPage")
-		move(t, m, key("l"), coreSettingsTabs[accessTab])
+		move(t, m, key("l"), settingspage.Access.ID())
 
 		m = model(t, 160, 45, "editor.configure")
 		above := findTarget(t, m, "settings.allowLAN").Y
@@ -91,13 +93,13 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 
 	t.Run("crossing into tab strip keeps tab navigation", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.language")
-		m = move(t, m, key("l"), coreSettingsTabs[accessTab])
-		m = move(t, m, key("l"), coreSettingsTabs[networkTab])
-		if m.settings.tab != networkTab {
+		m = move(t, m, key("l"), settingspage.Access.ID())
+		m = move(t, m, key("l"), settingspage.Network.ID())
+		if m.settings.Tab != settingspage.Network {
 			t.Fatal("second l did not switch the active settings pane")
 		}
 		m = move(t, m, special(tea.KeyTab), "settings.ipv6")
-		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, coreSettingsTabs[networkTab])
+		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.Network.ID())
 	})
 
 	t.Run("theme dropdown owns keys until dismissed", func(t *testing.T) {

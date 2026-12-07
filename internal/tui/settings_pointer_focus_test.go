@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -94,11 +95,11 @@ func TestSettingsPointerFocus(t *testing.T) {
 	})
 	t.Run("tab strip", func(t *testing.T) {
 		m := newSettings(t)
-		m, _ = click(m, findTarget(t, m, coreSettingsTabs[networkTab]))
-		checkTab := func(tab coreSettingsTab, keyboard bool) {
+		m, _ = click(m, findTarget(t, m, settingspage.Network.ID()))
+		checkTab := func(tab settingspage.Tab, keyboard bool) {
 			t.Helper()
-			id := coreSettingsTabs[tab]
-			if m.settings.tab != tab || m.focus != id {
+			id := settingspage.Tab(tab).ID()
+			if m.settings.Tab != tab || m.focus != id {
 				t.Fatalf("expected active tab and focus on %s", id)
 			}
 			hit := findTarget(t, m, id)
@@ -114,7 +115,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 				t.Errorf("%s focus marker = %q, want keyboard focus = %t", id, focusMarker, keyboard)
 			}
 			stops := m.contentTargets()
-			for _, other := range coreSettingsTabs {
+			for _, other := range settingspage.TabIDs() {
 				if hasAction(stops, other) != (other == id) {
 					t.Errorf("%s: expected only the open pane to participate in Tab navigation", other)
 				}
@@ -129,9 +130,9 @@ func TestSettingsPointerFocus(t *testing.T) {
 				}
 			}
 		}
-		checkTab(networkTab, false)
+		checkTab(settingspage.Network, false)
 		m, _ = update(m, special(tea.KeyRight))
-		checkTab(resourcesTab, true)
+		checkTab(settingspage.Resources, true)
 		m, _ = update(m, special(tea.KeyLeft))
 		// Selecting a pane while a numeric edit is pending also commits the edit.
 		m, _ = click(m, findTarget(t, m, "settings.keepAliveIdle"))
@@ -139,24 +140,24 @@ func TestSettingsPointerFocus(t *testing.T) {
 		m, _ = update(m, special(tea.KeyEnter))
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
-		m, _ = click(m, findTarget(t, m, coreSettingsTabs[resourcesTab]))
-		if m.settings.number.id != "" || !m.busy {
+		m, _ = click(m, findTarget(t, m, settingspage.Resources.ID()))
+		if m.settings.Number.ID != "" || !m.busy {
 			t.Fatal("clicking another tab did not submit the pending edit")
 		}
-		checkTab(resourcesTab, false)
+		checkTab(settingspage.Resources, false)
 	})
 	t.Run("inline number", func(t *testing.T) {
 		m := newSettings(t)
-		m, _ = click(m, findTarget(t, m, coreSettingsTabs[networkTab]))
+		m, _ = click(m, findTarget(t, m, settingspage.Network.ID()))
 		const id = "settings.keepAliveIdle"
 		m, _ = click(m, findTarget(t, m, id))
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, key("5"))
-		if m.settings.number.id != id || m.settings.number.input.Value() != "5" {
+		if m.settings.Number.ID != id || m.settings.Number.Input.Value() != "5" {
 			t.Fatal("mouse-opened inline editor did not accept keyboard input")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.settings.number.id != "" {
+		if m.settings.Number.ID != "" {
 			t.Fatal("Esc did not close the inline editor")
 		}
 		checkRow(t, m, id, false)

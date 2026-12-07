@@ -9,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
@@ -55,7 +54,7 @@ func TestSettingsStartPageMenu(t *testing.T) {
 		}
 		var cmd tea.Cmd
 		m, cmd = update(m, menuMouse(m.menu, 1, tea.MouseLeft))
-		if !m.busy || m.menu.IsOpen() || m.navigationOptions().settingsDropdown(trigger).Value != preferences.StartPageOverview {
+		if !m.busy || m.menu.IsOpen() || m.navigationOptions().settingsView().Dropdown(trigger).Value != preferences.StartPageOverview {
 			t.Fatal("start page changed before the save finished")
 		}
 		var result tea.Msg = cmd()

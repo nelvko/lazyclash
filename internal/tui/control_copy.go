@@ -4,6 +4,8 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
+
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 const copyNotificationKey = "clipboard.copy"
@@ -60,7 +62,7 @@ func (p *portsState) canCopyAccessValue(action string) bool {
 	}
 	switch action {
 	case "ports.copyHTTPControl":
-		return p.field("ports.address").Value() == accessControllerAddress(p.current) && p.current.ControllerPort != 0
+		return p.field("ports.address").Value() == settingspage.ControllerAddress(p.current) && p.current.ControllerPort != 0
 	case "ports.copyHTTPSControl":
 		return p.access.sections["ports.tlsSection"] && p.current.HTTPSAddress != "" && p.field("ports.https").Value() == p.current.HTTPSAddress
 	default:

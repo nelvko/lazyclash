@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
@@ -19,7 +20,7 @@ func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
 		o.Snapshot.Service.State, o.Snapshot.Service.Active = "active", true
 		tr := o.Locale.T
 		for _, width := range []int{36, 68} {
-			card := settingsCore(o, width)
+			card := settingspage.Core(o.settingsView(), width)
 			var rows []string
 			for _, line := range card.Lines {
 				if fields := strings.Fields(ansi.Strip(line)); len(fields) > 0 {
@@ -52,8 +53,8 @@ func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
 		o.Snapshot.GeoRestartPending = true
 		for _, known := range []bool{true, false} {
 			o.Snapshot.Service.LingerKnown = known
-			card := settingsCore(o, 120)
-			toggle := findTarget(t, Model{targets: card.Targets}, autostartToggleTarget)
+			card := settingspage.Core(o.settingsView(), 120)
+			toggle := findTarget(t, Model{targets: card.Targets}, settingspage.AutostartID)
 			hint := "dashboard.settings.lingerDisabled"
 			if !known {
 				hint = "dashboard.settings.lingerUnknown"
@@ -64,13 +65,13 @@ func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
 		}
 		o.Snapshot.Capabilities.Scope = "system"
 		o.Snapshot.Desired.Known, o.Snapshot.Desired.Autostart = true, true
-		card := settingsCore(o, 120)
-		toggle := findTarget(t, Model{targets: card.Targets}, autostartToggleTarget)
+		card := settingspage.Core(o.settingsView(), 120)
+		toggle := findTarget(t, Model{targets: card.Targets}, settingspage.AutostartID)
 		if !strings.Contains(ansi.Strip(card.Lines[toggle.Y+1]), tr("diagnostic.snapshot.autostartDrift")) {
 			t.Fatalf("%s: missing drift guidance under autostart", language)
 		}
 		o.Snapshot.Service.EnableState = "unknown"
-		if strings.Contains(settingsAutostart(o).note, tr("diagnostic.snapshot.autostartDrift")) {
+		if strings.Contains(ansi.Strip(strings.Join(settingspage.Core(o.settingsView(), 120).Lines, "\n")), tr("diagnostic.snapshot.autostartDrift")) {
 			t.Fatalf("%s: reported autostart drift without an observed enable state", language)
 		}
 		restart := findTarget(t, Model{targets: card.Targets}, "restart")
@@ -90,7 +91,7 @@ func TestBuiltinSettingsShowReadOnlyAutostart(t *testing.T) {
 		s.Service.LingerKnown = false
 		m := ready(&fakeBackend{snapshot: s})
 		m.page, m.locale = "settings", i18n.New(language)
-		card := settingsCore(m.navigationOptions(), 80)
+		card := settingspage.Core(m.navigationOptions().settingsView(), 80)
 		body := ansi.Strip(strings.Join(card.Lines, "\n"))
 		for _, field := range []string{m.tr("runtime.backend.builtin"), m.tr("settings.autostart"), m.tr("dashboard.status.unsupported")} {
 			if !strings.Contains(body, field) {
@@ -98,7 +99,7 @@ func TestBuiltinSettingsShowReadOnlyAutostart(t *testing.T) {
 			}
 		}
 		if strings.Contains(body, "systemd") || strings.Contains(strings.ToLower(body), "linger") ||
-			hasAction(card.Targets, autostartToggleTarget) || m.activate(autostartToggleTarget) != nil || m.busy {
+			hasAction(card.Targets, settingspage.AutostartID) || m.activate(settingspage.AutostartID) != nil || m.busy {
 			t.Fatalf("%s: builtin autostart exposed an action or systemd guidance: %s", language, body)
 		}
 	}
@@ -106,16 +107,16 @@ func TestBuiltinSettingsShowReadOnlyAutostart(t *testing.T) {
 
 func TestCoreManagementCardUnavailableActions(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Busy: true}
-	if len(settingsCore(o, 68).Targets) != 0 {
+	if len(settingspage.Core(o.settingsView(), 68).Targets) != 0 {
 		t.Fatal("busy card exposes an actionable control")
 	}
 	o.Busy, o.Snapshot.Installed = false, false
-	card := settingsCore(o, 36)
+	card := settingspage.Core(o.settingsView(), 36)
 	if len(card.Targets) != 2 || card.Targets[0].ID != "install" || card.Targets[1].ID != "network" {
 		t.Fatal("first install should be followed by download settings")
 	}
 	o.StateUnavailable = true
-	if targets := settingsCore(o, 36).Targets; len(targets) != 1 || targets[0].ID != "network" {
+	if targets := settingspage.Core(o.settingsView(), 36).Targets; len(targets) != 1 || targets[0].ID != "network" {
 		t.Fatal("an unavailable snapshot should only allow editing download settings")
 	}
 }

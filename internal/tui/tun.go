@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -33,7 +34,7 @@ func (m *Model) tunAvailable() bool {
 		m.failure = m.tr("dashboard.control.tunHint")
 		return false
 	}
-	if issue := runtimeControlIssue(m.snapshot, m.locale); issue != "" {
+	if issue := corestatus.ControlIssue(m.snapshot, m.locale); issue != "" {
 		m.prepareNotification("tun", m.tr("tun.title"))
 		m.failure = issue
 		return false

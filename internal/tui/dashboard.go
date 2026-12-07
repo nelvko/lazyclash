@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -26,8 +27,8 @@ func sidebarVisible(width, height int) bool {
 }
 
 type dashboardOptions struct {
-	coreNumber           *coreNumberEditor
-	settingsTab          coreSettingsTab
+	coreNumber           *settingspage.NumberEditor
+	settingsTab          settingspage.Tab
 	settingsPointerFocus bool
 
 	Locale                          i18n.Localizer
@@ -297,7 +298,7 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 			body, bodyTargets = overviewContent(o, g.width)
 		}
 	case "settings":
-		body, bodyTargets = settingsContent(o, g.width)
+		body, bodyTargets = o.settingsView().Content(g.width)
 	default:
 		body, bodyTargets = o.Body, o.BodyTargets
 	}

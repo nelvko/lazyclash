@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 // Proxy cards and tooltips use the current frame's hit regions for hover.
@@ -60,25 +61,25 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		m.hover = ""
 		return nil
 	}
-	if m.settings.number.id != "" {
+	if m.settings.Number.ID != "" {
 		if click, ok := event.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
 			var tab string
 			for _, target := range m.targets {
 				if click.X < target.X || click.X >= target.X+target.W || click.Y < target.Y || click.Y >= target.Y+target.H {
 					continue
 				}
-				if target.ID == m.settings.number.id {
+				if target.ID == m.settings.Number.ID {
 					return nil
 				}
 				if strings.HasPrefix(target.ID, "settings.tab.") {
 					tab = target.ID
 				}
 			}
-			if cmd := m.saveCoreNumber(); cmd != nil || m.settings.number.id != "" {
-				if tab != "" && m.settings.number.id == "" {
+			if cmd := m.updateCoreNumber(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil || m.settings.Number.ID != "" {
+				if tab != "" && m.settings.Number.ID == "" {
 					m.hover = tab
-					m.settings.pointerFocus = true
-					m.selectSettingsTab(tab)
+					m.settings.PointerFocus = true
+					m.settingsAction(tab)
 				}
 				return cmd
 			}
@@ -204,7 +205,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					popup := m.sidebarOpen
 					m.browsePage(strings.TrimPrefix(r.ID, "nav."))
 					if popup {
-						m.settings.pointerFocus = m.page == "settings"
+						m.settings.PointerFocus = m.page == "settings"
 						m.enterContent()
 					}
 					return nil
@@ -212,7 +213,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 				if m.notificationAction(r.ID) {
 					return nil
 				}
-				if r.ID == geoMaintenanceID && m.busy {
+				if r.ID == settingspage.GeoID && m.busy {
 					return m.manageGeo()
 				}
 				if strings.HasPrefix(r.ID, "setup.") {
@@ -227,7 +228,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 						return m.focusProxySearch()
 					}
 					m.focus = r.ID
-					m.settings.pointerFocus = m.page == "settings"
+					m.settings.PointerFocus = m.page == "settings"
 					if handled, cmd := m.profileCardClick(r.ID); handled {
 						return cmd
 					}

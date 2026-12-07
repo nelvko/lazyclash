@@ -5,32 +5,14 @@ import (
 	"errors"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
-
-const geoMaintenanceID = "settings.geoMaintenance"
-
-func geoMaintenanceRow(o dashboardOptions) settingsRow {
-	s := o.Snapshot.Service
-	key := "geo.action.prepare"
-	if s.Active {
-		key = "geo.action.update"
-	}
-	if o.geoMaintenanceBusy {
-		key = "geo.action.cancelPreparation"
-		if s.Active {
-			key = "geo.action.stopWaiting"
-		}
-	}
-	available := s.State == "active" && s.Active || !s.Active && s.PID == 0 && (s.State == "inactive" || s.State == "failed")
-	return settingsRow{label: o.Locale.T(key), control: settingsLink, actions: []overviewControlButton{{
-		id: geoMaintenanceID, label: settingsDetailChevron, enabled: o.Snapshot.Installed && (o.geoMaintenanceBusy || !o.Busy && available),
-	}}}
-}
 
 func (m *Model) manageGeo() tea.Cmd {
 	if m.busy {
-		if m.notification.operation.Key == geoMaintenanceID && m.cancel != nil {
+		if m.notification.operation.Key == settingspage.GeoID && m.cancel != nil {
 			m.cancel()
 		}
 		return nil
@@ -57,5 +39,5 @@ func (m *Model) manageGeo() tea.Cmd {
 		}
 		result, err := backend.PrepareDefaultGeo(ctx, network, nil)
 		return result.Summary(locale), err
-	}, notificationOperation{Key: geoMaintenanceID, Context: label})
+	}, notificationOperation{Key: settingspage.GeoID, Context: label})
 }

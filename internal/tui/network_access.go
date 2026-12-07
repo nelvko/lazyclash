@@ -8,7 +8,6 @@ import (
 	"charm.land/bubbles/v2/textinput"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -19,27 +18,6 @@ const (
 	allowedNetworksID = "ports.allowedNetworks"
 	deniedNetworksID  = "ports.deniedNetworks"
 )
-
-func lanAccessSummary(s app.RuntimeSettings, locale i18n.Localizer) string {
-	if !s.AllowLAN {
-		return locale.T("dashboard.control.off")
-	}
-	address := s.ConfiguredBindAddress()
-	if address == "*" {
-		address = locale.T("settings.allAddresses")
-	}
-	return locale.T("dashboard.control.on") + " · " + address
-}
-
-func accessRulesSummary(s app.RuntimeSettings, locale i18n.Localizer) string {
-	if s.LANAllowedIPs == mihomo.DefaultLANAllowedIPs && s.LANDisallowedIPs == "" {
-		return locale.T("access.rulesDefault")
-	}
-	if s.DeniesAllSources() {
-		return locale.T("access.rulesDenyAll")
-	}
-	return locale.T("access.rulesCounts", len(strings.Fields(s.LANAllowedIPs)), len(strings.Fields(s.LANDisallowedIPs)))
-}
 
 func (m *Model) initNetworkAccess() {
 	p := &m.ports

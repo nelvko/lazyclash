@@ -11,7 +11,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
@@ -121,7 +120,7 @@ func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 	t.Setenv("LC_ALL", "zh_CN.UTF-8")
 	b := &fakeBackend{}
 	m := New(t.Context(), b)
-	d := m.dashboardOptions().settingsDropdown("settings.language")
+	d := m.dashboardOptions().settingsView().Dropdown("settings.language")
 	if m.locale.Language() != i18n.Chinese || d.Value != i18n.Auto || d.Label() != "自动" {
 		t.Fatalf("unexpected default: locale=%s dropdown=%+v", m.locale.Language(), d)
 	}
@@ -138,7 +137,7 @@ func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 	}
 	t.Setenv("LC_ALL", "C")
 	m = New(t.Context(), b)
-	d = m.dashboardOptions().settingsDropdown("settings.language")
+	d = m.dashboardOptions().settingsView().Dropdown("settings.language")
 	if m.locale.Language() != i18n.English || d.Value != i18n.Auto || d.Label() != "Auto" {
 		t.Fatalf("unexpected preference after restart: locale=%s dropdown=%+v", m.locale.Language(), d)
 	}

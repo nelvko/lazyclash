@@ -8,7 +8,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 type coreStatusMsg struct {
@@ -115,9 +117,9 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	}
 	view := m.observeProxyDirectory(&snapshot)
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
-	if m.settings.number.id != "" {
-		if _, _, editable := coreNumberSetting(m.settings.number.id, snapshot.CoreSettings); !editable || !snapshot.Installed {
-			m.settings.number = coreNumberEditor{}
+	if m.settings.Number.ID != "" {
+		if _, _, editable := settingspage.NumberSetting(m.settings.Number.ID, snapshot.CoreSettings); !editable || !snapshot.Installed {
+			m.settings.Number = settingspage.NumberEditor{}
 		}
 	}
 	if view != nil {

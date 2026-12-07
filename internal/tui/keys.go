@@ -3,10 +3,11 @@ package tui
 import (
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
-
 	bubbleskey "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -49,7 +50,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	} else if key == "enter" || key == "space" || key == " " {
 		m.tooltip.dismiss()
 	}
-	if m.settings.number.id != "" {
+	if m.settings.Number.ID != "" {
 		return m.updateCoreNumber(v), false
 	}
 	if m.providers.open {
@@ -109,13 +110,13 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	// activation makes a mouse-focused settings control visibly focused.
 	switch key {
 	case "tab", "shift+tab", "enter", "space", " ":
-		m.settings.pointerFocus = false
+		m.settings.PointerFocus = false
 	}
 	if m.websiteMenuKey(key) {
 		return cmd, false
 	}
 	if m.settingsTabNavigation(key) || m.settingsDirectionKey(key) || m.segmentNavigation(key) {
-		m.settings.pointerFocus = false
+		m.settings.PointerFocus = false
 		return cmd, false
 	}
 	if key == "esc" && m.page == "profiles" && m.importingProfile() && !m.sidebarOpen &&
@@ -169,7 +170,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		return cmd, false
 	}
 	if m.navigationKey(v) {
-		m.settings.pointerFocus = false
+		m.settings.PointerFocus = false
 		return cmd, false
 	}
 	if m.sidebarOpen {
@@ -185,11 +186,11 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 	}
 	if key >= "1" && key <= "7" && len(key) == 1 {
-		m.settings.pointerFocus = false
+		m.settings.PointerFocus = false
 		m.navigate(navPages()[int(key[0]-'1')])
 		return cmd, false
 	}
-	if key == "esc" && m.settings.shortcut != "" && !m.sidebarOpen {
+	if key == "esc" && m.settings.Shortcut != "" && !m.sidebarOpen {
 		m.navigate("overview")
 		return cmd, false
 	}
@@ -218,7 +219,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.activate("menu"), false
 	}
 	if m.busy {
-		if m.focus == geoMaintenanceID && (key == "enter" || key == "space" || key == " ") {
+		if m.focus == settingspage.GeoID && (key == "enter" || key == "space" || key == " ") {
 			return m.manageGeo(), false
 		}
 		if (key == "enter" || key == "space" || key == " ") && (m.focus == "key-hints.toggle" || m.focus == "profiles.install" || m.focus == profileCancelImportID) {

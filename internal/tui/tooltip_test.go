@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -17,17 +18,17 @@ func TestTooltipLabelUsesRenderedCells(t *testing.T) {
 	tip := layout.Tooltip{Owner: "toggle", Text: "Help"}
 	for _, width := range []int{40, 8, 3} {
 		for _, hover := range []string{"", tip.ID()} {
-			block := tooltipLabel(tip, "\x1b[1m内核 e\u0301 👩‍💻\x1b[m", dashboardOptions{Hover: hover, tooltips: &tooltipState{}}, theme.Panel, width)
+			block := components.TooltipLabel(tip, "\x1b[1m内核 e\u0301 👩‍💻\x1b[m", theme.Panel, width, hover, false, true)
 			icon := block.Targets[0]
 			line := block.Lines[icon.Y]
-			if icon.Tooltip != tip || ansi.Strip(ansi.Cut(line, icon.X, icon.X+icon.W)) != tooltipIcon {
+			if icon.Tooltip != tip || ansi.Strip(ansi.Cut(line, icon.X, icon.X+icon.W)) != components.TooltipIcon {
 				t.Fatalf("width %d: icon cells %+v on %q", width, icon, line)
 			}
 			ink := theme.Muted
 			if hover != "" {
 				ink = theme.Accent
 			}
-			if !strings.Contains(line, theme.Render(tooltipIcon, ink, theme.Panel, false)) {
+			if !strings.Contains(line, theme.Render(components.TooltipIcon, ink, theme.Panel, false)) {
 				t.Fatalf("expected icon color %s for hover %q: %q", ink, hover, line)
 			}
 		}

@@ -3,6 +3,8 @@ package tui
 import (
 	"slices"
 	"strings"
+
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 // A resource suffix identifies the item to update on retry. Delivery depends
@@ -10,7 +12,7 @@ import (
 func (op notificationOperation) announcesSuccess(page string) bool {
 	action, _, _ := strings.Cut(op.Key, ":")
 	switch action {
-	case geoMaintenanceID, "core.remove":
+	case settingspage.GeoID, "core.remove":
 		return true
 	case "profile.apply", "profile.deactivate", "profile.add", "profile.create", "profile.validate",
 		"profile.delete", "profile.refresh", "profile.refresh-all", "service.restart", "terminal-proxy":

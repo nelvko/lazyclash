@@ -2,20 +2,12 @@ package tui
 
 import (
 	"image"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
-)
-
-const (
-	tooltipIcon = "ⓘ"
 )
 
 // Each dialog uses the same owner as its Enter handler.
@@ -36,30 +28,6 @@ func (m *Model) tooltipFocus() string {
 		return m.profilesUI.deleteFocus
 	}
 	return m.focus
-}
-
-func tooltipLabel(b layout.Tooltip, label string, o dashboardOptions, surface string, width int) layout.Block {
-	lines := strings.Split(lipgloss.Wrap(label+" "+tooltipIcon, max(1, width), "/"), "\n")
-	last := len(lines) - 1
-	iconWidth := ansi.StringWidth(tooltipIcon)
-	x := ansi.StringWidth(lines[last]) - iconWidth
-	iconColor := theme.Muted
-	if o.Hover == b.ID() {
-		iconColor = theme.Accent
-	}
-	for y, line := range lines {
-		if y == last {
-			line = ansi.Cut(line, 0, x) + theme.Render(tooltipIcon, iconColor, surface, o.Dim)
-		}
-		lines[y] = theme.Render(line, theme.Foreground, surface, o.Dim)
-	}
-	block := layout.Block{Lines: lines}
-	// Only the screen layout collects pointer targets. Keyboard navigation
-	// measures the same labels without adding a stop for the icon.
-	if o.tooltips != nil {
-		block.Targets = []layout.Region{{ID: b.ID(), Tooltip: b, X: x, Y: last, W: iconWidth, H: 1}}
-	}
-	return block
 }
 
 type tooltipDelayMsg uint64

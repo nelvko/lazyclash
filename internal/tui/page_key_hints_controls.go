@@ -4,12 +4,13 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func (m *Model) controlActionHelp(label string) string {
 	if m.page == "settings" {
 		width := dashboardBodyWidth(m.dashboardOptions())
-		if width >= settingsColumnsMinWidth && m.snapshot.Installed {
+		if width >= settingspage.ColumnsMinWidth && m.snapshot.Installed {
 			return m.tr("settings.columnsActionHelp", label)
 		}
 		return m.tr("settings.actionHelp", label)
@@ -223,7 +224,7 @@ func (m *Model) settingsContextHelp() string {
 	}
 	switch m.focus {
 	case "settings.copyProxyAddress":
-		return m.controlActionHelp(m.tr(proxyAddressCopyHelpKey(m.snapshot.RuntimeSettings.ProxyUserCount)))
+		return m.controlActionHelp(m.tr(settingspage.CopyAddressHint(m.snapshot.RuntimeSettings.ProxyUserCount)))
 	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.geoUpdateInterval":
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	case "settings.language":
@@ -286,8 +287,8 @@ func (m *Model) settingsContextHelp() string {
 		label = "dashboard.settings.stop"
 	case "restart", "core.restart":
 		label = "dashboard.action.restart"
-	case autostartToggleTarget:
-		label = autostartActionLabel(m.snapshot.Service.Enabled)
+	case settingspage.AutostartID:
+		label = settingspage.AutostartHint(m.snapshot.Service.Enabled)
 	case "terminal.updateIntegration":
 		label = "dashboard.network.updateIntegration"
 	case "terminal.manual":
