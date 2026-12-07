@@ -5,28 +5,43 @@ Linux 提供两种独立实例：普通用户使用 user scope，root 使用 sys
 lazyclash 的可执行程序入口位于根目录。`make build` 构建程序，`make package VERSION=dev` 生成 Linux amd64/arm64 归档和 SHA256SUMS。每个归档包含程序、当前用户安装脚本 `install.sh` 和 README。Cobra 子命令集中在 `internal/cli`。
 
 ```text
-main.go                 调用 CLI 并返回进程退出码
+main.go                  程序入口与退出码
 internal/
-  cli/                  Cobra 命令、参数、输出与 Shell 集成入口
-  tui/                  页面、布局、焦点与异步任务消息
-  i18n/                 内嵌中英文资源、语言选择与展示格式化
-  diagnostic/           稳定消息标识、安全参数与原始错误链
-  app/                  CLI/TUI 共享用例、安装事务和失败恢复
-  profile/              Profile 元数据、私有快照与原子索引
-  mihomo/               Mihomo 配置、内核执行身份与校验
-    controller/         REST、WebSocket、代理与运行状态协议
-    release/            发行版本解析、设备变体、续传和可执行版本核验
-    geodata/            默认数据库、校验和下载及数据格式验证
-  service/              systemd 服务、Linux 内置托管、TUN 协调与生命周期钩子
-  download/             下载路由、URL 脱敏及传输进度
-  netprobe/             出口 IP 与站点响应探测
-  store/                作用域数据路径、私有目录、原子写入与可取消进程锁
-  shellintegration/     Shell 启动文件、每会话请求与环境恢复
-  desktopproxy/         桌面会话核验、代理配置接管与恢复
-scripts/                显式运行的 Linux、PTY 和端到端验证
+  cli/                   Cobra 命令、参数、标准输出与 Shell 入口
+  tui/                   单一 Bubble Tea Program、导航、焦点、通知和全局任务
+    pages/
+      logs/              日志缓存、搜索、暂停、滚动锚点和正文
+      connections/       连接采样、速率、历史、暂停、筛选、排序和列表
+    components/          按钮、开关、页签、选择菜单、搜索栏和空态
+    layout/              终端单元格、命中区域、裁剪和组合
+    theme/               色彩语义、ANSI 样式和终端调色板
+  app/                   共享用例、安装归属、配置代际、事务和恢复
+  preferences/           每实例偏好、默认值、站点校验和原子更新
+  profile/               Profile 元数据、私有快照与原子索引
+  mihomo/                Mihomo 配置、内核执行身份与校验
+    controller/          REST、WebSocket、代理和运行数据协议
+    release/             发行版本、设备变体、续传和可执行版本核验
+    geodata/             官方数据库、校验和、下载与格式核验
+  service/               systemd 服务和 Linux 内置托管
+    tun/                 Linux 网络命名空间、TUN 资源认领和生命周期钩子
+  download/              下载路由、URL 脱敏和传输进度
+  netprobe/              出口 IP 解码与站点响应探测
+  store/                 实例数据路径、私有目录、原子替换和进程锁
+  shellintegration/      Shell 启动文件、每会话请求和环境恢复
+  desktopproxy/          桌面会话核验、代理配置接管和恢复
+  localproxy/            本地代理地址与绕过规则
+  i18n/                  语言选择和中英文展示资源
+  diagnostic/            稳定诊断标识、安全参数和原始错误链
+  termtext/              终端文本、URI 分行和字节单位
+  editor/                外部编辑器命令解析与执行
+  buildinfo/             发行版本
+  testfixture/           测试夹具
+scripts/                 Linux、PTY、打包和端到端验证
 ```
 
-依赖方向为 `main → cli → app`，默认无子命令时由 CLI 进入 TUI，TUI 也直接调用 `app`。业务用例不依赖 Cobra 或 Bubble Tea，不通过启动自身 CLI 完成工作。
+`main` 进入 `cli`，无子命令且具备终端时进入 TUI。两种入口直接调用 `app` 的共享用例。配置校验和实例归属由应用用例统一执行。终端框架和翻译资源由表现层使用。各包的导入方向由 `internal/architecture_test.go` 检查。
+
+`app` 调用 `profile`、`preferences`、`mihomo`、`service`、`netprobe`、`shellintegration` 和 `desktopproxy` 等模块。Profile、偏好和服务使用 `store` 提供原子文件更新及实例锁。控制器使用 Mihomo 配置端的监听类型，发行解析使用内核版本语义和受限执行身份，配置构建使用 GeoData 默认目录。发行下载与 GeoData 下载共用 `download` 的路由和传输进度。取 IP 和站点响应之前，`app` 先验证内核归属、已确认的代理端口、凭据和本地源地址，再把 HTTP 客户端交给 `netprobe`。Linux 后端与 TUN 钩子共用固定系统目录中的管理程序查找。
 
 TUI 的居中模态对话框共用底板和坐标转换，各页面保留自己的输入与操作逻辑。[模态对话框与预览入口](tui-modals.md)
 
@@ -40,7 +55,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 
 ## 应用用例
 
-`app` 按职责拆文件，保留同一个包，避免文件移动演变成多层框架：
+应用包中的操作共享安装身份、进程锁和配置代际。以下文件分别处理事务中有明确变化原因的步骤。
 
 - `app.go`：应用依赖、构造与共用锁入口。
 - `core.go`：安装计划、共享暂存/校验/原子发布与内核事务恢复。
@@ -59,7 +74,9 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `custom_rules.go`：以 Profile 稳定 ID 和完整配置配方指纹绑定独立 `prepend-rules` 草稿，原子保存及显式应用复用现有配置构建、校验和回滚事务；订阅源规则与自定义规则分开存储。
 - `logs.go` 核对内核身份并订阅私有 Unix socket 上的实时日志。`runtime_stream.go` 给 TUI 的共享监控会话提供日志、流量、内存和连接数据。
 - `snapshot.go`：供界面和 CLI 使用的运行及安装状态。
-- `preferences.go`：引导历史和非敏感偏好。
+- `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例，`preferences` 包维护 `preferences.json` 的数据、校验和原子更新。
+- `settings.go` 定义运行设置和审阅结果。`settings_plan.go` 准备并验证修改。`settings_apply.go` 管理热更新或重启、发布与回滚。
+- `listeners.go` 负责预检使用的监听探测。`installation.go` 核对配置代际和所有权。
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。
 - `mode.go`、`capabilities.go`：模式持久化/动态应用和 user/system 能力边界。
 - `tun.go`：显式 host TUN 配置与 unit 权限事务、就绪/回滚及有限服务生命周期入口。
@@ -84,9 +101,14 @@ systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `Exec
 
 ## 页面与共享状态
 
-TUI 只有一个 Bubble Tea Program。根 Model 持有应用快照、运行监控、导航、焦点、尺寸和前台任务生命周期。`update.go` 分发消息，`keys.go`、`pointer.go` 和 `input_routing.go` 保持模态窗口、快捷键和编辑器的输入优先级，`view.go` 组装统一页面外框。概览、设置、订阅、代理、连接、规则、日志各自持有页面状态，在相应文件中实现快捷键、控件动作和渲染。输入框、表格、视口、进度条继续使用 Bubbles，项目内共用菜单、页签、开关、搜索栏与对话框布局。
+TUI 根 Model 持有应用快照、运行监控、导航、焦点、尺寸和前台任务生命周期。`update.go` 分发消息，`keys.go`、`pointer.go` 和 `input_routing.go` 定义模态窗口、快捷键和编辑器的输入优先级。`view.go` 组装页面外框。`pages/` 按功能收纳 Go 子包，每个子包可单独测试。
 
-概览、日志和连接页共享实时会话。`tui/internal/connections` 根据已接收的快照维护连接历史和速率，连接页持有搜索、排序、暂停与详情交互。流量历史在内存中保留最近 60 秒、最多 128 点，按真实收帧时间绘图。日志保留最近 200 条脱敏记录，暂停时冻结显示快照。切页或打开弹窗后继续接收事件，实例身份变化时清理上一进程的数据。[日志](logs.md) · [连接](connections.md)
+- `pages/logs` 持有最多 200 条脱敏记录、冻结快照、搜索输入和滚动锚点。页面处理局部按键和视口，向根 Model 请求移动焦点、打开级别菜单或重试共享数据流。
+- `pages/connections` 持有采样、速率和最多 500 条会话历史，分离当前采集与暂停快照。它按字段筛选和排序，并为表格及窄屏列表生成可见行和命中区域。根 Model 协调连接详情、共享模态焦点和关闭请求，应用层在提交关闭前核验实际连接身份。
+- 概览、设置、订阅、代理和规则在根包按功能文件组织。概览内联安装与管理弹窗共用安装状态机，规则跳转代理需要当前代理组身份，订阅编辑、预览与提供者弹窗共用全局交互入口。相关功能的状态和实现集中在对应的文件中。
+- `components` 负责实际复用的控件外观、可见区域和局部交互。输入框、表格、视口与进度条直接使用 Bubbles。`layout` 计算宽字符、裁剪和鼠标区域。`theme` 处理终端调色板与退化后的样式，页面保留自己的渲染和排版逻辑。
+
+概览、日志和连接页共享同一实时会话。流量历史按真实收帧时间保留最近 60 秒、最多 128 点。切页或打开弹窗后数据继续接收，实例身份变化时拒绝上一进程的迟到结果。[日志](logs.md) · [连接](connections.md)
 
 概览的网络卡按当前会话和实例能力显示系统代理、终端代理和主机 TUN。开关调用各自的应用用例，卡头「配置」进入设置页，再选具体项目打开弹窗。概览的订阅、路由、站点测速和出口 IP 各有独立的数据和焦点。导航切页保留各页的有效选择和滚动位置。[设置](settings.md) · [订阅](subscription-design.md) · [代理组](proxies.md)
 
@@ -100,7 +122,7 @@ TUI 只有一个 Bubble Tea Program。根 Model 持有应用快照、运行监�
 
 无 systemd 的 Linux 使用同一发行程序的内部命令运行每实例监护进程。稳定的 `installation/instance.json` 保存安装 ID 和托管方式，当前配置损坏时仍可核对归属。监护进程运行状态、进程身份和本次启动标识保存在 `builtin-service` 目录。系统实例的该目录由 root 管理。
 
-平台服务适配器负责作用域、权限、启动和退出钩子，`app` 负责持久化运行意图和中断恢复。Linux 的 `/proc` 监听归属和网卡探测分别位于 `listener_proc_linux.go` 和 `bind_addresses_linux.go`。端口冲突及设置事务复用探测结果。文件锁的 Unix 实现在 `store/lock_unix.go`。[持久运行](runtime-lifecycle.md) · [权限边界](permissions.md)
+平台服务适配器负责作用域、权限和启动退出钩子。`app` 负责持久化运行意图和中断恢复。`service/tun` 保存网络资源的认领记录并清理已核验的接口、路由和规则。`network_linux.go` 识别当前网络命名空间。Linux 的 `/proc` 监听归属和网卡探测分别位于 `listener_proc_linux.go` 与 `bind_addresses_linux.go`。发行设备探测使用 `device_linux_amd64.go`，进程锁使用 `store/lock_unix.go`。[持久运行](runtime-lifecycle.md) · [权限边界](permissions.md)
 
 未安装时，`tui/inline_install.go` 在 Overview 只呈现一张整行内核状态卡，复用 wizard 的检查、解析、预检与安装状态机。`wizard.inline` 与管理弹窗互斥，页面导航、焦点、滚动仍由概览管理；后台结果不会抢夺其他页面焦点。首屏只读查询最新稳定版，明确点击安装后才继续下载。摘要与编辑视图共享安装参数，平台和服务管理由当前实例确定。卡内按文件记录传输进度、活动时间与终态。安装包的可续传前缀按实例保存，重试时用 Range 和强 ETag 的 If-Range 校验响应。安装完成后保留结果。「查看概览」收起结果卡。「启动内核」复用概览的服务启动操作，仅在该次操作成功且最新快照确认内核运行后收起结果卡。设置页和安装向导共用下载弹窗。`download.Config` 将直连、GitHub 加速、指定代理或环境代理应用到版本查询、安装包探测及下载。弹窗单独维护草稿，后端成功保存之后才更新使用中的方式。
 

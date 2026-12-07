@@ -5,7 +5,9 @@
 lazyclash is a Go 1.26+ Mihomo proxy manager with a TUI-first interface.
 
 - `main.go`: executable entry point.
-- `internal/cli/` and `internal/tui/`: Cobra commands and Bubble Tea interaction, both calling shared `internal/app/` use cases. Do not invoke the CLI from the TUI.
+- `internal/cli/` and `internal/tui/`: Cobra commands and one Bubble Tea program. Both call shared `internal/app/` use cases. Do not invoke the CLI from the TUI.
+- `internal/tui/pages/`: Logs and Connections page models. `components/`, `layout/`, and `theme/` share controls, cell geometry, and terminal styles.
+- `internal/preferences/`: per-instance preference data and atomic edits. `internal/netprobe/`: HTTP site and exit-address observations.
 - `internal/profile/`: Profile metadata and snapshots; `internal/mihomo/`: releases and configuration building; `internal/mihomo/controller/`: REST and WebSocket control API.
 - `internal/service/`, `internal/download/`, `internal/store/`: systemd services and per-instance built-in core supervision, download networking, and scope-specific atomic storage/locking.
 - `internal/service/tun/`: Linux host TUN resource claims and lifecycle hooks.

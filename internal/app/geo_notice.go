@@ -1,13 +1,12 @@
 package app
 
-import (
-	"strings"
-
-	"github.com/nelvko/lazyclash/internal/i18n"
-)
+import "strings"
 
 // Summary renders the same per-file outcome for the installer and Settings.
-func (g GeoPreparation) Summary(locale i18n.Localizer) string {
+func (g GeoPreparation) Summary(locale interface {
+	T(string, ...any) string
+	Diagnostic(string, error) string
+}) string {
 	var parts []string
 	if g.Cancelled {
 		parts = append(parts, locale.T("geo.preparation.cancelled"))
