@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
@@ -176,7 +177,7 @@ func TestOverviewWebsiteBatchRevealsResults(t *testing.T) {
 			m.adoptSnapshot(backend.snapshot)
 			m.width, m.height, m.focus = tc.width, tc.height, "website.all"
 			m.layout()
-			var card hitRegion
+			var card layout.Region
 			for _, region := range overviewCardRegionsFromModel(m) {
 				if region.ID == "overview.card.dashboard.website.title" {
 					card = region

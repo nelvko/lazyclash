@@ -7,7 +7,9 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -56,7 +58,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.acceptWebsiteChange(v)
 	case manualCommandViewedMsg:
 		if v.err != nil && m.ports.open {
-			m.ports.err = clean(m.localizeError(v.err))
+			m.ports.err = layout.Clean(m.localizeError(v.err))
 		}
 	case profileEditorOpenedMsg:
 		cmd = m.acceptProfileEditor(v)

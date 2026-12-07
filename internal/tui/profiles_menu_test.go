@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func profileMenuRightClick(t *testing.T, m Model, target string) Model {
@@ -233,13 +235,13 @@ func TestProfileMenuUsesUncoveredCardCellsWithoutClickingThroughToast(t *testing
 		t.Fatal("expected one visible notification")
 	}
 	toast := m.notification.overlays[0].Bounds
-	var card hitRegion
+	var card layout.Region
 	for _, region := range m.profileMenuCardRegions() {
 		if region.ID == "profile.0" {
 			card = region
 		}
 	}
-	if regionsOverlap(card, toast) {
+	if layout.Overlap(card, toast) {
 		t.Fatal("header toast moved down into the profile card")
 	}
 	m, _ = update(m, tea.MouseClickMsg{X: card.X, Y: card.Y, Button: tea.MouseRight})

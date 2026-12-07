@@ -11,6 +11,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type inlineVersionMsg struct {
@@ -161,7 +163,7 @@ func (m *Model) coreUpdateDocument(d wizardDocument) (wizardDocument, []wizardBu
 		}
 		d.line(status)
 		if c.InstalledError != "" {
-			d.line(themed(clean(m.locale.Diagnostic(c.InstalledError, c.InstalledDiagnostic)), errorColor, modalBackground, false))
+			d.line(theme.Render(layout.Clean(m.locale.Diagnostic(c.InstalledError, c.InstalledDiagnostic)), theme.Error, modalBackground, false))
 		}
 		if c.Status == mihomo.UpdateAvailable && c.Channel == mihomo.ChannelStable {
 			confirmation := m.tr("core_update.confirm_short")
@@ -169,7 +171,7 @@ func (m *Model) coreUpdateDocument(d wizardDocument) (wizardDocument, []wizardBu
 				d.space()
 				confirmation = m.tr("core_update.confirm")
 			}
-			d.line(themed(confirmation, warning, modalBackground, false))
+			d.line(theme.Render(confirmation, theme.Warning, modalBackground, false))
 			buttons = append(buttons, wizardButton{"upgrade", m.tr("core_update.upgrade")})
 		}
 		d.space()
@@ -178,7 +180,7 @@ func (m *Model) coreUpdateDocument(d wizardDocument) (wizardDocument, []wizardBu
 	}
 	if w.err != "" {
 		d.space()
-		d.line(themed(clean(w.err), errorColor, modalBackground, false))
+		d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
 	}
 	d.space()
 	d.control("network", m.tr("wizard.network.title"), w.focus)
@@ -190,13 +192,13 @@ func (m *Model) coreUpgradeResultDocument(d wizardDocument) (wizardDocument, []w
 	w := &m.wizard
 	buttons := []wizardButton{{"done", m.tr("wizard.done")}}
 	if w.err != "" {
-		d.line(themed(m.tr("core_update.failed"), errorColor, modalBackground, false))
+		d.line(theme.Render(m.tr("core_update.failed"), theme.Error, modalBackground, false))
 		d.pair(m.tr("wizard.failed_stage"), m.wizardFailedStage(w.failedStage))
-		d.line(themed(clean(w.err), errorColor, modalBackground, false))
+		d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
 		d.line(m.tr("core_update.retry"))
 		buttons = append(buttons, wizardButton{"check-update", m.tr("core_update.check")})
 	} else {
-		d.line(themed(m.tr("core_update.succeeded"), success, modalBackground, false))
+		d.line(theme.Render(m.tr("core_update.succeeded"), theme.Success, modalBackground, false))
 		d.pair(m.tr("wizard.existing_version"), w.upgradeResult.PreviousVersion)
 		d.pair(m.tr("wizard.installed_version"), w.upgradeResult.InstalledVersion)
 		if w.upgradeResult.Restarted {
@@ -207,7 +209,7 @@ func (m *Model) coreUpgradeResultDocument(d wizardDocument) (wizardDocument, []w
 	}
 	if w.refreshError != "" {
 		d.space()
-		d.line(themed(w.refreshError, warning, modalBackground, false))
+		d.line(theme.Render(w.refreshError, theme.Warning, modalBackground, false))
 	}
 	if w.details && len(w.logs) > 0 {
 		d.space()

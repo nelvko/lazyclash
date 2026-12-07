@@ -6,8 +6,11 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -76,10 +79,10 @@ func (m *Model) openProfileFields(form string, initialField int) {
 	m.profilesUI.fields = newProfileCreateState()
 	m.profilesUI.fields.source.Placeholder = m.tr("profiles.create_source_placeholder")
 	m.profilesUI.fields.userAgent.Placeholder = m.tr("profiles.user_agent_placeholder")
-	styleInput(&m.profilesUI.fields.name, inputBackground, false)
-	styleInput(&m.profilesUI.fields.description, inputBackground, false)
-	styleInput(&m.profilesUI.fields.source, inputBackground, false)
-	styleInput(&m.profilesUI.fields.userAgent, inputBackground, false)
+	components.StyleInput(&m.profilesUI.fields.name, theme.InputBackground, false)
+	components.StyleInput(&m.profilesUI.fields.description, theme.InputBackground, false)
+	components.StyleInput(&m.profilesUI.fields.source, theme.InputBackground, false)
+	components.StyleInput(&m.profilesUI.fields.userAgent, theme.InputBackground, false)
 	m.profileCreateSetField(initialField)
 }
 

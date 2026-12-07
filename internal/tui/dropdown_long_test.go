@@ -9,7 +9,11 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestDropdownLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
@@ -19,7 +23,7 @@ func TestDropdownLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
 		{ID: "a", Label: prefix + "上海"},
 		{ID: "b", Label: prefix + "南京"},
 	}}
-	_, trigger := d.render("group", buttonOptions{}, false, 0)
+	_, trigger := d.render("group", components.ButtonOptions{}, false, 0)
 	trigger.X, trigger.Y = 50, 2
 	var m actionMenu
 	d.show(&m, trigger)
@@ -56,12 +60,12 @@ func TestDropdownLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
 }
 
 func TestDropdownPagingHintUsesReadableTextBesideDivider(t *testing.T) {
-	for _, theme := range []string{app.ThemeDark, app.ThemeLight} {
+	for _, preference := range []string{app.ThemeDark, app.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
-			t.Run(theme+"/"+profile.String(), func(t *testing.T) {
-				m := Model{width: 24, height: 12, theme: theme, colorProfile: profile}
+			t.Run(preference+"/"+profile.String(), func(t *testing.T) {
+				m := Model{width: 24, height: 12, theme: preference, colorProfile: profile}
 				d := dropdown{Value: "node", Items: []menuItem{{ID: "node", Label: strings.Repeat("上海节点", 30)}}}
-				d.show(&m.menu, hitRegion{ID: "group", W: 12, H: 1})
+				d.show(&m.menu, layout.Region{ID: "group", W: 12, H: 1})
 				m.screen = m.renderMenu("", m.height)
 				cells := themeViewCells(m)
 				y := m.menu.detail.y - 1
@@ -75,12 +79,12 @@ func TestDropdownPagingHintUsesReadableTextBesideDivider(t *testing.T) {
 					t.Fatalf("missing styled hint or separator: %v / %v", hint, rule)
 				}
 				ink := func(role string) color.Color {
-					return terminalForeground(lipgloss.Color(role), profile, theme == app.ThemeLight)
+					return theme.ForegroundForProfile(lipgloss.Color(role), profile, preference == app.ThemeLight)
 				}
 				if ratio := terminalContrast(hint.Style.Fg, hint.Style.Bg); ratio < 4.5 {
 					t.Errorf("paging hint contrast %.2f:1, want at least 4.5:1", ratio)
 				}
-				if rgba(hint.Style.Fg) != rgba(ink(muted)) || rgba(rule.Style.Fg) != rgba(ink(divider)) {
+				if rgba(hint.Style.Fg) != rgba(ink(theme.Muted)) || rgba(rule.Style.Fg) != rgba(ink(theme.Divider)) {
 					t.Error("paging hint and adjacent rule lost their separate text and divider colors")
 				}
 			})
@@ -93,7 +97,7 @@ func TestDropdownPagesThroughOversizedNameAndRewrapsOnResize(t *testing.T) {
 	d := dropdown{Value: "long", Items: []menuItem{{ID: "long", Label: label}, {ID: "short", Label: "Direct"}}}
 	for _, height := range []int{12, 2} {
 		var m actionMenu
-		d.show(&m, hitRegion{ID: "field", X: 4, Y: 0, W: 12, H: 1})
+		d.show(&m, layout.Region{ID: "field", X: 4, Y: 0, W: 12, H: 1})
 		m.render("", 24, height, height, true)
 		at := 0
 		var read strings.Builder

@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -394,7 +395,7 @@ func TestSelectedProfileWarnsOnlyOnRuntimeErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "work", Profiles: []string{"work"}, ProfileDetails: profileFixtures("work"), Service: service.Status{Active: tc.active}, APIError: tc.apiError, ServiceError: tc.serviceError}}, 160, 40)
-			text := ansi.Strip(strings.Join(m.profileCard(0, 64).lines, "\n"))
+			text := ansi.Strip(strings.Join(m.profileCard(0, 64).Lines, "\n"))
 			if strings.Contains(text, m.tr("profiles.selected_unavailable")) != tc.warn || strings.Contains(text, "IN USE") || strings.Contains(text, "SELECTED") {
 				t.Fatalf("%s: unexpected state on card: %s", tc.name, text)
 			}

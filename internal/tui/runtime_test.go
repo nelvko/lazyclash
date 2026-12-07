@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -294,7 +295,7 @@ func TestRuntimeTransitionRefreshesPersistentIntentAndActiveProfile(t *testing.T
 
 func TestRuntimeCardDistinguishesMissingValuesFromZero(t *testing.T) {
 	o := dashboardOptions{Snapshot: app.Snapshot{Installed: true}, Runtime: liveRuntime(), RuntimeReceived: true}
-	card := func() string { return ansi.Strip(strings.Join(overviewTrafficCard(o, 72).lines, "\n")) }
+	card := func() string { return ansi.Strip(strings.Join(overviewTrafficCard(o, 72).Lines, "\n")) }
 	if value := card(); !strings.Contains(value, o.Locale.T("dashboard.overview.totalUpload")) || !strings.Contains(value, "1.0 MiB") || !strings.Contains(value, "2.0 KiB/s") || !strings.Contains(value, "16.0 MiB") {
 		t.Fatalf("actual runtime metrics missing: %s", value)
 	}

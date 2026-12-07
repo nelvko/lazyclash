@@ -8,8 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestImportRequiresNonblankSource(t *testing.T) {
@@ -54,9 +56,9 @@ func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
 				newButton := findTarget(t, m, "profiles.create")
 				paste := findTarget(t, m, "profiles.url.paste")
 				cancelSlot := paste
-				cancelSlot.ID, cancelSlot.tip = profileCancelImportID, tooltipBinding{} // Cancel has a text label.
+				cancelSlot.ID, cancelSlot.Tooltip = profileCancelImportID, layout.Tooltip{} // Cancel has a text label.
 				m, cmd := click(m, add)
-				textAt := func(hit hitRegion) string {
+				textAt := func(hit layout.Region) string {
 					line := strings.Split(m.screen, "\n")[hit.Y]
 					return ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W))
 				}
@@ -137,16 +139,16 @@ func TestProfileAddressValidationLeavesToolbarTargetsAccurate(t *testing.T) {
 			m.profilesUI.url.SetValue("1243")
 			m.beginProfileURLImport()
 			block := m.profilesToolbar(width)
-			for _, line := range block.lines {
+			for _, line := range block.Lines {
 				if ansi.StringWidth(line) > width {
 					t.Fatalf("validation overflowed toolbar: %q", ansi.Strip(line))
 				}
 			}
-			for _, hit := range block.targets {
-				if hit.X < 0 || hit.Y < 0 || hit.X+hit.W > width || hit.Y+hit.H > len(block.lines) {
+			for _, hit := range block.Targets {
+				if hit.X < 0 || hit.Y < 0 || hit.X+hit.W > width || hit.Y+hit.H > len(block.Lines) {
 					t.Fatalf("validation invalidated toolbar hit region: %+v", hit)
 				}
-				if hit.ID == "profiles.add" && !strings.Contains(ansi.Strip(ansi.Cut(block.lines[hit.Y], hit.X, hit.X+hit.W)), m.tr("profiles.add")) {
+				if hit.ID == "profiles.add" && !strings.Contains(ansi.Strip(ansi.Cut(block.Lines[hit.Y], hit.X, hit.X+hit.W)), m.tr("profiles.add")) {
 					t.Fatal("Import hit region no longer matches its rendered row")
 				}
 			}

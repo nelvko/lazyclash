@@ -6,7 +6,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestLightThemeSeparatesRaisedControlsFromCards(t *testing.T) {
@@ -15,8 +17,8 @@ func TestLightThemeSeparatesRaisedControlsFromCards(t *testing.T) {
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI} {
 		t.Run(profile.String(), func(t *testing.T) {
 			m := Model{theme: app.ThemeLight, colorProfile: profile, width: 4, height: 1}
-			for _, surface := range []string{panel, raised, buttonSecondaryBackground, buttonSecondaryHoverBackground} {
-				m.screen += themed(" ", text, surface, false)
+			for _, surface := range []string{theme.Panel, theme.Raised, theme.ButtonSecondaryBackground, theme.ButtonSecondaryHoverBackground} {
+				m.screen += theme.Render(" ", theme.Foreground, surface, false)
 			}
 			cells := themeViewCells(m)
 			card, field := cells.CellAt(0, 0).Style.Bg, cells.CellAt(1, 0).Style.Bg

@@ -19,6 +19,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // These are model fixtures, not running kernels, network requests or services.
@@ -182,23 +184,23 @@ func TestMarianaSidebarCurrentHoverAndFocusAreIndependent(t *testing.T) {
 			t.Fatal("sidebar added underline emphasis")
 		}
 	}
-	if !strings.Contains(screen, themed("› ", focus, sidebarBackground, false)) {
+	if !strings.Contains(screen, theme.Render("› ", theme.Focus, theme.SidebarBackground, false)) {
 		t.Fatal("keyboard focus lost its separate orange marker")
 	}
 	currentLabel := lipgloss.NewStyle().Bold(true).Render("Overview")
-	if !strings.Contains(screen, strings.TrimSuffix(themed(currentLabel, selectionForeground, bg, false), "\x1b[m")) {
+	if !strings.Contains(screen, strings.TrimSuffix(theme.Render(currentLabel, theme.SelectionForeground, theme.Background, false), "\x1b[m")) {
 		t.Fatal("current page lost its sidebar highlight or bold label")
 	}
 	labelTail := func(label string) string {
 		left := (sidebarWidth - ansi.StringWidth(label)) / 2
-		return cellPad(label, sidebarWidth-1-left)
+		return layout.Pad(label, sidebarWidth-1-left)
 	}
-	if !strings.Contains(screen, themed(labelTail("Rules"), text, sidebarBackground, false)) {
+	if !strings.Contains(screen, theme.Render(labelTail("Rules"), theme.Foreground, theme.SidebarBackground, false)) {
 		t.Fatal("persistent hover lost its text emphasis or changed the sidebar background")
 	}
 	o.Hover = o.Focus
 	hoveredFocus, _, _ := renderDashboard(o)
-	if !strings.Contains(hoveredFocus, themed(labelTail("Proxies"), text, sidebarBackground, false)) || !strings.Contains(hoveredFocus, themed("› ", focus, sidebarBackground, false)) {
+	if !strings.Contains(hoveredFocus, theme.Render(labelTail("Proxies"), theme.Foreground, theme.SidebarBackground, false)) || !strings.Contains(hoveredFocus, theme.Render("› ", theme.Focus, theme.SidebarBackground, false)) {
 		t.Fatal("hovering the keyboard focus replaced its independent text or marker colors")
 	}
 	o.Hover = "nav.rules"
@@ -209,7 +211,7 @@ func TestMarianaSidebarCurrentHoverAndFocusAreIndependent(t *testing.T) {
 	}
 	o.Width, o.Height, o.SidebarOpen, o.PlainButtons = 80, 24, true, false
 	popup, _, _ := renderDashboard(o)
-	if !strings.Contains(popup, themed(labelTail("Rules"), text, hoverBackground, false)) {
+	if !strings.Contains(popup, theme.Render(labelTail("Rules"), theme.Foreground, theme.HoverBackground, false)) {
 		t.Fatal("compact menu lost its hover surface")
 	}
 }
@@ -225,9 +227,9 @@ func TestCurrentSidebarRowJoinsContentBackground(t *testing.T) {
 		for x := hit.X; x <= hit.X+hit.W; x++ {
 			cell := screen.CellAt(x, y)
 			want := cell.Style
-			want.Bg = lipgloss.Color(bg)
+			want.Bg = lipgloss.Color(theme.Background)
 			if !cell.Style.Equal(&want) {
-				t.Fatalf("background at (%d,%d) = %v, want %s", x, y, cell.Style.Bg, bg)
+				t.Fatalf("background at (%d,%d) = %v, want %s", x, y, cell.Style.Bg, theme.Background)
 			}
 		}
 	}

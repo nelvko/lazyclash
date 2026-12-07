@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
@@ -21,18 +22,18 @@ func TestProfileCardControlsKeepGeometryAcrossFocusAndColor(t *testing.T) {
 				m.colorProfile = profile
 				m.focus, m.hover = "", ""
 				before := m.profileCard(0, width)
-				for _, target := range before.targets {
+				for _, target := range before.Targets {
 					if !strings.HasPrefix(target.ID, "profiles.") {
 						continue
 					}
 					m.focus, m.hover = target.ID, target.ID
 					after := m.profileCard(0, width)
-					for i, hit := range before.targets {
-						if hit != after.targets[i] {
-							t.Fatalf("focus or hover moved a control: before=%+v after=%+v", hit, after.targets[i])
+					for i, hit := range before.Targets {
+						if hit != after.Targets[i] {
+							t.Fatalf("focus or hover moved a control: before=%+v after=%+v", hit, after.Targets[i])
 						}
 					}
-					painted := ansi.Strip(ansi.Cut(after.lines[target.Y], target.X, target.X+target.W))
+					painted := ansi.Strip(ansi.Cut(after.Lines[target.Y], target.X, target.X+target.W))
 					if !strings.HasPrefix(painted, " ›") || target.X+target.W > width {
 						t.Fatalf("control hit does not match focused button: %+v %q", target, painted)
 					}

@@ -1,11 +1,11 @@
-package tui
+package components
 
 import (
 	"regexp"
 	"strings"
 )
 
-func compileSearchMatcher(query string, caseSensitive, wholeWord, regular bool) (func(string) bool, error) {
+func SearchMatcher(query string, caseSensitive, wholeWord, regular bool) (func(string) bool, error) {
 	pattern := strings.TrimSpace(query)
 	if pattern == "" {
 		return func(string) bool { return true }, nil

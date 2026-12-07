@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -25,7 +26,7 @@ func TestOverviewEmptyMessagesCenterWithinTheirFinalCardBodies(t *testing.T) {
 				} {
 					card := findTarget(t, Model{targets: layout.cards}, "overview.card."+tc.title)
 					var rows []string
-					for _, line := range layout.lines[card.Y : card.Y+card.H] {
+					for _, line := range layout.Lines[card.Y : card.Y+card.H] {
 						rows = append(rows, ansi.Strip(ansi.Cut(line, card.X, card.X+card.W)))
 					}
 					if !strings.HasPrefix(rows[1], "  "+o.Locale.T(tc.title)) {
@@ -63,7 +64,7 @@ func TestOverviewProfileEmptyActionsFollowTheirRenderedLabels(t *testing.T) {
 					layout := overviewLayout(o, width)
 					card := findTarget(t, Model{targets: layout.cards}, "overview.card.dashboard.profile.title")
 					row := func(y int) string {
-						return ansi.Strip(ansi.Cut(layout.lines[y], card.X, card.X+card.W))
+						return ansi.Strip(ansi.Cut(layout.Lines[y], card.X, card.X+card.W))
 					}
 					if got := strings.TrimSpace(row(card.Y + 1)); got != o.Locale.T("dashboard.profile.title") {
 						t.Fatalf("empty heading = %q", got)
@@ -79,7 +80,7 @@ func TestOverviewProfileEmptyActionsFollowTheirRenderedLabels(t *testing.T) {
 						}
 						last = y
 						actionRow := false
-						for _, hit := range layout.targets {
+						for _, hit := range layout.Targets {
 							if hit.ID != "card.profiles" || hit.Y != y {
 								continue
 							}
@@ -88,7 +89,7 @@ func TestOverviewProfileEmptyActionsFollowTheirRenderedLabels(t *testing.T) {
 							if max(left-right, right-left) > 1 {
 								t.Errorf("button off center: %+v in %+v", hit, card)
 							}
-							label.WriteString(ansi.Strip(ansi.Cut(layout.lines[y], hit.X, hit.X+hit.W)))
+							label.WriteString(ansi.Strip(ansi.Cut(layout.Lines[y], hit.X, hit.X+hit.W)))
 						}
 						if !actionRow {
 							otherText.WriteString(row(y))

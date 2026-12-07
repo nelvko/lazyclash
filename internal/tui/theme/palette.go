@@ -1,4 +1,4 @@
-package tui
+package theme
 
 import (
 	"image/color"
@@ -11,14 +11,14 @@ import (
 const (
 	mistCanvas    = "#eef2f5"
 	mistSidebar   = "#e0e6eb"
-	mistCard      = "#e2e8ee"
-	mistSelection = "#d0e1ed"
-	mistBody      = "#283746"
-	mistMuted     = "#536373"
-	mistBlue      = "#2c6293"
-	mistGreen     = "#346a3a"
-	mistRed       = "#993f42"
-	mistAmber     = "#785313"
+	MistCard      = "#e2e8ee"
+	MistSelection = "#d0e1ed"
+	MistBody      = "#283746"
+	MistMuted     = "#536373"
+	MistBlue      = "#2c6293"
+	MistGreen     = "#346a3a"
+	MistRed       = "#993f42"
+	MistAmber     = "#785313"
 	mistLine      = "#ccd5dd"
 )
 
@@ -50,7 +50,7 @@ func rgba(c color.Color) color.RGBA {
 var (
 	// Mariana shares this foreground with its sidebar background. Mist uses
 	// white ink on solid action buttons and a separate color for the sidebar.
-	actionLabelSource = rgba(lipgloss.Color(primaryButtonForeground))
+	actionLabelSource = rgba(lipgloss.Color(PrimaryButtonForeground))
 	mistActionLabel   = terminalSwatch{color.White, 231, 15}
 )
 
@@ -65,68 +65,68 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 			light: terminalSwatch{lipgloss.Color(light), light256, light16},
 		}
 	}
-	add(bg, 236, 0, mistCanvas, 255, 15)
-	add(shellBackground, 236, 0, mistCanvas, 255, 15)
-	add(panel, 235, 0, mistCard, 254, 7)
-	add(gridCardBackground, 235, 0, mistCard, 254, 7)
-	add(raised, 237, 0, "#f8fafb", 231, 15)
-	add(tooltipBackground, 233, 0, "#cfdae3", 252, 7)
-	add(sidebarBackground, 234, 0, mistSidebar, 253, 7)
-	add(inputBackground, 235, 0, "#f8fafb", 231, 15)
-	add(text, 253, 15, mistBody, 237, 0)
-	add(pageTitleForeground, 255, 15, mistBody, 237, 0)
-	add(pageTitleMarker, 67, 8, mistBlue, 24, 4)
+	add(Background, 236, 0, mistCanvas, 255, 15)
+	add(ShellBackground, 236, 0, mistCanvas, 255, 15)
+	add(Panel, 235, 0, MistCard, 254, 7)
+	add(GridCardBackground, 235, 0, MistCard, 254, 7)
+	add(Raised, 237, 0, "#f8fafb", 231, 15)
+	add(TooltipBackground, 233, 0, "#cfdae3", 252, 7)
+	add(SidebarBackground, 234, 0, mistSidebar, 253, 7)
+	add(InputBackground, 235, 0, "#f8fafb", 231, 15)
+	add(Foreground, 253, 15, MistBody, 237, 0)
+	add(PageTitleForeground, 255, 15, MistBody, 237, 0)
+	add(PageTitleMarker, 67, 8, MistBlue, 24, 4)
 	// Basic gray, green and yellow lack contrast on ANSI16 silver. Use
 	// black for ordinary/positive text and purple for the warning/focus cue.
-	add(muted, 249, 7, mistMuted, 240, 0)
-	add(disabled, 245, 8, "#697885", 241, 8)
-	add(border, 244, 8, "#71828f", 243, 8)
-	add(divider, 238, 8, mistLine, 252, 8)
-	add(textTabDivider, 237, 8, "#d3dbe2", 253, 8)
-	add(accent, 110, 14, mistBlue, 24, 4)
-	add(overviewAddressColor, 211, 13, "#883965", 89, 5)
-	add(websiteSlowLatency, 222, 11, "#756019", 58, 5)
-	add(focus, 215, 11, mistAmber, 58, 5)
-	add(selectionBackground, 240, 4, mistSelection, 189, 7)
-	add(hoverBackground, 238, 0, "#d9e4eb", 253, 7)
-	add(primaryButtonBackground, 68, 14, mistBlue, 24, 4)
-	add(buttonSecondaryBackground, 239, 0, "#bbcddc", 251, 7)
-	add(buttonSecondaryHoverBackground, 240, 0, "#d4e1ea", 253, 7)
-	add(modalButtonSecondaryBackground, 240, 0, "#bac6cf", 250, 7)
-	add(modalButtonSecondaryHoverBackground, 59, 0, "#aebbc6", 249, 7)
-	add(buttonTextHoverForeground, 231, 15, "#172b3d", 235, 0)
-	add(buttonAccentHoverForeground, 111, 14, "#20547f", 18, 12)
-	add(success, 114, 10, mistGreen, 22, 0)
-	add(errorColor, 210, 9, mistRed, 124, 1)
-	add(buttonHoverBackground, 239, 0, "#d9e3eb", 253, 7)
-	add(buttonSelectedBackground, 24, 4, mistSelection, 189, 7)
-	add(buttonSelectedHoverBackground, 25, 4, "#bfd6e6", 152, 7)
-	add(buttonPrimaryHoverBackground, 75, 14, "#255b89", 24, 4)
-	add(buttonDangerForeground, 217, 9, "#702d32", 88, 1)
-	add(buttonDangerHoverBackground, 238, 0, "#ecd9da", 224, 7)
-	add(proxyNodeSelectedBackground, 24, 4, mistSelection, 189, 7)
-	add(proxyCurrentMember, 251, 15, "#465766", 239, 0)
-	add(proxyNodeEmphasizedBlue, 153, 14, mistBlue, 24, 4)
-	add(proxyNodeEmphasizedMeta, 188, 7, mistMuted, 240, 0)
-	add(proxyNodeEmphasizedFast, 157, 10, mistGreen, 22, 0)
-	add(proxyNodeEmphasizedSlow, 222, 11, mistBlue, 24, 4)
-	add(proxyNodeEmphasizedError, 224, 9, mistRed, 124, 1)
-	add(switchOnThumb, 117, 6, mistBlue, 24, 4)
-	add(noticeSlate, 24, 4, "#d0dce5", 253, 7)
-	add(noticeText, 255, 15, mistBody, 237, 0)
-	add(noticeCheck, 194, 10, mistGreen, 22, 0)
-	add(noticeWarning, 223, 11, mistAmber, 58, 5)
-	add(noticeErrorFill, 95, 1, "#efdcdd", 224, 7)
-	add(noticeErrorText, 255, 15, "#663c42", 95, 0)
-	add(noticeErrorMark, 255, 15, mistRed, 124, 1)
+	add(Muted, 249, 7, MistMuted, 240, 0)
+	add(Disabled, 245, 8, "#697885", 241, 8)
+	add(Border, 244, 8, "#71828f", 243, 8)
+	add(Divider, 238, 8, mistLine, 252, 8)
+	add(TextTabDivider, 237, 8, "#d3dbe2", 253, 8)
+	add(Accent, 110, 14, MistBlue, 24, 4)
+	add(OverviewAddressColor, 211, 13, "#883965", 89, 5)
+	add(WebsiteSlowLatency, 222, 11, "#756019", 58, 5)
+	add(Focus, 215, 11, MistAmber, 58, 5)
+	add(SelectionBackground, 240, 4, MistSelection, 189, 7)
+	add(HoverBackground, 238, 0, "#d9e4eb", 253, 7)
+	add(PrimaryButtonBackground, 68, 14, MistBlue, 24, 4)
+	add(ButtonSecondaryBackground, 239, 0, "#bbcddc", 251, 7)
+	add(ButtonSecondaryHoverBackground, 240, 0, "#d4e1ea", 253, 7)
+	add(ModalButtonSecondaryBackground, 240, 0, "#bac6cf", 250, 7)
+	add(ModalButtonSecondaryHoverBackground, 59, 0, "#aebbc6", 249, 7)
+	add(ButtonTextHoverForeground, 231, 15, "#172b3d", 235, 0)
+	add(ButtonAccentHoverForeground, 111, 14, "#20547f", 18, 12)
+	add(Success, 114, 10, MistGreen, 22, 0)
+	add(Error, 210, 9, MistRed, 124, 1)
+	add(ButtonHoverBackground, 239, 0, "#d9e3eb", 253, 7)
+	add(ButtonSelectedBackground, 24, 4, MistSelection, 189, 7)
+	add(ButtonSelectedHoverBackground, 25, 4, "#bfd6e6", 152, 7)
+	add(ButtonPrimaryHoverBackground, 75, 14, "#255b89", 24, 4)
+	add(ButtonDangerForeground, 217, 9, "#702d32", 88, 1)
+	add(ButtonDangerHoverBackground, 238, 0, "#ecd9da", 224, 7)
+	add(ProxyNodeSelectedBackground, 24, 4, MistSelection, 189, 7)
+	add(ProxyCurrentMember, 251, 15, "#465766", 239, 0)
+	add(ProxyNodeEmphasizedBlue, 153, 14, MistBlue, 24, 4)
+	add(ProxyNodeEmphasizedMeta, 188, 7, MistMuted, 240, 0)
+	add(ProxyNodeEmphasizedFast, 157, 10, MistGreen, 22, 0)
+	add(ProxyNodeEmphasizedSlow, 222, 11, MistBlue, 24, 4)
+	add(ProxyNodeEmphasizedError, 224, 9, MistRed, 124, 1)
+	add(SwitchOnThumb, 117, 6, MistBlue, 24, 4)
+	add(NoticeSlate, 24, 4, "#d0dce5", 253, 7)
+	add(NoticeText, 255, 15, MistBody, 237, 0)
+	add(NoticeCheck, 194, 10, MistGreen, 22, 0)
+	add(NoticeWarning, 223, 11, MistAmber, 58, 5)
+	add(NoticeErrorFill, 95, 1, "#efdcdd", 224, 7)
+	add(NoticeErrorText, 255, 15, "#663c42", 95, 0)
+	add(NoticeErrorMark, 255, 15, MistRed, 124, 1)
 
 	// These accents previously used the terminal library's standard Mariana approximation.
 	addApproximate := func(source, light string, indexed ansi.IndexedColor, basic ansi.BasicColor) {
 		c := lipgloss.Color(source)
 		add(source, ansi.Convert256(c), ansi.Convert16(c), light, indexed, basic)
 	}
-	addApproximate(settingsRowHighlight, "#d9e4eb", 253, 7)
-	addApproximate(trafficDownloadColor, mistBlue, 24, 4)
+	addApproximate(SettingsRowHighlight, "#d9e4eb", 253, 7)
+	addApproximate(TrafficDownloadColor, MistBlue, 24, 4)
 	return swatches
 }()
 
@@ -134,11 +134,11 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 // intermediate animation frame cannot override an interface token.
 var mistWordmark = func() map[color.RGBA]terminalSwatch {
 	colors := make(map[color.RGBA]terminalSwatch)
-	base := lipgloss.Blend1D(logoColumns, lipgloss.Color(mistBlue), lipgloss.Color("#566583"))
+	base := lipgloss.Blend1D(logoColumns, lipgloss.Color(MistBlue), lipgloss.Color("#566583"))
 	peak := lipgloss.Blend1D(logoColumns, lipgloss.Color("#204d76"), lipgloss.Color("#413e70"))
-	for frame := 0; frame < logoIntroFrames; frame++ {
+	for frame := 0; frame < WordmarkIntroFrames; frame++ {
 		for column := 0; column < logoColumns; column++ {
-			dark := lipgloss.Color(logoGradientColor(column, frame))
+			dark := lipgloss.Color(WordmarkColor(column, frame))
 			light := lipgloss.Color(blendedLogoColor(base[column], peak[column], frame))
 			colors[rgba(dark)] = terminalSwatch{light, ansi.Convert256(light), 4}
 		}

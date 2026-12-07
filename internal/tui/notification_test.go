@@ -10,7 +10,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func noticeModel() Model {
@@ -271,7 +273,7 @@ func TestNotificationCanvasRetainsGeometryAndNoClickThrough(t *testing.T) {
 			}
 			for _, overlay := range m.notification.overlays {
 				for _, target := range m.targets {
-					if !strings.HasPrefix(target.ID, "notification.") && regionsOverlap(target, overlay.Bounds) {
+					if !strings.HasPrefix(target.ID, "notification.") && layout.Overlap(target, overlay.Bounds) {
 						t.Fatalf("covered control receives clicks: %+v", target)
 					}
 				}

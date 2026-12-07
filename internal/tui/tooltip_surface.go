@@ -5,27 +5,30 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // renderTooltip leaves the anchor exposed so the pointer can stay on it.
 // Notifications keep their foreground.
-func (m *Model) renderTooltip(content string, anchor, area hitRegion, notifications []notificationOverlay) (string, hitRegion) {
-	edge, background := 0, tooltipBackground
+func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifications []notificationOverlay) (string, layout.Region) {
+	edge, background := 0, theme.TooltipBackground
 	if m.lowColor() {
-		edge, background = 1, raised
+		edge, background = 1, theme.Raised
 	}
 	inset := 1 + edge // Always leave one padding cell between the text and either side.
 	contentWidth := min(lipgloss.Width(content), 48, area.W-2*inset)
 	top, bottom := area.Y, area.Y+area.H
-	alignText := !anchor.tip.textAnchor.Empty()
+	alignText := !anchor.Tooltip.TextAnchor.Empty()
 	if alignText {
-		textRect := anchor.tooltipTextRect()
-		top = max(top, textRect.Min.Y-anchor.tip.aboveRows)
-		anchor = hitRegion{X: textRect.Min.X, Y: textRect.Min.Y, W: textRect.Dx(), H: textRect.Dy()}
+		textRect := anchor.TooltipTextRect()
+		top = max(top, textRect.Min.Y-anchor.Tooltip.AboveRows)
+		anchor = layout.Region{X: textRect.Min.X, Y: textRect.Min.Y, W: textRect.Dx(), H: textRect.Dy()}
 	}
-	anchor, visible := clipRegion(anchor, area.X, top, area.W, bottom-top)
+	anchor, visible := layout.Clip(anchor, area.X, top, area.W, bottom-top)
 	if !visible || contentWidth < 1 {
-		return m.screen, hitRegion{}
+		return m.screen, layout.Region{}
 	}
 
 	width := contentWidth + 2*inset
@@ -37,13 +40,13 @@ func (m *Model) renderTooltip(content string, anchor, area hitRegion, notificati
 	anchorBottom := anchor.Y + anchor.H
 	for _, card := range notifications {
 		r := card.Bounds
-		if slices.ContainsFunc(card.Targets, func(hit hitRegion) bool { return hit.ID == anchor.ID }) {
+		if slices.ContainsFunc(card.Targets, func(hit layout.Region) bool { return hit.ID == anchor.ID }) {
 			// Place help for a notification control outside its own card.
 			anchor.Y, anchorBottom = r.Y, r.Y+r.H
 			continue
 		}
-		if regionsOverlap(anchor, r) {
-			return m.screen, hitRegion{}
+		if layout.Overlap(anchor, r) {
+			return m.screen, layout.Region{}
 		}
 		if r.X >= x+width || r.X+r.W <= x {
 			continue
@@ -67,15 +70,15 @@ func (m *Model) renderTooltip(content string, anchor, area hitRegion, notificati
 		y = anchor.Y - bodyRows - 2*edge
 	}
 	if bodyRows < 1 {
-		return m.screen, hitRegion{}
+		return m.screen, layout.Region{}
 	}
-	bounds := hitRegion{X: x, Y: y, W: width, H: bodyRows + 2*edge}
+	bounds := layout.Region{X: x, Y: y, W: width, H: bodyRows + 2*edge}
 	surface := m.modalSurfaceAt(bounds, background, edge != 0)
 	for i, line := range lines[:bodyRows] {
 		if i == bodyRows-1 && len(lines) > bodyRows {
 			line += "…"
 		}
-		surface.put(inset, i+edge, cellCrop(line, contentWidth))
+		surface.put(inset, i+edge, layout.Crop(line, contentWidth))
 	}
 	return surface.render(m.screen), bounds
 }

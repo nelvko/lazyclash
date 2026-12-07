@@ -7,14 +7,16 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestAccessHeaderAlignsPlainTitleWithBody(t *testing.T) {
 	m := Model{width: 80, height: 24}
 	for _, width := range []int{36, 74} {
-		surface := m.modalSurfaceAt(hitRegion{W: width, H: 6}, modalBackground, false)
+		surface := m.modalSurfaceAt(layout.Region{W: width, H: 6}, modalBackground, false)
 		title, phase := "编辑代理端口", "确认变更"
 		surface.accessHeader(title, phase, modalBodyInset)
 		line := ansi.Strip(surface.rows[1])
@@ -94,8 +96,8 @@ func TestAccessPortFormAlignsFiveRowsAtAllSizes(t *testing.T) {
 				want := label
 				if id != "ports.http" {
 					want += " " + tooltipIcon
-					icon := findTarget(t, Model{targets: d.targets}, tooltipPrefix+id)
-					if icon.Y != labelY || icon.X != labelX+ansi.StringWidth(label)+1 || icon.tip.owner != id || icon.tip.text == "" {
+					icon := findTarget(t, Model{targets: d.targets}, layout.TooltipPrefix+id)
+					if icon.Y != labelY || icon.X != labelX+ansi.StringWidth(label)+1 || icon.Tooltip.Owner != id || icon.Tooltip.Text == "" {
 						t.Fatalf("%s %v: misplaced or missing tooltip for %s: %+v", language, size, label, icon)
 					}
 				}
@@ -187,8 +189,8 @@ func TestControllerFieldsExposeOfficialYAMLKeysThroughTooltips(t *testing.T) {
 	for _, width := range []int{28, 72} {
 		doc, _, _ := m.portsDocument(width)
 		for _, field := range controllerFields {
-			icon := tooltipAnchor(doc.targets, tooltipPrefix+field)
-			if icon.tip.owner != field || icon.tip.text == "" || field != controlEnabledID && icon.tip.text != controllerYAMLKeys[field] {
+			icon := tooltipAnchor(doc.targets, layout.TooltipPrefix+field)
+			if icon.Tooltip.Owner != field || icon.Tooltip.Text == "" || field != controlEnabledID && icon.Tooltip.Text != controllerYAMLKeys[field] {
 				t.Fatalf("width %d: %s missing its configuration tooltip", width, field)
 			}
 		}
@@ -239,8 +241,8 @@ func TestProxyPortTooltipUsesModalFocusAndPointer(t *testing.T) {
 	m.locale = i18n.New(i18n.Chinese)
 	m.layout()
 	id := "ports.mixed"
-	icon := findTarget(t, m, tooltipPrefix+id)
-	if icon.tip.text != "同时支持 HTTP(S) 和 SOCKS5 代理协议。" || slices.Contains(m.ports.controls, icon.ID) || hasAction(m.targets, tooltipPrefix+"ports.http") {
+	icon := findTarget(t, m, layout.TooltipPrefix+id)
+	if icon.Tooltip.Text != "同时支持 HTTP(S) 和 SOCKS5 代理协议。" || slices.Contains(m.ports.controls, icon.ID) || hasAction(m.targets, layout.TooltipPrefix+"ports.http") {
 		t.Fatalf("unexpected tooltip binding or focus stops: %+v, %v", icon, m.ports.controls)
 	}
 	m, _ = update(m, tea.MouseMotionMsg{X: icon.X, Y: icon.Y})
@@ -248,7 +250,7 @@ func TestProxyPortTooltipUsesModalFocusAndPointer(t *testing.T) {
 		t.Fatal("hovering the icon should arm the common tooltip delay")
 	}
 	m, _ = update(m, m.tooltip.generation)
-	if m.tooltip.bounds.W == 0 || !strings.Contains(ansi.Strip(m.screen), icon.tip.text) {
+	if m.tooltip.bounds.W == 0 || !strings.Contains(ansi.Strip(m.screen), icon.Tooltip.Text) {
 		t.Fatal("hover did not show an explanation above the modal")
 	}
 	if box := m.tooltip.bounds; box.X != m.ports.bodyBounds.X || box.Y+box.H != icon.Y {
@@ -294,10 +296,10 @@ func TestProxyPortTooltipHidesCursorOverItsText(t *testing.T) {
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 24})
 	m, _ = click(m, findTarget(t, m, "ports.http"))
 	cursor := m.inputCursor()
-	icon := findTarget(t, m, tooltipPrefix+"ports.socks")
+	icon := findTarget(t, m, layout.TooltipPrefix+"ports.socks")
 	m, _ = update(m, tea.MouseMotionMsg{X: icon.X, Y: icon.Y})
 	m, _ = update(m, m.tooltip.generation)
-	if cursor == nil || !regionsOverlap(m.tooltip.bounds, hitRegion{X: cursor.X, Y: cursor.Y, W: 1, H: 1}) {
+	if cursor == nil || !layout.Overlap(m.tooltip.bounds, layout.Region{X: cursor.X, Y: cursor.Y, W: 1, H: 1}) {
 		t.Fatal("expected a tooltip over the active HTTP input")
 	}
 	if m.inputCursor() != nil {
@@ -311,7 +313,7 @@ func TestProxyPortTooltipExplainsUnknownPlatform(t *testing.T) {
 		m.ports.current.CoreOS = platform
 		m.layout()
 		for _, id := range []string{"ports.redir", "ports.tproxy"} {
-			icon := tooltipAnchor(m.targets, tooltipPrefix+id)
+			icon := tooltipAnchor(m.targets, layout.TooltipPrefix+id)
 			if platform == "windows" || platform == "darwin" && id == "ports.tproxy" {
 				if icon.ID != "" {
 					t.Errorf("%s: hidden %s still has a tooltip", platform, id)
@@ -322,8 +324,8 @@ func TestProxyPortTooltipExplainsUnknownPlatform(t *testing.T) {
 			if platform == "" {
 				key += ".unknownPlatform"
 			}
-			if icon.tip.text != m.tr(key) {
-				t.Errorf("%s: incorrect %s explanation: %q", platform, id, icon.tip.text)
+			if icon.Tooltip.Text != m.tr(key) {
+				t.Errorf("%s: incorrect %s explanation: %q", platform, id, icon.Tooltip.Text)
 			}
 		}
 	}
@@ -334,7 +336,7 @@ func TestProxyPortTooltipRevealsFieldAfterScrolling(t *testing.T) {
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 13})
 	m.ports.viewport.GotoBottom()
 	m.renderLayout()
-	if m.tooltip.offscreen.tip.owner != m.ports.focus {
+	if m.tooltip.offscreen.Tooltip.Owner != m.ports.focus {
 		t.Fatal("fixture should have scrolled the focused port out of view")
 	}
 	m, _ = update(m, special(tea.KeyF1))

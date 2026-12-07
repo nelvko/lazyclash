@@ -1,5 +1,9 @@
 package tui
 
+import (
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+)
+
 const overviewRouteGroupTarget = "overview.routeGroup"
 
 func (o dashboardOptions) overviewRuleGroupDropdown() dropdown {
@@ -46,8 +50,8 @@ func (m *Model) revealOverviewGroupSelection() {
 				o.overviewCardHeight = card.H
 			}
 			// Reveal the end of the displayed path, above any row padding.
-			end := card.Y + len(overviewModeCard(o, card.W).lines) - 2
-			m.revealBodyTarget(hitRegion{Y: end, H: 1})
+			end := card.Y + len(overviewModeCard(o, card.W).Lines) - 2
+			m.revealBodyTarget(layout.Region{Y: end, H: 1})
 			return
 		}
 	}

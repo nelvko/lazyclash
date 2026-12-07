@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/profile"
@@ -176,7 +177,7 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 		if form {
 			buttons = m.profileFormFooter(48)
 		}
-		if len(m.notification.items) != 0 || !strings.Contains(ansi.Strip(strings.Join(buttons.lines, "\n")), m.tr("profiles.importing")) {
+		if len(m.notification.items) != 0 || !strings.Contains(ansi.Strip(strings.Join(buttons.Lines, "\n")), m.tr("profiles.importing")) {
 			t.Fatalf("form=%t: download status missing from its button or leaked into notifications", form)
 		}
 		result := profileJobResult(t, cmd)

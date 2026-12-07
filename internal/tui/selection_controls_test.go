@@ -7,7 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestOverviewModeSegmentsCenterEachRow(t *testing.T) {
@@ -17,11 +19,11 @@ func TestOverviewModeSegmentsCenterEachRow(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/plain=%t/width=%d", language, plain, width), func(t *testing.T) {
 					o := dashboardOptions{Locale: i18n.New(language), Snapshot: settingsTestSnapshot(), Height: 32, Monochrome: plain, Focus: "mode.global"}
 					modeIDs := []string{"mode.rule", "mode.global", "mode.direct"}
-					check := func(block dashboardBlock) {
+					check := func(block layout.Block) {
 						t.Helper()
-						body := strings.Join(block.lines, "\n")
-						assertRegions(t, block.targets, width, len(block.lines))
-						var previous hitRegion
+						body := strings.Join(block.Lines, "\n")
+						assertRegions(t, block.Targets, width, len(block.Lines))
+						var previous layout.Region
 						var rowStart int
 						checkMargin := func(end int) {
 							t.Helper()
@@ -30,8 +32,8 @@ func TestOverviewModeSegmentsCenterEachRow(t *testing.T) {
 							}
 						}
 						for i, id := range modeIDs {
-							var current hitRegion
-							for _, hit := range block.targets {
+							var current layout.Region
+							for _, hit := range block.Targets {
 								if hit.ID == id {
 									current = hit
 									break
@@ -40,7 +42,7 @@ func TestOverviewModeSegmentsCenterEachRow(t *testing.T) {
 							if current.ID == "" {
 								t.Fatalf("choice %s has no hit region", id)
 							}
-							painted := settingsPaintedTarget(t, body, block.targets, id)
+							painted := settingsPaintedTarget(t, body, block.Targets, id)
 							label := o.Locale.T("dashboard." + id)
 							selected := id == "mode.rule"
 							marker := " "
@@ -64,9 +66,9 @@ func TestOverviewModeSegmentsCenterEachRow(t *testing.T) {
 							previous = current
 						}
 						checkMargin(previous.X + previous.W)
-						assertCanvas(t, body, width, len(block.lines))
+						assertCanvas(t, body, width, len(block.Lines))
 					}
-					check(overviewModeCard(o, width))
+					check(overviewModeCard(o, width).Block)
 				})
 			}
 		}
@@ -82,9 +84,9 @@ func TestOverviewModeSegmentsDistinguishRunningModeFromFocus(t *testing.T) {
 	}{{true, "mode.global"}, {false, "mode.rule"}} {
 		o.Snapshot.Service.Active = tc.active
 		card := overviewModeCard(o, 80)
-		body := strings.Join(card.lines, "\n")
+		body := strings.Join(card.Lines, "\n")
 		for _, id := range []string{"mode.rule", "mode.global", "mode.direct"} {
-			face := strings.TrimSpace(settingsPaintedTarget(t, body, card.targets, id))
+			face := strings.TrimSpace(settingsPaintedTarget(t, body, card.Targets, id))
 			if strings.HasPrefix(face, "*") != (id == tc.want) || strings.HasPrefix(face, "›") != (id == o.Focus) {
 				t.Fatalf("service active=%t: incorrect mode selection or focus on %s: %q", tc.active, id, face)
 			}
@@ -113,14 +115,14 @@ func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 				s.Mode.Desired, s.Mode.Actual, s.Service.Active = "rule", tc.actual, tc.active
 				s.Mode.Error, s.APIError, s.ServiceError = tc.modeError, tc.apiError, tc.serviceError
 				overview := overviewModeCard(m.navigationOptions(), 80)
-				proxy := m.proxyModeControl().layout(80)
+				proxy := m.proxyModeControl().Layout(80)
 				want := "*" + m.tr("dashboard.mode."+tc.selected)
-				for _, block := range []dashboardBlock{overview, proxy} {
-					if !strings.Contains(ansi.Strip(strings.Join(block.lines, "\n")), want) {
-						t.Fatalf("missing selected mode %q in %v", want, block.lines)
+				for _, block := range []layout.Block{overview.Block, proxy} {
+					if !strings.Contains(ansi.Strip(strings.Join(block.Lines, "\n")), want) {
+						t.Fatalf("missing selected mode %q in %v", want, block.Lines)
 					}
 				}
-				route := ansi.Strip(strings.Join(overview.lines, "\n"))
+				route := ansi.Strip(strings.Join(overview.Lines, "\n"))
 				for _, label := range []string{m.tr("dashboard.control.savedMode", ""), m.tr("dashboard.control.runningMode", ""), m.tr("diagnostic.snapshot.modeDrift")} {
 					if strings.Contains(route, strings.TrimSpace(label)) {
 						t.Fatalf("overview repeated mode information %q:\n%s", label, route)
@@ -175,13 +177,13 @@ func TestProxyAndConnectionSegmentsBrowseBeforeApplying(t *testing.T) {
 func TestBusyModeControlsKeepSelectionWithoutHitRegions(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Busy: true, Monochrome: true}
 	overview := overviewModeCard(o, 80)
-	if len(overview.targets) != 0 || strings.Count(ansi.Strip(strings.Join(overview.lines, "\n")), "*") != 1 {
+	if len(overview.Targets) != 0 || strings.Count(ansi.Strip(strings.Join(overview.Lines, "\n")), "*") != 1 {
 		t.Fatal("busy overview mode controls lost their saved selection or retained actionable targets")
 	}
 	m, _ := proxiesModel(t, 160, 40)
 	m.noColor, m.busy = true, true
-	block := m.proxyModeControl().layout(80)
-	if len(block.targets) != 0 || strings.Count(ansi.Strip(strings.Join(block.lines, "\n")), "*") != 1 {
+	block := m.proxyModeControl().Layout(80)
+	if len(block.Targets) != 0 || strings.Count(ansi.Strip(strings.Join(block.Lines, "\n")), "*") != 1 {
 		t.Fatal("busy proxy mode controls lost their saved selection or retained actionable targets")
 	}
 }
@@ -197,7 +199,7 @@ func TestNarrowRulesFiltersKeepEveryLabelAndStableHitRegions(t *testing.T) {
 					m := longRedesignedRules(t, width, 32)
 					m.locale, m.noColor = i18n.New(language), plain
 					m.layout()
-					baseline := make(map[string]hitRegion)
+					baseline := make(map[string]layout.Region)
 					for _, filter := range filters {
 						baseline[filter.id] = findTarget(t, m, filter.id)
 					}

@@ -8,10 +8,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func assertRuleSelectionGutter(t *testing.T, screen string, target hitRegion, markers []string, surface string) {
+func assertRuleSelectionGutter(t *testing.T, screen string, target layout.Region, markers []string, surface string) {
 	t.Helper()
 	lines := strings.Split(screen, "\n")
 	for row, marker := range markers {
@@ -35,7 +38,7 @@ func assertRuleSelectionGutter(t *testing.T, screen string, target hitRegion, ma
 		foreground := ""
 		switch marker {
 		case "› ":
-			foreground = focus
+			foreground = theme.Focus
 		}
 		if foreground != "" {
 			if _, err := fmt.Sscanf(foreground, "#%02x%02x%02x", &red, &green, &blue); err != nil {
@@ -65,12 +68,12 @@ func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 	if m.page != "rules" || m.focus != "nav.rules" || m.rules.selected != selected || m.rules.expanded != "" {
 		t.Fatal("browsing back lost rule selection or navigation focus")
 	}
-	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"  "}, bg)
+	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"  "}, theme.Background)
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.focus != "rule.3" || m.rules.selected != selected || m.rules.expanded != "" {
 		t.Fatal("entering content did not restore the selected rule focus")
 	}
-	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"› "}, panel)
+	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"› "}, theme.Panel)
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.rules.expanded != ruleIdentity(m.rules.snapshot.Rules[3]) {
 		t.Fatal("Enter on the focused rule did not expand in place")
@@ -82,7 +85,7 @@ func TestRulesSelectionStaysAsNavigationAnchorAcrossPages(t *testing.T) {
 	for i := range markers {
 		markers[i] = "  "
 	}
-	assertRuleSelectionGutter(t, m.screen, target, markers, bg)
+	assertRuleSelectionGutter(t, m.screen, target, markers, theme.Background)
 }
 
 func TestRulesSelectionAndHoverKeepIndependentFeedback(t *testing.T) {
@@ -97,13 +100,13 @@ func TestRulesSelectionAndHoverKeepIndependentFeedback(t *testing.T) {
 		if m.rules.selected != selected || m.focus != "nav.rules" || m.rules.expanded != "" {
 			t.Fatal("hover changed selection or keyboard ownership")
 		}
-		surface := bg
+		surface := theme.Background
 		if id == "rule.3" {
-			surface = hoverBackground
+			surface = theme.HoverBackground
 		}
 		assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"  "}, surface)
 		if id == "rule.5" {
-			assertRuleSelectionGutter(t, m.screen, target, []string{"  "}, hoverBackground)
+			assertRuleSelectionGutter(t, m.screen, target, []string{"  "}, theme.HoverBackground)
 		}
 	}
 	m.enterContent()
@@ -111,7 +114,7 @@ func TestRulesSelectionAndHoverKeepIndependentFeedback(t *testing.T) {
 	if m.focus != "rule.3" || m.hover != "rule.3" {
 		t.Fatal("content focus did not return to the selected hovered rule")
 	}
-	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"› "}, hoverBackground)
+	assertRuleSelectionGutter(t, m.screen, findTarget(t, m, "rule.3"), []string{"› "}, theme.HoverBackground)
 }
 
 func TestRulesSelectionDoesNotDecorateClippedRows(t *testing.T) {
@@ -121,7 +124,7 @@ func TestRulesSelectionDoesNotDecorateClippedRows(t *testing.T) {
 			m.selectRule("rule.60")
 			m.focus = "rules.case"
 			g := dashboardGeometry(m.dashboardOptions())
-			var logical hitRegion
+			var logical layout.Region
 			for _, target := range m.rulesTargets(g.width) {
 				if target.ID == "rule.60" {
 					logical = target
@@ -135,7 +138,7 @@ func TestRulesSelectionDoesNotDecorateClippedRows(t *testing.T) {
 			if target.Y != g.y || target.H != 1 {
 				t.Fatalf("second-line target did not clip to top: %+v", target)
 			}
-			assertRuleSelectionGutter(t, m.screen, target, []string{"  "}, bg)
+			assertRuleSelectionGutter(t, m.screen, target, []string{"  "}, theme.Background)
 			// Scrolling past the remembered row must not decorate the next rule.
 			m.scroll = row + logical.H
 			m.renderLayout()
@@ -150,7 +153,7 @@ func TestRulesSelectionDoesNotDecorateClippedRows(t *testing.T) {
 			if target.Y != g.y+g.height-1 || target.H != 1 {
 				t.Fatalf("first-line target did not clip to bottom: %+v", target)
 			}
-			assertRuleSelectionGutter(t, m.screen, target, []string{"  "}, bg)
+			assertRuleSelectionGutter(t, m.screen, target, []string{"  "}, theme.Background)
 			assertCanvas(t, m.screen, size[0], size[1])
 			assertRegions(t, m.targets, size[0], size[1])
 		})

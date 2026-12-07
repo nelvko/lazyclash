@@ -8,26 +8,29 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestTooltipSurfacePlacement(t *testing.T) {
 	m := Model{width: 20, height: 11, colorProfile: colorprofile.ANSI}
-	area := hitRegion{X: 2, Y: 1, W: 16, H: 9}
+	area := layout.Region{X: 2, Y: 1, W: 16, H: 9}
 	m.screen = strings.TrimSuffix(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height), "\n")
 	for _, tc := range []struct {
 		name   string
-		anchor hitRegion
-		toast  hitRegion
-		want   hitRegion
+		anchor layout.Region
+		toast  layout.Region
+		want   layout.Region
 	}{
-		{"center above wide control", hitRegion{X: 6, Y: 5, W: 6, H: 2}, hitRegion{}, hitRegion{X: 5, Y: 2, W: 8, H: 3}},
-		{"top left", hitRegion{X: 2, Y: 1, W: 1, H: 1}, hitRegion{}, hitRegion{X: 2, Y: 2, W: 8, H: 3}},
-		{"bottom right", hitRegion{X: 17, Y: 9, W: 1, H: 1}, hitRegion{}, hitRegion{X: 10, Y: 6, W: 8, H: 3}},
-		{"toast above overlaps centered box", hitRegion{X: 8, Y: 5, W: 1, H: 1}, hitRegion{X: 3, Y: 3, W: 2, H: 1}, hitRegion{X: 4, Y: 6, W: 8, H: 3}},
-		{"toast beside box", hitRegion{X: 8, Y: 5, W: 1, H: 1}, hitRegion{X: 12, Y: 3, W: 2, H: 1}, hitRegion{X: 4, Y: 2, W: 8, H: 3}},
-		{"toast below", hitRegion{X: 8, Y: 5, W: 1, H: 1}, hitRegion{X: 3, Y: 6, W: 6, H: 1}, hitRegion{X: 4, Y: 2, W: 8, H: 3}},
-		{"covered icon", hitRegion{X: 5, Y: 4, W: 1, H: 1}, hitRegion{X: 3, Y: 4, W: 6, H: 1}, hitRegion{}},
-		{"outside the body", hitRegion{X: 18, Y: 4, W: 1, H: 1}, hitRegion{}, hitRegion{}},
+		{"center above wide control", layout.Region{X: 6, Y: 5, W: 6, H: 2}, layout.Region{}, layout.Region{X: 5, Y: 2, W: 8, H: 3}},
+		{"top left", layout.Region{X: 2, Y: 1, W: 1, H: 1}, layout.Region{}, layout.Region{X: 2, Y: 2, W: 8, H: 3}},
+		{"bottom right", layout.Region{X: 17, Y: 9, W: 1, H: 1}, layout.Region{}, layout.Region{X: 10, Y: 6, W: 8, H: 3}},
+		{"toast above overlaps centered box", layout.Region{X: 8, Y: 5, W: 1, H: 1}, layout.Region{X: 3, Y: 3, W: 2, H: 1}, layout.Region{X: 4, Y: 6, W: 8, H: 3}},
+		{"toast beside box", layout.Region{X: 8, Y: 5, W: 1, H: 1}, layout.Region{X: 12, Y: 3, W: 2, H: 1}, layout.Region{X: 4, Y: 2, W: 8, H: 3}},
+		{"toast below", layout.Region{X: 8, Y: 5, W: 1, H: 1}, layout.Region{X: 3, Y: 6, W: 6, H: 1}, layout.Region{X: 4, Y: 2, W: 8, H: 3}},
+		{"covered icon", layout.Region{X: 5, Y: 4, W: 1, H: 1}, layout.Region{X: 3, Y: 4, W: 6, H: 1}, layout.Region{}},
+		{"outside the body", layout.Region{X: 18, Y: 4, W: 1, H: 1}, layout.Region{}, layout.Region{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var notifications []notificationOverlay
@@ -59,24 +62,24 @@ func TestTooltipSurfacePlacementAtName(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		x, y, aboveRows int
-		toast           hitRegion
-		want            hitRegion
+		toast           layout.Region
+		want            layout.Region
 	}{
-		{"above the name", 4, 5, 1, hitRegion{}, hitRegion{X: 5, Y: 5, W: 6, H: 1}},
-		{"below without free rows above", 4, 5, 0, hitRegion{}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
-		{"below at body top", 4, 1, 1, hitRegion{}, hitRegion{X: 5, Y: 3, W: 6, H: 1}},
-		{"below an overlapping toast", 4, 5, 2, hitRegion{X: 5, Y: 5, W: 6, H: 1}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
-		{"clamp at the right edge", 15, 5, 1, hitRegion{}, hitRegion{X: 14, Y: 5, W: 6, H: 1}},
-		{"within the body at the bottom", 4, 7, 1, hitRegion{}, hitRegion{X: 5, Y: 7, W: 6, H: 1}},
-		{"no room in either direction", 4, 7, 0, hitRegion{}, hitRegion{}},
+		{"above the name", 4, 5, 1, layout.Region{}, layout.Region{X: 5, Y: 5, W: 6, H: 1}},
+		{"below without free rows above", 4, 5, 0, layout.Region{}, layout.Region{X: 5, Y: 7, W: 6, H: 1}},
+		{"below at body top", 4, 1, 1, layout.Region{}, layout.Region{X: 5, Y: 3, W: 6, H: 1}},
+		{"below an overlapping toast", 4, 5, 2, layout.Region{X: 5, Y: 5, W: 6, H: 1}, layout.Region{X: 5, Y: 7, W: 6, H: 1}},
+		{"clamp at the right edge", 15, 5, 1, layout.Region{}, layout.Region{X: 14, Y: 5, W: 6, H: 1}},
+		{"within the body at the bottom", 4, 7, 1, layout.Region{}, layout.Region{X: 5, Y: 7, W: 6, H: 1}},
+		{"no room in either direction", 4, 7, 0, layout.Region{}, layout.Region{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			anchor := hitRegion{X: tc.x, Y: tc.y, W: 5, H: 4, tip: tooltipBinding{textAnchor: image.Rect(2, 1, 5, 2), aboveRows: tc.aboveRows}}
+			anchor := layout.Region{X: tc.x, Y: tc.y, W: 5, H: 4, Tooltip: layout.Tooltip{TextAnchor: image.Rect(2, 1, 5, 2), AboveRows: tc.aboveRows}}
 			var notifications []notificationOverlay
 			if tc.toast.W > 0 {
 				notifications = []notificationOverlay{{Bounds: tc.toast}}
 			}
-			_, bounds := m.renderTooltip("说明", anchor, hitRegion{Y: 2, W: m.width, H: 7}, notifications)
+			_, bounds := m.renderTooltip("说明", anchor, layout.Region{Y: 2, W: m.width, H: 7}, notifications)
 			if bounds != tc.want {
 				t.Fatalf("expected %+v, got %+v", tc.want, bounds)
 			}
@@ -87,9 +90,9 @@ func TestTooltipSurfacePlacementAtName(t *testing.T) {
 func TestTooltipSurfaceClipsBelowWhenTheNameCannotFitAbove(t *testing.T) {
 	m := Model{width: 20, height: 8, colorProfile: colorprofile.TrueColor}
 	m.screen = strings.TrimSuffix(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height), "\n")
-	anchor := hitRegion{X: 4, Y: 4, W: 5, H: 4, tip: tooltipBinding{textAnchor: image.Rect(2, 1, 5, 2), aboveRows: 2}}
+	anchor := layout.Region{X: 4, Y: 4, W: 5, H: 4, Tooltip: layout.Tooltip{TextAnchor: image.Rect(2, 1, 5, 2), AboveRows: 2}}
 	content := strings.Repeat("香港", 15)
-	screen, bounds := m.renderTooltip(content, anchor, hitRegion{W: m.width, H: 7}, nil)
+	screen, bounds := m.renderTooltip(content, anchor, layout.Region{W: m.width, H: 7}, nil)
 	if bounds.Y != 6 || bounds.H != 1 || !strings.Contains(screen, "…") {
 		t.Fatalf("tooltip should use the single row below with a truncation marker: %+v", bounds)
 	}
@@ -110,16 +113,16 @@ func TestTooltipFrameMatchesTerminalPalette(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := Model{width: 12, height: 7, colorProfile: tc.profile, noColor: tc.noColor}
-			row := themed(strings.Repeat(".", m.width), text, raised, false)
+			row := theme.Render(strings.Repeat(".", m.width), theme.Foreground, theme.Raised, false)
 			m.screen = strings.TrimSuffix(strings.Repeat(row+"\n", m.height), "\n")
 			// Only a borderless tooltip fits in the single row above the icon.
-			anchor := hitRegion{X: 10, Y: 1, W: 1, H: 1}
-			var bounds hitRegion
-			m.screen, bounds = m.renderTooltip("说明", anchor, hitRegion{W: m.width, H: m.height - 1}, nil)
-			want := hitRegion{X: 6, Y: 0, W: 6, H: 1}
+			anchor := layout.Region{X: 10, Y: 1, W: 1, H: 1}
+			var bounds layout.Region
+			m.screen, bounds = m.renderTooltip("说明", anchor, layout.Region{W: m.width, H: m.height - 1}, nil)
+			want := layout.Region{X: 6, Y: 0, W: 6, H: 1}
 			lines := []string{" 说明 "}
 			if tc.framed {
-				want = hitRegion{X: 4, Y: 2, W: 8, H: 3}
+				want = layout.Region{X: 4, Y: 2, W: 8, H: 3}
 				lines = []string{"┌──────┐", "│ 说明 │", "└──────┘"}
 			}
 			if bounds != want {
@@ -149,9 +152,9 @@ func TestTooltipFrameMatchesTerminalPalette(t *testing.T) {
 func TestTooltipSurfaceRewrapsStyledGraphemesOnResize(t *testing.T) {
 	content := "\x1b[1m甲乙👩‍💻e\u0301丙丁\x1b[0m"
 	m := Model{width: 32, height: 8, colorProfile: colorprofile.TrueColor}
-	anchor := hitRegion{X: 3, Y: 1, W: 1, H: 1}
+	anchor := layout.Region{X: 3, Y: 1, W: 1, H: 1}
 	for _, width := range []int{24, 10} {
-		area := hitRegion{X: 3, Y: 1, W: width, H: 6}
+		area := layout.Region{X: 3, Y: 1, W: width, H: 6}
 		screen, bounds := m.renderTooltip(content, anchor, area, nil)
 		if bounds.X != area.X || bounds.Y != anchor.Y+1 || bounds.W > width {
 			t.Fatalf("wrapped tooltip %+v should fit below the icon in %+v", bounds, area)
@@ -180,8 +183,8 @@ func TestTooltipSurfaceRewrapsStyledGraphemesOnResize(t *testing.T) {
 
 	m.width, m.height = 10, 2
 	for _, y := range []int{0, 1} {
-		anchor := hitRegion{X: 3, Y: y, W: 1, H: 1}
-		screen, bounds := m.renderTooltip(content, anchor, hitRegion{W: m.width, H: m.height}, nil)
+		anchor := layout.Region{X: 3, Y: y, W: 1, H: 1}
+		screen, bounds := m.renderTooltip(content, anchor, layout.Region{W: m.width, H: m.height}, nil)
 		assertCanvas(t, screen, m.width, m.height)
 		if bounds.H != 1 || bounds.Y == y || !strings.Contains(ansi.Strip(screen), "…") {
 			t.Fatalf("expected clipped text in the only free row:\n%s", ansi.Strip(screen))

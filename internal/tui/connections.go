@@ -11,10 +11,14 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type connectionCloseRequest struct {
@@ -31,7 +35,7 @@ type connectionsState struct {
 	selected         string
 	selectedIndex    int
 	detailViewport   *viewport.Model
-	detailBounds     hitRegion
+	detailBounds     layout.Region
 	detail           *controller.Connection
 	confirming       bool
 	closeRequests    map[string]connectionCloseRequest
@@ -53,7 +57,7 @@ type connectionsState struct {
 }
 
 func newConnectionsState(locale i18n.Localizer) connectionsState {
-	return connectionsState{search: newSearchInput(locale.T("model.connection_search"), 256, bg)}
+	return connectionsState{search: components.NewSearchInput(locale.T("model.connection_search"), 256, theme.Background)}
 }
 
 func (m *Model) observeConnections(at time.Time) {
@@ -357,7 +361,7 @@ func (m *Model) connectionKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return false, nil
 }
 func (m *Model) connectionActionVisible(id string) bool {
-	return slices.ContainsFunc(m.targets, func(hit hitRegion) bool { return hit.ID == id })
+	return slices.ContainsFunc(m.targets, func(hit layout.Region) bool { return hit.ID == id })
 }
 func (m *Model) revealConnection(_ int) {
 	g := dashboardGeometry(m.dashboardOptions())
@@ -417,7 +421,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 	}
 	switch {
 	case id == "conn.active" || id == "conn.closed":
-		if m.connectionViewControl().enabled(id) {
+		if m.connectionViewControl().Enabled(id) {
 			return m.selectConnectionView(id)
 		}
 	case strings.HasPrefix(id, "connection."):
@@ -544,9 +548,9 @@ func joinAddress(host, port string) string {
 		return "--"
 	}
 	if port == "" || port == "0" {
-		return clean(host)
+		return layout.Clean(host)
 	}
-	return clean(net.JoinHostPort(host, port))
+	return layout.Clean(net.JoinHostPort(host, port))
 }
 func formatBytes[T int64 | uint64](n T) string {
 	if n < 0 {

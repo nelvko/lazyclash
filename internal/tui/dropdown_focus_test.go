@@ -8,7 +8,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
@@ -45,7 +47,7 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				screen := themeViewCells(m)
 				gap := screen.CellAt(field.X-1, field.Y).Style.Bg
 				face := screen.CellAt(field.X+dropdownGutter, field.Y).Style.Bg
-				expectThemeColor(t, "space between setting name and trigger", gap, mistCard)
+				expectThemeColor(t, "space between setting name and trigger", gap, theme.MistCard)
 				if face == nil || rgba(face) == rgba(gap) {
 					t.Fatal("keyboard focus merged the dropdown face into its settings card")
 				}
@@ -72,7 +74,7 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 			if tc.theme == app.ThemeLight && tc.profile == colorprofile.TrueColor {
 				screen := themeViewCells(m)
 				frame := screen.CellAt(bounds.X, bounds.Y).Style
-				ink := terminalForeground(lipgloss.Color(border), tc.profile, true)
+				ink := theme.ForegroundForProfile(lipgloss.Color(theme.Border), tc.profile, true)
 				if frame.Fg == nil || rgba(frame.Fg) != rgba(ink) {
 					t.Fatalf("dropdown edge color %v, want theme border %v", frame.Fg, ink)
 				}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
@@ -52,7 +53,7 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 					body, _ := m.pageBody(width)
 					if m.page == "logs" {
 						bar := m.logsToolbar(width, m.filterToolbarRows(width))
-						body = strings.Join(bar.lines, "\n") + "\n" + body
+						body = strings.Join(bar.Lines, "\n") + "\n" + body
 					}
 					if m.page == "connections" {
 						m.layout()

@@ -8,6 +8,9 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestModalSurfaceUsesPaddingForLowColorOutline(t *testing.T) {
@@ -29,9 +32,9 @@ func TestModalSurfaceUsesPaddingForLowColorOutline(t *testing.T) {
 				w, h := size[0], size[1]
 				s := m.newModalSurface(w, h)
 				s.put(2, 1, "按钮")
-				hit := s.screen(hitRegion{ID: "action", X: 2, Y: 1, W: 4, H: 1})
+				hit := s.screen(layout.Region{ID: "action", X: 2, Y: 1, W: 4, H: 1})
 				x, y := (m.width-w)/2, (m.height-h)/2
-				if hit != (hitRegion{ID: "action", X: x + 2, Y: y + 1, W: 4, H: 1}) {
+				if hit != (layout.Region{ID: "action", X: x + 2, Y: y + 1, W: 4, H: 1}) {
 					t.Fatalf("wrong screen coordinates at %v: %+v", size, hit)
 				}
 				view := s.render(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height))
@@ -59,14 +62,14 @@ func TestModalSurfaceUsesPaddingForLowColorOutline(t *testing.T) {
 func TestModalSurfaceRestoresBackgroundBetweenControls(t *testing.T) {
 	m := Model{width: 24, height: 8, colorProfile: colorprofile.TrueColor}
 	s := m.newModalSurface(16, 4)
-	action := themed("按钮", text, primaryButtonBackground, false)
+	action := theme.Render("按钮", theme.Foreground, theme.PrimaryButtonBackground, false)
 	s.put(2, 1, action+"  "+action)
 	screen := uv.NewScreenBuffer(m.width, m.height)
 	uv.NewStyledString(s.render("")).Draw(screen, screen.Bounds())
 	for _, sample := range []struct {
 		x    int
 		want string
-	}{{0, raised}, {2, primaryButtonBackground}, {6, raised}, {7, raised}, {8, primaryButtonBackground}, {12, raised}} {
+	}{{0, theme.Raised}, {2, theme.PrimaryButtonBackground}, {6, theme.Raised}, {7, theme.Raised}, {8, theme.PrimaryButtonBackground}, {12, theme.Raised}} {
 		cell := screen.CellAt(s.bounds.X+sample.x, s.bounds.Y+1)
 		style := cell.Style
 		style.Bg = lipgloss.Color(sample.want)
@@ -78,14 +81,14 @@ func TestModalSurfaceRestoresBackgroundBetweenControls(t *testing.T) {
 
 func TestModalBackdropFillsPartialWideCellsAtBothEdges(t *testing.T) {
 	m := Model{width: 10, height: 3, form: "source", colorProfile: colorprofile.TrueColor}
-	base := modalBackdrop(strings.Repeat("中文中文中\n", 2) + "中文中文中")
+	base := theme.Backdrop(strings.Repeat("中文中文中\n", 2) + "中文中文中")
 	m.screen = m.newModalSurface(4, 1).render(base) // Starts and ends halfway through a wide glyph.
 	screen := uv.NewScreenBuffer(m.width, m.height)
 	uv.NewStyledString(m.View().Content).Draw(screen, screen.Bounds())
 	for _, x := range []int{2, 7} {
 		cell := screen.CellAt(x, 1)
 		style := cell.Style
-		style.Bg = lipgloss.Color(backdropBackground)
+		style.Bg = lipgloss.Color(theme.BackdropBackground)
 		if cell.Content != " " || !cell.Style.Equal(&style) {
 			t.Fatalf("column %d exposed a cell outside the modal: %+v", x, cell)
 		}

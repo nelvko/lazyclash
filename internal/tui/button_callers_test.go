@@ -6,8 +6,11 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
@@ -15,9 +18,9 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 		for _, plain := range []bool{false, true} {
 			for _, sample := range []struct {
 				name, first, focused string
-				render               func(*Model) (string, []hitRegion)
+				render               func(*Model) (string, []layout.Region)
 			}{
-				{"header", "logs.clear", "logs.follow", func(m *Model) (string, []hitRegion) {
+				{"header", "logs.clear", "logs.follow", func(m *Model) (string, []layout.Region) {
 					m.page, m.focus = "logs", "logs.follow"
 					m.snapshot.Installed, m.snapshot.Service.Active = true, true
 					m.snapshot.Service.State = "active"
@@ -28,37 +31,37 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					m.layout()
 					return m.screen, m.targets
 				}},
-				{"profile-toolbar", "profiles.add", "profiles.create", func(m *Model) (string, []hitRegion) {
+				{"profile-toolbar", "profiles.add", "profiles.create", func(m *Model) (string, []layout.Region) {
 					m.focus = "profiles.create"
 					m.profilesUI.url.SetValue("https://example.invalid/sub")
 					b := m.profilesToolbar(120)
-					return strings.Join(b.lines, "\n"), b.targets
+					return strings.Join(b.Lines, "\n"), b.Targets
 				}},
-				{"profile-actions", "profiles.rename.1", "profiles.delete.1", func(m *Model) (string, []hitRegion) {
+				{"profile-actions", "profiles.rename.1", "profiles.delete.1", func(m *Model) (string, []layout.Region) {
 					m.focus = "profiles.delete.1"
-					b := m.profileButtons([]profileButton{{"profiles.rename.1", m.tr("profiles.rename"), false}, {"profiles.delete.1", m.tr("profiles.delete"), false}}, 120, bg)
-					return strings.Join(b.lines, "\n"), b.targets
+					b := m.profileButtons([]profileButton{{"profiles.rename.1", m.tr("profiles.rename"), false}, {"profiles.delete.1", m.tr("profiles.delete"), false}}, 120, theme.Background)
+					return strings.Join(b.Lines, "\n"), b.Targets
 				}},
-				{"profile-create", "profile-create.cancel", "profile-create.save", func(m *Model) (string, []hitRegion) {
+				{"profile-create", "profile-create.cancel", "profile-create.save", func(m *Model) (string, []layout.Region) {
 					m.openProfileCreate()
 					m.profileCreateSetField(profileCreateSave)
 					return m.renderProfileFieldsForm("")
 				}},
-				{"profile-delete", "profile-delete.cancel", "profile-delete.confirm", func(m *Model) (string, []hitRegion) {
+				{"profile-delete", "profile-delete.cancel", "profile-delete.confirm", func(m *Model) (string, []layout.Region) {
 					m.openProfileDelete("work")
 					m.profilesUI.deleteFocus = "profile-delete.confirm"
 					return m.renderProfileDeleteForm("")
 				}},
-				{"host-confirmation", "tun.cancel", "tun.confirm", func(m *Model) (string, []hitRegion) {
+				{"host-confirmation", "tun.cancel", "tun.confirm", func(m *Model) (string, []layout.Region) {
 					m.overview.tunFocus = "tun.confirm"
 					return m.renderTUNConfirmation("")
 				}},
-				{"ports", "ports.back", "ports.apply", func(m *Model) (string, []hitRegion) {
+				{"ports", "ports.back", "ports.apply", func(m *Model) (string, []layout.Region) {
 					m.ports = newPortsState()
 					m.ports.open, m.ports.step, m.ports.focus = true, "review", "ports.apply"
 					return m.renderPorts("")
 				}},
-				{"wizard", "done", "retry", func(m *Model) (string, []hitRegion) {
+				{"wizard", "done", "retry", func(m *Model) (string, []layout.Region) {
 					m.openManagementWizard(false)
 					m.abortLookup()
 					m.busy, m.job = false, ""
@@ -66,19 +69,19 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					m.wizard.failedStage = "extract"
 					return m.renderWizard("")
 				}},
-				{"inline-install", "setup.done", "setup.retry", func(m *Model) (string, []hitRegion) {
+				{"inline-install", "setup.done", "setup.retry", func(m *Model) (string, []layout.Region) {
 					m.focus = "setup.retry"
 					d := inlineInstallDocument{model: m, width: 120}
 					d.buttons(wizardButton{"done", m.tr("wizard.overview")}, wizardButton{"retry", m.tr("wizard.retry")})
-					return strings.Join(d.lines, "\n"), d.targets
+					return strings.Join(d.Lines, "\n"), d.Targets
 				}},
-				{"notification", "notification.details.1", "notification.close.1", func(m *Model) (string, []hitRegion) {
+				{"notification", "notification.details.1", "notification.close.1", func(m *Model) (string, []layout.Region) {
 					item := notificationItem{ID: 1, Kind: "done", Message: "Saved", Details: "Saved to the local profile library."}
 					o := dashboardOptions{Locale: m.locale, PlainButtons: m.noColor, Focus: "notification.close.1"}
 					card := notificationCard(item, o, 54, 1, true)
 					return card.Content, card.Targets
 				}},
-				{"core-install", "setup.done", "setup.job-route", func(m *Model) (string, []hitRegion) {
+				{"core-install", "setup.done", "setup.job-route", func(m *Model) (string, []layout.Region) {
 					m.wizard.step, m.wizard.err, m.focus = stepResult, "Interrupted", "setup.job-route"
 					return m.inlineInstallBody(120)
 				}},
@@ -88,7 +91,7 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					m.locale, m.noColor = i18n.New(language), plain
 					m.width, m.height = 160, 45
 					screen, hits := sample.render(&m)
-					find := func(id string) hitRegion {
+					find := func(id string) layout.Region {
 						t.Helper()
 						for _, hit := range hits {
 							if hit.ID == id {
@@ -96,7 +99,7 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 							}
 						}
 						t.Fatalf("missing action %q", id)
-						return hitRegion{}
+						return layout.Region{}
 					}
 					before, focused := find(sample.first), find(sample.focused)
 					if before.Y != focused.Y || before.X+before.W != focused.X {
@@ -115,10 +118,10 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 func TestBusyToolbarButtonsDoNotExposeMouseTargets(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.busy = true
-	if hits := m.ruleFilterButtons().targets; len(hits) != 0 {
+	if hits := m.ruleFilterButtons().Targets; len(hits) != 0 {
 		t.Fatalf("busy rule buttons retained mouse targets: %+v", hits)
 	}
-	if hits := m.logsToolbar(120, 5).targets; len(hits) != 0 {
+	if hits := m.logsToolbar(120, 5).Targets; len(hits) != 0 {
 		t.Fatalf("busy log buttons retained mouse targets: %+v", hits)
 	}
 }

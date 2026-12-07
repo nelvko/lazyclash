@@ -12,6 +12,9 @@ import (
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type runtimeConfigViewer struct {
@@ -54,11 +57,11 @@ func runtimeLineNumbers(digits, selectedLine int) viewport.GutterFunc {
 		if g.Soft || g.Index >= g.TotalLines {
 			return strings.Repeat(" ", digits+3)
 		}
-		mark, ink := "│", muted
+		mark, ink := "│", theme.Muted
 		if g.Index == selectedLine {
-			mark, ink = "›", focus
+			mark, ink = "›", theme.Focus
 		}
-		return themed(fmt.Sprintf("%*d %s ", digits, g.Index+1, mark), ink, modalBackground, false)
+		return theme.Render(fmt.Sprintf("%*d %s ", digits, g.Index+1, mark), ink, modalBackground, false)
 	}
 }
 
@@ -193,7 +196,7 @@ func (v *runtimeConfigViewer) lineStyle(row int) lipgloss.Style {
 		}
 		// A partial wide character occupies one blank at the left edge.
 		// Leaving it whole would make the viewport wrap the numbered row.
-		line = cellSlice(line, left, right)
+		line = layout.Slice(line, left, right)
 		if !hasMatch {
 			return line
 		}
@@ -223,8 +226,8 @@ func (v *runtimeConfigViewer) lineStyle(row int) lipgloss.Style {
 }
 
 var (
-	runtimeTextColor    = lipgloss.Color(text)
+	runtimeTextColor    = lipgloss.Color(theme.Foreground)
 	runtimeSurfaceColor = lipgloss.Color(modalBackground)
-	runtimeMatchColor   = lipgloss.Color(selectionBackground)
-	runtimeCurrentColor = lipgloss.Color(buttonSelectedBackground)
+	runtimeMatchColor   = lipgloss.Color(theme.SelectionBackground)
+	runtimeCurrentColor = lipgloss.Color(theme.ButtonSelectedBackground)
 )

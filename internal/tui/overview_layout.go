@@ -4,22 +4,40 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
+
+// cardBlock carries section locations and vertical padding anchors for the two card layouts.
+type cardBlock struct {
+	layout.Block
+	cards               []layout.Region
+	footerY, emptyBodyY int
+}
+
+func (b *cardBlock) appendCards(block cardBlock) {
+	offset := len(b.Lines)
+	b.Append(block.Block)
+	for _, card := range block.cards {
+		card.Y += offset
+		b.cards = append(b.cards, card)
+	}
+}
 
 // The four middle cards share the height of the standard two-column IP grid.
 const overviewSummaryHeight = 9
 
 // Keep card identities independent of their position and translated contents.
-func overviewLayout(o dashboardOptions, width int) dashboardBlock {
+func overviewLayout(o dashboardOptions, width int) cardBlock {
 	if o.initialSnapshot.Title != "" {
-		return o.emptyState(width, dashboardGeometry(o).height, o.initialSnapshot)
+		return cardBlock{Block: o.emptyState(width, dashboardGeometry(o).height, o.initialSnapshot)}
 	}
 	if overviewSetupVisible(o) {
 		return overviewNamedCard("dashboard.control.core", overviewCoreCard(o, width), width)
 	}
 	cards := []struct {
 		id     string
-		render func(dashboardOptions, int) dashboardBlock
+		render func(dashboardOptions, int) cardBlock
 	}{
 		{"dashboard.control.core", overviewCoreCard},
 		{"dashboard.profile.title", overviewProfileCard},
@@ -31,12 +49,12 @@ func overviewLayout(o dashboardOptions, width int) dashboardBlock {
 	}
 	paired := width >= 90
 	columnWidth := (width - 2) / 2
-	var body dashboardBlock
+	var body cardBlock
 	for index := 0; index < len(cards); {
 		if index > 0 {
-			body.blank()
+			body.Blank()
 		}
-		render := func(index, w int, options dashboardOptions) dashboardBlock {
+		render := func(index, w int, options dashboardOptions) cardBlock {
 			card := cards[index]
 			return overviewNamedCard(card.id, card.render(options, w), w)
 		}
@@ -48,23 +66,23 @@ func overviewLayout(o dashboardOptions, width int) dashboardBlock {
 			row := overviewColumns(o, render(index, columnWidth, options), render(index+1, columnWidth, options), columnWidth)
 			// An odd spare cell stays outside the cards, preserving equal widths.
 			if 2*columnWidth+2 < width {
-				for y := range row.lines {
-					row.lines[y] += themed(" ", text, bg, o.Dim)
+				for y := range row.Lines {
+					row.Lines[y] += theme.Render(" ", theme.Foreground, theme.Background, o.Dim)
 				}
 			}
-			body.append(row)
+			body.appendCards(row)
 			index += 2
 		} else {
-			body.append(render(index, width, o))
+			body.appendCards(render(index, width, o))
 			index++
 		}
 	}
 	return body
 }
 
-func overviewNamedCard(id string, block dashboardBlock, width int) dashboardBlock {
+func overviewNamedCard(id string, block cardBlock, width int) cardBlock {
 	if width >= 4 {
-		block.cards = []hitRegion{{ID: "overview.card." + id, W: width, H: len(block.lines)}}
+		block.cards = []layout.Region{{ID: "overview.card." + id, W: width, H: len(block.Lines)}}
 	}
 	return block
 }
@@ -81,32 +99,32 @@ func paddedOverviewSurface(lines []string, width, height, inset int, o dashboard
 	}
 	height = max(height, len(lines)+2)
 	result := make([]string, height)
-	margin := themed(strings.Repeat(" ", inset), text, panel, o.Dim)
-	result[0] = themed(strings.Repeat(" ", width), text, panel, o.Dim)
+	margin := theme.Render(strings.Repeat(" ", inset), theme.Foreground, theme.Panel, o.Dim)
+	result[0] = theme.Render(strings.Repeat(" ", width), theme.Foreground, theme.Panel, o.Dim)
 	for y := 1; y < height-1; y++ {
 		content := ""
 		if y-1 < len(lines) {
 			content = lines[y-1]
 		}
-		result[y] = margin + themed(cellPad(content, width-2*inset), text, panel, o.Dim) + margin
+		result[y] = margin + theme.Render(layout.Pad(content, width-2*inset), theme.Foreground, theme.Panel, o.Dim) + margin
 	}
 	result[height-1] = result[0]
 	return result
 }
 
-func overviewColumns(o dashboardOptions, left, right dashboardBlock, width int) dashboardBlock {
-	height := max(len(left.lines), len(right.lines))
+func overviewColumns(o dashboardOptions, left, right cardBlock, width int) cardBlock {
+	height := max(len(left.Lines), len(right.Lines))
 	left = overviewCardHeight(o, left, width, height)
 	right = overviewCardHeight(o, right, width, height)
-	var b dashboardBlock
+	var b cardBlock
 	for y := 0; y < height; y++ {
-		b.lines = append(b.lines, cellPad(left.lines[y], width)+themed("  ", text, bg, o.Dim)+cellPad(right.lines[y], width))
+		b.Lines = append(b.Lines, layout.Pad(left.Lines[y], width)+theme.Render("  ", theme.Foreground, theme.Background, o.Dim)+layout.Pad(right.Lines[y], width))
 	}
-	b.targets = append(b.targets, left.targets...)
+	b.Targets = append(b.Targets, left.Targets...)
 	b.cards = append(b.cards, left.cards...)
-	for _, target := range right.targets {
+	for _, target := range right.Targets {
 		target.X += width + 2
-		b.targets = append(b.targets, target)
+		b.Targets = append(b.Targets, target)
 	}
 	for _, card := range right.cards {
 		card.X += width + 2
@@ -115,12 +133,12 @@ func overviewColumns(o dashboardOptions, left, right dashboardBlock, width int) 
 	return b
 }
 
-func overviewCardHeight(o dashboardOptions, block dashboardBlock, width, height int) dashboardBlock {
-	padding := height - len(block.lines)
+func overviewCardHeight(o dashboardOptions, block cardBlock, width, height int) cardBlock {
+	padding := height - len(block.Lines)
 	if padding <= 0 {
 		return block
 	}
-	insert := len(block.lines) - 1
+	insert := len(block.Lines) - 1
 	if block.footerY > 0 {
 		insert = block.footerY
 		block.footerY += padding
@@ -131,20 +149,20 @@ func overviewCardHeight(o dashboardOptions, block dashboardBlock, width, height 
 		above = padding / 2
 	}
 	lines := make([]string, 0, height)
-	lines = append(lines, block.lines[:block.emptyBodyY]...)
+	lines = append(lines, block.Lines[:block.emptyBodyY]...)
 	for range above {
 		lines = append(lines, blank)
 	}
-	lines = append(lines, block.lines[block.emptyBodyY:insert]...)
+	lines = append(lines, block.Lines[block.emptyBodyY:insert]...)
 	for range padding - above {
 		lines = append(lines, blank)
 	}
-	block.lines = append(lines, block.lines[insert:]...)
-	for i := range block.targets {
-		if block.targets[i].Y >= insert {
-			block.targets[i].Y += padding
-		} else if block.targets[i].Y >= block.emptyBodyY {
-			block.targets[i].Y += above
+	block.Lines = append(lines, block.Lines[insert:]...)
+	for i := range block.Targets {
+		if block.Targets[i].Y >= insert {
+			block.Targets[i].Y += padding
+		} else if block.Targets[i].Y >= block.emptyBodyY {
+			block.Targets[i].Y += above
 		}
 	}
 	for i := range block.cards {
@@ -154,7 +172,7 @@ func overviewCardHeight(o dashboardOptions, block dashboardBlock, width, height 
 }
 
 func overviewVersion(s, fallback string, locale i18n.Localizer) string {
-	if s = clean(s); s != "" {
+	if s = layout.Clean(s); s != "" {
 		return s
 	}
 	return locale.T(fallback)

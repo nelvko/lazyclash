@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 type ruleSearch struct {
@@ -42,7 +43,7 @@ func (m *Model) rulesList() *rulesList {
 	}
 
 	list := &rulesList{first: first, count: len(source), ready: ready, search: search, numberWidth: 1}
-	match, err := compileSearchMatcher(search.query, search.caseSensitive, search.wholeWord, search.regex)
+	match, err := components.SearchMatcher(search.query, search.caseSensitive, search.wholeWord, search.regex)
 	list.matchErr = err
 	if ready && err == nil {
 		if search.query == "" {

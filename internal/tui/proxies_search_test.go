@@ -8,7 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestProxiesSearchFiltersNamesAndTypesWithoutChangingExpansion(t *testing.T) {
@@ -299,7 +301,7 @@ func TestProxiesFixedTargetsMatchSearchControls(t *testing.T) {
 			o := m.dashboardOptions()
 			m.populatePageBody(&o)
 			g := dashboardGeometry(o)
-			want := append([]hitRegion(nil), o.BodyTop.targets...)
+			want := append([]layout.Region(nil), o.BodyTop.Targets...)
 			if !hasAction(want, "proxies.search") || hasAction(want, "proxies.clear") != (query != "") {
 				t.Fatalf("%d columns query %q: fixed toolbar lacks the expected search controls: %+v", width, query, want)
 			}

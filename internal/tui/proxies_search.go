@@ -6,7 +6,10 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type proxySearchReturn struct {
@@ -176,7 +179,7 @@ func (m *Model) proxySearchKey(key tea.KeyPressMsg) tea.Cmd {
 		m.proxies.editing = false
 		m.proxies.search.Blur()
 		m.focus = "proxies.search"
-		var first hitRegion
+		var first layout.Region
 		for _, hit := range m.contentTargets() {
 			if !listTarget(hit.ID) || hit.ID == first.ID || m.proxySearchGroup() != "" && !strings.HasPrefix(hit.ID, "node.") {
 				continue
@@ -239,7 +242,7 @@ func (m *Model) focusProxyGroupMember(index int) {
 	m.revealContentFocus()
 }
 
-func (m *Model) proxySearchBlock(width int) dashboardBlock {
+func (m *Model) proxySearchBlock(width int) layout.Block {
 	key := "proxies.search_placeholder"
 	if m.proxySearchGroup() != "" {
 		key = "proxies.search_group_placeholder"
@@ -258,7 +261,7 @@ func (m *Model) proxyModeRows(width int) int {
 	if m.width >= proxyModeHeaderMinWidth {
 		return 0
 	}
-	return m.proxyModeControl().rows(width)
+	return m.proxyModeControl().Rows(width)
 }
 
 func (m *Model) proxyFixedRows(o dashboardOptions) int {
@@ -289,14 +292,14 @@ func (m *Model) proxySearchFixed(o dashboardOptions) bool {
 	return m.proxySearchVisible() && o.BodyTopRows > rows
 }
 
-func (m *Model) proxiesFixedToolbar(o dashboardOptions) dashboardBlock {
+func (m *Model) proxiesFixedToolbar(o dashboardOptions) layout.Block {
 	width := dashboardBodyWidth(o)
 	bar := m.proxiesToolbar(width)
 	if m.proxySearchFixed(o) {
-		bar.append(m.proxySearchBlock(width))
+		bar.Append(m.proxySearchBlock(width))
 	}
-	if o.BodyTopRows > len(bar.lines) && m.proxyNarrowGroupLabelVisible() {
-		bar.lines = append(bar.lines, themed(cellPad(m.tr("proxies.search_group", clean(m.proxies.activeGroup)), width), accent, bg, false))
+	if o.BodyTopRows > len(bar.Lines) && m.proxyNarrowGroupLabelVisible() {
+		bar.Lines = append(bar.Lines, theme.Render(layout.Pad(m.tr("proxies.search_group", layout.Clean(m.proxies.activeGroup)), width), theme.Accent, theme.Background, false))
 	}
 	return bar
 }

@@ -7,8 +7,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 var coreLogLevelItems = []menuItem{
@@ -63,18 +66,18 @@ func (m *Model) settingsTabNavigation(key string) bool {
 
 // Lay tabs out from the left at their label widths. The underline identifies
 // the open pane independently of the pointer and keyboard focus.
-func settingsTabs(o dashboardOptions, width, inset int) dashboardBlock {
+func settingsTabs(o dashboardOptions, width, inset int) layout.Block {
 	const minGap, maxGap = 2, 4
 	inner := width - 2*inset
-	tabs := TextTabs{
-		Variant: textTabsLine, Inset: inset,
+	tabs := components.TextTabs{
+		Variant: components.LineTabs, Inset: inset,
 		Selected: coreSettingsTabs[o.settingsTab], Focused: o.Focus, Plain: o.Monochrome, Dim: o.Dim,
 	}
 	total := 0
 	for _, id := range coreSettingsTabs {
 		label := o.Locale.T(id)
 		total += ansi.StringWidth(label)
-		tabs.Items = append(tabs.Items, TextTab{ID: id, Label: label})
+		tabs.Items = append(tabs.Items, components.TextTab{ID: id, Label: label})
 	}
 	gaps := len(tabs.Items) - 1
 	gap := minGap
@@ -86,30 +89,30 @@ func settingsTabs(o dashboardOptions, width, inset int) dashboardBlock {
 		}
 	}
 	tabs.Gap = gap
-	return tabs.layout(width)
+	return tabs.Layout(width)
 }
 
-func settingsMihomo(o dashboardOptions, width int) dashboardBlock {
+func settingsMihomo(o dashboardOptions, width int) cardBlock {
 	title := o.Locale.T("settings.mihomo")
 	if !o.Snapshot.Installed {
 		if o.StateUnavailable {
-			return dashboardBlock{}
+			return cardBlock{}
 		}
 		return settingsSection(o, width, title, o.Locale.T("settings.afterInstall"), nil)
 	}
 	// Match the tallest pane at this width, including any wrapping. Copy hit
 	// regions from the selected pane only.
-	var selected dashboardBlock
+	var selected cardBlock
 	height := 0
 	for tab := range coreSettingsTabs {
 		card := settingsSection(o, width, title, "", coreSettingsRows(o, coreSettingsTab(tab), width))
-		height = max(height, len(card.lines))
+		height = max(height, len(card.Lines))
 		if coreSettingsTab(tab) == o.settingsTab {
 			selected = card
 		}
 	}
-	for len(selected.lines) < height {
-		selected.lines = append(selected.lines, selected.lines[0])
+	for len(selected.Lines) < height {
+		selected.Lines = append(selected.Lines, selected.Lines[0])
 	}
 	return selected
 }
@@ -143,7 +146,7 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab, width int) []sett
 	}
 	toggleWithTip := func(id string) settingsRow {
 		row := toggle(id)
-		row.tip = tooltipBinding{owner: id, text: tr(id + ".tooltip")}
+		row.tip = layout.Tooltip{Owner: id, Text: tr(id + ".tooltip")}
 		return row
 	}
 	selectRow := func(id string) settingsRow {

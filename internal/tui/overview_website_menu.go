@@ -5,7 +5,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func (m *Model) activateWebsite(id string) tea.Cmd {
@@ -23,7 +25,7 @@ func (m *Model) openWebsiteMenuAt(x, y int) {
 	}
 	for _, target := range m.targets {
 		if strings.HasPrefix(target.ID, overviewWebsiteDragPrefix) &&
-			regionsOverlap(target, hitRegion{X: x, Y: y, W: 1, H: 1}) {
+			layout.Overlap(target, layout.Region{X: x, Y: y, W: 1, H: 1}) {
 			m.openWebsiteMenu(target)
 			return
 		}
@@ -47,7 +49,7 @@ func (m *Model) websiteMenuKey(key string) bool {
 	return false
 }
 
-func (m *Model) openWebsiteMenu(anchor hitRegion) {
+func (m *Model) openWebsiteMenu(anchor layout.Region) {
 	i := m.overviewWebsiteIndex(anchor.ID)
 	if i < 0 || m.menu.open || !m.websiteInteractionsAvailable() {
 		return

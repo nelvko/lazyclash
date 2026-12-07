@@ -11,8 +11,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func sampleRules() []controller.Rule {
@@ -301,7 +303,7 @@ func TestRulesInlineExpansionWrapsFullPayloadAndKeepsListControls(t *testing.T) 
 	}
 	width := dashboardBodyWidth(m.dashboardOptions())
 	body, targets := m.rulesBody(width)
-	var expanded hitRegion
+	var expanded layout.Region
 	for _, target := range targets {
 		if target.ID == "rule.0" {
 			expanded = target

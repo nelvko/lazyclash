@@ -7,20 +7,23 @@ import (
 	"charm.land/bubbles/v2/progress"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // The subscription grid reserves all three detail rows. The overview uses the
 // same rows when populated and places its status directly below the name.
 func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localizer, inner int, surface, originColor, status string) [3]string {
 	age := profileAge(info.UpdatedAt, now, locale)
-	subtitle := strings.TrimSpace(clean(info.Description))
+	subtitle := strings.TrimSpace(layout.Clean(info.Description))
 	if subtitle == "" {
 		subtitle = profileOrigin(info, locale)
-		if subtitle != "" && info.Kind == "remote" && originColor != muted {
-			subtitle = themed(subtitle, originColor, surface, false)
+		if subtitle != "" && info.Kind == "remote" && originColor != theme.Muted {
+			subtitle = theme.Render(subtitle, originColor, surface, false)
 		}
 	}
 	metadata := profileCardPair(subtitle, age, inner)
@@ -32,7 +35,7 @@ func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localiz
 		expiry = ""
 	}
 	quotaRow := profileCardPair(quota, expiry, inner)
-	footer := themed(cellCrop(status, inner), warning, surface, false)
+	footer := theme.Render(layout.Crop(status, inner), theme.Warning, surface, false)
 	if q := info.Quota; q != nil && q.TotalBytes > 0 {
 		barWidth := inner
 		if status != "" {
@@ -40,7 +43,7 @@ func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localiz
 		}
 		if barWidth >= 4 {
 			bar := progress.New(progress.WithWidth(barWidth), progress.WithoutPercentage(), progress.WithFillCharacters('━', '─'))
-			bar.FullColor, bar.EmptyColor = lipgloss.Color(success), lipgloss.Color(border)
+			bar.FullColor, bar.EmptyColor = lipgloss.Color(theme.Success), lipgloss.Color(theme.Border)
 			graph := bar.ViewAs(float64(q.UsedBytes) / float64(q.TotalBytes))
 			if status != "" {
 				graph += "  " + footer
@@ -48,17 +51,17 @@ func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localiz
 			footer = graph
 		}
 	}
-	return [3]string{themed(metadata, muted, surface, false), themed(quotaRow, text, surface, false), footer}
+	return [3]string{theme.Render(metadata, theme.Muted, surface, false), theme.Render(quotaRow, theme.Foreground, surface, false), footer}
 }
 
 // The right-hand value shares the card controls' right margin.
 func profileCardPair(left, right string, width int) string {
 	if right == "" {
-		return cellCrop(left, width)
+		return layout.Crop(left, width)
 	}
-	right = cellCrop(right, width)
+	right = layout.Crop(right, width)
 	available := width - ansi.StringWidth(right)
-	return cellPad(cellCrop(left, max(0, available-1)), available) + right
+	return layout.Pad(layout.Crop(left, max(0, available-1)), available) + right
 }
 
 func profileQuotaSummary(info app.ProfileInfo) (amount string, expiresAt int64) {
@@ -101,7 +104,7 @@ func (m *Model) profileFailureLines(info app.ProfileInfo, width int) []string {
 	if failure.Code == "" {
 		return nil
 	}
-	return strings.Split(wrapText(m.profileFailureReason(failure), max(1, width-5)), "\n")
+	return strings.Split(layout.Wrap(m.profileFailureReason(failure), max(1, width-5)), "\n")
 }
 
 func (m *Model) profileFailureReason(failure profile.ValidationFailure) string {
@@ -112,7 +115,7 @@ func (m *Model) profileFailureReason(failure profile.ValidationFailure) string {
 	if failure.Entry > 0 {
 		args = append(args, failure.Entry)
 	}
-	return clean(m.tr(failure.Code, args...))
+	return layout.Clean(m.tr(failure.Code, args...))
 }
 
 func profileAge(updated, now time.Time, locale i18n.Localizer) string {
@@ -136,5 +139,5 @@ func profileOrigin(info app.ProfileInfo, locale i18n.Localizer) string {
 	if info.Kind == "local" {
 		return locale.T("profiles.create_local")
 	}
-	return strings.TrimSpace(clean(info.Origin))
+	return strings.TrimSpace(layout.Clean(info.Origin))
 }

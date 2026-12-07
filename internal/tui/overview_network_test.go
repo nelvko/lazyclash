@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -25,10 +26,10 @@ func TestOverviewNetworkShowsTwoPermanentItemsAndGatesActions(t *testing.T) {
 					o.Snapshot.MixedPort = 17890
 					o.Snapshot.Controller = "http://private-user:private-password@127.0.0.1:19090/private-path?token=private-token"
 					card := overviewNetworkCard(o, width)
-					view := ansi.Strip(strings.Join(card.lines, "\n"))
-					assertCanvas(t, view, width, len(card.lines))
-					assertRegions(t, card.targets, width, len(card.lines))
-					if !hasAction(card.targets, "network.configure") {
+					view := ansi.Strip(strings.Join(card.Lines, "\n"))
+					assertCanvas(t, view, width, len(card.Lines))
+					assertRegions(t, card.Targets, width, len(card.Lines))
+					if !hasAction(card.Targets, "network.configure") {
 						t.Fatalf("incorrect settings entry for shell=%q TUN=%t:\n%s", state, tun, view)
 					}
 					if width >= 40 && (!strings.Contains(view, o.Locale.T("terminal.title")) ||
@@ -41,7 +42,7 @@ func TestOverviewNetworkShowsTwoPermanentItemsAndGatesActions(t *testing.T) {
 						}
 					}
 					o.StateUnavailable = true
-					if c := overviewNetworkCard(o, width); len(c.targets) != 0 || width >= 40 && !strings.Contains(ansi.Strip(strings.Join(c.lines, "\n")), o.Locale.T("dashboard.status.unknown")) {
+					if c := overviewNetworkCard(o, width); len(c.Targets) != 0 || width >= 40 && !strings.Contains(ansi.Strip(strings.Join(c.Lines, "\n")), o.Locale.T("dashboard.status.unknown")) {
 						t.Fatal("unreadable snapshot exposed actions or a known state")
 					}
 				}
@@ -71,7 +72,7 @@ func TestOverviewNetworkHostTUNGuardsSwitchIntent(t *testing.T) {
 		}
 		card := overviewNetworkCard(candidate, 100)
 		control, found := candidate.overviewSwitch("tun.toggle")
-		if _, actionable := control.Intent(); !found || actionable || hasAction(card.targets, "tun.toggle") {
+		if _, actionable := control.Intent(); !found || actionable || hasAction(card.Targets, "tun.toggle") {
 			t.Fatalf("%s retained an actionable TUN operation", kind)
 		}
 	}
@@ -88,15 +89,15 @@ func TestNetworkBodyCentersSingleAndAdaptsTwoAndThreeSettings(t *testing.T) {
 						settings = append(settings, overviewNetworkSetting{title: name, status: overviewControl{id: name, face: "○ Off"}})
 					}
 					body := overviewNetworkBody(o, settings, width, 0)
-					assertCanvas(t, strings.Join(body.lines, "\n"), width, len(body.lines))
-					assertRegions(t, body.targets, width, len(body.lines))
-					if len(body.targets) != count {
-						t.Fatalf("missing network switches: %+v", body.targets)
+					assertCanvas(t, strings.Join(body.Lines, "\n"), width, len(body.Lines))
+					assertRegions(t, body.Targets, width, len(body.Lines))
+					if len(body.Targets) != count {
+						t.Fatalf("missing network switches: %+v", body.Targets)
 					}
 					horizontal := count == 1 || width == 76 || width == 36 && count == 2 && language == i18n.English
-					for i, hit := range body.targets {
+					for i, hit := range body.Targets {
 						var x, y int
-						for line, row := range body.lines {
+						for line, row := range body.Lines {
 							prefix, _, found := strings.Cut(ansi.Strip(row), settings[i].title)
 							if found {
 								x, y = ansi.StringWidth(prefix), line
@@ -106,15 +107,15 @@ func TestNetworkBodyCentersSingleAndAdaptsTwoAndThreeSettings(t *testing.T) {
 						if horizontal {
 							// The label and switch share a column center, to the nearest terminal cell.
 							delta := 2*(hit.X-x) + hit.W - ansi.StringWidth(settings[i].title)
-							if hit.Y != y+1 || delta < -1 || delta > 1 || hit.Y != body.targets[0].Y {
-								t.Fatalf("uncentered column %q:\n%s", hit.ID, strings.Join(body.lines, "\n"))
+							if hit.Y != y+1 || delta < -1 || delta > 1 || hit.Y != body.Targets[0].Y {
+								t.Fatalf("uncentered column %q:\n%s", hit.ID, strings.Join(body.Lines, "\n"))
 							}
 						} else if width == 16 {
 							if hit.Y != y+1 {
 								t.Fatalf("narrow control was clipped beside its label: %+v", hit)
 							}
-						} else if hit.Y != y || hit.X != body.targets[0].X || i > 0 && hit.Y != body.targets[i-1].Y+2 {
-							t.Fatalf("narrow list lost its aligned rows:\n%s", strings.Join(body.lines, "\n"))
+						} else if hit.Y != y || hit.X != body.Targets[0].X || i > 0 && hit.Y != body.Targets[i-1].Y+2 {
+							t.Fatalf("narrow list lost its aligned rows:\n%s", strings.Join(body.Lines, "\n"))
 						}
 					}
 				})
@@ -141,7 +142,7 @@ func TestNarrowNetworkCardKeepsTUNSummaryReadable(t *testing.T) {
 			o.Snapshot.APIError = state.apiError
 			// The 40-column PTY gives this card 36 cells, shared with the terminal proxy.
 			card := overviewNetworkCard(o, 36)
-			shown := ansi.Strip(strings.Join(card.lines, "\n"))
+			shown := ansi.Strip(strings.Join(card.Lines, "\n"))
 			if !strings.Contains(shown, o.Locale.T("dashboard.network.tun")) || !strings.Contains(shown, state.label) {
 				t.Fatalf("missing complete TUN status %q on a narrow %s terminal:\n%s", state.label, tc.lang, shown)
 			}
@@ -168,24 +169,24 @@ func TestOverviewTUNStatusAlignment(t *testing.T) {
 			o.Snapshot.TUN, o.Snapshot.TUNActual = tc.on, &tc.on
 			for _, width := range []int{27, 36, 37, 80} {
 				card := overviewNetworkCard(o, width)
-				titleY := findAuxiliaryLine(card.lines, title)
-				if titleY < 0 || hasAction(card.targets, "tun.toggle") != tc.supported {
+				titleY := findAuxiliaryLine(card.Lines, title)
+				if titleY < 0 || hasAction(card.Targets, "tun.toggle") != tc.supported {
 					t.Fatalf("%s width=%d: missing TUN title or incorrect action for %q", language, width, tc.label)
 				}
 				if width == 36 || width == 37 {
 					// The compact list puts both visible values in the same status column.
-					terminal := listSearchTarget(t, card.targets, "terminal.toggle")
-					want := proxyLabelColumn(t, ansi.Strip(card.lines[terminal.Y]), "● "+tr("dashboard.network.on"))
-					if x := proxyLabelColumn(t, ansi.Strip(card.lines[titleY]), tc.label); x != want {
+					terminal := listSearchTarget(t, card.Targets, "terminal.toggle")
+					want := proxyLabelColumn(t, ansi.Strip(card.Lines[terminal.Y]), "● "+tr("dashboard.network.on"))
+					if x := proxyLabelColumn(t, ansi.Strip(card.Lines[titleY]), tc.label); x != want {
 						t.Errorf("%s width=%d: %q starts at column %d, want %d", language, width, tc.label, x, want)
 					}
 					continue
 				}
-				titleX := proxyLabelColumn(t, ansi.Strip(card.lines[titleY]), title)
-				row := ansi.Strip(card.lines[titleY+1])
+				titleX := proxyLabelColumn(t, ansi.Strip(card.Lines[titleY]), title)
+				row := ansi.Strip(card.Lines[titleY+1])
 				start := 0
 				if tc.supported {
-					start = listSearchTarget(t, card.targets, "tun.toggle").X
+					start = listSearchTarget(t, card.Targets, "tun.toggle").X
 				}
 				labelX := start + proxyLabelColumn(t, ansi.Cut(row, start, width), tc.label)
 				delta := 2*(labelX-titleX) + ansi.StringWidth(tc.label) - ansi.StringWidth(title)
@@ -211,21 +212,21 @@ func TestStandaloneNetworkCardFitsContentsAndKeepsVisualFocusOrder(t *testing.T)
 				for _, tun := range []bool{false, true} {
 					o.Snapshot.Capabilities.TUN.Supported, o.Snapshot.TUN, o.Snapshot.TUNError = tun, !actual, strings.Repeat("verbose diagnostic ", 100)
 					card := overviewNetworkCard(o, width)
-					view := ansi.Strip(strings.Join(card.lines, "\n"))
-					assertCanvas(t, view, width, len(card.lines))
-					assertRegions(t, card.targets, width, len(card.lines))
-					if strings.TrimSpace(ansi.Strip(card.lines[len(card.lines)-2])) == "" || strings.Contains(view, "verbose diagnostic") {
+					view := ansi.Strip(strings.Join(card.Lines, "\n"))
+					assertCanvas(t, view, width, len(card.Lines))
+					assertRegions(t, card.Targets, width, len(card.Lines))
+					if strings.TrimSpace(ansi.Strip(card.Lines[len(card.Lines)-2])) == "" || strings.Contains(view, "verbose diagnostic") {
 						t.Fatalf("unexpected padding or diagnostic in the standalone card: width=%d state=%s", width, state)
 					}
-					if hasAction(card.targets, "terminal.activation") != (state == "pending") {
+					if hasAction(card.Targets, "terminal.activation") != (state == "pending") {
 						t.Fatal("activation command availability did not follow the pending request")
 					}
-					for i, h := range card.targets {
-						if i > 0 && (h.Y < card.targets[i-1].Y || h.Y == card.targets[i-1].Y && h.X <= card.targets[i-1].X) {
-							t.Fatalf("tab order disagrees with the visible order at width %d: %+v", width, card.targets)
+					for i, h := range card.Targets {
+						if i > 0 && (h.Y < card.Targets[i-1].Y || h.Y == card.Targets[i-1].Y && h.X <= card.Targets[i-1].X) {
+							t.Fatalf("tab order disagrees with the visible order at width %d: %+v", width, card.Targets)
 						}
 						o.Focus = h.ID
-						if !slices.Equal(card.targets, overviewNetworkCard(o, width).targets) {
+						if !slices.Equal(card.Targets, overviewNetworkCard(o, width).Targets) {
 							t.Fatal("focus changed switch geometry")
 						}
 					}
@@ -314,8 +315,8 @@ func TestNetworkTerminalShowsSavedChoiceBeforeShellAcknowledges(t *testing.T) {
 			terminal.State, terminal.Desired, terminal.Applied = tc.state, tc.desired, tc.applied
 			sw := o.terminalSwitch()
 			card := overviewNetworkCard(o, 80)
-			hit := listSearchTarget(t, card.targets, "terminal.toggle")
-			face := ansi.Cut(ansi.Strip(card.lines[hit.Y]), hit.X, hit.X+hit.W)
+			hit := listSearchTarget(t, card.Targets, "terminal.toggle")
+			face := ansi.Cut(ansi.Strip(card.Lines[hit.Y]), hit.X, hit.X+hit.W)
 			if want, ok := sw.Intent(); !ok || want == tc.desired || !strings.Contains(face, o.Locale.T(tc.label)) {
 				t.Errorf("%s: incorrect switch for saved choice %t", tc.state, tc.desired)
 			}
@@ -344,9 +345,9 @@ func TestOverviewTerminalControlsCenteredUnderTitle(t *testing.T) {
 				for _, focus := range []string{"", tc.id} {
 					o.Focus = focus
 					card := overviewNetworkCard(o, width)
-					hit := listSearchTarget(t, card.targets, tc.id)
-					titleX := proxyLabelColumn(t, ansi.Strip(card.lines[hit.Y-tc.rowBelowTitle]), title)
-					labelX := proxyLabelColumn(t, ansi.Strip(card.lines[hit.Y]), tc.label)
+					hit := listSearchTarget(t, card.Targets, tc.id)
+					titleX := proxyLabelColumn(t, ansi.Strip(card.Lines[hit.Y-tc.rowBelowTitle]), title)
+					labelX := proxyLabelColumn(t, ansi.Strip(card.Lines[hit.Y]), tc.label)
 					labelWidth := ansi.StringWidth(tc.label)
 					if labelX < hit.X || labelX+labelWidth > hit.X+hit.W {
 						t.Fatalf("visible %q falls outside its click target %+v", tc.label, hit)
@@ -367,11 +368,11 @@ func TestNetworkSwitchCanReversePendingShellRequest(t *testing.T) {
 	terminal := &o.Snapshot.TerminalProxy
 	terminal.State, terminal.Applied = "disabling", true
 	card := overviewNetworkCard(o, 46)
-	if !hasAction(card.targets, "terminal.toggle") || o.terminalSwitch().On {
+	if !hasAction(card.Targets, "terminal.toggle") || o.terminalSwitch().On {
 		t.Fatal("a pending off request must allow the user to request on again")
 	}
 	terminal.State, terminal.Applied, terminal.Pending, terminal.ActivationCommand = "off", false, true, "source shell-hook"
-	if hasAction(overviewNetworkCard(o, 46).targets, "terminal.activation") {
+	if hasAction(overviewNetworkCard(o, 46).Targets, "terminal.activation") {
 		t.Fatal("an off request waiting in a shell ticket must not offer first-time activation")
 	}
 }

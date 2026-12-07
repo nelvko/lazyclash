@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 )
 
@@ -218,7 +219,7 @@ func TestCopyDisplayedProxyAddressWithoutAccounts(t *testing.T) {
 		m.revealContentFocus()
 		m.layout()
 		hit := findTarget(t, m, m.focus)
-		if hit.tip.text != m.tr("settings.copyPlainProxyAddress") {
+		if hit.Tooltip.Text != m.tr("settings.copyPlainProxyAddress") {
 			t.Fatal("plain address has the wrong copy hint")
 		}
 		m, cmd := click(m, hit)
@@ -264,7 +265,7 @@ func TestProxyAddressClipboardSelectsOnlyOnExplicitRequest(t *testing.T) {
 			copyButton := findTarget(t, m, "settings.copyProxyAddress")
 			m, _ = update(m, tea.MouseMotionMsg{X: copyButton.X, Y: copyButton.Y})
 			m, _ = update(m, m.tooltip.generation)
-			if m.tooltip.open != copyButton.ID || m.tooltip.bounds.W == 0 || copyButton.tip.text != m.tr("settings.copyProxyAddress") || reads != 0 {
+			if m.tooltip.open != copyButton.ID || m.tooltip.bounds.W == 0 || copyButton.Tooltip.Text != m.tr("settings.copyProxyAddress") || reads != 0 {
 				t.Fatal("hover must explain that credentials will be copied before accessing them")
 			}
 			m, _ = update(m, special(tea.KeyEscape))

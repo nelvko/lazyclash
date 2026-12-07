@@ -13,7 +13,10 @@ import (
 
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // The alternative paths deliberately live in the test binary. The application's
@@ -383,14 +386,14 @@ func TestTrafficChartRenderExperiments(t *testing.T) {
 				o.Monochrome = profile.value <= colorprofile.ASCII
 				var lines []string
 				line := func(value, foreground string) {
-					value = cellCrop(value, width)
-					lines = append(lines, themed(value+strings.Repeat(" ", max(0, width-ansi.StringWidth(value))), foreground, panel, false))
+					value = layout.Crop(value, width)
+					lines = append(lines, theme.Render(value+strings.Repeat(" ", max(0, width-ansi.StringWidth(value))), foreground, theme.Panel, false))
 				}
-				line(scenario.description, text)
-				line(fmt.Sprintf("Same data / 60s / %dx%d / shared Y 0-2 MiB/s", width, height), muted)
-				line(themed("↑ 上传", trafficUploadColor, panel, false)+"   "+themed("↓ 下载", trafficDownloadColor, panel, false), text)
+				line(scenario.description, theme.Foreground)
+				line(fmt.Sprintf("Same data / 60s / %dx%d / shared Y 0-2 MiB/s", width, height), theme.Muted)
+				line(theme.Render("↑ 上传", theme.TrafficUploadColor, theme.Panel, false)+"   "+theme.Render("↓ 下载", theme.TrafficDownloadColor, theme.Panel, false), theme.Foreground)
 				for _, scheme := range schemes {
-					line(scheme.description, text)
+					line(scheme.description, theme.Foreground)
 					rows := trafficChartRows(o, g, scheme.cells)
 					for _, row := range rows {
 						if ansi.StringWidth(row) != width {
@@ -398,7 +401,7 @@ func TestTrafficChartRenderExperiments(t *testing.T) {
 						}
 					}
 					lines = append(lines, rows...)
-					line("", muted)
+					line("", theme.Muted)
 					visible, shared := trafficExperimentOccupancy(scheme.cells)
 					statistics[scheme.name] = map[string]int{"visible_cells": visible, "shared_cells": shared}
 				}

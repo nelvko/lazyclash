@@ -9,8 +9,12 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type providerKind string
@@ -123,8 +127,8 @@ type providerPanelState struct {
 	selectedIndex               int
 	open                        bool
 	viewport                    viewport.Model
-	controls, rowTargets        []hitRegion
-	bounds, bodyBounds          hitRegion
+	controls, rowTargets        []layout.Region
+	bounds, bodyBounds          layout.Region
 	editing, active, pending    bool
 	received                    bool
 	generation, request, nextID uint64
@@ -157,7 +161,7 @@ type providerUpdateResultMsg struct {
 }
 
 func newProviderPanelState(locale i18n.Localizer) providerPanelState {
-	search := newSearchInput(locale.T("providers.search.rules"), 512, inputBackground)
+	search := components.NewSearchInput(locale.T("providers.search.rules"), 512, theme.InputBackground)
 	return providerPanelState{kind: providerRules, search: search, viewport: viewport.New(), updates: make(map[string]providerUpdate)}
 }
 
@@ -600,7 +604,7 @@ func (m *Model) cycleProvidersFocus(delta int) {
 
 func (m *Model) providersMouse(event tea.MouseMsg) tea.Cmd {
 	p, point := &m.providers, event.Mouse()
-	inside := func(hit hitRegion) bool {
+	inside := func(hit layout.Region) bool {
 		return point.X >= hit.X && point.X < hit.X+hit.W && point.Y >= hit.Y && point.Y < hit.Y+hit.H
 	}
 	if !inside(p.bounds) {

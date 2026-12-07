@@ -5,7 +5,9 @@ import (
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 // All notification surfaces use the same result text. Errors keep the operation
@@ -17,7 +19,7 @@ func notificationBody(item notificationItem, locale i18n.Localizer, spinner stri
 		if item.standaloneFailure {
 			return message
 		}
-		label := clean(item.Context)
+		label := layout.Clean(item.Context)
 		if label == "" {
 			label = locale.T("notification.error")
 		}
@@ -25,7 +27,7 @@ func notificationBody(item notificationItem, locale i18n.Localizer, spinner stri
 	case "warning":
 		return locale.T("notification.message", locale.T("notification.warning"), message)
 	case "working":
-		return strings.TrimSpace(clean(spinner) + " " + message)
+		return strings.TrimSpace(layout.Clean(spinner) + " " + message)
 	default:
 		return message
 	}

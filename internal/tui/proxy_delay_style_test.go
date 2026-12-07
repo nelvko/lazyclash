@@ -8,9 +8,13 @@ import (
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestProxiesLatencyResultColors(t *testing.T) {
@@ -20,8 +24,8 @@ func TestProxiesLatencyResultColors(t *testing.T) {
 		delay int
 		color string
 	}{
-		{"success", 42, success}, {"success", 149, success}, {"success", 150, warning},
-		{"timeout", 0, errorColor}, {"failed", 0, errorColor},
+		{"success", 42, theme.Success}, {"success", 149, theme.Success}, {"success", 150, theme.Warning},
+		{"timeout", 0, theme.Error}, {"failed", 0, theme.Error},
 	} {
 		setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: tc.state, Delay: tc.delay})
 		if _, color, _ := m.proxyDelayLabel("PROXY", "HK 01"); color != tc.color {
@@ -37,13 +41,13 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 		emphasized   string
 		icon         bool
 	}{
-		{name: "untested", emphasized: proxyNodeEmphasizedMeta, icon: true},
-		{name: "fast", result: "success", delay: 149, emphasized: proxyNodeEmphasizedFast},
-		{name: "slow", result: "success", delay: 150, emphasized: proxyNodeEmphasizedSlow},
-		{name: "timeout", result: "timeout", emphasized: proxyNodeEmphasizedError},
-		{name: "failed", result: "failed", emphasized: proxyNodeEmphasizedError},
-		{name: "testing", emphasized: proxyNodeEmphasizedBlue, icon: true},
-		{name: "queued", emphasized: proxyNodeEmphasizedMeta, icon: true},
+		{name: "untested", emphasized: theme.ProxyNodeEmphasizedMeta, icon: true},
+		{name: "fast", result: "success", delay: 149, emphasized: theme.ProxyNodeEmphasizedFast},
+		{name: "slow", result: "success", delay: 150, emphasized: theme.ProxyNodeEmphasizedSlow},
+		{name: "timeout", result: "timeout", emphasized: theme.ProxyNodeEmphasizedError},
+		{name: "failed", result: "failed", emphasized: theme.ProxyNodeEmphasizedError},
+		{name: "testing", emphasized: theme.ProxyNodeEmphasizedBlue, icon: true},
+		{name: "queued", emphasized: theme.ProxyNodeEmphasizedMeta, icon: true},
 	}
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, state := range states {
@@ -68,9 +72,9 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 					defer m.stopProxyTests()
 					label, foreground, _ := m.proxyDelayLabel("PROXY", "HK 01")
 					if state.icon {
-						wantForeground := muted
+						wantForeground := theme.Muted
 						if state.name == "testing" {
-							wantForeground = proxyNodeEmphasizedBlue
+							wantForeground = theme.ProxyNodeEmphasizedBlue
 						}
 						if foreground != wantForeground {
 							t.Fatalf("delay icon uses foreground %s, want %s", foreground, wantForeground)
@@ -96,8 +100,8 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 								current.focus = "proxies.delay.0.1"
 							}
 							card := current.proxyNode(0, 1, width)
-							var slot hitRegion
-							for _, target := range card.targets {
+							var slot layout.Region
+							for _, target := range card.Targets {
 								if target.ID == "proxies.delay.0.1" {
 									slot = target
 								}
@@ -105,28 +109,28 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							if slot.X != wantX || slot.Y != 1 || slot.W != labelWidth || slot.H != 1 {
 								t.Fatalf("delay styling moved its action: %+v", slot)
 							}
-							line := card.lines[1]
+							line := card.Lines[1]
 							if strings.Contains(line, "\x1b[4m") {
 								t.Fatalf("delay state gained an underline: %q", line)
 							}
-							surface := gridCardBackground
+							surface := theme.GridCardBackground
 							if selected {
-								surface = proxyNodeSelectedBackground
+								surface = theme.ProxyNodeSelectedBackground
 							} else if interaction == "card-hover" || interaction == "delay-hover" {
-								surface = raised
+								surface = theme.Raised
 							}
-							metaColor, delayColor := muted, foreground
-							if surface != gridCardBackground {
-								metaColor, delayColor = proxyNodeEmphasizedMeta, state.emphasized
+							metaColor, delayColor := theme.Muted, foreground
+							if surface != theme.GridCardBackground {
+								metaColor, delayColor = theme.ProxyNodeEmphasizedMeta, state.emphasized
 							}
 							if state.name == "untested" {
-								delayColor = muted
+								delayColor = theme.Muted
 								if interaction == "delay-hover" {
-									delayColor = accent
+									delayColor = theme.Accent
 								}
 							}
 							metaRow := uv.NewScreenBuffer(width, 1)
-							uv.NewStyledString(card.lines[2]).Draw(metaRow, metaRow.Bounds())
+							uv.NewStyledString(card.Lines[2]).Draw(metaRow, metaRow.Bounds())
 							first := metaRow.CellAt(2, 0)
 							wantMeta := uv.Style{Fg: lipgloss.Color(metaColor), Bg: lipgloss.Color(surface)}
 							if first == nil || first.Content != "S" || !first.Style.Equal(&wantMeta) {
@@ -136,7 +140,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							if state.name == "untested" && interaction == "none" {
 								visibleLabel = strings.Repeat(" ", labelWidth)
 							}
-							if !strings.Contains(line, themed(" "+visibleLabel, delayColor, surface, false)) {
+							if !strings.Contains(line, theme.Render(" "+visibleLabel, delayColor, surface, false)) {
 								t.Fatalf("delay lost its state color, alignment or card background: %q", line)
 							}
 							plain := ansi.Strip(line)
@@ -148,11 +152,11 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							uv.NewStyledString(line).Draw(valueRow, valueRow.Bounds())
 							expectThemeColor(t, "outside delay padding", valueRow.CellAt(width-1, 0).Style.Bg, surface)
 							focusCell := valueRow.CellAt(1, 0)
-							if (focusCell.Content == iconFocus) != (interaction == "delay-focus") {
+							if (focusCell.Content == components.IconFocus) != (interaction == "delay-focus") {
 								t.Fatalf("delay interaction %s painted the wrong focus marker: %q", interaction, focusCell.Content)
 							}
 							if interaction == "delay-focus" {
-								expectThemeColor(t, "delay focus marker", focusCell.Style.Fg, focus)
+								expectThemeColor(t, "delay focus marker", focusCell.Style.Fg, theme.Focus)
 							}
 						})
 					}

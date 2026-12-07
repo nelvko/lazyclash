@@ -1,4 +1,4 @@
-package tui
+package components
 
 import (
 	"cmp"
@@ -9,19 +9,22 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-type switchVariant uint8
+type SwitchVariant uint8
 
 const (
-	Slider switchVariant = iota
-	Status
+	SwitchSlider SwitchVariant = iota
+	SwitchStatus
 )
 
 // Switch is a controlled input. On is supplied by the owner from its latest
 // observation. An input event only requests the opposite value.
 type Switch struct {
-	Variant               switchVariant
+	Variant               SwitchVariant
 	On, Disabled, Pending bool
 
 	// Status labels omit the indicator. Message replaces the binary face for
@@ -49,24 +52,24 @@ func (s Switch) KeyIntent(k tea.KeyPressMsg, focused bool) (on, ok bool) {
 	return s.Intent()
 }
 
-type switchOptions struct {
+type SwitchOptions struct {
 	Surface                      string
 	Focused, Hovered, Plain, Dim bool
 	Width                        int // Exact total cell width when positive.
 }
 
-func (s Switch) View(o switchOptions) string {
-	o.Surface = cmp.Or(o.Surface, bg)
+func (s Switch) View(o SwitchOptions) string {
+	o.Surface = cmp.Or(o.Surface, theme.Background)
 	enabled := s.Enabled()
 	marker := " "
 	if o.Focused && enabled {
 		marker = "›"
 	}
 	var face string
-	if s.Variant == Status {
-		label, ink := s.statusFace()
+	if s.Variant == SwitchStatus {
+		label, ink := s.StatusFace()
 		if enabled && (o.Focused || o.Hovered) {
-			label = ansi.NewStyle().Underline(true).UnderlineColor(lipgloss.Color(focus)).Styled(label)
+			label = ansi.NewStyle().Underline(true).UnderlineColor(lipgloss.Color(theme.Focus)).Styled(label)
 		}
 		left, right := " ", " "
 		if enabled && o.Plain {
@@ -77,17 +80,17 @@ func (s Switch) View(o switchOptions) string {
 		} else {
 			marker = " " + marker
 		}
-		face = themed(marker+left, focus, o.Surface, o.Dim) + themed(label, ink, o.Surface, o.Dim) + themed(right, muted, o.Surface, o.Dim)
+		face = theme.Render(marker+left, theme.Focus, o.Surface, o.Dim) + theme.Render(label, ink, o.Surface, o.Dim) + theme.Render(right, theme.Muted, o.Surface, o.Dim)
 	} else {
-		face = themed(marker+" ", focus, o.Surface, o.Dim) + s.sliderFace(o)
+		face = theme.Render(marker+" ", theme.Focus, o.Surface, o.Dim) + s.sliderFace(o)
 	}
 	if o.Width > 0 {
-		face = cellPad(face, o.Width)
+		face = layout.Pad(face, o.Width)
 	}
 	return face
 }
 
-func (s Switch) statusFace() (string, string) {
+func (s Switch) StatusFace() (string, string) {
 	// Strip terminal controls and collapse whitespace before measuring or styling.
 	label := func(value string) string {
 		words := strings.FieldsFunc(ansi.Strip(value), func(r rune) bool {
@@ -98,33 +101,33 @@ func (s Switch) statusFace() (string, string) {
 	message := label(s.Message)
 	switch {
 	case s.Pending:
-		return "◌ " + cmp.Or(message, "切换中…"), cmp.Or(s.Color, accent)
+		return "◌ " + cmp.Or(message, "切换中…"), cmp.Or(s.Color, theme.Accent)
 	case message != "":
-		return message, cmp.Or(s.Color, disabled)
+		return message, cmp.Or(s.Color, theme.Disabled)
 	case s.On:
-		return "● " + cmp.Or(label(s.OnLabel), "已开启"), cmp.Or(s.Color, success)
+		return "● " + cmp.Or(label(s.OnLabel), "已开启"), cmp.Or(s.Color, theme.Success)
 	default:
-		return "○ " + cmp.Or(label(s.OffLabel), "已关闭"), cmp.Or(s.Color, muted)
+		return "○ " + cmp.Or(label(s.OffLabel), "已关闭"), cmp.Or(s.Color, theme.Muted)
 	}
 }
 
-func (s Switch) sliderFace(o switchOptions) string {
-	railColor, thumbColor := divider, muted
+func (s Switch) sliderFace(o SwitchOptions) string {
+	railColor, thumbColor := theme.Divider, theme.Muted
 	if s.On {
-		railColor, thumbColor = buttonSelectedBackground, switchOnThumb
+		railColor, thumbColor = theme.ButtonSelectedBackground, theme.SwitchOnThumb
 	}
 	if !s.Enabled() {
-		railColor, thumbColor = divider, disabled
+		railColor, thumbColor = theme.Divider, theme.Disabled
 	}
 	railBG, thumbBG := railColor, thumbColor
 	if o.Plain {
 		railBG, thumbBG = o.Surface, o.Surface
 	}
-	rail := themed("░░░░", railColor, railBG, o.Dim)
-	thumb := themed("██", thumbColor, thumbBG, o.Dim)
+	rail := theme.Render("░░░░", railColor, railBG, o.Dim)
+	thumb := theme.Render("██", thumbColor, thumbBG, o.Dim)
 	if s.Pending {
 		// Mark the last observed thumb position in color and monochrome.
-		thumb = themed("◌ ", accent, o.Surface, o.Dim)
+		thumb = theme.Render("◌ ", theme.Accent, o.Surface, o.Dim)
 	}
 	if s.On {
 		return rail + thumb

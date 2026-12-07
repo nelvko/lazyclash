@@ -6,6 +6,10 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -35,7 +39,7 @@ func (m *Model) profileReplacementDropdown() dropdown {
 	var items []menuItem
 	for _, id := range m.profiles() {
 		if id != m.name {
-			items = append(items, menuItem{ID: id, Label: clean(m.profileInfo(id).Name)})
+			items = append(items, menuItem{ID: id, Label: layout.Clean(m.profileInfo(id).Name)})
 		}
 	}
 	items = append(items, menuItem{ID: "default", Label: m.tr("profiles.direct")})
@@ -74,7 +78,7 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 	if len(targets) == 0 {
 		return nil
 	}
-	idx := slices.IndexFunc(targets, func(hit hitRegion) bool { return hit.ID == m.profilesUI.deleteFocus })
+	idx := slices.IndexFunc(targets, func(hit layout.Region) bool { return hit.ID == m.profilesUI.deleteFocus })
 	switch k.String() {
 	case "tab", "right", "shift+tab", "left":
 		step := 1
@@ -109,8 +113,8 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) renderProfileDeleteForm(base string) (string, []hitRegion) {
-	width := min(inputFieldMaxWidth+2*modalPaddingX, m.width)
+func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
+	width := min(components.MaxInputWidth+2*modalPaddingX, m.width)
 	if width < 24 || m.modalHeight() < 6 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
@@ -144,16 +148,16 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []hitRegion) {
 			choice = replacements
 		}
 	}
-	title := m.tr("profiles.delete_title", clean(m.profileInfo(m.name).Name))
-	lines := strings.Split(wrapText(hint, inner), "\n")
-	cancel := m.modalButton(deleteCancel, m.tr("profiles.create_cancel"), buttonSecondary, m.profilesUI.deleteFocus)
-	remove := m.modalButton(deleteConfirm, confirm, buttonDangerConfirm, m.profilesUI.deleteFocus)
+	title := m.tr("profiles.delete_title", layout.Clean(m.profileInfo(m.name).Name))
+	lines := strings.Split(layout.Wrap(hint, inner), "\n")
+	cancel := m.modalButton(deleteCancel, m.tr("profiles.create_cancel"), components.ButtonSecondary, m.profilesUI.deleteFocus)
+	remove := m.modalButton(deleteConfirm, confirm, components.ButtonDangerConfirm, m.profilesUI.deleteFocus)
 	cancel.options.Disabled = m.busy || m.quitting
 	remove.options.Disabled = !valid || cancel.options.Disabled
 	buttons := renderFooterButtons(inner, cancel, remove)
 	height := min(8, m.modalHeight())
 	if active {
-		height = 4 + len(lines) + len(buttons.lines)
+		height = 4 + len(lines) + len(buttons.Lines)
 		if len(choice.Items) > 0 {
 			height++
 		}
@@ -164,19 +168,19 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []hitRegion) {
 		}
 	}
 	surface := m.newModalSurface(width, height)
-	put := func(row int, value string) { surface.put(modalPaddingX, row, cellCrop(value, inner)) }
-	put(1, themed(cellCrop(title, inner), text, modalBackground, false))
-	buttonRow := height - 1 - len(buttons.lines)
+	put := func(row int, value string) { surface.put(modalPaddingX, row, layout.Crop(value, inner)) }
+	put(1, theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false))
+	buttonRow := height - 1 - len(buttons.Lines)
 	for i, line := range lines {
 		if 2+i >= buttonRow {
 			break
 		}
-		put(2+i, themed(line, muted, modalBackground, false))
+		put(2+i, theme.Render(line, theme.Muted, modalBackground, false))
 	}
-	var hits []hitRegion
+	var hits []layout.Region
 	if len(choice.Items) > 0 {
 		row := buttonRow - 1
-		o := buttonOptions{Surface: modalBackground, Focused: m.profilesUI.deleteFocus == deleteChoice, Hovered: m.hover == deleteChoice, Disabled: m.busy || m.quitting, Plain: m.buttonPlain()}
+		o := components.ButtonOptions{Surface: modalBackground, Focused: m.profilesUI.deleteFocus == deleteChoice, Hovered: m.hover == deleteChoice, Disabled: m.busy || m.quitting, Plain: m.buttonPlain()}
 		value, hit := choice.render(deleteChoice, o, m.menu.dropdownOpen(deleteChoice), inner)
 		put(row, value)
 		if !o.Disabled {

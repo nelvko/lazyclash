@@ -4,9 +4,13 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (m *Model) renderWebsiteEditor(base string) (string, []hitRegion) {
+func (m *Model) renderWebsiteEditor(base string) (string, []layout.Region) {
 	if m.width < 24 || m.modalHeight() < 10 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
@@ -14,7 +18,7 @@ func (m *Model) renderWebsiteEditor(base string) (string, []hitRegion) {
 	inner := width - 2*modalPaddingX
 	e := &m.overview.websiteEditor
 	title := m.tr("websiteEditor.add")
-	var body dashboardBlock
+	var body layout.Block
 	if e.original.URL != "" {
 		title = m.tr("websiteEditor.edit")
 	}
@@ -22,9 +26,9 @@ func (m *Model) renderWebsiteEditor(base string) (string, []hitRegion) {
 		id    string
 		input *textinput.Model
 	}{{"websiteEditor.address", &e.address}, {"websiteEditor.name", &e.name}} {
-		body.lines = append(body.lines, themed(m.tr(field.id), muted, modalBackground, false))
-		*field.input = prepareInputField(*field.input, inputFieldTextWidth(inner, 0, true), modalBackground, false)
-		body.append(renderInputField(*field.input, inputFieldOptions{ID: field.id, ClearID: field.id + ".clear",
+		body.Lines = append(body.Lines, theme.Render(m.tr(field.id), theme.Muted, modalBackground, false))
+		*field.input = components.PrepareInput(*field.input, components.InputFieldTextWidth(inner, 0, true), modalBackground, false)
+		body.Append(components.InputField(*field.input, components.InputFieldOptions{ID: field.id, ClearID: field.id + ".clear",
 			Width: inner, Surface: modalBackground, Focused: m.focus == field.id, Hovered: m.hover == field.id,
 			ClearHovered: m.hover == field.id+".clear", Disabled: m.busy, Compact: m.modalHeight() < 17}))
 	}
@@ -33,41 +37,41 @@ func (m *Model) renderWebsiteEditor(base string) (string, []hitRegion) {
 		profileButton{id: "websiteEditor.save", label: m.tr("websiteEditor.save"), primary: true},
 	)
 	if e.err != "" || e.canceled || m.busy {
-		message, color := e.err, errorColor
+		message, color := e.err, theme.Error
 		if e.canceled && e.err == "" {
-			message, color = m.tr("websiteEditor.notSaved"), muted
+			message, color = m.tr("websiteEditor.notSaved"), theme.Muted
 		}
 		if m.busy {
-			message, color = m.tr("websiteEditor.saving"), muted
+			message, color = m.tr("websiteEditor.saving"), theme.Muted
 			if m.opCtx.Err() != nil {
 				message = m.tr("model.canceling")
 			}
 		}
-		rows := strings.Split(wrapText(message, inner), "\n")
-		space := max(1, m.modalHeight()-4-len(body.lines)-len(footer.lines))
+		rows := strings.Split(layout.Wrap(message, inner), "\n")
+		space := max(1, m.modalHeight()-4-len(body.Lines)-len(footer.Lines))
 		if len(rows) > space {
 			rows = rows[:space]
-			rows[space-1] = cellCrop(rows[space-1], inner-1) + "…"
+			rows[space-1] = layout.Crop(rows[space-1], inner-1) + "…"
 		}
 		for _, line := range rows {
-			body.lines = append(body.lines, themed(line, color, modalBackground, false))
+			body.Lines = append(body.Lines, theme.Render(line, color, modalBackground, false))
 		}
 	}
-	if 4+len(body.lines)+len(footer.lines) < m.modalHeight() {
-		body.blank()
+	if 4+len(body.Lines)+len(footer.Lines) < m.modalHeight() {
+		body.Blank()
 	}
-	body.append(footer)
-	surface := m.newModalSurface(width, 4+len(body.lines))
+	body.Append(footer)
+	surface := m.newModalSurface(width, 4+len(body.Lines))
 	surface.accessHeader(title, "", modalPaddingX)
-	for i, line := range body.lines {
+	for i, line := range body.Lines {
 		surface.put(modalPaddingX, 3+i, line)
 	}
-	for i, hit := range body.targets {
+	for i, hit := range body.Targets {
 		hit.X, hit.Y = hit.X+modalPaddingX, hit.Y+3
-		body.targets[i] = surface.screen(hit)
+		body.Targets[i] = surface.screen(hit)
 	}
 	if m.busy {
-		body.targets = nil
+		body.Targets = nil
 	}
-	return surface.render(base), body.targets
+	return surface.render(base), body.Targets
 }

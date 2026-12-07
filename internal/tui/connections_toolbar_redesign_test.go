@@ -12,19 +12,22 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func connectionToolbarRedesignTarget(t *testing.T, bar dashboardBlock, id string) hitRegion {
+func connectionToolbarRedesignTarget(t *testing.T, bar layout.Block, id string) layout.Region {
 	t.Helper()
-	for _, target := range bar.targets {
+	for _, target := range bar.Targets {
 		if target.ID == id {
 			return target
 		}
 	}
-	t.Fatalf("toolbar target %q absent: %+v", id, bar.targets)
-	return hitRegion{}
+	t.Fatalf("toolbar target %q absent: %+v", id, bar.Targets)
+	return layout.Region{}
 }
 
 func TestConnectionsToolbarRedesignHeaderPauseRemainsReachableInBothViews(t *testing.T) {
@@ -96,12 +99,12 @@ func TestConnectionsToolbarWideQueryCountFollowsStableSearch(t *testing.T) {
 				if search != baseline || search.InputWidth != 42 || closed.Y != search.Y+1 || closed.X+closed.W > search.X {
 					t.Fatalf("query %q displaced tabs or search: closed=%+v search=%+v baseline=%+v", query.value, closed, search, baseline)
 				}
-				plain := ansi.Strip(bar.lines[search.Y+1])
+				plain := ansi.Strip(bar.Lines[search.Y+1])
 				count := strings.TrimSpace(ansi.Cut(plain, search.X+search.W, ansi.StringWidth(plain)))
 				if count != query.count {
 					t.Fatalf("query %q count beside search = %q, want %q", query.value, count, query.count)
 				}
-				if hasAction(bar.targets, "conn.pause") || hasAction(bar.targets, "conn.sort") {
+				if hasAction(bar.Targets, "conn.pause") || hasAction(bar.Targets, "conn.sort") {
 					t.Fatal("wide filter bar duplicated a page or table header action")
 				}
 			}
@@ -139,8 +142,8 @@ func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
 					activeCount := m.connectionCount()
 					m.selectConnectionView("conn.closed")
 					closed := m.connectionFilterBar(width)
-					if len(active.lines) != len(closed.lines) {
-						t.Fatalf("width=%d query=%q: filter rows changed from %d to %d", width, query, len(active.lines), len(closed.lines))
+					if len(active.Lines) != len(closed.Lines) {
+						t.Fatalf("width=%d query=%q: filter rows changed from %d to %d", width, query, len(active.Lines), len(closed.Lines))
 					}
 					for _, id := range []string{"conn.search", "conn.case", "conn.word", "conn.regex"} {
 						before := connectionToolbarRedesignTarget(t, active, id)
@@ -199,7 +202,7 @@ func TestConnectionsToolbarKeepsClosedTabAndSearchInPlaceWhenActiveCountGainsADi
 				}
 
 				// The focus gutter, count and padding wrap as a single target.
-				compact := m.connectionViewControl().layout(20)
+				compact := m.connectionViewControl().Layout(20)
 				active = connectionToolbarRedesignTarget(t, compact, "conn.active")
 				narrowClosed := connectionToolbarRedesignTarget(t, compact, "conn.closed")
 				if narrowClosed.Y != active.Y+1 || active.W != narrowClosed.W || active.X != narrowClosed.X {
@@ -224,20 +227,20 @@ func TestConnectionsToolbarFillsTheEntireSelectedSegment(t *testing.T) {
 				if active.Y != closed.Y || active.H != 1 || closed.H != 1 || closed.X != active.X+active.W || search.X != closed.X+closed.W+2 {
 					t.Fatalf("incorrect segment layout: active=%+v closed=%+v search=%+v", active, closed, search)
 				}
-				screen := uv.NewScreenBuffer(160, len(bar.lines))
-				uv.NewStyledString(strings.Join(bar.lines, "\n")).Draw(screen, screen.Bounds())
-				strip := ansi.Strip(ansi.Cut(bar.lines[active.Y], active.X, closed.X+closed.W))
+				screen := uv.NewScreenBuffer(160, len(bar.Lines))
+				uv.NewStyledString(strings.Join(bar.Lines, "\n")).Draw(screen, screen.Bounds())
+				strip := ansi.Strip(ansi.Cut(bar.Lines[active.Y], active.X, closed.X+closed.W))
 				if strings.ContainsAny(strip, "│|") {
 					t.Fatalf("unexpected vertical divider in %q", strip)
 				}
-				for _, hit := range []hitRegion{active, closed} {
+				for _, hit := range []layout.Region{active, closed} {
 					chosen := hit.ID == selected
-					surface := raised
+					surface := theme.Raised
 					if chosen {
-						surface = buttonSelectedBackground
+						surface = theme.ButtonSelectedBackground
 					}
 					label := m.tr("connections.tab_" + strings.TrimPrefix(hit.ID, "conn."))
-					face := ansi.Strip(ansi.Cut(bar.lines[hit.Y], hit.X, hit.X+hit.W))
+					face := ansi.Strip(ansi.Cut(bar.Lines[hit.Y], hit.X, hit.X+hit.W))
 					before, _, ok := strings.Cut(face, label+" 1")
 					if !ok {
 						t.Fatalf("missing title and count in %q", face)
@@ -267,7 +270,7 @@ func TestConnectionsToolbarRedesignClearKeepsInputAndControlsFixed(t *testing.T)
 				m.notification.items = nil
 				m.connections.search.SetValue("one")
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				var before []hitRegion
+				var before []layout.Region
 				ids := []string{"conn.search", "conn.case", "conn.word", "conn.regex"}
 				if size[0] == 160 {
 					ids = append(ids, "conn.sort.destination")
@@ -310,7 +313,7 @@ func TestConnectionsToolbarRedesignNarrowControlsPrecedeInput(t *testing.T) {
 				if clear.Y != search.Y+1 || clear.X < search.X || clear.X+clear.W > search.X+search.W {
 					t.Fatal("Clear must remain inside the editor frame")
 				}
-				for _, line := range bar.lines {
+				for _, line := range bar.Lines {
 					if ansi.StringWidth(line) > width {
 						t.Fatalf("narrow toolbar exceeded %d cells", width)
 					}
@@ -390,14 +393,14 @@ func TestConnectionsToolbarRedesignOnlyMeaningfulStatusHintsRemain(t *testing.T)
 				m.runtime.snapshot.State, m.runtime.snapshot.Connections = "unavailable", nil
 			}
 			bar := m.connectionsToolbar(160, m.connectionToolbarRows(160))
-			plain := ansi.Strip(strings.Join(bar.lines, "\n"))
+			plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
 			if state == "ready" && strings.Contains(plain, m.tr("runtime.status.live")) {
 				t.Fatal("ordinary ready connection list retained the redundant Live status row")
 			}
 			if strings.Contains(state, "paused") && !strings.Contains(plain, m.tr("connections.paused")) {
 				t.Fatal("paused snapshot lost its explanatory status")
 			}
-			if state == "closed" && len(bar.lines) != len(m.connectionFilterBar(160).lines)+1 {
+			if state == "closed" && len(bar.Lines) != len(m.connectionFilterBar(160).Lines)+1 {
 				t.Fatal("ordinary history view added a status line between search and column headers")
 			}
 			if state == "unavailable" {

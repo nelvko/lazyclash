@@ -7,6 +7,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 // Proxy cards and tooltips use the current frame's hit regions for hover.
@@ -44,12 +46,12 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	k := event.Mouse()
 	m.notification.pointerID = 0
 	for _, card := range m.notification.overlays {
-		if regionsOverlap(hitRegion{X: k.X, Y: k.Y, W: 1, H: 1}, card.Bounds) {
+		if layout.Overlap(layout.Region{X: k.X, Y: k.Y, W: 1, H: 1}, card.Bounds) {
 			m.notification.pointerID = card.itemID
 			break
 		}
 	}
-	covered := m.tooltip.bounds.W > 0 && regionsOverlap(hitRegion{X: k.X, Y: k.Y, W: 1, H: 1}, m.tooltip.bounds)
+	covered := m.tooltip.bounds.W > 0 && layout.Overlap(layout.Region{X: k.X, Y: k.Y, W: 1, H: 1}, m.tooltip.bounds)
 	switch event.(type) {
 	case tea.MouseClickMsg, tea.MouseWheelMsg:
 		m.tooltip.dismiss()
@@ -157,7 +159,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	for _, r := range m.targets {
 		if k.X >= r.X && k.X < r.X+r.W && k.Y >= r.Y && k.Y < r.Y+r.H {
 			m.hover = r.ID
-			if r.tooltipOnly() {
+			if r.TooltipOnly() {
 				return nil
 			}
 			if pressed && k.Button == tea.MouseLeft {

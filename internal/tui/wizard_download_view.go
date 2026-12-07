@@ -5,20 +5,23 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButton, string) {
 	w := &m.wizard
 	method := w.draft.Normalized().Method
-	tabs := TextTabs{
-		Variant: textTabsLine, Surface: modalBackground, Inset: min(1, d.width/3), Gap: 4,
+	tabs := components.TextTabs{
+		Variant: components.LineTabs, Surface: modalBackground, Inset: min(1, d.width/3), Gap: 4,
 		Selected: "method-" + method, Focused: w.focus, Hovered: d.hover, Plain: m.monochrome(),
 	}
 	for _, method := range m.downloadMethods() {
-		tabs.Items = append(tabs.Items, TextTab{ID: "method-" + method, Label: m.tr("wizard.method." + method)})
+		tabs.Items = append(tabs.Items, components.TextTab{ID: "method-" + method, Label: m.tr("wizard.method." + method)})
 	}
-	strip := tabs.layout(d.width)
-	d.lines, d.targets = strip.lines, strip.targets
+	strip := tabs.Layout(d.width)
+	d.lines, d.targets = strip.Lines, strip.Targets
 	d.space()
 	panelStart := len(d.lines)
 
@@ -27,7 +30,7 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 		d.field(id, m.tr(label), input, w.focus)
 		if input.Err != nil {
 			inputErr = m.localizeError(input.Err)
-			d.line(themed(inputErr, errorColor, modalBackground, false))
+			d.line(theme.Render(inputErr, theme.Error, modalBackground, false))
 		}
 	}
 	switch method {
@@ -52,14 +55,14 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 				original = "https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt"
 			}
 			if value, err := w.draft.Preview(original); err == nil {
-				d.line(themed(value, muted, modalBackground, false))
+				d.line(theme.Render(value, theme.Muted, modalBackground, false))
 			} else {
-				d.line(themed(m.localizeError(err), errorColor, modalBackground, false))
+				d.line(theme.Render(m.localizeError(err), theme.Error, modalBackground, false))
 			}
 		}
 	case download.MethodProxy:
 		address("proxy-url", "wizard.network.proxy_url", &w.proxy)
-		d.line(themed(m.tr("wizard.network.proxy_protocols"), muted, modalBackground, false))
+		d.line(theme.Render(m.tr("wizard.network.proxy_protocols"), theme.Muted, modalBackground, false))
 	}
 
 	// Reserve the address editor's rows so switching methods leaves the
@@ -79,7 +82,7 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 	}
 	if w.err != "" && w.err != inputErr {
 		d.space()
-		d.line(themed(clean(w.err), errorColor, modalBackground, false))
+		d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
 	}
 	if m.canFloatDocument() {
 		d.space()
@@ -97,27 +100,27 @@ func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButt
 
 func (m *Model) downloadTestResult(d *wizardDocument) {
 	w := &m.wizard
-	summary, color := "wizard.network.tests_passed", success
+	summary, color := "wizard.network.tests_passed", theme.Success
 	if w.versionTest.Status == checkFailed {
-		summary, color = "wizard.network.version_failed", errorColor
+		summary, color = "wizard.network.version_failed", theme.Error
 	} else if w.fileTest.Status != checkPassed {
-		summary, color = "wizard.network.package_failed", errorColor
+		summary, color = "wizard.network.package_failed", theme.Error
 	}
 	marker := "▸ "
 	if w.testDetails {
 		marker = "▾ "
 	}
 	const id = "test-details"
-	label := renderButton(marker+m.tr(summary), buttonOptions{
-		Kind: buttonText, Surface: modalBackground, TextColor: color, Compact: true, Plain: d.plain,
+	label := components.Button(marker+m.tr(summary), components.ButtonOptions{
+		Kind: components.ButtonText, Surface: modalBackground, TextColor: color, Compact: true, Plain: d.plain,
 		Focused: w.focus == id, Hovered: d.hover == id, Disabled: m.wizardControlDisabled(id),
 	})
 	y := len(d.lines)
 	d.line(label)
-	d.targets = append(d.targets, hitRegion{ID: id, Y: y, W: min(d.width, ansi.StringWidth(label)), H: len(d.lines) - y})
+	d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: min(d.width, ansi.StringWidth(label)), H: len(d.lines) - y})
 	if w.testDetails {
 		d.check(m.tr("wizard.network.version_query"), w.versionTest)
 		d.check(m.tr("wizard.network.file_download"), w.fileTest)
-		d.line(themed(m.tr("wizard.network.test_limit"), muted, modalBackground, false))
+		d.line(theme.Render(m.tr("wizard.network.test_limit"), theme.Muted, modalBackground, false))
 	}
 }

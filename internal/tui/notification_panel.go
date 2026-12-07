@@ -9,7 +9,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // A single notification keeps its own scroll position until the reader returns.
@@ -18,8 +22,8 @@ type notificationPanel struct {
 	detailID uint64
 	viewport viewport.Model
 	pointer  *image.Point
-	targets  []hitRegion
-	bounds   hitRegion
+	targets  []layout.Region
+	bounds   layout.Region
 	contentY int
 }
 
@@ -88,7 +92,7 @@ func (p *notificationPanel) actionAtPointer() string {
 	return ""
 }
 
-func (p *notificationPanel) render(items []notificationItem, width, height int, locale i18n.Localizer, plain ...bool) (string, []hitRegion) {
+func (p *notificationPanel) render(items []notificationItem, width, height int, locale i18n.Localizer, plain ...bool) (string, []layout.Region) {
 	options := dashboardOptions{Locale: locale, PlainButtons: len(plain) > 0 && plain[0], Hover: p.actionAtPointer()}
 	view, targets := p.renderContents(items, width, height, options)
 	// A scroll, resize or replacement can move another card under a stationary pointer.
@@ -99,10 +103,10 @@ func (p *notificationPanel) render(items []notificationItem, width, height int, 
 	return view, targets
 }
 
-func (p *notificationPanel) renderContents(items []notificationItem, width, height int, options dashboardOptions) (string, []hitRegion) {
+func (p *notificationPanel) renderContents(items []notificationItem, width, height int, options dashboardOptions) (string, []layout.Region) {
 	p.targets = nil
 	if !p.open || len(items) == 0 || width <= 0 || height <= 0 {
-		p.bounds = hitRegion{}
+		p.bounds = layout.Region{}
 		p.viewport.GotoTop()
 		return "", nil
 	}
@@ -123,16 +127,16 @@ func (p *notificationPanel) renderContents(items []notificationItem, width, heig
 	}
 	maxHeight := max(8, height/2)
 	maxHeight = min(maxHeight, height-y-1)
-	p.bounds = hitRegion{X: x, Y: y, W: w, H: maxHeight}
+	p.bounds = layout.Region{X: x, Y: y, W: w, H: maxHeight}
 	if w < 20 || maxHeight < 5 {
 		options.Focus, options.Hover = "notification.panel.close", ""
-		button := notificationButton(options.Focus, "‹", buttonIcon, w, options)
+		button := notificationButton(options.Focus, "‹", components.ButtonIcon, w, options)
 		if w < 5 {
-			button = themed("‹", text, raised, false)
+			button = theme.Render("‹", theme.Foreground, theme.Raised, false)
 		}
 		buttonWidth := ansi.StringWidth(button)
-		p.bounds = hitRegion{X: width - right - buttonWidth, Y: y, W: buttonWidth, H: 1}
-		p.targets = []hitRegion{hitRegion{ID: options.Focus, X: p.bounds.X, Y: y, W: buttonWidth, H: 1}.iconHelp("tooltip.closeDetail")}
+		p.bounds = layout.Region{X: width - right - buttonWidth, Y: y, W: buttonWidth, H: 1}
+		p.targets = []layout.Region{layout.Region{ID: options.Focus, X: p.bounds.X, Y: y, W: buttonWidth, H: 1}.WithTooltip("tooltip.closeDetail")}
 		return button, p.targets
 	}
 	for _, item := range items {
@@ -143,16 +147,16 @@ func (p *notificationPanel) renderContents(items []notificationItem, width, heig
 	return "", nil
 }
 
-func (p *notificationPanel) renderDetail(item notificationItem, locale i18n.Localizer, options dashboardOptions) (string, []hitRegion) {
+func (p *notificationPanel) renderDetail(item notificationItem, locale i18n.Localizer, options dashboardOptions) (string, []layout.Region) {
 	paint := notificationPaint(item.Kind)
 	body, extra := notificationBody(item, locale, ""), notificationExtra(item)
 	prefix := ""
 	if paint.marker != "" {
-		prefix = themed(paint.marker+" ", paint.signal, paint.background, false)
+		prefix = theme.Render(paint.marker+" ", paint.signal, paint.background, false)
 	}
 	prefixWidth := ansi.StringWidth(prefix)
 	id := fmt.Sprintf("notification.panel.dismiss.%d", item.ID)
-	close := paint.button(id, "×", buttonFlatLabel, p.bounds.W, options)
+	close := paint.button(id, "×", components.ButtonFlatLabel, p.bounds.W, options)
 	closeWidth := ansi.StringWidth(close)
 	w := min(p.bounds.W, max(minNotificationWidth, 4+prefixWidth+max(lipgloss.Width(body), lipgloss.Width(extra))+closeWidth))
 	p.bounds.X += p.bounds.W - w
@@ -177,14 +181,14 @@ func (p *notificationPanel) renderDetail(item notificationItem, locale i18n.Loca
 	p.viewport.SetContentLines(lines)
 
 	rows := strings.Split(p.viewport.View(), "\n")
-	rows[0] = cellPad(rows[0], p.viewport.Width()) + close
-	p.targets = append(p.targets, hitRegion{ID: id, X: p.bounds.X + 2 + p.viewport.Width(), Y: p.contentY, W: closeWidth, H: 1}.iconHelp("tooltip.dismissNotice"))
-	blank := themed(strings.Repeat(" ", w), paint.foreground, paint.background, false)
+	rows[0] = layout.Pad(rows[0], p.viewport.Width()) + close
+	p.targets = append(p.targets, layout.Region{ID: id, X: p.bounds.X + 2 + p.viewport.Width(), Y: p.contentY, W: closeWidth, H: 1}.WithTooltip("tooltip.dismissNotice"))
+	blank := theme.Render(strings.Repeat(" ", w), paint.foreground, paint.background, false)
 	for i, row := range rows {
-		rows[i] = themed("  "+cellPad(row, inner)+"  ", paint.foreground, paint.background, false)
+		rows[i] = theme.Render("  "+layout.Pad(row, inner)+"  ", paint.foreground, paint.background, false)
 	}
 	arrow := p.scrollIndicator()
-	bottom := themed(strings.Repeat(" ", w-ansi.StringWidth(arrow)-2)+arrow+"  ", paint.foreground, paint.background, false)
+	bottom := theme.Render(strings.Repeat(" ", w-ansi.StringWidth(arrow)-2)+arrow+"  ", paint.foreground, paint.background, false)
 	return blank + "\n" + strings.Join(rows, "\n") + "\n" + bottom, p.targets
 }
 

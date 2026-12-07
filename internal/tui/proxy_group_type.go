@@ -1,6 +1,9 @@
 package tui
 
-import "github.com/nelvko/lazyclash/internal/mihomo/controller"
+import (
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+)
 
 func proxyGroupSelectable(group controller.Group) bool {
 	return group.Type == "Selector"
@@ -24,7 +27,7 @@ func proxyGroupConfigType(apiType string) string {
 }
 
 func (m *Model) proxyGroupTypeLabel(apiType string) string {
-	if name := clean(apiType); name != "" {
+	if name := layout.Clean(apiType); name != "" {
 		return name
 	}
 	return m.tr("proxies.unknown_type")

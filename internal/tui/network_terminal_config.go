@@ -7,8 +7,11 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func pendingActivationCommand(status shellintegration.Status) string {
@@ -43,19 +46,19 @@ func (m *Model) terminalActivationDocument(d *wizardDocument) []wizardButton {
 
 func (m *Model) activationCommand(d *wizardDocument, command string) {
 	// Preserve spaces inside quoted paths, including at a soft line break.
-	for line := range strings.SplitSeq(ansi.Hardwrap(clean(command), d.width, true), "\n") {
-		d.lines = append(d.lines, themed(line, info, modalBackground, false))
+	for line := range strings.SplitSeq(ansi.Hardwrap(layout.Clean(command), d.width, true), "\n") {
+		d.lines = append(d.lines, theme.Render(line, theme.Info, modalBackground, false))
 	}
 	m.appendInlineCopy(d, "terminal.copyActivation")
 }
 
 func (m *Model) appendInlineCopy(d *wizardDocument, id string) {
-	label, ink := m.tr("access.copyAddress"), accent
+	label, ink := m.tr("access.copyAddress"), theme.Accent
 	if m.busy {
-		ink = disabled
+		ink = theme.Disabled
 	} else if m.ports.focus == id {
 		label = lipgloss.NewStyle().Underline(true).Bold(true).Render(label)
-		ink = focus
+		ink = theme.Focus
 	}
 	const gap = 2
 	x := ansi.StringWidth(d.lines[len(d.lines)-1])
@@ -64,10 +67,10 @@ func (m *Model) appendInlineCopy(d *wizardDocument, id string) {
 		x = 0
 	}
 	y := len(d.lines) - 1
-	face := ansi.Cut(strings.Repeat(" ", gap)+themed(label, ink, modalBackground, false), 0, d.width-x)
+	face := ansi.Cut(strings.Repeat(" ", gap)+theme.Render(label, ink, modalBackground, false), 0, d.width-x)
 	d.lines[y] += face
 	if !m.busy {
-		d.targets = append(d.targets, hitRegion{ID: id, X: x, Y: y, W: ansi.StringWidth(face), H: 1})
+		d.targets = append(d.targets, layout.Region{ID: id, X: x, Y: y, W: ansi.StringWidth(face), H: 1})
 	}
 }
 
@@ -106,7 +109,7 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 		}
 	}
 	if (state == "conflict" || state == "error") && status.Detail != "" {
-		d.line(clean(m.locale.Diagnostic(status.Detail, status.Diagnostic)))
+		d.line(layout.Clean(m.locale.Diagnostic(status.Detail, status.Diagnostic)))
 	}
 	if command := pendingActivationCommand(status); command != "" {
 		m.activationCommand(d, command)

@@ -5,7 +5,10 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 const (
@@ -31,9 +34,9 @@ func (m *Model) formSubmitLabel() string {
 	return m.tr("profiles.add")
 }
 
-func (m *Model) singleInputFooter(width int) dashboardBlock {
-	cancel := m.modalButton(formCancelID, m.tr("profiles.create_cancel"), buttonSecondary, m.inputFocus)
-	submit := m.modalButton(formSubmitID, m.formSubmitLabel(), buttonPrimary, m.inputFocus)
+func (m *Model) singleInputFooter(width int) layout.Block {
+	cancel := m.modalButton(formCancelID, m.tr("profiles.create_cancel"), components.ButtonSecondary, m.inputFocus)
+	submit := m.modalButton(formSubmitID, m.formSubmitLabel(), components.ButtonPrimary, m.inputFocus)
 	cancel.options.Disabled, submit.options.Disabled = m.busy || m.quitting, m.busy || m.quitting
 	return renderFooterButtons(width, cancel, submit)
 }

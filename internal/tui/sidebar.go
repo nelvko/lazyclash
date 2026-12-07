@@ -8,13 +8,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type sidebarState struct {
 	viewport    viewport.Model
 	initialized bool
 	reveal      bool
-	bounds      hitRegion
+	bounds      layout.Region
 	focus, page string
 	popup       bool
 }
@@ -57,7 +60,7 @@ func sidebarGeometry(o dashboardOptions, popup bool) sidebarLayout {
 }
 
 func (s *sidebarState) prepare(o dashboardOptions, g sidebarLayout, popup bool, lines []string) {
-	bounds := hitRegion{Y: g.menuY, W: g.width, H: g.height}
+	bounds := layout.Region{Y: g.menuY, W: g.width, H: g.height}
 	reveal := s.reveal || !s.initialized || s.bounds != bounds || s.popup != popup || s.page != o.Page || (strings.HasPrefix(o.Focus, "nav.") && s.focus != o.Focus)
 	if !s.initialized {
 		s.viewport = viewport.New()
@@ -92,40 +95,40 @@ func (s *sidebarState) prepare(o dashboardOptions, g sidebarLayout, popup bool, 
 	s.reveal = false
 }
 
-func drawSidebar(rows []string, o dashboardOptions, popup bool) []hitRegion {
+func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region {
 	g := sidebarGeometry(o, popup)
 	if g.width < 4 || g.end < 4 || g.height == 0 {
 		return nil
 	}
 	header := dashboardGeometry(o)
-	var targets []hitRegion
-	var logoTarget *hitRegion
+	var targets []layout.Region
+	var logoTarget *layout.Region
 	start := 0
 	if popup {
 		start = header.contentY
 	}
 	for y := start; y < g.end; y++ {
-		putRows(rows, 0, y, themed(strings.Repeat(" ", g.width), text, sidebarBackground, o.Dim), o.Width)
+		layout.PutRows(rows, 0, y, theme.Render(strings.Repeat(" ", g.width), theme.Foreground, theme.SidebarBackground, o.Dim), o.Width)
 		if popup {
-			putRows(rows, g.width-1, y, themed("│", divider, sidebarBackground, o.Dim), o.Width)
+			layout.PutRows(rows, g.width-1, y, theme.Render("│", theme.Divider, theme.SidebarBackground, o.Dim), o.Width)
 		}
 	}
 	if !popup {
-		wordmark := logoTextFrame(o.LogoFrame, o.LogoIntroFrame, sidebarBackground, o.Dim)
+		wordmark := logoTextFrame(o.LogoFrame, o.LogoIntroFrame, theme.SidebarBackground, o.Dim)
 		// Round right for the nine-cell wordmark so yClash stays put in wider frames.
 		logoX := (g.width - ansi.StringWidth(wordmark) + 1) / 2
-		putRows(rows, logoX, header.headerY, wordmark, o.Width)
+		layout.PutRows(rows, logoX, header.headerY, wordmark, o.Width)
 		frame := logoFrameAt(o.LogoFrame)
 		if header.headerY > 0 && frame.bubble != "" {
-			column := len(logoPrefix) + frame.offset
+			column := len(theme.WordmarkPrefix) + frame.offset
 			x := logoX + column
-			color := logoGradientColor(column, 0)
+			color := theme.WordmarkColor(column, 0)
 			if frame.dim {
-				color = disabled
+				color = theme.Disabled
 			}
-			putRows(rows, x, header.headerY-1, themed(frame.bubble, color, sidebarBackground, o.Dim), o.Width)
+			layout.PutRows(rows, x, header.headerY-1, theme.Render(frame.bubble, color, theme.SidebarBackground, o.Dim), o.Width)
 		}
-		hit := hitRegion{ID: "logo", X: 0, Y: header.headerY, W: g.width, H: 1}
+		hit := layout.Region{ID: "logo", X: 0, Y: header.headerY, W: g.width, H: 1}
 		logoTarget = &hit
 	}
 	pages := navPages()
@@ -135,11 +138,11 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []hitRegion {
 		label := pageTitle(page, o.Locale)
 		labelStyle := lipgloss.NewStyle()
 		current := ""
-		background, foreground := sidebarBackground, muted
+		background, foreground := theme.SidebarBackground, theme.Muted
 		if page == o.Page {
-			background, foreground = bg, selectionForeground
+			background, foreground = theme.Background, theme.SelectionForeground
 			if popup {
-				background = selectionBackground
+				background = theme.SelectionBackground
 			}
 			labelStyle = labelStyle.Bold(true)
 			if o.PlainButtons {
@@ -147,9 +150,9 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []hitRegion {
 			}
 		}
 		if o.Hover == id && page != o.Page {
-			foreground = text
+			foreground = theme.Foreground
 			if popup {
-				background = hoverBackground
+				background = theme.HoverBackground
 			}
 		}
 		marker := "  "
@@ -157,27 +160,27 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []hitRegion {
 			marker = "› "
 		}
 		// Center only the label; tiny popups clip decorations inside the menu.
-		label = cellCrop(labelStyle.Render(label), max(1, g.width-6))
+		label = layout.Crop(labelStyle.Render(label), max(1, g.width-6))
 		padding := (g.width - 2 - ansi.StringWidth(label)) / 2
-		value := strings.Repeat(" ", max(0, padding-2)) + themed(ansi.Cut(marker, max(0, 2-padding), 2), focus, background, o.Dim) + label + current
-		value = cellPad(value, g.width-2)
+		value := strings.Repeat(" ", max(0, padding-2)) + theme.Render(ansi.Cut(marker, max(0, 2-padding), 2), theme.Focus, background, o.Dim) + label + current
+		value = layout.Pad(value, g.width-2)
 		for row := 0; row < g.itemHeight; row++ {
 			y := index*g.itemHeight + row
-			lines[y] = themed(strings.Repeat(" ", g.width), foreground, background, o.Dim)
+			lines[y] = theme.Render(strings.Repeat(" ", g.width), foreground, background, o.Dim)
 			if popup {
-				lines[y] = themed(" "+strings.Repeat(" ", g.width-2)+"│", divider, sidebarBackground, o.Dim)
+				lines[y] = theme.Render(" "+strings.Repeat(" ", g.width-2)+"│", theme.Divider, theme.SidebarBackground, o.Dim)
 			}
 			line := strings.Repeat(" ", g.width-2)
 			if row == g.itemHeight/2 {
 				line = value
 			}
-			putRows(lines, 1, y, themed(line, foreground, background, o.Dim), g.width)
+			layout.PutRows(lines, 1, y, theme.Render(line, foreground, background, o.Dim), g.width)
 		}
 		x, width := 0, g.width
 		if popup {
 			x, width = 1, g.width-2
 		}
-		targets = append(targets, hitRegion{ID: id, X: x, Y: index * g.itemHeight, W: width, H: g.itemHeight})
+		targets = append(targets, layout.Region{ID: id, X: x, Y: index * g.itemHeight, W: width, H: g.itemHeight})
 	}
 	s := o.Sidebar
 	if s == nil {
@@ -188,31 +191,31 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []hitRegion {
 		if row >= g.height {
 			break
 		}
-		putRows(rows, 0, g.menuY+row, line, o.Width)
+		layout.PutRows(rows, 0, g.menuY+row, line, o.Width)
 	}
 	visible := targets[:0]
 	for _, target := range targets {
 		target.Y += g.menuY - s.viewport.YOffset()
-		if target, ok := clipRegion(target, 0, g.menuY, g.width, g.height); ok {
+		if target, ok := layout.Clip(target, 0, g.menuY, g.width, g.height); ok {
 			visible = append(visible, target)
 		}
 	}
 	if logoTarget != nil {
-		visible = append([]hitRegion{*logoTarget}, visible...)
+		visible = append([]layout.Region{*logoTarget}, visible...)
 	}
 	if !s.viewport.AtTop() {
-		putRows(rows, g.width-2, g.menuY-1, themed("↑", muted, sidebarBackground, o.Dim), o.Width)
+		layout.PutRows(rows, g.width-2, g.menuY-1, theme.Render("↑", theme.Muted, theme.SidebarBackground, o.Dim), o.Width)
 	}
 	if !s.viewport.AtBottom() {
-		putRows(rows, g.width-2, g.menuY+g.height, themed("↓", muted, sidebarBackground, o.Dim), o.Width)
+		layout.PutRows(rows, g.width-2, g.menuY+g.height, theme.Render("↓", theme.Muted, theme.SidebarBackground, o.Dim), o.Width)
 	}
 	if !popup {
 		footer := g.footer(o)
 		footerY := g.end - len(footer)
 		for row, line := range footer {
-			line = cellCrop(line, g.width)
+			line = layout.Crop(line, g.width)
 			x := (g.width - ansi.StringWidth(line) + 1) / 2
-			putRows(rows, x, footerY+row, line, o.Width)
+			layout.PutRows(rows, x, footerY+row, line, o.Width)
 		}
 	}
 	return visible
@@ -220,9 +223,9 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []hitRegion {
 
 func (g sidebarLayout) footer(o dashboardOptions) []string {
 	control, state := o.coreStatus()
-	full, color := control.statusFace()
+	full, color := control.StatusFace()
 	symbol, label, _ := strings.Cut(full, " ")
-	status := themed(symbol, color, sidebarBackground, o.Dim) + themed(" "+label, text, sidebarBackground, o.Dim)
+	status := theme.Render(symbol, color, theme.SidebarBackground, o.Dim) + theme.Render(" "+label, theme.Foreground, theme.SidebarBackground, o.Dim)
 	footer := []string{status}
 	if state == "ON" && g.footerHeight >= 3 {
 		up, down := sidebarRates(o)
@@ -232,14 +235,14 @@ func (g sidebarLayout) footer(o dashboardOptions) []string {
 		row := func(arrow, value, color string) string {
 			number, unit, _ := strings.Cut(value, " ")
 			pad := strings.Repeat(" ", 2+numberWidth-ansi.StringWidth(number))
-			columns := pad + number + "  " + cellPad(unit, unitWidth)
-			valueColor := text
+			columns := pad + number + "  " + layout.Pad(unit, unitWidth)
+			valueColor := theme.Foreground
 			if value == idleRate {
-				valueColor = muted
+				valueColor = theme.Muted
 			}
-			return themed(arrow, color, sidebarBackground, o.Dim) + themed(columns, valueColor, sidebarBackground, o.Dim)
+			return theme.Render(arrow, color, theme.SidebarBackground, o.Dim) + theme.Render(columns, valueColor, theme.SidebarBackground, o.Dim)
 		}
-		footer = append(footer, row("↑", up, trafficUploadColor), row("↓", down, trafficDownloadColor))
+		footer = append(footer, row("↑", up, theme.TrafficUploadColor), row("↓", down, theme.TrafficDownloadColor))
 	}
 	if g.footerHeight > len(footer) {
 		footer = append(footer, "")

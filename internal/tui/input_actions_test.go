@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestInputClearMouseEditsWithoutSubmitting(t *testing.T) {
@@ -19,7 +20,7 @@ func TestInputClearMouseEditsWithoutSubmitting(t *testing.T) {
 			input.SetValue("中文-long-value")
 			input.SetCursor(2) // Clear also removes the text after the cursor.
 			form, step, job, generation := m.form, m.wizard.step, m.job, m.id
-			m.targets = []hitRegion{{ID: id + ".clear", X: 1, Y: 1, W: 3, H: 1}}
+			m.targets = []layout.Region{{ID: id + ".clear", X: 1, Y: 1, W: 3, H: 1}}
 			m.mouse(tea.MouseClickMsg{X: 2, Y: 1, Button: tea.MouseLeft})
 			if input.Value() != "" || !input.Focused() {
 				t.Fatalf("clear value = %q, focused = %v", input.Value(), input.Focused())

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestNotificationLeavesProxySearchVisible(t *testing.T) {
@@ -28,7 +30,7 @@ func TestNotificationLeavesProxySearchVisible(t *testing.T) {
 					t.Fatal("failure lost its notification entry point")
 				}
 				for _, layer := range layers {
-					if regionsOverlap(layer.Bounds, search) {
+					if layout.Overlap(layer.Bounds, search) {
 						t.Fatalf("%s notification covers proxy search: %+v", operation, layer.Bounds)
 					}
 				}
@@ -48,7 +50,7 @@ func TestProxyModeErrorKeepsTheNextModeClickable(t *testing.T) {
 			m.height = size[1]
 			m.layout()
 			ids := []string{"mode.rule", "mode.global", "mode.direct", "proxies.providers"}
-			var anchors []hitRegion
+			var anchors []layout.Region
 			for _, id := range ids {
 				anchors = append(anchors, findTarget(t, m, id))
 			}

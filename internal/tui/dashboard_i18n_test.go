@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
@@ -71,18 +72,18 @@ func TestLanguageDropdownUsesCurrentNativeNameAndDisplayCellHit(t *testing.T) {
 		for _, width := range []int{20, 30, 56, 80} {
 			o := dashboardOptions{Locale: i18n.New(language), LanguagePreference: language, PlainButtons: true}
 			block := settingsInterface(o, width)
-			assertCanvas(t, strings.Join(block.lines, "\n"), width, len(block.lines))
-			assertRegions(t, block.targets, width, len(block.lines))
-			hit := findTarget(t, Model{targets: block.targets}, "settings.language")
-			painted := ansi.Strip(ansi.Cut(block.lines[hit.Y], hit.X, hit.X+hit.W))
+			assertCanvas(t, strings.Join(block.Lines, "\n"), width, len(block.Lines))
+			assertRegions(t, block.Targets, width, len(block.Lines))
+			hit := findTarget(t, Model{targets: block.Targets}, "settings.language")
+			painted := ansi.Strip(ansi.Cut(block.Lines[hit.Y], hit.X, hit.X+hit.W))
 			if !strings.Contains(strings.Join(strings.Fields(painted), " "), label) || ansi.StringWidth(painted) != hit.W {
 				t.Fatalf("%s/%d: language target misses label %q: %q", language, width, label, painted)
 			}
-			if strings.TrimSpace(ansi.Strip(block.lines[hit.Y+1])) != "" {
+			if strings.TrimSpace(ansi.Strip(block.Lines[hit.Y+1])) != "" {
 				t.Fatalf("%s/%d: a hint occupies the row below the language control", language, width)
 			}
 			o.Busy = true
-			if hasAction(settingsInterface(o, width).targets, "settings.language") {
+			if hasAction(settingsInterface(o, width).Targets, "settings.language") {
 				t.Fatal("language switching remains clickable during an operation")
 			}
 		}
@@ -108,15 +109,15 @@ func TestDashboardTransientMessagesDoNotDependOnTranslatedText(t *testing.T) {
 func TestLocalizedCoreControlsPreserveStateAndSelection(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New("zh-Hans"), Snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}}
 	block := overviewCoreCard(o, 56)
-	plain := ansi.Strip(strings.Join(block.lines, "\n"))
-	if !hasAction(block.targets, "core.toggle") || strings.Count(plain, "运行中") != 1 || strings.Contains(plain, "停止") || strings.Contains(plain, "启动") || strings.Contains(plain, "已开启") {
+	plain := ansi.Strip(strings.Join(block.Lines, "\n"))
+	if !hasAction(block.Targets, "core.toggle") || strings.Count(plain, "运行中") != 1 || strings.Contains(plain, "停止") || strings.Contains(plain, "启动") || strings.Contains(plain, "已开启") {
 		t.Fatal("core toggle lost its localized running state or stop affordance")
 	}
 	o.Snapshot.Service.Active = false
 	o.Snapshot.Service.State = "unknown"
 	block = overviewCoreCard(o, 56)
-	plain = ansi.Strip(strings.Join(block.lines, "\n"))
-	if hasAction(block.targets, "core.toggle") || !strings.Contains(plain, "? 未知") || strings.Contains(plain, "运行中") || strings.Contains(plain, "已开启") || strings.Contains(plain, "启动") || strings.Contains(plain, "停止") {
+	plain = ansi.Strip(strings.Join(block.Lines, "\n"))
+	if hasAction(block.Targets, "core.toggle") || !strings.Contains(plain, "? 未知") || strings.Contains(plain, "运行中") || strings.Contains(plain, "已开启") || strings.Contains(plain, "启动") || strings.Contains(plain, "停止") {
 		t.Fatal("unknown core toggle invented a confirmed state or action")
 	}
 }

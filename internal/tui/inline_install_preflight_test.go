@@ -35,7 +35,7 @@ func TestUnsupportedFirstInstallShowsReasonBeforeOnlineAndLocalShortcuts(t *test
 	if m.page != "profiles" || m.form != "" || hasAction(m.contentTargets(), "profiles.install") || strings.Contains(m.screen, m.tr("profiles.go_install")) {
 		t.Fatal("unsupported import shortcut left an unusable installation button")
 	}
-	if hasAction(settingsCore(m.navigationOptions(), 76).targets, "install") {
+	if hasAction(settingsCore(m.navigationOptions(), 76).Targets, "install") {
 		t.Fatal("settings offered an install action on an unsupported platform")
 	}
 }

@@ -1,6 +1,10 @@
 package tui
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+)
 
 func TestSearchMatcherModesAndUnicodeWords(t *testing.T) {
 	for _, tc := range []struct {
@@ -25,7 +29,7 @@ func TestSearchMatcherModesAndUnicodeWords(t *testing.T) {
 		{name: "whole regex alternatives", query: "a|ab", value: "ab", wholeWord: true, regex: true, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			match, err := compileSearchMatcher(tc.query, tc.caseSensitive, tc.wholeWord, tc.regex)
+			match, err := components.SearchMatcher(tc.query, tc.caseSensitive, tc.wholeWord, tc.regex)
 			if (err != nil) != tc.invalid {
 				t.Fatalf("compile error = %v; invalid = %t", err, tc.invalid)
 			}

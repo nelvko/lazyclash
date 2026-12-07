@@ -91,11 +91,11 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		switch m.page {
 		case "overview":
 			control, _ := m.navigationOptions().overviewModeControl()
-			if !control.enabled(id) {
+			if !control.Enabled(id) {
 				return nil
 			}
 		case "proxies":
-			if !m.proxyModeControl().enabled(id) {
+			if !m.proxyModeControl().Enabled(id) {
 				return nil
 			}
 		default:

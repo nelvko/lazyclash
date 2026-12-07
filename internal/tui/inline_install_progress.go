@@ -13,6 +13,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const stalledTransfer = 10 * time.Second
@@ -59,7 +61,7 @@ func (m *Model) installElapsed(w wizardState, now time.Time, width int) string {
 	}
 	label := m.tr("dashboard.setup.elapsed", value)
 	if ansi.StringWidth(label) > width {
-		return cellCrop(value, width)
+		return layout.Crop(value, width)
 	}
 	return label
 }
@@ -137,7 +139,7 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 	f := w.transfers.file(name)
 	core := name == "Mihomo"
 	local := core && (w.localMode || w.plan.Local != "")
-	row := installTransferRow{name: clean(name), stateColor: muted, detailColor: muted, meterColor: info}
+	row := installTransferRow{name: layout.Clean(name), stateColor: theme.Muted, detailColor: theme.Muted, meterColor: theme.Info}
 	if local {
 		row.name = m.tr("dashboard.setup.verifyLocal")
 	}
@@ -183,7 +185,7 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 	case download.FileStaged, download.FileComplete:
 		row.fraction = 1
 		if outcome == download.FileComplete {
-			row.state, row.stateColor, row.ready = "✓", success, true
+			row.state, row.stateColor, row.ready = "✓", theme.Success, true
 		} else {
 			row.state = m.tr("dashboard.setup.transferStaged")
 		}
@@ -192,16 +194,16 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 		}
 		return row
 	case download.FileFailed, download.FileTimedOut:
-		row.state, row.stateColor = m.tr("dashboard.setup.transferFailed"), errorColor
+		row.state, row.stateColor = m.tr("dashboard.setup.transferFailed"), theme.Error
 		if f.FileStatus == download.FileTimedOut {
-			row.detail, row.detailColor = m.tr("dashboard.setup.transferTimeout"), errorColor
+			row.detail, row.detailColor = m.tr("dashboard.setup.transferTimeout"), theme.Error
 		}
 		return row
 	case download.FileSkipped:
 		row.state = m.tr("dashboard.setup.transferSkipped")
 		return row
 	case download.FileCancelled:
-		row.state, row.meterColor = m.tr("dashboard.setup.transferCancelled"), disabled
+		row.state, row.meterColor = m.tr("dashboard.setup.transferCancelled"), theme.Disabled
 		return row
 	}
 	if done {
@@ -210,7 +212,7 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 			if w.failedStage == "download" && f.Downloaded > 0 {
 				row.state = m.tr("dashboard.setup.interrupted")
 			}
-			row.stateColor = warning
+			row.stateColor = theme.Warning
 		} else {
 			row.state = m.tr("dashboard.setup.notStarted")
 		}
@@ -235,7 +237,7 @@ func (m *Model) installTransferRow(w wizardState, name string, now time.Time) in
 	idle := now.Sub(f.lastData)
 	if idle >= stalledTransfer {
 		row.detail = m.tr("dashboard.setup.idleSeconds", int(idle/time.Second))
-		row.detailColor = warning
+		row.detailColor = theme.Warning
 	} else if f.BytesPerSecond > 0 {
 		row.rate = m.wizardByteSize(int64(f.BytesPerSecond)) + "/s"
 		if remaining := f.etaSeconds; remaining > 0 {
@@ -294,26 +296,26 @@ func newInstallTransferGrid(d *inlineInstallDocument, rows []installTransferRow,
 		fill, track = '━', '─'
 	}
 	g.bar = progress.New(progress.WithWidth(max(1, barWidth)), progress.WithoutPercentage(), progress.WithFillCharacters(fill, track))
-	g.bar.EmptyColor = lipgloss.Color(divider)
+	g.bar.EmptyColor = lipgloss.Color(theme.Divider)
 	return g
 }
 
 func (d *inlineInstallDocument) transferRow(g installTransferGrid, r installTransferRow) {
 	g.bar.FullColor = lipgloss.Color(r.meterColor)
 	meter := g.bar.ViewAs(r.fraction)
-	status := themed(r.state, r.stateColor, panel, false)
+	status := theme.Render(r.state, r.stateColor, theme.Panel, false)
 	width := max(1, d.width-len(installFileIndent))
 	detail := r.detail
 	if g.narrow {
 		if g.nameWidth+1+g.stateWidth > width {
-			d.fileLine(r.name, width, text)
-			d.fileLine(profileCardPair("", status, width), width, text)
+			d.fileLine(r.name, width, theme.Foreground)
+			d.fileLine(profileCardPair("", status, width), width, theme.Foreground)
 		} else {
-			d.fileLine(profileCardPair(r.name, status, width), width, text)
+			d.fileLine(profileCardPair(r.name, status, width), width, theme.Foreground)
 		}
-		d.fileLine(meter, width, muted)
+		d.fileLine(meter, width, theme.Muted)
 		if g.remote || r.size != "" {
-			d.fileLine(r.size, width, muted)
+			d.fileLine(r.size, width, theme.Muted)
 		}
 		if r.rate != "" {
 			detail = r.rate
@@ -322,20 +324,20 @@ func (d *inlineInstallDocument) transferRow(g installTransferGrid, r installTran
 			}
 		}
 	} else {
-		line := installFileIndent + cellPad(r.name, g.nameWidth) + installColumnGap + meter + installColumnGap +
+		line := installFileIndent + layout.Pad(r.name, g.nameWidth) + installColumnGap + meter + installColumnGap +
 			strings.Repeat(" ", g.stateWidth-ansi.StringWidth(status)) + status
 		if r.rate != "" {
-			line += installColumnGap + themed(cellPad(r.size, g.sizeWidth), muted, panel, false) + installColumnGap
+			line += installColumnGap + theme.Render(layout.Pad(r.size, g.sizeWidth), theme.Muted, theme.Panel, false) + installColumnGap
 			if r.eta != "" && ansi.StringWidth(r.eta) <= g.etaWidth {
-				line += themed(cellPad(r.rate, g.rateWidth)+installColumnGap+r.eta, muted, panel, false)
+				line += theme.Render(layout.Pad(r.rate, g.rateWidth)+installColumnGap+r.eta, theme.Muted, theme.Panel, false)
 			} else {
-				line += themed(r.rate, muted, panel, false)
+				line += theme.Render(r.rate, theme.Muted, theme.Panel, false)
 				detail = r.eta
 			}
 		} else if r.size != "" {
-			line += installColumnGap + themed(r.size, muted, panel, false)
+			line += installColumnGap + theme.Render(r.size, theme.Muted, theme.Panel, false)
 		}
-		d.line(line, text)
+		d.line(line, theme.Foreground)
 	}
 	if detail == "" {
 		if g.remote {
@@ -351,5 +353,5 @@ func (d *inlineInstallDocument) transferRow(g installTransferGrid, r installTran
 }
 
 func (d *inlineInstallDocument) fileLine(value string, width int, color string) {
-	d.line(installFileIndent+cellCrop(value, width), color)
+	d.line(installFileIndent+layout.Crop(value, width), color)
 }

@@ -12,9 +12,13 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type profilesState struct {
@@ -111,7 +115,7 @@ func newProfilesState(locales ...i18n.Localizer) profilesState {
 	if len(locales) > 0 {
 		locale = locales[0]
 	}
-	input := newSearchInput(locale.T("profiles.url_placeholder"), 8192, inputBackground)
+	input := components.NewSearchInput(locale.T("profiles.url_placeholder"), 8192, theme.InputBackground)
 	return profilesState{url: input, fields: newProfileCreateState()}
 }
 
@@ -445,7 +449,7 @@ func (m *Model) profileDeleteSetFocus(id string) tea.Cmd {
 	return nil
 }
 
-func (m *Model) renderProfileForm(base string) (string, []hitRegion) {
+func (m *Model) renderProfileForm(base string) (string, []layout.Region) {
 	if m.form == "runtime-config" {
 		return m.renderRuntimeConfig(base)
 	}
@@ -468,29 +472,29 @@ func (m *Model) renderProfileForm(base string) (string, []hitRegion) {
 	title, label, hint := m.tr("profiles.add_subscription"), m.tr("profiles.source_label"), m.tr("profiles.source_hint")
 	inner := boxW - 2*modalPaddingX
 	surface := m.newModalSurface(boxW, boxH)
-	put := func(row int, value string) { surface.put(modalPaddingX, row, cellCrop(value, inner)) }
-	put(1, themed(cellCrop(title, inner), text, modalBackground, false))
+	put := func(row int, value string) { surface.put(modalPaddingX, row, layout.Crop(value, inner)) }
+	put(1, theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false))
 	inputRow := 2
 	if boxH >= 11 {
-		put(2, themed(cellCrop(hint, inner), muted, modalBackground, false))
-		put(3, themed(cellCrop(label, inner), muted, modalBackground, false))
+		put(2, theme.Render(layout.Crop(hint, inner), theme.Muted, modalBackground, false))
+		put(3, theme.Render(layout.Crop(label, inner), theme.Muted, modalBackground, false))
 		inputRow = 5
 	} else if boxH >= 9 {
-		put(2, themed(cellCrop(label, inner), muted, modalBackground, false))
+		put(2, theme.Render(layout.Crop(label, inner), theme.Muted, modalBackground, false))
 		inputRow = 3
 	}
 	footer := m.singleInputFooter(inner)
-	footerY := boxH - len(footer.lines) - 1
+	footerY := boxH - len(footer.Lines) - 1
 	field := m.formInputField(inner, footerY-inputRow < 4, m.hover)
 	hits := surface.putBlock(modalPaddingX, inputRow, field)
-	bodyEnd := inputRow + len(field.lines)
+	bodyEnd := inputRow + len(field.Lines)
 	lastRow := footerY - 1
 	if lastRow > bodyEnd {
 		surface.divider(lastRow)
 		lastRow--
 	}
 	if m.failure != "" && lastRow >= bodyEnd {
-		put(lastRow, themed(cellCrop(m.failure, inner), errorColor, modalBackground, false))
+		put(lastRow, theme.Render(layout.Crop(m.failure, inner), theme.Error, modalBackground, false))
 		lastRow--
 	}
 	if m.input.Focused() {
@@ -502,9 +506,9 @@ func (m *Model) renderProfileForm(base string) (string, []hitRegion) {
 	return surface.render(base), hits
 }
 
-func (m *Model) formInputField(width int, compact bool, hover string) dashboardBlock {
-	m.input = prepareInputField(m.input, inputFieldTextWidth(width, 0, true), modalBackground, m.failure != "")
-	return renderInputField(m.input, inputFieldOptions{
+func (m *Model) formInputField(width int, compact bool, hover string) layout.Block {
+	m.input = components.PrepareInput(m.input, components.InputFieldTextWidth(width, 0, true), modalBackground, m.failure != "")
+	return components.InputField(m.input, components.InputFieldOptions{
 		ID: formInputID, ClearID: formClearID, Width: width, Surface: modalBackground, Compact: compact,
 		ClearHovered: hover == formClearID, ClearFocused: m.inputFocus == formClearID,
 		Focused: m.input.Focused(), Hovered: hover == "import-input", Invalid: m.failure != "", Disabled: m.busy || m.quitting,

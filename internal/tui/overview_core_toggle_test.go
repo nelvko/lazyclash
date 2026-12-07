@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -288,19 +289,19 @@ func TestOverviewCoreToggleCardHasStableCompactLayoutAcrossLifecycle(t *testing.
 					o.CoreAction = tc.action
 					o.Busy = tc.action != ""
 					card := overviewCoreCard(o, width)
-					assertCanvas(t, strings.Join(card.lines, "\n"), width, len(card.lines))
-					assertRegions(t, card.targets, width, len(card.lines))
+					assertCanvas(t, strings.Join(card.Lines, "\n"), width, len(card.Lines))
+					assertRegions(t, card.Targets, width, len(card.Lines))
 					for _, removed := range []string{"core.start", "core.stop", "core.restart", "card.logs"} {
-						if hasAction(card.targets, removed) {
+						if hasAction(card.Targets, removed) {
 							t.Fatal("old action survived", removed)
 						}
 					}
 					if width >= 40 {
 						if height < 0 {
-							height = len(card.lines)
+							height = len(card.Lines)
 						}
-						if len(card.lines) != height {
-							t.Fatalf("lifecycle changed card height: %s/%s h=%d want %d", tc.state, tc.action, len(card.lines), height)
+						if len(card.Lines) != height {
+							t.Fatalf("lifecycle changed card height: %s/%s h=%d want %d", tc.state, tc.action, len(card.Lines), height)
 						}
 					}
 				}
@@ -376,19 +377,19 @@ func TestOverviewCoreUptimeKeepsActionInPlace(t *testing.T) {
 							o.Snapshot.Service.State, o.Snapshot.Service.Active = "inactive", false
 						}
 						card := overviewCoreCard(o, width)
-						assertCanvas(t, strings.Join(card.lines, "\n"), width, len(card.lines))
-						assertRegions(t, card.targets, width, len(card.lines))
+						assertCanvas(t, strings.Join(card.Lines, "\n"), width, len(card.Lines))
+						assertRegions(t, card.Targets, width, len(card.Lines))
 						if height < 0 {
-							height = len(card.lines)
+							height = len(card.Lines)
 						}
-						if width >= 30 && len(card.lines) != height {
-							t.Fatalf("%s/%s changed the card height: %d, want %d", elapsed, phase, len(card.lines), height)
+						if width >= 30 && len(card.Lines) != height {
+							t.Fatalf("%s/%s changed the card height: %d, want %d", elapsed, phase, len(card.Lines), height)
 						}
 						if phase != "pending" {
-							if !hasAction(card.targets, "core.toggle") {
+							if !hasAction(card.Targets, "core.toggle") {
 								t.Fatal("confirmed service status lost its switch")
 							}
-							hit := findTarget(t, Model{targets: card.targets}, "core.toggle")
+							hit := findTarget(t, Model{targets: card.Targets}, "core.toggle")
 							if row < 0 {
 								row = hit.Y
 							}
@@ -396,7 +397,7 @@ func TestOverviewCoreUptimeKeepsActionInPlace(t *testing.T) {
 								t.Fatalf("uptime moved the status switch: %+v, want x=2 y=%d", hit, row)
 							}
 						}
-						if phase == "on" && width >= 30 && !strings.Contains(strings.Join(card.lines, "\n"), formatCoreUptime(elapsed)) {
+						if phase == "on" && width >= 30 && !strings.Contains(strings.Join(card.Lines, "\n"), formatCoreUptime(elapsed)) {
 							t.Fatalf("uptime was dropped or truncated: %s", elapsed)
 						}
 					}

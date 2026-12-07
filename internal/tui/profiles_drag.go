@@ -7,6 +7,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -50,7 +53,7 @@ func (m *Model) profileDragHelp() string {
 		if d.to > d.from {
 			key = "profiles.drop_after"
 		}
-		return m.tr(key, clean(m.profileInfo(d.order[d.to]).Name))
+		return m.tr(key, layout.Clean(m.profileInfo(d.order[d.to]).Name))
 	}
 	if strings.HasPrefix(m.hover, profileDragPrefix) || strings.HasPrefix(m.hover, profileGripPrefix) {
 		return m.tr("profiles.drag_hint")
@@ -132,7 +135,7 @@ func profileDropIndex(id string, count int) int {
 	return -1
 }
 
-func (m *Model) paintProfileDropArrow(out *dashboardBlock, l profileGridLayout, start int) {
+func (m *Model) paintProfileDropArrow(out *layout.Block, l profileGridLayout, start int) {
 	d := m.profilesUI.drag
 	if !d.active() || d.to < 0 || d.from == d.to {
 		return
@@ -143,10 +146,10 @@ func (m *Model) paintProfileDropArrow(out *dashboardBlock, l profileGridLayout, 
 	if direction == "→" || direction == "←" {
 		card.Y += m.profileCardTopPadding()
 	}
-	visible := dashboardBlock{lines: out.lines}
-	paintGridDropArrow(&visible, l.width, card, profileDropPrefix+strconv.Itoa(d.to), direction, bg, false)
-	for _, target := range visible.targets {
+	visible := layout.Block{Lines: out.Lines}
+	paintGridDropArrow(&visible, l.width, card, profileDropPrefix+strconv.Itoa(d.to), direction, theme.Background, false)
+	for _, target := range visible.Targets {
 		target.Y += start
-		out.targets = append(out.targets, target)
+		out.Targets = append(out.Targets, target)
 	}
 }

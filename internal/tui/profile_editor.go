@@ -9,10 +9,14 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/editor"
 	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type profileEditorState struct {
@@ -182,19 +186,19 @@ const (
 
 type editorRecoveryAction struct {
 	id, labelKey string
-	kind         buttonKind
+	kind         components.ButtonKind
 }
 
 var profileEditorActions = [...]editorRecoveryAction{
-	editorRecoveryClose: {"profile-editor.close", "profiles.close", buttonSecondary},
-	editorRecoveryEdit:  {"profile-editor.edit", "profile_editor.continue", buttonSecondary},
-	editorRecoveryRetry: {"profile-editor.retry", "profile_editor.retry", buttonPrimary},
+	editorRecoveryClose: {"profile-editor.close", "profiles.close", components.ButtonSecondary},
+	editorRecoveryEdit:  {"profile-editor.edit", "profile_editor.continue", components.ButtonSecondary},
+	editorRecoveryRetry: {"profile-editor.retry", "profile_editor.retry", components.ButtonPrimary},
 }
 
 func (m *Model) profileEditorAction(index int) editorRecoveryAction {
 	action := profileEditorActions[index]
 	if index == editorRecoveryClose && m.profilesUI.editor.tempDir != "" {
-		action.labelKey, action.kind = "profile_editor.discard", buttonDanger
+		action.labelKey, action.kind = "profile_editor.discard", components.ButtonDanger
 	}
 	return action
 }
@@ -242,24 +246,24 @@ func (m *Model) profileEditorKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) renderProfileEditor(base string) (string, []hitRegion) {
+func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 	w := min(72, m.width)
 	if w < 10 || m.modalHeight() < 5 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := w - 2*modalPaddingX
-	title := m.tr("profile_editor.title", clean(m.profileInfo(m.name).Name))
-	lines := []string{themed(cellCrop(title, inner), text, modalBackground, false)}
+	title := m.tr("profile_editor.title", layout.Clean(m.profileInfo(m.name).Name))
+	lines := []string{theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false)}
 	if m.busy {
-		lines = append(lines, themed(cellCrop(m.message, inner), muted, modalBackground, false))
+		lines = append(lines, theme.Render(layout.Crop(m.message, inner), theme.Muted, modalBackground, false))
 	} else {
-		for _, line := range strings.Split(wrapText(clean(m.failure), inner), "\n") {
-			lines = append(lines, themed(cellCrop(line, inner), errorColor, modalBackground, false))
+		for _, line := range strings.Split(layout.Wrap(layout.Clean(m.failure), inner), "\n") {
+			lines = append(lines, theme.Render(layout.Crop(line, inner), theme.Error, modalBackground, false))
 		}
 		// The path also lets the user save a copy in their editor if another
 		// interface has changed the profile and this session can no longer commit.
-		for _, line := range strings.Split(wrapText(m.tr("profile_editor.file", clean(m.profilesUI.editor.path)), inner), "\n") {
-			lines = append(lines, themed(cellCrop(line, inner), muted, modalBackground, false))
+		for _, line := range strings.Split(layout.Wrap(m.tr("profile_editor.file", layout.Clean(m.profilesUI.editor.path)), inner), "\n") {
+			lines = append(lines, theme.Render(layout.Crop(line, inner), theme.Muted, modalBackground, false))
 		}
 	}
 	var actions []footerButton
@@ -271,14 +275,14 @@ func (m *Model) renderProfileEditor(base string) (string, []hitRegion) {
 		}
 	}
 	buttons := renderFooterButtons(inner, actions...)
-	available := m.modalHeight() - 2 - len(buttons.lines)
+	available := m.modalHeight() - 2 - len(buttons.Lines)
 	if available < 1 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	lines = lines[:min(len(lines), available)]
-	surface := m.newModalSurface(w, 2+len(lines)+len(buttons.lines))
+	surface := m.newModalSurface(w, 2+len(lines)+len(buttons.Lines))
 	for i, line := range lines {
-		surface.put(modalPaddingX, 1+i, cellCrop(line, inner))
+		surface.put(modalPaddingX, 1+i, layout.Crop(line, inner))
 	}
 	hits := surface.putBlock(modalPaddingX, 1+len(lines), buttons)
 	return surface.render(base), hits

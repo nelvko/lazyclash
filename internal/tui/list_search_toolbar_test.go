@@ -8,11 +8,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func listSearchTarget(t *testing.T, targets []hitRegion, id string) hitRegion {
+func listSearchTarget(t *testing.T, targets []layout.Region, id string) layout.Region {
 	t.Helper()
 	for _, target := range targets {
 		if target.ID == id {
@@ -20,7 +22,7 @@ func listSearchTarget(t *testing.T, targets []hitRegion, id string) hitRegion {
 		}
 	}
 	t.Fatalf("target %q absent: %+v", id, targets)
-	return hitRegion{}
+	return layout.Region{}
 }
 
 func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
@@ -28,7 +30,7 @@ func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 		for _, width := range []int{160, 60, 40, 32, 26} {
 			for _, page := range []string{"connections", "logs"} {
 				t.Run(fmt.Sprint(language, "/", page, "/", width), func(t *testing.T) {
-					var baseline, bar dashboardBlock
+					var baseline, bar layout.Block
 					var searchID, scopeID, total, count string
 					if page == "connections" {
 						m := connectionsModel(t, &fakeBackend{})
@@ -46,10 +48,10 @@ func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 						bar = m.logFilterBar(width)
 						searchID, scopeID, total, count = "logs.search", "logs.level", "12", "1 / 12"
 					}
-					search := listSearchTarget(t, bar.targets, searchID)
-					scope := listSearchTarget(t, bar.targets, scopeID)
+					search := listSearchTarget(t, bar.Targets, searchID)
+					scope := listSearchTarget(t, bar.Targets, scopeID)
 					countX, countY := -1, -1
-					for y, line := range bar.lines {
+					for y, line := range bar.Lines {
 						plain := ansi.Strip(line)
 						if index := strings.Index(plain, count); index >= 0 {
 							countX, countY = ansi.StringWidth(plain[:index]), y
@@ -59,16 +61,16 @@ func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 						}
 					}
 					if countX < 0 {
-						t.Fatalf("filtered count %q missing from toolbar: %q", count, bar.lines)
+						t.Fatalf("filtered count %q missing from toolbar: %q", count, bar.Lines)
 					}
-					if listSearchTarget(t, baseline.targets, searchID) != search || len(baseline.lines) != len(bar.lines) {
+					if listSearchTarget(t, baseline.Targets, searchID) != search || len(baseline.Lines) != len(bar.Lines) {
 						t.Fatal("filtering changed the search geometry")
 					}
 					for _, candidate := range []struct {
-						bar   dashboardBlock
+						bar   layout.Block
 						label string
 					}{{baseline, total}, {bar, count}} {
-						got := strings.TrimSpace(ansi.Cut(ansi.Strip(candidate.bar.lines[countY]), countX, width))
+						got := strings.TrimSpace(ansi.Cut(ansi.Strip(candidate.bar.Lines[countY]), countX, width))
 						if got != candidate.label {
 							t.Fatalf("count = %q, want %q", got, candidate.label)
 						}
@@ -88,14 +90,14 @@ func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 						t.Fatalf("stacked scope or count overlaps search frame: scope=%+v search=%+v count=%d,%d", scope, search, countX, countY)
 					}
 					if page == "connections" && width < connectionTableMinWidth {
-						sort := listSearchTarget(t, bar.targets, "conn.sort")
+						sort := listSearchTarget(t, bar.Targets, "conn.sort")
 						if sort.Y+sort.H > search.Y || sort.Y == scope.Y && sort.X < scope.X+scope.W+2 {
 							t.Fatalf("stacked sort must sit with scope above search: sort=%+v scope=%+v search=%+v", sort, scope, search)
 						}
-					} else if page == "logs" && hasAction(bar.targets, "logs.view") {
+					} else if page == "logs" && hasAction(bar.Targets, "logs.view") {
 						t.Fatal("log toolbar still exposes a view toggle")
 					}
-					assertRegions(t, bar.targets, width, len(bar.lines))
+					assertRegions(t, bar.Targets, width, len(bar.Lines))
 				})
 			}
 		}
@@ -121,20 +123,20 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 							m.logs.search.SetValue(query)
 							bar := m.logFilterBar(width)
 							for _, id := range []string{"logs.level", "logs.search"} {
-								got, want := listSearchTarget(t, bar.targets, id), listSearchTarget(t, baseline.targets, id)
+								got, want := listSearchTarget(t, bar.Targets, id), listSearchTarget(t, baseline.Targets, id)
 								if got != want {
 									t.Fatalf("total=%d level=%d query=%q moved %s: got %+v; want %+v", total, level, query, id, got, want)
 								}
 							}
-							levelTarget := listSearchTarget(t, bar.targets, "logs.level")
-							face := ansi.Cut(ansi.Strip(bar.lines[levelTarget.Y]), levelTarget.X, levelTarget.X+levelTarget.W)
+							levelTarget := listSearchTarget(t, bar.Targets, "logs.level")
+							face := ansi.Cut(ansi.Strip(bar.Lines[levelTarget.Y]), levelTarget.X, levelTarget.X+levelTarget.W)
 							if !strings.Contains(strings.Join(strings.Fields(face), " "), m.tr(logLevelKeys[level])+" ▾") {
 								t.Fatal("reserved level width clipped the selected label")
 							}
-							if len(bar.lines) != len(baseline.lines) {
+							if len(bar.Lines) != len(baseline.Lines) {
 								t.Fatal("filtering or incoming logs changed the toolbar height")
 							}
-							assertRegions(t, bar.targets, width, len(bar.lines))
+							assertRegions(t, bar.Targets, width, len(bar.Lines))
 						}
 					}
 				}
@@ -151,8 +153,8 @@ func TestLogsDropdownKeepsChevronWhenToolbarClipsTheLabel(t *testing.T) {
 	defer m.stopRuntime()
 	for _, width := range []int{1, 4, 7, 10} {
 		bar := m.logFilterBar(width)
-		target := listSearchTarget(t, bar.targets, "logs.level")
-		row := ansi.Strip(bar.lines[target.Y])
+		target := listSearchTarget(t, bar.Targets, "logs.level")
+		row := ansi.Strip(bar.Lines[target.Y])
 		if target.W > width || !strings.Contains(ansi.Cut(row, target.X, target.X+target.W), "▾") {
 			t.Fatalf("width=%d target=%+v does not include the dropdown chevron: %q", width, target, row)
 		}

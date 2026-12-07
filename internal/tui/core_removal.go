@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type coreRemovalTarget struct {
@@ -51,7 +53,7 @@ func (m *Model) coreRemovalDocument(d wizardDocument) (wizardDocument, []wizardB
 	d.line(m.tr("settings.removeKeep"))
 	buttons := []wizardButton{{"cancel", m.tr("wizard.cancel")}}
 	if issue := m.coreRemovalIssue(); issue != "" {
-		d.line(themed(issue, warning, modalBackground, false))
+		d.line(theme.Render(issue, theme.Warning, modalBackground, false))
 		m.wizard.focus = "cancel"
 	} else {
 		buttons = append(buttons, wizardButton{"confirm-removal", m.tr("settings.removeConfirm")})

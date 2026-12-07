@@ -3,7 +3,6 @@ package tui
 const (
 	iconCollapsed        = "⌄"
 	iconExpanded         = "⌃"
-	iconFocus            = "›"
 	iconEnterProxyGroup  = "→"
 	iconLocateProxy      = "⌖"
 	iconProxySortDefault = "≡"

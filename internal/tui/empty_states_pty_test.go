@@ -9,8 +9,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 // This opt-in fixture renders explicit, isolated observations in the real Tea
@@ -165,7 +167,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 	}
 	m.layout()
 	if c.title == "" {
-		var state emptyStateOptions
+		var state components.EmptyStateOptions
 		switch c.page {
 		case "rules":
 			state = m.rulesEmptyState()

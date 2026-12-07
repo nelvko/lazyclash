@@ -10,9 +10,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func rulesMouseModel(t testing.TB, count, width, height int) Model {
@@ -106,7 +108,7 @@ func TestRulesWindowBuildsTargetsOnlyForVisibleRows(t *testing.T) {
 			m.rules.expanded = ruleIdentity(*expanded)
 			g := dashboardGeometry(m.dashboardOptions())
 			full := m.rulesTargets(g.width)
-			var middle hitRegion
+			var middle layout.Region
 			for _, target := range full {
 				if target.ID == "rule.1000" {
 					middle = target
@@ -118,13 +120,13 @@ func TestRulesWindowBuildsTargetsOnlyForVisibleRows(t *testing.T) {
 			}
 			for _, offset := range []int{0, middle.Y - 1, middle.Y + 1, middle.Y + middle.H - 1, middle.Y + middle.H, 10000} {
 				body := m.rulesBodyWindow(g.width, offset, g.height)
-				var want, got []hitRegion
+				var want, got []layout.Region
 				for _, hit := range full {
 					if strings.HasPrefix(hit.ID, "rule.") && hit.Y < body.start+g.height && hit.Y+hit.H > body.start {
 						want = append(want, hit)
 					}
 				}
-				for _, hit := range body.targets {
+				for _, hit := range body.Targets {
 					if strings.HasPrefix(hit.ID, "rule.") {
 						got = append(got, hit)
 					}

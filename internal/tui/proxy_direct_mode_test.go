@@ -9,8 +9,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 type proxyDirectBackend struct{ *proxiesPTYBackend }
@@ -430,7 +432,7 @@ func TestProxiesDirectMessageCentersInRemainingBody(t *testing.T) {
 							}
 							prefixRows := 0 // Fixed mode controls precede the scrolling body.
 							for _, notice := range notices {
-								wrapped := strings.Split(wrapText(notice, g.width), "\n")
+								wrapped := strings.Split(layout.Wrap(notice, g.width), "\n")
 								for i, want := range wrapped {
 									if prefixRows+i >= len(lines) || strings.TrimSpace(lines[prefixRows+i]) != want {
 										t.Fatalf("mode diagnostic moved out of its leading rows: notice=%q row=%d body=%q", want, prefixRows+i, plain)

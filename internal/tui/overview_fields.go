@@ -6,12 +6,15 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type overviewField struct{ label, value, color string }
 
 func (f overviewField) styledValue(o dashboardOptions) string {
-	return themed(lipgloss.NewStyle().Bold(true).Render(clean(f.value)), cmp.Or(f.color, text), panel, o.Dim)
+	return theme.Render(lipgloss.NewStyle().Bold(true).Render(layout.Clean(f.value)), cmp.Or(f.color, theme.Foreground), theme.Panel, o.Dim)
 }
 
 func overviewFieldGrid(o dashboardOptions, fields []overviewField, width, columns int) []string {
@@ -19,18 +22,18 @@ func overviewFieldGrid(o dashboardOptions, fields []overviewField, width, column
 		return nil
 	}
 	columns = max(1, min(columns, len(fields)))
-	gap := themed("  ", text, panel, o.Dim)
+	gap := theme.Render("  ", theme.Foreground, theme.Panel, o.Dim)
 	cellWidth := max(1, (width-ansi.StringWidth(gap)*(columns-1))/columns)
 	var lines []string
 	for i := 0; i < len(fields); i += columns {
 		cells := make([][]string, columns)
 		for j, field := range fields[i:min(i+columns, len(fields))] {
-			label := themed(field.label, muted, panel, o.Dim)
-			valueRows := strings.Split(wrapText(field.styledValue(o), cellWidth), "\n")
+			label := theme.Render(field.label, theme.Muted, theme.Panel, o.Dim)
+			valueRows := strings.Split(layout.Wrap(field.styledValue(o), cellWidth), "\n")
 			if i > 0 {
 				cells[j] = append(cells[j], "")
 			}
-			cells[j] = append(cells[j], strings.Split(wrapText(label, cellWidth), "\n")...)
+			cells[j] = append(cells[j], strings.Split(layout.Wrap(label, cellWidth), "\n")...)
 			cells[j] = append(cells[j], valueRows...)
 		}
 		lines = append(lines, overviewFieldRow(cells, cellWidth, gap)...)
@@ -52,7 +55,7 @@ func overviewFieldRow(cells [][]string, cellWidth int, gap string) []string {
 			if y < len(cell) {
 				value = cell[y]
 			}
-			row = append(row, cellPad(value, cellWidth))
+			row = append(row, layout.Pad(value, cellWidth))
 		}
 		lines = append(lines, strings.Join(row, gap))
 	}

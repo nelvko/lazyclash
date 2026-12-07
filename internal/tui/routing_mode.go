@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func observedRoutingMode(s app.Snapshot) string {
@@ -18,10 +20,10 @@ func observedRoutingMode(s app.Snapshot) string {
 	return ""
 }
 
-func routingModeControl(s app.Snapshot, locale i18n.Localizer) SegmentedControl {
-	control := SegmentedControl{Selected: "mode." + cmp.Or(observedRoutingMode(s), s.Mode.Desired)}
+func routingModeControl(s app.Snapshot, locale i18n.Localizer) components.SegmentedControl {
+	control := components.SegmentedControl{Selected: "mode." + cmp.Or(observedRoutingMode(s), s.Mode.Desired)}
 	for _, mode := range []string{"rule", "global", "direct"} {
-		control.Items = append(control.Items, Segment{ID: "mode." + mode, Label: locale.T("dashboard.mode." + mode)})
+		control.Items = append(control.Items, components.Segment{ID: "mode." + mode, Label: locale.T("dashboard.mode." + mode)})
 	}
 	return control
 }

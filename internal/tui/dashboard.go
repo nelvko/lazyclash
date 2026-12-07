@@ -1,14 +1,17 @@
 package tui
 
 import (
-	"image"
 	"strings"
 	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -21,16 +24,6 @@ func sidebarVisible(width, height int) bool {
 	return width >= sidebarMinWidth && height >= sidebarMinHeight
 }
 
-type hitRegion struct {
-	ID         string
-	X, Y, W, H int
-	tip        tooltipBinding
-	// Nonzero only for a complete shared input frame. The editor starts two
-	// cells from its left edge and one row below its top edge.
-	InputWidth int
-	// A trailing dropdown aligns its popup to the right edge of its face.
-	DropdownRight bool
-}
 type dashboardOptions struct {
 	coreNumber           *coreNumberEditor
 	settingsTab          coreSettingsTab
@@ -75,7 +68,7 @@ type dashboardOptions struct {
 	PlainButtons                    bool
 	Monochrome                      bool
 	StateUnavailable                bool
-	initialSnapshot                 emptyStateOptions
+	initialSnapshot                 components.EmptyStateOptions
 	Header                          pageHeader
 	Runtime                         app.RuntimeSnapshot
 	RuntimeReceived, RuntimePending bool
@@ -91,16 +84,16 @@ type dashboardOptions struct {
 	// Body and its targets are relative to the first content row beneath the
 	// page header. They are used by the Proxies, Profiles, Connections, Rules and Logs pages.
 	Body          string
-	BodyTargets   []hitRegion
+	BodyTargets   []layout.Region
 	BodyRange     bool
 	InlineInstall bool
 	// BodyTop stays above the scrolling body; its rows share the body width.
 	BodyTopRows int
-	BodyTop     dashboardBlock
+	BodyTop     layout.Block
 	// A windowed body supplies only these logical rows, while targets retain
 	// their positions in the complete body for clipping and keyboard navigation.
 	BodyStart, BodyTotal int
-	BodyPinned           dashboardBlock // Overlays the first rows of the scrolling viewport.
+	BodyPinned           layout.Block // Overlays the first rows of the scrolling viewport.
 	ProxyRangeLabel      string
 	installClock         inlineInstallClock
 }
@@ -180,10 +173,10 @@ func dashboardHeaderTitle(o dashboardOptions, g dashboardLayout, page string) da
 	if g.sidebar {
 		return dashboardHeading{titleX: g.headerX, title: page}
 	}
-	options := dashboardButtonOptions("menu", o, false, bg)
+	options := dashboardButtonOptions("menu", o, false, theme.Background)
 	titleX := max(12, g.headerX)
 	if o.Width >= 50 {
-		page = logoText(bg, o.Dim) + " " + page
+		page = logoText(theme.Background, o.Dim) + " " + page
 	} else {
 		statusWidth := 0
 		if !o.Header.coreStatusInBody {
@@ -195,21 +188,21 @@ func dashboardHeaderTitle(o dashboardOptions, g dashboardLayout, page string) da
 			options.Compact = true
 			const arrow = " ▾"
 			// The button's own focus gutter supplies the left inset.
-			room := right - statusWidth - ansi.StringWidth(renderButton(arrow, options))
-			label := cellCrop(pageTitle(o.Page, o.Locale), room)
-			menu := renderButton(label+arrow, options)
+			room := right - statusWidth - ansi.StringWidth(components.Button(arrow, options))
+			label := layout.Crop(pageTitle(o.Page, o.Locale), room)
+			menu := components.Button(label+arrow, options)
 			return dashboardHeading{menu: menu, titleX: ansi.StringWidth(menu) + 1}
 		}
 	}
-	return dashboardHeading{titleX: titleX, title: page, menuX: 1, menu: renderButton(o.Locale.T("dashboard.menu"), options)}
+	return dashboardHeading{titleX: titleX, title: page, menuX: 1, menu: components.Button(o.Locale.T("dashboard.menu"), options)}
 }
 
-func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notificationOverlay) {
+func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notificationOverlay) {
 	tr := o.Locale.T
 	if o.tooltips == nil {
 		o.tooltips = &tooltipState{}
 	}
-	o.tooltips.anchors, o.tooltips.offscreen = o.tooltips.anchors[:0], hitRegion{}
+	o.tooltips.anchors, o.tooltips.offscreen = o.tooltips.anchors[:0], layout.Region{}
 	if o.Width <= 0 || o.Height <= 0 {
 		o.tooltips.dismiss()
 		return "", nil, 0, nil
@@ -220,30 +213,30 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	g := dashboardGeometry(o)
 	rows := make([]string, o.Height)
 	for i := range rows {
-		rows[i] = themed(strings.Repeat(" ", o.Width), text, bg, o.Dim)
+		rows[i] = theme.Render(strings.Repeat(" ", o.Width), theme.Foreground, theme.Background, o.Dim)
 	}
-	put := func(x, y int, s string) { putRows(rows, x, y, s, o.Width) }
-	var targets []hitRegion
+	put := func(x, y int, s string) { layout.PutRows(rows, x, y, s, o.Width) }
+	var targets []layout.Region
 	tipsEnabled := !o.Dim && !o.SidebarOpen && !o.OverlayOwnsKeys
-	add := func(r hitRegion) {
-		if !tipsEnabled || o.EditingInput && !r.tip.onFocus && r.tip.messageKey == "" {
-			if r.tooltipOnly() {
+	add := func(r layout.Region) {
+		if !tipsEnabled || o.EditingInput && !r.Tooltip.OnFocus && r.Tooltip.MessageKey == "" {
+			if r.TooltipOnly() {
 				return
 			}
-			r.tip = tooltipBinding{}
+			r.Tooltip = layout.Tooltip{}
 		}
-		if r, ok := clipRegion(r, 0, 0, o.Width, o.Height); ok {
+		if r, ok := layout.Clip(r, 0, 0, o.Width, o.Height); ok {
 			targets = append(targets, r)
 		}
 	}
-	pageText := themed("▎ ", pageTitleMarker, bg, o.Dim) +
-		themed(lipgloss.NewStyle().Bold(true).Render(pageTitle(o.Page, o.Locale)), pageTitleForeground, bg, o.Dim)
+	pageText := theme.Render("▎ ", theme.PageTitleMarker, theme.Background, o.Dim) +
+		theme.Render(lipgloss.NewStyle().Bold(true).Render(pageTitle(o.Page, o.Locale)), theme.PageTitleForeground, theme.Background, o.Dim)
 	if o.Height < 7 || o.Width < 20 {
 		o.tooltips.dismiss()
-		put(0, 0, dashboardTitle(o, logoText(bg, o.Dim)+" "+pageText, pageText, o.Width))
+		put(0, 0, dashboardTitle(o, logoText(theme.Background, o.Dim)+" "+pageText, pageText, o.Width))
 		if o.Height > 1 {
-			put(0, o.Height-1, themed(cellPad(tr("dashboard.menuCompact"), o.Width), muted, shellBackground, o.Dim))
-			add(hitRegion{ID: "menu", X: 0, Y: o.Height - 1, W: min(ansi.StringWidth(tr("dashboard.menu")), o.Width), H: 1})
+			put(0, o.Height-1, theme.Render(layout.Pad(tr("dashboard.menuCompact"), o.Width), theme.Muted, theme.ShellBackground, o.Dim))
+			add(layout.Region{ID: "menu", X: 0, Y: o.Height - 1, W: min(ansi.StringWidth(tr("dashboard.menu")), o.Width), H: 1})
 		}
 		return strings.Join(rows, "\n"), targets, 0, nil
 	}
@@ -251,7 +244,7 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	titleX, titleText := heading.titleX, heading.title
 	if heading.menu != "" {
 		put(heading.menuX, g.headerY, heading.menu)
-		add(hitRegion{ID: "menu", X: heading.menuX, Y: g.headerY, W: ansi.StringWidth(heading.menu), H: 1})
+		add(layout.Region{ID: "menu", X: heading.menuX, Y: g.headerY, W: ansi.StringWidth(heading.menu), H: 1})
 	}
 	header, headerX, headerY, headerTargets := renderPageHeader(o, g, titleX, ansi.StringWidth(titleText))
 	titleRight := g.headerX + g.headerWidth
@@ -273,28 +266,28 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 		x := titleX + ansi.StringWidth(title) + 2
 		put(x, g.headerY, titleAction)
 		if o.Header.titleAction.enabled && !o.Busy {
-			add(hitRegion{ID: o.Header.titleAction.id, X: x, Y: g.headerY, W: actionWidth, H: 1})
+			add(layout.Region{ID: o.Header.titleAction.id, X: x, Y: g.headerY, W: actionWidth, H: 1})
 		}
 	}
 	put(headerX, headerY, header)
 	for _, hit := range headerTargets {
 		add(hit)
 	}
-	for i, line := range o.BodyTop.lines {
+	for i, line := range o.BodyTop.Lines {
 		if i < o.BodyTopRows {
-			put(g.x, g.contentY+i, cellPad(line, g.width))
+			put(g.x, g.contentY+i, layout.Pad(line, g.width))
 		}
 	}
-	for _, hit := range o.BodyTop.targets {
+	for _, hit := range o.BodyTop.Targets {
 		hit.X += g.x
 		hit.Y += g.contentY
-		if hit, ok := clipRegion(hit, g.x, g.contentY, g.width, o.BodyTopRows); ok {
+		if hit, ok := layout.Clip(hit, g.x, g.contentY, g.width, o.BodyTopRows); ok {
 			add(hit)
 		}
 	}
 
 	var body string
-	var bodyTargets []hitRegion
+	var bodyTargets []layout.Region
 	switch o.Page {
 	case "overview":
 		if o.InlineInstall {
@@ -319,13 +312,13 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	o.Scroll = scroll
 	// Pin just the clock when its card heading scrolls out of view.
 	if c := o.installClock; c.label != "" && (c.y < scroll || c.y >= scroll+g.height) {
-		put(g.x+c.x, g.contentY-1, themed(c.label, muted, bg, o.Dim))
+		put(g.x+c.x, g.contentY-1, theme.Render(c.label, theme.Muted, theme.Background, o.Dim))
 	}
-	pinned := len(o.BodyPinned.lines)
-	for i, line := range o.BodyPinned.lines {
+	pinned := len(o.BodyPinned.Lines)
+	for i, line := range o.BodyPinned.Lines {
 		put(g.x, g.y+i, line)
 	}
-	for _, r := range o.BodyPinned.targets {
+	for _, r := range o.BodyPinned.Targets {
 		r.X += g.x
 		r.Y += g.y
 		add(r)
@@ -333,18 +326,18 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	for i := pinned; i < g.height && scroll+i < total; i++ {
 		index := scroll + i - o.BodyStart
 		if index >= 0 && index < len(bodyLines) {
-			put(g.x, g.y+i, cellPad(bodyLines[index], g.width))
+			put(g.x, g.y+i, layout.Pad(bodyLines[index], g.width))
 		}
 	}
 	for _, r := range bodyTargets {
 		bodyHit := r
 		r.X += g.x
 		r.Y += g.y - scroll
-		r, visible := clipRegion(r, g.x, g.y+pinned, g.width, g.height-pinned)
+		r, visible := layout.Clip(r, g.x, g.y+pinned, g.width, g.height-pinned)
 		if visible {
 			add(r)
 		}
-		if tipsEnabled && !o.EditingInput && (!visible || r.tip.owner == "") && bodyHit.tip.owner != "" && bodyHit.tip.owner == o.Focus {
+		if tipsEnabled && !o.EditingInput && (!visible || r.Tooltip.Owner == "") && bodyHit.Tooltip.Owner != "" && bodyHit.Tooltip.Owner == o.Focus {
 			o.tooltips.offscreen = bodyHit
 		}
 	}
@@ -357,14 +350,14 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 		if scroll+g.height >= total {
 			marker = "↑"
 		}
-		put(min(o.Width-1, g.x+g.width), g.y+g.height-1, themed(marker, accent, bg, o.Dim))
+		put(min(o.Width-1, g.x+g.width), g.y+g.height-1, theme.Render(marker, theme.Accent, theme.Background, o.Dim))
 	}
 	if o.BodyRange && g.y+g.height < dashboardContentBottom(o) {
 		label := o.ProxyRangeLabel
 		if o.BodyTotal == 0 {
 			label = proxyVisibleRange(o.Locale, bodyTargets, scroll+pinned, g.height-pinned, g.width)
 		}
-		put(g.x+max(0, g.width-ansi.StringWidth(label)), g.y+g.height, themed(cellCrop(label, g.width), muted, bg, o.Dim))
+		put(g.x+max(0, g.width-ansi.StringWidth(label)), g.y+g.height, theme.Render(layout.Crop(label, g.width), theme.Muted, theme.Background, o.Dim))
 	}
 
 	if g.sidebar {
@@ -372,11 +365,11 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	}
 	if !g.sidebar && o.SidebarOpen {
 		menuWidth := min(sidebarWidth, o.Width)
-		menuBounds := hitRegion{Y: g.contentY, W: menuWidth, H: max(0, dashboardContentBottom(o)-g.contentY)}
+		menuBounds := layout.Region{Y: g.contentY, W: menuWidth, H: max(0, dashboardContentBottom(o)-g.contentY)}
 		// Underlying buttons must not receive a click through the navigation menu.
 		kept := targets[:0]
 		for _, r := range targets {
-			if !regionsOverlap(r, menuBounds) {
+			if !layout.Overlap(r, menuBounds) {
 				kept = append(kept, r)
 			}
 		}
@@ -390,7 +383,7 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 		// Remove underlying controls so a click cannot pass through the card.
 		kept := targets[:0]
 		for _, target := range targets {
-			if !regionsOverlap(target, bounds) {
+			if !layout.Overlap(target, bounds) {
 				kept = append(kept, target)
 			}
 		}
@@ -403,7 +396,7 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	o.tooltips.sync(targets, o.Focus, o.Hover, o.Locale)
 	if !o.HideKeyHints && !o.Dim {
 		footer, searchHint := dashboardKeyHints(o)
-		put(0, o.Height-1, themed(cellPad("  "+footer, o.Width), text, shellBackground, o.Dim))
+		put(0, o.Height-1, theme.Render(layout.Pad("  "+footer, o.Width), theme.Foreground, theme.ShellBackground, o.Dim))
 		if searchHint.ID != "" {
 			searchHint.X += 2
 			searchHint.Y = o.Height - 1
@@ -441,96 +434,34 @@ func pageTitle(page string, locales ...i18n.Localizer) string {
 func coreSummary(s app.Snapshot, locales ...i18n.Localizer) (string, string) {
 	tr := dashboardLocale(locales).T
 	if s.Service.State == "unknown" && s.ServiceError != "" {
-		return tr("dashboard.status.unknown"), errorColor
+		return tr("dashboard.status.unknown"), theme.Error
 	}
 	if !s.Installed {
-		return tr("dashboard.status.notInstalled"), muted
+		return tr("dashboard.status.notInstalled"), theme.Muted
 	}
 	if s.ServiceError != "" {
-		return tr("dashboard.status.unavailable"), errorColor
+		return tr("dashboard.status.unavailable"), theme.Error
 	}
 	if s.Service.Active {
-		return tr("dashboard.status.running"), success
+		return tr("dashboard.status.running"), theme.Success
 	}
 	switch s.Service.State {
 	case "activating":
-		return tr("dashboard.status.starting"), warning
+		return tr("dashboard.status.starting"), theme.Warning
 	case "deactivating":
-		return tr("dashboard.status.stopping"), warning
+		return tr("dashboard.status.stopping"), theme.Warning
 	case "reloading":
-		return tr("dashboard.status.reloading"), warning
+		return tr("dashboard.status.reloading"), theme.Warning
 	case "failed":
-		return tr("dashboard.status.failed"), errorColor
+		return tr("dashboard.status.failed"), theme.Error
 	case "unknown", "unsupported":
-		return tr("dashboard.status.unavailable"), errorColor
+		return tr("dashboard.status.unavailable"), theme.Error
 	}
-	return tr("dashboard.status.stopped"), muted
+	return tr("dashboard.status.stopped"), theme.Muted
 }
-
-func clipRegion(r hitRegion, x, y, w, h int) (hitRegion, bool) {
-	original := r
-	right, bottom := min(r.X+r.W, x+w), min(r.Y+r.H, y+h)
-	r.X, r.Y = max(r.X, x), max(r.Y, y)
-	r.W, r.H = right-r.X, bottom-r.Y
-	if r.X != original.X || r.Y != original.Y || r.W != original.W || r.H != original.H {
-		r.InputWidth = 0
-		if !r.tip.textAnchor.Empty() {
-			visible := original.tooltipTextRect().Intersect(image.Rectangle{Min: image.Pt(r.X, r.Y), Max: image.Pt(right, bottom)})
-			if visible.Empty() {
-				r.tip = tooltipBinding{}
-			} else {
-				r.tip.textAnchor = visible.Sub(image.Pt(r.X, r.Y))
-			}
-		}
-	}
-	return r, r.W > 0 && r.H > 0
-}
-func regionsOverlap(a, b hitRegion) bool {
-	return a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
-}
-
-type dashboardBlock struct {
-	lines      []string
-	targets    []hitRegion
-	cards      []hitRegion
-	footerY    int
-	emptyBodyY int // First body row of a centered overview notice, below its heading.
-}
-
-func (b *dashboardBlock) append(block dashboardBlock) {
-	offset := len(b.lines)
-	b.lines = append(b.lines, block.lines...)
-	for _, r := range block.targets {
-		r.Y += offset
-		b.targets = append(b.targets, r)
-	}
-	for _, r := range block.cards {
-		r.Y += offset
-		b.cards = append(b.cards, r)
-	}
-}
-
-// copyVisibleBlock places the intersection with the viewport into its line
-// buffer, keeping hit rectangles in logical body coordinates for clipping.
-func (b *dashboardBlock) copyVisibleBlock(block dashboardBlock, y, start int) {
-	end := start + len(b.lines)
-	first, last := max(start, y), min(end, y+len(block.lines))
-	if first >= last {
-		return
-	}
-	copy(b.lines[first-start:last-start], block.lines[first-y:last-y])
-	for _, target := range block.targets {
-		target.Y += y
-		if target.Y < end && target.Y+target.H > start {
-			b.targets = append(b.targets, target)
-		}
-	}
-}
-
-func (b *dashboardBlock) blank() { b.lines = append(b.lines, "") }
 
 func panelFrame(lines []string, width, height int, o dashboardOptions, edge ...string) []string {
-	edgeColor := divider
+	edgeColor := theme.Divider
 	if len(edge) > 0 {
 		edgeColor = edge[0]
 	}
@@ -538,28 +469,28 @@ func panelFrame(lines []string, width, height int, o dashboardOptions, edge ...s
 		result := make([]string, max(1, height))
 		for i := range result {
 			if i < len(lines) {
-				result[i] = cellCrop(lines[i], width)
+				result[i] = layout.Crop(lines[i], width)
 			}
 		}
 		return result
 	}
 	height = max(height, len(lines)+2)
 	result := make([]string, height)
-	result[0] = themed("┌"+strings.Repeat("─", width-2)+"┐", edgeColor, panel, o.Dim)
+	result[0] = theme.Render("┌"+strings.Repeat("─", width-2)+"┐", edgeColor, theme.Panel, o.Dim)
 	for i := 1; i < height-1; i++ {
 		content := ""
 		if i-1 < len(lines) {
 			content = lines[i-1]
 		}
-		result[i] = themed("│ ", edgeColor, panel, o.Dim) + themed(cellPad(content, width-4), text, panel, o.Dim) + themed(" │", edgeColor, panel, o.Dim)
+		result[i] = theme.Render("│ ", edgeColor, theme.Panel, o.Dim) + theme.Render(layout.Pad(content, width-4), theme.Foreground, theme.Panel, o.Dim) + theme.Render(" │", edgeColor, theme.Panel, o.Dim)
 	}
-	result[height-1] = themed("└"+strings.Repeat("─", width-2)+"┘", edgeColor, panel, o.Dim)
+	result[height-1] = theme.Render("└"+strings.Repeat("─", width-2)+"┘", edgeColor, theme.Panel, o.Dim)
 	return result
 }
 
-func overviewContent(o dashboardOptions, width int) (string, []hitRegion) {
+func overviewContent(o dashboardOptions, width int) (string, []layout.Region) {
 	body := overviewLayout(o, width)
-	return strings.Join(body.lines, "\n"), body.targets
+	return strings.Join(body.Lines, "\n"), body.Targets
 }
 
 func overviewSetupVisible(o dashboardOptions) bool {
@@ -571,7 +502,7 @@ func dashboardModeLabel(mode string, locale i18n.Localizer) string {
 	case "rule", "global", "direct":
 		return locale.T("dashboard.mode." + mode)
 	default:
-		return clean(mode)
+		return layout.Clean(mode)
 	}
 }
 

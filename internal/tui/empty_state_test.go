@@ -8,8 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
@@ -85,15 +87,15 @@ func TestEmptyStateCentersTextAndItsActionTogether(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, size := range [][2]int{{100, 30}, {76, 16}, {36, 6}, {20, 3}} {
 			m := Model{locale: i18n.New(language), focus: "fixture.retry"}
-			b := m.emptyState(size[0], size[1], emptyStateOptions{
+			b := m.emptyState(size[0], size[1], components.EmptyStateOptions{
 				Title: m.tr("empty.read_failed"), Detail: "fixture: 中文诊断",
 				ActionID: "fixture.retry", ActionLabel: m.tr("empty.retry"), Error: true,
 			})
-			if len(b.lines) != size[1] || len(b.targets) != 1 {
+			if len(b.Lines) != size[1] || len(b.Targets) != 1 {
 				t.Fatalf("%s %v lost its viewport or action: %+v", language, size, b)
 			}
 			first, last := -1, -1
-			for y, row := range b.lines {
+			for y, row := range b.Lines {
 				if ansi.StringWidth(row) != size[0] {
 					t.Fatalf("%s %v row escaped its viewport: %q", language, size, row)
 				}
@@ -115,8 +117,8 @@ func TestEmptyStateCentersTextAndItsActionTogether(t *testing.T) {
 			if max(first-(size[1]-1-last), (size[1]-1-last)-first) > 1 {
 				t.Fatalf("%s %v block is not vertically centered", language, size)
 			}
-			hit := b.targets[0]
-			row := ansi.Strip(b.lines[hit.Y])
+			hit := b.Targets[0]
+			row := ansi.Strip(b.Lines[hit.Y])
 			if !strings.Contains(ansi.Cut(row, hit.X, hit.X+hit.W), m.tr("empty.retry")) {
 				t.Fatal("centered action no longer matches its hit region")
 			}
@@ -127,16 +129,16 @@ func TestEmptyStateCentersTextAndItsActionTogether(t *testing.T) {
 func TestEmptyStateKeepsRecoveryVisibleInShortViewports(t *testing.T) {
 	m := Model{locale: i18n.New(i18n.English)}
 	for _, height := range []int{1, 2, 3, 4} {
-		b := m.emptyState(24, height, emptyStateOptions{
+		b := m.emptyState(24, height, components.EmptyStateOptions{
 			Title: "Could not read data", Detail: strings.Repeat("long diagnostic ", 40),
 			ActionID: "retry", ActionLabel: "Retry",
 		})
-		if len(b.lines) != height || len(b.targets) != 1 || b.targets[0].Y >= height {
+		if len(b.Lines) != height || len(b.Targets) != 1 || b.Targets[0].Y >= height {
 			t.Fatal("diagnostic pushed the recovery action out of view", height)
 		}
 	}
 	m.busy = true
-	if b := m.emptyState(30, 10, emptyStateOptions{Title: "Unavailable", ActionID: "retry", ActionLabel: "Retry"}); len(b.targets) != 0 {
+	if b := m.emptyState(30, 10, components.EmptyStateOptions{Title: "Unavailable", ActionID: "retry", ActionLabel: "Retry"}); len(b.Targets) != 0 {
 		t.Fatal("busy empty state exposed an enabled action")
 	}
 }

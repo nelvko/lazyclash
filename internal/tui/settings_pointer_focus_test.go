@@ -8,6 +8,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestSettingsPointerFocus(t *testing.T) {
@@ -34,7 +36,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 		for x := max(0, hit.X-1); x < hit.X+hit.W; x++ {
 			style := row.CellAt(x, 0).Style
 			want := style
-			want.Bg = lipgloss.Color(settingsRowHighlight)
+			want.Bg = lipgloss.Color(theme.SettingsRowHighlight)
 			found = found || style.Equal(&want)
 		}
 		if found != highlighted {
@@ -105,7 +107,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 			label := screen.CellAt(hit.X+1, hit.Y)
 			underline := screen.CellAt(hit.X+1, hit.Y+1)
 			focusMarker := screen.CellAt(hit.X, hit.Y).Content
-			if underline.Content != textTabUnderline || underline.Style.Fg != lipgloss.Color(accent) || label.Style.Attrs&uv.AttrBold == 0 {
+			if underline.Content != "━" || underline.Style.Fg != lipgloss.Color(theme.Accent) || label.Style.Attrs&uv.AttrBold == 0 {
 				t.Errorf("%s did not retain its accent rail and bold title", id)
 			}
 			if (focusMarker == "›") != keyboard {
@@ -122,7 +124,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 				hit := findTarget(t, m, other)
 				label := screen.CellAt(hit.X+1, hit.Y)
 				rail := screen.CellAt(hit.X+1, hit.Y+1)
-				if label.Style.Attrs&uv.AttrBold != 0 || rail.Content != "─" || rail.Style.Fg != lipgloss.Color(textTabDivider) {
+				if label.Style.Attrs&uv.AttrBold != 0 || rail.Content != "─" || rail.Style.Fg != lipgloss.Color(theme.TextTabDivider) {
 					t.Errorf("%s has active styling while %s is selected", other, id)
 				}
 			}

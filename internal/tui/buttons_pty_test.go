@@ -10,6 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // TestButtonsPTYFixture is an opt-in terminal harness for the actual shared
@@ -23,7 +27,7 @@ func TestButtonsPTYFixture(t *testing.T) {
 	if os.Getenv("COLORTERM") == "truecolor" {
 		m.profile = colorprofile.TrueColor
 	}
-	m.profile = themeProfile(os.Environ(), m.profile)
+	m.profile = theme.Profile(os.Environ(), m.profile)
 	m.chinese = os.Getenv("LAZYCLASH_BUTTONS_PTY_LANGUAGE") == "zh-Hans"
 	result, err := tea.NewProgram(m, tea.WithoutSignalHandler()).Run()
 	if err != nil {
@@ -58,21 +62,21 @@ func (m buttonsPTYModel) labels() []string {
 
 var buttonsPTYIDs = []string{"rule", "global", "direct", "apply", "restart", "delete", "confirm", "details", "unavailable"}
 
-func (m buttonsPTYModel) layout() ([]string, []hitRegion) {
+func (m buttonsPTYModel) layout() ([]string, []layout.Region) {
 	lines := []string{"LazyClash / buttons", ""}
 	labels := m.labels()
 	modeWidth := 6
 	for _, label := range labels[:3] {
 		modeWidth = max(modeWidth, ansi.StringWidth(label))
 	}
-	var targets []hitRegion
+	var targets []layout.Region
 	row, x := "", 0
 	for index, id := range buttonsPTYIDs {
 		if index == 3 {
 			lines = append(lines, row, "", "Actions")
 			row, x = "", 0
 		}
-		o := buttonOptions{Surface: panel, Focused: m.focus == id, Hovered: m.hover == id,
+		o := components.ButtonOptions{Surface: theme.Panel, Focused: m.focus == id, Hovered: m.hover == id,
 			Disabled: m.disabled || id == "unavailable", Busy: m.busy,
 			Plain: m.profile <= colorprofile.ANSI}
 		if index < 3 {
@@ -80,22 +84,22 @@ func (m buttonsPTYModel) layout() ([]string, []hitRegion) {
 		}
 		switch id {
 		case "apply":
-			o.Kind = buttonPrimary
+			o.Kind = components.ButtonPrimary
 		case "delete":
-			o.Kind = buttonDanger
+			o.Kind = components.ButtonDanger
 		case "confirm":
-			o.Kind = buttonDangerConfirm
+			o.Kind = components.ButtonDangerConfirm
 		case "details":
-			o.Kind = buttonText
+			o.Kind = components.ButtonText
 		}
-		button := renderButton(labels[index], o)
+		button := components.Button(labels[index], o)
 		width := ansi.StringWidth(button)
 		if x > 0 && x+width > m.width {
 			lines = append(lines, row)
 			row, x = "", 0
 		}
-		targets = append(targets, hitRegion{ID: id, X: x, Y: len(lines), W: min(width, m.width), H: 1})
-		row += cellCrop(button, m.width)
+		targets = append(targets, layout.Region{ID: id, X: x, Y: len(lines), W: min(width, m.width), H: 1})
+		row += layout.Crop(button, m.width)
 		x += width
 	}
 	lines = append(lines, row, "", fmt.Sprintf("selected=%s focus=%s", m.selected, m.focus),
@@ -122,7 +126,7 @@ func (m buttonsPTYModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = v.Width, v.Height
 	case tea.ColorProfileMsg:
-		m.profile = themeProfile(os.Environ(), v.Profile)
+		m.profile = theme.Profile(os.Environ(), v.Profile)
 	case tea.KeyPressMsg:
 		switch v.String() {
 		case "q", "ctrl+c":
@@ -168,10 +172,10 @@ func (m buttonsPTYModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m buttonsPTYModel) View() tea.View {
 	lines, _ := m.layout()
 	for i := range lines {
-		lines[i] = themed(cellPad(lines[i], m.width), text, panel, false)
+		lines[i] = theme.Render(layout.Pad(lines[i], m.width), theme.Foreground, theme.Panel, false)
 	}
 	for len(lines) < m.height {
-		lines = append(lines, themed(strings.Repeat(" ", m.width), text, panel, false))
+		lines = append(lines, theme.Render(strings.Repeat(" ", m.width), theme.Foreground, theme.Panel, false))
 	}
 	view := tea.NewView(terminalTheme(strings.Join(lines[:min(len(lines), m.height)], "\n"), m.profile))
 	view.AltScreen = true

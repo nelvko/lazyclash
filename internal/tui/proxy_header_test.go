@@ -8,9 +8,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 type proxyPageBackend struct {
@@ -140,7 +142,7 @@ func TestProxyProvidersHeaderKeepsModeOrderAcrossSizes(t *testing.T) {
 				if provider.Y >= g.headerHeight {
 					t.Fatal("provider button escaped the fixed header")
 				}
-				previous := hitRegion{}
+				previous := layout.Region{}
 				for _, mode := range []string{"rule", "global", "direct"} {
 					target := findTarget(t, m, "mode."+mode)
 					wantWidth := max(ansi.StringWidth(m.tr("dashboard.mode.rule")), ansi.StringWidth(m.tr("dashboard.mode.global")), ansi.StringWidth(m.tr("dashboard.mode.direct"))) + 2
@@ -178,7 +180,7 @@ func TestProxyModeAndProviderPositionsSurviveViewChanges(t *testing.T) {
 				m.locale, m.height = i18n.New(lang), size[1]
 				setProxyTestGroup(&m, "")
 				m.layout()
-				var anchors []hitRegion
+				var anchors []layout.Region
 				for _, id := range []string{"mode.rule", "mode.global", "mode.direct", "proxies.providers"} {
 					anchors = append(anchors, findTarget(t, m, id))
 				}

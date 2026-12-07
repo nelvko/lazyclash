@@ -8,8 +8,12 @@ import (
 	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const connectionTableMinWidth = 85
@@ -59,7 +63,7 @@ func connectionRule(c controller.Connection) string {
 	if c.RulePayload == "" {
 		return connectionValue(c.Rule)
 	}
-	return clean(c.Rule + "(" + c.RulePayload + ")")
+	return layout.Clean(c.Rule + "(" + c.RulePayload + ")")
 }
 
 func connectionChain(c controller.Connection) string {
@@ -67,7 +71,7 @@ func connectionChain(c controller.Connection) string {
 	// policy group to the final outbound, as in desktop connection inspectors.
 	chain := make([]string, len(c.Chains))
 	for i, name := range c.Chains {
-		chain[len(chain)-1-i] = clean(name)
+		chain[len(chain)-1-i] = layout.Clean(name)
 	}
 	return connectionValue(strings.Join(chain, " → "))
 }
@@ -75,7 +79,7 @@ func connectionChain(c controller.Connection) string {
 func connectionChainCell(c controller.Connection, width int) string {
 	chain := connectionChain(c)
 	if ansi.StringWidth(chain) <= width || len(c.Chains) == 0 {
-		return cellCrop(chain, width)
+		return layout.Crop(chain, width)
 	}
 	// The outbound is the meaningful end of a routed chain. Drop intermediate
 	// groups before shortening its name; details retain the complete path.
@@ -83,32 +87,32 @@ func connectionChainCell(c controller.Connection, width int) string {
 	if ansi.StringWidth(outbound)+4 <= width {
 		return "… → " + outbound
 	}
-	return cellCrop(outbound, width)
+	return layout.Crop(outbound, width)
 }
 
 func connectionValue(s string) string {
 	if strings.TrimSpace(s) == "" {
 		return "--"
 	}
-	return clean(s)
+	return layout.Clean(s)
 }
 
-func (m *Model) connectionControls() dashboardBlock {
+func (m *Model) connectionControls() layout.Block {
 	o := m.searchControlOptions("conn.sort")
-	o.Kind, o.Selectable = buttonText, true
+	o.Kind, o.Selectable = components.ButtonText, true
 	o.Disabled = m.busy || m.quitting || !m.canSortConnections()
 	o.Compact, o.AlignLeft = true, true
 	o.Width = m.connectionSortLabelWidth()
-	value := renderButton(m.connectionSortLabel(), o)
-	b := dashboardBlock{lines: []string{value}}
+	value := components.Button(m.connectionSortLabel(), o)
+	b := layout.Block{Lines: []string{value}}
 	if !o.Disabled {
-		b.targets = []hitRegion{{ID: "conn.sort", W: ansi.StringWidth(value), H: 1}}
+		b.Targets = []layout.Region{{ID: "conn.sort", W: ansi.StringWidth(value), H: 1}}
 	}
 	return b
 }
 
 func (m *Model) connectionToolbarRows(width int) int {
-	rows := m.connectionSearchToolbar(width).rows(width) + 1
+	rows := m.connectionSearchToolbar(width).Rows(width) + 1
 	if status, _ := m.connectionStatus(); status != "" {
 		rows++
 	}
@@ -117,33 +121,33 @@ func (m *Model) connectionToolbarRows(width int) int {
 
 func (m *Model) connectionSearchWidth(width int) int {
 	fieldWidth, _ := m.connectionSearchGeometry(width)
-	return inputFieldTextWidth(fieldWidth, searchControlWidth(m.connectionFilterButtons()), true)
+	return components.InputFieldTextWidth(fieldWidth, components.SearchControlWidth(m.connectionFilterButtons()), true)
 }
 
-func (m *Model) connectionsToolbar(width, rows int) dashboardBlock {
+func (m *Model) connectionsToolbar(width, rows int) layout.Block {
 	b := m.connectionFilterBar(width)
 	status, color := m.connectionStatus()
 	if status != "" {
-		b.lines = append(b.lines, themed(cellCrop(status, width), color, bg, false))
+		b.Lines = append(b.Lines, theme.Render(layout.Crop(status, width), color, theme.Background, false))
 	}
 	if width >= connectionTableMinWidth {
-		b.append(m.connectionTable(nil, width))
+		b.Append(m.connectionTable(nil, width))
 	} else {
-		b.lines = append(b.lines, themed(strings.Repeat("─", width), divider, bg, false))
+		b.Lines = append(b.Lines, theme.Render(strings.Repeat("─", width), theme.Divider, theme.Background, false))
 	}
-	b.lines = b.lines[:min(rows, len(b.lines))]
-	var visible []hitRegion
-	for _, hit := range b.targets {
-		if clipped, ok := clipRegion(hit, 0, 0, width, len(b.lines)); ok {
+	b.Lines = b.Lines[:min(rows, len(b.Lines))]
+	var visible []layout.Region
+	for _, hit := range b.Targets {
+		if clipped, ok := layout.Clip(hit, 0, 0, width, len(b.Lines)); ok {
 			visible = append(visible, clipped)
 		}
 	}
-	b.targets = visible
+	b.Targets = visible
 	return b
 }
 
 func connectionNumberCell(value string, width int) string {
-	value = cellCrop(value, width)
+	value = layout.Crop(value, width)
 	return strings.Repeat(" ", max(0, width-ansi.StringWidth(value))) + value
 }
 
@@ -158,7 +162,7 @@ func (m *Model) connectionRowSelected(c controller.Connection) bool {
 
 // Bubbles table handles cell sizing, ANSI-aware truncation and selection. The
 // dashboard retains the only scrolling viewport and maps rows to opaque IDs.
-func (m *Model) connectionTable(list []controller.Connection, width int) dashboardBlock {
+func (m *Model) connectionTable(list []controller.Connection, width int) layout.Block {
 	columns, chainColumn, numericColumn := m.connectionColumns(width)
 	var rows []table.Row
 	for _, c := range list {
@@ -169,7 +173,7 @@ func (m *Model) connectionTable(list []controller.Connection, width int) dashboa
 		if m.focus == "connection."+m.connectionRowKey(c) {
 			marker = "›"
 		}
-		row := table.Row{marker, connectionDestination(c), strings.ToUpper(clean(c.Metadata.Network))}
+		row := table.Row{marker, connectionDestination(c), strings.ToUpper(layout.Clean(c.Metadata.Network))}
 		if width >= 125 {
 			row = append(row, connectionValue(c.Metadata.Process))
 		}
@@ -193,67 +197,67 @@ func (m *Model) connectionTable(list []controller.Connection, width int) dashboa
 		Header: lipgloss.NewStyle().PaddingRight(1), Cell: lipgloss.NewStyle().PaddingRight(1), Selected: lipgloss.NewStyle(),
 	}))
 	lines := strings.Split(t.View(), "\n")[:len(rows)+1]
-	lines[0] = themed(lines[0], muted, panel, false)
+	lines[0] = theme.Render(lines[0], theme.Muted, theme.Panel, false)
 	for i, c := range list {
-		surface := bg
+		surface := theme.Background
 		if m.connectionRowSelected(c) {
-			surface = selectionBackground
+			surface = theme.SelectionBackground
 		}
 		if m.hover == "connection."+m.connectionRowKey(c) {
-			surface = hoverBackground
+			surface = theme.HoverBackground
 		}
 		lines[i+1] = m.connectionRowLine(lines[i+1], surface, width, m.focus == "connection."+m.connectionRowKey(c))
 	}
-	return dashboardBlock{lines: lines, targets: hits}
+	return layout.Block{Lines: lines, Targets: hits}
 }
 
 func (m *Model) compactConnectionRows(c controller.Connection, width int) []string {
-	id, surface, marker := "connection."+m.connectionRowKey(c), bg, "  "
+	id, surface, marker := "connection."+m.connectionRowKey(c), theme.Background, "  "
 	if m.connectionRowSelected(c) {
-		surface, marker = panel, "▌ "
+		surface, marker = theme.Panel, "▌ "
 	}
 	if m.hover == id {
-		surface = hoverBackground
+		surface = theme.HoverBackground
 	}
 	if m.focus == id {
 		marker = "› "
 	}
 	rate := m.connectionRowRate(c)
-	first := marker + connectionDestination(c) + " · " + strings.ToUpper(clean(c.Metadata.Network))
+	first := marker + connectionDestination(c) + " · " + strings.ToUpper(layout.Clean(c.Metadata.Network))
 	second := "  ↓ " + connectionSpeed(rate.Download) + " ↑ " + connectionSpeed(rate.Upload) + " · " + connectionValue(c.Metadata.Process) + " · " + connectionChain(c) + " · " + connectionRule(c) + " · " + connectionDuration(c, m.connectionRowTime(c))
-	return []string{m.connectionRowLine(first, surface, width, m.focus == id), themed(cellPad(second, width), muted, surface, false)}
+	return []string{m.connectionRowLine(first, surface, width, m.focus == id), theme.Render(layout.Pad(second, width), theme.Muted, surface, false)}
 }
 
 func (m *Model) connectionRowLine(line, surface string, width int, focused bool) string {
-	line = cellPad(line, width)
+	line = layout.Pad(line, width)
 	if !focused {
-		return themed(line, text, surface, false)
+		return theme.Render(line, theme.Foreground, surface, false)
 	}
 	if m.effectiveTheme() == app.ThemeDark {
-		return themed(line, focus, surface, false)
+		return theme.Render(line, theme.Focus, surface, false)
 	}
 	// Both layouts reserve the first cell for the focus marker.
-	return themed(ansi.Cut(line, 0, 1), focus, surface, false) + themed(ansi.Cut(line, 1, width), text, surface, false)
+	return theme.Render(ansi.Cut(line, 0, 1), theme.Focus, surface, false) + theme.Render(ansi.Cut(line, 1, width), theme.Foreground, surface, false)
 }
 
-func (m *Model) connectionsBody(width int) (string, []hitRegion) {
+func (m *Model) connectionsBody(width int) (string, []layout.Region) {
 	var lines []string
-	var hits []hitRegion
+	var hits []layout.Region
 	addText := func(s, color string) {
-		lines = append(lines, strings.Split(wrapText(themed(clean(s), color, bg, false), max(1, width)), "\n")...)
+		lines = append(lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(s), color, theme.Background, false), max(1, width)), "\n")...)
 	}
 	if m.dashboardOptions().BodyTopRows == 0 {
 		bar := m.connectionsToolbar(width, m.connectionToolbarRows(width))
-		lines, hits = bar.lines, bar.targets
+		lines, hits = bar.Lines, bar.Targets
 	}
 	list := m.filteredConnections()
 	if len(list) == 0 {
 		body := m.emptyState(width, max(2, dashboardGeometry(m.dashboardOptions()).height-len(lines)), m.connectionsEmptyState())
-		for _, target := range body.targets {
+		for _, target := range body.Targets {
 			target.Y += len(lines)
 			hits = append(hits, target)
 		}
-		lines = append(lines, body.lines...)
+		lines = append(lines, body.Lines...)
 		return strings.Join(lines, "\n"), hits
 	}
 	for _, diagnostic := range []struct {
@@ -261,7 +265,7 @@ func (m *Model) connectionsBody(width int) (string, []hitRegion) {
 		err     error
 	}{{m.runtime.snapshot.Error, m.runtime.snapshot.Diagnostic}, {m.runtime.snapshot.ConnectionsError, m.runtime.snapshot.ConnectionsDiagnostic}} {
 		if !m.connections.closedView && diagnostic.message != "" {
-			addText(m.locale.Diagnostic(diagnostic.message, diagnostic.err), errorColor)
+			addText(m.locale.Diagnostic(diagnostic.message, diagnostic.err), theme.Error)
 		}
 	}
 	// Keep logical rows and hit regions for the dashboard's shared navigation,
@@ -277,7 +281,7 @@ func (m *Model) connectionsBody(width int) (string, []hitRegion) {
 	end := min(len(list), max(first, (start+height-prefix+rowHeight-1)/rowHeight))
 	var tableRows []string
 	if width >= connectionTableMinWidth && end > first {
-		tableRows = m.connectionTable(list[first:end], width).lines[1:]
+		tableRows = m.connectionTable(list[first:end], width).Lines[1:]
 	}
 	for i, c := range list {
 		row := len(lines)
@@ -288,23 +292,23 @@ func (m *Model) connectionsBody(width int) (string, []hitRegion) {
 		} else {
 			lines = append(lines, m.compactConnectionRows(c, width)...)
 		}
-		hits = append(hits, hitRegion{ID: "connection." + m.connectionRowKey(c), Y: row, W: width, H: len(lines) - row})
+		hits = append(hits, layout.Region{ID: "connection." + m.connectionRowKey(c), Y: row, W: width, H: len(lines) - row})
 	}
 	return strings.Join(lines, "\n"), hits
 }
 
-func (m *Model) connectionsEmptyState() emptyStateOptions {
-	state := emptyStateOptions{Title: m.tr("connections.empty")}
+func (m *Model) connectionsEmptyState() components.EmptyStateOptions {
+	state := components.EmptyStateOptions{Title: m.tr("connections.empty")}
 	if m.connections.closedView {
 		state.Title = m.tr("connections.closed_empty")
 	}
 	if strings.TrimSpace(m.connections.search.Value()) != "" {
 		if _, err := m.connectionMatcher(); err != nil {
-			return emptyStateOptions{Title: m.tr("connections.invalid_regex"), Error: true,
+			return components.EmptyStateOptions{Title: m.tr("connections.invalid_regex"), Error: true,
 				ActionID: "conn.reset-filter", ActionLabel: m.tr("empty.clear_filters")}
 		}
 		if total, _ := m.connectionTotalCount(); total > 0 {
-			state = emptyStateOptions{Title: m.tr("connections.no_matches"),
+			state = components.EmptyStateOptions{Title: m.tr("connections.no_matches"),
 				ActionID: "conn.reset-filter", ActionLabel: m.tr("empty.clear_filters")}
 		}
 	}
@@ -312,7 +316,7 @@ func (m *Model) connectionsEmptyState() emptyStateOptions {
 		return state
 	}
 	if m.coreListIdle() {
-		return emptyStateOptions{Title: m.tr("connections.core_idle")}
+		return components.EmptyStateOptions{Title: m.tr("connections.core_idle")}
 	}
 	if core, ok := m.coreEmptyState(); ok {
 		if core.Error {
@@ -328,7 +332,7 @@ func (m *Model) connectionsEmptyState() emptyStateOptions {
 		err     error
 	}{{m.runtime.snapshot.Error, m.runtime.snapshot.Diagnostic}, {m.runtime.snapshot.ConnectionsError, m.runtime.snapshot.ConnectionsDiagnostic}} {
 		if diagnostic.message != "" {
-			return emptyStateOptions{Title: m.tr("empty.read_failed"), Detail: m.locale.Diagnostic(diagnostic.message, diagnostic.err),
+			return components.EmptyStateOptions{Title: m.tr("empty.read_failed"), Detail: m.locale.Diagnostic(diagnostic.message, diagnostic.err),
 				ActionID: "conn.retry", ActionLabel: m.tr("empty.retry"), InlineAction: true, Error: true, Disabled: m.runtime.pending}
 		}
 	}

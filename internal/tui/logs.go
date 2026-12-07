@@ -5,8 +5,12 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -42,7 +46,7 @@ func newLogsState(locales ...i18n.Localizer) logsState {
 	if len(locales) > 0 {
 		locale = locales[0]
 	}
-	search := newSearchInput(locale.T("logs.placeholder"), 256, bg)
+	search := components.NewSearchInput(locale.T("logs.placeholder"), 256, theme.Background)
 	return logsState{search: search}
 }
 
@@ -53,8 +57,8 @@ func (s *logsState) appendEntries(entries []controller.LogEntry) {
 	for _, entry := range entries {
 		// The application owns secret redaction; sanitize terminal controls again
 		// at the display boundary. A faulty backend cannot grow the UI unbounded.
-		entry.Level = cellCrop(clean(entry.Level), 16)
-		message := clean(entry.Message)
+		entry.Level = layout.Crop(layout.Clean(entry.Level), 16)
+		message := layout.Clean(entry.Message)
 		if len(message) > 4096 {
 			message = string([]rune(message)[:min(1024, len([]rune(message)))]) + "…"
 		}

@@ -385,7 +385,7 @@ func TestOverviewFollowsGroupOrderAndSelection(t *testing.T) {
 		{"missing", "Media ▾ → media-node"},
 	} {
 		card := overviewModeCard(dashboardOptions{Snapshot: snapshot, SelectedGroup: tc.selected}, 80)
-		value := ansi.Strip(strings.Join(card.lines, "\n"))
+		value := ansi.Strip(strings.Join(card.Lines, "\n"))
 		if !strings.Contains(value, tc.want) {
 			t.Fatalf("selected %q: %s", tc.selected, value)
 		}

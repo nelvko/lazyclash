@@ -6,7 +6,11 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type coreNumberEditor struct {
@@ -84,26 +88,26 @@ func (m *Model) updateCoreNumber(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (e *coreNumberEditor) row(o dashboardOptions, label string, width int, surface string) dashboardBlock {
+func (e *coreNumberEditor) row(o dashboardOptions, label string, width int, surface string) layout.Block {
 	fieldWidth := min(15, width)
-	field := renderInputField(e.input, inputFieldOptions{ID: e.id, Width: fieldWidth, Surface: surface, Compact: true, Focused: true, Invalid: e.invalid})
-	var b dashboardBlock
-	lines := strings.Split(wrapText(label, width), "\n")
+	field := components.InputField(e.input, components.InputFieldOptions{ID: e.id, Width: fieldWidth, Surface: surface, Compact: true, Focused: true, Invalid: e.invalid})
+	var b layout.Block
+	lines := strings.Split(layout.Wrap(label, width), "\n")
 	for _, line := range lines {
-		b.lines = append(b.lines, themed(line, text, surface, o.Dim))
+		b.Lines = append(b.Lines, theme.Render(line, theme.Foreground, surface, o.Dim))
 	}
-	last := len(b.lines) - 1
-	gap := width - fieldWidth - ansi.StringWidth(b.lines[last])
+	last := len(b.Lines) - 1
+	gap := width - fieldWidth - ansi.StringWidth(b.Lines[last])
 	if gap < 1 {
-		b.blank()
+		b.Blank()
 		last++
 		gap = width - fieldWidth
 	}
-	b.lines[last] += themed(strings.Repeat(" ", gap), text, surface, o.Dim) + field.lines[0]
-	for _, hit := range field.targets {
+	b.Lines[last] += theme.Render(strings.Repeat(" ", gap), theme.Foreground, surface, o.Dim) + field.Lines[0]
+	for _, hit := range field.Targets {
 		hit.X += width - fieldWidth
 		hit.Y += last
-		b.targets = append(b.targets, hit)
+		b.Targets = append(b.Targets, hit)
 	}
 	return b
 }

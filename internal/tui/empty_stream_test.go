@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -377,7 +378,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 					g := dashboardGeometry(o)
 					bar := m.connectionsToolbar(g.width, m.connectionToolbarRows(g.width))
 					body, _ := m.connectionsBody(g.width)
-					if !strings.HasPrefix(body, strings.Join(bar.lines, "\n")) {
+					if !strings.HasPrefix(body, strings.Join(bar.Lines, "\n")) {
 						t.Fatal("making room for an empty state truncated the toolbar")
 					}
 					state := m.connectionsEmptyState()

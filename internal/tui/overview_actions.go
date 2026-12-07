@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 type overviewState struct {
@@ -34,7 +36,7 @@ func runtimeStopIssue(s app.Snapshot, locales ...i18n.Localizer) string {
 	}
 	capability := s.Capabilities.Runtime
 	if s.Service.State == "unsupported" || !capability.Supported && (s.Capabilities.Scope != "" || capability.Reason != "") {
-		if reason := clean(capability.Reason); reason != "" {
+		if reason := layout.Clean(capability.Reason); reason != "" {
 			return locale.Detail(reason)
 		}
 		return locale.T("runtime.management_unavailable")
@@ -51,7 +53,7 @@ func runtimeControlIssue(s app.Snapshot, locales ...i18n.Localizer) string {
 		return issue
 	}
 	if s.ServiceError != "" {
-		return clean(locale.Diagnostic(s.ServiceError, s.ServiceDiagnostic))
+		return layout.Clean(locale.Diagnostic(s.ServiceError, s.ServiceDiagnostic))
 	}
 	switch s.Service.State {
 	case "activating", "deactivating", "reloading":
@@ -117,7 +119,7 @@ func (m *Model) overviewAction(id string) (bool, tea.Cmd) {
 		return true, m.openProfileLibrary()
 	case overviewReapplyMode:
 		control, _ := m.navigationOptions().overviewModeControl()
-		if !m.pageSelectionMenuAvailable("overview") || !control.enabled(id) {
+		if !m.pageSelectionMenuAvailable("overview") || !control.Enabled(id) {
 			return true, nil
 		}
 		return true, m.begin(m.tr("model.applying_mode"), m.tr("model.mode_reapplied"), m.backend.ReapplySavedMode,

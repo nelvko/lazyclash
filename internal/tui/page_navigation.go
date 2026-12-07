@@ -8,6 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type pageViewState struct {
@@ -106,7 +110,7 @@ func (m *Model) navigationOptions() dashboardOptions {
 
 // Keyboard targets include controls outside the visible viewport. Mouse targets
 // remain clipped by renderDashboard and never include the logical containers.
-func (m *Model) contentTargets() []hitRegion {
+func (m *Model) contentTargets() []layout.Region {
 	o := m.navigationOptions()
 	width := dashboardBodyWidth(o)
 	switch m.page {
@@ -116,7 +120,7 @@ func (m *Model) contentTargets() []hitRegion {
 			return targets
 		}
 		body := overviewLayout(o, width)
-		return body.overviewFocusRegions()
+		return overviewFocusRegions(body.cards, body.Targets)
 	case "settings":
 		_, targets := settingsContent(o, width)
 		return o.settingsKeyboardTargets(targets)
@@ -132,13 +136,13 @@ func (m *Model) contentTargets() []hitRegion {
 	}
 }
 
-func (m *Model) fixedContentTargets() []hitRegion {
+func (m *Model) fixedContentTargets() []layout.Region {
 	o := m.dashboardOptions()
 	if o.BodyTopRows == 0 {
 		return nil
 	}
 	g := dashboardGeometry(o)
-	var b dashboardBlock
+	var b layout.Block
 	if m.page == "proxies" {
 		b = m.proxiesFixedToolbar(o)
 	} else {
@@ -150,11 +154,11 @@ func (m *Model) fixedContentTargets() []hitRegion {
 	if m.page == "logs" {
 		b = m.logsToolbar(g.width, o.BodyTopRows)
 	}
-	for i := range b.targets {
-		b.targets[i].X += g.x
-		b.targets[i].Y += g.contentY
+	for i := range b.Targets {
+		b.Targets[i].X += g.x
+		b.Targets[i].Y += g.contentY
 	}
-	return b.targets
+	return b.Targets
 }
 
 func (m *Model) restoredContentFocus(state pageViewState) string {
@@ -369,7 +373,7 @@ func (m *Model) segmentNavigation(key string) bool {
 	default:
 		return false
 	}
-	var control SegmentedControl
+	var control components.SegmentedControl
 	switch {
 	case m.page == "overview" && (strings.HasPrefix(m.focus, "mode.") || m.focus == overviewReapplyMode):
 		control, _ = m.navigationOptions().overviewModeControl()
@@ -380,12 +384,12 @@ func (m *Model) segmentNavigation(key string) bool {
 	default:
 		return false
 	}
-	next := control.nextFocus(step)
+	next := control.NextFocus(step)
 	if next == "" {
 		return false
 	}
 	m.focus, m.hover = next, ""
-	if !slices.ContainsFunc(m.targets, func(hit hitRegion) bool { return hit.ID == next }) {
+	if !slices.ContainsFunc(m.targets, func(hit layout.Region) bool { return hit.ID == next }) {
 		m.revealContentFocus()
 	}
 	return true
@@ -457,8 +461,8 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 }
 
 // Keyboard navigation visits the open pane once. Left and Right switch panes from that stop.
-func (o dashboardOptions) settingsKeyboardTargets(targets []hitRegion) []hitRegion {
-	return slices.DeleteFunc(targets, func(hit hitRegion) bool {
+func (o dashboardOptions) settingsKeyboardTargets(targets []layout.Region) []layout.Region {
+	return slices.DeleteFunc(targets, func(hit layout.Region) bool {
 		return strings.HasPrefix(hit.ID, "settings.tab.") && hit.ID != coreSettingsTabs[o.settingsTab]
 	})
 }
@@ -486,14 +490,14 @@ func (m *Model) settingsDirectionKey(key string) bool {
 	if dx != 0 && leftWidth == width {
 		return false
 	}
-	columns := [...][]hitRegion{o.settingsKeyboardTargets(left.targets), o.settingsKeyboardTargets(right.targets)}
+	columns := [...][]layout.Region{o.settingsKeyboardTargets(left.Targets), o.settingsKeyboardTargets(right.Targets)}
 	origins := columns
 	if dx != 0 && o.Busy {
 		// A save can temporarily disable the focused control. Locate its row
 		// in the idle layout, while keeping destinations limited to enabled controls.
 		o.Busy = false
 		left, right, _ := settingsColumns(o, width)
-		origins = [2][]hitRegion{o.settingsKeyboardTargets(left.targets), o.settingsKeyboardTargets(right.targets)}
+		origins = [2][]layout.Region{o.settingsKeyboardTargets(left.Targets), o.settingsKeyboardTargets(right.Targets)}
 	}
 	for c, column := range origins {
 		for i, target := range column {
@@ -522,7 +526,7 @@ func (m *Model) settingsDirectionKey(key string) bool {
 	return false
 }
 
-func nearestSettingsRow(source hitRegion, candidates []hitRegion) hitRegion {
+func nearestSettingsRow(source layout.Region, candidates []layout.Region) layout.Region {
 	nearest, bestDistance := source, 0
 	for i, target := range candidates {
 		// Overlapping rows have distance zero. Visual order breaks ties upwards.
@@ -534,7 +538,7 @@ func nearestSettingsRow(source hitRegion, candidates []hitRegion) hitRegion {
 	return nearest
 }
 
-func overviewCardRegionsFromModel(m Model) []hitRegion {
+func overviewCardRegionsFromModel(m Model) []layout.Region {
 	if m.inlineInstallVisible() {
 		return nil
 	}
@@ -580,7 +584,7 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 		rows := strings.Split(m.screen, "\n")
 		x := g.x - 1
 		if !covered(x, g.y) {
-			putRows(rows, x, g.y, themed("›", focus, bg, false), m.width)
+			layout.PutRows(rows, x, g.y, theme.Render("›", theme.Focus, theme.Background, false), m.width)
 		}
 		m.screen = strings.Join(rows, "\n")
 		return
@@ -601,7 +605,7 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 				offset++
 			}
 			part := ansi.Cut(value, start, offset)
-			putRows(rows, x+start, y, themed(part, focus, panel, false), m.width)
+			layout.PutRows(rows, x+start, y, theme.Render(part, theme.Focus, theme.Panel, false), m.width)
 		}
 	}
 	for _, card := range overviewCardRegionsFromModel(*m) {
@@ -694,7 +698,7 @@ func (m *Model) repairPageFocus() {
 		return
 	}
 	// The focused object was removed; prefer the nearest surviving list item.
-	list := []hitRegion{}
+	list := []layout.Region{}
 	for _, target := range m.contentTargets() {
 		if listTarget(target.ID) {
 			list = append(list, target)

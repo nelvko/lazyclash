@@ -9,7 +9,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func searchFieldModel(t *testing.T, page string, width, height int) (Model, string) {
@@ -205,7 +208,7 @@ func TestSearchFieldFixedControlsAlignWithFrame(t *testing.T) {
 						t.Fatalf("table sort should be below search and compact sort above: field=%+v control=%+v", field, control)
 					}
 				} else if page == "logs" {
-					if field.InputWidth != inputFieldTextWidth(field.W, searchControlWidth(m.logSearchButtons()), true) {
+					if field.InputWidth != components.InputFieldTextWidth(field.W, components.SearchControlWidth(m.logSearchButtons()), true) {
 						t.Fatalf("logs input width does not match its search options: %+v", field)
 					}
 					if control.Y == field.Y+1 {
@@ -254,15 +257,15 @@ func TestSearchFieldLogOptionsKeepGeometryAcrossChoices(t *testing.T) {
 			for level := range 4 {
 				m.logs.level = level
 				bar := m.logFilterBar(width)
-				if len(bar.lines) != len(baseline.lines) || len(bar.targets) != len(baseline.targets) {
+				if len(bar.Lines) != len(baseline.Lines) || len(bar.Targets) != len(baseline.Targets) {
 					t.Fatalf("%s width=%d level=%d changed toolbar layout", language, width, level)
 				}
-				for i, target := range bar.targets {
-					if target != baseline.targets[i] {
-						t.Fatalf("%s width=%d level=%d moved %s: got %+v; want %+v", language, width, level, target.ID, target, baseline.targets[i])
+				for i, target := range bar.Targets {
+					if target != baseline.Targets[i] {
+						t.Fatalf("%s width=%d level=%d moved %s: got %+v; want %+v", language, width, level, target.ID, target, baseline.Targets[i])
 					}
 				}
-				for _, line := range bar.lines {
+				for _, line := range bar.Lines {
 					if ansi.StringWidth(line) > width {
 						t.Fatalf("%s width=%d level=%d overflowed the toolbar", language, width, level)
 					}
@@ -282,20 +285,20 @@ func TestSearchFieldOutlineKeepsSurfaceAndPlaceholderReadable(t *testing.T) {
 	input.Focus()
 	m.focus = id
 	focused := m.searchField(id, "筛选条件", input, 40, false)
-	for _, field := range []dashboardBlock{blurred, focused} {
-		if len(field.lines) != 3 || ansi.Strip(field.lines[0]) != "╭"+strings.Repeat("─", 38)+"╮" || ansi.Strip(field.lines[2]) != "╰"+strings.Repeat("─", 38)+"╯" {
+	for _, field := range []layout.Block{blurred, focused} {
+		if len(field.Lines) != 3 || ansi.Strip(field.Lines[0]) != "╭"+strings.Repeat("─", 38)+"╮" || ansi.Strip(field.Lines[2]) != "╰"+strings.Repeat("─", 38)+"╯" {
 			t.Fatal("search field lost its rounded outline")
 		}
-		if !strings.HasPrefix(ansi.Strip(field.lines[1]), "│ 筛选条件") || strings.Contains(strings.Join(field.lines, ""), "\x00") {
+		if !strings.HasPrefix(ansi.Strip(field.Lines[1]), "│ 筛选条件") || strings.Contains(strings.Join(field.Lines, ""), "\x00") {
 			t.Fatal("search prompt or virtual cursor covered the placeholder")
 		}
 	}
-	if blurred.lines[0] == focused.lines[0] {
+	if blurred.Lines[0] == focused.Lines[0] {
 		t.Fatal("focus did not distinguish the input outline")
 	}
 	m.noColor = true
 	plain := m.searchField(id, "筛选条件", input, 40, false)
-	if !strings.HasPrefix(ansi.Strip(plain.lines[0]), "╭") || !strings.Contains(ansi.Strip(plain.lines[1]), "筛选条件") {
+	if !strings.HasPrefix(ansi.Strip(plain.Lines[0]), "╭") || !strings.Contains(ansi.Strip(plain.Lines[1]), "筛选条件") {
 		t.Fatal("uncolored input lost its boundary or readable placeholder")
 	}
 }

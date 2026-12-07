@@ -6,7 +6,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func settingsTooltipModel() Model {
@@ -23,13 +25,13 @@ func TestFooterShortcutAppearsInSettingTooltipOnly(t *testing.T) {
 		m := settingsTooltipModel()
 		m.locale, m.settings.tab, m.focus = i18n.New(language), accessTab, "key-hints.toggle"
 		m.layout()
-		icon := findTarget(t, m, tooltipPrefix+m.focus)
+		icon := findTarget(t, m, layout.TooltipPrefix+m.focus)
 		row := ansi.Strip(strings.Split(m.screen, "\n")[icon.Y])
 		if !strings.Contains(row, m.tr("dashboard.interface.keyHints")+" "+tooltipIcon) || strings.Contains(row, "Ctrl+T") {
 			t.Fatalf("unexpected footer setting label: %q", row)
 		}
 		m, _ = update(m, key("?"))
-		if m.tooltip.open != icon.ID || !strings.Contains(icon.tip.text, "Ctrl+T") {
+		if m.tooltip.open != icon.ID || !strings.Contains(icon.Tooltip.Text, "Ctrl+T") {
 			t.Fatal("the settings tooltip should explain the shortcut")
 		}
 		body := dashboardGeometry(m.dashboardOptions())
@@ -56,11 +58,11 @@ func TestTooltipKeyboardNavigationAndOverlays(t *testing.T) {
 		}
 	}
 	for _, target := range m.focusTargets() {
-		if target.tip.text != "" {
+		if target.Tooltip.Text != "" {
 			t.Fatalf("icon %s became a keyboard stop", target.ID)
 		}
 	}
-	icon := findTarget(t, m, tooltipPrefix+owner)
+	icon := findTarget(t, m, layout.TooltipPrefix+owner)
 	m, _ = click(m, icon)
 	if m.focus != owner || m.busy {
 		t.Fatal("clicking the icon activated a control")
@@ -114,7 +116,7 @@ func TestTooltipRevealsFocusedSettingAfterScrolling(t *testing.T) {
 	for m.scroll > 0 {
 		m, _ = update(m, tea.MouseWheelMsg{X: 30, Y: 6, Button: tea.MouseWheelUp})
 	}
-	if m.tooltip.offscreen.tip.owner != m.focus {
+	if m.tooltip.offscreen.Tooltip.Owner != m.focus {
 		t.Fatal("expected to have scrolled the focused control out of view")
 	}
 	m, _ = update(m, special(tea.KeyF1))
@@ -127,14 +129,14 @@ func TestTooltipReadOnlyIconDoesNotActivateTheSetting(t *testing.T) {
 	m := settingsTooltipModel()
 	m.snapshotStale, m.focus = true, coreSettingsTabs[networkTab]
 	m.layout()
-	icon := findTarget(t, m, tooltipPrefix+"settings.unifiedDelay")
+	icon := findTarget(t, m, layout.TooltipPrefix+"settings.unifiedDelay")
 	before := strings.Split(m.screen, "\n")[icon.Y]
 	m, _ = update(m, tea.MouseMotionMsg{X: icon.X, Y: icon.Y})
 	if m.tooltip.open != "" || strings.Split(m.screen, "\n")[icon.Y] != before {
 		t.Fatal("hover changed the read-only row before the tooltip delay elapsed")
 	}
 	m, _ = update(m, m.tooltip.generation)
-	if m.tooltip.open != icon.ID || hasAction(m.focusTargets(), icon.ID) || hasAction(m.targets, icon.tip.owner) {
+	if m.tooltip.open != icon.ID || hasAction(m.focusTargets(), icon.ID) || hasAction(m.targets, icon.Tooltip.Owner) {
 		t.Fatal("a retained read-only setting should still offer hover information")
 	}
 }

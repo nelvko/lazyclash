@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func (m *Model) openNetwork() {
@@ -303,7 +304,7 @@ func (m *Model) handleNetworkResult(v networkMsg) tea.Cmd {
 	w.testPending--
 	status := checkState{Status: checkPassed}
 	if v.err != nil {
-		status = checkState{Status: checkFailed, Detail: clean(m.localizeError(v.err))}
+		status = checkState{Status: checkFailed, Detail: layout.Clean(m.localizeError(v.err))}
 	}
 	var cmd tea.Cmd
 	if v.kind == "version" {

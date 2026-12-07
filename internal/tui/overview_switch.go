@@ -4,10 +4,12 @@ import (
 	"context"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
-func (o dashboardOptions) overviewSwitch(id string) (Switch, bool) {
+func (o dashboardOptions) overviewSwitch(id string) (components.Switch, bool) {
 	switch id {
 	case "core.toggle":
 		control, _ := o.coreStatus()
@@ -19,7 +21,7 @@ func (o dashboardOptions) overviewSwitch(id string) (Switch, bool) {
 	case "tun.toggle":
 		return o.tunSwitch(), true
 	default:
-		return Switch{}, false
+		return components.Switch{}, false
 	}
 }
 

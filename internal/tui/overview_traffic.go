@@ -6,9 +6,12 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func overviewTrafficCard(o dashboardOptions, width int) dashboardBlock {
+func overviewTrafficCard(o dashboardOptions, width int) cardBlock {
 	tr := o.Locale.T
 	s := o.Runtime
 	inner := overviewInnerWidth(width)
@@ -22,7 +25,7 @@ func overviewTrafficCard(o dashboardOptions, width int) dashboardBlock {
 	_, coreState := o.coreStatus()
 	stopped := coreState == "OFF"
 	if stopped {
-		title += themed("  "+tr("dashboard.status.stopped"), muted, panel, o.Dim)
+		title += theme.Render("  "+tr("dashboard.status.stopped"), theme.Muted, theme.Panel, o.Dim)
 	}
 	chart := overviewTrafficChart(o, inner, plotHeight)
 	heading := overviewTrafficHeading(o, inner, title, strings.Contains(chart[plotHeight], trafficChartGapMark))
@@ -38,7 +41,7 @@ func overviewTrafficCard(o dashboardOptions, width int) dashboardBlock {
 	partial := (s.Traffic != nil || s.Connections != nil || s.Memory != nil) && (s.Traffic == nil || s.Connections == nil || s.Memory == nil)
 	if !ready && !starting || ready && partial {
 		status := runtimeStatus(s, o.RuntimeReceived, o.RuntimePending, o.Snapshot.Installed, o.Locale)
-		lines = append(lines, themed(status, muted, panel, o.Dim))
+		lines = append(lines, theme.Render(status, theme.Muted, theme.Panel, o.Dim))
 	}
 	lines = append(lines, chart...)
 	lines = append(lines, "")
@@ -48,21 +51,21 @@ func overviewTrafficCard(o dashboardOptions, width int) dashboardBlock {
 		lines = append(lines, overviewTrafficLegend(o))
 	}
 	if !showMetrics && (!o.Snapshot.Installed || s.State == "stopped" || s.State == "uninstalled") {
-		lines = append(lines, themed(tr("dashboard.traffic.startHint"), muted, panel, o.Dim))
+		lines = append(lines, theme.Render(tr("dashboard.traffic.startHint"), theme.Muted, theme.Panel, o.Dim))
 	}
 	for _, issue := range []struct {
 		text  string
 		cause error
 	}{{s.Error, s.Diagnostic}, {s.ConnectionsError, s.ConnectionsDiagnostic}, {s.TrafficError, s.TrafficDiagnostic}, {s.MemoryError, s.MemoryDiagnostic}} {
 		if issue.text != "" {
-			lines = append(lines, themed(clean(o.Locale.Diagnostic(issue.text, issue.cause)), errorColor, panel, o.Dim))
+			lines = append(lines, theme.Render(layout.Clean(o.Locale.Diagnostic(issue.text, issue.cause)), theme.Error, theme.Panel, o.Dim))
 			break
 		}
 	}
 	return overviewPanel(o, width, heading, overviewTextBlock(lines, inner), nil)
 }
 
-func overviewTrafficHeading(o dashboardOptions, inner int, title string, hasGap bool) dashboardBlock {
+func overviewTrafficHeading(o dashboardOptions, inner int, title string, hasGap bool) layout.Block {
 	window := o.Locale.T("dashboard.overview.historyWindow")
 	if hasGap {
 		withKey := trafficChartGapMark + " " + o.Locale.T("dashboard.overview.trafficGap") + "   " + window
@@ -70,7 +73,7 @@ func overviewTrafficHeading(o dashboardOptions, inner int, title string, hasGap 
 			window = withKey
 		}
 	}
-	stamp := themed(window, muted, panel, o.Dim)
+	stamp := theme.Render(window, theme.Muted, theme.Panel, o.Dim)
 	if ansi.StringWidth(window) > inner {
 		return overviewTextBlock([]string{title, stamp}, inner)
 	}
@@ -78,8 +81,8 @@ func overviewTrafficHeading(o dashboardOptions, inner int, title string, hasGap 
 }
 
 func overviewTrafficLegend(o dashboardOptions) string {
-	return themed(o.Locale.T("dashboard.overview.upload"), trafficUploadColor, panel, o.Dim) + "   " +
-		themed(o.Locale.T("dashboard.overview.download"), trafficDownloadColor, panel, o.Dim)
+	return theme.Render(o.Locale.T("dashboard.overview.upload"), theme.TrafficUploadColor, theme.Panel, o.Dim) + "   " +
+		theme.Render(o.Locale.T("dashboard.overview.download"), theme.TrafficDownloadColor, theme.Panel, o.Dim)
 }
 
 func overviewTrafficReadings(o dashboardOptions, ready bool, width int) []string {
@@ -100,9 +103,9 @@ func overviewTrafficReadings(o dashboardOptions, ready bool, width int) []string
 		label, value, color, detail, detailValue string
 		reservedValueWidth                       int
 	}{
-		{tr("dashboard.overview.upload"), up, trafficUploadColor, tr("dashboard.overview.totalUpload"), totalUp, len("1024.0 KiB/s")},
-		{tr("dashboard.overview.download"), down, trafficDownloadColor, tr("dashboard.overview.totalDownload"), totalDown, len("1024.0 KiB/s")},
-		{tr("dashboard.field.connections"), connections, muted, tr("dashboard.field.coreMemory"), memory, len("1024.0 MiB")},
+		{tr("dashboard.overview.upload"), up, theme.TrafficUploadColor, tr("dashboard.overview.totalUpload"), totalUp, len("1024.0 KiB/s")},
+		{tr("dashboard.overview.download"), down, theme.TrafficDownloadColor, tr("dashboard.overview.totalDownload"), totalDown, len("1024.0 KiB/s")},
+		{tr("dashboard.field.connections"), connections, theme.Muted, tr("dashboard.field.coreMemory"), memory, len("1024.0 MiB")},
 	}
 
 	// Reserve space for typical rate and total units so a new sample does not
@@ -117,21 +120,21 @@ func overviewTrafficReadings(o dashboardOptions, ready bool, width int) []string
 	cellWidth := (width - 2*(columns-1)) / columns
 	pair := func(label, value string, labelWidth int) []string {
 		if ansi.StringWidth(label)+2+ansi.StringWidth(value) <= cellWidth {
-			return []string{cellPad(label, min(labelWidth, cellWidth-2-ansi.StringWidth(value))) + "  " + value}
+			return []string{layout.Pad(label, min(labelWidth, cellWidth-2-ansi.StringWidth(value))) + "  " + value}
 		}
-		return append(strings.Split(wrapText(label, cellWidth), "\n"), strings.Split(wrapText(value, cellWidth), "\n")...)
+		return append(strings.Split(layout.Wrap(label, cellWidth), "\n"), strings.Split(layout.Wrap(value, cellWidth), "\n")...)
 	}
 	var rows []string
 	for start := 0; start < len(groups); start += columns {
 		var cells [][]string
 		for _, g := range groups[start:min(start+columns, len(groups))] {
-			current := themed(lipgloss.NewStyle().Bold(true).Render(g.value), text, panel, o.Dim)
+			current := theme.Render(lipgloss.NewStyle().Bold(true).Render(g.value), theme.Foreground, theme.Panel, o.Dim)
 			labelWidth := max(ansi.StringWidth(g.label), ansi.StringWidth(g.detail))
-			cell := pair(themed(g.label, g.color, panel, o.Dim), current, labelWidth)
+			cell := pair(theme.Render(g.label, g.color, theme.Panel, o.Dim), current, labelWidth)
 			if columns == len(groups) && o.Height >= 24 {
 				cell = append(cell, "")
 			}
-			cell = append(cell, pair(themed(g.detail, muted, panel, o.Dim), themed(g.detailValue, muted, panel, o.Dim), labelWidth)...)
+			cell = append(cell, pair(theme.Render(g.detail, theme.Muted, theme.Panel, o.Dim), theme.Render(g.detailValue, theme.Muted, theme.Panel, o.Dim), labelWidth)...)
 			cells = append(cells, cell)
 		}
 		if start > 0 {
@@ -140,7 +143,7 @@ func overviewTrafficReadings(o dashboardOptions, ready bool, width int) []string
 				rows = append(rows, "")
 			}
 		}
-		rows = append(rows, overviewFieldRow(cells, cellWidth, themed("  ", text, panel, o.Dim))...)
+		rows = append(rows, overviewFieldRow(cells, cellWidth, theme.Render("  ", theme.Foreground, theme.Panel, o.Dim))...)
 	}
 	return rows
 }

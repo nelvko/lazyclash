@@ -2,12 +2,15 @@ package tui
 
 import (
 	"fmt"
-	"github.com/nelvko/lazyclash/internal/app"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/app"
+
 	"github.com/charmbracelet/colorprofile"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestProxyWindowMatchesFullBody(t *testing.T) {
@@ -109,14 +112,14 @@ func TestProxyKeyboardTargetsMatchMouseGeometry(t *testing.T) {
 				t.Run(phase, func(t *testing.T) {
 					_, all := m.proxiesBody(g.width)
 					seen := make(map[string]bool)
-					var want []hitRegion
+					var want []layout.Region
 					for _, target := range all {
 						if !seen[target.ID] && !strings.HasPrefix(target.ID, "proxies.reference.") {
 							seen[target.ID] = true
 							want = append(want, target)
 						}
 					}
-					var got []hitRegion
+					var got []layout.Region
 					clear(seen)
 					for _, target := range m.proxyTargets(g.width, false) {
 						if !seen[target.ID] {

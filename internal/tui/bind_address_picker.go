@@ -4,8 +4,11 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -126,10 +129,10 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 	top := len(d.lines)
 	frame := dropdownFrameColor(m.markDropdownFocus())
 	d.lines = append(d.lines, menuEdge(d.width, true, menu.offset > 0, frame))
-	edge := themed("│", frame, raised, false)
+	edge := theme.Render("│", frame, theme.Raised, false)
 	for i := menu.offset; i < end; i++ {
 		item := menu.items[i]
-		d.targets = append(d.targets, hitRegion{ID: bindOptionPrefix + item.ID, Y: len(d.lines), W: d.width, H: len(labels[i])})
+		d.targets = append(d.targets, layout.Region{ID: bindOptionPrefix + item.ID, Y: len(d.lines), W: d.width, H: len(labels[i])})
 		for line, label := range labels[i] {
 			item.Label = label
 			row := (dropdown{ShowCursor: true}).row(item, d.width-2, i == menu.selected, d.plain, line)
@@ -140,7 +143,7 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 		}
 	}
 	d.lines = append(d.lines, menuEdge(d.width, false, end < len(menu.items), frame))
-	d.optionList = hitRegion{Y: top, W: d.width, H: len(d.lines) - top}
+	d.optionList = layout.Region{Y: top, W: d.width, H: len(d.lines) - top}
 }
 
 // Scroll by whole options, counting wrapped lines against the available height.

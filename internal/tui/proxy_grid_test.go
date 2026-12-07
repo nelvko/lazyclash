@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestProxyGridUsesMinimumCardWidth(t *testing.T) {
@@ -60,8 +62,8 @@ func TestProxyGridKeepsUnicodeCardsInsideTheirSlots(t *testing.T) {
 			bodyWidth := dashboardBodyWidth(m.dashboardOptions())
 			grid := m.proxyGrid(bodyWidth)
 			body := m.proxyGroupBody(0, bodyWidth)
-			assertRegions(t, body.targets, bodyWidth, len(body.lines))
-			for _, line := range body.lines {
+			assertRegions(t, body.Targets, bodyWidth, len(body.Lines))
+			for _, line := range body.Lines {
 				if ansi.StringWidth(line) > bodyWidth {
 					t.Fatalf("Unicode text overflowed the grid: %q", ansi.Strip(line))
 				}
@@ -72,10 +74,10 @@ func TestProxyGridKeepsUnicodeCardsInsideTheirSlots(t *testing.T) {
 			}
 			for i := range names {
 				card := m.proxyNode(0, i, grid.cardWidth)
-				if len(card.lines) != cardRows {
-					t.Fatalf("node card occupies %d rows, want %d", len(card.lines), cardRows)
+				if len(card.Lines) != cardRows {
+					t.Fatalf("node card occupies %d rows, want %d", len(card.Lines), cardRows)
 				}
-				for _, line := range card.lines {
+				for _, line := range card.Lines {
 					if ansi.StringWidth(line) != grid.cardWidth {
 						t.Fatalf("Unicode card changed its slot width: %q", ansi.Strip(line))
 					}
@@ -84,10 +86,10 @@ func TestProxyGridKeepsUnicodeCardsInsideTheirSlots(t *testing.T) {
 				if i == 1 {
 					prefix = "▌ "
 				}
-				if !strings.Contains(ansi.Strip(card.lines[nameRow]), " 42   ") || !strings.HasPrefix(ansi.Strip(card.lines[nameRow+1]), prefix+"Shadowsocks") {
+				if !strings.Contains(ansi.Strip(card.Lines[nameRow]), " 42   ") || !strings.HasPrefix(ansi.Strip(card.Lines[nameRow+1]), prefix+"Shadowsocks") {
 					t.Fatal("node name displaced its delay or protocol")
 				}
-				if i >= 1 && i <= 4 && !strings.Contains(ansi.Strip(card.lines[nameRow]), "…") {
+				if i >= 1 && i <= 4 && !strings.Contains(ansi.Strip(card.Lines[nameRow]), "…") {
 					t.Fatal("long node name was not truncated within its name slot")
 				}
 			}
@@ -121,10 +123,10 @@ func TestProxyGridFitsItsCardEdgesToTerminalSizeAndColors(t *testing.T) {
 			body := m.proxyGroupBody(0, width)
 			rows := (len(m.snapshot.Groups[0].All) + grid.columns - 1) / grid.columns
 			stride := tc.cardRows + tc.gap
-			if got, want := len(body.lines), rows*stride-tc.gap; got != want {
+			if got, want := len(body.Lines), rows*stride-tc.gap; got != want {
 				t.Fatalf("%d rows of cards occupy %d lines, want %d", rows, got, want)
 			}
-			for y, line := range body.lines {
+			for y, line := range body.Lines {
 				plain := ansi.Strip(line)
 				position := y % stride
 				if tc.cardRows == 4 && position == 0 && !strings.Contains(plain, "▄") ||
@@ -136,7 +138,7 @@ func TestProxyGridFitsItsCardEdgesToTerminalSizeAndColors(t *testing.T) {
 					t.Fatalf("unexpected grid spacing at row %d: %q", y, plain)
 				}
 				if position == tc.cardRows {
-					for _, hit := range body.targets {
+					for _, hit := range body.Targets {
 						if hit.Y <= y && y < hit.Y+hit.H {
 							t.Fatalf("gap at row %d activates a card: %+v", y, hit)
 						}
@@ -152,10 +154,10 @@ func TestProxyCardsCenterBothTextRowsAndAlignTheSelectedRail(t *testing.T) {
 		name, surface, meta string
 		selected, hover     bool
 	}{
-		{"normal", gridCardBackground, muted, false, false},
-		{"hover", raised, proxyNodeEmphasizedMeta, false, true},
-		{"selected", proxyNodeSelectedBackground, proxyNodeEmphasizedMeta, true, false},
-		{"hover on selected", proxyNodeSelectedBackground, proxyNodeEmphasizedMeta, true, true},
+		{"normal", theme.GridCardBackground, theme.Muted, false, false},
+		{"hover", theme.Raised, theme.ProxyNodeEmphasizedMeta, false, true},
+		{"selected", theme.ProxyNodeSelectedBackground, theme.ProxyNodeEmphasizedMeta, true, false},
+		{"hover on selected", theme.ProxyNodeSelectedBackground, theme.ProxyNodeEmphasizedMeta, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := proxiesModel(t, 150, 40)
@@ -167,15 +169,15 @@ func TestProxyCardsCenterBothTextRowsAndAlignTheSelectedRail(t *testing.T) {
 			}
 			card := m.proxyNode(0, 1, 29)
 			screen := uv.NewScreenBuffer(29, 4)
-			uv.NewStyledString(strings.Join(card.lines, "\n")).Draw(screen, screen.Bounds())
+			uv.NewStyledString(strings.Join(card.Lines, "\n")).Draw(screen, screen.Bounds())
 			for _, pixel := range []struct {
 				x, y                          int
 				glyph, foreground, background string
 				attrs                         uint8
 			}{
-				{1, 0, "▄", tc.surface, bg, 0},
-				{2, 1, "H", text, tc.surface, uv.AttrBold}, {2, 2, "S", tc.meta, tc.surface, 0},
-				{1, 3, "▀", tc.surface, bg, 0},
+				{1, 0, "▄", tc.surface, theme.Background, 0},
+				{2, 1, "H", theme.Foreground, tc.surface, uv.AttrBold}, {2, 2, "S", tc.meta, tc.surface, 0},
+				{1, 3, "▀", tc.surface, theme.Background, 0},
 			} {
 				got := screen.CellAt(pixel.x, pixel.y)
 				want := uv.Style{Fg: lipgloss.Color(pixel.foreground), Bg: lipgloss.Color(pixel.background), Attrs: pixel.attrs}
@@ -193,9 +195,9 @@ func TestProxyCardsCenterBothTextRowsAndAlignTheSelectedRail(t *testing.T) {
 				return
 			}
 			for y, glyph := range []string{"▗", "▌", "▌", "▝"} {
-				fg, background := accent, bg
+				fg, background := theme.Accent, theme.Background
 				if glyph == "▌" {
-					fg, background = bg, accent // the accent fills the right half of the cell
+					fg, background = theme.Background, theme.Accent // the accent fills the right half of the cell
 				}
 				got := screen.CellAt(0, y)
 				if got.Content != glyph || !got.Style.Equal(&uv.Style{Fg: lipgloss.Color(fg), Bg: lipgloss.Color(background)}) {
@@ -212,7 +214,7 @@ func TestProxyNetworkDialogClearsCardEdgesWithoutReflow(t *testing.T) {
 	grid := m.proxyGrid(width)
 	total := m.total
 	before := m.proxyNode(0, 0, grid.cardWidth)
-	if len(before.lines) != 4 || !strings.Contains(m.screen, "▄") || !strings.Contains(m.screen, "▗") {
+	if len(before.Lines) != 4 || !strings.Contains(m.screen, "▄") || !strings.Contains(m.screen, "▗") {
 		t.Fatal("rich grid fixture lost its visible card edges")
 	}
 
@@ -222,11 +224,11 @@ func TestProxyNetworkDialogClearsCardEdgesWithoutReflow(t *testing.T) {
 	if !m.wizard.networkOpen || strings.ContainsAny(m.screen, "▄▀▗▝") {
 		t.Fatal("opening network settings left block glyphs in the backdrop")
 	}
-	if m.total != total || len(card.lines) != len(before.lines) || m.proxyGrid(width) != grid {
+	if m.total != total || len(card.Lines) != len(before.Lines) || m.proxyGrid(width) != grid {
 		t.Fatal("opening network settings changed the grid geometry")
 	}
 	for _, y := range []int{0, 3} {
-		if ansi.Strip(card.lines[y]) != strings.Repeat(" ", grid.cardWidth) {
+		if ansi.Strip(card.Lines[y]) != strings.Repeat(" ", grid.cardWidth) {
 			t.Fatalf("dimmed edge at row %d did not keep its blank cells", y)
 		}
 	}
@@ -250,7 +252,7 @@ func TestProxyGridResizeKeepsNodeIdentityAndRevealsItsNewRow(t *testing.T) {
 			}
 			g := dashboardGeometry(m.dashboardOptions())
 			hit := findTarget(t, m, m.focus)
-			cardHeight := len(m.proxyNode(0, 37, m.proxyGrid(g.width).cardWidth).lines)
+			cardHeight := len(m.proxyNode(0, 37, m.proxyGrid(g.width).cardWidth).Lines)
 			if hit.H != cardHeight || hit.Y < g.y || hit.Y+hit.H > g.y+g.height || m.scroll < 0 || m.scroll > max(0, m.total-g.height) {
 				t.Fatalf("resize failed to reveal the new card row: hit=%+v scroll=%d", hit, m.scroll)
 			}

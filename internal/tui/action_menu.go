@@ -6,7 +6,10 @@ import (
 	bubbleskey "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type menuItem struct {
@@ -26,9 +29,9 @@ type actionMenu struct {
 	items                []menuItem
 	selected, offset     int
 	x, y                 int
-	bounds               hitRegion
+	bounds               layout.Region
 	framed               bool
-	anchor               hitRegion
+	anchor               layout.Region
 	dropdown             *dropdown
 	detail               dropdownDetail
 	optionY, optionCount int
@@ -49,14 +52,14 @@ func (m *actionMenu) show(items []menuItem, x, y int) {
 }
 
 // setAnchor keeps a popup attached to its trigger after layout or resize.
-func (m *actionMenu) setAnchor(anchor hitRegion) {
+func (m *actionMenu) setAnchor(anchor layout.Region) {
 	m.anchor = anchor
 	m.x, m.y = anchor.X, anchor.Y+max(1, anchor.H)
 }
 
 func (m *actionMenu) dismiss() {
 	m.open = false
-	m.bounds = hitRegion{}
+	m.bounds = layout.Region{}
 }
 
 func (m *actionMenu) setItems(items []menuItem) {
@@ -211,9 +214,9 @@ func (m *actionMenu) mouse(msg tea.MouseMsg) menuResult {
 }
 
 func (item menuItem) label() string {
-	label := clean(item.Label)
+	label := layout.Clean(item.Label)
 	if item.DisabledReason != "" {
-		label += " · " + clean(item.DisabledReason)
+		label += " · " + layout.Clean(item.DisabledReason)
 	}
 	return label
 }
@@ -231,12 +234,12 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 		return base
 	}
 	if width <= 0 || height <= 0 {
-		m.bounds = hitRegion{}
+		m.bounds = layout.Region{}
 		return ""
 	}
 	available := max(0, min(height, contentBottom))
 	if available == 0 {
-		m.bounds = hitRegion{}
+		m.bounds = layout.Region{}
 		return base
 	}
 	x, menuWidth, longest := m.x, 0, 0
@@ -301,7 +304,7 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 			y = anchorTop - menuHeight
 		}
 	}
-	m.bounds = hitRegion{X: max(0, min(x, width-menuWidth)), Y: max(0, min(y, available-menuHeight)), W: menuWidth, H: menuHeight}
+	m.bounds = layout.Region{X: max(0, min(x, width-menuWidth)), Y: max(0, min(y, available-menuHeight)), W: menuWidth, H: menuHeight}
 	m.optionY = m.bounds.Y + padding
 	m.optionCount = visible
 	m.detail.y = m.optionY
@@ -324,7 +327,7 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 			if m.detail.inline && i == m.selected {
 				item.Label = m.detail.lines[0]
 				if m.dropdown.labelColumns(inner) < 2 {
-					body = append(body, themed(cellPad(item.Label, inner), text, selectionBackground, false))
+					body = append(body, theme.Render(layout.Pad(item.Label, inner), theme.Foreground, theme.SelectionBackground, false))
 					continue
 				}
 			}
@@ -338,7 +341,7 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 		body = append(body, detailLines...)
 	}
 	lines := make([]string, 0, menuHeight)
-	edge := border
+	edge := theme.Border
 	if m.dropdown != nil {
 		edge = dropdownFrameColor(showCursor)
 	}
@@ -347,29 +350,29 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 	}
 	for _, line := range body {
 		if m.framed {
-			line = themed("│", edge, raised, false) + line + themed("│", edge, raised, false)
+			line = theme.Render("│", edge, theme.Raised, false) + line + theme.Render("│", edge, theme.Raised, false)
 		}
 		lines = append(lines, line)
 	}
 	if m.framed {
 		lines = append(lines, menuEdge(menuWidth, false, m.offset+visible < len(m.items), edge))
 	}
-	return overlay(base, strings.Join(lines, "\n"), m.bounds.X, m.bounds.Y, width, height)
+	return layout.Overlay(base, strings.Join(lines, "\n"), m.bounds.X, m.bounds.Y, width, height)
 }
 
 func actionMenuRow(item menuItem, width int, active bool) string {
-	prefix, foreground, background := "  ", text, raised
+	prefix, foreground, background := "  ", theme.Foreground, theme.Raised
 	if item.Danger {
-		foreground = errorColor
+		foreground = theme.Error
 	}
 	if item.DisabledReason != "" {
-		foreground = disabled
+		foreground = theme.Disabled
 	} else if active {
-		prefix, background = "› ", selectionBackground
+		prefix, background = "› ", theme.SelectionBackground
 	}
-	content := cellPad(prefix+item.label(), width)
+	content := layout.Pad(prefix+item.label(), width)
 	markerWidth := min(2, ansi.StringWidth(content))
-	return themed(ansi.Cut(content, 0, markerWidth), focus, background, false) + themed(ansi.Cut(content, markerWidth, ansi.StringWidth(content)), foreground, background, false)
+	return theme.Render(ansi.Cut(content, 0, markerWidth), theme.Focus, background, false) + theme.Render(ansi.Cut(content, markerWidth, ansi.StringWidth(content)), foreground, background, false)
 }
 
 func menuEdge(width int, top, more bool, edge string) string {
@@ -379,7 +382,7 @@ func menuEdge(width int, top, more bool, edge string) string {
 	}
 	stroke := strings.Repeat("─", width-2)
 	if more {
-		return themed(left+strings.Repeat("─", width-3), edge, raised, false) + themed(marker, muted, raised, false) + themed(right, edge, raised, false)
+		return theme.Render(left+strings.Repeat("─", width-3), edge, theme.Raised, false) + theme.Render(marker, theme.Muted, theme.Raised, false) + theme.Render(right, edge, theme.Raised, false)
 	}
-	return themed(left+stroke+right, edge, raised, false)
+	return theme.Render(left+stroke+right, edge, theme.Raised, false)
 }

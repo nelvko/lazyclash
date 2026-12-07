@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestNotificationWrapUsesTheActualCornerHeight(t *testing.T) {
@@ -77,7 +79,7 @@ func TestNotificationCardReflowsWhenItsRowBudgetChanges(t *testing.T) {
 					t.Fatalf("%d rows: visible text and expiry state disagree", budget)
 				}
 				for _, target := range card.Targets {
-					face := ansi.Strip(cellSlice(strings.Split(card.Content, "\n")[target.Y], target.X, target.X+target.W))
+					face := ansi.Strip(layout.Slice(strings.Split(card.Content, "\n")[target.Y], target.X, target.X+target.W))
 					if strings.TrimSpace(face) == "" || target.ID == "notification.close.7" && strings.TrimSpace(face) != "×" {
 						t.Fatalf("%d rows: misplaced %s: %q", budget, target.ID, face)
 					}

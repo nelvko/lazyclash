@@ -13,13 +13,16 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type wizardButton struct{ ID, Label string }
 type wizardDocument struct {
 	locale   i18n.Localizer
 	lines    []string
-	targets  []hitRegion
+	targets  []layout.Region
 	width    int
 	hover    string
 	plain    bool
@@ -29,7 +32,7 @@ type wizardDocument struct {
 	// End of the focused row, including any caption below its input.
 	focusedRowEnd int
 	// Framed option list in document coordinates, before viewport clipping.
-	optionList hitRegion
+	optionList layout.Region
 }
 
 func (d *wizardDocument) tr(id string, args ...any) string { return d.locale.T(id, args...) }
@@ -49,71 +52,71 @@ func wizardStepLabel(locale i18n.Localizer, step wizardStep) string {
 	case stepResult:
 		return locale.T("wizard.step.result")
 	default:
-		return clean(string(step))
+		return layout.Clean(string(step))
 	}
 }
 
 func (d *wizardDocument) line(s string) {
-	d.lines = append(d.lines, strings.Split(wrapText(s, d.width), "\n")...)
+	d.lines = append(d.lines, strings.Split(layout.Wrap(s, d.width), "\n")...)
 }
 func (d *wizardDocument) space() { d.lines = append(d.lines, "") }
 func (d *wizardDocument) label(s string) {
-	d.line(themed(lipgloss.NewStyle().Bold(true).Render(s), text, modalBackground, false))
+	d.line(theme.Render(lipgloss.NewStyle().Bold(true).Render(s), theme.Foreground, modalBackground, false))
 }
 func (d *wizardDocument) control(id, label, focused string) {
 	blocked := d.disabled != nil && d.disabled(id)
 	if id != "reinstall" {
-		kind := buttonModalSecondary
+		kind := components.ButtonModalSecondary
 		if id == "details" || id == "url-preview" || strings.HasPrefix(id, "terminal.copy") {
-			kind = buttonText
+			kind = components.ButtonText
 		} else if id == "remove-core" {
-			kind = buttonDanger
+			kind = components.ButtonDanger
 		}
-		value := renderButton(label, buttonOptions{
+		value := components.Button(label, components.ButtonOptions{
 			Kind: kind, Surface: modalBackground, Focused: id == focused, Hovered: id == d.hover,
 			Disabled: blocked && !d.busy, Busy: blocked && d.busy, Plain: d.plain,
 		})
 		y := len(d.lines)
-		d.lines = append(d.lines, cellCrop(value, d.width))
+		d.lines = append(d.lines, layout.Crop(value, d.width))
 		if !blocked {
-			d.targets = append(d.targets, hitRegion{ID: id, Y: y, W: min(d.width, ansi.StringWidth(value)), H: 1})
+			d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: min(d.width, ansi.StringWidth(value)), H: 1})
 		}
 		return
 	}
 	prefix := "  "
-	color, background := text, modalBackground
+	color, background := theme.Foreground, modalBackground
 	if strings.HasPrefix(label, "[x]") {
-		color, background = selectionForeground, selectionBackground
+		color, background = theme.SelectionForeground, theme.SelectionBackground
 	}
 	if id == focused {
 		prefix = "› "
-		color, background = focus, modalBackground
+		color, background = theme.Focus, modalBackground
 	}
 	y := len(d.lines)
 	value := prefix + label
 	if id == d.hover && id != focused {
-		background = hoverBackground
+		background = theme.HoverBackground
 		value = lipgloss.NewStyle().Underline(true).Render(value)
 	}
 	if blocked {
-		color, background = disabled, modalBackground
+		color, background = theme.Disabled, modalBackground
 		value += d.tr("wizard.busy_suffix")
 	}
-	d.line(themed(value, color, background, false))
+	d.line(theme.Render(value, color, background, false))
 	if !blocked {
-		d.targets = append(d.targets, hitRegion{ID: id, Y: y, W: d.width, H: len(d.lines) - y})
+		d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: d.width, H: len(d.lines) - y})
 	}
 }
 func (d *wizardDocument) field(id, label string, input *textinput.Model, focus string) {
-	labelColor := muted
+	labelColor := theme.Muted
 	if input.Err != nil {
-		labelColor = errorColor
+		labelColor = theme.Error
 		label += d.tr("wizard.invalid_suffix")
 	}
 	if len(d.lines) > 0 && d.lines[len(d.lines)-1] != "" {
 		d.space()
 	}
-	d.line(themed(label, labelColor, modalBackground, false))
+	d.line(theme.Render(label, labelColor, modalBackground, false))
 	if id == focus {
 		if !input.Focused() {
 			input.Focus()
@@ -121,32 +124,32 @@ func (d *wizardDocument) field(id, label string, input *textinput.Model, focus s
 	} else if input.Focused() {
 		input.Blur()
 	}
-	width := min(d.width, inputFieldMaxWidth)
-	*input = prepareInputField(*input, inputFieldTextWidth(width, 0, true), modalBackground, input.Err != nil)
+	width := min(d.width, components.MaxInputWidth)
+	*input = components.PrepareInput(*input, components.InputFieldTextWidth(width, 0, true), modalBackground, input.Err != nil)
 	blocked := d.disabled != nil && d.disabled(id)
 	clearGlyph := ""
 	if id == "prefix" || id == "proxy-url" {
 		clearGlyph = "×"
 	}
-	field := renderInputField(*input, inputFieldOptions{ID: id, ClearID: id + ".clear", ClearGlyph: clearGlyph, ClearHovered: d.hover == id+".clear", ClearFocused: focus == id+".clear", Width: width, Surface: modalBackground,
+	field := components.InputField(*input, components.InputFieldOptions{ID: id, ClearID: id + ".clear", ClearGlyph: clearGlyph, ClearHovered: d.hover == id+".clear", ClearFocused: focus == id+".clear", Width: width, Surface: modalBackground,
 		Focused: id == focus, Hovered: id == d.hover, Invalid: input.Err != nil, Disabled: blocked})
-	for _, hit := range field.targets {
+	for _, hit := range field.Targets {
 		hit.Y += len(d.lines)
 		d.targets = append(d.targets, hit)
 	}
-	d.lines = append(d.lines, field.lines...)
+	d.lines = append(d.lines, field.Lines...)
 	d.space()
 }
 func checkColor(status string) string {
 	switch status {
 	case checkPassed:
-		return success
+		return theme.Success
 	case checkFailed:
-		return errorColor
+		return theme.Error
 	case checkTesting:
-		return info
+		return theme.Info
 	default:
-		return muted
+		return theme.Muted
 	}
 }
 func (d *wizardDocument) check(label string, state checkState) {
@@ -164,13 +167,13 @@ func (d *wizardDocument) check(label string, state checkState) {
 	case checkFailed:
 		status = d.tr("wizard.check.failed")
 	}
-	d.line(themed(label+": ", muted, modalBackground, false) + themed(status, color, modalBackground, false))
+	d.line(theme.Render(label+": ", theme.Muted, modalBackground, false) + theme.Render(status, color, modalBackground, false))
 	if state.Detail != "" {
-		d.line(themed(clean(state.Detail), color, modalBackground, false))
+		d.line(theme.Render(layout.Clean(state.Detail), color, modalBackground, false))
 	}
 }
 func (d *wizardDocument) pair(label, value string) {
-	d.line(themed(label+": ", muted, modalBackground, false) + themed(clean(value), text, modalBackground, false))
+	d.line(theme.Render(label+": ", theme.Muted, modalBackground, false) + theme.Render(layout.Clean(value), theme.Foreground, modalBackground, false))
 }
 func (m *Model) wizardSourceName(cfg download.Config) string {
 	return m.tr("wizard.method." + cfg.Normalized().Method)
@@ -208,7 +211,7 @@ func (m *Model) stageLabel(stage string) string {
 	case "query", "download", "extract", "verify", "deploy", "geodata", "restart", "rollback", "done":
 		return m.tr("wizard.stage." + stage)
 	default:
-		return clean(stage)
+		return layout.Clean(stage)
 	}
 }
 
@@ -299,7 +302,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			d.field("local", m.tr("wizard.local.executable"), &w.local, w.focus)
 			d.line(m.tr("wizard.local.version_check"))
 			if m.busy {
-				d.line(m.spinner.View() + " " + clean(m.message))
+				d.line(m.spinner.View() + " " + layout.Clean(m.message))
 			}
 		} else {
 			mode := m.tr("wizard.version.latest")
@@ -311,7 +314,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 				d.field("version-input", m.tr("wizard.version.identifier"), &w.version, w.focus)
 			}
 			if m.busy {
-				d.line(m.spinner.View() + " " + clean(m.message))
+				d.line(m.spinner.View() + " " + layout.Clean(m.message))
 			} else {
 				version := w.updateCheck.LatestVersion
 				if w.release.Version != "" {
@@ -331,7 +334,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 		}
 		if w.err != "" {
 			d.space()
-			d.line(themed(clean(w.err), errorColor, modalBackground, false))
+			d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
 		}
 		d.space()
 		localLabel := m.tr("wizard.local.choose")
@@ -406,7 +409,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			d.line(m.tr("wizard.verification.no_signature"))
 		}
 		for _, s := range p.Warnings {
-			d.line(themed(clean(m.localizeDetail(s)), warning, modalBackground, false))
+			d.line(theme.Render(layout.Clean(m.localizeDetail(s)), theme.Warning, modalBackground, false))
 		}
 		if p.ExistingVersion != "" && p.ExistingVersion == p.Release.Version {
 			mark := "[ ]"
@@ -420,10 +423,10 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 		d.line(m.tr("wizard.confirm_boundary"))
 		if p.BlockedReason != "" {
 			d.space()
-			d.line(themed(m.tr("wizard.cannot_install", clean(m.locale.Diagnostic(p.BlockedReason, p.BlockedDiagnostic))), errorColor, modalBackground, false))
+			d.line(theme.Render(m.tr("wizard.cannot_install", layout.Clean(m.locale.Diagnostic(p.BlockedReason, p.BlockedDiagnostic))), theme.Error, modalBackground, false))
 		}
 		if w.err != "" {
-			d.line(themed(clean(w.err), errorColor, modalBackground, false))
+			d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
 		}
 		install := m.tr("wizard.install")
 		if p.Operation == "use existing" {
@@ -459,13 +462,13 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			if w.progress.Total > 0 {
 				count := min(36, max(1, width-4))
 				filled := int(min(float64(count), float64(w.progress.Downloaded)*float64(count)/float64(w.progress.Total)))
-				d.line(themed(strings.Repeat("━", filled), info, modalBackground, false) + themed(strings.Repeat("─", count-filled), border, modalBackground, false))
+				d.line(theme.Render(strings.Repeat("━", filled), theme.Info, modalBackground, false) + theme.Render(strings.Repeat("─", count-filled), theme.Border, modalBackground, false))
 			} else {
 				d.line(m.spinner.View() + m.tr("wizard.download_unknown"))
 			}
 		}
 		d.space()
-		d.line(clean(m.localizeDetail(w.progress.Detail)))
+		d.line(layout.Clean(m.localizeDetail(w.progress.Detail)))
 		if w.progress.Stage == "geodata" {
 			d.line(m.tr("geo.install.cancelHint"))
 		} else {
@@ -475,7 +478,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 		if w.details {
 			d.space()
 			for _, s := range w.logs {
-				d.line(themed(clean(s), muted, modalBackground, false))
+				d.line(theme.Render(layout.Clean(s), theme.Muted, modalBackground, false))
 			}
 		}
 		return d, []wizardButton{{"cancel", m.tr("wizard.cancel")}}, title
@@ -484,21 +487,21 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			return m.coreUpgradeResultDocument(d)
 		}
 		if w.err != "" {
-			d.line(themed(m.tr("wizard.incomplete"), errorColor, modalBackground, false))
+			d.line(theme.Render(m.tr("wizard.incomplete"), theme.Error, modalBackground, false))
 			d.pair(m.tr("wizard.failed_stage"), m.wizardFailedStage(w.failedStage))
-			d.line(themed(clean(w.err), errorColor, modalBackground, false))
+			d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
 			d.space()
 			d.line(m.tr("wizard.retry_boundary"))
 			d.control("network", m.tr("wizard.network.title"), w.focus)
 			d.control("details", map[bool]string{false: m.tr("wizard.details_view"), true: m.tr("wizard.details_hide")}[w.details], w.focus)
 			if w.details {
 				for _, s := range w.logs {
-					d.line(themed(clean(s), muted, modalBackground, false))
+					d.line(theme.Render(layout.Clean(s), theme.Muted, modalBackground, false))
 				}
 			}
 			return d, []wizardButton{{"done", m.tr("wizard.overview")}, {"retry", m.tr("wizard.retry")}}, title
 		}
-		d.line(themed(m.tr("wizard.installed"), success, modalBackground, false))
+		d.line(theme.Render(m.tr("wizard.installed"), theme.Success, modalBackground, false))
 		if geo := w.result.GeoData; geo != nil {
 			d.line(geo.Summary(m.locale))
 		}
@@ -523,7 +526,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 	return d, []wizardButton{{"cancel", m.tr("wizard.back")}}, title
 }
 
-func (m *Model) renderWizard(base string) (string, []hitRegion) {
+func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	w := &m.wizard
 	// A bounded modal needs both its minimum width and minimum height. A wide,
 	// short terminal uses the same single-column document without a background.
@@ -548,14 +551,14 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 		}
 		surface := m.newModalSurface(boxW, boxH)
 		for y, line := range lines {
-			surface.put(0, y, cellCrop(line, boxW))
+			surface.put(0, y, layout.Crop(line, boxW))
 		}
 		return surface.render(base), nil
 	}
 	innerW := boxW - 2*modalBodyInset
 	doc, buttons, title := m.wizardDocument(innerW)
 	footer := m.wizardFooter(buttons, innerW)
-	footerH := len(footer.lines)
+	footerH := len(footer.Lines)
 	if modal {
 		boxH = min(boxH, len(doc.lines)+footerH+7)
 	}
@@ -577,7 +580,7 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 		}
 		w.controls = append(w.controls, r.ID)
 	}
-	for _, hit := range footer.targets {
+	for _, hit := range footer.Targets {
 		w.controls = append(w.controls, hit.ID)
 	}
 	if w.reveal {
@@ -595,7 +598,7 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 	}
 	w.scroll = max(0, min(w.scroll, max(0, len(doc.lines)-bodyH)))
 	surface := m.newModalSurface(boxW, boxH)
-	surface.put(modalBodyInset, 1, lipgloss.NewStyle().Bold(true).Render(cellCrop(title, innerW)))
+	surface.put(modalBodyInset, 1, lipgloss.NewStyle().Bold(true).Render(layout.Crop(title, innerW)))
 	step := wizardStepLabel(m.locale, w.step)
 	if w.networkOpen {
 		step = m.tr("wizard.network.subtitle")
@@ -604,17 +607,17 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 		}
 	}
 	if bodyY == 5 {
-		surface.put(modalBodyInset, 2, themed(cellCrop(step, innerW), muted, modalBackground, false))
+		surface.put(modalBodyInset, 2, theme.Render(layout.Crop(step, innerW), theme.Muted, modalBackground, false))
 		surface.divider(3)
 	}
 	for i := 0; i < bodyH && w.scroll+i < len(doc.lines); i++ {
-		surface.put(modalBodyInset, bodyY+i, cellPad(doc.lines[w.scroll+i], innerW))
+		surface.put(modalBodyInset, bodyY+i, layout.Pad(doc.lines[w.scroll+i], innerW))
 	}
-	var hits []hitRegion
+	var hits []layout.Region
 	for _, r := range doc.targets {
 		r.X += modalBodyInset
 		r.Y += bodyY - w.scroll
-		if clipped, ok := clipRegion(r, modalBodyInset, bodyY, innerW, bodyH); ok {
+		if clipped, ok := layout.Clip(r, modalBodyInset, bodyY, innerW, bodyH); ok {
 			hits = append(hits, surface.screen(clipped))
 		}
 	}
@@ -622,31 +625,31 @@ func (m *Model) renderWizard(base string) (string, []hitRegion) {
 	surface.divider(footerY - 1)
 	hits = append(hits, surface.putBlock(modalBodyInset, footerY, footer)...)
 	if len(doc.lines) > bodyH {
-		surface.put(boxW-modalBodyInset, bodyY+bodyH-1, themed("↕", info, modalBackground, false))
+		surface.put(boxW-modalBodyInset, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
 	}
 	return surface.render(base), hits
 }
 
-func (m *Model) wizardFooter(buttons []wizardButton, width int) dashboardBlock {
+func (m *Model) wizardFooter(buttons []wizardButton, width int) layout.Block {
 	w := &m.wizard
 	var actions []footerButton
 	for _, b := range buttons {
-		kind := buttonSecondary
+		kind := components.ButtonSecondary
 		switch b.ID {
 		case "confirm-removal":
-			kind = buttonDangerConfirm
+			kind = components.ButtonDangerConfirm
 		case "continue", "install", "upgrade", "save-network", "retry":
-			kind = buttonPrimary
+			kind = components.ButtonPrimary
 		case "check-update":
-			kind = buttonPrimary
+			kind = components.ButtonPrimary
 			for _, other := range buttons {
 				if other.ID == "upgrade" {
-					kind = buttonSecondary
+					kind = components.ButtonSecondary
 				}
 			}
 		case "done":
 			if w.err == "" {
-				kind = buttonPrimary
+				kind = components.ButtonPrimary
 			}
 		}
 		blocked := m.wizardControlDisabled(b.ID)

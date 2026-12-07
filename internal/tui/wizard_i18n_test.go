@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestWizardBilingualInstallKeepsReviewedMachineValues(t *testing.T) {
@@ -76,7 +77,7 @@ func TestWizardNetworkBilingualLabelsKeepIndependentResults(t *testing.T) {
 			}
 			doc, _, _ := m.wizardDocument(100)
 			screen := strings.Join(doc.lines, "\n")
-			if !strings.Contains(screen, themed(sample.failed, errorColor, raised, false)) || !strings.Contains(screen, themed(sample.passed, success, raised, false)) {
+			if !strings.Contains(screen, theme.Render(sample.failed, theme.Error, theme.Raised, false)) || !strings.Contains(screen, theme.Render(sample.passed, theme.Success, theme.Raised, false)) {
 				t.Fatal("network test lost a translated semantic state")
 			}
 			plain := ansi.Strip(screen)

@@ -4,14 +4,16 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 type proxyBodyPart struct {
 	y       int
-	block   dashboardBlock
+	block   layout.Block
 	group   int
 	members []int
-	header  dashboardBlock // Original inline heading for this grid, including its controls.
+	header  layout.Block // Original inline heading for this grid, including its controls.
 }
 
 type proxyBodyLayout struct {
@@ -21,15 +23,15 @@ type proxyBodyLayout struct {
 	parts        []proxyBodyPart
 }
 
-func (l *proxyBodyLayout) appendBlock(block dashboardBlock) {
-	if len(block.lines) == 0 {
+func (l *proxyBodyLayout) appendBlock(block layout.Block) {
+	if len(block.Lines) == 0 {
 		return
 	}
 	l.parts = append(l.parts, proxyBodyPart{y: l.total, block: block})
-	l.total += len(block.lines)
+	l.total += len(block.Lines)
 }
 
-func (l *proxyBodyLayout) appendGrid(group int, members []int, header dashboardBlock) {
+func (l *proxyBodyLayout) appendGrid(group int, members []int, header layout.Block) {
 	l.parts = append(l.parts, proxyBodyPart{y: l.total, group: group, members: members, header: header})
 	rows := (len(members) + l.grid.columns - 1) / l.grid.columns
 	l.total += rows*l.grid.stride() - l.grid.rowGap
@@ -37,10 +39,10 @@ func (l *proxyBodyLayout) appendGrid(group int, members []int, header dashboardB
 
 // Pin the inline heading at the top of the list until the end of its grid
 // pushes it offscreen. Return only the rows and controls that still fit.
-func (l proxyBodyLayout) pinnedHeader(start, height int) dashboardBlock {
+func (l proxyBodyLayout) pinnedHeader(start, height int) layout.Block {
 	for i, part := range l.parts {
 		header := part.header
-		h := len(header.lines)
+		h := len(header.Lines)
 		if h == 0 || height <= h {
 			continue
 		}
@@ -55,16 +57,16 @@ func (l proxyBodyLayout) pinnedHeader(start, height int) dashboardBlock {
 			continue
 		}
 		first := max(0, h-(end-start))
-		pinned := dashboardBlock{lines: header.lines[first:]}
-		for _, hit := range header.targets {
+		pinned := layout.Block{Lines: header.Lines[first:]}
+		for _, hit := range header.Targets {
 			hit.Y -= first
-			if hit, ok := clipRegion(hit, 0, 0, l.width, h-first); ok {
-				pinned.targets = append(pinned.targets, hit)
+			if hit, ok := layout.Clip(hit, 0, 0, l.width, h-first); ok {
+				pinned.Targets = append(pinned.Targets, hit)
 			}
 		}
 		return pinned
 	}
-	return dashboardBlock{}
+	return layout.Block{}
 }
 
 func (l proxyBodyLayout) visibleRows(part proxyBodyPart, start, end, inset int) (int, int) {
@@ -83,17 +85,17 @@ func (l proxyBodyLayout) visibleRows(part proxyBodyPart, start, end, inset int) 
 	return first, last
 }
 
-func (m *Model) paintProxiesBody(layout proxyBodyLayout, start, end int) dashboardBlock {
-	out := dashboardBlock{lines: make([]string, end-start)}
-	for _, part := range layout.parts {
+func (m *Model) paintProxiesBody(body proxyBodyLayout, start, end int) layout.Block {
+	out := layout.Block{Lines: make([]string, end-start)}
+	for _, part := range body.parts {
 		if len(part.members) == 0 {
-			out.copyVisibleBlock(part.block, part.y, start)
+			out.CopyVisible(part.block, part.y, start)
 			continue
 		}
-		first, last := layout.visibleRows(part, start, end, 0)
+		first, last := body.visibleRows(part, start, end, 0)
 		if first < last {
-			block := m.proxyGroupRows(part.group, layout.width, layout.grid, part.members, first, last)
-			out.copyVisibleBlock(block, part.y+first*layout.grid.stride(), start)
+			block := m.proxyGroupRows(part.group, body.width, body.grid, part.members, first, last)
+			out.CopyVisible(block, part.y+first*body.grid.stride(), start)
 		}
 	}
 	return out
@@ -101,12 +103,12 @@ func (m *Model) paintProxiesBody(layout proxyBodyLayout, start, end int) dashboa
 
 // A node grid row has fixed geometry even when only some cards in it are
 // painted. Logical keyboard targets retain offsets into the whole body.
-func (m *Model) proxyTargets(width int, listOnly bool) []hitRegion {
-	layout := m.layoutProxiesBody(width)
-	var targets []hitRegion
-	for _, part := range layout.parts {
+func (m *Model) proxyTargets(width int, listOnly bool) []layout.Region {
+	body := m.layoutProxiesBody(width)
+	var targets []layout.Region
+	for _, part := range body.parts {
 		if len(part.members) == 0 {
-			for _, target := range part.block.targets {
+			for _, target := range part.block.Targets {
 				if !listOnly || strings.HasPrefix(target.ID, "group.") {
 					target.Y += part.y
 					targets = append(targets, target)
@@ -114,12 +116,12 @@ func (m *Model) proxyTargets(width int, listOnly bool) []hitRegion {
 			}
 			continue
 		}
-		grid := layout.grid
+		grid := body.grid
 		for i, member := range part.members {
 			x := grid.indent + (i%grid.columns)*(grid.cardWidth+proxyColumnGap)
 			y := part.y + (i/grid.columns)*grid.stride()
 			if listOnly {
-				targets = append(targets, hitRegion{
+				targets = append(targets, layout.Region{
 					ID: fmt.Sprintf("node.%d.%d", part.group, member), X: x, Y: y,
 					W: grid.cardWidth, H: proxyCardHeight(grid.cardPadding),
 				})
@@ -155,11 +157,11 @@ func (m *Model) proxyBodyRange(layout proxyBodyLayout, start, end int) string {
 }
 
 // The group arrow is a mouse shortcut. Keyboard users browse from the card with o.
-func (m *Model) proxyNodeKeyboardTargets(gi, ni int, grid proxyGridLayout) []hitRegion {
-	layout := m.layoutProxyNode(gi, ni, grid.cardWidth, grid.cardPadding)
-	targets := []hitRegion{layout.card}
-	if layout.delayEnabled {
-		targets = append(targets, layout.delay)
+func (m *Model) proxyNodeKeyboardTargets(gi, ni int, grid proxyGridLayout) []layout.Region {
+	body := m.layoutProxyNode(gi, ni, grid.cardWidth, grid.cardPadding)
+	targets := []layout.Region{body.card}
+	if body.delayEnabled {
+		targets = append(targets, body.delay)
 	}
 	return targets
 }

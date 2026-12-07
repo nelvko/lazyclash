@@ -1,11 +1,15 @@
 package tui
 
-import "github.com/nelvko/lazyclash/internal/mihomo/controller"
+import (
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+)
 
 // Match fields independently, just like rules, so anchors describe a field
 // and an expression cannot accidentally span unrelated connection metadata.
 func (m *Model) connectionMatcher() (func(controller.Connection) bool, error) {
-	match, err := compileSearchMatcher(m.connections.search.Value(), m.connections.caseSensitive, m.connections.wholeWord, m.connections.regex)
+	match, err := components.SearchMatcher(m.connections.search.Value(), m.connections.caseSensitive, m.connections.wholeWord, m.connections.regex)
 	if err != nil {
 		return nil, err
 	}
@@ -26,8 +30,8 @@ func (m *Model) connectionMatcher() (func(controller.Connection) bool, error) {
 	}, nil
 }
 
-func (m *Model) connectionFilterButtons() dashboardBlock {
-	return m.searchMatchingButtons("conn", m.connections.caseSensitive, m.connections.wholeWord, m.connections.regex)
+func (m *Model) connectionFilterButtons() layout.Block {
+	return components.MatchingButtons(m.searchControls(), "conn", m.connections.caseSensitive, m.connections.wholeWord, m.connections.regex)
 }
 
 func (m *Model) toggleConnectionFilter(id string) {

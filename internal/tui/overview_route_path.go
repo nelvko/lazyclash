@@ -6,6 +6,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 // overviewRoutePath follows the selected members reported in one snapshot.
@@ -19,7 +20,7 @@ func overviewRoutePath(groups []controller.Group, group controller.Group, locale
 	seen := make(map[string]bool)
 	for {
 		seen[group.Name] = true
-		member := clean(group.Now)
+		member := layout.Clean(group.Now)
 		switch {
 		case group.Type == "LoadBalance" || group.Type == "Relay":
 			return append(members, locale.T("proxies.distributed")), false

@@ -1,10 +1,12 @@
-package tui
+package components
 
 import (
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -15,8 +17,8 @@ const (
 type textTabsVariant uint8
 
 const (
-	textTabsMinimal textTabsVariant = iota
-	textTabsLine
+	MinimalTabs textTabsVariant = iota
+	LineTabs
 )
 
 type TextTab struct {
@@ -25,8 +27,7 @@ type TextTab struct {
 	Disabled         bool
 }
 
-// TextTabs presents page-owned selection and keyboard focus. Activating an
-// enabled item calls the page without changing either state in the component.
+// TextTabs lays out labels and enabled hit regions for a page-owned selection and focus.
 type TextTabs struct {
 	Items                      []TextTab
 	Selected, Focused, Hovered string
@@ -35,27 +36,10 @@ type TextTabs struct {
 	Inset                      int    // Line variant: horizontal margin.
 	Gap                        int    // Space between tab slots, including the next focus marker.
 	Dim, Plain, Compact        bool
-	OnSelect                   func(string) tea.Cmd
-}
-
-func (t TextTabs) item(id string) (TextTab, bool) {
-	for _, item := range t.Items {
-		if item.ID == id {
-			return item, true
-		}
-	}
-	return TextTab{}, false
-}
-
-func (t TextTabs) selectTab(id string) tea.Cmd {
-	if item, ok := t.item(id); ok && !item.Disabled && t.OnSelect != nil {
-		return t.OnSelect(id)
-	}
-	return nil
 }
 
 func (t TextTabs) rowHeight() int {
-	if t.Variant == textTabsMinimal && (t.Compact || t.Plain) {
+	if t.Variant == MinimalTabs && (t.Compact || t.Plain) {
 		return 1
 	}
 	return 2
@@ -85,12 +69,12 @@ func (t TextTabs) measure(width int) textTabsLayout {
 		return l
 	}
 	gap := textTabGap
-	if t.Variant == textTabsLine {
+	if t.Variant == LineTabs {
 		l.inset = min(max(0, t.Inset), (width-1)/2)
 	}
 	start, end := max(0, l.inset-1), width-l.inset
 	l.marker = min(1, end-start-1)
-	if t.Variant == textTabsLine || t.Gap > 0 {
+	if t.Variant == LineTabs || t.Gap > 0 {
 		gap = max(0, t.Gap-l.marker)
 	}
 
@@ -116,7 +100,7 @@ func (t TextTabs) measure(width int) textTabsLayout {
 				count = ""
 			}
 		}
-		label = cellCrop(label, available-ansi.StringWidth(count))
+		label = layout.Crop(label, available-ansi.StringWidth(count))
 		labelWidth := ansi.StringWidth(label)
 		faceWidth := l.marker + labelWidth + ansi.StringWidth(count)
 		slot := faceWidth
@@ -137,21 +121,21 @@ func (t TextTabs) measure(width int) textTabsLayout {
 	return l
 }
 
-func (t TextTabs) layout(width int) dashboardBlock { return t.renderLayout(t.measure(width)) }
+func (t TextTabs) Layout(width int) layout.Block { return t.renderLayout(t.measure(width)) }
 
-func (t TextTabs) renderLayout(l textTabsLayout) dashboardBlock {
+func (t TextTabs) renderLayout(l textTabsLayout) layout.Block {
 	height := t.rowHeight()
-	var b dashboardBlock
-	line := t.Variant == textTabsLine
+	var b layout.Block
+	line := t.Variant == LineTabs
 	surface := t.Surface
 	if surface == "" {
-		surface = bg
+		surface = theme.Background
 		if line {
-			surface = panel
+			surface = theme.Panel
 		}
 	}
 	for _, row := range l.rows {
-		y := len(b.lines)
+		y := len(b.Lines)
 		var labels strings.Builder
 		x, markX, markWidth := 0, l.inset, 0
 		for _, p := range row.tabs {
@@ -162,42 +146,42 @@ func (t TextTabs) renderLayout(l textTabsLayout) dashboardBlock {
 				markX, markWidth = p.x+l.marker, p.labelWidth
 			}
 			if !p.item.Disabled {
-				b.targets = append(b.targets, hitRegion{ID: p.item.ID, X: p.x, Y: y, W: p.width, H: height})
+				b.Targets = append(b.Targets, layout.Region{ID: p.item.ID, X: p.x, Y: y, W: p.width, H: height})
 			}
 		}
 		if line {
 			labels.WriteString(strings.Repeat(" ", l.width-x))
-			b.lines = append(b.lines, themed(labels.String(), text, surface, t.Dim))
+			b.Lines = append(b.Lines, theme.Render(labels.String(), theme.Foreground, surface, t.Dim))
 		} else {
 			labels.WriteString(strings.Repeat(" ", row.end-x))
-			b.lines = append(b.lines, labels.String())
+			b.Lines = append(b.Lines, labels.String())
 		}
 		if height == 2 {
-			b.lines = append(b.lines, t.indicator(l, surface, markX, markWidth))
+			b.Lines = append(b.Lines, t.indicator(l, surface, markX, markWidth))
 		}
 	}
 	return b
 }
 
 func (t TextTabs) indicator(l textTabsLayout, surface string, x, width int) string {
-	stroke := themed(strings.Repeat(textTabUnderline, width), accent, surface, t.Dim)
-	if t.Variant == textTabsMinimal {
+	stroke := theme.Render(strings.Repeat(textTabUnderline, width), theme.Accent, surface, t.Dim)
+	if t.Variant == MinimalTabs {
 		return strings.Repeat(" ", x) + stroke
 	}
 	margin := strings.Repeat(" ", l.inset)
 	rail := func(cells int) string {
-		return themed(strings.Repeat("─", cells), textTabDivider, surface, t.Dim)
+		return theme.Render(strings.Repeat("─", cells), theme.TextTabDivider, surface, t.Dim)
 	}
-	return themed(margin+rail(x-l.inset)+stroke+rail(l.width-l.inset-x-width)+margin, text, surface, t.Dim)
+	return theme.Render(margin+rail(x-l.inset)+stroke+rail(l.width-l.inset-x-width)+margin, theme.Foreground, surface, t.Dim)
 }
 
 func (t TextTabs) renderLabel(p placedTab, markerWidth int, surface string) string {
 	selected := p.item.ID == t.Selected
-	ink, marker := muted, " "
+	ink, marker := theme.Muted, " "
 	if selected {
-		ink = accent
+		ink = theme.Accent
 		style := ansi.NewStyle().Bold()
-		if t.Variant == textTabsMinimal && t.Compact && !t.Plain {
+		if t.Variant == MinimalTabs && t.Compact && !t.Plain {
 			style = style.Underline(true)
 		}
 		p.label = style.Styled(p.label)
@@ -206,7 +190,7 @@ func (t TextTabs) renderLabel(p placedTab, markerWidth int, surface string) stri
 		}
 	}
 	if !p.item.Disabled && p.item.ID == t.Hovered && !selected {
-		ink = focus
+		ink = theme.Focus
 	}
 	if !p.item.Disabled && p.item.ID == t.Focused {
 		marker = "›"
@@ -217,5 +201,5 @@ func (t TextTabs) renderLabel(p placedTab, markerWidth int, surface string) stri
 	if markerWidth == 0 {
 		marker = ""
 	}
-	return themed(marker, focus, surface, t.Dim) + themed(p.label, ink, surface, t.Dim) + themed(p.count, muted, surface, t.Dim)
+	return theme.Render(marker, theme.Focus, surface, t.Dim) + theme.Render(p.label, ink, surface, t.Dim) + theme.Render(p.count, theme.Muted, surface, t.Dim)
 }

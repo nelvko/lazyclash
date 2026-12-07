@@ -1,6 +1,11 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
+
+	tea "charm.land/bubbletea/v2"
+)
 
 func (m *Model) canConfigureHostTUN() bool {
 	return m.snapshot.Capabilities.TUN.Supported && runtimeControlIssue(m.snapshot, m.locale) == ""
@@ -16,7 +21,7 @@ func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, s
 		return d, buttons, subtitle
 	}
 	if issue := runtimeControlIssue(s, m.locale); issue != "" {
-		d.line(themed(issue, warning, modalBackground, false))
+		d.line(theme.Render(issue, theme.Warning, modalBackground, false))
 		return d, buttons, subtitle
 	}
 
@@ -33,7 +38,7 @@ func (m *Model) networkTUNDocument(width int) (wizardDocument, []wizardButton, s
 	}
 	d.pair(m.tr("network.tunConfig.runtime"), actual)
 	if s.TUNError != "" {
-		d.line(themed(clean(m.locale.Detail(s.TUNError)), warning, modalBackground, false))
+		d.line(theme.Render(layout.Clean(m.locale.Detail(s.TUNError)), theme.Warning, modalBackground, false))
 	}
 	d.space()
 	check := "[ ] "

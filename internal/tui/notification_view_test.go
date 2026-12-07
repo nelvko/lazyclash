@@ -8,7 +8,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestNotificationLayoutSizesAndAlignsNewestCards(t *testing.T) {
@@ -67,21 +70,21 @@ func TestProxyTestToastKeepsCountsVisibleAndStyled(t *testing.T) {
 			t.Fatalf("missing issue marker: %s", plain)
 		}
 		marker := screen.CellAt(markerX, headingRow)
-		expectThemeColor(t, "issue marker", marker.Style.Fg, noticeErrorMark)
-		expectThemeColor(t, "toast surface", marker.Style.Bg, noticeSlate)
+		expectThemeColor(t, "issue marker", marker.Style.Fg, theme.NoticeErrorMark)
+		expectThemeColor(t, "toast surface", marker.Style.Bg, theme.NoticeSlate)
 		countsRow := headingRow
 		if size.height > 1 {
 			if !strings.Contains(rows[headingRow], "代理组") || !strings.Contains(rows[headingRow], "…") {
 				t.Fatalf("long group name did not fit on title row: %s", plain)
 			}
-			expectThemeColor(t, "group title", screen.CellAt(markerX+2, headingRow).Style.Fg, noticeText)
+			expectThemeColor(t, "group title", screen.CellAt(markerX+2, headingRow).Style.Fg, theme.NoticeText)
 			countsRow++
 		}
 		start := strings.Index(rows[countsRow], counts)
 		if start < 0 {
 			t.Fatalf("missing issue counts on row %d: %s", countsRow, plain)
 		}
-		expectThemeColor(t, "issue counts", screen.CellAt(start, countsRow).Style.Fg, noticeErrorMark)
+		expectThemeColor(t, "issue counts", screen.CellAt(start, countsRow).Style.Fg, theme.NoticeErrorMark)
 	}
 }
 
@@ -90,7 +93,7 @@ func TestNotificationLayoutKeepsSubscriptionInputAccessible(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			o := dashboardOptions{Locale: i18n.New(i18n.English), Width: size[0], Height: size[1], Page: "profiles", Body: strings.Repeat("body\n", 50)}
 			g := dashboardGeometry(o)
-			o.BodyTargets = []hitRegion{{ID: "profiles.url", W: g.width, H: 3}}
+			o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.width, H: 3}}
 			for id := uint64(1); id <= 3; id++ {
 				o.Notifications = append(o.Notifications, notificationItem{ID: id, Page: "profiles", Kind: "error", Message: "Save failed. Check the connection and retry.", Details: "technical detail"})
 			}
@@ -98,12 +101,12 @@ func TestNotificationLayoutKeepsSubscriptionInputAccessible(t *testing.T) {
 			if len(layers) == 0 {
 				t.Fatal("notifications became inaccessible")
 			}
-			input := hitRegion{X: g.x, Y: g.y, W: g.width, H: 3}
+			input := layout.Region{X: g.x, Y: g.y, W: g.width, H: 3}
 			for _, layer := range layers {
-				if regionsOverlap(layer.Bounds, input) {
+				if layout.Overlap(layer.Bounds, input) {
 					t.Fatalf("notification covered input: %+v", layer.Bounds)
 				}
-				assertRegions(t, append([]hitRegion{layer.Bounds}, layer.Targets...), o.Width, o.Height)
+				assertRegions(t, append([]layout.Region{layer.Bounds}, layer.Targets...), o.Width, o.Height)
 				for _, line := range strings.Split(layer.Content, "\n") {
 					if ansi.StringWidth(line) != layer.Bounds.W {
 						t.Fatalf("notification row width does not match bounds: %q", ansi.Strip(line))
@@ -143,7 +146,7 @@ func TestNotificationDetailsMatchWhatTheCardCanDisplay(t *testing.T) {
 			}
 			for _, target := range card.Targets {
 				row := strings.Split(plain, "\n")[target.Y]
-				cells := strings.TrimSpace(cellSlice(row, target.X, target.X+target.W))
+				cells := strings.TrimSpace(layout.Slice(row, target.X, target.X+target.W))
 				want := "×"
 				if target.ID == "notification.details.5" {
 					want = "详情"
@@ -159,7 +162,7 @@ func TestNotificationDetailsMatchWhatTheCardCanDisplay(t *testing.T) {
 func TestOversizedNotificationKeepsDetailAndCloseTargetsWhileTruncated(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 60, Height: 20, Page: "profiles", Body: strings.Repeat("body\n", 50)}
 	g := dashboardGeometry(o)
-	o.BodyTargets = []hitRegion{{ID: "profiles.url", W: g.width, H: 3}}
+	o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.width, H: 3}}
 	o.Notifications = []notificationItem{{ID: 8, Kind: "error", Page: "profiles", Message: strings.Repeat("Complete user explanation. ", 40), Details: "full technical details"}}
 	layers := notificationLayout(o)
 	if len(layers) != 1 || len(layers[0].IDs) != 0 || !hasAction(layers[0].Targets, "notification.details.8") || !hasAction(layers[0].Targets, "notification.close.8") || !strings.Contains(ansi.Strip(layers[0].Content), "…") {
@@ -172,7 +175,7 @@ func TestNotificationHeaderRetainsTitleAndShowsShortCompleteMessage(t *testing.T
 		for _, language := range []string{i18n.English, i18n.Chinese} {
 			o := dashboardOptions{Locale: i18n.New(language), Width: size[0], Height: size[1], Page: "profiles", Body: strings.Repeat("body\n", 50)}
 			g := dashboardGeometry(o)
-			o.BodyTargets = []hitRegion{{ID: "profiles.url", W: g.width, H: 3}}
+			o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.width, H: 3}}
 			o.Notifications = []notificationItem{{ID: 1, Page: "profiles", Context: "switch profile", Kind: "done", Message: "Saved"}}
 			layers := notificationLayout(o)
 			if len(layers) != 1 || len(layers[0].IDs) != 1 || len(layers[0].Targets) != 1 || layers[0].Targets[0].ID != "notification.close.1" {
@@ -205,7 +208,7 @@ func TestNotificationHeaderRetainsTitleAndShowsShortCompleteMessage(t *testing.T
 func TestOneRowWorkingNotificationKeepsItsMessageAndCancelAction(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 120, Height: 18, Page: "connections", Busy: true,
 		Notifications: []notificationItem{{ID: 1, Kind: "working", Message: "Refreshing subscription"}}}
-	o.BodyTargets = []hitRegion{{ID: "conn.search", W: dashboardGeometry(o).width, H: 1}}
+	o.BodyTargets = []layout.Region{{ID: "conn.search", W: dashboardGeometry(o).width, H: 1}}
 	layers := notificationLayout(o)
 	if len(layers) != 1 || !hasAction(layers[0].Targets, "notification.cancel.1") || !strings.Contains(ansi.Strip(layers[0].Content), "Refreshing subscription") {
 		t.Fatalf("folded task lost its progress or the entry to its controls: %+v", layers)

@@ -8,8 +8,10 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 type proxyDelayBackend interface {
@@ -479,7 +481,7 @@ func (m *Model) notifyProxyTestIssues(name string, group proxyLatencyGroup) {
 	n.nextOperation++
 	n.publish(notificationItem{
 		Operation: n.nextOperation, Key: key, Page: "proxies", Kind: "info", groupTestIssues: true,
-		Message:   m.tr("proxies.test.no_latency", clean(name)) + "\n" + strings.Join(issues, " · "),
+		Message:   m.tr("proxies.test.no_latency", layout.Clean(name)) + "\n" + strings.Join(issues, " · "),
 		remaining: 4 * time.Second,
 	}, index)
 }

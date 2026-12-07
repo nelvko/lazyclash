@@ -6,6 +6,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func testMenuItems() []menuItem {
@@ -175,7 +178,7 @@ func TestActionMenuEmptyAndZeroSizedWindows(t *testing.T) {
 func TestActionMenuPreservesFooterWhenAnchoredAtBottom(t *testing.T) {
 	for _, height := range []int{18, 24, 40} {
 		const width = 80
-		footer := cellPad("Ctrl+T Hide bar · q Quit", width)
+		footer := layout.Pad("Ctrl+T Hide bar · q Quit", width)
 		base := strings.Repeat(strings.Repeat(" ", width)+"\n", height-1) + footer
 		var menu actionMenu
 		menu.show(testMenuItems(), width-1, height-1)
@@ -227,11 +230,11 @@ func TestActionMenuDestructiveSelectionKeepsAnIndependentFocusMarker(t *testing.
 	if menu.bounds != before || menu.items[menu.selected].ID != "delete" {
 		t.Fatal("moving focus to Delete changed the menu geometry or selection")
 	}
-	if !strings.Contains(view, themed("› ", focus, selectionBackground, false)) {
+	if !strings.Contains(view, theme.Render("› ", theme.Focus, theme.SelectionBackground, false)) {
 		t.Fatal("the destructive label color replaced the focus marker color")
 	}
-	label := cellPad("Delete", menu.bounds.W-4)
-	if !strings.Contains(view, themed(label, errorColor, selectionBackground, false)) {
+	label := layout.Pad("Delete", menu.bounds.W-4)
+	if !strings.Contains(view, theme.Render(label, theme.Error, theme.SelectionBackground, false)) {
 		t.Fatal("Delete lost its destructive text color when focused")
 	}
 	click := menuMouse(menu, 3, tea.MouseLeft)

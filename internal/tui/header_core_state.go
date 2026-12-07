@@ -4,6 +4,10 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // The sidebar owns the global core state. Compact layouts keep it in the title
@@ -13,7 +17,7 @@ func dashboardTitle(o dashboardOptions, title, page string, width int) string {
 		return ""
 	}
 	if dashboardGeometry(o).sidebar || o.Header.coreStatusInBody {
-		return cellCrop(title, width)
+		return layout.Crop(title, width)
 	}
 	full, compact, color := headerCoreState(o)
 	badge := full
@@ -21,21 +25,21 @@ func dashboardTitle(o dashboardOptions, title, page string, width int) string {
 		badge = compact
 	}
 	if ansi.StringWidth(badge) > width {
-		return themed("?", color, bg, o.Dim)
+		return theme.Render("?", color, theme.Background, o.Dim)
 	}
 	room := width - ansi.StringWidth(badge) - 1
 	if title == "" || room <= 0 {
-		return themed(badge, color, bg, o.Dim)
+		return theme.Render(badge, color, theme.Background, o.Dim)
 	}
 	if ansi.StringWidth(title) > room {
 		title = page
 	}
-	return cellCrop(title, room) + themed(" "+badge, color, bg, o.Dim)
+	return layout.Crop(title, room) + theme.Render(" "+badge, color, theme.Background, o.Dim)
 }
 
 func headerCoreState(o dashboardOptions) (full, compact, color string) {
 	control, compact := o.coreStatus()
-	full, color = control.statusFace()
+	full, color = control.StatusFace()
 	if !o.PlainButtons {
 		compact, _, _ = strings.Cut(full, " ")
 	}
@@ -44,27 +48,27 @@ func headerCoreState(o dashboardOptions) (full, compact, color string) {
 
 // The badge and card use the same service observation. During an initial
 // installation the operation also knows when the core has been committed.
-func (o dashboardOptions) coreStatus() (Switch, string) {
+func (o dashboardOptions) coreStatus() (components.Switch, string) {
 	s, tr := o.Snapshot, o.Locale.T
-	control := Switch{
-		Variant: Status, OnLabel: tr("dashboard.status.running"), OffLabel: tr("dashboard.status.stopped"),
+	control := components.Switch{
+		Variant: components.SwitchStatus, OnLabel: tr("dashboard.status.running"), OffLabel: tr("dashboard.status.stopped"),
 		Disabled: true,
 	}
 	switch {
 	case o.StateUnavailable:
-		control.Message, control.Color = "? "+tr("dashboard.status.unknown"), muted
+		control.Message, control.Color = "? "+tr("dashboard.status.unknown"), theme.Muted
 		return control, "?"
 	case o.CoreAction == "download-core":
-		control.Pending, control.Message, control.Color = true, tr("dashboard.setup.downloading"), warning
+		control.Pending, control.Message, control.Color = true, tr("dashboard.setup.downloading"), theme.Warning
 		return control, "WAIT"
 	case o.CoreAction == "install":
-		control.Pending, control.Message, control.Color = true, tr("wizard.step.installing"), warning
+		control.Pending, control.Message, control.Color = true, tr("wizard.step.installing"), theme.Warning
 		return control, "WAIT"
 	case o.CoreAction == "finish-install":
-		control.Message, control.Color = "○ "+tr("dashboard.status.stopped"), muted
+		control.Message, control.Color = "○ "+tr("dashboard.status.stopped"), theme.Muted
 		return control, "OFF"
 	case !s.Installed:
-		control.Message, control.Color = "− "+tr("dashboard.status.notInstalled"), muted
+		control.Message, control.Color = "− "+tr("dashboard.status.notInstalled"), theme.Muted
 		return control, "N/A"
 	}
 
@@ -88,7 +92,7 @@ func (o dashboardOptions) coreStatus() (Switch, string) {
 		}
 	}
 	if transition != "" {
-		control.Pending, control.Message, control.Color = true, tr("dashboard.status."+transition), warning
+		control.Pending, control.Message, control.Color = true, tr("dashboard.status."+transition), theme.Warning
 		return control, "WAIT"
 	}
 	if s.ServiceError != "" {
@@ -101,19 +105,19 @@ func (o dashboardOptions) coreStatus() (Switch, string) {
 	switch {
 	case s.Service.State == "failed":
 		control.Disabled = control.Disabled || s.Service.Active
-		control.Message, control.Color = "! "+tr("dashboard.status.failed"), errorColor
+		control.Message, control.Color = "! "+tr("dashboard.status.failed"), theme.Error
 		return control, "ERR"
 	case s.Service.State == "active" && s.Service.Active:
-		control.On, control.Color = true, success
+		control.On, control.Color = true, theme.Success
 		return control, "ON"
 	case s.Service.State == "inactive" && !s.Service.Active:
-		control.Color = muted
+		control.Color = theme.Muted
 		return control, "OFF"
 	case s.Service.State == "unsupported":
-		control.Disabled, control.Message, control.Color = true, "! "+tr("dashboard.status.unavailable"), errorColor
+		control.Disabled, control.Message, control.Color = true, "! "+tr("dashboard.status.unavailable"), theme.Error
 		return control, "N/A"
 	default:
-		control.Disabled, control.Message, control.Color = true, "? "+tr("dashboard.status.unknown"), muted
+		control.Disabled, control.Message, control.Color = true, "? "+tr("dashboard.status.unknown"), theme.Muted
 		return control, "?"
 	}
 }

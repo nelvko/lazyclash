@@ -1,4 +1,4 @@
-package tui
+package components
 
 import (
 	"strings"
@@ -7,10 +7,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestSwitchEmitsIntentWithoutChangingObservation(t *testing.T) {
-	for _, variant := range []switchVariant{Slider, Status} {
+	for _, variant := range []SwitchVariant{SwitchSlider, SwitchStatus} {
 		for _, on := range []bool{false, true} {
 			for _, control := range []Switch{{On: on}, {On: on, Disabled: true}, {On: on, Pending: true}} {
 				control.Variant = variant
@@ -42,28 +44,28 @@ func TestSwitchSliderUsesObservedThumbAndTheme(t *testing.T) {
 		control                          Switch
 		marker, thumb, railInk, thumbInk string
 	}{
-		{Switch{}, "› ", "██", divider, muted},
-		{Switch{On: true}, "› ", "██", buttonSelectedBackground, switchOnThumb},
-		{Switch{Disabled: true, On: true}, "  ", "██", divider, disabled},
-		{Switch{Pending: true}, "  ", "◌ ", divider, accent},
-		{Switch{Pending: true, On: true}, "  ", "◌ ", divider, accent},
+		{Switch{}, "› ", "██", theme.Divider, theme.Muted},
+		{Switch{On: true}, "› ", "██", theme.ButtonSelectedBackground, theme.SwitchOnThumb},
+		{Switch{Disabled: true, On: true}, "  ", "██", theme.Divider, theme.Disabled},
+		{Switch{Pending: true}, "  ", "◌ ", theme.Divider, theme.Accent},
+		{Switch{Pending: true, On: true}, "  ", "◌ ", theme.Divider, theme.Accent},
 	} {
 		for _, plain := range []bool{false, true} {
 			railBG, thumbBG := tc.railInk, tc.thumbInk
 			if plain {
-				railBG, thumbBG = panel, panel
+				railBG, thumbBG = theme.Panel, theme.Panel
 			}
 			if tc.control.Pending {
-				thumbBG = panel
+				thumbBG = theme.Panel
 			}
-			rail := themed("░░░░", tc.railInk, railBG, false)
-			thumb := themed(tc.thumb, tc.thumbInk, thumbBG, false)
+			rail := theme.Render("░░░░", tc.railInk, railBG, false)
+			thumb := theme.Render(tc.thumb, tc.thumbInk, thumbBG, false)
 			track := thumb + rail
 			if tc.control.On {
 				track = rail + thumb
 			}
-			got := tc.control.View(switchOptions{Surface: panel, Focused: true, Plain: plain})
-			if want := themed(tc.marker, focus, panel, false) + track; got != want || ansi.StringWidth(got) != 8 {
+			got := tc.control.View(SwitchOptions{Surface: theme.Panel, Focused: true, Plain: plain})
+			if want := theme.Render(tc.marker, theme.Focus, theme.Panel, false) + track; got != want || ansi.StringWidth(got) != 8 {
 				t.Fatalf("slider %+v plain=%t: %q, want %q", tc.control, plain, got, want)
 			}
 		}
@@ -75,23 +77,23 @@ func TestSwitchStatusUsesLocalizedFacesAndTerminalCells(t *testing.T) {
 		control      Switch
 		label, color string
 	}{
-		{Switch{}, "○ 已关闭", muted},
-		{Switch{On: true}, "● 已开启", success},
-		{Switch{On: true, OnLabel: "\x1b[31mCore\a核心\x1b[0m\n e\u0301 🇨🇳 👩‍💻"}, "● Core 核心 e\u0301 🇨🇳 👩‍💻", success},
-		{Switch{Disabled: true, OffLabel: "Stopped"}, "○ Stopped", muted},
-		{Switch{Pending: true, On: true, Message: "Stopping…"}, "◌ Stopping…", accent},
-		{Switch{Disabled: true, Message: "Unknown", Color: warning}, "Unknown", warning},
+		{Switch{}, "○ 已关闭", theme.Muted},
+		{Switch{On: true}, "● 已开启", theme.Success},
+		{Switch{On: true, OnLabel: "\x1b[31mCore\a核心\x1b[0m\n e\u0301 🇨🇳 👩‍💻"}, "● Core 核心 e\u0301 🇨🇳 👩‍💻", theme.Success},
+		{Switch{Disabled: true, OffLabel: "Stopped"}, "○ Stopped", theme.Muted},
+		{Switch{Pending: true, On: true, Message: "Stopping…"}, "◌ Stopping…", theme.Accent},
+		{Switch{Disabled: true, Message: "Unknown", Color: theme.Warning}, "Unknown", theme.Warning},
 	} {
-		tc.control.Variant = Status
-		label, ink := tc.control.statusFace()
+		tc.control.Variant = SwitchStatus
+		label, ink := tc.control.StatusFace()
 		if label != tc.label || ink != tc.color {
 			t.Fatalf("status face: %q %s, want %q %s", label, ink, tc.label, tc.color)
 		}
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
-			o := switchOptions{Surface: panel, Plain: profile == colorprofile.ASCII}
+			o := SwitchOptions{Surface: theme.Panel, Plain: profile == colorprofile.ASCII}
 			for _, focused := range []bool{false, true} {
 				o.Focused = focused
-				view := terminalTheme(tc.control.View(o), profile)
+				view := theme.Adapt(tc.control.View(o), profile, false)
 				if !strings.Contains(ansi.Strip(view), tc.label) || ansi.StringWidth(view) != 4+ansi.StringWidth(tc.label) || strings.Contains(view, "\x1b[31mCore") {
 					t.Fatalf("profile=%v focus=%t: %q", profile, focused, view)
 				}

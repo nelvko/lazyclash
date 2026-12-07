@@ -6,6 +6,9 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 const (
@@ -107,7 +110,7 @@ func (m *Model) runtimeConfigKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) renderRuntimeConfig(base string) (string, []hitRegion) {
+func (m *Model) renderRuntimeConfig(base string) (string, []layout.Region) {
 	w, h := m.width, m.modalHeight()
 	if m.canFloatDocument() {
 		w, h = min(112, w-12), min(36, h-4)
@@ -119,8 +122,8 @@ func (m *Model) renderRuntimeConfig(base string) (string, []hitRegion) {
 	v := &m.profilesUI.runtimeConfig
 	v.setSize(inner, h-5)
 	surface := m.newModalSurface(w, h)
-	surface.put(modalPaddingX, 1, cellCrop(m.tr("profiles.runtime_title"), inner))
-	var hits []hitRegion
+	surface.put(modalPaddingX, 1, layout.Crop(m.tr("profiles.runtime_title"), inner))
+	var hits []layout.Region
 	focusID := runtimeCloseID
 	if v.lines != nil {
 		status := ""
@@ -132,21 +135,21 @@ func (m *Model) renderRuntimeConfig(base string) (string, []hitRegion) {
 		} else if v.query != "" {
 			status = m.tr("profiles.runtime_no_matches")
 		}
-		status = cellCrop(status, inner-7)
-		fieldWidth := min(inner, inputFieldMaxWidth)
+		status = layout.Crop(status, inner-7)
+		fieldWidth := min(inner, components.MaxInputWidth)
 		if status != "" {
 			fieldWidth = min(fieldWidth, inner-2-ansi.StringWidth(status))
 			surface.put(modalPaddingX+fieldWidth+2, 2, status)
 		}
 		v.input.Placeholder = m.tr("profiles.runtime_search")
-		field := renderInputField(v.input, inputFieldOptions{ID: runtimeSearchID, Width: fieldWidth,
+		field := components.InputField(v.input, components.InputFieldOptions{ID: runtimeSearchID, Width: fieldWidth,
 			Surface: modalBackground, Compact: true, Focused: v.input.Focused(), Hovered: m.hover == runtimeSearchID})
 		hits = surface.putBlock(modalPaddingX, 2, field)
 	}
 	for i, line := range strings.Split(v.documentView(), "\n") {
 		surface.put(modalPaddingX, 3+i, line)
 	}
-	footer := renderFooterButtons(inner, m.modalButton(runtimeCloseID, m.tr("profiles.close"), buttonSecondary, focusID))
+	footer := renderFooterButtons(inner, m.modalButton(runtimeCloseID, m.tr("profiles.close"), components.ButtonSecondary, focusID))
 	hits = append(hits, surface.putBlock(modalPaddingX, h-2, footer)...)
 	return surface.render(base), hits
 }

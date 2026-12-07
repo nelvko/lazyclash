@@ -10,8 +10,11 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -107,7 +110,7 @@ func (p pathCompletion) view(width, rows int, locales ...i18n.Localizer) []strin
 		status = locale.T("path.no_matches")
 	}
 	if status != "" {
-		return []string{themed(cellCrop(status, width), muted, modalBackground, false)}
+		return []string{theme.Render(layout.Crop(status, width), theme.Muted, modalBackground, false)}
 	}
 	count := min(rows, len(p.matches))
 	showCount := rows > 1 && (len(p.matches) > rows || p.limited)
@@ -118,21 +121,21 @@ func (p pathCompletion) view(width, rows int, locales ...i18n.Localizer) []strin
 	lines := make([]string, 0, rows)
 	for i := start; i < min(start+count, len(p.matches)); i++ {
 		match := p.matches[i]
-		prefix, foreground, background := "  ", text, modalBackground
+		prefix, foreground, background := "  ", theme.Foreground, modalBackground
 		if match.directory {
-			foreground = accent
+			foreground = theme.Accent
 		}
 		if i == p.index {
-			prefix, foreground, background = "› ", focus, selectionBackground
+			prefix, foreground, background = "› ", theme.Focus, theme.SelectionBackground
 		}
-		lines = append(lines, themed(cellPad(prefix+match.label, width), foreground, background, false))
+		lines = append(lines, theme.Render(layout.Pad(prefix+match.label, width), foreground, background, false))
 	}
 	if showCount {
 		label := locale.T("path.matches", len(p.matches))
 		if p.limited {
 			label = locale.T("path.more_entries")
 		}
-		lines = append(lines, themed(cellCrop(label, width), muted, modalBackground, false))
+		lines = append(lines, theme.Render(layout.Crop(label, width), theme.Muted, modalBackground, false))
 	}
 	return lines
 }

@@ -9,10 +9,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type headerProviderBackend struct{ *fakeBackend }
@@ -131,7 +133,7 @@ func TestPageHeaderSpacingAndBoundsStayConsistentAcrossPages(t *testing.T) {
 					t.Fatal("body has incorrect spacing below the header")
 				}
 				for y := 0; y < g.headerHeight; y++ {
-					if padding := ansi.Cut(lines[y], right-1, right); !strings.Contains(padding, themed(" ", text, bg, false)) {
+					if padding := ansi.Cut(lines[y], right-1, right); !strings.Contains(padding, theme.Render(" ", theme.Foreground, theme.Background, false)) {
 						t.Fatalf("header background does not reach the right edge: %q", padding)
 					}
 				}

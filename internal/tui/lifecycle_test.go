@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -139,11 +140,11 @@ func TestCoreSummaryPreservesSystemdTransitionsAndFailure(t *testing.T) {
 		}
 	}
 	s := app.Snapshot{Installed: true, Desired: app.DesiredState{Known: true, Running: true}, Drift: "desired running; service failed", Service: service.Status{State: "failed"}}
-	card := ansi.Strip(strings.Join(overviewCoreCard(dashboardOptions{Snapshot: s}, 72).lines, "\n"))
+	card := ansi.Strip(strings.Join(overviewCoreCard(dashboardOptions{Snapshot: s}, 72).Lines, "\n"))
 	if strings.Contains(card, "Desired state") || !strings.Contains(card, "! Failed") || !strings.Contains(card, "lazyclash doctor") {
 		t.Fatal("failed core did not show concise status and recovery")
 	}
-	access := ansi.Strip(strings.Join(overviewNetworkCard(dashboardOptions{Snapshot: s}, 72).lines, "\n"))
+	access := ansi.Strip(strings.Join(overviewNetworkCard(dashboardOptions{Snapshot: s}, 72).Lines, "\n"))
 	if !strings.Contains(access, "System only") || !strings.Contains(access, "Core stopped") {
 		t.Fatal("an instance without network capabilities should explain its terminal and TUN states")
 	}

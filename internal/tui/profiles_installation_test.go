@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
@@ -70,21 +71,21 @@ func TestProfilesInstallNoticeFollowsLibraryAtBothWidths(t *testing.T) {
 		m.page, m.locale, m.width, m.height = "profiles", i18n.New(i18n.Chinese), size[0], size[1]
 		width := dashboardBodyWidth(m.dashboardOptions())
 		layout := m.layoutProfiles(width)
-		title := findAuxiliaryLine(layout.empty.lines, m.tr("empty.profiles.none"))
-		if len(layout.intro.lines) != 0 || title < 1 || len(layout.empty.targets) != 1 {
+		title := findAuxiliaryLine(layout.empty.Lines, m.tr("empty.profiles.none"))
+		if len(layout.intro.Lines) != 0 || title < 1 || len(layout.empty.Targets) != 1 {
 			t.Fatalf("%v: empty library should group the title and action", size)
 		}
-		button := layout.empty.targets[0]
-		if button.ID != "profiles.install" || button.Y != title+2 || strings.TrimSpace(ansi.Strip(layout.empty.lines[title+1])) != "" || button.X != (width-button.W)/2 {
+		button := layout.empty.Targets[0]
+		if button.ID != "profiles.install" || button.Y != title+2 || strings.TrimSpace(ansi.Strip(layout.empty.Lines[title+1])) != "" || button.X != (width-button.W)/2 {
 			t.Fatalf("%v: installation target is not centered beneath the title: %+v", size, button)
 		}
 		m.snapshot.Profiles = []string{"saved"}
 		m.snapshot.ProfileDetails = profileFixtures("saved")
 		layout = m.layoutProfiles(width)
-		if len(layout.empty.lines) != 0 || len(layout.intro.targets) != 1 {
+		if len(layout.empty.Lines) != 0 || len(layout.intro.Targets) != 1 {
 			t.Fatalf("%v: saved library should keep its install shortcut above the list", size)
 		}
-		button = layout.intro.targets[0]
+		button = layout.intro.Targets[0]
 		wantRow := 0
 		if size[0] == 42 {
 			wantRow = 1

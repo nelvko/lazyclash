@@ -11,7 +11,9 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func themeViewCells(m Model) uv.ScreenBuffer {
@@ -67,9 +69,9 @@ func TestLightThemeProxyCardsKeepMetadataAndDelayColors(t *testing.T) {
 	m.layout()
 	screen := themeViewCells(m)
 	for _, tc := range []struct{ index, protocol, lastDigit, delayColor, background string }{
-		{"0.1", "S", "2", mistGreen, mistSelection},
-		{"0.2", "T", "0", mistAmber, "#d9e3eb"},
-		{"0.3", "V", "1", mistGreen, mistCard},
+		{"0.1", "S", "2", theme.MistGreen, theme.MistSelection},
+		{"0.2", "T", "0", theme.MistAmber, "#d9e3eb"},
+		{"0.3", "V", "1", theme.MistGreen, theme.MistCard},
 	} {
 		card := findTarget(t, m, "node."+tc.index)
 		delay := findTarget(t, m, "proxies.delay."+tc.index)
@@ -78,7 +80,7 @@ func TestLightThemeProxyCardsKeepMetadataAndDelayColors(t *testing.T) {
 		if meta.Content != tc.protocol || value.Content != tc.lastDigit {
 			t.Fatalf("node %s: expected protocol and latency cells, got %q and %q", tc.index, meta.Content, value.Content)
 		}
-		expectThemeColor(t, "protocol", meta.Style.Fg, mistMuted)
+		expectThemeColor(t, "protocol", meta.Style.Fg, theme.MistMuted)
 		expectThemeColor(t, "delay", value.Style.Fg, tc.delayColor)
 		expectThemeColor(t, "card surface", value.Style.Bg, tc.background)
 	}
@@ -87,25 +89,25 @@ func TestLightThemeProxyCardsKeepMetadataAndDelayColors(t *testing.T) {
 func TestLightThemeRolesAndTerminalProfiles(t *testing.T) {
 	// Each pair represents a component style sent through the same View as a page.
 	pairs := []struct{ fg, bg, wantFg, wantBg string }{
-		{text, bg, "#283746", "#eef2f5"},
-		{muted, sidebarBackground, "#536373", "#e0e6eb"},
-		{divider, panel, "#ccd5dd", "#e2e8ee"},
-		{accent, buttonSelectedBackground, "#2c6293", "#d0e1ed"},
-		{text, buttonSecondaryBackground, mistBody, "#bbcddc"},
-		{text, buttonSecondaryHoverBackground, mistBody, "#d4e1ea"},
-		{proxyNodeEmphasizedBlue, proxyNodeSelectedBackground, mistBlue, mistSelection},
-		{proxyNodeEmphasizedError, proxyNodeSelectedBackground, mistRed, mistSelection},
-		{accent, panel, mistBlue, mistCard},
-		{buttonAccentHoverForeground, panel, "#20547f", mistCard},
-		{proxyNodeEmphasizedSlow, proxyNodeSelectedBackground, mistBlue, mistSelection},
-		{success, panel, "#346a3a", "#e2e8ee"},
-		{websiteSlowLatency, hoverBackground, "#756019", "#d9e4eb"},
-		{warning, panel, "#785313", "#e2e8ee"},
-		{errorColor, panel, "#993f42", "#e2e8ee"},
+		{theme.Foreground, theme.Background, "#283746", "#eef2f5"},
+		{theme.Muted, theme.SidebarBackground, "#536373", "#e0e6eb"},
+		{theme.Divider, theme.Panel, "#ccd5dd", "#e2e8ee"},
+		{theme.Accent, theme.ButtonSelectedBackground, "#2c6293", "#d0e1ed"},
+		{theme.Foreground, theme.ButtonSecondaryBackground, theme.MistBody, "#bbcddc"},
+		{theme.Foreground, theme.ButtonSecondaryHoverBackground, theme.MistBody, "#d4e1ea"},
+		{theme.ProxyNodeEmphasizedBlue, theme.ProxyNodeSelectedBackground, theme.MistBlue, theme.MistSelection},
+		{theme.ProxyNodeEmphasizedError, theme.ProxyNodeSelectedBackground, theme.MistRed, theme.MistSelection},
+		{theme.Accent, theme.Panel, theme.MistBlue, theme.MistCard},
+		{theme.ButtonAccentHoverForeground, theme.Panel, "#20547f", theme.MistCard},
+		{theme.ProxyNodeEmphasizedSlow, theme.ProxyNodeSelectedBackground, theme.MistBlue, theme.MistSelection},
+		{theme.Success, theme.Panel, "#346a3a", "#e2e8ee"},
+		{theme.WebsiteSlowLatency, theme.HoverBackground, "#756019", "#d9e4eb"},
+		{theme.Warning, theme.Panel, "#785313", "#e2e8ee"},
+		{theme.Error, theme.Panel, "#993f42", "#e2e8ee"},
 	}
 	m := Model{width: len(pairs), height: 1, theme: app.ThemeLight}
 	for _, pair := range pairs {
-		m.screen += themed("X", pair.fg, pair.bg, false)
+		m.screen += theme.Render("X", pair.fg, pair.bg, false)
 	}
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 		t.Run(profile.String(), func(t *testing.T) {
@@ -147,8 +149,8 @@ func TestLightThemeRolesAndTerminalProfiles(t *testing.T) {
 func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	backend := &app.App{Home: t.TempDir()}
-	for _, theme := range []string{app.ThemeLight, app.ThemeAuto} {
-		if err := backend.SaveThemePreference(t.Context(), theme); err != nil {
+	for _, preference := range []string{app.ThemeLight, app.ThemeAuto} {
+		if err := backend.SaveThemePreference(t.Context(), preference); err != nil {
 			t.Fatal(err)
 		}
 		m := New(t.Context(), backend, "en")
@@ -158,16 +160,16 @@ func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 			screen := themeViewCells(m)
 			return screen.CellAt(0, 0).Style.Bg
 		}
-		if theme == app.ThemeAuto {
-			expectThemeColor(t, "auto before terminal response", sidebar(), sidebarBackground)
+		if preference == app.ThemeAuto {
+			expectThemeColor(t, "auto before terminal response", sidebar(), theme.SidebarBackground)
 		} else {
 			expectThemeColor(t, "saved light before terminal response", sidebar(), "#e0e6eb")
 		}
 		m, _ = update(m, tea.BackgroundColorMsg{Color: color.White})
 		expectThemeColor(t, "reported light", sidebar(), "#e0e6eb")
 		m, _ = update(m, tea.BackgroundColorMsg{Color: color.Black})
-		if theme == app.ThemeAuto {
-			expectThemeColor(t, "reported dark", sidebar(), sidebarBackground)
+		if preference == app.ThemeAuto {
+			expectThemeColor(t, "reported dark", sidebar(), theme.SidebarBackground)
 		} else {
 			expectThemeColor(t, "explicit light on dark terminal", sidebar(), "#e0e6eb")
 		}

@@ -10,7 +10,10 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestNotificationSuccessPaintsOneSurfaceThroughItsControls(t *testing.T) {
@@ -25,16 +28,16 @@ func TestNotificationSuccessPaintsOneSurfaceThroughItsControls(t *testing.T) {
 				cell := screen.CellAt(x, y)
 				// Compare the actual painted cells, including padding between
 				// nested styled spans and the focused close button.
-				color := noticeText
+				color := theme.NoticeText
 				switch cell.Content {
 				case "✓":
-					color = noticeCheck
+					color = theme.NoticeCheck
 				case "›":
-					color = focus
+					color = theme.Focus
 				case " ":
 					color = "" // Only the surface is visible here.
 				}
-				want := uv.Style{Fg: cell.Style.Fg, Bg: lipgloss.Color(noticeSlate)}
+				want := uv.Style{Fg: cell.Style.Fg, Bg: lipgloss.Color(theme.NoticeSlate)}
 				if color != "" {
 					want.Fg = lipgloss.Color(color)
 				}
@@ -65,7 +68,7 @@ func TestNotificationButtonsKeepTheirBoundsAndMessageWhenFocused(t *testing.T) {
 								t.Fatalf("toast control moved after focus: before=%+v after=%+v", before.Targets[index], hit)
 							}
 							for _, other := range after.Targets[index+1:] {
-								if regionsOverlap(hit, other) {
+								if layout.Overlap(hit, other) {
 									t.Fatalf("toast buttons overlap: %+v %+v", hit, other)
 								}
 							}
@@ -164,7 +167,7 @@ func TestNotificationDetailsAndCancelHover(t *testing.T) {
 				if width == 24 && action == "details" {
 					label = "⋯"
 				}
-				m = clickHoveredNotificationControl(t, m, control, label, noticeSlate)
+				m = clickHoveredNotificationControl(t, m, control, label, theme.NoticeSlate)
 				if action == "details" && m.notification.panel.detailID != id || action == "cancel" && ctx.Err() == nil {
 					t.Fatalf("click did not activate %s", control)
 				}

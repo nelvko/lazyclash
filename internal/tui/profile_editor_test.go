@@ -11,7 +11,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func openedEditorForTest(t *testing.T, m Model, id string, kind app.ProfileDocumentKind) Model {
@@ -112,7 +114,7 @@ func TestProfileEditorRetainsWorkOnSaveFailureAndRetry(t *testing.T) {
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			assertCanvas(t, m.screen, size[0], size[1])
 			assertRegions(t, m.targets, size[0], size[1])
-			previous := hitRegion{Y: -1}
+			previous := layout.Region{Y: -1}
 			for _, id := range []string{"profile-editor.close", "profile-editor.edit", "profile-editor.retry"} {
 				hit := findTarget(t, m, id)
 				if hit.Y < previous.Y || hit.Y == previous.Y && hit.X < previous.X+previous.W {

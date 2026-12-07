@@ -8,7 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestSubscriptionToolbarLeavesRoomForUpdateNotifications(t *testing.T) {
@@ -75,7 +77,7 @@ func TestSubscriptionNoticePrefersCompleteTextWhenOnlyTwoRowsFit(t *testing.T) {
 		Notifications: []notificationItem{{ID: 1, Kind: "error", Message: "Refresh failed", Details: "Connection timed out"}}}
 	g := dashboardGeometry(o)
 	// Two rows above the toolbar, one below it and none beside it.
-	o.BodyTargets = []hitRegion{{ID: "profiles.url", W: g.width, H: dashboardContentBottom(o) - g.y - 1}}
+	o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.width, H: dashboardContentBottom(o) - g.y - 1}}
 	cards := notificationLayout(o)
 	if len(cards) != 1 || cards[0].Bounds.Y != 0 || cards[0].Bounds.H != 2 || len(cards[0].IDs) != 1 ||
 		!strings.Contains(ansi.Strip(cards[0].Content), "Connection timed out") {

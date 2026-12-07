@@ -4,6 +4,9 @@ import (
 	"cmp"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func gridDragDirection(from, to, columns int) string {
@@ -16,26 +19,26 @@ func gridDragDirection(from, to, columns int) string {
 	return arrows[dy+1][dx+1]
 }
 
-func (m *Model) dragHit(x, y int) hitRegion {
-	point := hitRegion{X: x, Y: y, W: 1, H: 1}
-	if m.notification.covers(x, y) || regionsOverlap(point, m.tooltip.bounds) {
-		return hitRegion{}
+func (m *Model) dragHit(x, y int) layout.Region {
+	point := layout.Region{X: x, Y: y, W: 1, H: 1}
+	if m.notification.covers(x, y) || layout.Overlap(point, m.tooltip.bounds) {
+		return layout.Region{}
 	}
 	for _, target := range m.targets {
-		if regionsOverlap(point, target) {
+		if layout.Overlap(point, target) {
 			return target
 		}
 	}
-	return hitRegion{}
+	return layout.Region{}
 }
 
 func dragGrip(active, hovered bool, background string, dim bool) string {
 	const glyph = "⠿"
 	switch {
 	case active:
-		return themed(glyph, accent, background, dim)
+		return theme.Render(glyph, theme.Accent, background, dim)
 	case hovered:
-		return themed(glyph, muted, background, dim)
+		return theme.Render(glyph, theme.Muted, background, dim)
 	default:
 		return ""
 	}
@@ -43,12 +46,12 @@ func dragGrip(active, hovered bool, background string, dim bool) string {
 
 // Paint the arrow in the existing gap on the side the pointer enters from.
 // The target starts at its title and extends through the last content row.
-func paintGridDropArrow(block *dashboardBlock, width int, target hitRegion, dropID, direction, surface string, dim bool) {
+func paintGridDropArrow(block *layout.Block, width int, target layout.Region, dropID, direction, surface string, dim bool) {
 	if target.W == 0 {
 		return
 	}
 	mark := direction
-	drop := hitRegion{ID: dropID, Y: target.Y, W: 1, H: 1}
+	drop := layout.Region{ID: dropID, Y: target.Y, W: 1, H: 1}
 	diagonal := false
 	switch mark {
 	case "→":
@@ -73,11 +76,11 @@ func paintGridDropArrow(block *dashboardBlock, width int, target hitRegion, drop
 	default:
 		return
 	}
-	if drop.X < 0 || drop.X+drop.W > width || drop.Y < 0 || drop.Y >= len(block.lines) {
+	if drop.X < 0 || drop.X+drop.W > width || drop.Y < 0 || drop.Y >= len(block.Lines) {
 		return
 	}
-	line := cellPad(block.lines[drop.Y], width)
-	block.lines[drop.Y] = ansi.Cut(line, 0, drop.X) + themed(mark, focus, surface, dim) + ansi.Cut(line, drop.X+drop.W, width)
+	line := layout.Pad(block.Lines[drop.Y], width)
+	block.Lines[drop.Y] = ansi.Cut(line, 0, drop.X) + theme.Render(mark, theme.Focus, surface, dim) + ansi.Cut(line, drop.X+drop.W, width)
 	if direction == "↑" {
 		// Keep the last target row and the arrow reachable.
 		drop.Y--
@@ -91,5 +94,5 @@ func paintGridDropArrow(block *dashboardBlock, width int, target hitRegion, drop
 		top := min(target.Y, drop.Y)
 		drop.H, drop.Y = max(target.Y, drop.Y)-top+1, top
 	}
-	block.targets = append(block.targets, drop)
+	block.Targets = append(block.Targets, drop)
 }

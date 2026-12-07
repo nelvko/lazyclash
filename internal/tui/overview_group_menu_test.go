@@ -8,7 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
@@ -194,7 +196,7 @@ func TestOverviewRuleGroupPopupCentersOnItsExpandedTrigger(t *testing.T) {
 					if visible := ansi.Strip(row); !strings.Contains(visible, "› PROXY") || !strings.Contains(visible, "✓") {
 						t.Fatalf("selected group is missing its cursor or check: %q", visible)
 					}
-					if !strings.Contains(row, themed("›", focus, selectionBackground, false)) {
+					if !strings.Contains(row, theme.Render("›", theme.Focus, theme.SelectionBackground, false)) {
 						t.Fatalf("selected group is missing its focus-colored cursor: %q", row)
 					}
 				}

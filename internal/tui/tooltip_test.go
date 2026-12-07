@@ -7,24 +7,27 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestTooltipLabelUsesRenderedCells(t *testing.T) {
-	tip := tooltipBinding{owner: "toggle", text: "Help"}
+	tip := layout.Tooltip{Owner: "toggle", Text: "Help"}
 	for _, width := range []int{40, 8, 3} {
-		for _, hover := range []string{"", tip.id()} {
-			block := tip.label("\x1b[1m内核 e\u0301 👩‍💻\x1b[m", dashboardOptions{Hover: hover, tooltips: &tooltipState{}}, panel, width)
-			icon := block.targets[0]
-			line := block.lines[icon.Y]
-			if icon.tip != tip || ansi.Strip(ansi.Cut(line, icon.X, icon.X+icon.W)) != tooltipIcon {
+		for _, hover := range []string{"", tip.ID()} {
+			block := tooltipLabel(tip, "\x1b[1m内核 e\u0301 👩‍💻\x1b[m", dashboardOptions{Hover: hover, tooltips: &tooltipState{}}, theme.Panel, width)
+			icon := block.Targets[0]
+			line := block.Lines[icon.Y]
+			if icon.Tooltip != tip || ansi.Strip(ansi.Cut(line, icon.X, icon.X+icon.W)) != tooltipIcon {
 				t.Fatalf("width %d: icon cells %+v on %q", width, icon, line)
 			}
-			ink := muted
+			ink := theme.Muted
 			if hover != "" {
-				ink = accent
+				ink = theme.Accent
 			}
-			if !strings.Contains(line, themed(tooltipIcon, ink, panel, false)) {
+			if !strings.Contains(line, theme.Render(tooltipIcon, ink, theme.Panel, false)) {
 				t.Fatalf("expected icon color %s for hover %q: %q", ink, hover, line)
 			}
 		}
@@ -32,47 +35,47 @@ func TestTooltipLabelUsesRenderedCells(t *testing.T) {
 }
 
 func TestTooltipHoverDelayAndKeyboardOwnership(t *testing.T) {
-	first := tooltipBinding{owner: "first", text: "A"}
-	second := tooltipBinding{owner: "second", text: "B"}
-	tip := tooltipState{anchors: []hitRegion{
-		{ID: first.id(), tip: first, W: 1, H: 1},
-		{ID: second.id(), tip: second, X: 4, W: 1, H: 1},
+	first := layout.Tooltip{Owner: "first", Text: "A"}
+	second := layout.Tooltip{Owner: "second", Text: "B"}
+	tip := tooltipState{anchors: []layout.Region{
+		{ID: first.ID(), Tooltip: first, W: 1, H: 1},
+		{ID: second.ID(), Tooltip: second, X: 4, W: 1, H: 1},
 	}}
-	if tip.motion(first.id(), image.Pt(0, 0)) == nil || tip.open != "" {
+	if tip.motion(first.ID(), image.Pt(0, 0)) == nil || tip.open != "" {
 		t.Fatal("entering the icon should arm one timer")
 	}
 	stale := tip.generation
-	if tip.motion(first.id(), image.Pt(0, 0)) != nil || tip.generation != stale {
+	if tip.motion(first.ID(), image.Pt(0, 0)) != nil || tip.generation != stale {
 		t.Fatal("repeated motion over the icon rescheduled its timer")
 	}
 	tip.motion("", image.Pt(2, 0))
-	tip.motion(first.id(), image.Pt(0, 0))
+	tip.motion(first.ID(), image.Pt(0, 0))
 	if tip.showAfterDelay(stale) {
 		t.Fatal("re-entering an icon accepted an older timer")
 	}
-	if !tip.showAfterDelay(tip.generation) || tip.open != first.id() {
+	if !tip.showAfterDelay(tip.generation) || tip.open != first.ID() {
 		t.Fatal("dwelling on an icon did not open its tooltip")
 	}
 	tip.motion("", image.Pt(2, 0))
 	if tip.open != "" {
 		t.Fatal("leaving the icon kept a mouse tooltip open")
 	}
-	tip.key(special(tea.KeyF1), first.owner, false)
-	tip.motion(second.id(), image.Pt(4, 0))
+	tip.key(special(tea.KeyF1), first.Owner, false)
+	tip.motion(second.ID(), image.Pt(4, 0))
 	stale = tip.generation
-	tip.motion(first.id(), image.Pt(0, 0))
+	tip.motion(first.ID(), image.Pt(0, 0))
 	tip.showAfterDelay(stale)
 	tip.motion("", image.Pt(2, 0))
-	if !tip.keyboard || tip.open != first.id() {
+	if !tip.keyboard || tip.open != first.ID() {
 		t.Fatal("passing another icon stole the keyboard tooltip")
 	}
-	tip.motion(second.id(), image.Pt(4, 0))
+	tip.motion(second.ID(), image.Pt(4, 0))
 	tip.showAfterDelay(tip.generation)
-	if tip.keyboard || tip.open != second.id() {
+	if tip.keyboard || tip.open != second.ID() {
 		t.Fatal("dwelling on another icon did not switch to its explanation")
 	}
-	tip.key(special(tea.KeyF1), first.owner, false)
-	if !tip.keyboard || tip.open != first.id() {
+	tip.key(special(tea.KeyF1), first.Owner, false)
+	if !tip.keyboard || tip.open != first.ID() {
 		t.Fatal("keyboard did not take ownership of the focused control's tooltip")
 	}
 }
@@ -121,7 +124,7 @@ func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
 		assertShown := func() {
 			t.Helper()
 			box := m.tooltip.bounds
-			if m.tooltip.open != viewer.ID || box.H == 0 || regionsOverlap(box, viewer) {
+			if m.tooltip.open != viewer.ID || box.H == 0 || layout.Overlap(box, viewer) {
 				t.Fatalf("%s: expected a visible tooltip clear of its icon, got %+v", lang, box)
 			}
 			rows := strings.Split(ansi.Strip(m.screen), "\n")

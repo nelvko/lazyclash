@@ -4,6 +4,10 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const profileUpdateAllIcon = "↻"
@@ -19,7 +23,7 @@ type pageHeader struct {
 	summary          string
 	compactSummary   string
 	titleAction      headerAction
-	modes            SegmentedControl
+	modes            components.SegmentedControl
 	actions          []headerAction
 }
 
@@ -30,7 +34,7 @@ func (h pageHeader) owns(id string) bool {
 	if h.titleAction.id == id {
 		return true
 	}
-	if h.modes.index(id) >= 0 {
+	if h.modes.Contains(id) {
 		return true
 	}
 	for _, action := range h.actions {
@@ -48,7 +52,7 @@ func (h pageHeader) enabled(id string) bool {
 	if h.titleAction.id == id {
 		return h.titleAction.enabled
 	}
-	if h.modes.index(id) >= 0 {
+	if h.modes.Contains(id) {
 		return !h.modes.Disabled
 	}
 	for _, action := range h.actions {
@@ -118,39 +122,39 @@ func renderPageTitleAction(o dashboardOptions) string {
 	if action.id == "" {
 		return ""
 	}
-	options := dashboardButtonOptions(action.id, o, false, bg)
-	options.Kind, options.Compact, options.Disabled = buttonText, true, !action.enabled || o.Busy
-	return renderButton(action.label, options)
+	options := dashboardButtonOptions(action.id, o, false, theme.Background)
+	options.Kind, options.Compact, options.Disabled = components.ButtonText, true, !action.enabled || o.Busy
+	return components.Button(action.label, options)
 }
 
 func renderHeaderButton(o dashboardOptions, action headerAction, label string) string {
-	options := dashboardButtonOptions(action.id, o, false, bg)
+	options := dashboardButtonOptions(action.id, o, false, theme.Background)
 	options.Disabled = !action.enabled || o.Busy
 	switch action.id {
 	case "profiles.runtime", "profiles.update-all":
 		label = action.compact
-		options.Kind = buttonText
+		options.Kind = components.ButtonText
 		options.Bold = true
 		options.Width = 3
 	case "conn.close-all":
-		options.Kind = buttonDanger
+		options.Kind = components.ButtonDanger
 	}
-	return renderButton(label, options)
+	return components.Button(label, options)
 }
 
-func (action headerAction) target(x, y, width int, compact bool) hitRegion {
-	hit := hitRegion{ID: action.id, X: x, Y: y, W: width, H: 1}
+func (action headerAction) target(x, y, width int, compact bool) layout.Region {
+	hit := layout.Region{ID: action.id, X: x, Y: y, W: width, H: 1}
 	if compact || action.id == "profiles.runtime" || action.id == "profiles.update-all" {
-		hit.tip = tooltipBinding{owner: hit.ID, text: action.label, onFocus: true}
+		hit.Tooltip = layout.Tooltip{Owner: hit.ID, Text: action.label, OnFocus: true}
 	}
 	return hit
 }
 
 // On small terminals actions get their own header row. They remain outside the
 // scrolling body, with compact labels when the full labels do not fit.
-func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth int) (string, int, int, []hitRegion) {
+func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth int) (string, int, int, []layout.Region) {
 	h := o.Header
-	if modes := h.modes.layout(g.headerWidth); len(modes.lines) > 0 {
+	if modes := h.modes.Layout(g.headerWidth); len(modes.Lines) > 0 {
 		return renderProxyModeHeader(o, g, titleX+titleWidth+2, modes)
 	}
 	y, left := g.headerY, titleX+titleWidth+2
@@ -197,7 +201,7 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 			values, width = buttons(true)
 		}
 	}
-	var hits []hitRegion
+	var hits []layout.Region
 	x := max(left, right-width)
 	for i, action := range h.actions {
 		w := ansi.StringWidth(values[i])
@@ -213,9 +217,9 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 			summaryWidth -= 2
 		}
 		if summaryWidth >= ansi.StringWidth(h.summary) {
-			prefix := themed(h.summary, muted, bg, o.Dim)
+			prefix := theme.Render(h.summary, theme.Muted, theme.Background, o.Dim)
 			if width > 0 {
-				prefix += themed("  ", text, bg, o.Dim)
+				prefix += theme.Render("  ", theme.Foreground, theme.Background, o.Dim)
 			}
 			value = prefix + value
 		}
@@ -225,7 +229,7 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 
 // Align the mode choices and provider action at the right, with a fixed gap
 // between the two groups. Smaller terminals use a dedicated header row.
-func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, modes dashboardBlock) (string, int, int, []hitRegion) {
+func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, modes layout.Block) (string, int, int, []layout.Region) {
 	h := o.Header
 	compactLabels := false
 	renderActions := func(compact bool) []string {
@@ -241,7 +245,7 @@ func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, mode
 		return values
 	}
 	actions := renderActions(false)
-	modeWidth := ansi.StringWidth(modes.lines[0])
+	modeWidth := ansi.StringWidth(modes.Lines[0])
 	actionWidth := ansi.StringWidth(strings.Join(actions, ""))
 	y, right := g.headerY, g.headerX+g.headerWidth
 	gap := 4
@@ -259,7 +263,7 @@ func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, mode
 		actionWidth = ansi.StringWidth(strings.Join(actions, ""))
 	}
 	left = max(left, right-modeWidth-gap-actionWidth)
-	hits := modes.targets
+	hits := modes.Targets
 	for i := range hits {
 		hits[i].X += left
 		hits[i].Y += y
@@ -272,6 +276,6 @@ func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, mode
 		}
 		x += w
 	}
-	modes.lines[0] += themed(strings.Repeat(" ", gap), text, bg, o.Dim) + strings.Join(actions, "")
-	return strings.Join(modes.lines, "\n"), left, y, hits
+	modes.Lines[0] += theme.Render(strings.Repeat(" ", gap), theme.Foreground, theme.Background, o.Dim) + strings.Join(actions, "")
+	return strings.Join(modes.Lines, "\n"), left, y, hits
 }

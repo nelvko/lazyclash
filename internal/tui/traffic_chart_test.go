@@ -10,7 +10,9 @@ import (
 
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func trafficChartTestNow() time.Time { return time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC) }
@@ -26,7 +28,7 @@ func trafficChartDataDot(cells []trafficChartCell, g trafficChartGeometry, x, y 
 	return mask&trafficChartDotBits(y%4, x%2) != 0
 }
 func trafficChartColorPrefix(color string) string {
-	prefix, _, _ := strings.Cut(themed("x", color, panel, false), "x")
+	prefix, _, _ := strings.Cut(theme.Render("x", color, theme.Panel, false), "x")
 	return prefix
 }
 
@@ -75,7 +77,7 @@ func TestTrafficChartGapLegendUsesOnlyAvailableSpace(t *testing.T) {
 		o := dashboardOptions{Locale: i18n.New(lang), Height: 45, TrafficNow: now}
 		key := trafficChartGapMark + " " + o.Locale.T("dashboard.overview.trafficGap")
 		render := func(width int) string {
-			return ansi.Strip(strings.Join(overviewTrafficCard(o, width).lines, "\n"))
+			return ansi.Strip(strings.Join(overviewTrafficCard(o, width).Lines, "\n"))
 		}
 		for _, offset := range []time.Duration{-40 * time.Second, -39 * time.Second} {
 			o.TrafficHistory = append(o.TrafficHistory, trafficPoint{At: now.Add(offset), Valid: true})
@@ -223,7 +225,7 @@ func TestTrafficChartZeroRulesPreserveTransitionsAndSourceHistory(t *testing.T) 
 				}
 				if test.name == "all zero" {
 					rows := trafficChartRows(dashboardOptions{}, g, cells)
-					for _, color := range []string{trafficUploadColor, trafficDownloadColor} {
+					for _, color := range []string{theme.TrafficUploadColor, theme.TrafficDownloadColor} {
 						if strings.Contains(strings.Join(rows, "\n"), trafficChartColorPrefix(color)) {
 							t.Fatal("zero-only chart painted colored/overlapping data")
 						}
@@ -275,23 +277,23 @@ func TestTrafficChartUsesDominantDotCountAndUploadWinsTies(t *testing.T) {
 		cell  trafficChartCell
 		color string
 	}{
-		{"upload only", trafficChartCell{up: 1}, trafficUploadColor},
-		{"download only", trafficChartCell{down: 1}, trafficDownloadColor},
-		{"upload majority", trafficChartCell{up: 0x03, down: 0x80}, trafficUploadColor},
-		{"download majority", trafficChartCell{up: 0x80, down: 0x03}, trafficDownloadColor},
-		{"shared dots with extra download dot", trafficChartCell{up: 0x03, down: 0x07}, trafficDownloadColor},
-		{"identical masks", trafficChartCell{up: 0xff, down: 0xff}, trafficUploadColor},
-		{"equal counts on different dots", trafficChartCell{up: 0x03, down: 0xc0}, trafficUploadColor},
+		{"upload only", trafficChartCell{up: 1}, theme.TrafficUploadColor},
+		{"download only", trafficChartCell{down: 1}, theme.TrafficDownloadColor},
+		{"upload majority", trafficChartCell{up: 0x03, down: 0x80}, theme.TrafficUploadColor},
+		{"download majority", trafficChartCell{up: 0x80, down: 0x03}, theme.TrafficDownloadColor},
+		{"shared dots with extra download dot", trafficChartCell{up: 0x03, down: 0x07}, theme.TrafficDownloadColor},
+		{"identical masks", trafficChartCell{up: 0xff, down: 0xff}, theme.TrafficUploadColor},
+		{"equal counts on different dots", trafficChartCell{up: 0x03, down: 0xc0}, theme.TrafficUploadColor},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cells := make([]trafficChartCell, g.columns*g.height)
 			cells[g.columns+3] = test.cell
 			row := trafficChartRows(dashboardOptions{}, g, cells)[1]
 			glyph := string(rune(0x2800 + int(test.cell.up|test.cell.down)))
-			if !strings.Contains(row, themed(glyph, test.color, panel, false)) {
+			if !strings.Contains(row, theme.Render(glyph, test.color, theme.Panel, false)) {
 				t.Fatalf("%s did not receive correct character color", test.name)
 			}
-			if strings.Contains(row, trafficChartColorPrefix(text)) {
+			if strings.Contains(row, trafficChartColorPrefix(theme.Foreground)) {
 				t.Fatal("curve used text color")
 			}
 		})

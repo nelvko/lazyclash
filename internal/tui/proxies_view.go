@@ -9,18 +9,22 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const proxyModeHeaderMinWidth = 50
 
 func (m *Model) proxyButton(id, label string, surface string, enabled bool) string {
 	o := dashboardButtonOptions(id, m.navigationOptions(), false, surface)
-	o.Kind, o.Disabled = buttonText, !enabled || m.busy || m.quitting
-	return renderButton(clean(label), o)
+	o.Kind, o.Disabled = components.ButtonText, !enabled || m.busy || m.quitting
+	return components.Button(layout.Clean(label), o)
 }
-func (m *Model) proxyModeControl() SegmentedControl {
+func (m *Model) proxyModeControl() components.SegmentedControl {
 	modes := routingModeControl(m.snapshot, m.locale)
 	modes.Disabled = !m.proxiesReady() || m.snapshot.Mode.Error != "" || m.busy || m.quitting
 	modes.Focused, modes.Hovered = m.focus, m.hover
@@ -28,46 +32,46 @@ func (m *Model) proxyModeControl() SegmentedControl {
 	return modes
 }
 
-func (m *Model) proxiesToolbar(width int) dashboardBlock {
+func (m *Model) proxiesToolbar(width int) layout.Block {
 	if m.width < proxyModeHeaderMinWidth {
-		return m.proxyModeControl().layout(width)
+		return m.proxyModeControl().Layout(width)
 	}
-	return dashboardBlock{}
+	return layout.Block{}
 }
-func (m *Model) proxiesBody(width int) (string, []hitRegion) {
+func (m *Model) proxiesBody(width int) (string, []layout.Region) {
 	layout := m.layoutProxiesBody(width)
 	body := m.paintProxiesBody(layout, 0, layout.total)
-	return strings.Join(body.lines, "\n"), body.targets
+	return strings.Join(body.Lines, "\n"), body.Targets
 }
 
 func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 	width = max(1, width)
-	layout := proxyBodyLayout{width: width, grid: m.proxyGrid(width)}
-	var b dashboardBlock
+	body := proxyBodyLayout{width: width, grid: m.proxyGrid(width)}
+	var b layout.Block
 	finish := func() proxyBodyLayout {
-		layout.appendBlock(b)
-		return layout
+		body.appendBlock(b)
+		return body
 	}
 	if m.proxySearchVisible() && !m.proxySearchFixed(m.dashboardOptions()) {
 		b = m.proxySearchBlock(width)
 	}
 	add := func(value, color string) {
-		b.lines = append(b.lines, strings.Split(wrapText(themed(clean(value), color, bg, false), width), "\n")...)
+		b.Lines = append(b.Lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(value), color, theme.Background, false), width), "\n")...)
 	}
 	button := func(id, label string) {
-		v := m.proxyButton(id, label, bg, true)
-		b.targets = append(b.targets, hitRegion{ID: id, Y: len(b.lines), W: min(width, ansi.StringWidth(v)), H: 1})
-		b.lines = append(b.lines, cellCrop(v, width))
+		v := m.proxyButton(id, label, theme.Background, true)
+		b.Targets = append(b.Targets, layout.Region{ID: id, Y: len(b.Lines), W: min(width, ansi.StringWidth(v)), H: 1})
+		b.Lines = append(b.Lines, layout.Crop(v, width))
 	}
-	finishEmpty := func(state emptyStateOptions) proxyBodyLayout {
-		height := max(1, dashboardGeometry(m.dashboardOptions()).height-len(b.lines))
-		b.append(m.emptyState(width, height, state))
+	finishEmpty := func(state components.EmptyStateOptions) proxyBodyLayout {
+		height := max(1, dashboardGeometry(m.dashboardOptions()).height-len(b.Lines))
+		b.Append(m.emptyState(width, height, state))
 		return finish()
 	}
 	if !m.proxiesReady() {
 		coreState, _ := m.corePageState()
 		if coreState == "uninstalled" || coreState == "stopped" {
-			return finishEmpty(emptyStateOptions{Title: m.tr("proxies.core_idle")})
+			return finishEmpty(components.EmptyStateOptions{Title: m.tr("proxies.core_idle")})
 		}
 		if state, ok := m.coreEmptyState(); ok {
 			return finishEmpty(state)
@@ -76,21 +80,21 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 		if !m.snapshot.Service.Active {
 			detail = m.tr("dashboard.status.unknown")
 		}
-		return finishEmpty(emptyStateOptions{Title: m.tr("empty.proxies.failed"), Detail: detail, Error: true,
+		return finishEmpty(components.EmptyStateOptions{Title: m.tr("empty.proxies.failed"), Detail: detail, Error: true,
 			ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), InlineAction: true})
 	}
 	if m.snapshot.Mode.Error != "" {
-		add(m.locale.Diagnostic(m.snapshot.Mode.Error, m.snapshot.Mode.ErrorDiagnostic), warning)
+		add(m.locale.Diagnostic(m.snapshot.Mode.Error, m.snapshot.Mode.ErrorDiagnostic), theme.Warning)
 	}
 	if actual := observedRoutingMode(m.snapshot); actual == "" || actual != m.snapshot.Mode.Desired {
 		saved, running := routingModeLabels(m.snapshot, m.locale)
-		add(saved+"  "+running, muted)
+		add(saved+"  "+running, theme.Muted)
 	}
 	if m.proxiesDirect() {
-		return finishEmpty(emptyStateOptions{Title: m.tr("proxies.direct.description")})
+		return finishEmpty(components.EmptyStateOptions{Title: m.tr("proxies.direct.description")})
 	}
 	if m.proxyMembersNeedRetry() {
-		b.append(m.emptyState(width, 4, emptyStateOptions{
+		b.Append(m.emptyState(width, 4, components.EmptyStateOptions{
 			Title: m.tr("proxies.delay_members_unavailable"), Detail: m.localizeError(m.snapshot.ProxyMembersDiagnostic),
 			Error: true, ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), InlineAction: true,
 		}))
@@ -107,31 +111,31 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 	compactGroups := m.compactProxyCards()
 	spacedDirectory := m.proxiesNarrow() && m.proxies.activeGroup == "" && m.height > proxyCompactMaxHeight
 	columns := m.proxyHeaderColumns()
-	layout.memberGutter = layout.grid.rowGap
+	body.memberGutter = body.grid.rowGap
 	for i, gi := range groups {
 		if i > 0 && (spacedDirectory || compactGroups && m.proxyGroupExpanded(m.snapshot.Groups[groups[i-1]].Name)) {
-			b.blank()
+			b.Blank()
 		}
 		g := m.snapshot.Groups[gi]
 		header := m.proxyGroupHeader(gi, width, columns)
-		b.append(header)
+		b.Append(header)
 		if m.proxyGroupExpanded(g.Name) {
-			if layout.memberGutter > 0 {
-				b.blank()
+			if body.memberGutter > 0 {
+				b.Blank()
 			}
 			members := m.proxyMembers(g)
 			if len(members) == 0 {
 				if len(groups) == 1 {
 					return finishEmpty(m.proxyEmptyMembers(gi))
 				}
-				b.append(m.emptyState(width, 3, m.proxyEmptyMembers(gi)))
+				b.Append(m.emptyState(width, 3, m.proxyEmptyMembers(gi)))
 			} else {
-				layout.appendBlock(b)
+				body.appendBlock(b)
 				if m.proxiesNarrow() {
-					header = dashboardBlock{} // The separate member page has its own fixed title.
+					header = layout.Block{} // The separate member page has its own fixed title.
 				}
-				layout.appendGrid(gi, members, header)
-				b = dashboardBlock{}
+				body.appendGrid(gi, members, header)
+				b = layout.Block{}
 			}
 		}
 	}
@@ -142,7 +146,7 @@ type proxyHeaderColumns struct{ name, kind, count, testButton int }
 
 func proxyFocusMarker(focused bool) string {
 	if focused {
-		return iconFocus
+		return components.IconFocus
 	}
 	return " "
 }
@@ -158,7 +162,7 @@ func (m *Model) proxyHeaderColumns() proxyHeaderColumns {
 	var cols proxyHeaderColumns
 	maxMembers := 0
 	for _, g := range m.snapshot.Groups {
-		cols.name = max(cols.name, ansi.StringWidth(clean(g.Name)))
+		cols.name = max(cols.name, ansi.StringWidth(layout.Clean(g.Name)))
 		cols.kind = max(cols.kind, ansi.StringWidth(m.proxyGroupTypeLabel(g.Type)))
 		maxMembers = max(maxMembers, len(g.All))
 	}
@@ -168,13 +172,13 @@ func (m *Model) proxyHeaderColumns() proxyHeaderColumns {
 		// share the same type column, including the button's focus gutter.
 		for _, canceled := range []bool{false, true} {
 			label := m.proxyTestProgressLabel(maxMembers, maxMembers, canceled)
-			cols.testButton = max(cols.testButton, ansi.StringWidth(renderButton(label, buttonOptions{Kind: buttonText})))
+			cols.testButton = max(cols.testButton, ansi.StringWidth(components.Button(label, components.ButtonOptions{Kind: components.ButtonText})))
 		}
 	}
 	return cols
 }
 
-func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboardBlock {
+func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) layout.Block {
 	g := m.snapshot.Groups[gi]
 	id := fmt.Sprintf("group.%d", gi)
 	locateID := fmt.Sprintf("%s%d", proxyLocatePrefix, gi)
@@ -182,19 +186,19 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	expanded := m.proxyGroupExpanded(g.Name)
 	marker := proxyFocusMarker(m.focus == id && !m.menu.dropdownOpen(id)) + " "
 	arrow := disclosureIcon(expanded)
-	color := text
+	color := theme.Foreground
 	if expanded {
-		color = accent
+		color = theme.Accent
 	}
-	surface := bg
+	surface := theme.Background
 	if m.hover == id || m.hover == locateID || m.hover == testID || m.hover == sortID {
-		surface = hoverBackground
+		surface = theme.HoverBackground
 		if m.effectiveTheme() == app.ThemeDark {
-			surface = raised
+			surface = theme.Raised
 		}
 	}
 	summary, _ := m.proxyGroupSummary(g)
-	summary = clean(summary)
+	summary = layout.Clean(summary)
 	count := fmt.Sprintf("%*d", cols.count, len(g.All))
 	trailing := "  " + count + "  " + arrow + " "
 	arrowX := width - 2
@@ -237,8 +241,8 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	// equal-width faces. The compact layout keeps the text and controls usable.
 	countWidth := 2*cols.count + 1
 	equalButtons := actionBudget >= 2*iconButtonWidth+max(iconButtonWidth, countWidth)
-	renderIcon := func(label string, options buttonOptions) string {
-		options.TextColor, options.InlineIconHoverColor = muted, accent
+	renderIcon := func(label string, options components.ButtonOptions) string {
+		options.TextColor, options.InlineIconHoverColor = theme.Muted, theme.Accent
 		if equalButtons {
 			options.Width = iconFaceWidth
 			if ansi.StringWidth(label) == 2 {
@@ -246,14 +250,14 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 				label = " " + label
 			}
 		}
-		return renderButton(label, options)
+		return components.Button(label, options)
 	}
 	progress := m.proxies.latency.groups[g.Name]
 	testing, showCanceled := progress.testing, progress.canceled
 	testOptions := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
-	testOptions.Kind, testOptions.Disabled = buttonInlineIcon, m.busy || m.quitting
+	testOptions.Kind, testOptions.Disabled = components.ButtonInlineIcon, m.busy || m.quitting
 	if testing || showCanceled || m.proxyGroupHasTestAction(g) {
-		testValue = cellCrop(renderIcon(iconTestAll, testOptions), actionBudget-sortBudget)
+		testValue = layout.Crop(renderIcon(iconTestAll, testOptions), actionBudget-sortBudget)
 	}
 
 	// Place the controls to the right using the idle test width. During a test,
@@ -261,7 +265,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	available := actionBudget - ansi.StringWidth(testValue)
 	if m.visibleCurrentProxyMember(g) >= 0 {
 		o := dashboardButtonOptions(locateID, m.navigationOptions(), false, surface)
-		o.Kind, o.Disabled = buttonInlineIcon, m.busy || m.quitting
+		o.Kind, o.Disabled = components.ButtonInlineIcon, m.busy || m.quitting
 		o.Bold = true
 		button := renderIcon(iconLocateProxy, o)
 		if buttonWidth := ansi.StringWidth(button); available-sortBudget >= buttonWidth {
@@ -271,7 +275,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	}
 	if available > 0 {
 		o := dashboardButtonOptions(sortID, m.navigationOptions(), false, surface)
-		o.Kind, o.Disabled = buttonInlineIcon, !sortable || m.busy || m.quitting
+		o.Kind, o.Disabled = components.ButtonInlineIcon, !sortable || m.busy || m.quitting
 		o.AlignLeft = !equalButtons
 		o.Width = iconFaceWidth
 		icon := iconProxySortDefault
@@ -287,115 +291,115 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 			if width < o.Width {
 				icon = ansi.Truncate(icon, 1, "")
 			}
-			color := muted
+			color := theme.Muted
 			if o.Disabled {
-				color = disabled
+				color = theme.Disabled
 			} else if o.Hovered {
-				color = accent
+				color = theme.Accent
 			}
-			sortValue = themed(cellPad(icon, width), color, surface, o.Dim)
+			sortValue = theme.Render(layout.Pad(icon, width), color, surface, o.Dim)
 		}
 	}
 	locateWidth, sortWidth := ansi.StringWidth(locateValue), ansi.StringWidth(sortValue)
 	if testing || showCanceled {
 		testBudget := actionBudget - locateWidth - sortWidth
-		testOptions.Kind, testOptions.Compact = buttonText, width < 52
+		testOptions.Kind, testOptions.Compact = components.ButtonText, width < 52
 		label := m.proxyTestProgressLabel(progress.completed, progress.total, showCanceled)
 		if showCanceled {
-			testOptions.TextColor = muted
+			testOptions.TextColor = theme.Muted
 		}
-		testValue = renderButton(label, testOptions)
+		testValue = components.Button(label, testOptions)
 		if ansi.StringWidth(testValue) > testBudget {
 			count := fmt.Sprintf("%d/%d", progress.completed, progress.total)
-			testValue = renderButton(count, testOptions)
+			testValue = components.Button(count, testOptions)
 			if buttonWidth := ansi.StringWidth(testValue); buttonWidth > testBudget {
 				// Trim the button padding before clipping any of the progress count.
 				end := buttonWidth - 1
 				testValue = ansi.Cut(testValue, end-max(testBudget, ansi.StringWidth(count)), end)
 			}
 		}
-		testValue = cellCrop(testValue, testBudget)
+		testValue = layout.Crop(testValue, testBudget)
 	}
 	testWidth := ansi.StringWidth(testValue)
 	actionWidth := locateWidth + sortWidth + testWidth
 	leftWidth := max(0, actionEnd-actionWidth)
-	name := themed(lipgloss.NewStyle().Bold(true).Render(clean(g.Name)), color, surface, false)
-	prefix := themed(marker, focus, surface, false)
-	title := prefix + cellPad(name, nameWidth) + nodeGap + summary
-	meta := "  " + themed(kind, muted, surface, false)
+	name := theme.Render(lipgloss.NewStyle().Bold(true).Render(layout.Clean(g.Name)), color, surface, false)
+	prefix := theme.Render(marker, theme.Focus, surface, false)
+	title := prefix + layout.Pad(name, nameWidth) + nodeGap + summary
+	meta := "  " + theme.Render(kind, theme.Muted, surface, false)
 	actions := testValue + locateValue + sortValue
-	countAndArrow := themed(trailing, muted, surface, false)
-	var b dashboardBlock
+	countAndArrow := theme.Render(trailing, theme.Muted, surface, false)
+	var b layout.Block
 	if wide {
-		left := cellPad(title, max(0, typeX-2)) + "  " + themed(cellCrop(kind, min(cols.kind, 16)), muted, surface, false)
-		b.lines = []string{cellPad(left, leftWidth) + actions + countAndArrow}
+		left := layout.Pad(title, max(0, typeX-2)) + "  " + theme.Render(layout.Crop(kind, min(cols.kind, 16)), theme.Muted, surface, false)
+		b.Lines = []string{layout.Pad(left, leftWidth) + actions + countAndArrow}
 	} else {
-		b.lines = []string{cellPad(title, width-rightWidth) + countAndArrow, cellPad(meta, leftWidth) + actions}
+		b.Lines = []string{layout.Pad(title, width-rightWidth) + countAndArrow, layout.Pad(meta, leftWidth) + actions}
 	}
 	actionY := m.proxyHeaderPadding()
 	if actionY > 0 {
-		b.lines = append([]string{""}, b.lines...)
-		b.blank()
+		b.Lines = append([]string{""}, b.Lines...)
+		b.Blank()
 	}
 	if !wide {
 		actionY++
 	}
-	for i, line := range b.lines {
-		b.lines[i] = themed(cellPad(line, width), text, surface, false)
+	for i, line := range b.Lines {
+		b.Lines[i] = theme.Render(layout.Pad(line, width), theme.Foreground, surface, false)
 	}
 
 	// The disclosure belongs to the group row. Only its glyph triggers hover help.
-	groupHit := func(x, y, w, h int) hitRegion {
-		hit := hitRegion{ID: id, X: x, Y: y, W: w, H: h}
+	groupHit := func(x, y, w, h int) layout.Region {
+		hit := layout.Region{ID: id, X: x, Y: y, W: w, H: h}
 		arrowY := m.proxyHeaderPadding()
 		if image.Pt(arrowX, arrowY).In(image.Rect(x, y, x+w, y+h)) {
 			key := "navigation.proxies.action.expand"
 			if expanded {
 				key = "navigation.proxies.action.collapse"
 			}
-			hit.tip = tooltipBinding{owner: id, text: m.tr(key), textAnchor: image.Rect(arrowX-x, arrowY-y, arrowX-x+1, arrowY-y+1)}
+			hit.Tooltip = layout.Tooltip{Owner: id, Text: m.tr(key), TextAnchor: image.Rect(arrowX-x, arrowY-y, arrowX-x+1, arrowY-y+1)}
 		}
 		return hit
 	}
 	if actionWidth == 0 {
-		b.targets = []hitRegion{groupHit(0, 0, width, len(b.lines))}
+		b.Targets = []layout.Region{groupHit(0, 0, width, len(b.Lines))}
 		return b
 	}
 	if !m.busy && !m.quitting {
 		if testWidth > 0 {
-			hit := hitRegion{ID: testID, X: leftWidth, Y: actionY, W: testWidth, H: 1}
+			hit := layout.Region{ID: testID, X: leftWidth, Y: actionY, W: testWidth, H: 1}
 			if !testing && !showCanceled {
-				hit.tip = tooltipBinding{owner: testID, text: m.tr("proxies.test.tooltip"), onFocus: true}
+				hit.Tooltip = layout.Tooltip{Owner: testID, Text: m.tr("proxies.test.tooltip"), OnFocus: true}
 			}
-			b.targets = append(b.targets, hit)
+			b.Targets = append(b.Targets, hit)
 		}
 		if locateWidth > 0 {
-			hit := hitRegion{ID: locateID, X: leftWidth + testWidth, Y: actionY, W: locateWidth, H: 1}
-			hit.tip = tooltipBinding{owner: locateID, text: m.tr("proxies.locate.tooltip"), onFocus: true}
-			b.targets = append(b.targets, hit)
+			hit := layout.Region{ID: locateID, X: leftWidth + testWidth, Y: actionY, W: locateWidth, H: 1}
+			hit.Tooltip = layout.Tooltip{Owner: locateID, Text: m.tr("proxies.locate.tooltip"), OnFocus: true}
+			b.Targets = append(b.Targets, hit)
 		}
 		if sortWidth > 0 && sortable {
-			hit := hitRegion{ID: sortID, X: leftWidth + locateWidth + testWidth, Y: actionY, W: sortWidth, H: 1}
-			hit.tip = tooltipBinding{owner: sortID, text: m.tr("proxies.sort.tooltip", m.tr("proxies.sort."+sortOrder)), onFocus: true}
-			b.targets = append(b.targets, hit)
+			hit := layout.Region{ID: sortID, X: leftWidth + locateWidth + testWidth, Y: actionY, W: sortWidth, H: 1}
+			hit.Tooltip = layout.Tooltip{Owner: sortID, Text: m.tr("proxies.sort.tooltip", m.tr("proxies.sort."+sortOrder)), OnFocus: true}
+			b.Targets = append(b.Targets, hit)
 		}
 	}
 	// Keep the primary group target full-height for keyboard navigation.
 	// Disabled actions reserve their cells so a click there cannot fold the group.
-	b.targets = append(b.targets, groupHit(0, 0, leftWidth, len(b.lines)))
-	for y := range b.lines {
+	b.Targets = append(b.Targets, groupHit(0, 0, leftWidth, len(b.Lines)))
+	for y := range b.Lines {
 		x := leftWidth
 		if y == actionY {
 			x += actionWidth
 		}
 		if x < width {
-			b.targets = append(b.targets, groupHit(x, y, width-x, 1))
+			b.Targets = append(b.Targets, groupHit(x, y, width-x, 1))
 		}
 	}
 	return b
 }
 
-func (m *Model) proxyGroupBody(gi, width int) dashboardBlock {
+func (m *Model) proxyGroupBody(gi, width int) layout.Block {
 	indices := m.proxyMembers(m.snapshot.Groups[gi])
 	if len(indices) == 0 {
 		return m.emptyState(width, 3, m.proxyEmptyMembers(gi))
@@ -404,71 +408,71 @@ func (m *Model) proxyGroupBody(gi, width int) dashboardBlock {
 	return m.proxyGroupRows(gi, width, grid, indices, 0, (len(indices)+grid.columns-1)/grid.columns)
 }
 
-func (m *Model) proxyGroupRows(gi, width int, grid proxyGridLayout, indices []int, firstRow, endRow int) dashboardBlock {
-	b := dashboardBlock{}
+func (m *Model) proxyGroupRows(gi, width int, grid proxyGridLayout, indices []int, firstRow, endRow int) layout.Block {
+	b := layout.Block{}
 	for row := firstRow; row < endRow; row++ {
 		first := row * grid.columns
 		if row > firstRow && grid.rowGap > 0 {
-			b.blank()
+			b.Blank()
 		}
 		previousPadding := grid.cardPadding
 		if row == 0 {
 			previousPadding = m.proxyHeaderPadding()
 		}
 		aboveRows := previousPadding + grid.rowGap + grid.cardPadding
-		var cells []dashboardBlock
+		var cells []layout.Block
 		for c := 0; c < grid.columns && first+c < len(indices); c++ {
 			cells = append(cells, m.proxyNode(gi, indices[first+c], grid.cardWidth))
 		}
-		rowY := len(b.lines)
-		for y := range cells[0].lines {
-			line := themed(strings.Repeat(" ", grid.indent), text, bg, false)
+		rowY := len(b.Lines)
+		for y := range cells[0].Lines {
+			line := theme.Render(strings.Repeat(" ", grid.indent), theme.Foreground, theme.Background, false)
 			for c, cell := range cells {
 				if c > 0 {
-					line += themed(strings.Repeat(" ", proxyColumnGap), text, bg, false)
+					line += theme.Render(strings.Repeat(" ", proxyColumnGap), theme.Foreground, theme.Background, false)
 				}
-				line += cell.lines[y]
+				line += cell.Lines[y]
 			}
-			b.lines = append(b.lines, cellCrop(line, width))
+			b.Lines = append(b.Lines, layout.Crop(line, width))
 		}
 		for c, cell := range cells {
-			for _, hit := range cell.targets {
+			for _, hit := range cell.Targets {
 				hit.X += grid.indent + c*(grid.cardWidth+proxyColumnGap)
 				hit.Y += rowY
-				if !hit.tip.textAnchor.Empty() {
-					hit.tip.aboveRows = aboveRows
+				if !hit.Tooltip.TextAnchor.Empty() {
+					hit.Tooltip.AboveRows = aboveRows
 				}
-				b.targets = append(b.targets, hit)
+				b.Targets = append(b.Targets, hit)
 			}
 		}
 	}
 	if len(indices) == 0 {
-		b.append(m.emptyState(width, 3, m.proxyEmptyMembers(gi)))
+		b.Append(m.emptyState(width, 3, m.proxyEmptyMembers(gi)))
 	}
 	return b
 }
-func (m *Model) proxyEmptyDirectory() emptyStateOptions {
+func (m *Model) proxyEmptyDirectory() components.EmptyStateOptions {
 	if m.proxySearchQuery() != "" && m.proxyGroupsForMode() > 0 {
-		return emptyStateOptions{Title: m.tr("proxies.search_no_match")}
+		return components.EmptyStateOptions{Title: m.tr("proxies.search_no_match")}
 	}
 	if m.snapshot.Mode.Actual == "global" && len(m.snapshot.Groups) > 0 {
-		return emptyStateOptions{Title: m.tr("proxies.no_groups_for_mode")}
+		return components.EmptyStateOptions{Title: m.tr("proxies.no_groups_for_mode")}
 	}
 	if m.snapshot.Applied != "" {
-		return emptyStateOptions{Title: m.tr("proxies.no_groups")}
+		return components.EmptyStateOptions{Title: m.tr("proxies.no_groups")}
 	}
 	title := m.tr("proxies.no_profiles")
 	if hasSavedProfiles(m.snapshot.Profiles) {
 		title = m.tr("dashboard.profile.unselected")
 	}
-	return emptyStateOptions{
+	return components.EmptyStateOptions{
 		Title: title, ActionID: "proxies.profiles", ActionLabel: m.tr("proxies.open_profiles"),
 		Disabled: m.snapshotStale,
 	}
 }
 
-func (m *Model) proxyEmptyMembers(gi int) emptyStateOptions {
-	state := emptyStateOptions{Title: m.tr("proxies.empty_group")}
+func (m *Model) proxyEmptyMembers(gi int) components.EmptyStateOptions {
+	state := components.EmptyStateOptions{Title: m.tr("proxies.empty_group")}
 	if len(m.snapshot.Groups[gi].All) > 0 && m.proxySearchQuery() != "" {
 		state.Title = m.tr("proxies.search_no_match")
 		if m.proxySearchGroup() != "" {
@@ -486,14 +490,14 @@ func (m *Model) proxyGroupsForMode() int {
 
 func (m *Model) proxyDelayLabel(group, node string) (label, foreground string, alignToIcon bool) {
 	if !m.proxyTestable(group, node) {
-		return "—", muted, false
+		return "—", theme.Muted, false
 	}
 	sample := m.proxyDelay(group, node)
 	switch state := m.proxyNodeTestState(group, node); state {
 	case "testing", "queued":
-		label, foreground := iconProxyDelayQueued, muted
+		label, foreground := iconProxyDelayQueued, theme.Muted
 		if state == "testing" {
-			label, foreground = m.latencySpinner.View(), proxyNodeEmphasizedBlue
+			label, foreground = m.latencySpinner.View(), theme.ProxyNodeEmphasizedBlue
 		}
 		if sample.last.Delay > 0 {
 			label += " " + strconv.Itoa(sample.last.Delay)
@@ -503,44 +507,44 @@ func (m *Model) proxyDelayLabel(group, node string) (label, foreground string, a
 	r := sample.result
 	switch r.State {
 	case "success":
-		color := success
+		color := theme.Success
 		if r.Delay >= 150 {
-			color = warning
+			color = theme.Warning
 		}
 		return strconv.Itoa(r.Delay), color, true
 	case "timeout":
-		return m.tr("proxies.timeout"), errorColor, false
+		return m.tr("proxies.timeout"), theme.Error, false
 	case "failed":
-		return m.tr("proxies.test_failed"), errorColor, false
+		return m.tr("proxies.test_failed"), theme.Error, false
 	case "error":
-		return m.tr("proxies.test_error"), warning, false
+		return m.tr("proxies.test_error"), theme.Warning, false
 	default:
-		return iconTestAll, muted, false
+		return iconTestAll, theme.Muted, false
 	}
 }
 
 func proxyNodeForeground(foreground string, emphasized bool) string {
 	if emphasized {
 		switch foreground {
-		case muted:
-			return proxyNodeEmphasizedMeta
-		case proxyCurrentMember:
-			return text
-		case accent:
-			return proxyNodeEmphasizedBlue
-		case errorColor:
-			return proxyNodeEmphasizedError
-		case success:
-			return proxyNodeEmphasizedFast
-		case warning:
-			return proxyNodeEmphasizedSlow
+		case theme.Muted:
+			return theme.ProxyNodeEmphasizedMeta
+		case theme.ProxyCurrentMember:
+			return theme.Foreground
+		case theme.Accent:
+			return theme.ProxyNodeEmphasizedBlue
+		case theme.Error:
+			return theme.ProxyNodeEmphasizedError
+		case theme.Success:
+			return theme.ProxyNodeEmphasizedFast
+		case theme.Warning:
+			return theme.ProxyNodeEmphasizedSlow
 		}
 	}
 	return foreground
 }
 
 type proxyNodeLayout struct {
-	card, delay, reference         hitRegion
+	card, delay, reference         layout.Region
 	value, color                   string
 	nameWidth, metaWidth           int
 	delayEnabled, referenceEnabled bool
@@ -555,12 +559,12 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 	rightPad := min(proxyNodeInset, max(0, width-proxyNodeInset))
 	right := width - rightPad
 	contentWidth := max(0, right-proxyNodeInset)
-	layout := proxyNodeLayout{
-		card:      hitRegion{ID: fmt.Sprintf("node.%d.%d", gi, ni), W: width, H: proxyCardHeight(padding)},
+	nodeLayout := proxyNodeLayout{
+		card:      layout.Region{ID: fmt.Sprintf("node.%d.%d", gi, ni), W: width, H: proxyCardHeight(padding)},
 		nameWidth: contentWidth, metaWidth: contentWidth,
 	}
 	if contentWidth < 2 {
-		return layout
+		return nodeLayout
 	}
 
 	// Keep room for the name on narrow screens. The actual value takes only
@@ -568,138 +572,138 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 	testable := m.proxyTestable(group.Name, node)
 	value, color, alignToIcon := m.proxyDelayLabel(group.Name, node)
 	if m.busy && m.proxies.pendingGroup == group.Name && m.proxies.pendingNode == node {
-		value, color, alignToIcon = m.tr("proxies.switching"), accent, false
+		value, color, alignToIcon = m.tr("proxies.switching"), theme.Accent, false
 	}
 	// The spinner and the final digit share the arrow's column.
 	// Their trailing padding belongs to the card's hit region.
 	iconWidth := min(ansi.StringWidth(iconTestAll), contentWidth/2)
-	layout.value, layout.color = cellCrop(value, contentWidth/2), color
-	valueWidth := ansi.StringWidth(layout.value)
+	nodeLayout.value, nodeLayout.color = layout.Crop(value, contentWidth/2), color
+	valueWidth := ansi.StringWidth(nodeLayout.value)
 	delayWidth := valueWidth
 	if alignToIcon {
 		delayWidth += iconWidth - 1
 	}
-	layout.delay = hitRegion{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - delayWidth, Y: padding, W: valueWidth, H: 1}
-	if layout.value == iconTestAll {
-		layout.delay = layout.delay.iconHelp("tooltip.testNode")
-		layout.delay.tip.owner = layout.card.ID
+	nodeLayout.delay = layout.Region{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - delayWidth, Y: padding, W: valueWidth, H: 1}
+	if nodeLayout.value == iconTestAll {
+		nodeLayout.delay = nodeLayout.delay.WithTooltip("tooltip.testNode")
+		nodeLayout.delay.Tooltip.Owner = nodeLayout.card.ID
 	}
-	layout.nameWidth = contentWidth - delayWidth - gap
-	layout.card.W = layout.delay.X
+	nodeLayout.nameWidth = contentWidth - delayWidth - gap
+	nodeLayout.card.W = nodeLayout.delay.X
 
 	ready := m.proxiesReady() && !m.busy && !m.quitting
 	_, delaySupported := m.backend.(proxyDelayBackend)
-	layout.delayEnabled = ready && delaySupported && testable
+	nodeLayout.delayEnabled = ready && delaySupported && testable
 	if m.canBrowseProxyReference(group.Name, node) {
 		arrowWidth := ansi.StringWidth(iconEnterProxyGroup)
 		referenceWidth := max(arrowWidth, iconWidth)
-		layout.reference = hitRegion{ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: right - referenceWidth, Y: padding + 1, W: arrowWidth, H: 1}
-		layout.reference = layout.reference.iconHelp("tooltip.openGroup")
-		layout.metaWidth = contentWidth - referenceWidth - gap
-		layout.referenceEnabled = ready
-		layout.card.W = min(layout.card.W, layout.reference.X)
+		nodeLayout.reference = layout.Region{ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: right - referenceWidth, Y: padding + 1, W: arrowWidth, H: 1}
+		nodeLayout.reference = nodeLayout.reference.WithTooltip("tooltip.openGroup")
+		nodeLayout.metaWidth = contentWidth - referenceWidth - gap
+		nodeLayout.referenceEnabled = ready
+		nodeLayout.card.W = min(nodeLayout.card.W, nodeLayout.reference.X)
 	}
-	return layout
+	return nodeLayout
 }
 
-func (m *Model) proxyNode(gi, ni, width int) dashboardBlock {
+func (m *Model) proxyNode(gi, ni, width int) layout.Block {
 	g := m.snapshot.Groups[gi]
 	node := g.All[ni]
 	padding := m.proxyCardPadding()
-	layout := m.layoutProxyNode(gi, ni, width, padding)
-	id := layout.card.ID
+	nodeLayout := m.layoutProxyNode(gi, ni, width, padding)
+	id := nodeLayout.card.ID
 	selected := g.Now == node && g.Type != "LoadBalance" && g.Type != "Relay"
-	hovered := m.hover != "" && (m.hover == id || m.hover == layout.reference.ID || m.hover == layout.delay.ID)
+	hovered := m.hover != "" && (m.hover == id || m.hover == nodeLayout.reference.ID || m.hover == nodeLayout.delay.ID)
 	dark := m.effectiveTheme() == app.ThemeDark
-	surface := gridCardBackground
+	surface := theme.GridCardBackground
 	if selected {
-		surface = proxyNodeSelectedBackground
+		surface = theme.ProxyNodeSelectedBackground
 	} else if hovered {
-		surface = raised
+		surface = theme.Raised
 		if !dark {
-			surface = buttonHoverBackground
+			surface = theme.ButtonHoverBackground
 		}
 	}
 	emphasized := dark && (selected || hovered)
 	focused := proxyCardFocus(m.focus) == id
 	prefix := proxyFocusMarker(focused)
-	rail, railColor, railSurface := " ", accent, surface
+	rail, railColor, railSurface := " ", theme.Accent, surface
 	if selected {
 		rail = "▌"
 		if padding > 0 {
 			// Paint the inner half against the card while retaining the plain-text marker.
-			railColor, railSurface = bg, accent
+			railColor, railSurface = theme.Background, theme.Accent
 		}
 	}
-	edge := themed(rail, railColor, railSurface, false)
-	actionIconColor := func(target hitRegion, enabled bool) string {
+	edge := theme.Render(rail, railColor, railSurface, false)
+	actionIconColor := func(target layout.Region, enabled bool) string {
 		if enabled && m.hover == target.ID {
-			return accent
+			return theme.Accent
 		}
-		return muted
+		return theme.Muted
 	}
-	color := proxyNodeForeground(layout.color, emphasized)
-	if layout.value == iconTestAll {
-		color = actionIconColor(layout.delay, layout.delayEnabled)
+	color := proxyNodeForeground(nodeLayout.color, emphasized)
+	if nodeLayout.value == iconTestAll {
+		color = actionIconColor(nodeLayout.delay, nodeLayout.delayEnabled)
 		if !hovered && !focused {
-			layout.value = strings.Repeat(" ", layout.delay.W)
+			nodeLayout.value = strings.Repeat(" ", nodeLayout.delay.W)
 		}
 	}
-	name := clean(node)
-	if layout.nameWidth > 0 && ansi.StringWidth(name) > layout.nameWidth {
-		layout.card.tip = tooltipBinding{
-			owner: id, text: name,
-			textAnchor: image.Rect(proxyNodeInset, padding, proxyNodeInset+layout.nameWidth, padding+1),
+	name := layout.Clean(node)
+	if nodeLayout.nameWidth > 0 && ansi.StringWidth(name) > nodeLayout.nameWidth {
+		nodeLayout.card.Tooltip = layout.Tooltip{
+			Owner: id, Text: name,
+			TextAnchor: image.Rect(proxyNodeInset, padding, proxyNodeInset+nodeLayout.nameWidth, padding+1),
 		}
 	}
 	nameLabel := lipgloss.NewStyle().Bold(true).Render(name)
-	line := edge + themed(prefix, focus, surface, false) + themed(cellPad(nameLabel, layout.nameWidth), text, surface, false)
-	if layout.delay.W > 0 {
-		line += themed(" "+layout.value, color, surface, false)
+	line := edge + theme.Render(prefix, theme.Focus, surface, false) + theme.Render(layout.Pad(nameLabel, nodeLayout.nameWidth), theme.Foreground, surface, false)
+	if nodeLayout.delay.W > 0 {
+		line += theme.Render(" "+nodeLayout.value, color, surface, false)
 	}
-	metaColor := proxyNodeForeground(muted, emphasized)
+	metaColor := proxyNodeForeground(theme.Muted, emphasized)
 	metadata, currentMember := m.proxyNodeMeta(g.Name, node)
-	label := clean(metadata)
+	label := layout.Clean(metadata)
 	if currentMember != "" {
-		label += themed(clean(currentMember), proxyNodeForeground(proxyCurrentMember, emphasized), surface, false)
+		label += theme.Render(layout.Clean(currentMember), proxyNodeForeground(theme.ProxyCurrentMember, emphasized), surface, false)
 	}
-	meta := edge + themed(" "+cellPad(label, layout.metaWidth), metaColor, surface, false)
-	if layout.reference.W > 0 {
-		arrowColor := actionIconColor(layout.reference, layout.referenceEnabled)
-		if layout.referenceEnabled && m.focus == id && m.hover != layout.reference.ID {
-			arrowColor = text
+	meta := edge + theme.Render(" "+layout.Pad(label, nodeLayout.metaWidth), metaColor, surface, false)
+	if nodeLayout.reference.W > 0 {
+		arrowColor := actionIconColor(nodeLayout.reference, nodeLayout.referenceEnabled)
+		if nodeLayout.referenceEnabled && m.focus == id && m.hover != nodeLayout.reference.ID {
+			arrowColor = theme.Foreground
 		}
-		meta += themed(" ", metaColor, surface, false) + themed(iconEnterProxyGroup, arrowColor, surface, false)
+		meta += theme.Render(" ", metaColor, surface, false) + theme.Render(iconEnterProxyGroup, arrowColor, surface, false)
 	}
-	b := dashboardBlock{lines: make([]string, proxyCardHeight(padding))}
-	b.lines[padding] = themed(cellPad(line, width), text, surface, false)
-	b.lines[padding+1] = themed(cellPad(meta, width), text, surface, false)
+	b := layout.Block{Lines: make([]string, proxyCardHeight(padding))}
+	b.Lines[padding] = theme.Render(layout.Pad(line, width), theme.Foreground, surface, false)
+	b.Lines[padding+1] = theme.Render(layout.Pad(meta, width), theme.Foreground, surface, false)
 	if padding > 0 {
-		b.lines[0], b.lines[len(b.lines)-1] = proxyCardEdges(width, surface, selected, m.dashboardDimmed())
+		b.Lines[0], b.Lines[len(b.Lines)-1] = proxyCardEdges(width, surface, selected, m.dashboardDimmed())
 	}
 	// Keep the primary region first for keyboard navigation. The remaining
 	// cells select the card, except for the two inline actions.
-	b.targets = append(b.targets, layout.card)
-	for y := range b.lines {
-		x := layout.card.W
-		action, enabled := hitRegion{}, false
+	b.Targets = append(b.Targets, nodeLayout.card)
+	for y := range b.Lines {
+		x := nodeLayout.card.W
+		action, enabled := layout.Region{}, false
 		switch y {
 		case padding:
-			action, enabled = layout.delay, layout.delayEnabled
+			action, enabled = nodeLayout.delay, nodeLayout.delayEnabled
 		case padding + 1:
-			action, enabled = layout.reference, layout.referenceEnabled
+			action, enabled = nodeLayout.reference, nodeLayout.referenceEnabled
 		}
 		if action.W > 0 {
 			if action.X > x {
-				b.targets = append(b.targets, hitRegion{ID: id, X: x, Y: y, W: action.X - x, H: 1})
+				b.Targets = append(b.Targets, layout.Region{ID: id, X: x, Y: y, W: action.X - x, H: 1})
 			}
 			if enabled {
-				b.targets = append(b.targets, action)
+				b.Targets = append(b.Targets, action)
 			}
 			x = action.X + action.W
 		}
 		if x < width {
-			b.targets = append(b.targets, hitRegion{ID: id, X: x, Y: y, W: width - x, H: 1})
+			b.Targets = append(b.Targets, layout.Region{ID: id, X: x, Y: y, W: width - x, H: 1})
 		}
 	}
 	return b
@@ -713,19 +717,19 @@ func proxyCardEdges(width int, surface string, selected, dimmed bool) (top, bott
 	}
 	// Mirror the face and its half-width rail around the two text rows.
 	if selected && width > 0 {
-		top = themed("▗", accent, bg, false)
-		bottom = themed("▝", accent, bg, false)
+		top = theme.Render("▗", theme.Accent, theme.Background, false)
+		bottom = theme.Render("▝", theme.Accent, theme.Background, false)
 		width--
 	}
-	top += themed(strings.Repeat("▄", width), surface, bg, false)
-	bottom += themed(strings.Repeat("▀", width), surface, bg, false)
+	top += theme.Render(strings.Repeat("▄", width), surface, theme.Background, false)
+	bottom += theme.Render(strings.Repeat("▀", width), surface, theme.Background, false)
 	return top, bottom
 }
 
 // For a padded card, the full-height primary region includes both text rows.
 // The other regions for that card only matter for mouse input.
-func proxyBodyTextTargets(hits []hitRegion) iter.Seq[hitRegion] {
-	return func(yield func(hitRegion) bool) {
+func proxyBodyTextTargets(hits []layout.Region) iter.Seq[layout.Region] {
+	return func(yield func(layout.Region) bool) {
 		var paddedID string
 		for _, hit := range hits {
 			if paddedID != "" && hit.ID == paddedID {
@@ -745,7 +749,7 @@ func proxyBodyTextTargets(hits []hitRegion) iter.Seq[hitRegion] {
 
 // Count unique members in visual order if at least one text row is visible.
 // Split hit regions keep each card's inline action independent from selection.
-func proxyVisibleRange(locale i18n.Localizer, hits []hitRegion, scroll, height, width int) string {
+func proxyVisibleRange(locale i18n.Localizer, hits []layout.Region, scroll, height, width int) string {
 	if height <= 0 {
 		return ""
 	}

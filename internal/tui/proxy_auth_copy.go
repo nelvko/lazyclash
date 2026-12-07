@@ -6,9 +6,12 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // Reject late clipboard results when navigation, the owner, or its port changed.
@@ -54,19 +57,19 @@ func proxyCopyAccountID(index int) string { return "ports.copyUser." + strconv.I
 func (m *Model) proxyCopyAccounts(d *wizardDocument) {
 	for i, name := range m.ports.access.auth.current.Usernames {
 		id, y := proxyCopyAccountID(i), len(d.lines)
-		color, marker := text, "  "
+		color, marker := theme.Foreground, "  "
 		if id == m.ports.focus {
-			color, marker = focus, "› "
+			color, marker = theme.Focus, "› "
 		}
-		lines := strings.Split(wrapText(clean(name), d.width-4), "\n")
+		lines := strings.Split(layout.Wrap(layout.Clean(name), d.width-4), "\n")
 		for j, line := range lines {
 			if j == 0 {
-				d.lines = append(d.lines, themed(marker+cellPad(line, d.width-4)+" ›", color, modalBackground, false))
+				d.lines = append(d.lines, theme.Render(marker+layout.Pad(line, d.width-4)+" ›", color, modalBackground, false))
 			} else {
-				d.lines = append(d.lines, themed("  "+line, color, modalBackground, false))
+				d.lines = append(d.lines, theme.Render("  "+line, color, modalBackground, false))
 			}
 		}
-		d.targets = append(d.targets, hitRegion{ID: id, Y: y, W: d.width, H: len(lines)})
+		d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: d.width, H: len(lines)})
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
@@ -68,7 +69,7 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 		}
 		m, _ = update(m, actionCmd(t, cmd)())
 		control := m.navigationOptions().systemProxySwitch()
-		if !control.Enabled() || control.On != want || !hasAction(overviewNetworkCard(m.navigationOptions(), 80).targets, "system.toggle") ||
+		if !control.Enabled() || control.On != want || !hasAction(overviewNetworkCard(m.navigationOptions(), 80).Targets, "system.toggle") ||
 			m.snapshot.TUN || m.snapshot.TerminalProxy.State != "off" {
 			t.Fatalf("incorrect network controls after toggling system proxy to %t", want)
 		}
@@ -84,7 +85,7 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	}
 	b.snapshot.Capabilities.SystemProxy.Supported = false
 	m.adoptSnapshot(b.snapshot)
-	if m.activate("system.toggle") != nil || hasAction(overviewNetworkCard(m.navigationOptions(), 80).targets, "system.toggle") {
+	if m.activate("system.toggle") != nil || hasAction(overviewNetworkCard(m.navigationOptions(), 80).Targets, "system.toggle") {
 		t.Fatal("an unavailable desktop still exposed a toggle")
 	}
 }
@@ -100,8 +101,8 @@ func TestUninstalledCoreCanReleaseOwnedDesktopSettings(t *testing.T) {
 	m.width, m.height = 120, 32
 	m.layout()
 	card := settingsNetwork(m.navigationOptions(), 80)
-	if !hasAction(card.targets, m.focus) || len(card.targets) != 1 {
-		t.Fatalf("expected the remaining desktop receipt only: %v", card.targets)
+	if !hasAction(card.Targets, m.focus) || len(card.Targets) != 1 {
+		t.Fatalf("expected the remaining desktop receipt only: %v", card.Targets)
 	}
 	m.activate(m.focus)
 	m.layout()
@@ -112,7 +113,7 @@ func TestUninstalledCoreCanReleaseOwnedDesktopSettings(t *testing.T) {
 	cmd := m.portsActivate("system.release")
 	m, _ = update(m, actionCmd(t, cmd)())
 	if !slices.Equal(b.requests, []bool{false}) || m.ports.open || m.focus != "install" ||
-		len(settingsNetwork(m.navigationOptions(), 80).targets) != 0 {
+		len(settingsNetwork(m.navigationOptions(), 80).Targets) != 0 {
 		t.Fatal("release did not clear the residual desktop settings entry")
 	}
 }
@@ -123,21 +124,21 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 		o.Snapshot.TerminalProxy.State = "off"
 		o.Snapshot.SystemProxy = app.SystemProxyStatus{State: "unavailable", CanDisable: true}
 		for _, width := range []int{16, 36, 80} {
-			if hasAction(overviewNetworkCard(o, width).targets, "system.toggle") || !hasAction(settingsNetwork(o, width).targets, "network.systemDetails") {
+			if hasAction(overviewNetworkCard(o, width).Targets, "system.toggle") || !hasAction(settingsNetwork(o, width).Targets, "network.systemDetails") {
 				t.Fatal("headless session must expose saved settings without a desktop switch")
 			}
 			o.Snapshot.Capabilities.SystemProxy.Supported = true
 			for _, state := range []string{"unavailable", "unapplied", "conflict"} {
 				o.Snapshot.SystemProxy.State = state
 				card := overviewNetworkCard(o, width)
-				assertRegions(t, card.targets, width, len(card.lines))
-				if !hasAction(card.targets, "system.toggle") || !strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), o.Locale.T("system.summary."+state)) {
+				assertRegions(t, card.Targets, width, len(card.Lines))
+				if !hasAction(card.Targets, "system.toggle") || !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), o.Locale.T("system.summary."+state)) {
 					t.Fatalf("%s, width %d: desktop %q is not visible and releasable", lang, width, state)
 				}
 			}
 			o.Snapshot.SystemProxy.State = "error"
 			o.Snapshot.SystemProxy.CanDisable = false
-			if hasAction(overviewNetworkCard(o, width).targets, "system.toggle") || !hasAction(settingsNetwork(o, width).targets, "network.systemDetails") {
+			if hasAction(overviewNetworkCard(o, width).Targets, "system.toggle") || !hasAction(settingsNetwork(o, width).Targets, "network.systemDetails") {
 				t.Fatal("failed desktop readback must leave only the settings diagnostic")
 			}
 			o.Snapshot.Capabilities.SystemProxy.Supported = false

@@ -7,7 +7,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestProxyReferenceCardUsesAPITypeInBothLanguages(t *testing.T) {
@@ -24,17 +26,17 @@ func TestProxyReferenceCardUsesAPITypeInBothLanguages(t *testing.T) {
 			if kind == "LoadBalance" || kind == "Relay" {
 				summary = tc.distributed
 			}
-			line := m.proxyNode(0, 0, 50).lines[m.proxyCardPadding()+1]
+			line := m.proxyNode(0, 0, 50).Lines[m.proxyCardPadding()+1]
 			if !strings.Contains(ansi.Strip(line), kind+" · "+summary) {
 				t.Fatalf("%s reference card missing %q or its summary: %q", tc.language, kind, ansi.Strip(line))
 			}
 			screen := uv.NewScreenBuffer(50, 1)
 			uv.NewStyledString(line).Draw(screen, screen.Bounds())
-			memberColor := text // The fixture selects this reference card in its parent.
+			memberColor := theme.Foreground // The fixture selects this reference card in its parent.
 			if summary == tc.distributed {
-				memberColor = proxyNodeEmphasizedMeta
+				memberColor = theme.ProxyNodeEmphasizedMeta
 			}
-			expectThemeColor(t, "group type", screen.CellAt(proxyNodeInset, 0).Style.Fg, proxyNodeEmphasizedMeta)
+			expectThemeColor(t, "group type", screen.CellAt(proxyNodeInset, 0).Style.Fg, theme.ProxyNodeEmphasizedMeta)
 			expectThemeColor(t, "group summary", screen.CellAt(proxyNodeInset+ansi.StringWidth(kind+" · "), 0).Style.Fg, memberColor)
 		}
 	}
@@ -45,17 +47,17 @@ func TestProxyReferenceCardEmphasizesOnlyMemberNames(t *testing.T) {
 	m.snapshot.Groups[0].Now = "HK 01"
 	group := &m.snapshot.Groups[1]
 	for _, tc := range []struct{ now, summary, color string }{
-		{"HK 02", "HK 02", proxyCurrentMember},
-		{"", "No current selection", muted},
-		{"AUTO", "Reference cycle", muted},
+		{"HK 02", "HK 02", theme.ProxyCurrentMember},
+		{"", "No current selection", theme.Muted},
+		{"AUTO", "Reference cycle", theme.Muted},
 	} {
 		group.Now = tc.now
-		line := m.proxyNode(0, 0, 42).lines[m.proxyCardPadding()+1]
+		line := m.proxyNode(0, 0, 42).Lines[m.proxyCardPadding()+1]
 		x := proxyLabelColumn(t, ansi.Strip(line), tc.summary)
 		screen := uv.NewScreenBuffer(42, 1)
 		uv.NewStyledString(line).Draw(screen, screen.Bounds())
 		expectThemeColor(t, tc.summary, screen.CellAt(x, 0).Style.Fg, tc.color)
-		expectThemeColor(t, "separator", screen.CellAt(x-2, 0).Style.Fg, muted)
+		expectThemeColor(t, "separator", screen.CellAt(x-2, 0).Style.Fg, theme.Muted)
 	}
 }
 
@@ -177,7 +179,7 @@ func TestNarrowGroupHeaderKeepsNodeAndTypeAligned(t *testing.T) {
 			if typeX != nameX || nodeX <= nameX || strings.Contains(rows[y], "Selector") {
 				t.Fatalf("width %d, expanded %t: incorrect group header: %q", width, expanded, rows[y:y+2])
 			}
-			expectThemeColor(t, "folded type", themeViewCells(m).CellAt(typeX, y+1).Style.Fg, muted)
+			expectThemeColor(t, "folded type", themeViewCells(m).CellAt(typeX, y+1).Style.Fg, theme.Muted)
 			for _, action := range []struct{ id, icon string }{
 				{"proxies.test.0", iconTestAll},
 				{proxyLocatePrefix + "0", iconLocateProxy},

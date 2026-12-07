@@ -16,6 +16,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type wizardStep string
@@ -84,7 +87,7 @@ func newWizard() wizardState {
 		v := textinput.New()
 		v.SetVirtualCursor(false)
 		v.CharLimit = 8192
-		styleInput(&v, inputBackground, false)
+		components.StyleInput(&v, theme.InputBackground, false)
 		v.Placeholder = hint
 		return v
 	}
@@ -283,7 +286,7 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 		if !(w.inline && v.kind == "install-check") {
 			w.installRequested = false
 		}
-		w.err = clean(m.localizeError(v.err))
+		w.err = layout.Clean(m.localizeError(v.err))
 		if v.kind == "save-network" {
 			w.err = m.tr("wizard.preferences_not_saved", w.err)
 			if w.inline && !w.networkOpen {
@@ -726,7 +729,7 @@ func stageLabel(stage string) string {
 	case "done":
 		return "Completed"
 	default:
-		return clean(stage)
+		return layout.Clean(stage)
 	}
 }
 

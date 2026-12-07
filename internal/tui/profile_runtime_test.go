@@ -9,7 +9,9 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestRuntimeConfigOpensFromFixedHeaderAndScrollsIndependently(t *testing.T) {
@@ -100,15 +102,15 @@ func TestRuntimeConfigSearchKeepsYAMLColorsAndMovesBetweenOccurrences(t *testing
 	for _, check := range []struct {
 		offset int
 		fg     string
-	}{{0, accent}, {4, text}, {6, success}} {
+	}{{0, theme.Accent}, {4, theme.Foreground}, {6, theme.Success}} {
 		cell := screen.CellAt(col+check.offset, row)
 		expectThemeColor(t, "YAML foreground inside current hit", cell.Style.Fg, check.fg)
-		expectThemeColor(t, "current hit background", cell.Style.Bg, buttonSelectedBackground)
+		expectThemeColor(t, "current hit background", cell.Style.Bg, theme.ButtonSelectedBackground)
 		if cell.Style.Underline != uv.UnderlineSingle {
 			t.Fatal("current hit lost its underline at a syntax boundary")
 		}
 	}
-	expectThemeColor(t, "other hit", screen.CellAt(col+2, row+1).Style.Bg, selectionBackground)
+	expectThemeColor(t, "other hit", screen.CellAt(col+2, row+1).Style.Bg, theme.SelectionBackground)
 	expectThemeColor(t, "gap between matches", screen.CellAt(col+12, row+1).Style.Bg, modalBackground)
 	m, _ = update(m, key("n"))
 	checkHit(1, "2/3 · Ln 2, Col 3")
@@ -116,8 +118,8 @@ func TestRuntimeConfigSearchKeepsYAMLColorsAndMovesBetweenOccurrences(t *testing
 	checkHit(2, "3/3 · Ln 2, Col 16")
 	screen = themeViewCells(m)
 	previous, current := screen.CellAt(col+2, row+1), screen.CellAt(col+15, row+1)
-	expectThemeColor(t, "selected comment occurrence", current.Style.Fg, muted)
-	expectThemeColor(t, "previous occurrence background", previous.Style.Bg, selectionBackground)
+	expectThemeColor(t, "selected comment occurrence", current.Style.Fg, theme.Muted)
+	expectThemeColor(t, "previous occurrence background", previous.Style.Bg, theme.SelectionBackground)
 	if current.Style.Underline != uv.UnderlineSingle || previous.Style.Underline == uv.UnderlineSingle {
 		t.Fatal("the underline did not follow the jump within the comment")
 	}

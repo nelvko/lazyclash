@@ -1,10 +1,13 @@
-package tui
+package components
 
 import (
 	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type Segment struct {
@@ -24,12 +27,14 @@ func (s SegmentedControl) index(id string) int {
 	return slices.IndexFunc(s.Items, func(item Segment) bool { return item.ID == id })
 }
 
-func (s SegmentedControl) enabled(id string) bool {
+func (s SegmentedControl) Contains(id string) bool { return s.index(id) >= 0 }
+
+func (s SegmentedControl) Enabled(id string) bool {
 	i := s.index(id)
 	return !s.Disabled && i >= 0 && !s.Items[i].Disabled
 }
 
-func (s SegmentedControl) nextFocus(step int) string {
+func (s SegmentedControl) NextFocus(step int) string {
 	i := s.index(s.Focused)
 	if i < 0 || s.Disabled {
 		return ""
@@ -61,7 +66,7 @@ func (s SegmentedControl) dimensions(width int) (segmentWidth, perRow int) {
 	return segmentWidth, width / segmentWidth
 }
 
-func (s SegmentedControl) rows(width int) int {
+func (s SegmentedControl) Rows(width int) int {
 	_, perRow := s.dimensions(width)
 	if perRow == 0 {
 		return 0
@@ -69,8 +74,8 @@ func (s SegmentedControl) rows(width int) int {
 	return (len(s.Items) + perRow - 1) / perRow
 }
 
-func (s SegmentedControl) layout(width int) dashboardBlock {
-	var b dashboardBlock
+func (s SegmentedControl) Layout(width int) layout.Block {
+	var b layout.Block
 	w, perRow := s.dimensions(width)
 	if perRow == 0 {
 		return b
@@ -80,10 +85,10 @@ func (s SegmentedControl) layout(width int) dashboardBlock {
 		for col, item := range s.Items[start:min(start+perRow, len(s.Items))] {
 			row.WriteString(s.face(item, w))
 			if !s.Disabled && !item.Disabled {
-				b.targets = append(b.targets, hitRegion{ID: item.ID, X: col * w, Y: len(b.lines), W: w, H: 1})
+				b.Targets = append(b.Targets, layout.Region{ID: item.ID, X: col * w, Y: len(b.Lines), W: w, H: 1})
 			}
 		}
-		b.lines = append(b.lines, row.String())
+		b.Lines = append(b.Lines, row.String())
 	}
 	return b
 }
@@ -92,18 +97,18 @@ func (s SegmentedControl) face(item Segment, width int) string {
 	selected := item.ID == s.Selected
 	blocked := s.Disabled || item.Disabled
 	hovered := item.ID == s.Hovered && !blocked
-	ink, surface := muted, filledFieldSurface(hovered, blocked)
+	ink, surface := theme.Muted, theme.FilledFieldSurface(hovered, blocked)
 	marker := " "
 	if selected {
-		ink, surface = text, buttonSelectedBackground
+		ink, surface = theme.Foreground, theme.ButtonSelectedBackground
 		if hovered {
-			surface = buttonSelectedHoverBackground
+			surface = theme.ButtonSelectedHoverBackground
 		}
 		if s.Plain {
 			marker = "*"
 		}
 	} else if blocked {
-		ink = disabled
+		ink = theme.Disabled
 	}
 	if item.ID == s.Focused && !blocked {
 		marker = "›"
@@ -120,7 +125,7 @@ func (s SegmentedControl) face(item Segment, width int) string {
 		count = " " + item.Count
 		countWidth = min(inner-1, max(3, ansi.StringWidth(count)))
 	}
-	label := cellCrop(item.Label, inner-countWidth)
+	label := layout.Crop(item.Label, inner-countWidth)
 	left := (inner - countWidth - ansi.StringWidth(label)) / 2
 	padding := strings.Repeat(" ", left)
 	if width > 1 {
@@ -130,6 +135,6 @@ func (s SegmentedControl) face(item Segment, width int) string {
 	if selected {
 		label = ansi.NewStyle().Bold().Styled(label)
 	}
-	return themed(padding, focus, surface, s.Dim) + themed(label, ink, surface, s.Dim) +
-		themed(count+strings.Repeat(" ", right), muted, surface, s.Dim)
+	return theme.Render(padding, theme.Focus, surface, s.Dim) + theme.Render(label, ink, surface, s.Dim) +
+		theme.Render(count+strings.Repeat(" ", right), theme.Muted, surface, s.Dim)
 }

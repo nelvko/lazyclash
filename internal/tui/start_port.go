@@ -7,7 +7,9 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // Consume an actionable start conflict in the originating view only. A failed
@@ -72,7 +74,7 @@ func (m *Model) startPortDocument(d *wizardDocument) []wizardButton {
 		d.field("ports.mixed", m.tr("network.terminalConfig.port"), &p.mixed, p.focus)
 		buttons = []wizardButton{{"ports.back", m.tr("ports.back")}, {"ports.start", m.startPortLabel()}}
 	case "choose":
-		d.line(themed(m.localizeError(p.startConflict.Err), warning, modalBackground, false))
+		d.line(theme.Render(m.localizeError(p.startConflict.Err), theme.Warning, modalBackground, false))
 		d.space()
 		buttons = append(buttons, wizardButton{"ports.manual", m.tr("ports.startConflict.manual")})
 		if port := p.startConflict.SuggestedPort; port != 0 {

@@ -10,7 +10,10 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // The full address is read only when the user opens this form. The card list
@@ -136,7 +139,7 @@ func (m *Model) deactivateProfileFromSettings() tea.Cmd {
 	}, m.profileNotification("deactivate", m.tr("profile_settings.deactivate"), id))
 }
 
-func (m *Model) profileSettingsMetadata(info app.ProfileInfo, width int) dashboardBlock {
+func (m *Model) profileSettingsMetadata(info app.ProfileInfo, width int) layout.Block {
 	type metadataField struct{ label, value string }
 	var fields []metadataField
 	add := func(label, value string) {
@@ -152,7 +155,7 @@ func (m *Model) profileSettingsMetadata(info app.ProfileInfo, width int) dashboa
 	if expiresAt > 0 {
 		add("profiles.expires", time.Unix(expiresAt, 0).Format(time.DateOnly))
 	}
-	var block dashboardBlock
+	var block layout.Block
 	if len(fields) == 0 {
 		return block
 	}
@@ -169,24 +172,24 @@ func (m *Model) profileSettingsMetadata(info app.ProfileInfo, width int) dashboa
 		var labels, values []string
 		for _, field := range fields {
 			column := max(ansi.StringWidth(field.label), ansi.StringWidth(field.value))
-			labels = append(labels, cellPad(field.label, column))
-			values = append(values, cellPad(field.value, column))
+			labels = append(labels, layout.Pad(field.label, column))
+			values = append(values, layout.Pad(field.value, column))
 		}
-		block.lines = []string{
-			themed(strings.Join(labels, gap), muted, modalBackground, false),
-			themed(strings.Join(values, gap), text, modalBackground, false),
+		block.Lines = []string{
+			theme.Render(strings.Join(labels, gap), theme.Muted, modalBackground, false),
+			theme.Render(strings.Join(values, gap), theme.Foreground, modalBackground, false),
 		}
 		return block
 	}
 	for _, field := range fields {
-		label := themed(field.label, muted, modalBackground, false)
+		label := theme.Render(field.label, theme.Muted, modalBackground, false)
 		if labelWidth+gutter+valueWidth <= width {
-			block.lines = append(block.lines, cellPad(label, labelWidth+gutter)+themed(field.value, text, modalBackground, false))
+			block.Lines = append(block.Lines, layout.Pad(label, labelWidth+gutter)+theme.Render(field.value, theme.Foreground, modalBackground, false))
 			continue
 		}
-		block.lines = append(block.lines, label)
-		for _, line := range strings.Split(wrapText(field.value, width), "\n") {
-			block.lines = append(block.lines, themed(line, text, modalBackground, false))
+		block.Lines = append(block.Lines, label)
+		for _, line := range strings.Split(layout.Wrap(field.value, width), "\n") {
+			block.Lines = append(block.Lines, theme.Render(line, theme.Foreground, modalBackground, false))
 		}
 	}
 	return block

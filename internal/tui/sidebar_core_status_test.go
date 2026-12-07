@@ -9,10 +9,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func sidebarRowContaining(t *testing.T, screen, value string) int {
@@ -60,7 +63,7 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 						}
 					}
 					for _, hit := range targets {
-						if regionsOverlap(hit, hitRegion{Y: y, W: sidebarWidth, H: 3}) {
+						if layout.Overlap(hit, layout.Region{Y: y, W: sidebarWidth, H: 3}) {
 							t.Fatalf("read-only footer acquired an interaction target: %+v", hit)
 						}
 					}
@@ -114,9 +117,9 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 					t.Fatalf("rate row %q, want %q", row, want)
 				}
 				numberX := 11 - ansi.StringWidth(number)
-				color := text
+				color := theme.Foreground
 				if tc.want == "0 B/s" {
-					color = muted
+					color = theme.Muted
 				}
 				expectThemeColor(t, "rate number", view.CellAt(numberX, r).Style.Fg, color)
 				if unit != "" {

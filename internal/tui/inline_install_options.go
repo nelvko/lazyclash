@@ -13,6 +13,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) installDropdown(id string) dropdown {
@@ -33,7 +36,7 @@ func (m *Model) installDropdown(id string) dropdown {
 	}
 	stable := m.tr("dashboard.setup.stable")
 	if w.updateCheck.LatestVersion != "" {
-		stable = m.tr("dashboard.setup.stableRelease", clean(w.updateCheck.LatestVersion))
+		stable = m.tr("dashboard.setup.stableRelease", layout.Clean(w.updateCheck.LatestVersion))
 	}
 	return dropdown{Value: value, FieldFace: true, Items: []menuItem{
 		{ID: "stable", Label: stable},
@@ -118,18 +121,18 @@ func (d *inlineInstallDocument) installOptions(o dashboardOptions) {
 	w := &m.wizard
 	if reason := installPlatformReason(m.snapshot, m.locale); reason != "" {
 		d.space()
-		d.line(reason, warning)
+		d.line(reason, theme.Warning)
 		return
 	}
 	osName := runtime.GOOS
 	if osName == "linux" {
 		osName = "Linux"
 	}
-	d.line(osName+" / "+release.RecommendedVariant()+" · "+m.installManagerLabel(), muted)
+	d.line(osName+" / "+release.RecommendedVariant()+" · "+m.installManagerLabel(), theme.Muted)
 	d.space()
-	d.line(strings.Repeat("─", d.width), divider)
+	d.line(strings.Repeat("─", d.width), theme.Divider)
 	if err := m.snapshot.ReleaseDownloadDiagnostic; err != nil {
-		d.line(m.localizeError(err), warning)
+		d.line(m.localizeError(err), theme.Warning)
 		d.space()
 	}
 	d.installFields(o)
@@ -138,29 +141,29 @@ func (d *inlineInstallDocument) installOptions(o dashboardOptions) {
 		if failed {
 			notice := inlineInstallDocument{model: m, width: d.width - 1}
 			// Start the message at the first button face, after its focus gutter.
-			notice.line(" "+m.tr("dashboard.setup.versionCheckFailed"), warning)
+			notice.line(" "+m.tr("dashboard.setup.versionCheckFailed"), theme.Warning)
 			notice.space()
 			notice.buttons(
 				wizardButton{"change-route", m.tr("dashboard.setup.changeRoute")},
 				wizardButton{"choose-file", m.tr("dashboard.setup.chooseFile")},
 				wizardButton{"resolve", m.tr("wizard.retry")},
 			)
-			marker := dashboardBlock{lines: make([]string, len(notice.lines))}
-			for i := range marker.lines {
-				marker.lines[i] = themed("▌", warning, panel, false)
+			marker := layout.Block{Lines: make([]string, len(notice.Lines))}
+			for i := range marker.Lines {
+				marker.Lines[i] = theme.Render("▌", theme.Warning, theme.Panel, false)
 			}
 			d.space()
-			d.append(joinDashboardBlocks(0, marker, notice.dashboardBlock))
+			d.Append(components.Join(0, marker, notice.Block))
 			d.space()
 		} else if !m.busy && !m.inlineRouteChanged() && m.inlineVersionCtx == nil && w.updateCheck.LatestVersion == "" && w.err == "" {
 			d.control("resolve", m.tr("wizard.version.check_again"))
 		}
 	}
 	if m.busy && (m.job == "resolve" || m.job == "prepare") {
-		d.line(m.spinner.View()+" "+clean(m.message), muted)
+		d.line(m.spinner.View()+" "+layout.Clean(m.message), theme.Muted)
 	}
 	if w.err != "" && w.failedKind != "install-check" {
-		d.line(clean(w.err), errorColor)
+		d.line(layout.Clean(w.err), theme.Error)
 		if w.failedKind != "save-network" {
 			var actions []wizardButton
 			if !w.localMode {
@@ -171,7 +174,7 @@ func (d *inlineInstallDocument) installOptions(o dashboardOptions) {
 	}
 	if w.installCancelled {
 		d.space()
-		d.line(m.tr("dashboard.setup.installCancelled"), muted)
+		d.line(m.tr("dashboard.setup.installCancelled"), theme.Muted)
 	}
 }
 
@@ -189,7 +192,7 @@ func (d *inlineInstallDocument) installFields(o dashboardOptions) {
 	}
 	action := inlineInstallDocument{model: m, width: d.width}
 	action.buttons(wizardButton{"install", install})
-	actionWidth := ansi.StringWidth(action.lines[0])
+	actionWidth := ansi.StringWidth(action.Lines[0])
 
 	const gap = 1
 	const localPathExample = "/usr/local/bin/mihomo"
@@ -208,21 +211,21 @@ func (d *inlineInstallDocument) installFields(o dashboardOptions) {
 		sourceWidth = max(minSource, min(space*4/7, space-minRoute))
 		routeWidth = space - sourceWidth
 	}
-	selector := func(id string, choice dropdown, width int) dashboardBlock {
-		face, hit := choice.render(id, dashboardButtonOptions(id, o, false, panel), m.menu.dropdownOpen(id), width)
-		return dashboardBlock{lines: []string{face}, targets: []hitRegion{hit}}
+	selector := func(id string, choice dropdown, width int) layout.Block {
+		face, hit := choice.render(id, dashboardButtonOptions(id, o, false, theme.Panel), m.menu.dropdownOpen(id), width)
+		return layout.Block{Lines: []string{face}, Targets: []layout.Region{hit}}
 	}
-	labeled := func(label string, width int, control dashboardBlock) dashboardBlock {
-		b := dashboardBlock{lines: []string{cellPad(themed(label, muted, panel, false), width)}}
-		b.append(control)
+	labeled := func(label string, width int, control layout.Block) layout.Block {
+		b := layout.Block{Lines: []string{layout.Pad(theme.Render(label, theme.Muted, theme.Panel, false), width)}}
+		b.Append(control)
 		return b
 	}
 	sourceFace := selector("setup.version", source, sourceWidth)
 	if m.snapshot.ReleaseDownloadDiagnostic != nil {
-		sourceFace = dashboardBlock{lines: []string{m.tr("dashboard.setup.file")}}
+		sourceFace = layout.Block{Lines: []string{m.tr("dashboard.setup.file")}}
 	}
 	sourceField := labeled(m.tr("dashboard.setup.source"), sourceWidth, sourceFace)
-	var tagField, routeField dashboardBlock
+	var tagField, routeField layout.Block
 	if w.localMode {
 		input := w.local
 		input.Placeholder = localPathExample
@@ -233,44 +236,44 @@ func (d *inlineInstallDocument) installFields(o dashboardOptions) {
 			input := w.version
 			input.Placeholder = "v1.19.34"
 			if w.updateCheck.LatestVersion != "" {
-				input.Placeholder = clean(w.updateCheck.LatestVersion)
+				input.Placeholder = layout.Clean(w.updateCheck.LatestVersion)
 			}
 			tagField = labeled(m.tr("dashboard.setup.tag"), sourceWidth, d.field("version-input", input, sourceWidth))
 		}
 	}
 	if stack {
-		d.append(sourceField)
-		if len(tagField.lines) > 0 {
+		d.Append(sourceField)
+		if len(tagField.Lines) > 0 {
 			d.space()
-			d.append(tagField)
+			d.Append(tagField)
 		}
 		d.space()
-		d.append(routeField)
-		d.append(d.installRouteAddress(d.width))
+		d.Append(routeField)
+		d.Append(d.installRouteAddress(d.width))
 		d.space()
 		d.buttonGroup([]wizardButton{{"install", install}}, true)
 	} else {
-		button := dashboardBlock{lines: []string{""}}
-		button.append(action.dashboardBlock)
-		d.append(joinDashboardBlocks(gap, sourceField, routeField, button))
+		button := layout.Block{Lines: []string{""}}
+		button.Append(action.Block)
+		d.Append(components.Join(gap, sourceField, routeField, button))
 		address := d.installRouteAddress(d.width - sourceWidth - gap)
-		if len(address.lines) > 0 || len(tagField.lines) > 0 {
+		if len(address.Lines) > 0 || len(tagField.Lines) > 0 {
 			d.space()
-			if len(tagField.lines) == 0 {
-				tagField.lines = []string{strings.Repeat(" ", sourceWidth)}
+			if len(tagField.Lines) == 0 {
+				tagField.Lines = []string{strings.Repeat(" ", sourceWidth)}
 			}
-			d.append(joinDashboardBlocks(gap, tagField, address))
+			d.Append(components.Join(gap, tagField, address))
 		}
 	}
 	if path := strings.TrimSpace(w.local.Value()); w.localMode && path != "" && !filepath.IsAbs(path) {
-		d.line(m.tr("dashboard.setup.pathHint"), muted)
+		d.line(m.tr("dashboard.setup.pathHint"), theme.Muted)
 	}
 }
 
-func (d *inlineInstallDocument) installRouteAddress(width int) dashboardBlock {
+func (d *inlineInstallDocument) installRouteAddress(width int) layout.Block {
 	m, w := d.model, &d.model.wizard
 	if w.localMode {
-		return dashboardBlock{}
+		return layout.Block{}
 	}
 	address := inlineInstallDocument{model: m, width: width}
 	var id, label string
@@ -283,9 +286,9 @@ func (d *inlineInstallDocument) installRouteAddress(width int) dashboardBlock {
 		id, label, input = "proxy-url", m.tr("wizard.network.proxy_url"), w.proxy
 		input.Placeholder = "http://127.0.0.1:7890"
 	default:
-		return dashboardBlock{}
+		return layout.Block{}
 	}
-	address.line(label, muted)
-	address.append(address.field(id, input, address.width))
-	return address.dashboardBlock
+	address.line(label, theme.Muted)
+	address.Append(address.field(id, input, address.width))
+	return address.Block
 }

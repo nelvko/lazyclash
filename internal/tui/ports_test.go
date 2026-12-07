@@ -11,10 +11,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func focusedPortsEntry(backend *fakeBackend, width, height int) Model {
@@ -273,7 +275,7 @@ func TestRuntimePortsModalKeepsSharedSessionAndDoesNotClickThrough(t *testing.T)
 		t.Fatal("modal interrupted shared monitoring or kept rules polling visible")
 	}
 	for _, hit := range m.targets {
-		if !strings.HasPrefix(hit.ID, "ports.") && !strings.HasPrefix(hit.tip.owner, "ports.") {
+		if !strings.HasPrefix(hit.ID, "ports.") && !strings.HasPrefix(hit.Tooltip.Owner, "ports.") {
 			t.Fatal("background mouse target remained active")
 		}
 	}
@@ -387,7 +389,7 @@ func TestRuntimePortsShortWindowKeepsValidationAndFocusedFieldsVisible(t *testin
 					}
 					if message := m.ports.proxyFieldError(focused); message != "" {
 						lines := strings.Split(ansi.Strip(m.screen), "\n")
-						for offset, line := range strings.Split(wrapText(message, m.ports.viewport.Width()), "\n") {
+						for offset, line := range strings.Split(layout.Wrap(message, m.ports.viewport.Width()), "\n") {
 							if row := hit.Y + hit.H + offset; row >= len(lines) || !strings.Contains(lines[row], line) {
 								t.Fatalf("focused %s lacks adjacent validation %q:\n%s", focused, line, ansi.Strip(m.screen))
 							}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -27,22 +28,22 @@ func TestCoreCardShowsObservedClockWithStatusAtEverySize(t *testing.T) {
 				}
 				card := overviewCoreCard(o, width)
 				hit, face := coreCardTarget(t, card, "core.toggle")
-				plain := ansi.Strip(strings.Join(card.lines, "\n"))
+				plain := ansi.Strip(strings.Join(card.Lines, "\n"))
 				clock := "01:02:11"
 				if !strings.Contains(face, o.Locale.T("dashboard.status.running")) || !strings.Contains(plain, clock) ||
 					strings.Contains(plain, "v1.19.33") || strings.Contains(plain, "4242") {
 					t.Fatalf("incorrect core status or clock:\n%s", plain)
 				}
-				if width >= 40 && (!strings.HasSuffix(strings.TrimSpace(ansi.Strip(card.lines[hit.Y])), clock) ||
+				if width >= 40 && (!strings.HasSuffix(strings.TrimSpace(ansi.Strip(card.Lines[hit.Y])), clock) ||
 					!strings.Contains(plain, "Mihomo · "+o.Locale.T("settings.systemService"))) {
 					t.Fatalf("wide geometry lost the clock or service identity:\n%s", plain)
 				}
 				o.Now = o.Now.Add(time.Second)
-				if !strings.Contains(ansi.Strip(strings.Join(overviewCoreCard(o, width).lines, "\n")), "01:02:12") {
+				if !strings.Contains(ansi.Strip(strings.Join(overviewCoreCard(o, width).Lines, "\n")), "01:02:12") {
 					t.Fatal("clock did not advance")
 				}
 				o.Snapshot.Service.StartedAt = o.Now
-				if !strings.Contains(ansi.Strip(strings.Join(overviewCoreCard(o, width).lines, "\n")), "00:00:00") {
+				if !strings.Contains(ansi.Strip(strings.Join(overviewCoreCard(o, width).Lines, "\n")), "00:00:00") {
 					t.Fatal("new process inherited the old uptime")
 				}
 			})
@@ -104,10 +105,10 @@ func TestCoreStatusKeepsFailuresTransitionsAndMissingTimingExplicit(t *testing.T
 					t.Fatalf("switch state=%s want %s", got, tc.toggle)
 				}
 				block := overviewCoreCard(o, 72)
-				plain := ansi.Strip(strings.Join(block.lines, "\n"))
+				plain := ansi.Strip(strings.Join(block.Lines, "\n"))
 				face, _, _ := headerCoreState(o)
 				_, afterStatus, found := strings.Cut(plain, face)
-				if !found || !strings.Contains(afterStatus, "Mihomo") || hasAction(block.targets, "core.toggle") != (tc.toggle == "on" || tc.toggle == "off") {
+				if !found || !strings.Contains(afterStatus, "Mihomo") || hasAction(block.Targets, "core.toggle") != (tc.toggle == "on" || tc.toggle == "off") {
 					t.Fatalf("%s: status switch did not show the observation above the identity:\n%s", tc.name, plain)
 				}
 				if strings.Contains(plain, "01:00:00") != tc.uptime {
@@ -150,18 +151,18 @@ func TestOverviewTitlesKeepSpacingAndNavigationActionsStayInHeading(t *testing.T
 		t.Fatalf("paired card edges differ: %+v / %+v", core, profile)
 	}
 	for _, card := range body.cards {
-		if strings.TrimSpace(ansi.Strip(ansi.Cut(body.lines[card.Y+2], card.X, card.X+card.W))) != "" {
+		if strings.TrimSpace(ansi.Strip(ansi.Cut(body.Lines[card.Y+2], card.X, card.X+card.W))) != "" {
 			t.Fatalf("card title lost spacing: %s", card.ID)
 		}
 	}
 	manage, _ := coreCardTarget(t, body, "core.manage")
 	action, _ := coreCardTarget(t, body, "core.toggle")
-	aboveStatus := ansi.Strip(ansi.Cut(body.lines[action.Y-1], core.X, core.X+core.W))
+	aboveStatus := ansi.Strip(ansi.Cut(body.Lines[action.Y-1], core.X, core.X+core.W))
 	if manage.Y != core.Y+1 || action.Y != core.Y+3 || action.X != core.X+2 ||
 		strings.TrimSpace(aboveStatus) != "" {
 		t.Fatalf("unexpected status row layout: management=%+v action=%+v card=%+v row above status=%q", manage, action, core, aboveStatus)
 	}
-	for _, hit := range body.targets {
+	for _, hit := range body.Targets {
 		if hit.ID == "card.profiles" && hit.Y != profile.Y+1 {
 			t.Fatalf("profile navigation not in heading: %+v", hit)
 		}
@@ -178,11 +179,11 @@ func TestCoreCardKeepsFailureBelowStatusAndAboveIdentity(t *testing.T) {
 		if strings.TrimSpace(face) != "! "+o.Locale.T("dashboard.status.failed") {
 			t.Fatalf("failed service lost its failure label on the retry control: %q", face)
 		}
-		before := ansi.Strip(strings.Join(card.lines[:hit.Y], "\n"))
-		after := ansi.Strip(strings.Join(card.lines[hit.Y+1:], "\n"))
+		before := ansi.Strip(strings.Join(card.Lines[:hit.Y], "\n"))
+		after := ansi.Strip(strings.Join(card.Lines[hit.Y+1:], "\n"))
 		for _, detail := range []string{o.Locale.T("dashboard.core.serviceResult", "exit-code", 7), "lazyclash doctor"} {
 			if strings.Contains(before, detail) || !strings.Contains(after, detail) || strings.Index(after, detail) >= strings.Index(after, "Mihomo") {
-				t.Fatalf("%d columns: %q not in expected position relative to lifecycle action:\n%s", width, detail, ansi.Strip(strings.Join(card.lines, "\n")))
+				t.Fatalf("%d columns: %q not in expected position relative to lifecycle action:\n%s", width, detail, ansi.Strip(strings.Join(card.Lines, "\n")))
 			}
 		}
 	}
@@ -195,12 +196,12 @@ func TestCoreStatusMonitoringRecoversWhenLiveDataSupersedesAnOlderSnapshot(t *te
 		APIError: "an older controller check failed",
 	}, Runtime: liveRuntime(), RuntimeReceived: true}
 	card := overviewCoreCard(o, 72)
-	if plain := ansi.Strip(strings.Join(card.lines, "\n")); strings.Contains(plain, "Monitoring unavailable") || hasAction(card.targets, "card.logs") {
+	if plain := ansi.Strip(strings.Join(card.Lines, "\n")); strings.Contains(plain, "Monitoring unavailable") || hasAction(card.Targets, "card.logs") {
 		t.Fatalf("healthy live metrics retained a stale controller diagnostic:\n%s", plain)
 	}
 	o.Runtime.TrafficError, o.Runtime.Traffic = "traffic stream interrupted", nil
 	card = overviewCoreCard(o, 72)
-	if plain := ansi.Strip(strings.Join(card.lines, "\n")); !strings.Contains(plain, "● Running") || !strings.Contains(plain, "Monitoring unavailable") || hasAction(card.targets, "card.logs") {
+	if plain := ansi.Strip(strings.Join(card.Lines, "\n")); !strings.Contains(plain, "● Running") || !strings.Contains(plain, "Monitoring unavailable") || hasAction(card.Targets, "card.logs") {
 		t.Fatalf("independent source failure hid its warning or replaced process state:\n%s", plain)
 	}
 }
@@ -238,7 +239,7 @@ func TestCoreStatusHeartbeatReanchorsUptimeWithoutRequestingAFullSnapshot(t *tes
 	m.snapshot.Service = status
 	m.snapshot.Version, m.snapshot.RunningVersion = "v1.19.33", "v1.19.33"
 	o := m.navigationOptions()
-	plain := ansi.Strip(strings.Join(overviewCoreCard(o, 72).lines, "\n"))
+	plain := ansi.Strip(strings.Join(overviewCoreCard(o, 72).Lines, "\n"))
 	if !strings.Contains(plain, "● Running") || !strings.Contains(plain, "Monitoring unavailable") {
 		t.Fatalf("source failure replaced the process state:\n%s", plain)
 	}

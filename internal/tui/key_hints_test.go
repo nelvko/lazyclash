@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func ctrlT() tea.KeyPressMsg { return tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl} }
@@ -158,7 +160,7 @@ func TestHiddenKeyHintsReleaseLastRowAndProtectPopupTargets(t *testing.T) {
 				t.Fatal("hiding hints did not release exactly one row with stable geometry")
 			}
 			o.Body = strings.Repeat("content\n", hidden.height-1) + "Last row"
-			o.BodyTargets = []hitRegion{{ID: "last-row", Y: hidden.height - 1, W: 8, H: 1}}
+			o.BodyTargets = []layout.Region{{ID: "last-row", Y: hidden.height - 1, W: 8, H: 1}}
 			screen, targets, _ := renderDashboard(o)
 			if !strings.Contains(ansi.Strip(strings.Split(screen, "\n")[size[1]-1]), "Last row") || strings.Contains(ansi.Strip(screen), "Shortcut bar") || !hasAction(targets, "last-row") {
 				t.Fatal("released row was not usable")

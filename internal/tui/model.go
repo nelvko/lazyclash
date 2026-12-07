@@ -13,8 +13,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type parentCanceledMsg struct{}
@@ -68,7 +72,7 @@ type Model struct {
 	spinner               spinner.Model
 	latencySpinner        spinner.Model
 	width, height         int
-	targets               []hitRegion
+	targets               []layout.Region
 	screen                string
 	colorProfile          colorprofile.Profile
 	noColor               bool
@@ -90,7 +94,7 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	}
 	input := textinput.New()
 	input.CharLimit = 8192
-	styleInput(&input, inputBackground, false)
+	components.StyleInput(&input, theme.InputBackground, false)
 	spin := spinner.New()
 	spin.Spinner = spinner.Dot
 	opCtx, cancel := context.WithCancel(ctx)
@@ -126,8 +130,8 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	m.rules = newRulesState(m.locale)
 	m.providers = newProviderPanelState(m.locale)
 	m.logs = newLogsState(m.locale)
-	env := terminalColorEnvironment(os.Environ())
-	m.colorProfile = themeProfile(env, colorprofile.Env(env))
+	env := theme.ColorEnvironment(os.Environ())
+	m.colorProfile = theme.Profile(env, colorprofile.Env(env))
 	m.noColor = env.Getenv("NO_COLOR") != ""
 	m.prepareNotification("refresh", "")
 	m.syncNotification()
@@ -139,7 +143,7 @@ func Run(ctx context.Context, backend Backend, languages ...string) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	last, err := tea.NewProgram(New(runCtx, backend, languages...),
-		tea.WithEnvironment(terminalColorEnvironment(os.Environ())), tea.WithoutSignalHandler()).Run()
+		tea.WithEnvironment(theme.ColorEnvironment(os.Environ())), tea.WithoutSignalHandler()).Run()
 	cancel()
 	if m, ok := last.(Model); ok {
 		if session := m.proxies.latency.session; session != nil {
@@ -147,7 +151,7 @@ func Run(ctx context.Context, backend Backend, languages ...string) error {
 			session.Wait()
 		}
 		if m.profilesUI.editor.tempDir != "" {
-			fmt.Fprintln(os.Stderr, m.tr("profile_editor.recovery_file", clean(m.profilesUI.editor.path)))
+			fmt.Fprintln(os.Stderr, m.tr("profile_editor.recovery_file", layout.Clean(m.profilesUI.editor.path)))
 		}
 	}
 	return err

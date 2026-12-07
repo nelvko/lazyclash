@@ -6,9 +6,11 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestOverviewGroupSelectionShowsObservedRoute(t *testing.T) {
@@ -33,7 +35,7 @@ func TestOverviewGroupSelectionShowsObservedRoute(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			o.Snapshot.Groups = tc.groups
 			card := overviewModeCard(o, 80)
-			body := ansi.Strip(strings.Join(card.lines, "\n"))
+			body := ansi.Strip(strings.Join(card.Lines, "\n"))
 			if !strings.Contains(body, tc.want) || strings.Contains(body, "global-only") || strings.Contains(body, "misleading-member") {
 				t.Fatalf("unexpected group summary, wanted %q:\n%s", tc.want, body)
 			}
@@ -47,8 +49,8 @@ func TestOverviewGroupSelectionKeepsBothNamesOnNarrowCards(t *testing.T) {
 	o.Snapshot.Groups = []controller.Group{{Name: "策略组" + strings.Repeat("组", 12), Type: "Selector", Now: "节点" + strings.Repeat("选", 15)}}
 	for _, width := range []int{24, 25, 80} {
 		card := overviewModeCard(o, width)
-		body := ansi.Strip(strings.Join(card.lines, "\n"))
-		assertCanvas(t, body, width, len(card.lines))
+		body := ansi.Strip(strings.Join(card.Lines, "\n"))
+		assertCanvas(t, body, width, len(card.Lines))
 		var names []string
 		for _, line := range strings.Split(body, "\n") {
 			value := strings.TrimSpace(line)
@@ -82,8 +84,8 @@ func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 	for _, width := range []int{19, 20, 39, 40, 80} {
 		o.Focus, o.Hover, o.OpenDropdown = "", "", ""
 		card := overviewModeCard(o, width)
-		var trigger hitRegion
-		for _, hit := range card.targets {
+		var trigger layout.Region
+		for _, hit := range card.Targets {
 			if hit.ID == overviewRouteGroupTarget {
 				trigger = hit
 			}
@@ -91,7 +93,7 @@ func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 		if trigger.W == 0 {
 			t.Fatalf("missing group picker at width %d", width)
 		}
-		for _, line := range card.lines[trigger.Y:] {
+		for _, line := range card.Lines[trigger.Y:] {
 			line = ansi.Strip(line)
 			value := strings.TrimSpace(line)
 			if value == "" {
@@ -112,26 +114,26 @@ func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 				o.Hover = overviewRouteGroupTarget
 			}
 			active := overviewModeCard(o, width)
-			if len(active.lines) != len(card.lines) || !slices.Contains(active.targets, trigger) {
+			if len(active.Lines) != len(card.Lines) || !slices.Contains(active.Targets, trigger) {
 				t.Fatalf("width %d: %s moved the group picker", width, state)
 			}
-			got := ansi.Strip(ansi.Cut(active.lines[trigger.Y], trigger.X, trigger.X+trigger.W))
+			got := ansi.Strip(ansi.Cut(active.Lines[trigger.Y], trigger.X, trigger.X+trigger.W))
 			if strings.TrimSpace(got) != want {
 				t.Fatalf("width %d: %s hit covers %q, want %q", width, state, got, want)
 			}
 		}
 		o.OpenDropdown = overviewRouteGroupTarget
 		open := overviewModeCard(o, width)
-		plain := ansi.Strip(strings.Join(open.lines, "\n"))
+		plain := ansi.Strip(strings.Join(open.Lines, "\n"))
 		if !strings.Contains(plain, "› 工作 ▴") || strings.Contains(plain, "→") || strings.Contains(plain, "新加坡") {
 			t.Fatalf("width %d: expanded picker retained its route: %s", width, plain)
 		}
-		for _, hit := range open.targets {
+		for _, hit := range open.Targets {
 			if hit.ID == overviewRouteGroupTarget {
 				if delta := 2*hit.X + hit.W - width; delta < -1 || delta > 1 {
 					t.Fatalf("width %d: expanded trigger off-center: %+v", width, hit)
 				}
-				if got := strings.TrimSpace(ansi.Strip(ansi.Cut(open.lines[hit.Y], hit.X, hit.X+hit.W))); got != "› 工作 ▴" {
+				if got := strings.TrimSpace(ansi.Strip(ansi.Cut(open.Lines[hit.Y], hit.X, hit.X+hit.W))); got != "› 工作 ▴" {
 					t.Fatalf("width %d: expanded trigger covers %q", width, got)
 				}
 			}
@@ -152,28 +154,28 @@ func TestOverviewPairedRouteKeepsModesGroupAndEndpoint(t *testing.T) {
 			o.Snapshot.Groups = append(o.Snapshot.Groups, controller.Group{Name: groups[i], Now: groups[i+1], Type: "Selector"})
 		}
 		card := overviewModeCard(o, 44)
-		plain := ansi.Strip(strings.Join(card.lines, "\n"))
-		if len(card.lines) > 9 || !strings.Contains(plain, "…") || !strings.Contains(plain, "Final outbound") {
+		plain := ansi.Strip(strings.Join(card.Lines, "\n"))
+		if len(card.Lines) > 9 || !strings.Contains(plain, "…") || !strings.Contains(plain, "Final outbound") {
 			t.Fatalf("%s: compact route lost its endpoint:\n%s", lang, plain)
 		}
 		for _, mode := range []string{"rule", "global", "direct"} {
-			if hit := findTarget(t, Model{targets: card.targets}, "mode."+mode); hit.H != 1 {
+			if hit := findTarget(t, Model{targets: card.Targets}, "mode."+mode); hit.H != 1 {
 				t.Fatalf("%s: expected a single-row mode segment: %+v", lang, hit)
 			}
 		}
-		group := findTarget(t, Model{targets: card.targets}, overviewRouteGroupTarget)
-		if value := ansi.Strip(ansi.Cut(card.lines[group.Y], group.X, group.X+group.W)); !strings.Contains(value, "Selected Policy ▾") {
+		group := findTarget(t, Model{targets: card.Targets}, overviewRouteGroupTarget)
+		if value := ansi.Strip(ansi.Cut(card.Lines[group.Y], group.X, group.X+group.W)); !strings.Contains(value, "Selected Policy ▾") {
 			t.Fatalf("%s: group selector covers %q", lang, value)
 		}
 		o.Snapshot.APIError = "management API error " + strings.Repeat("diagnostic ", 12) + "last detail"
 		card = overviewModeCard(o, 44)
-		plain = ansi.Strip(strings.Join(card.lines, "\n"))
-		if len(card.lines) > 9 || !strings.Contains(plain, "management API error") || !strings.Contains(plain, "…") ||
-			hasAction(card.targets, overviewRouteGroupTarget) {
+		plain = ansi.Strip(strings.Join(card.Lines, "\n"))
+		if len(card.Lines) > 9 || !strings.Contains(plain, "management API error") || !strings.Contains(plain, "…") ||
+			hasAction(card.Targets, overviewRouteGroupTarget) {
 			t.Fatalf("%s: invalid summary for failed observation:\n%s", lang, plain)
 		}
 		o.overviewCardHeight = 0
-		plain = ansi.Strip(strings.Join(overviewModeCard(o, 44).lines, "\n"))
+		plain = ansi.Strip(strings.Join(overviewModeCard(o, 44).Lines, "\n"))
 		if !strings.Contains(plain, "last detail") {
 			t.Fatalf("%s: standalone card lost diagnostic detail:\n%s", lang, plain)
 		}
@@ -206,7 +208,7 @@ func TestOverviewReapplyModeRequiresRunningCoreAndModeReadError(t *testing.T) {
 			state := o
 			tc.edit(&state)
 			card := overviewModeCard(state, 44)
-			if got := hasAction(card.targets, overviewReapplyMode); got != tc.want {
+			if got := hasAction(card.Targets, overviewReapplyMode); got != tc.want {
 				t.Fatalf("reapply target=%v, want %v", got, tc.want)
 			}
 		})
@@ -221,10 +223,10 @@ func TestOverviewModeReadFailureOnlyShowsSegments(t *testing.T) {
 		o.Locale = i18n.New(lang)
 		for _, width := range []int{20, 40, 72} {
 			card := overviewModeCard(o, width)
-			if len(card.targets) != 2 || card.targets[0].ID != "card.proxies" || card.targets[1].ID != overviewReapplyMode {
-				t.Fatalf("%s/%d: unexpected route actions %+v", lang, width, card.targets)
+			if len(card.Targets) != 2 || card.Targets[0].ID != "card.proxies" || card.Targets[1].ID != overviewReapplyMode {
+				t.Fatalf("%s/%d: unexpected route actions %+v", lang, width, card.Targets)
 			}
-			body := strings.Join(card.lines[card.targets[0].Y+1:], "\n")
+			body := strings.Join(card.Lines[card.Targets[0].Y+1:], "\n")
 			got := strings.Fields(ansi.Strip(body))
 			want := []string{o.Locale.T("dashboard.mode.rule"), o.Locale.T("dashboard.mode.global"), "*" + o.Locale.T("dashboard.mode.direct")}
 			if !slices.Equal(got, want) {

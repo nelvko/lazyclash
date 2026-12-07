@@ -11,6 +11,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 const notificationSuccessDuration = 3 * time.Second
@@ -305,7 +307,7 @@ func (m *Model) dismissNotificationID(id uint64) {
 }
 
 func (m *Model) hasNotificationControl(action string) bool {
-	return slices.ContainsFunc(m.targets, func(hit hitRegion) bool { return hit.ID == action })
+	return slices.ContainsFunc(m.targets, func(hit layout.Region) bool { return hit.ID == action })
 }
 
 func (m *Model) dismissFocusedNotification() {
@@ -401,7 +403,7 @@ func (m *Model) heldNotification() *notificationOverlay {
 	}
 	for i := range n.overlays {
 		card := &n.overlays[i]
-		if slices.ContainsFunc(card.Targets, func(target hitRegion) bool {
+		if slices.ContainsFunc(card.Targets, func(target layout.Region) bool {
 			return target.ID == m.focus || m.ports.open && target.ID == m.ports.focus
 		}) {
 			return card

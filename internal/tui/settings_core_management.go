@@ -7,6 +7,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) openOverviewSettings(section, target string) {
@@ -28,7 +30,7 @@ func (m *Model) openOverviewSettings(section, target string) {
 	m.revealContentFocus()
 }
 
-func settingsCore(o dashboardOptions, width int) dashboardBlock {
+func settingsCore(o dashboardOptions, width int) cardBlock {
 	tr, s := o.Locale.T, o.Snapshot
 	title := tr("settings.core")
 	download := settingsRow{
@@ -63,7 +65,7 @@ func settingsCore(o dashboardOptions, width int) dashboardBlock {
 		})
 	}
 
-	version := cmp.Or(clean(s.Version), tr("dashboard.status.unknown"))
+	version := cmp.Or(layout.Clean(s.Version), tr("dashboard.status.unknown"))
 	rows := []settingsRow{
 		{label: tr("settings.mihomoVersion"), control: settingsLink, rightAlign: true,
 			actions: []overviewControlButton{{id: "install", label: version + " " + settingsDetailChevron, enabled: !o.Busy}}},
@@ -89,11 +91,11 @@ func settingsCore(o dashboardOptions, width int) dashboardBlock {
 	restart := settingsRow{label: serviceTitle, control: settingsTrailing, rightAlign: true,
 		actions: []overviewControlButton{{id: "restart", label: tr("dashboard.action.restart"), enabled: !o.Busy && runtimeControlIssue(s, o.Locale) == ""}}}
 	if s.GeoRestartPending {
-		restart.note, restart.color = tr("settings.geoRestart"), warning
+		restart.note, restart.color = tr("settings.geoRestart"), theme.Warning
 	}
 	rows = append(rows, restart)
 	card := settingsSection(o, width, title, "", rows)
-	card.cards = []hitRegion{{ID: "settings.core", W: width, H: len(card.lines)}}
+	card.cards = []layout.Region{{ID: "settings.core", W: width, H: len(card.Lines)}}
 	return card
 }
 
@@ -130,7 +132,7 @@ func settingsAutostart(o dashboardOptions) settingsRow {
 		row.note = note
 		if s.Desired.Known && s.Desired.Autostart != s.Service.Enabled {
 			row.note = strings.TrimSpace(note + "\n" + tr("diagnostic.snapshot.autostartDrift"))
-			row.color = warning
+			row.color = theme.Warning
 		}
 		return row
 	}

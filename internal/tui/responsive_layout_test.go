@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -69,7 +70,7 @@ func TestSettingsValuesNotesAndCommandActionsStayOnLeft(t *testing.T) {
 			{label: "Ports", note: "HTTP/SOCKS5 port: 7897", actions: []overviewControlButton{{id: "runtime-settings", label: "Edit", enabled: true}}},
 		})
 		var values []int
-		for _, line := range block.lines {
+		for _, line := range block.Lines {
 			plain := ansi.Strip(line)
 			for _, value := range []string{"v1.2.3", "127.0.0.1:9097"} {
 				if index := strings.Index(plain, value); index >= 0 {
@@ -80,13 +81,13 @@ func TestSettingsValuesNotesAndCommandActionsStayOnLeft(t *testing.T) {
 		if len(values) != 2 || values[0] != values[1] || values[0] != 18 {
 			t.Fatalf("width %d moved values away from their label column: %v", width, values)
 		}
-		if len(block.targets) != 1 || block.targets[0].X != values[0] {
-			t.Fatalf("width %d did not align the action with values: %+v", width, block.targets)
+		if len(block.Targets) != 1 || block.Targets[0].X != values[0] {
+			t.Fatalf("width %d did not align the action with values: %+v", width, block.Targets)
 		}
-		if note := ansi.Strip(block.lines[block.targets[0].Y+1]); !strings.HasPrefix(note, "  HTTP/SOCKS5 port: 7897") {
+		if note := ansi.Strip(block.Lines[block.Targets[0].Y+1]); !strings.HasPrefix(note, "  HTTP/SOCKS5 port: 7897") {
 			t.Fatalf("width %d moved the port note away from the left inset: %q", width, note)
 		}
-		assertCanvas(t, strings.Join(block.lines, "\n"), width, len(block.lines))
+		assertCanvas(t, strings.Join(block.Lines, "\n"), width, len(block.Lines))
 	}
 }
 

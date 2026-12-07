@@ -1,15 +1,19 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"github.com/nelvko/lazyclash/internal/tui/components"
 
-func (o dashboardOptions) switchOptions(id, surface string) switchOptions {
-	return switchOptions{Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id, Plain: o.PlainButtons, Dim: o.Dim}
+	tea "charm.land/bubbletea/v2"
+)
+
+func (o dashboardOptions) switchOptions(id, surface string) components.SwitchOptions {
+	return components.SwitchOptions{Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id, Plain: o.PlainButtons, Dim: o.Dim}
 }
 
 // Page navigation or hit testing has already selected the owner. Resolve the
 // switch from the current observation even if its last paint was actionable.
 func (m *Model) activateSwitch(id string, key *tea.KeyPressMsg) (bool, tea.Cmd) {
-	var control Switch
+	var control components.Switch
 	var found bool
 	var apply func(string, bool) tea.Cmd
 	switch {

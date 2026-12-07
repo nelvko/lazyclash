@@ -4,7 +4,9 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func (m *Model) profileMenuAvailable() bool {
@@ -74,13 +76,13 @@ func (m *Model) openProfileMenuAt(x, y int) {
 
 // Use visible card geometry so a toast covering one corner does not disable
 // the rest of the card. The toast's own cells remain excluded above.
-func (m *Model) profileMenuCardRegions() []hitRegion {
+func (m *Model) profileMenuCardRegions() []layout.Region {
 	g := dashboardGeometry(m.dashboardOptions())
-	var regions []hitRegion
+	var regions []layout.Region
 	for _, hit := range m.profileGridCards() {
 		hit.X += g.x
 		hit.Y += g.y - m.scroll
-		if visible, ok := clipRegion(hit, g.x, g.y, g.width, g.height); ok {
+		if visible, ok := layout.Clip(hit, g.x, g.y, g.width, g.height); ok {
 			regions = append(regions, visible)
 		}
 	}

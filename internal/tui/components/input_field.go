@@ -1,4 +1,4 @@
-package tui
+package components
 
 import (
 	"cmp"
@@ -8,17 +8,19 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
-	inputFieldMaxWidth  = 60
-	inputImportMaxWidth = 72
+	MaxInputWidth = 60
 )
 
-// inputFieldOptions describes the presentation around a Bubbles editor. The
+// InputFieldOptions describes the presentation around a Bubbles editor. The
 // caller retains editing, validation and submission; the field owns its cell
 // geometry, frame, optional clear action and trailing search controls.
-type inputFieldOptions struct {
+type InputFieldOptions struct {
 	ID, ClearID, Surface       string
 	ClearGlyph                 string // Defaults to x.
 	Width                      int
@@ -28,7 +30,7 @@ type inputFieldOptions struct {
 	Compact                    bool
 	FieldFace, Plain           bool // Single filled row for the overview installation form.
 	ClearFocused, ClearHovered bool
-	Trailing                   dashboardBlock
+	Trailing                   layout.Block
 }
 
 func fieldUnderline(line, edge string) string {
@@ -40,7 +42,7 @@ func fieldUnderline(line, edge string) string {
 
 // Bubbles reserves another cell outside Width for its cursor. Keep this cell
 // even with a real terminal cursor, so resizing and wide text share one viewport.
-func resizeInputField(input *textinput.Model, width int) {
+func ResizeInput(input *textinput.Model, width int) {
 	width = max(1, width)
 	position := input.Position()
 	if input.Width() != width {
@@ -50,10 +52,10 @@ func resizeInputField(input *textinput.Model, width int) {
 	input.SetCursor(position)
 }
 
-func prepareInputField(input textinput.Model, textWidth int, surface string, invalid bool) textinput.Model {
+func PrepareInput(input textinput.Model, textWidth int, surface string, invalid bool) textinput.Model {
 	input.Prompt = ""
-	resizeInputField(&input, textWidth)
-	styleInput(&input, surface, invalid)
+	ResizeInput(&input, textWidth)
+	StyleInput(&input, surface, invalid)
 	input.SetVirtualCursor(false)
 	styles := input.Styles()
 	styles.Cursor.Shape = tea.CursorBar
@@ -80,7 +82,7 @@ func inputFieldSeparatorWidth(width int, clear bool) int {
 	return 0
 }
 
-func inputFieldTextWidth(width, trailingWidth int, clear bool) int {
+func InputFieldTextWidth(width, trailingWidth int, clear bool) int {
 	available := width - 5 - inputFieldClearWidth(width, clear)
 	if inputFieldInlineTrailing(width, trailingWidth, clear) {
 		available -= trailingWidth + inputFieldSeparatorWidth(width, clear)
@@ -88,48 +90,48 @@ func inputFieldTextWidth(width, trailingWidth int, clear bool) int {
 	return max(1, available)
 }
 
-func inputFieldRows(width, trailingWidth int, clear bool) int {
+func InputFieldRows(width, trailingWidth int, clear bool) int {
 	if trailingWidth > 0 && !inputFieldInlineTrailing(width, trailingWidth, clear) {
 		return 4
 	}
 	return 3
 }
 
-func renderInputField(input textinput.Model, o inputFieldOptions) dashboardBlock {
+func InputField(input textinput.Model, o InputFieldOptions) layout.Block {
 	width, surface := max(1, o.Width), o.Surface
 	if surface == "" {
-		surface = bg
+		surface = theme.Background
 		if o.FieldFace {
-			surface = filledFieldSurface(o.Hovered, o.Disabled)
+			surface = theme.FilledFieldSurface(o.Hovered, o.Disabled)
 		}
 	}
 	trailing := ""
-	if len(o.Trailing.lines) > 0 {
-		trailing = o.Trailing.lines[0]
+	if len(o.Trailing.Lines) > 0 {
+		trailing = o.Trailing.Lines[0]
 	}
 	trailingWidth := ansi.StringWidth(trailing)
 	inline := inputFieldInlineTrailing(width, trailingWidth, o.ClearID != "")
-	textWidth := inputFieldTextWidth(width, trailingWidth, o.ClearID != "")
-	input = prepareInputField(input, textWidth, surface, o.Invalid)
-	value := themed(cellPad(strings.ReplaceAll(input.View(), "\x00", ""), textWidth+1), text, surface, false)
+	textWidth := InputFieldTextWidth(width, trailingWidth, o.ClearID != "")
+	input = PrepareInput(input, textWidth, surface, o.Invalid)
+	value := theme.Render(layout.Pad(strings.ReplaceAll(input.View(), "\x00", ""), textWidth+1), theme.Foreground, surface, false)
 	content := value
-	var targets []hitRegion
+	var targets []layout.Region
 	clearWidth := inputFieldClearWidth(width, o.ClearID != "")
 
 	if clearWidth > 0 {
 		clear := strings.Repeat(" ", clearWidth)
 		if input.Value() != "" && !o.Disabled {
 			glyph := cmp.Or(o.ClearGlyph, "x")
-			label, color := " "+glyph, muted
+			label, color := " "+glyph, theme.Muted
 			if o.ClearFocused {
-				label, color = "›"+glyph, focus
+				label, color = "›"+glyph, theme.Focus
 			} else if o.ClearHovered {
-				color = text
+				color = theme.Foreground
 			}
-			clear = themed(label, color, surface, false)
-			hit := hitRegion{ID: o.ClearID, X: 2 + ansi.StringWidth(content), Y: 1, W: clearWidth, H: 1}
-			hit = hit.iconHelp("navigation.controls.clear")
-			hit.tip.owner = o.ID
+			clear = theme.Render(label, color, surface, false)
+			hit := layout.Region{ID: o.ClearID, X: 2 + ansi.StringWidth(content), Y: 1, W: clearWidth, H: 1}
+			hit = hit.WithTooltip("navigation.controls.clear")
+			hit.Tooltip.Owner = o.ID
 			targets = append(targets, hit)
 		}
 		content += clear
@@ -140,72 +142,72 @@ func renderInputField(input textinput.Model, o inputFieldOptions) dashboardBlock
 			if input.Value() != "" && !o.Disabled {
 				separator = " │"
 			}
-			content += themed(separator, divider, surface, false)
+			content += theme.Render(separator, theme.Divider, surface, false)
 		}
 		x := 2 + ansi.StringWidth(content)
 		content += trailing
 		if !o.Disabled || o.TrailingActiveWhenDisabled {
-			for _, target := range o.Trailing.targets {
+			for _, target := range o.Trailing.Targets {
 				target.X += x
 				target.Y++
 				targets = append(targets, target)
 			}
 		}
 	}
-	edge := border
+	edge := theme.Border
 	if o.Hovered {
-		edge = text
+		edge = theme.Foreground
 	}
 	if o.Focused || input.Focused() || o.ClearFocused {
-		edge = accent
+		edge = theme.Accent
 	}
 	if o.Invalid {
-		edge = errorColor
+		edge = theme.Error
 	}
-	b := dashboardBlock{lines: inputFrame([]string{content}, width, edge, surface), targets: targets}
+	b := layout.Block{Lines: InputFrame([]string{content}, width, edge, surface), Targets: targets}
 	if width < 5 {
-		b.lines = []string{"", cellCrop(value, width), ""}
+		b.Lines = []string{"", layout.Crop(value, width), ""}
 	}
 	rows := 3
 	if o.Compact || o.FieldFace {
 		rows = 1
-		b.lines = b.lines[1:2]
+		b.Lines = b.Lines[1:2]
 		if o.FieldFace {
 			left, right := "  ", "  "
 			if o.Plain {
 				left, right = "[ ", " ]"
 			}
 			if !o.Disabled && o.Focused {
-				left = themed("›", focus, surface, false) + " "
+				left = theme.Render("›", theme.Focus, surface, false) + " "
 			}
-			line := themed(cellCrop(left+cellPad(content, width-4)+right, width), text, surface, false)
+			line := theme.Render(layout.Crop(left+layout.Pad(content, width-4)+right, width), theme.Foreground, surface, false)
 			if o.Invalid && !o.Plain {
 				line = fieldUnderline(line, edge)
 			}
-			b.lines[0] = line
+			b.Lines[0] = line
 		}
-		for i := range b.targets {
-			b.targets[i].Y--
+		for i := range b.Targets {
+			b.Targets[i].Y--
 		}
 	}
 	if o.ID != "" {
-		hit := hitRegion{ID: o.ID, W: width, H: rows}
+		hit := layout.Region{ID: o.ID, W: width, H: rows}
 		if width >= 5 {
 			hit.InputWidth = textWidth
 		}
 		// Inner controls precede the full frame, so clicking them cannot begin
 		// editing or clear text through the outer field's hit region.
-		b.targets = append(b.targets, hit)
+		b.Targets = append(b.Targets, hit)
 	}
 	if trailingWidth > 0 && !inline {
 		x := max(0, width-trailingWidth)
-		b.lines = append(b.lines, themed(cellPad(strings.Repeat(" ", x)+trailing, width), text, surface, false))
+		b.Lines = append(b.Lines, theme.Render(layout.Pad(strings.Repeat(" ", x)+trailing, width), theme.Foreground, surface, false))
 		if !o.Disabled || o.TrailingActiveWhenDisabled {
-			for _, target := range o.Trailing.targets {
+			for _, target := range o.Trailing.Targets {
 				target.X += x
 				target.Y += rows
-				if clipped, ok := clipRegion(target, 0, rows, width, 1); ok {
-					b.targets = append(b.targets, clipped)
+				if clipped, ok := layout.Clip(target, 0, rows, width, 1); ok {
+					b.Targets = append(b.Targets, clipped)
 				}
 			}
 		}
@@ -215,8 +217,8 @@ func renderInputField(input textinput.Model, o inputFieldOptions) dashboardBlock
 
 // Join complete controls so each editor, clear action and cursor keeps the
 // same horizontal offset as its frame.
-func joinDashboardBlocks(gap int, fields ...dashboardBlock) dashboardBlock {
-	var row dashboardBlock
+func Join(gap int, fields ...layout.Block) layout.Block {
+	var row layout.Block
 	var parts []string
 	x := 0
 	for i, field := range fields {
@@ -224,14 +226,14 @@ func joinDashboardBlocks(gap int, fields ...dashboardBlock) dashboardBlock {
 			parts = append(parts, strings.Repeat(" ", gap))
 			x += gap
 		}
-		for _, hit := range field.targets {
+		for _, hit := range field.Targets {
 			hit.X += x
-			row.targets = append(row.targets, hit)
+			row.Targets = append(row.Targets, hit)
 		}
-		s := strings.Join(field.lines, "\n")
+		s := strings.Join(field.Lines, "\n")
 		parts = append(parts, s)
 		x += lipgloss.Width(s)
 	}
-	row.lines = strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, parts...), "\n")
+	row.Lines = strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, parts...), "\n")
 	return row
 }

@@ -8,9 +8,12 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (o dashboardOptions) manualStatusKey() string {
@@ -140,7 +143,7 @@ func (p *portsState) reconcileNetworkFocus(doc wizardDocument, buttons []wizardB
 		return false
 	}
 	available := func(id string) bool {
-		return slices.ContainsFunc(doc.targets, func(h hitRegion) bool { return h.ID == id }) ||
+		return slices.ContainsFunc(doc.targets, func(h layout.Region) bool { return h.ID == id }) ||
 			slices.ContainsFunc(buttons, func(b wizardButton) bool { return b.ID == id })
 	}
 	if available(p.focus) {
@@ -200,7 +203,7 @@ func (m *Model) manualTerminalDocument(width int) (wizardDocument, []wizardButto
 		}
 		for _, endpoint := range []struct{ scheme, protocol string }{{"http", "HTTP"}, {"socks5h", "SOCKS"}} {
 			for _, line := range termtext.WrapProxyAddress(m.manualAddress(endpoint.scheme, userinfo), width) {
-				d.lines = append(d.lines, themed(line, text, modalBackground, false))
+				d.lines = append(d.lines, theme.Render(line, theme.Foreground, modalBackground, false))
 			}
 			m.appendInlineCopy(&d, m.manualAddressCopyID(endpoint.protocol))
 		}

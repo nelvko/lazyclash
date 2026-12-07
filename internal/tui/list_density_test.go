@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -65,11 +66,11 @@ func TestRulesRowsHaveNoSeparatorAndPreserveMatchOrder(t *testing.T) {
 		if width >= 80 {
 			wantHeight = 1
 		}
-		if body.total != 3*wantHeight || len(body.targets) != 3 {
+		if body.total != 3*wantHeight || len(body.Targets) != 3 {
 			t.Fatalf("width %d retained separator rows: total=%d", width, body.total)
 		}
 		for index, id := range []string{"rule.2", "rule.0", "rule.1"} {
-			target := body.targets[index]
+			target := body.Targets[index]
 			if target.ID != id || target.Y != index*wantHeight || target.H != wantHeight {
 				t.Fatalf("width %d reordered or misplaced %s: %+v", width, id, target)
 			}
@@ -89,7 +90,7 @@ func TestListToolbarsReserveOnlyVisibleSearchAndStatusRows(t *testing.T) {
 		}
 		wantRows := 3
 
-		if rows != wantRows || len(bar.lines) != wantRows || strings.TrimSpace(ansi.Strip(bar.lines[0])) == "" || strings.TrimSpace(ansi.Strip(bar.lines[wantRows-1])) == "" {
+		if rows != wantRows || len(bar.Lines) != wantRows || strings.TrimSpace(ansi.Strip(bar.Lines[0])) == "" || strings.TrimSpace(ansi.Strip(bar.Lines[wantRows-1])) == "" {
 			t.Fatalf("%s reserves blank space around its three-row search frame", page)
 		}
 	}
@@ -97,7 +98,7 @@ func TestListToolbarsReserveOnlyVisibleSearchAndStatusRows(t *testing.T) {
 	m.rules.search.SetValue("[")
 	rows := m.filterToolbarRows(76)
 	bar := m.rulesToolbar(76, rows)
-	if rows != 3 || len(bar.lines) != rows {
+	if rows != 3 || len(bar.Lines) != rows {
 		t.Fatal("invalid search changed the toolbar height")
 	}
 }

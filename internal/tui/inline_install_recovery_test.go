@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func startFailedInlineLookup(t *testing.T, b *fakeBackend, width int) Model {
@@ -80,7 +81,7 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 					t.Fatalf("Shift+Tab focused %q, want %q", m.focus, id)
 				}
 			}
-			var previous hitRegion
+			var previous layout.Region
 			for _, id := range []string{"setup.change-route", "setup.choose-file", "setup.resolve"} {
 				if previous.ID != "" {
 					m, _ = update(m, special(tea.KeyTab))

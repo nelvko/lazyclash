@@ -6,10 +6,14 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const settingsDetailChevron = "❯"
@@ -33,8 +37,8 @@ type settingsRow struct {
 	color              string
 	actions            []overviewControlButton
 	control            settingsControl
-	switchValue        Switch
-	tip                tooltipBinding
+	switchValue        components.Switch
+	tip                layout.Tooltip
 	rightAlign         bool // Keep the current value at the trailing edge when the label wraps.
 }
 
@@ -97,26 +101,26 @@ const (
 	settingsColumnsMinWidth = 80
 )
 
-func settingsColumns(o dashboardOptions, width int) (left, right dashboardBlock, leftWidth int) {
-	stack := func(cardWidth int, sections ...func(dashboardOptions, int) dashboardBlock) dashboardBlock {
-		var column dashboardBlock
+func settingsColumns(o dashboardOptions, width int) (left, right cardBlock, leftWidth int) {
+	stack := func(cardWidth int, sections ...func(dashboardOptions, int) cardBlock) cardBlock {
+		var column cardBlock
 		for _, section := range sections {
 			card := section(o, cardWidth)
-			if len(card.lines) == 0 {
+			if len(card.Lines) == 0 {
 				continue
 			}
-			if len(column.lines) > 0 {
-				column.blank()
+			if len(column.Lines) > 0 {
+				column.Blank()
 			}
-			column.append(card)
+			column.appendCards(card)
 		}
 		return column
 	}
 	if width < settingsColumnsMinWidth {
 		if !o.Snapshot.Installed {
-			return stack(width, settingsInterface, settingsCore, settingsMihomo, settingsNetwork), dashboardBlock{}, width
+			return stack(width, settingsInterface, settingsCore, settingsMihomo, settingsNetwork), cardBlock{}, width
 		}
-		return stack(width, settingsInterface, settingsMihomo, settingsCore, settingsNetwork), dashboardBlock{}, width
+		return stack(width, settingsInterface, settingsMihomo, settingsCore, settingsNetwork), cardBlock{}, width
 	}
 	leftWidth = (width - settingsColumnGap) / 2
 	left = stack(leftWidth, settingsInterface, settingsCore, settingsNetwork)
@@ -124,42 +128,44 @@ func settingsColumns(o dashboardOptions, width int) (left, right dashboardBlock,
 	return left, right, leftWidth
 }
 
-func settingsContent(o dashboardOptions, width int) (string, []hitRegion) {
+func settingsContent(o dashboardOptions, width int) (string, []layout.Region) {
 	left, right, leftWidth := settingsColumns(o, width)
 	if leftWidth == width {
-		return strings.Join(left.lines, "\n"), left.targets
+		return strings.Join(left.Lines, "\n"), left.Targets
 	}
-	blank := func(cells int) string { return themed(strings.Repeat(" ", cells), text, bg, o.Dim) }
+	blank := func(cells int) string {
+		return theme.Render(strings.Repeat(" ", cells), theme.Foreground, theme.Background, o.Dim)
+	}
 	leftBlank, gutter, rightBlank := blank(leftWidth), blank(settingsColumnGap), blank(width-leftWidth-settingsColumnGap)
-	lines := make([]string, max(len(left.lines), len(right.lines)))
+	lines := make([]string, max(len(left.Lines), len(right.Lines)))
 	for y := range lines {
 		l, r := leftBlank, rightBlank
-		if y < len(left.lines) && left.lines[y] != "" {
-			l = left.lines[y]
+		if y < len(left.Lines) && left.Lines[y] != "" {
+			l = left.Lines[y]
 		}
-		if y < len(right.lines) && right.lines[y] != "" {
-			r = right.lines[y]
+		if y < len(right.Lines) && right.Lines[y] != "" {
+			r = right.Lines[y]
 		}
 		lines[y] = l + gutter + r
 	}
-	targets := left.targets
-	for _, hit := range right.targets {
+	targets := left.Targets
+	for _, hit := range right.Targets {
 		hit.X += leftWidth + settingsColumnGap
 		targets = append(targets, hit)
 	}
 	return strings.Join(lines, "\n"), targets
 }
 
-func settingsInterface(o dashboardOptions, width int) dashboardBlock {
+func settingsInterface(o dashboardOptions, width int) cardBlock {
 	tr := o.Locale.T
 	hints := o.switchRow("key-hints.toggle", tr("dashboard.interface.keyHints"))
-	hints.tip = tooltipBinding{owner: "key-hints.toggle", text: tr("settings.keyHints.tooltip")}
+	hints.tip = layout.Tooltip{Owner: "key-hints.toggle", Text: tr("settings.keyHints.tooltip")}
 	return settingsSection(o, width, tr("settings.interface"), "", []settingsRow{
 		settingsSelectRow(o, "settings.language", tr("dashboard.language.title")),
 		settingsSelectRow(o, "settings.startPage", tr("settings.startPage")),
 		hints,
 		settingsThemeRow(o),
-		{label: tr("settings.editor"), value: clean(o.EditorCommand), control: settingsLink, rightAlign: true,
+		{label: tr("settings.editor"), value: layout.Clean(o.EditorCommand), control: settingsLink, rightAlign: true,
 			actions: []overviewControlButton{{id: "editor.configure", label: settingsDetailChevron, enabled: !o.Busy}}},
 		{label: tr("settings.clientVersion"), value: buildinfo.Version, control: settingsReadOnly, rightAlign: true},
 	})
@@ -175,8 +181,6 @@ func settingsThemeRow(o dashboardOptions) settingsRow {
 }
 
 // Keep keyboard focus distinct from both the card and the inactive rail in ANSI 256.
-const settingsRowHighlight = "#353d45"
-
 func (o dashboardOptions) markSettingsRow() bool {
 	return o.Monochrome || o.EffectiveTheme == app.ThemeLight
 }
@@ -191,20 +195,20 @@ func (o dashboardOptions) settingsControlAppearance() dashboardOptions {
 	return o
 }
 
-func settingsSection(o dashboardOptions, width int, title, description string, rows []settingsRow) dashboardBlock {
+func settingsSection(o dashboardOptions, width int, title, description string, rows []settingsRow) cardBlock {
 	o = o.settingsControlAppearance()
 	inset := min(2, max(0, (width-1)/2))
 	inner := max(1, width-2*inset)
 	padding := strings.Repeat(" ", inset)
-	blank := themed(strings.Repeat(" ", width), text, panel, o.Dim)
-	b := dashboardBlock{lines: []string{blank}}
+	blank := theme.Render(strings.Repeat(" ", width), theme.Foreground, theme.Panel, o.Dim)
+	b := cardBlock{Block: layout.Block{Lines: []string{blank}}}
 	header := lipgloss.NewStyle().Bold(true).Render(title)
-	for _, line := range strings.Split(wrapText(header, inner), "\n") {
-		b.lines = append(b.lines, themed(padding+cellPad(line, inner)+padding, text, panel, o.Dim))
+	for _, line := range strings.Split(layout.Wrap(header, inner), "\n") {
+		b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Foreground, theme.Panel, o.Dim))
 	}
 	if description != "" {
-		for _, line := range strings.Split(wrapText(description, inner), "\n") {
-			b.lines = append(b.lines, themed(padding+cellPad(line, inner)+padding, muted, panel, o.Dim))
+		for _, line := range strings.Split(layout.Wrap(description, inner), "\n") {
+			b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Muted, theme.Panel, o.Dim))
 		}
 	}
 
@@ -220,69 +224,69 @@ func settingsSection(o dashboardOptions, width int, title, description string, r
 	}
 	for i, row := range rows {
 		if !tabbed || spacious || row.control == settingsGroup || row.control == settingsTabStrip {
-			b.lines = append(b.lines, blank)
+			b.Lines = append(b.Lines, blank)
 		}
 		if spacious && row.control == settingsGroup && i > 0 && rows[i-1].control != settingsTabStrip {
-			b.lines = append(b.lines, blank)
+			b.Lines = append(b.Lines, blank)
 		}
 		if row.control == settingsTabStrip {
-			b.append(settingsTabs(o, width, inset))
+			b.Append(settingsTabs(o, width, inset))
 			continue
 		}
 		if row.control == settingsGroup {
-			for _, line := range strings.Split(wrapText(row.label, inner), "\n") {
-				b.lines = append(b.lines, themed(padding+cellPad(line, inner)+padding, accent, panel, o.Dim))
+			for _, line := range strings.Split(layout.Wrap(row.label, inner), "\n") {
+				b.Lines = append(b.Lines, theme.Render(padding+layout.Pad(line, inner)+padding, theme.Accent, theme.Panel, o.Dim))
 			}
 			continue
 		}
-		surface, focused := panel, false
+		surface, focused := theme.Panel, false
 		for _, action := range row.actions {
 			if action.enabled && o.Focus == action.id {
 				focused = true
 				if !o.markSettingsRow() {
-					surface = settingsRowHighlight
+					surface = theme.SettingsRowHighlight
 				}
 				break
 			}
 		}
 		item := renderSettingsRow(o, row, inner-rowIndent, min(28, labelColumn), surface)
-		for y, line := range item.lines {
+		for y, line := range item.Lines {
 			prefix := padding
 			if y == 0 && focused && (o.markSettingsRow() || row.control == settingsLink) && inset > 0 {
 				marker := "›"
 				if o.EffectiveTheme == app.ThemeLight {
-					marker = themed(marker, focus, surface, o.Dim)
+					marker = theme.Render(marker, theme.Focus, surface, o.Dim)
 				}
 				prefix = marker + padding[1:]
 			}
-			item.lines[y] = themed(prefix+cellPad(strings.Repeat(" ", rowIndent)+line, inner)+padding, text, surface, o.Dim)
+			item.Lines[y] = theme.Render(prefix+layout.Pad(strings.Repeat(" ", rowIndent)+line, inner)+padding, theme.Foreground, surface, o.Dim)
 		}
-		for j := range item.targets {
-			item.targets[j].X += inset + rowIndent
+		for j := range item.Targets {
+			item.Targets[j].X += inset + rowIndent
 		}
-		if row.control == settingsLink && len(item.targets) == 1 && item.targets[0].InputWidth == 0 {
-			item.targets[0] = hitRegion{ID: item.targets[0].ID, W: width, H: len(item.lines)}
+		if row.control == settingsLink && len(item.Targets) == 1 && item.Targets[0].InputWidth == 0 {
+			item.Targets[0] = layout.Region{ID: item.Targets[0].ID, W: width, H: len(item.Lines)}
 		}
-		b.append(item)
+		b.Append(item)
 	}
-	b.lines = append(b.lines, blank)
+	b.Lines = append(b.Lines, blank)
 	return b
 }
 
-func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn int, surface string) dashboardBlock {
+func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn int, surface string) layout.Block {
 	if o.coreNumber != nil && len(row.actions) == 1 && row.actions[0].id == o.coreNumber.id {
 		return o.coreNumber.row(o, row.label, inner, surface)
 	}
-	var b dashboardBlock
-	style := func(s, color string) string { return themed(s, color, surface, o.Dim) }
+	var b layout.Block
+	style := func(s, color string) string { return theme.Render(s, color, surface, o.Dim) }
 	addText := func(s, color string) {
-		for _, line := range strings.Split(wrapText(s, inner), "\n") {
-			b.lines = append(b.lines, style(line, color))
+		for _, line := range strings.Split(layout.Wrap(s, inner), "\n") {
+			b.Lines = append(b.Lines, style(line, color))
 		}
 	}
 	addTrailingLine := func(line, ink string) {
-		line = cellCrop(line, inner)
-		b.lines = append(b.lines, style(strings.Repeat(" ", max(0, inner-ansi.StringWidth(line)))+line, ink))
+		line = layout.Crop(line, inner)
+		b.Lines = append(b.Lines, style(strings.Repeat(" ", max(0, inner-ansi.StringWidth(line)))+line, ink))
 	}
 	addTrailingValue := func(value, ink string) {
 		for line := range strings.SplitSeq(ansi.Hardwrap(value, inner, true), "\n") {
@@ -291,20 +295,20 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 	}
 	color := row.color
 	if color == "" {
-		color = muted
+		color = theme.Muted
 	}
-	if row.tip.text != "" {
-		b = row.tip.label(row.label, o, surface, inner)
+	if row.tip.Text != "" {
+		b = tooltipLabel(row.tip, row.label, o, surface, inner)
 	} else if row.label != "" {
-		addText(row.label, text)
+		addText(row.label, theme.Foreground)
 	}
 	if row.control == settingsLink && len(row.actions) == 1 && ansi.StringWidth(row.actions[0].label) > inner {
 		action := row.actions[0]
-		ink := text
+		ink := theme.Foreground
 		if action.enabled {
-			b.targets = append(b.targets, hitRegion{ID: action.id, W: inner, H: 1})
+			b.Targets = append(b.Targets, layout.Region{ID: action.id, W: inner, H: 1})
 		} else {
-			ink = disabled
+			ink = theme.Disabled
 		}
 		addTrailingValue(action.label, ink)
 		return b
@@ -318,9 +322,9 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 		if row.control == settingsReadOnly {
 			column = inner - valueWidth
 		}
-		if len(b.lines) == 1 && ansi.StringWidth(b.lines[0])+2 <= column && column+valueWidth <= inner {
-			gap := column - ansi.StringWidth(b.lines[0])
-			b.lines[0] += style(strings.Repeat(" ", gap), text) + style(row.value, color)
+		if len(b.Lines) == 1 && ansi.StringWidth(b.Lines[0])+2 <= column && column+valueWidth <= inner {
+			gap := column - ansi.StringWidth(b.Lines[0])
+			b.Lines[0] += style(strings.Repeat(" ", gap), theme.Foreground) + style(row.value, color)
 		} else if row.rightAlign {
 			addTrailingValue(row.value, color)
 		} else {
@@ -343,9 +347,9 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 			case settingsSelect:
 				face, _ = o.settingsDropdown(action.id).render(action.id, options, o.OpenDropdown == action.id, inner)
 			case settingsLink:
-				ink := text
+				ink := theme.Foreground
 				if !action.enabled {
-					ink = disabled
+					ink = theme.Disabled
 				}
 				caption := action.label
 				if row.value != "" {
@@ -355,15 +359,15 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 					if room <= suffixWidth {
 						room = inner
 					}
-					if preview := cellCrop(row.value, room-suffixWidth); preview != "" {
+					if preview := layout.Crop(row.value, room-suffixWidth); preview != "" {
 						caption = preview + " " + caption
 					}
 				}
 				face = style(caption, ink)
 			case settingsAddress:
-				ink := accent
+				ink := theme.Accent
 				if !action.enabled {
-					ink = disabled
+					ink = theme.Disabled
 				}
 				face = style(action.label, ink)
 			case settingsSwitch:
@@ -371,9 +375,9 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 				switchStyle.Focused = options.Focused
 				face = row.switchValue.View(switchStyle)
 			default:
-				face = renderButton(action.label, options)
+				face = components.Button(action.label, options)
 			}
-			value := cellCrop(face, inner)
+			value := layout.Crop(face, inner)
 			values = append(values, value)
 			total += ansi.StringWidth(value)
 		}
@@ -396,8 +400,8 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 			}
 		}
 		x := 0
-		if len(b.lines) == 1 {
-			used := ansi.StringWidth(b.lines[0])
+		if len(b.Lines) == 1 {
+			used := ansi.StringWidth(b.Lines[0])
 			available := inner - used - total
 			gap := labelColumn + 2 - used
 			switch {
@@ -407,33 +411,33 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 				gap = 1
 			}
 			if gap > 0 && gap <= available {
-				b.lines[0] += style(strings.Repeat(" ", gap), text)
+				b.Lines[0] += style(strings.Repeat(" ", gap), theme.Foreground)
 				x = used + gap
 			}
 		}
 		if x == 0 {
-			b.blank()
+			b.Blank()
 			if row.rightAlign && total < inner {
 				x = inner - total
-				b.lines[len(b.lines)-1] = style(strings.Repeat(" ", x), text)
+				b.Lines[len(b.Lines)-1] = style(strings.Repeat(" ", x), theme.Foreground)
 			}
 		}
-		b.lines[len(b.lines)-1] += prefix
+		b.Lines[len(b.Lines)-1] += prefix
 		x += ansi.StringWidth(prefix)
 		for i, action := range row.actions {
 			w := ansi.StringWidth(values[i])
 			if x+w > inner {
-				b.blank()
+				b.Blank()
 				x = 0
 			}
 			if action.enabled {
-				hit := hitRegion{ID: action.id, X: x, Y: len(b.lines) - 1, W: w, H: 1, DropdownRight: row.control == settingsSelect && x > 0}
+				hit := layout.Region{ID: action.id, X: x, Y: len(b.Lines) - 1, W: w, H: 1, DropdownRight: row.control == settingsSelect && x > 0}
 				if action.id == "settings.copyProxyAddress" && o.tooltips != nil {
-					hit.tip = tooltipBinding{owner: action.id, text: o.Locale.T(proxyAddressCopyHelpKey(o.Snapshot.RuntimeSettings.ProxyUserCount))}
+					hit.Tooltip = layout.Tooltip{Owner: action.id, Text: o.Locale.T(proxyAddressCopyHelpKey(o.Snapshot.RuntimeSettings.ProxyUserCount))}
 				}
-				b.targets = append(b.targets, hit)
+				b.Targets = append(b.Targets, hit)
 			}
-			b.lines[len(b.lines)-1] += values[i]
+			b.Lines[len(b.Lines)-1] += values[i]
 			x += w
 		}
 	}

@@ -7,12 +7,15 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type websiteListState struct {
 	viewport   viewport.Model
-	gridBounds hitRegion
+	gridBounds layout.Region
 	reveal     bool
 }
 
@@ -120,13 +123,13 @@ func (m *Model) websiteListKey(key string) tea.Cmd {
 	return nil
 }
 
-func hasWebsiteTarget(targets []hitRegion, id string) bool {
-	return slices.ContainsFunc(targets, func(hit hitRegion) bool { return hit.ID == id })
+func hasWebsiteTarget(targets []layout.Region, id string) bool {
+	return slices.ContainsFunc(targets, func(hit layout.Region) bool { return hit.ID == id })
 }
 
 func (m *Model) websiteListWheel(w tea.MouseWheelMsg) {
 	list := m.overview.websiteList
-	if !regionsOverlap(list.gridBounds, hitRegion{X: w.X, Y: w.Y, W: 1, H: 1}) {
+	if !layout.Overlap(list.gridBounds, layout.Region{X: w.X, Y: w.Y, W: 1, H: 1}) {
 		return
 	}
 	step := 3
@@ -146,7 +149,7 @@ func (m *Model) websiteListWheel(w tea.MouseWheelMsg) {
 
 func (m *Model) websiteListInnerWidth() int { return min(82, m.width) - 2*modalPaddingX }
 
-func (m *Model) renderWebsiteList(base string) (string, []hitRegion) {
+func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	if m.width < 24 || m.modalHeight() < 10 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
@@ -155,8 +158,8 @@ func (m *Model) renderWebsiteList(base string) (string, []hitRegion) {
 	o.Dim = false
 	body := o.websiteGrid(m.overview.websites, inner, modalBackground)
 	if m.overview.websiteDrag.direction != "" {
-		for i, line := range body.lines {
-			body.lines[i] = cellPad(line, inner)
+		for i, line := range body.Lines {
+			body.Lines[i] = layout.Pad(line, inner)
 		}
 		o.paintWebsiteDropArrow(&body, inner, modalBackground)
 	}
@@ -168,16 +171,16 @@ func (m *Model) renderWebsiteList(base string) (string, []hitRegion) {
 		profileButton{id: "website.back", label: m.tr("dashboard.website.back")},
 		profileButton{id: allID, label: iconTestAll + " " + m.tr("dashboard.website.all"), primary: true},
 	)
-	height := min(len(body.lines)+6+len(footer.lines), m.modalHeight())
+	height := min(len(body.Lines)+6+len(footer.Lines), m.modalHeight())
 	surface := m.newModalSurface(inner+2*modalPaddingX, height)
 	surface.accessHeader(m.tr("dashboard.website.listTitle"), m.tr("dashboard.website.count", len(m.overview.websites)), modalPaddingX)
 	list := m.overview.websiteList
 	v := &list.viewport
 	v.SetWidth(inner)
-	v.SetHeight(height - 6 - len(footer.lines))
-	v.SetContentLines(body.lines)
+	v.SetHeight(height - 6 - len(footer.Lines))
+	v.SetContentLines(body.Lines)
 	if list.reveal {
-		for _, hit := range body.targets {
+		for _, hit := range body.Targets {
 			if hit.ID == m.focus {
 				if hit.Y-1 < v.YOffset() {
 					v.SetYOffset(hit.Y - 1)
@@ -191,19 +194,19 @@ func (m *Model) renderWebsiteList(base string) (string, []hitRegion) {
 		list.reveal = false
 	}
 	const top = 4
-	list.gridBounds = surface.screen(hitRegion{X: modalPaddingX, Y: top, W: inner, H: v.Height()})
+	list.gridBounds = surface.screen(layout.Region{X: modalPaddingX, Y: top, W: inner, H: v.Height()})
 	for i, line := range strings.Split(v.View(), "\n") {
-		surface.put(modalPaddingX, top+i, cellCrop(line, inner))
+		surface.put(modalPaddingX, top+i, layout.Crop(line, inner))
 	}
-	var hits []hitRegion
-	for _, hit := range body.targets {
-		if clipped, ok := clipRegion(hit, 0, v.YOffset(), inner, v.Height()); ok {
+	var hits []layout.Region
+	for _, hit := range body.Targets {
+		if clipped, ok := layout.Clip(hit, 0, v.YOffset(), inner, v.Height()); ok {
 			clipped.X += modalPaddingX
 			clipped.Y += top - v.YOffset()
 			hits = append(hits, surface.screen(clipped))
 		}
 	}
-	footerY := height - 1 - len(footer.lines)
+	footerY := height - 1 - len(footer.Lines)
 	surface.divider(footerY - 1)
 	hits = append(hits, surface.putBlock(modalPaddingX, footerY, footer)...)
 	if !v.AtBottom() || !v.AtTop() {
@@ -213,7 +216,7 @@ func (m *Model) renderWebsiteList(base string) (string, []hitRegion) {
 		} else if v.AtTop() {
 			marker = "↓"
 		}
-		surface.put(inner+modalPaddingX-ansi.StringWidth(marker), footerY-1, themed(marker, muted, modalBackground, false))
+		surface.put(inner+modalPaddingX-ansi.StringWidth(marker), footerY-1, theme.Render(marker, theme.Muted, modalBackground, false))
 	}
 	return surface.render(base), hits
 }

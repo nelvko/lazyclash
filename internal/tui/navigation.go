@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func listTarget(id string) bool {
@@ -23,28 +25,28 @@ func listTarget(id string) bool {
 
 // Navigation and the active list each form one Tab stop; arrows move inside
 // those groups. All other controls retain their visual reading order.
-func (m *Model) focusTargets() []hitRegion {
+func (m *Model) focusTargets() []layout.Region {
 	if m.providers.open {
 		return m.providers.controls
 	}
 	if m.sidebarOpen {
-		return []hitRegion{{ID: "nav." + m.page}}
+		return []layout.Region{{ID: "nav." + m.page}}
 	}
-	var controls, list []hitRegion
+	var controls, list []layout.Region
 	g := dashboardGeometry(m.dashboardOptions())
 	if g.sidebar {
-		controls = append(controls, hitRegion{ID: "nav." + m.page})
+		controls = append(controls, layout.Region{ID: "nav." + m.page})
 	} else {
-		controls = append(controls, hitRegion{ID: "menu"})
+		controls = append(controls, layout.Region{ID: "menu"})
 	}
 	for _, target := range m.targets {
-		if !target.tooltipOnly() && target.ID != "menu" && target.ID != "logo" && !strings.HasPrefix(target.ID, "nav.") && (target.Y < g.y || strings.HasPrefix(target.ID, "notification.")) {
+		if !target.TooltipOnly() && target.ID != "menu" && target.ID != "logo" && !strings.HasPrefix(target.ID, "nav.") && (target.Y < g.y || strings.HasPrefix(target.ID, "notification.")) {
 			controls = append(controls, target)
 		}
 	}
 	body := m.contentTargets()
-	var groupedCards []hitRegion
-	var settingsStrip hitRegion
+	var groupedCards []layout.Region
+	var settingsStrip layout.Region
 	for _, target := range body {
 		target.X += g.x
 		target.Y += g.y
@@ -67,7 +69,7 @@ func (m *Model) focusTargets() []hitRegion {
 		m.page == "profiles" && m.snapshotReady ||
 		m.page == "proxies" && m.proxySearchVisible()
 	if len(list) == 0 && !controlsOnly || m.focus == "content" {
-		list = append([]hitRegion{{ID: "content", X: g.x, Y: g.y, W: g.width, H: 1}}, list...)
+		list = append([]layout.Region{{ID: "content", X: g.x, Y: g.y, W: g.width, H: 1}}, list...)
 	}
 	if len(list) > 0 {
 		chosen := list[0]
@@ -79,9 +81,9 @@ func (m *Model) focusTargets() []hitRegion {
 		}
 		controls = append(controls, chosen)
 	} else if len(body) == 0 {
-		controls = append(controls, hitRegion{ID: "content", X: g.x, Y: g.y, W: g.width, H: 1})
+		controls = append(controls, layout.Region{ID: "content", X: g.x, Y: g.y, W: g.width, H: 1})
 	}
-	tabPosition := func(r hitRegion) (int, int) {
+	tabPosition := func(r layout.Region) (int, int) {
 		// Keep this tab and the controls in its pane together in reading order,
 		// even when the neighboring column has controls at the same height.
 		if settingsStrip.W > 0 && (r.ID == "runtime-settings" || strings.HasPrefix(r.ID, "settings.") && r.ID != "settings.language" && r.ID != "settings.startPage" && r.ID != "settings.theme") {
@@ -91,7 +93,7 @@ func (m *Model) focusTargets() []hitRegion {
 		// moving to the neighboring column.
 		if !strings.HasPrefix(r.ID, "notification.") {
 			for _, card := range groupedCards {
-				if r.ID != card.ID && regionsOverlap(r, card) {
+				if r.ID != card.ID && layout.Overlap(r, card) {
 					return card.Y + 1, card.X
 				}
 			}
@@ -167,7 +169,7 @@ func (m *Model) bodyListKey(k tea.KeyPressMsg) bool {
 	}
 }
 
-func (m *Model) revealBodyTarget(hit hitRegion) {
+func (m *Model) revealBodyTarget(hit layout.Region) {
 	g := dashboardGeometry(m.dashboardOptions())
 	height := max(1, g.height)
 	inset := 0
@@ -178,7 +180,7 @@ func (m *Model) revealBodyTarget(hit hitRegion) {
 		} else if hit.Y < m.scroll {
 			layout := m.layoutProxiesBody(g.width)
 			start := min(m.scroll, max(0, layout.total-height))
-			for _, action := range layout.pinnedHeader(start, height).targets {
+			for _, action := range layout.pinnedHeader(start, height).Targets {
 				if action.ID == hit.ID && action.H == hit.H {
 					return
 				}

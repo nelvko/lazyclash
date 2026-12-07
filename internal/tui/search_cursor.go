@@ -7,6 +7,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // Bubbles' real cursor currently counts absolute rune positions, without its
@@ -100,7 +104,7 @@ func (m *Model) inputCursor() *tea.Cursor {
 		if field.ID != id || field.H != 1 && field.H != 3 || field.InputWidth <= 0 {
 			continue
 		}
-		input = prepareInputField(input, field.InputWidth, bg, false)
+		input = components.PrepareInput(input, field.InputWidth, theme.Background, false)
 		input.Focus()
 		cursor := input.Cursor()
 		column, ok := searchCursorColumn(input)
@@ -113,7 +117,7 @@ func (m *Model) inputCursor() *tea.Cursor {
 		}
 		cursor.Position.X, cursor.Position.Y = field.X+2+column, field.Y+textRow
 		if cursor.Position.X < 0 || cursor.Position.X >= m.width || cursor.Position.Y < 0 || cursor.Position.Y >= m.height ||
-			regionsOverlap(m.tooltip.bounds, hitRegion{X: cursor.Position.X, Y: cursor.Position.Y, W: 1, H: 1}) {
+			layout.Overlap(m.tooltip.bounds, layout.Region{X: cursor.Position.X, Y: cursor.Position.Y, W: 1, H: 1}) {
 			return nil
 		}
 		return cursor

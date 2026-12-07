@@ -6,7 +6,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) resize(v tea.WindowSizeMsg) {
@@ -48,7 +52,7 @@ func (m *Model) resize(v tea.WindowSizeMsg) {
 	m.revealContentFocus()
 }
 
-func (m *Model) pageBody(width int) (string, []hitRegion) {
+func (m *Model) pageBody(width int) (string, []layout.Region) {
 	if m.page == "overview" && m.inlineInstallVisible() {
 		return m.inlineInstallBody(width)
 	}
@@ -74,12 +78,12 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 	g := dashboardGeometry(*o)
 	if o.InlineInstall {
 		card := m.inlineInstallCard(*o, g.width)
-		o.Body, o.BodyTargets = strings.Join(card.lines, "\n"), card.targets
+		o.Body, o.BodyTargets = strings.Join(card.Lines, "\n"), card.Targets
 		o.installClock = card.clock
 		if m.inlineInstallState().step == stepVersion && !m.inlineInstallCompact(g.width) {
 			// The padded card places its status on the second row. Keep a
 			// title badge when the user scrolls that row out of the viewport.
-			scroll := min(o.Scroll, max(0, len(card.lines)-g.height))
+			scroll := min(o.Scroll, max(0, len(card.Lines)-g.height))
 			o.Header.coreStatusInBody = scroll <= 1
 		}
 		return
@@ -92,7 +96,7 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 			o.BodyTop = m.rulesToolbar(g.width, o.BodyTopRows)
 		}
 		body := m.rulesBodyWindow(g.width, m.scroll, g.height)
-		o.Body, o.BodyTargets = strings.Join(body.lines, "\n"), body.targets
+		o.Body, o.BodyTargets = strings.Join(body.Lines, "\n"), body.Targets
 		o.BodyStart, o.BodyTotal = body.start, body.total
 		return
 	}
@@ -100,7 +104,7 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 		layout := m.layoutProfiles(g.width)
 		start := max(0, min(m.scroll, layout.total-g.height))
 		body := m.paintProfiles(layout, start, min(layout.total, start+g.height))
-		o.Body, o.BodyTargets = strings.Join(body.lines, "\n"), body.targets
+		o.Body, o.BodyTargets = strings.Join(body.Lines, "\n"), body.Targets
 		o.BodyStart, o.BodyTotal = start, layout.total
 		return
 	}
@@ -112,9 +116,9 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 		start := min(m.scroll, max(0, layout.total-g.height))
 		end := min(layout.total, start+g.height)
 		o.BodyPinned = layout.pinnedHeader(start, g.height)
-		bodyStart := start + len(o.BodyPinned.lines)
+		bodyStart := start + len(o.BodyPinned.Lines)
 		body := m.paintProxiesBody(layout, bodyStart, end)
-		o.Body, o.BodyTargets = strings.Join(body.lines, "\n"), body.targets
+		o.Body, o.BodyTargets = strings.Join(body.Lines, "\n"), body.Targets
 		o.BodyStart, o.BodyTotal = bodyStart, layout.total
 		o.ProxyRangeLabel = m.proxyBodyRange(layout, bodyStart, end)
 		return
@@ -162,10 +166,10 @@ func (m *Model) renderLayout() {
 	o.OverlayOwnsKeys = o.Dim || p.open || m.menu.open || m.connections.detail != nil
 	g := dashboardGeometry(o)
 	o.Header = m.pageHeader()
-	resizeSearchInput(&m.connections.search, m.connectionSearchWidth(g.width))
-	resizeSearchInput(&m.proxies.search, searchInputWidth(g.width))
-	resizeSearchInput(&m.rules.search, m.ruleSearchWidth(g.width))
-	resizeSearchInput(&m.logs.search, m.logSearchWidth(g.width))
+	components.ResizeInput(&m.connections.search, m.connectionSearchWidth(g.width))
+	components.ResizeInput(&m.proxies.search, components.SearchInputWidth(g.width))
+	components.ResizeInput(&m.rules.search, m.ruleSearchWidth(g.width))
+	components.ResizeInput(&m.logs.search, m.logSearchWidth(g.width))
 	m.populatePageBody(&o)
 	if m.page == "connections" && o.BodyTopRows > 0 {
 		o.BodyTop = m.connectionsToolbar(g.width, o.BodyTopRows)
@@ -175,12 +179,12 @@ func (m *Model) renderLayout() {
 	if modalTips {
 		// The active dialog owns the anchors. Paint its backdrop independently.
 		o.tooltips = nil
-		m.tooltip.anchors, m.tooltip.offscreen = m.tooltip.anchors[:0], hitRegion{}
+		m.tooltip.anchors, m.tooltip.offscreen = m.tooltip.anchors[:0], layout.Region{}
 	}
 	base, hits, total, notifications := drawDashboard(o)
 	m.notification.layoutWidth, m.notification.layoutHeight, m.notification.layoutPage = m.width, m.height, m.page
 	if o.Dim {
-		base = modalBackdrop(base)
+		base = theme.Backdrop(base)
 	}
 	m.total = total
 	m.scroll = min(m.scroll, max(0, total-g.height))
@@ -214,7 +218,7 @@ func (m *Model) renderLayout() {
 	} else if m.wizard.open || m.wizard.networkOpen {
 		m.screen, m.targets = m.renderWizard(base)
 	} else if p.open {
-		m.screen = overlay(m.screen, expanded, p.bounds.X, p.bounds.Y, m.width, m.height)
+		m.screen = layout.Overlay(m.screen, expanded, p.bounds.X, p.bounds.Y, m.width, m.height)
 		m.targets = p.targets
 	} else if m.form == "website-list" {
 		m.screen, m.targets = m.renderWebsiteList(base)
@@ -263,7 +267,7 @@ func (m *Model) renderLayout() {
 			o.EditingInput = o.EditingInput || m.ports.open && m.ports.editingText()
 		}
 		footer, _ := dashboardKeyHints(o)
-		line := themed(cellPad("  "+footer, o.Width), text, shellBackground, false)
+		line := theme.Render(layout.Pad("  "+footer, o.Width), theme.Foreground, theme.ShellBackground, false)
 		m.screen = m.screen[:strings.LastIndexByte(m.screen, '\n')+1] + line
 	}
 	if hoveredIcon != "" && m.hover == hoveredIcon && m.tooltip.pointer.ID == "" {
@@ -273,17 +277,17 @@ func (m *Model) renderLayout() {
 		return
 	}
 	if hit := tooltipAnchor(m.tooltip.anchors, m.tooltip.open); hit.ID != "" {
-		area := hitRegion{X: g.x, Y: g.y, W: g.width, H: g.height}
-		if m.ports.hasFieldTooltips() && hit.tooltipOnly() {
+		area := layout.Region{X: g.x, Y: g.y, W: g.width, H: g.height}
+		if m.ports.hasFieldTooltips() && hit.TooltipOnly() {
 			area = m.ports.bodyBounds
 		} else if modalTips || hit.Y < g.y || strings.HasPrefix(hit.ID, "notification.") {
-			area = hitRegion{W: m.width, H: dashboardContentBottom(o)}
-		} else if !hit.tip.textAnchor.Empty() {
+			area = layout.Region{W: m.width, H: dashboardContentBottom(o)}
+		} else if !hit.Tooltip.TextAnchor.Empty() {
 			// Full node names align to their first cell up to the terminal edge.
-			pinned := len(o.BodyPinned.lines)
-			area = hitRegion{Y: g.y + pinned, W: m.width, H: g.height - pinned}
+			pinned := len(o.BodyPinned.Lines)
+			area = layout.Region{Y: g.y + pinned, W: m.width, H: g.height - pinned}
 		}
-		m.screen, m.tooltip.bounds = m.renderTooltip(hit.tip.text, hit, area, notifications)
+		m.screen, m.tooltip.bounds = m.renderTooltip(hit.Tooltip.Text, hit, area, notifications)
 	}
 }
 
@@ -295,12 +299,12 @@ func (m Model) View() tea.View {
 	// Style the canvas cells only. View's foreground/background properties emit
 	// OSC 10/11 and change the terminal's default palette, which we do not own.
 	light := m.effectiveTheme() == app.ThemeLight
-	view := tea.NewView(paintTerminalTheme(themed(m.screen, text, m.canvasBackground(), false), profile, light))
+	view := tea.NewView(theme.Adapt(theme.Render(m.screen, theme.Foreground, m.canvasBackground(), false), profile, light))
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeAllMotion
 	view.Cursor = m.inputCursor()
 	if view.Cursor != nil {
-		view.Cursor.Color = terminalForeground(view.Cursor.Color, profile, light)
+		view.Cursor.Color = theme.ForegroundForProfile(view.Cursor.Color, profile, light)
 	}
 	return view
 }

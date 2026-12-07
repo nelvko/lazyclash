@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
@@ -28,7 +30,7 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 		bounds := card
 		bounds.X += g.x
 		bounds.Y += g.y - m.scroll
-		edges := []hitRegion{
+		edges := []layout.Region{
 			{X: bounds.X, Y: bounds.Y, W: bounds.W, H: 1},
 			{X: bounds.X, Y: bounds.Y + bounds.H - 1, W: bounds.W, H: 1},
 			{X: bounds.X, Y: bounds.Y, W: 1, H: bounds.H},
@@ -36,7 +38,7 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 		}
 		for _, overlay := range notificationLayout(o) {
 			for _, edge := range edges {
-				if regionsOverlap(edge, overlay.Bounds) {
+				if layout.Overlap(edge, overlay.Bounds) {
 					m.focus, focused = card.ID, true
 				}
 			}
@@ -61,7 +63,7 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 			}
 			card.X += g.x
 			card.Y += g.y - m.scroll
-			intersects = intersects || regionsOverlap(card, overlay.Bounds)
+			intersects = intersects || layout.Overlap(card, overlay.Bounds)
 		}
 		for offset, expected := range strings.Split(overlay.Content, "\n") {
 			y := overlay.Bounds.Y + offset

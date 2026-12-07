@@ -8,11 +8,14 @@ import (
 	"charm.land/bubbles/v2/help"
 	bubbleskey "charm.land/bubbles/v2/key"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // Keep the footer toggle visible while whole context hints compete for the remaining
 // cells. Bubbles renders the selected bindings; the shell owns the pinned tail.
-func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
+func dashboardKeyHints(o dashboardOptions) (string, layout.Region) {
 	width := max(0, o.Width-4)
 	tail := o.Locale.T("dashboard.footer.hideHints")
 	minGap := 2
@@ -26,7 +29,7 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 		if hasTip {
 			tail = info
 		}
-		if (!hasTip || o.EditingInput && !o.tooltips.focused(o.Focus).tooltipOnly()) &&
+		if (!hasTip || o.EditingInput && !o.tooltips.focused(o.Focus).TooltipOnly()) &&
 			o.Help != "" && ansi.StringWidth(o.Help)+minGap+ansi.StringWidth(tail) > width {
 			// Keep the dialog's primary editing and exit keys on a short footer.
 			tail, minGap = "", 0
@@ -60,12 +63,12 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 		if o.EditingInput || o.OverlayOwnsKeys {
 			fallback = "Esc"
 		}
-		return helpText(cellCrop(fallback, width), shellBackground, o.Dim), hitRegion{}
+		return helpText(layout.Crop(fallback, width), theme.ShellBackground, o.Dim), layout.Region{}
 	}
 	context := o.Help
 	if o.tooltips != nil && o.tooltips.open != "" {
 		dismiss := o.Locale.T("tooltip.dismiss")
-		if tooltipAnchor(o.tooltips.anchors, o.tooltips.open).tip.onFocus {
+		if tooltipAnchor(o.tooltips.anchors, o.tooltips.open).Tooltip.OnFocus {
 			// The focused action still accepts its usual activation keys.
 			hints := slices.DeleteFunc(strings.Split(context, " · "), func(hint string) bool {
 				return hint == "" || strings.HasPrefix(hint, "Esc ") || strings.Contains(hint, " / Esc ")
@@ -96,7 +99,7 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 	view := help.Model{ShortSeparator: " · "}
 	available := max(0, width-ansi.StringWidth(tail)-minGap)
 	var selected []bubbleskey.Binding
-	var searchHint hitRegion
+	var searchHint layout.Region
 	searchEnabled := o.Page == "proxies" && !o.Busy && !o.Dim && !o.SidebarOpen && !o.EditingInput && !o.OverlayOwnsKeys
 	for _, binding := range bindings {
 		candidate := append(append([]bubbleskey.Binding(nil), selected...), binding)
@@ -107,7 +110,7 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 		selected = candidate
 		if searchEnabled && binding.Help().Key == "/" {
 			itemWidth := ansi.StringWidth(strings.TrimSpace(view.ShortHelpView([]bubbleskey.Binding{binding})))
-			searchHint = hitRegion{ID: "proxies.search-hint", X: lineWidth - itemWidth, W: itemWidth, H: 1}
+			searchHint = layout.Region{ID: "proxies.search-hint", X: lineWidth - itemWidth, W: itemWidth, H: 1}
 		}
 	}
 	left := strings.TrimSpace(view.ShortHelpView(selected))
@@ -120,13 +123,13 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 		}
 		leftWidth = ansi.StringWidth(left)
 	}
-	contextHints := helpText(left, shellBackground, o.Dim)
+	contextHints := helpText(left, theme.ShellBackground, o.Dim)
 	if searchHint.ID != "" && o.Hover == searchHint.ID {
 		start, end := searchHint.X, searchHint.X+searchHint.W
-		contextHints = ansi.Cut(contextHints, 0, start) + themed(ansi.Cut(left, start, end), text, shellBackground, false) + ansi.Cut(contextHints, end, leftWidth)
+		contextHints = ansi.Cut(contextHints, 0, start) + theme.Render(ansi.Cut(left, start, end), theme.Foreground, theme.ShellBackground, false) + ansi.Cut(contextHints, end, leftWidth)
 	}
 	gap := width - leftWidth - ansi.StringWidth(tail)
-	return contextHints + themed(strings.Repeat(" ", gap), muted, shellBackground, o.Dim) + helpText(tail, shellBackground, o.Dim), searchHint
+	return contextHints + theme.Render(strings.Repeat(" ", gap), theme.Muted, theme.ShellBackground, o.Dim) + helpText(tail, theme.ShellBackground, o.Dim), searchHint
 }
 
 func keyHintPriority(label string, narrowProxy bool) int {

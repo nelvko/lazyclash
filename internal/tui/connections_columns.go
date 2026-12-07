@@ -6,6 +6,9 @@ import (
 	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type connectionField struct {
@@ -127,9 +130,9 @@ func (m *Model) connectionSortLabel() string {
 	return m.tr("connections.sort", m.tr(key)) + " " + m.connectionSortArrow()
 }
 
-func (m *Model) connectionHeaders(columns []connectionColumn, numericColumn int) ([]table.Column, []hitRegion) {
+func (m *Model) connectionHeaders(columns []connectionColumn, numericColumn int) ([]table.Column, []layout.Region) {
 	headers := make([]table.Column, len(columns))
-	var hits []hitRegion
+	var hits []layout.Region
 	x := 0
 	for i, col := range columns {
 		id := col.field.target
@@ -138,7 +141,7 @@ func (m *Model) connectionHeaders(columns []connectionColumn, numericColumn int)
 		focused := enabled && m.focus == id
 		selected := id != "" && m.canSortConnections() && m.connections.sort == col.field.order
 		if enabled {
-			hits = append(hits, hitRegion{ID: id, X: x, W: col.Width + 1, H: 1})
+			hits = append(hits, layout.Region{ID: id, X: x, W: col.Width + 1, H: 1})
 		}
 		if focused && m.buttonPlain() {
 			label = "›" + label
@@ -147,12 +150,12 @@ func (m *Model) connectionHeaders(columns []connectionColumn, numericColumn int)
 			if ansi.StringWidth(label)+2 <= col.Width {
 				label += " "
 			}
-			label = cellCrop(label, col.Width-1) + m.connectionSortArrow()
+			label = layout.Crop(label, col.Width-1) + m.connectionSortArrow()
 		}
 		if focused || enabled && m.hover == id {
-			label = lipgloss.NewStyle().Foreground(lipgloss.Color(focus)).Underline(true).Render(label)
+			label = lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Focus)).Underline(true).Render(label)
 		} else if selected {
-			label = themed(label, accent, panel, false)
+			label = theme.Render(label, theme.Accent, theme.Panel, false)
 		}
 		if i >= numericColumn {
 			label = connectionNumberCell(label, col.Width)

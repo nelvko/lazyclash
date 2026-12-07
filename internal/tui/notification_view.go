@@ -9,6 +9,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -18,11 +22,11 @@ const (
 
 type notificationOverlay struct {
 	Content string
-	Bounds  hitRegion
-	Targets []hitRegion
+	Bounds  layout.Region
+	Targets []layout.Region
 	itemID  uint64
 	compact bool
-	area    hitRegion
+	area    layout.Region
 	IDs     []uint64
 }
 
@@ -35,9 +39,9 @@ func (card *notificationOverlay) position(x, y int) {
 }
 
 func (n *notificationState) covers(x, y int) bool {
-	point := hitRegion{X: x, Y: y, W: 1, H: 1}
+	point := layout.Region{X: x, Y: y, W: 1, H: 1}
 	for _, card := range n.overlays {
-		if regionsOverlap(point, card.Bounds) {
+		if layout.Overlap(point, card.Bounds) {
 			return true
 		}
 	}
@@ -57,21 +61,21 @@ func (m *Model) renderDialogCopyNotification(o dashboardOptions) []notificationO
 		return nil
 	}
 	o.Focus, o.Notifications = p.focus, n.items[i:i+1]
-	area := hitRegion{Y: 1, W: o.Width - 2, H: 3}
+	area := layout.Region{Y: 1, W: o.Width - 2, H: 3}
 	compact := o.Width < 100 || o.Height < 24
 	if compact {
 		area.Y = 0
 	}
 	cards := placeNotificationStack(o, area, compact, m.targets)
 	for _, card := range cards {
-		m.screen = overlay(m.screen, card.Content, card.Bounds.X, card.Bounds.Y, o.Width, o.Height)
+		m.screen = layout.Overlay(m.screen, card.Content, card.Bounds.X, card.Bounds.Y, o.Width, o.Height)
 		m.targets = append(m.targets, card.Targets...)
 		p.controls = slices.Insert(p.controls, 0, card.Targets[0].ID)
 	}
 	return cards
 }
 
-func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notificationOverlay {
+func notificationLayout(o dashboardOptions, headerActions ...layout.Region) []notificationOverlay {
 	if o.Dim || o.SidebarOpen || len(o.Notifications) == 0 || o.Width < 20 || o.Height < 7 {
 		return nil
 	}
@@ -122,7 +126,7 @@ func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notifi
 	inputTargets := notificationInputs(o, g)
 	// A card originally confined to row zero can be wider than the space
 	// beside the title. Keep the title and retry actions clear when moving it.
-	protected := append(inputTargets, hitRegion{Y: g.headerY, W: rightEdge - cornerWidth, H: 1})
+	protected := append(inputTargets, layout.Region{Y: g.headerY, W: rightEdge - cornerWidth, H: 1})
 	if hasError {
 		protected = append(protected, headerActions...)
 	}
@@ -183,7 +187,7 @@ func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notifi
 			}
 		}
 	}
-	area := hitRegion{X: rightEdge - width, Y: y, W: width, H: bottom - y}
+	area := layout.Region{X: rightEdge - width, Y: y, W: width, H: bottom - y}
 	if area.H < 1 {
 		area.Y = 0
 		if o.Height < 24 {
@@ -199,10 +203,10 @@ func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notifi
 }
 
 // Keep the card under the pointer or keyboard focus in its previous slot.
-func anchoredNotifications(o dashboardOptions, right int, inputs, protected []hitRegion) []notificationOverlay {
+func anchoredNotifications(o dashboardOptions, right int, inputs, protected []layout.Region) []notificationOverlay {
 	held := o.heldNotice
 	if held == nil || held.area.X+held.area.W != right ||
-		slices.ContainsFunc(inputs, func(r hitRegion) bool { return regionsOverlap(held.Bounds, r) }) {
+		slices.ContainsFunc(inputs, func(r layout.Region) bool { return layout.Overlap(held.Bounds, r) }) {
 		return nil
 	}
 	index := slices.IndexFunc(o.Notifications, func(item notificationItem) bool { return item.ID == held.itemID })
@@ -233,14 +237,14 @@ func anchoredNotifications(o dashboardOptions, right int, inputs, protected []hi
 
 // Apply the outer margin after choosing the location. A padded card may extend
 // one row beyond its original area when its actual width clears nearby controls.
-func insetNotificationStack(o dashboardOptions, area hitRegion, compact bool, cards []notificationOverlay, protected []hitRegion) []notificationOverlay {
+func insetNotificationStack(o dashboardOptions, area layout.Region, compact bool, cards []notificationOverlay, protected []layout.Region) []notificationOverlay {
 	if area.Y != 0 || len(cards) == 0 || cards[0].Bounds.Y != 0 {
 		return cards
 	}
 	for _, card := range cards {
 		bounds := card.Bounds
 		bounds.Y++
-		if bounds.Y+bounds.H > dashboardContentBottom(o) || slices.ContainsFunc(protected, func(r hitRegion) bool { return regionsOverlap(bounds, r) }) {
+		if bounds.Y+bounds.H > dashboardContentBottom(o) || slices.ContainsFunc(protected, func(r layout.Region) bool { return layout.Overlap(bounds, r) }) {
 			// Reflow inside the original area. Use the top row for content
 			// if taking it away would fold a previously readable notice.
 			if area.H > 1 {
@@ -272,7 +276,7 @@ func completeNotificationCount(cards []notificationOverlay) int {
 	return count
 }
 
-func placeNotificationStack(o dashboardOptions, area hitRegion, compact bool, inputTargets []hitRegion) []notificationOverlay {
+func placeNotificationStack(o dashboardOptions, area layout.Region, compact bool, inputTargets []layout.Region) []notificationOverlay {
 	if area.W < 9 {
 		return nil
 	}
@@ -285,7 +289,7 @@ func placeNotificationStack(o dashboardOptions, area hitRegion, compact bool, in
 		}
 		card := notificationCard(item, o, area.W, bottom-y, compact)
 		card.position(area.X+area.W-card.Bounds.W, y)
-		if card.Bounds.Y+card.Bounds.H > bottom || slices.ContainsFunc(inputTargets, func(r hitRegion) bool { return regionsOverlap(card.Bounds, r) }) {
+		if card.Bounds.Y+card.Bounds.H > bottom || slices.ContainsFunc(inputTargets, func(r layout.Region) bool { return layout.Overlap(card.Bounds, r) }) {
 			break
 		}
 		card.area = area
@@ -298,7 +302,7 @@ func placeNotificationStack(o dashboardOptions, area hitRegion, compact bool, in
 // Keep the address field and its actions available. Prefer the header or the
 // space beside the toolbar when the entire stack fits there with its padding.
 // A taller report can use the viewport below the toolbar without moving it.
-func profileNotificationLayout(o dashboardOptions, g dashboardLayout, toolbar, headerActions []hitRegion, cornerWidth int) (hitRegion, []notificationOverlay) {
+func profileNotificationLayout(o dashboardOptions, g dashboardLayout, toolbar, headerActions []layout.Region, cornerWidth int) (layout.Region, []notificationOverlay) {
 	top := 0
 	if cornerWidth < minNotificationWidth {
 		top = g.headerY + 1
@@ -321,10 +325,10 @@ func profileNotificationLayout(o dashboardOptions, g dashboardLayout, toolbar, h
 	}
 	height := min(bottom-top, o.Height/3)
 	visible := len(o.Notifications)
-	var bestRegion hitRegion
+	var bestRegion layout.Region
 	var best []notificationOverlay
 	bestRead, bestArea := -1, 0
-	for _, area := range []hitRegion{
+	for _, area := range []layout.Region{
 		{Y: top, W: headerWidth, H: min(height, toolbarTop-top)},
 		{Y: top, W: min(headerWidth, right-toolbarRight), H: height},
 		{Y: toolbarBottom, W: fullWidth, H: min(bottom-toolbarBottom, o.Height/3)},
@@ -354,14 +358,14 @@ func profileNotificationLayout(o dashboardOptions, g dashboardLayout, toolbar, h
 	return bestRegion, best
 }
 
-func notificationInputs(o dashboardOptions, g dashboardLayout) []hitRegion {
-	var targets []hitRegion
+func notificationInputs(o dashboardOptions, g dashboardLayout) []layout.Region {
+	var targets []layout.Region
 	total := len(strings.Split(o.Body, "\n"))
 	if o.BodyTotal > 0 {
 		total = o.BodyTotal
 	}
 	scroll := max(0, min(o.Scroll, max(0, total-g.height)))
-	for _, target := range o.BodyTop.targets {
+	for _, target := range o.BodyTop.Targets {
 		switch target.ID {
 		case "proxies.search", "conn.search", "rules.search", "providers.search", "logs.search":
 			target.X += g.x
@@ -380,15 +384,15 @@ func notificationInputs(o dashboardOptions, g dashboardLayout) []hitRegion {
 		}
 		target.X += g.x
 		target.Y += g.y - scroll
-		if target, ok := clipRegion(target, g.x, g.y, g.width, g.height); ok {
+		if target, ok := layout.Clip(target, g.x, g.y, g.width, g.height); ok {
 			targets = append(targets, target)
 		}
 	}
 	return targets
 }
 
-func notificationButton(id, label string, kind buttonKind, width int, o dashboardOptions) string {
-	return noticePaint{background: raised, foreground: accent}.button(id, label, kind, width, o)
+func notificationButton(id, label string, kind components.ButtonKind, width int, o dashboardOptions) string {
+	return noticePaint{background: theme.Raised, foreground: theme.Accent}.button(id, label, kind, width, o)
 }
 
 // Wrap at Unicode line breaks (including breaks between CJK characters).
@@ -434,7 +438,7 @@ func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHe
 	maxWidth = min(maxNotificationWidth, maxWidth)
 	paint := notificationPaint(item.Kind)
 	if item.groupTestIssues {
-		paint.marker, paint.signal = "!", noticeErrorMark
+		paint.marker, paint.signal = "!", theme.NoticeErrorMark
 	}
 	leading, trailing := 2, 2
 	if compact {
@@ -446,10 +450,10 @@ func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHe
 	}
 	prefix := ""
 	if paint.marker != "" {
-		prefix = themed(paint.marker+" ", paint.signal, paint.background, false)
+		prefix = theme.Render(paint.marker+" ", paint.signal, paint.background, false)
 	}
 	beforeBody := leading + ansi.StringWidth(prefix)
-	close := paint.button(closeID, "×", buttonFlatLabel, maxWidth, o)
+	close := paint.button(closeID, "×", components.ButtonFlatLabel, maxWidth, o)
 	closeWidth := ansi.StringWidth(close)
 	body := notificationBody(item, o.Locale, o.Spinner)
 	if extra := notificationExtra(item); extra != "" {
@@ -459,13 +463,13 @@ func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHe
 	cancel := ""
 	bodyRows := maxHeight
 	if item.Kind == "working" && o.Busy {
-		cancel = paint.button(cancelID, o.Locale.T("notification.cancel"), buttonFlatLabel, maxWidth-leading-trailing, o)
+		cancel = paint.button(cancelID, o.Locale.T("notification.cancel"), components.ButtonFlatLabel, maxWidth-leading-trailing, o)
 		bodyRows--
 	}
 	inlineCancel := cancel != "" && maxHeight == 1
 	if inlineCancel {
 		if ansi.StringWidth(cancel)+closeWidth+beforeBody+trailing+6 > maxWidth {
-			cancel = paint.button(cancelID, "■", buttonIcon, maxWidth, o)
+			cancel = paint.button(cancelID, "■", components.ButtonIcon, maxWidth, o)
 		}
 		closeWidth += ansi.StringWidth(cancel)
 	}
@@ -481,7 +485,7 @@ func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHe
 			// Reserve the first line for the group. Even a long name leaves
 			// the following line available for the counts.
 			linesFor = func(_ string, firstWidth, width int) []string {
-				return append([]string{cellCrop(title, firstWidth)}, notificationLines(counts, width, width)...)
+				return append([]string{layout.Crop(title, firstWidth)}, notificationLines(counts, width, width)...)
 			}
 		}
 	}
@@ -497,9 +501,9 @@ func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHe
 	truncated := len(preview) > bodyRows
 	details := ""
 	if truncated {
-		details = paint.button(detailsID, o.Locale.T("notification.details"), buttonFlatLabel, maxWidth, o)
+		details = paint.button(detailsID, o.Locale.T("notification.details"), components.ButtonFlatLabel, maxWidth, o)
 		if ansi.StringWidth(details) > (maxBodyWidth-closeWidth)/2 {
-			details = paint.button(detailsID, "⋯", buttonFlatLabel, maxWidth, o)
+			details = paint.button(detailsID, "⋯", components.ButtonFlatLabel, maxWidth, o)
 		}
 		width = min(maxWidth, max(width, desiredFirst+ansi.StringWidth(details)))
 		bodyWidth = width - beforeBody - trailing
@@ -512,7 +516,7 @@ func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHe
 			if bodyRows == 1 {
 				lastWidth = firstWidth
 			}
-			preview[bodyRows-1] = cellCrop(strings.TrimRight(preview[bodyRows-1], " ")+"…", lastWidth)
+			preview[bodyRows-1] = layout.Crop(strings.TrimRight(preview[bodyRows-1], " ")+"…", lastWidth)
 		} else {
 			details = ""
 			firstWidth = bodyWidth - closeWidth
@@ -520,44 +524,44 @@ func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHe
 	}
 	if countsStart >= 0 {
 		for i := countsStart; i < len(preview); i++ {
-			preview[i] = themed(preview[i], noticeErrorMark, paint.background, false)
+			preview[i] = theme.Render(preview[i], theme.NoticeErrorMark, paint.background, false)
 		}
 	}
 	var lines []string
-	var targets []hitRegion
+	var targets []layout.Region
 	fill := func(row string) string {
-		return themed(cellPad(row, width), paint.foreground, paint.background, false)
+		return theme.Render(layout.Pad(row, width), paint.foreground, paint.background, false)
 	}
 	padded := !compact && len(preview)+2 <= bodyRows
 	if padded {
 		lines = append(lines, fill(""))
 	}
-	row := strings.Repeat(" ", leading) + prefix + cellPad(preview[0], firstWidth)
+	row := strings.Repeat(" ", leading) + prefix + layout.Pad(preview[0], firstWidth)
 	if details != "" {
-		hit := hitRegion{ID: detailsID, X: beforeBody + firstWidth, Y: len(lines), W: ansi.StringWidth(details), H: 1}
+		hit := layout.Region{ID: detailsID, X: beforeBody + firstWidth, Y: len(lines), W: ansi.StringWidth(details), H: 1}
 		if strings.Contains(details, "⋯") {
-			hit = hit.iconHelp("tooltip.noticeDetails")
+			hit = hit.WithTooltip("tooltip.noticeDetails")
 		}
 		targets = append(targets, hit)
 		row += details
 	}
 	if inlineCancel {
-		hit := hitRegion{ID: cancelID, X: width - trailing - closeWidth, Y: len(lines), W: ansi.StringWidth(cancel), H: 1}
+		hit := layout.Region{ID: cancelID, X: width - trailing - closeWidth, Y: len(lines), W: ansi.StringWidth(cancel), H: 1}
 		if strings.Contains(cancel, "■") {
-			hit = hit.iconHelp("tooltip.cancelTask")
+			hit = hit.WithTooltip("tooltip.cancelTask")
 		}
 		targets = append(targets, hit)
 		row += cancel
 		closeWidth -= ansi.StringWidth(cancel)
 		cancel = ""
 	}
-	targets = append(targets, hitRegion{ID: closeID, X: width - trailing - closeWidth, Y: len(lines), W: closeWidth, H: 1}.iconHelp("tooltip.dismissNotice"))
+	targets = append(targets, layout.Region{ID: closeID, X: width - trailing - closeWidth, Y: len(lines), W: closeWidth, H: 1}.WithTooltip("tooltip.dismissNotice"))
 	lines = append(lines, fill(row+close))
 	for _, line := range preview[1:] {
 		lines = append(lines, fill(strings.Repeat(" ", beforeBody)+line))
 	}
 	if cancel != "" {
-		targets = append(targets, hitRegion{ID: cancelID, X: leading, Y: len(lines), W: ansi.StringWidth(cancel), H: 1})
+		targets = append(targets, layout.Region{ID: cancelID, X: leading, Y: len(lines), W: ansi.StringWidth(cancel), H: 1})
 		lines = append(lines, fill(strings.Repeat(" ", leading)+cancel))
 	}
 	if padded {
@@ -566,7 +570,7 @@ func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHe
 	card := notificationOverlay{
 		itemID: item.ID, compact: compact,
 		Content: strings.Join(lines, "\n"),
-		Bounds:  hitRegion{ID: "notification", W: width, H: len(lines)},
+		Bounds:  layout.Region{ID: "notification", W: width, H: len(lines)},
 		Targets: targets,
 	}
 	if !truncated {

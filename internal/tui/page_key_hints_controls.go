@@ -1,6 +1,10 @@
 package tui
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+)
 
 func (m *Model) controlActionHelp(label string) string {
 	if m.page == "settings" {
@@ -77,7 +81,7 @@ func (m *Model) overviewWebsiteHelp() string {
 			if d.after {
 				key = "dashboard.website.dropAfter"
 			}
-			return m.tr(key, clean(d.neighbor.Name))
+			return m.tr(key, layout.Clean(d.neighbor.Name))
 		}
 		return m.tr("dashboard.website.dragging")
 	}
@@ -104,9 +108,9 @@ func (m *Model) overviewWebsiteHelp() string {
 				return m.controlActionHelp(m.tr("navigation.controls.menu"))
 			}
 			if m.navigationOptions().websiteTestsAvailable() && !m.overview.websiteTests.rows[site.URL].pending() {
-				action := "Enter " + m.tr("dashboard.website.testSite", clean(site.Name))
+				action := "Enter " + m.tr("dashboard.website.testSite", layout.Clean(site.Name))
 				if id == m.hover {
-					action = m.tr("dashboard.website.clickTest", clean(site.Name))
+					action = m.tr("dashboard.website.clickTest", layout.Clean(site.Name))
 				}
 				return action + " · " + menu
 			}
@@ -170,7 +174,7 @@ func (m *Model) overviewContextHelp() string {
 // Render only the focused card to reuse its actual enabled controls, without
 // rebuilding the complete Overview layout merely to produce a key hint.
 func (m *Model) overviewCardHasControls() bool {
-	var render func(dashboardOptions, int) dashboardBlock
+	var render func(dashboardOptions, int) cardBlock
 	switch m.focus {
 	case "overview.card.dashboard.control.core":
 		render = overviewCoreCard
@@ -193,7 +197,7 @@ func (m *Model) overviewCardHasControls() bool {
 		width = (width - 2) / 2
 		o.overviewCardHeight = overviewSummaryHeight
 	}
-	return len(render(o, width).targets) > 0
+	return len(render(o, width).Targets) > 0
 }
 
 func (m *Model) settingsContextHelp() string {

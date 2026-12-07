@@ -9,9 +9,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestProxiesWideGroupsExpandAndCollapseIndependently(t *testing.T) {
@@ -122,7 +125,7 @@ func TestProxiesGroupIconsKeepTheirColumnsAcrossStates(t *testing.T) {
 				if !m.compactProxyCards() {
 					row = 1
 				}
-				line := ansi.Strip(header.lines[row])
+				line := ansi.Strip(header.Lines[row])
 				if ansi.StringWidth(line) != width || ansi.Cut(line, iconX, iconX+1) != icon ||
 					ansi.Cut(line, countX, countX+len(count)) != count {
 					t.Fatalf("group count and %s must stay at columns %d and %d: %q", icon, countX, iconX, line)
@@ -208,7 +211,7 @@ func TestProxiesGroupActionsFollowVisualOrder(t *testing.T) {
 					{proxyLocatePrefix + "0", iconLocateProxy},
 					{"proxies.sort.0", iconProxySortDefault},
 				}
-				var preceding hitRegion
+				var preceding layout.Region
 				for _, action := range actions {
 					hit := findTarget(t, m, action.id)
 					row := strings.Split(m.screen, "\n")[hit.Y]
@@ -246,14 +249,14 @@ func TestProxiesGroupActionsUseEquallySpacedCenteredFaces(t *testing.T) {
 			} {
 				m.sortProxies(sort.order)
 				header := m.proxyGroupHeader(0, bodyWidth, columns)
-				var previous hitRegion
+				var previous layout.Region
 				for _, action := range []struct{ id, face string }{
 					{"proxies.test.0", "  " + iconTestAll + " "},
 					{proxyLocatePrefix + "0", "  " + iconLocateProxy + "  "},
 					{"proxies.sort.0", sort.face},
 				} {
-					hit := listSearchTarget(t, header.targets, action.id)
-					face := ansi.Strip(ansi.Cut(header.lines[hit.Y], hit.X, hit.X+hit.W))
+					hit := listSearchTarget(t, header.Targets, action.id)
+					face := ansi.Strip(ansi.Cut(header.Lines[hit.Y], hit.X, hit.X+hit.W))
 					if hit.W != 5 || hit.H != 1 || face != action.face ||
 						previous.W > 0 && (hit.X != previous.X+previous.W || hit.Y != previous.Y) {
 						t.Fatalf("%s sort: %s at %+v showed %q, want %q in the next five-cell slot after %+v", sort.order, action.id, hit, face, action.face, previous)
@@ -266,14 +269,14 @@ func TestProxiesGroupActionsUseEquallySpacedCenteredFaces(t *testing.T) {
 			setProxyTestProgress(&m, "PROXY", 123, 964, true, false)
 			running := m.proxyGroupHeader(0, bodyWidth, columns)
 			for _, id := range []string{proxyLocatePrefix + "0", "proxies.sort.0"} {
-				want := listSearchTarget(t, idle.targets, id)
-				if hit := listSearchTarget(t, running.targets, id); hit != want {
+				want := listSearchTarget(t, idle.Targets, id)
+				if hit := listSearchTarget(t, running.Targets, id); hit != want {
 					t.Fatalf("progress moved %s: got %+v, want %+v", id, hit, want)
 				}
 			}
-			idleTest := listSearchTarget(t, idle.targets, "proxies.test.0")
-			test := listSearchTarget(t, running.targets, idleTest.ID)
-			progress := ansi.Strip(ansi.Cut(running.lines[test.Y], test.X, test.X+test.W))
+			idleTest := listSearchTarget(t, idle.Targets, "proxies.test.0")
+			test := listSearchTarget(t, running.Targets, idleTest.ID)
+			progress := ansi.Strip(ansi.Cut(running.Lines[test.Y], test.X, test.X+test.W))
 			if test.X >= idleTest.X || test.X+test.W != idleTest.X+idleTest.W || test.Y != idleTest.Y || !strings.Contains(progress, "123/964") {
 				t.Fatalf("progress did not grow left from the idle control: idle=%+v running=%+v label=%q", idleTest, test, progress)
 			}
@@ -324,7 +327,7 @@ func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 			m.layout()
 			heading := findTarget(t, m, "group.1")
 			test := findTarget(t, m, "proxies.test.1")
-			if test.tip.text != m.tr("proxies.test.tooltip") || test.tip.owner != test.ID || !test.tip.onFocus {
+			if test.Tooltip.Text != m.tr("proxies.test.tooltip") || test.Tooltip.Owner != test.ID || !test.Tooltip.OnFocus {
 				t.Fatalf("collapsed test button lost its tooltip: %+v", test)
 			}
 			row := strings.Split(m.screen, "\n")[test.Y]
@@ -405,7 +408,7 @@ func TestProxiesTestButtonsBindTheOwnerAndKeepOtherGroupsRunning(t *testing.T) {
 		t.Fatal("starting another test replaced existing work or changed browsing")
 	}
 	for _, gi := range []int{0, 1} {
-		header := ansi.Strip(strings.Join(m.proxyGroupHeader(gi, dashboardBodyWidth(m.dashboardOptions()), m.proxyHeaderColumns()).lines, "\n"))
+		header := ansi.Strip(strings.Join(m.proxyGroupHeader(gi, dashboardBodyWidth(m.dashboardOptions()), m.proxyHeaderColumns()).Lines, "\n"))
 		if !strings.Contains(header, m.tr("proxies.cancel_test")) {
 			t.Fatalf("group %d lost its cancellation action: %q", gi, header)
 		}
@@ -432,7 +435,7 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 				initial, initialHits := m.proxiesBody(bodyWidth)
 				rows := strings.Count(initial, "\n")
 				first := listSearchTarget(t, initialHits, "node.0.0")
-				var fixedActions []hitRegion
+				var fixedActions []layout.Region
 				for _, hit := range initialHits {
 					if hit.ID == proxyLocatePrefix+"0" || hit.ID == "proxies.sort.0" {
 						fixedActions = append(fixedActions, hit)
@@ -473,7 +476,7 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 						}
 					}
 					if state.status == "done" {
-						if test.tip.text != m.tr("proxies.test.tooltip") || test.tip.owner != test.ID || !test.tip.onFocus {
+						if test.Tooltip.Text != m.tr("proxies.test.tooltip") || test.Tooltip.Owner != test.ID || !test.Tooltip.OnFocus {
 							t.Fatalf("idle lightning button lost its tooltip: %+v", test)
 						}
 						if !strings.Contains(action, iconTestAll) || body != initial || !reflect.DeepEqual(hits, initialHits) {
@@ -481,7 +484,7 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 						}
 						continue
 					}
-					if test.tip.text != "" {
+					if test.Tooltip.Text != "" {
 						t.Fatalf("%s label offered the idle lightning tooltip", state.status)
 					}
 					if !strings.Contains(action, count) || strings.Count(ansi.Strip(body), count) != 1 {
@@ -505,7 +508,7 @@ func TestWideProxyHeaderFitsLocalizedProgressForLargeGroups(t *testing.T) {
 				bodyWidth := dashboardBodyWidth(m.dashboardOptions())
 				headerLine := func() string {
 					header := m.proxyGroupHeader(0, bodyWidth, m.proxyHeaderColumns())
-					return ansi.Strip(header.lines[m.proxyHeaderPadding()])
+					return ansi.Strip(header.Lines[m.proxyHeaderPadding()])
 				}
 				typeX := proxyLabelColumn(t, headerLine(), group.Type)
 				for _, completed := range []int{99, 100, 10000} {
@@ -615,13 +618,13 @@ func TestProxiesGroupHidesInapplicableTools(t *testing.T) {
 		g.All = members
 		prepareProxyTestDirectory(&m)
 		header := m.proxyGroupHeader(0, 130, m.proxyHeaderColumns())
-		if hasAction(header.targets, "proxies.test.0") != (indexOf(members, "DIRECT") >= 0) || hasAction(header.targets, "proxies.sort.0") != (len(members) > 1) {
-			t.Fatalf("wrong group actions for %v: %+v", members, header.targets)
+		if hasAction(header.Targets, "proxies.test.0") != (indexOf(members, "DIRECT") >= 0) || hasAction(header.Targets, "proxies.sort.0") != (len(members) > 1) {
+			t.Fatalf("wrong group actions for %v: %+v", members, header.Targets)
 		}
 	}
 	m.proxies.search.SetValue("DIRECT")
 	header := m.proxyGroupHeader(0, 130, m.proxyHeaderColumns())
-	if hasAction(header.targets, "proxies.sort.0") || !strings.Contains(ansi.Strip(strings.Join(header.lines, "\n")), iconProxySortDefault) {
+	if hasAction(header.Targets, "proxies.sort.0") || !strings.Contains(ansi.Strip(strings.Join(header.Lines, "\n")), iconProxySortDefault) {
 		t.Fatal("a single search match did not keep the inactive sort symbol")
 	}
 	m, _ = update(m, key("s"))
@@ -742,19 +745,19 @@ func TestProxiesExpandedHeaderEndsBeforeItsMembers(t *testing.T) {
 			m.layout()
 			width := dashboardBodyWidth(m.dashboardOptions())
 			header := m.proxyGroupHeader(0, width, m.proxyHeaderColumns())
-			if len(header.lines) != 3 || strings.TrimSpace(ansi.Strip(header.lines[0])) != "" ||
-				strings.TrimSpace(ansi.Strip(header.lines[2])) != "" {
+			if len(header.Lines) != 3 || strings.TrimSpace(ansi.Strip(header.Lines[0])) != "" ||
+				strings.TrimSpace(ansi.Strip(header.Lines[2])) != "" {
 				t.Fatal("expanded header should have symmetric padding around the name")
 			}
-			content := ansi.Strip(header.lines[1])
+			content := ansi.Strip(header.Lines[1])
 			arrow := strings.LastIndex(content, iconExpanded)
-			if !strings.HasPrefix(content, iconFocus+" PROXY") || arrow < 0 || ansi.StringWidth(content[:arrow]) < width/2 {
+			if !strings.HasPrefix(content, components.IconFocus+" PROXY") || arrow < 0 || ansi.StringWidth(content[:arrow]) < width/2 {
 				t.Fatalf("header kept a left disclosure arrow: %q", content)
 			}
-			assertRegions(t, header.targets, width, len(header.lines))
-			for i, hit := range header.targets {
-				for _, other := range header.targets[i+1:] {
-					if regionsOverlap(hit, other) {
+			assertRegions(t, header.Targets, width, len(header.Lines))
+			for i, hit := range header.Targets {
+				for _, other := range header.Targets[i+1:] {
+					if layout.Overlap(hit, other) {
 						t.Fatalf("header button overlaps its folding region: %+v / %+v", hit, other)
 					}
 				}
@@ -796,7 +799,7 @@ func TestProxiesExpandedHeaderEndsBeforeItsMembers(t *testing.T) {
 		})
 	}
 	m, _ := proxiesModel(t, 160, 20)
-	if rows := len(m.proxyGroupHeader(0, dashboardBodyWidth(m.dashboardOptions()), m.proxyHeaderColumns()).lines); rows != 1 {
+	if rows := len(m.proxyGroupHeader(0, dashboardBodyWidth(m.dashboardOptions()), m.proxyHeaderColumns()).Lines); rows != 1 {
 		t.Fatalf("short window retained padded group headings: rows=%d", rows)
 	}
 }

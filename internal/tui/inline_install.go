@@ -15,6 +15,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // First installation uses the shared installation state machine, while the
@@ -63,7 +66,7 @@ func installPlatformReason(s app.Snapshot, locale i18n.Localizer) string {
 	if reason == "" {
 		return locale.T("diagnostic.service.platform")
 	}
-	return clean(locale.Diagnostic(reason, s.ServiceDiagnostic))
+	return layout.Clean(locale.Diagnostic(reason, s.ServiceDiagnostic))
 }
 
 func (m *Model) installPlatformUnavailable() bool {
@@ -548,7 +551,7 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 }
 
 type inlineInstallDocument struct {
-	dashboardBlock
+	layout.Block
 	model *Model
 	width int
 	clock inlineInstallClock
@@ -560,25 +563,25 @@ type inlineInstallClock struct {
 }
 
 func (d *inlineInstallDocument) line(value, color string) {
-	d.lines = append(d.lines, strings.Split(wrapText(themed(value, color, panel, false), d.width), "\n")...)
+	d.Lines = append(d.Lines, strings.Split(layout.Wrap(theme.Render(value, color, theme.Panel, false), d.width), "\n")...)
 }
 
-func (d *inlineInstallDocument) space() { d.lines = append(d.lines, "") }
+func (d *inlineInstallDocument) space() { d.Lines = append(d.Lines, "") }
 
 func (d *inlineInstallDocument) control(action, label string) {
 	id := "setup." + action
-	kind := buttonSecondary
+	kind := components.ButtonSecondary
 	if action == "details" {
-		kind = buttonText
+		kind = components.ButtonText
 	}
-	value := renderButton(label, buttonOptions{Kind: kind, Surface: panel,
+	value := components.Button(label, components.ButtonOptions{Kind: kind, Surface: theme.Panel,
 		Focused: d.model.focus == id, Hovered: d.model.hover == id, Plain: d.model.buttonPlain()})
-	row := len(d.lines)
-	d.lines = append(d.lines, cellCrop(value, d.width))
-	d.targets = append(d.targets, hitRegion{ID: id, Y: row, W: min(d.width, ansi.StringWidth(value)), H: 1})
+	row := len(d.Lines)
+	d.Lines = append(d.Lines, layout.Crop(value, d.width))
+	d.Targets = append(d.Targets, layout.Region{ID: id, Y: row, W: min(d.width, ansi.StringWidth(value)), H: 1})
 }
 
-func (d *inlineInstallDocument) field(action string, input textinput.Model, width int) dashboardBlock {
+func (d *inlineInstallDocument) field(action string, input textinput.Model, width int) layout.Block {
 	id := "setup." + action
 	if d.model.focus == id {
 		input.Focus()
@@ -587,10 +590,10 @@ func (d *inlineInstallDocument) field(action string, input textinput.Model, widt
 	}
 	hovered := d.model.hover == id
 	inactive := (d.model.busy && d.model.job != "check-update") || d.model.quitting
-	surface := filledFieldSurface(hovered, inactive)
-	return renderInputField(input, inputFieldOptions{
+	surface := theme.FilledFieldSurface(hovered, inactive)
+	return components.InputField(input, components.InputFieldOptions{
 		ID: id, ClearID: id + ".clear", ClearHovered: d.model.hover == id+".clear", ClearFocused: d.model.focus == id+".clear",
-		Width: min(width, inputFieldMaxWidth), Surface: surface, Focused: d.model.focus == id, Hovered: hovered,
+		Width: min(width, components.MaxInputWidth), Surface: surface, Focused: d.model.focus == id, Hovered: hovered,
 		FieldFace: true, Plain: d.model.buttonPlain(),
 		Invalid: input.Err != nil, Disabled: inactive,
 	})
@@ -602,7 +605,7 @@ func (d *inlineInstallDocument) buttons(buttons ...wizardButton) {
 
 func (d *inlineInstallDocument) actionFooter(buttons ...wizardButton) {
 	d.space()
-	d.line(strings.Repeat("─", d.width), divider)
+	d.line(strings.Repeat("─", d.width), theme.Divider)
 	d.space()
 	d.buttonGroup(buttons, true)
 }
@@ -612,46 +615,46 @@ func (d *inlineInstallDocument) buttonGroup(buttons []wizardButton, footer bool)
 	for i, button := range buttons {
 		id := "setup." + button.ID
 		primary := i == len(buttons)-1 && (button.ID == "install" || button.ID == "retry" || button.ID == "start" || button.ID == "refresh" || button.ID == "import")
-		kind := buttonSecondary
+		kind := components.ButtonSecondary
 		if primary {
-			kind = buttonPrimary
+			kind = components.ButtonPrimary
 		} else if footer {
-			kind = buttonText
+			kind = components.ButtonText
 		}
 		blocked := button.ID == "install" && !d.model.inlineCanInstall() || d.model.wizard.cancelling && button.ID == "cancel" ||
 			(button.ID == "start" || button.ID == "refresh" || button.ID == "import") && d.model.busy || button.ID == "done" && d.model.startingInstalledCore()
 		compact := button.ID == "change-route" || button.ID == "choose-file" || button.ID == "resolve"
-		options := buttonOptions{
-			Kind: kind, Surface: panel, Compact: compact, Focused: !blocked && d.model.focus == id, Hovered: d.model.hover == id,
+		options := components.ButtonOptions{
+			Kind: kind, Surface: theme.Panel, Compact: compact, Focused: !blocked && d.model.focus == id, Hovered: d.model.hover == id,
 			Disabled: blocked && !d.model.busy, Busy: blocked && d.model.busy, Plain: d.model.buttonPlain(),
 		}
 		if button.ID == "install" && d.model.wizard.step == stepVersion {
 			options.Compact = true
 			options.Width = max(ansi.StringWidth(d.model.tr("wizard.download_install")), ansi.StringWidth(d.model.tr("dashboard.setup.installLocal")))
 		}
-		label := renderButton(button.Label, options)
-		label = cellCrop(label, d.width)
+		label := components.Button(button.Label, options)
+		label = layout.Crop(label, d.width)
 		width := ansi.StringWidth(label)
 		if line != "" && ansi.StringWidth(line)+width > d.width {
-			d.lines = append(d.lines, line)
+			d.Lines = append(d.Lines, line)
 			line = ""
 		}
 		if footer && primary {
 			line += strings.Repeat(" ", d.width-ansi.StringWidth(line)-width)
 		}
 		if !blocked {
-			d.targets = append(d.targets, hitRegion{ID: id, X: ansi.StringWidth(line), Y: len(d.lines), W: width, H: 1})
+			d.Targets = append(d.Targets, layout.Region{ID: id, X: ansi.StringWidth(line), Y: len(d.Lines), W: width, H: 1})
 		}
 		line += label
 	}
 	if line != "" {
-		d.lines = append(d.lines, line)
+		d.Lines = append(d.Lines, line)
 	}
 }
 
-func (m *Model) inlineInstallBody(width int) (string, []hitRegion) {
+func (m *Model) inlineInstallBody(width int) (string, []layout.Region) {
 	card := m.inlineInstallCard(m.navigationOptions(), width)
-	return strings.Join(card.lines, "\n"), card.targets
+	return strings.Join(card.Lines, "\n"), card.Targets
 }
 
 func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDocument {
@@ -668,26 +671,26 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 	d := inlineInstallDocument{model: m, width: width}
 	if m.inlineInstallCompact(width) {
 		if reason := installPlatformReason(m.snapshot, m.locale); w.step == stepVersion && reason != "" {
-			d.heading(cellCrop(title, width), "", bg, w, o.Now)
-			d.line(reason, warning)
+			d.heading(layout.Crop(title, width), "", theme.Background, w, o.Now)
+			d.line(reason, theme.Warning)
 			return d
 		}
 		status, _, color := headerCoreState(o)
 		if w.coreInstalled() {
-			d.installHeader(w, o, title, bg)
+			d.installHeader(w, o, title, theme.Background)
 			row := m.installTransferRow(w, "Mihomo", o.Now)
 			status, color = row.state, row.stateColor
 		} else {
-			d.heading(cellCrop(title, width), "", bg, w, o.Now)
+			d.heading(layout.Crop(title, width), "", theme.Background, w, o.Now)
 		}
-		d.lines = append(d.lines,
-			cellCrop(themed("Mihomo   ", text, bg, false)+themed(status, color, bg, false), width),
-			themed(cellCrop(m.tr("wizard.enlarge"), width), text, bg, false),
+		d.Lines = append(d.Lines,
+			layout.Crop(theme.Render("Mihomo   ", theme.Foreground, theme.Background, false)+theme.Render(status, color, theme.Background, false), width),
+			theme.Render(layout.Crop(m.tr("wizard.enlarge"), width), theme.Foreground, theme.Background, false),
 		)
 		if w.readingInstallStatus() {
-			d.lines = append(d.lines, themed(cellCrop(m.tr("dashboard.setup.readingStatus"), width), muted, bg, false))
+			d.Lines = append(d.Lines, theme.Render(layout.Crop(m.tr("dashboard.setup.readingStatus"), width), theme.Muted, theme.Background, false))
 		} else if w.step == stepInstalling && !w.coreInstalled() {
-			d.lines = append(d.lines, themed(cellCrop(m.inlineInstallPhase(w), width), muted, bg, false))
+			d.Lines = append(d.Lines, theme.Render(layout.Crop(m.inlineInstallPhase(w), width), theme.Muted, theme.Background, false))
 		}
 		return d
 	}
@@ -697,10 +700,10 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 		if !o.StateUnavailable && !o.Snapshot.Installed && o.CoreAction == "" {
 			status = "○ " + m.tr("dashboard.status.notInstalled")
 		}
-		heading := themed(lipgloss.NewStyle().Bold(true).Render(title), pageTitleForeground, panel, o.Dim)
-		d.lines = append(d.lines, profileCardPair(heading, themed(status, color, panel, o.Dim), d.width))
+		heading := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), theme.PageTitleForeground, theme.Panel, o.Dim)
+		d.Lines = append(d.Lines, profileCardPair(heading, theme.Render(status, color, theme.Panel, o.Dim), d.width))
 	} else {
-		d.installHeader(w, o, title, panel)
+		d.installHeader(w, o, title, theme.Panel)
 		d.space()
 	}
 	switch w.step {
@@ -711,11 +714,11 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 		// replacement still requires the same reviewed plan as core management.
 		buttons := []wizardButton{{"back", m.tr("wizard.back")}}
 		if w.plan.BlockedReason != "" {
-			d.line(clean(m.locale.Diagnostic(w.plan.BlockedReason, w.plan.BlockedDiagnostic)), errorColor)
+			d.line(layout.Clean(m.locale.Diagnostic(w.plan.BlockedReason, w.plan.BlockedDiagnostic)), theme.Error)
 		} else {
 			if w.plan.ExistingVersion != "" {
-				d.line(m.tr("wizard.replace_summary"), warning)
-				d.line(w.plan.ExistingVersion+" → "+w.plan.Release.Version, text)
+				d.line(m.tr("wizard.replace_summary"), theme.Warning)
+				d.line(w.plan.ExistingVersion+" → "+w.plan.Release.Version, theme.Foreground)
 			}
 			buttons = append(buttons, wizardButton{"install", m.tr("wizard.install")})
 		}
@@ -723,15 +726,15 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 	default:
 		d.installOptions(o)
 	}
-	d.lines = paddedOverviewSurface(d.lines, width, len(d.lines)+2, inset, o)
+	d.Lines = paddedOverviewSurface(d.Lines, width, len(d.Lines)+2, inset, o)
 	if d.clock.label != "" {
 		d.clock.x += inset
 		d.clock.y++ // Match the card surface's top and side padding.
 	}
-	for i := range d.targets {
+	for i := range d.Targets {
 		if width >= 4 {
-			d.targets[i].X += inset
-			d.targets[i].Y++
+			d.Targets[i].X += inset
+			d.Targets[i].Y++
 		}
 	}
 	return d

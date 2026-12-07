@@ -8,9 +8,13 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (m *Model) accessInputBlock(id string, width int, compact bool) dashboardBlock {
+func (m *Model) accessInputBlock(id string, width int, compact bool) layout.Block {
 	p := &m.ports
 	input := p.field(id)
 	if p.focus == id {
@@ -18,7 +22,7 @@ func (m *Model) accessInputBlock(id string, width int, compact bool) dashboardBl
 	} else {
 		input.Blur()
 	}
-	options := inputFieldOptions{
+	options := components.InputFieldOptions{
 		ID: id, ClearID: id + ".clear", Width: width, Compact: compact, Surface: modalBackground,
 		Focused: p.focus == id, Invalid: input.Err != nil, ClearFocused: p.focus == id+".clear",
 	}
@@ -31,20 +35,20 @@ func (m *Model) accessInputBlock(id string, width int, compact bool) dashboardBl
 		if p.access.bindMenu.open {
 			arrow = "▴"
 		}
-		trigger := renderButton(arrow, buttonOptions{Kind: buttonIcon, Compact: true, Focused: p.focus == bindMenuID, Surface: modalBackground, Plain: m.buttonPlain()})
+		trigger := components.Button(arrow, components.ButtonOptions{Kind: components.ButtonIcon, Compact: true, Focused: p.focus == bindMenuID, Surface: modalBackground, Plain: m.buttonPlain()})
 		trailingWidth = ansi.StringWidth(trigger)
-		options.Trailing = dashboardBlock{
-			lines:   []string{trigger},
-			targets: []hitRegion{hitRegion{ID: bindMenuID, W: trailingWidth, H: 1}.iconHelp("access.bindChoose")},
+		options.Trailing = layout.Block{
+			Lines:   []string{trigger},
+			Targets: []layout.Region{layout.Region{ID: bindMenuID, W: trailingWidth, H: 1}.WithTooltip("access.bindChoose")},
 		}
 	}
-	*input = prepareInputField(*input, inputFieldTextWidth(width, trailingWidth, true), modalBackground, input.Err != nil)
-	return renderInputField(*input, options)
+	*input = components.PrepareInput(*input, components.InputFieldTextWidth(width, trailingWidth, true), modalBackground, input.Err != nil)
+	return components.InputField(*input, options)
 }
 
-func (m *Model) accessFieldBlock(id, label string, width int) dashboardBlock {
+func (m *Model) accessFieldBlock(id, label string, width int) layout.Block {
 	field := m.accessFieldLabel(id, label, width)
-	field.append(m.accessInputBlock(id, width, false))
+	field.Append(m.accessInputBlock(id, width, false))
 	return field
 }
 
@@ -55,7 +59,7 @@ var controllerYAMLKeys = map[string]string{
 	"ports.mark": "external-controller-routing-mark", "ports.doh": "external-doh-server",
 }
 
-func (m *Model) accessFieldLabel(id, label string, width int) dashboardBlock {
+func (m *Model) accessFieldLabel(id, label string, width int) layout.Block {
 	help := controllerYAMLKeys[id]
 	if id == controlEnabledID {
 		help = m.tr("access.controlEnabled.tooltip")
@@ -64,19 +68,19 @@ func (m *Model) accessFieldLabel(id, label string, width int) dashboardBlock {
 		help = m.tr("settings.allowLAN.tooltip")
 	}
 	if help == "" {
-		return dashboardBlock{lines: strings.Split(wrapText(themed(label, text, modalBackground, false), width), "\n")}
+		return layout.Block{Lines: strings.Split(layout.Wrap(theme.Render(label, theme.Foreground, modalBackground, false), width), "\n")}
 	}
-	tip := tooltipBinding{owner: id, text: help}
-	return tip.label(label, dashboardOptions{tooltips: &m.tooltip}, modalBackground, width)
+	tip := layout.Tooltip{Owner: id, Text: help}
+	return tooltipLabel(tip, label, dashboardOptions{tooltips: &m.tooltip}, modalBackground, width)
 }
 
-func appendAccessFields(d *wizardDocument, gap int, fields ...dashboardBlock) {
-	row := joinDashboardBlocks(gap, fields...)
-	for _, hit := range row.targets {
+func appendAccessFields(d *wizardDocument, gap int, fields ...layout.Block) {
+	row := components.Join(gap, fields...)
+	for _, hit := range row.Targets {
 		hit.Y += len(d.lines)
 		d.targets = append(d.targets, hit)
 	}
-	d.lines = append(d.lines, row.lines...)
+	d.lines = append(d.lines, row.Lines...)
 }
 
 func (m *Model) accessEdit(d *wizardDocument) {
@@ -86,7 +90,7 @@ func (m *Model) accessEdit(d *wizardDocument) {
 	case "auth":
 		m.proxyAuthEdit(d)
 	case "proxy":
-		d.line(themed(m.tr("access.proxyHint"), muted, modalBackground, false))
+		d.line(theme.Render(m.tr("access.proxyHint"), theme.Muted, modalBackground, false))
 		d.space()
 		fields := m.ports.visibleProxyFields()
 		framed := d.width >= 48 && m.height >= 36
@@ -110,7 +114,7 @@ func (m *Model) accessEdit(d *wizardDocument) {
 // disclosure row, including its rule, is a mouse target.
 func (m *Model) accessSection(d *wizardDocument, title, id string) bool {
 	expanded := m.ports.access.sections[id]
-	color := accent
+	color := theme.Accent
 	if id != "" {
 		marker := "▸ "
 		if expanded {
@@ -119,21 +123,21 @@ func (m *Model) accessSection(d *wizardDocument, title, id string) bool {
 		title = marker + title
 		if m.ports.focus == id {
 			title = "› " + title
-			color = focus
+			color = theme.Focus
 		} else {
 			title = "  " + title
 		}
-		d.targets = append(d.targets, hitRegion{ID: id, Y: len(d.lines), W: d.width, H: 1})
+		d.targets = append(d.targets, layout.Region{ID: id, Y: len(d.lines), W: d.width, H: 1})
 	}
-	line := themed(lipgloss.NewStyle().Bold(true).Render(title), color, modalBackground, false)
+	line := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), color, modalBackground, false)
 	if n := d.width - ansi.StringWidth(title); n > 2 {
-		line += themed("  "+strings.Repeat("─", n-2), divider, modalBackground, false)
+		line += theme.Render("  "+strings.Repeat("─", n-2), theme.Divider, modalBackground, false)
 	}
-	d.lines = append(d.lines, cellCrop(line, d.width))
+	d.lines = append(d.lines, layout.Crop(line, d.width))
 	return expanded
 }
 
-func (m *Model) proxyPortTooltip(id string) tooltipBinding {
+func (m *Model) proxyPortTooltip(id string) layout.Tooltip {
 	key := accessKey(id) + ".tooltip"
 	switch id {
 	case "ports.mixed", "ports.socks":
@@ -142,9 +146,9 @@ func (m *Model) proxyPortTooltip(id string) tooltipBinding {
 			key += ".unknownPlatform"
 		}
 	default:
-		return tooltipBinding{}
+		return layout.Tooltip{}
 	}
-	return tooltipBinding{owner: id, text: m.tr(key)}
+	return layout.Tooltip{Owner: id, Text: m.tr(key)}
 }
 
 func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, framed bool) {
@@ -164,21 +168,21 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 		if framed {
 			label = "  " + label
 		}
-		var caption dashboardBlock
-		if tip := m.proxyPortTooltip(id); tip.text != "" {
-			caption = tip.label(label, dashboardOptions{tooltips: &m.tooltip}, modalBackground, captionWidth)
+		var caption layout.Block
+		if tip := m.proxyPortTooltip(id); tip.Text != "" {
+			caption = tooltipLabel(tip, label, dashboardOptions{tooltips: &m.tooltip}, modalBackground, captionWidth)
 		} else {
-			caption.lines = strings.Split(wrapText(label, captionWidth), "\n")
+			caption.Lines = strings.Split(layout.Wrap(label, captionWidth), "\n")
 		}
-		caption.lines[0] = cellPad(caption.lines[0], captionWidth)
-		var aligned dashboardBlock
+		caption.Lines[0] = layout.Pad(caption.Lines[0], captionWidth)
+		var aligned layout.Block
 		if framed {
-			aligned.blank() // Align the label and tooltip with the value inside the frame.
+			aligned.Blank() // Align the label and tooltip with the value inside the frame.
 		}
-		aligned.append(caption)
+		aligned.Append(caption)
 		appendAccessFields(d, gap, aligned, m.accessInputBlock(id, inputWidth, !framed))
 		if message := m.ports.proxyFieldError(id); message != "" {
-			d.lines = append(d.lines, strings.Split(lipgloss.NewStyle().Width(d.width).Align(lipgloss.Right).Foreground(lipgloss.Color(errorColor)).Render(message), "\n")...)
+			d.lines = append(d.lines, strings.Split(lipgloss.NewStyle().Width(d.width).Align(lipgloss.Right).Foreground(lipgloss.Color(theme.Error)).Render(message), "\n")...)
 		} else if next := strings.TrimSpace(m.ports.field(id).Value()); next != original[id] {
 			showPort := func(port string) string {
 				if port == "" || port == "0" {
@@ -187,7 +191,7 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 				return port
 			}
 			if from, to := showPort(original[id]), showPort(next); from != to {
-				d.line(themed(from+" → "+to, muted, modalBackground, false))
+				d.line(theme.Render(from+" → "+to, theme.Muted, modalBackground, false))
 			}
 		}
 		if id == strings.TrimSuffix(m.ports.focus, ".clear") {
@@ -200,18 +204,18 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 }
 
 func (m *Model) accessControlSwitch(d *wizardDocument, id, label string, on bool) {
-	face := (Switch{On: on}).View(switchOptions{Surface: modalBackground, Focused: m.ports.focus == id, Plain: m.buttonPlain()})
+	face := (components.Switch{On: on}).View(components.SwitchOptions{Surface: modalBackground, Focused: m.ports.focus == id, Plain: m.buttonPlain()})
 	width := d.width - ansi.StringWidth(face) - 1
 	caption := m.accessFieldLabel(id, label, width)
 	y := len(d.lines)
-	if len(caption.lines) == 1 {
-		caption.lines[0] = cellPad(caption.lines[0], width) + " " + face
+	if len(caption.Lines) == 1 {
+		caption.Lines[0] = layout.Pad(caption.Lines[0], width) + " " + face
 	} else {
 		caption = m.accessFieldLabel(id, label, d.width)
-		caption.lines = append(caption.lines, face)
+		caption.Lines = append(caption.Lines, face)
 	}
 	appendAccessFields(d, 0, caption)
-	d.targets = append(d.targets, hitRegion{ID: id, Y: y, W: d.width, H: len(d.lines) - y})
+	d.targets = append(d.targets, layout.Region{ID: id, Y: y, W: d.width, H: len(d.lines) - y})
 }
 
 func (m *Model) accessControlFields(d *wizardDocument) {
@@ -239,7 +243,7 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 		}
 		return saved[id]
 	}
-	field := func(id string, width int) dashboardBlock {
+	field := func(id string, width int) layout.Block {
 		label := m.tr(accessKey(id))
 		if p.access.controlEnabled {
 			return m.accessFieldBlock(id, label, width)
@@ -247,7 +251,7 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 		block := m.accessFieldLabel(id, label, width)
 		display := cmp.Or(saved[id], m.tr("access.unset"))
 		for line := range strings.SplitSeq(display, "\n") {
-			block.lines = append(block.lines, strings.Split(wrapText(themed(clean(line), muted, modalBackground, false), width), "\n")...)
+			block.Lines = append(block.Lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(line), theme.Muted, modalBackground, false), width), "\n")...)
 		}
 		return block
 	}
@@ -277,18 +281,18 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 		if p.access.sections[id] {
 			return m.accessSection(d, title, id)
 		}
-		summary = clean(summary)
+		summary = layout.Clean(summary)
 		if ansi.StringWidth(title+" · "+summary)+4 <= d.width {
 			return m.accessSection(d, title+" · "+summary, id)
 		}
 		m.accessSection(d, title, id)
-		d.line(themed(summary, muted, modalBackground, false))
+		d.line(theme.Render(summary, theme.Muted, modalBackground, false))
 		d.targets[len(d.targets)-1].H = len(d.lines) - d.targets[len(d.targets)-1].Y
 		return false
 	}
 	m.accessControlSwitch(d, controlEnabledID, m.tr(accessKey(controlEnabledID)), p.access.controlEnabled)
 	if !p.access.controlEnabled {
-		d.line(themed(m.tr("access.controlReadOnly"), muted, modalBackground, false))
+		d.line(theme.Render(m.tr("access.controlReadOnly"), theme.Muted, modalBackground, false))
 	}
 	d.space()
 	copyField("ports.address", "ports.copyHTTPControl")
@@ -334,7 +338,7 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 	}
 	if section("ports.advancedSection", cmp.Or(strings.Join(advanced, " · "), m.tr("access.unset"))) {
 		pair("ports.mark", "ports.doh")
-		d.line(themed(m.tr("access.localHint"), muted, modalBackground, false))
+		d.line(theme.Render(m.tr("access.localHint"), theme.Muted, modalBackground, false))
 	}
 }
 
@@ -345,15 +349,15 @@ func (m *Model) accessControlCopyField(d *wizardDocument, fieldID, copyID string
 	var keyWidth int
 	if fieldID == "ports.secret" {
 		keyWidth = ansi.StringWidth(m.ports.field(fieldID).Value())
-		random := m.accessTextAction(randomSecretID, m.tr("access.random"), accent, !m.busy)
-		action = joinDashboardBlocks(gap, random, action)
+		random := m.accessTextAction(randomSecretID, m.tr("access.random"), theme.Accent, !m.busy)
+		action = components.Join(gap, random, action)
 	}
-	inputWidth := d.width - gap - ansi.StringWidth(action.lines[0])
+	inputWidth := d.width - gap - ansi.StringWidth(action.Lines[0])
 	// Keep the actions below the key if they would clip its current value.
-	if inputWidth >= 24 && inputFieldTextWidth(inputWidth, 0, true) >= keyWidth {
-		var centered dashboardBlock
-		centered.blank()
-		centered.append(action)
+	if inputWidth >= 24 && components.InputFieldTextWidth(inputWidth, 0, true) >= keyWidth {
+		var centered layout.Block
+		centered.Blank()
+		centered.Append(action)
 		appendAccessFields(d, gap, m.accessInputBlock(fieldID, inputWidth, false), centered)
 	} else {
 		appendAccessFields(d, 0, m.accessInputBlock(fieldID, d.width, false))
@@ -361,18 +365,18 @@ func (m *Model) accessControlCopyField(d *wizardDocument, fieldID, copyID string
 	}
 }
 
-func (m *Model) accessCopyButton(id string) dashboardBlock {
-	return m.accessTextAction(id, m.tr("access.copyAddress"), accent, !m.busy && m.ports.canCopyAccessValue(id))
+func (m *Model) accessCopyButton(id string) layout.Block {
+	return m.accessTextAction(id, m.tr("access.copyAddress"), theme.Accent, !m.busy && m.ports.canCopyAccessValue(id))
 }
 
-func (m *Model) accessTextAction(id, label, color string, enabled bool) dashboardBlock {
-	button := renderButton(label, buttonOptions{
-		Kind: buttonText, TextColor: color, Surface: modalBackground, Compact: true, Plain: m.buttonPlain(),
+func (m *Model) accessTextAction(id, label, color string, enabled bool) layout.Block {
+	button := components.Button(label, components.ButtonOptions{
+		Kind: components.ButtonText, TextColor: color, Surface: modalBackground, Compact: true, Plain: m.buttonPlain(),
 		Focused: m.ports.focus == id, Disabled: !enabled,
 	})
-	action := dashboardBlock{lines: []string{button}}
+	action := layout.Block{Lines: []string{button}}
 	if enabled {
-		action.targets = []hitRegion{{ID: id, W: ansi.StringWidth(button), H: 1}}
+		action.Targets = []layout.Region{{ID: id, W: ansi.StringWidth(button), H: 1}}
 	}
 	return action
 }
@@ -404,21 +408,21 @@ func (p *portsState) textarea(id string) *textarea.Model {
 func (m *Model) accessTextarea(d *wizardDocument, id string, invalid bool) {
 	p := &m.ports
 	v := p.textarea(id)
-	edge := border
+	edge := theme.Border
 	if p.focus == id {
 		v.Focus()
-		edge = accent
+		edge = theme.Accent
 	} else {
 		v.Blur()
 	}
 	if invalid {
-		edge = errorColor
+		edge = theme.Error
 	}
-	base := lipgloss.NewStyle().Foreground(lipgloss.Color(text)).Background(lipgloss.Color(modalBackground))
-	state := textarea.StyleState{Base: base, Text: base, CursorLine: base, Placeholder: base.Foreground(lipgloss.Color(muted))}
-	v.SetStyles(textarea.Styles{Focused: state, Blurred: state, Cursor: textarea.CursorStyle{Color: lipgloss.Color(focus)}})
+	base := lipgloss.NewStyle().Foreground(lipgloss.Color(theme.Foreground)).Background(lipgloss.Color(modalBackground))
+	state := textarea.StyleState{Base: base, Text: base, CursorLine: base, Placeholder: base.Foreground(lipgloss.Color(theme.Muted))}
+	v.SetStyles(textarea.Styles{Focused: state, Blurred: state, Cursor: textarea.CursorStyle{Color: lipgloss.Color(theme.Focus)}})
 	v.SetWidth(d.width - 4)
-	lines := inputFrame(strings.Split(v.View(), "\n"), d.width, edge, modalBackground)
-	d.targets = append(d.targets, hitRegion{ID: id, Y: len(d.lines), W: d.width, H: len(lines)})
+	lines := components.InputFrame(strings.Split(v.View(), "\n"), d.width, edge, modalBackground)
+	d.targets = append(d.targets, layout.Region{ID: id, Y: len(d.lines), W: d.width, H: len(lines)})
 	d.lines = append(d.lines, lines...)
 }

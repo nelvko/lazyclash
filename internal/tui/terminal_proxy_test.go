@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
@@ -43,7 +44,7 @@ func TestOutdatedTerminalIntegrationCanUpdateWithStoppedCore(t *testing.T) {
 	m.backend = b
 	defer m.stopRuntime()
 	card := overviewNetworkCard(m.navigationOptions(), 80)
-	if !hasAction(card.targets, "terminal.updateIntegration") || hasAction(card.targets, "terminal.toggle") {
+	if !hasAction(card.Targets, "terminal.updateIntegration") || hasAction(card.Targets, "terminal.toggle") {
 		t.Fatal("expected an independent integration update")
 	}
 	cmd := m.activate("terminal.updateIntegration")
@@ -100,23 +101,23 @@ func TestOverviewTerminalProxyShowsDesiredAndAppliedSeparately(t *testing.T) {
 		o.Snapshot.TerminalProxy = shellintegration.Status{State: state, Desired: state == "pending" || state == "customized", Pending: state == "pending", ActivationCommand: "source '/private/example/bash.sh'"}
 		for _, width := range []int{16, 40, 100} {
 			card := overviewNetworkCard(o, width)
-			assertCanvas(t, strings.Join(card.lines, "\n"), width, len(card.lines))
-			assertRegions(t, card.targets, width, len(card.lines))
+			assertCanvas(t, strings.Join(card.Lines, "\n"), width, len(card.Lines))
+			assertRegions(t, card.Targets, width, len(card.Lines))
 			if state == "unsupported" {
-				if hasAction(card.targets, "terminal.toggle") || width >= 40 && !strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), o.Locale.T("terminal.title")) {
+				if hasAction(card.Targets, "terminal.toggle") || width >= 40 && !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), o.Locale.T("terminal.title")) {
 					t.Fatal("unsupported shell exposed a terminal proxy control")
 				}
 				continue
 			}
-			if width >= 100 && !strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), o.Locale.T("dashboard.network."+label)) {
+			if width >= 100 && !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), o.Locale.T("dashboard.network."+label)) {
 				t.Fatalf("lost %s state", state)
 			}
 			if state == "customized" {
-				if enabled, ok := o.terminalSwitch().Intent(); enabled || !ok || !hasAction(card.targets, "terminal.toggle") {
+				if enabled, ok := o.terminalSwitch().Intent(); enabled || !ok || !hasAction(card.Targets, "terminal.toggle") {
 					t.Fatal("customized environment must still allow turning the terminal proxy off")
 				}
 			}
-			if state == "pending" && !hasAction(card.targets, "terminal.activation") {
+			if state == "pending" && !hasAction(card.Targets, "terminal.activation") {
 				t.Fatal("pending activation command unreachable")
 			}
 		}

@@ -7,13 +7,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/token"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 var (
-	yamlKey     = ansi.NewStyle().ForegroundColor(lipgloss.Color(accent)).String()
-	yamlString  = ansi.NewStyle().ForegroundColor(lipgloss.Color(success)).String()
-	yamlLiteral = ansi.NewStyle().ForegroundColor(lipgloss.Color(warning)).String()
-	yamlComment = ansi.NewStyle().ForegroundColor(lipgloss.Color(muted)).String()
+	yamlKey     = ansi.NewStyle().ForegroundColor(lipgloss.Color(theme.Accent)).String()
+	yamlString  = ansi.NewStyle().ForegroundColor(lipgloss.Color(theme.Success)).String()
+	yamlLiteral = ansi.NewStyle().ForegroundColor(lipgloss.Color(theme.Warning)).String()
+	yamlComment = ansi.NewStyle().ForegroundColor(lipgloss.Color(theme.Muted)).String()
 )
 
 func yamlTokenStyle(t *token.Token) string {

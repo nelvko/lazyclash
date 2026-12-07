@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
@@ -50,7 +51,7 @@ func TestOverviewStoppedTrafficCard(t *testing.T) {
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					o.TrafficHistory = tc.history
-					rows := overviewTrafficCard(o, size.width).lines
+					rows := overviewTrafficCard(o, size.width).Lines
 					if len(rows) != size.plotHeight+9 {
 						t.Fatalf("stopped card height = %d, want %d", len(rows), size.plotHeight+9)
 					}
@@ -90,7 +91,7 @@ func TestOverviewTrafficCardsDistinguishWaitingIdleAndFailure(t *testing.T) {
 	check := func(want string) {
 		t.Helper()
 		for _, width := range []int{40, 100, 160} {
-			card := ansi.Strip(strings.Join(overviewTrafficCard(o, width).lines, "\n"))
+			card := ansi.Strip(strings.Join(overviewTrafficCard(o, width).Lines, "\n"))
 			if strings.Contains(card, o.Locale.T("dashboard.status.stopped")) ||
 				strings.Contains(card, waiting) != (want == waiting) || strings.Contains(card, idle) != (want == idle) ||
 				want == waiting && strings.Contains(card, o.Locale.T("runtime.status.partial")) {
@@ -123,7 +124,7 @@ func TestOverviewTrafficSummaryRejectsStaleValuesForEachFailedSource(t *testing.
 				runtime.MemoryError = "fixture memory source interrupted"
 			}
 			o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}, Runtime: runtime, RuntimeReceived: true, Height: 45}
-			plain := ansi.Strip(strings.Join(overviewTrafficCard(o, 100).lines, "\n"))
+			plain := ansi.Strip(strings.Join(overviewTrafficCard(o, 100).Lines, "\n"))
 			for _, value := range []string{"7.0 KiB/s", "11.0 KiB/s", "3.0 MiB", "5.0 MiB"} {
 				if strings.Contains(plain, value) != (source != "traffic") {
 					t.Fatalf("%s availability did not control %q:\n%s", source, value, plain)
@@ -146,7 +147,7 @@ func TestOverviewTrafficSummaryKeepsRunningUnavailableMetricsUnknown(t *testing.
 	runtime := liveRuntime()
 	runtime.State, runtime.Error = "unavailable", "fixture ownership observation unavailable"
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}, Runtime: runtime, RuntimeReceived: true, Height: 45}
-	plain := ansi.Strip(strings.Join(overviewTrafficCard(o, 100).lines, "\n"))
+	plain := ansi.Strip(strings.Join(overviewTrafficCard(o, 100).Lines, "\n"))
 	for _, key := range []string{"dashboard.overview.upload", "dashboard.overview.download", "dashboard.field.connections", "dashboard.field.coreMemory", "dashboard.overview.totalUpload", "dashboard.overview.totalDownload"} {
 		label := o.Locale.T(key)
 		if !strings.Contains(plain, label) {
@@ -171,7 +172,7 @@ func TestOverviewTrafficGroupsReadingsBelowFullWidthChart(t *testing.T) {
 				runtime.Connections.Connections = make([]controller.Connection, 37)
 				o := dashboardOptions{Locale: i18n.New(language), Height: size[1], Runtime: runtime, RuntimeReceived: true, TrafficNow: trafficChartTestNow()}
 				o.TrafficHistory = []trafficPoint{{At: o.TrafficNow, Up: runtime.Traffic.Up, Down: runtime.Traffic.Down, Valid: true}}
-				plain := ansi.Strip(strings.Join(overviewTrafficCard(o, size[0]).lines, "\n"))
+				plain := ansi.Strip(strings.Join(overviewTrafficCard(o, size[0]).Lines, "\n"))
 				rows := strings.Split(plain, "\n")
 				at := func(label string) (x, y int) {
 					t.Helper()
@@ -266,13 +267,13 @@ func TestOverviewTrafficKeepsMetricUnitsTogether(t *testing.T) {
 			runtime.Memory = &memory
 			o := dashboardOptions{Locale: i18n.New(language), Snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}, Runtime: runtime, RuntimeReceived: true, Height: 24}
 			card := overviewTrafficCard(o, width)
-			plain := ansi.Strip(strings.Join(card.lines, "\n"))
+			plain := ansi.Strip(strings.Join(card.Lines, "\n"))
 			for _, metric := range []string{formatBytes(runtime.Traffic.Up) + "/s", formatBytes(runtime.Traffic.Down) + "/s", formatBytes(runtime.Traffic.UpTotal), formatBytes(runtime.Traffic.DownTotal), formatBytes(int64(memory))} {
 				if !strings.Contains(plain, metric) {
 					t.Fatalf("%s width %d split metric %q:\n%s", language, width, metric, plain)
 				}
 			}
-			assertCanvas(t, strings.Join(card.lines, "\n"), width, len(card.lines))
+			assertCanvas(t, strings.Join(card.Lines, "\n"), width, len(card.Lines))
 		}
 	}
 }

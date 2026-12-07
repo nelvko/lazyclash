@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -153,16 +154,16 @@ func TestOverviewControlStatesRemainExplicit(t *testing.T) {
 	}}
 	o.Snapshot.TerminalProxy.State = "off"
 	block := overviewNetworkCard(o, 56)
-	plain := ansi.Strip(strings.Join(block.lines, "\n"))
-	if hasAction(block.targets, "tun.toggle") || !strings.Contains(plain, "System only") || strings.Contains(plain, "Unsupported") || strings.Contains(plain, "System proxy") || !hasAction(block.targets, "network.configure") {
+	plain := ansi.Strip(strings.Join(block.Lines, "\n"))
+	if hasAction(block.Targets, "tun.toggle") || !strings.Contains(plain, "System only") || strings.Contains(plain, "Unsupported") || strings.Contains(plain, "System proxy") || !hasAction(block.Targets, "network.configure") {
 		t.Fatal("network card must show only available capabilities and one settings entry")
 	}
 	o.Busy = true
 	core := overviewCoreCard(o, 56)
-	if hasAction(core.targets, "core.toggle") {
+	if hasAction(core.Targets, "core.toggle") {
 		t.Fatal("busy core exposed its status switch as actionable")
 	}
-	if block := overviewModeCard(o, 56); len(block.targets) != 0 {
+	if block := overviewModeCard(o, 56); len(block.Targets) != 0 {
 		t.Fatal("busy mode control retained an actionable target")
 	}
 }

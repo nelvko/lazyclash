@@ -7,6 +7,9 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type trafficChartCell struct{ up, down uint8 }
@@ -160,12 +163,12 @@ func trafficChartRows(o dashboardOptions, g trafficChartGeometry, cells []traffi
 	for row := range g.height {
 		var line strings.Builder
 		if g.axis > 0 {
-			line.WriteString(themed(strings.Repeat(" ", g.axis-1-ansi.StringWidth(labels[row]))+labels[row]+" ", muted, panel, o.Dim))
+			line.WriteString(theme.Render(strings.Repeat(" ", g.axis-1-ansi.StringWidth(labels[row]))+labels[row]+" ", theme.Muted, theme.Panel, o.Dim))
 		}
 		color, run := "", strings.Builder{}
 		flush := func() {
 			if run.Len() > 0 {
-				line.WriteString(themed(run.String(), color, panel, o.Dim))
+				line.WriteString(theme.Render(run.String(), color, theme.Panel, o.Dim))
 				run.Reset()
 			}
 		}
@@ -178,7 +181,7 @@ func trafficChartRows(o dashboardOptions, g trafficChartGeometry, cells []traffi
 		}
 		for column := range g.columns {
 			cell := cells[row*g.columns+column]
-			glyph, foreground := ' ', divider
+			glyph, foreground := ' ', theme.Divider
 			if grid[row] != 0 && column%gridStep == 0 {
 				glyph = rune(0x2800 + int(grid[row]))
 			}
@@ -186,9 +189,9 @@ func trafficChartRows(o dashboardOptions, g trafficChartGeometry, cells []traffi
 				hasCurve = true
 				glyph = rune(0x2800 + int(mask))
 				// A Braille glyph has one foreground. Count each direction's dots independently.
-				foreground = trafficUploadColor
+				foreground = theme.TrafficUploadColor
 				if bits.OnesCount8(cell.down) > bits.OnesCount8(cell.up) {
-					foreground = trafficDownloadColor
+					foreground = theme.TrafficDownloadColor
 				}
 			}
 			if foreground != color {
@@ -205,7 +208,7 @@ func trafficChartRows(o dashboardOptions, g trafficChartGeometry, cells []traffi
 		label := trafficChartEmptyLabel(o, g)
 		if width := ansi.StringWidth(label); width > 0 && width <= g.columns {
 			left := g.axis + (g.columns-width)/2
-			rows[row] = themed(cellPad(strings.Repeat(" ", left)+label, g.axis+g.columns), muted, panel, o.Dim)
+			rows[row] = theme.Render(layout.Pad(strings.Repeat(" ", left)+label, g.axis+g.columns), theme.Muted, theme.Panel, o.Dim)
 		}
 	}
 	nowLabel := o.Locale.T("dashboard.overview.trafficNow")
@@ -213,7 +216,7 @@ func trafficChartRows(o dashboardOptions, g trafficChartGeometry, cells []traffi
 		nowLabel = "Now"
 	}
 	timeAxis := trafficChartTicks(g.columns, nowLabel, trafficChartGapColumns(g, o.TrafficHistory))
-	rows[g.height] = themed(strings.Repeat(" ", g.axis)+timeAxis, muted, panel, o.Dim)
+	rows[g.height] = theme.Render(strings.Repeat(" ", g.axis)+timeAxis, theme.Muted, theme.Panel, o.Dim)
 	return rows
 }
 

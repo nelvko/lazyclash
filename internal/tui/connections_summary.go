@@ -1,6 +1,10 @@
 package tui
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
+)
 
 // Totals belong to the observed core, independent of the active/closed tab and
 // its search. Pause keeps the same observation on screen.
@@ -14,7 +18,7 @@ func (m *Model) connectionTotals(compact bool) string {
 		download, upload = "↓ ", "↑ "
 	}
 	return strings.Join([]string{
-		themed(download, muted, bg, false) + themed(down, accent, bg, false),
-		themed(upload, muted, bg, false) + themed(up, warning, bg, false),
-	}, themed("  ", text, bg, false))
+		theme.Render(download, theme.Muted, theme.Background, false) + theme.Render(down, theme.Accent, theme.Background, false),
+		theme.Render(upload, theme.Muted, theme.Background, false) + theme.Render(up, theme.Warning, theme.Background, false),
+	}, theme.Render("  ", theme.Foreground, theme.Background, false))
 }

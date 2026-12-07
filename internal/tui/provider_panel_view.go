@@ -4,13 +4,17 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) providerSearchFieldWidth(width int) int {
 	if m.providers.received && m.providers.snapshot.State == "ready" {
-		return searchCountFieldWidth(width, len(m.providers.snapshot.Providers))
+		return components.SearchCountFieldWidth(width, len(m.providers.snapshot.Providers))
 	}
-	return min(inputFieldMaxWidth, max(1, width))
+	return min(components.MaxInputWidth, max(1, width))
 }
 
 func (m *Model) providerCount() string {
@@ -40,25 +44,25 @@ func (m *Model) providersProgress() string {
 	return strings.Join(status, " · ")
 }
 
-func (m *Model) providersToolbar(width, rows int) dashboardBlock {
+func (m *Model) providersToolbar(width, rows int) layout.Block {
 	fieldWidth := m.providerSearchFieldWidth(width)
 	b := m.searchField("providers.search", m.providerSearchPlaceholder(), m.providers.search, fieldWidth, false)
 	count, status := m.providerCount(), m.providersProgress()
-	if count != "" && !appendSearchCount(&b, width, fieldWidth, count, modalBackground) {
+	if count != "" && !components.AppendSearchCount(&b, width, fieldWidth, count, modalBackground) {
 		if status != "" {
 			count += " · " + status
 		}
 		status = count
 	}
-	b.lines = append(b.lines, themed(cellCrop(status, width), muted, modalBackground, false))
-	b.lines = b.lines[:min(rows, len(b.lines))]
-	visible := b.targets[:0]
-	for _, target := range b.targets {
-		if clipped, ok := clipRegion(target, 0, 0, width, len(b.lines)); ok {
+	b.Lines = append(b.Lines, theme.Render(layout.Crop(status, width), theme.Muted, modalBackground, false))
+	b.Lines = b.Lines[:min(rows, len(b.Lines))]
+	visible := b.Targets[:0]
+	for _, target := range b.Targets {
+		if clipped, ok := layout.Clip(target, 0, 0, width, len(b.Lines)); ok {
 			visible = append(visible, clipped)
 		}
 	}
-	b.targets = visible
+	b.Targets = visible
 	return b
 }
 
@@ -91,41 +95,41 @@ func (m *Model) providerUpdateButton(provider providerRow, width int) string {
 		return ""
 	}
 	options := dashboardButtonOptions("provider.update."+provider.Name, m.navigationOptions(), false, modalBackground)
-	options.Kind = buttonModalSecondary
+	options.Kind = components.ButtonModalSecondary
 	options.Dim, options.Disabled = false, !enabled
 	update := m.providers.updates[provider.Name]
 	options.Busy = update.state == "queued" || update.state == "updating"
-	return renderButton(label, options)
+	return components.Button(label, options)
 }
 
 func (m *Model) providerRows(provider providerRow, width int) []string {
 	id := "provider.row." + provider.Name
 	surface := modalBackground
 	if m.focus == id {
-		surface = panel
+		surface = theme.Panel
 	}
 	if m.hover == id {
-		surface = hoverBackground
+		surface = theme.HoverBackground
 	}
-	marker, nextMarker, markerColor := "  ", "  ", focus
+	marker, nextMarker, markerColor := "  ", "  ", theme.Focus
 	if m.focus == id {
-		marker, nextMarker, markerColor = "› ", "  ", focus
+		marker, nextMarker, markerColor = "› ", "  ", theme.Focus
 	}
 	button := m.providerUpdateButton(provider, width)
 	nameWidth := max(0, width-2)
 	if button != "" {
 		nameWidth = max(0, nameWidth-ansi.StringWidth(button)-1)
 	}
-	first := themed(marker, markerColor, surface, false) + themed(cellPad(clean(provider.Name), nameWidth), text, surface, false)
+	first := theme.Render(marker, markerColor, surface, false) + theme.Render(layout.Pad(layout.Clean(provider.Name), nameWidth), theme.Foreground, surface, false)
 	if button != "" {
-		first += themed(" ", text, surface, false) + button
+		first += theme.Render(" ", theme.Foreground, surface, false) + button
 	}
-	metadata := []string{clean(provider.VehicleType)}
+	metadata := []string{layout.Clean(provider.VehicleType)}
 	if provider.Behavior != "" {
-		metadata = append(metadata, clean(provider.Behavior))
+		metadata = append(metadata, layout.Clean(provider.Behavior))
 	}
 	if provider.Format != "" {
-		metadata = append(metadata, clean(provider.Format))
+		metadata = append(metadata, layout.Clean(provider.Format))
 	}
 	metadata = append(metadata, m.tr("providers.entries."+string(m.providers.kind), provider.Count))
 	second := strings.Join(metadata, " · ")
@@ -133,7 +137,7 @@ func (m *Model) providerRows(provider providerRow, width int) []string {
 	if !provider.UpdatedAt.IsZero() {
 		when = provider.UpdatedAt.Local().Format("2006-01-02 15:04:05")
 	}
-	third, color := m.tr("providers.updated_at", when), muted
+	third, color := m.tr("providers.updated_at", when), theme.Muted
 	update := m.providers.updates[provider.Name]
 	switch update.state {
 	case "queued":
@@ -142,20 +146,20 @@ func (m *Model) providerRows(provider providerRow, width int) []string {
 		third += " · " + m.tr("providers.updating")
 	case "success":
 		third += " · " + m.tr("providers.success")
-		color = success
+		color = theme.Success
 	case "failed":
 		third = m.tr("providers.failed", m.localizeError(update.err))
-		color = errorColor
+		color = theme.Error
 	default:
 		if !provider.updateable {
 			third += " · " + m.tr("providers.readonly")
 		}
 	}
-	prefix := themed(nextMarker, markerColor, surface, false)
+	prefix := theme.Render(nextMarker, markerColor, surface, false)
 	return []string{
-		themed(cellPad(first, width), text, surface, false),
-		themed(cellPad(prefix+themed(cellCrop(second, max(0, width-2)), muted, surface, false), width), text, surface, false),
-		themed(cellPad(prefix+themed(cellCrop(clean(third), max(0, width-2)), color, surface, false), width), text, surface, false),
+		theme.Render(layout.Pad(first, width), theme.Foreground, surface, false),
+		theme.Render(layout.Pad(prefix+theme.Render(layout.Crop(second, max(0, width-2)), theme.Muted, surface, false), width), theme.Foreground, surface, false),
+		theme.Render(layout.Pad(prefix+theme.Render(layout.Crop(layout.Clean(third), max(0, width-2)), color, surface, false), width), theme.Foreground, surface, false),
 	}
 }
 
@@ -163,7 +167,7 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 	p := m.providers
 	list := m.filteredProviders()
 	if len(list) == 0 {
-		o := emptyStateOptions{Title: m.tr("providers.none." + string(p.kind)), Surface: modalBackground}
+		o := components.EmptyStateOptions{Title: m.tr("providers.none." + string(p.kind)), Surface: modalBackground}
 		switch {
 		case !m.providersSupported(p.kind):
 			o.Title = m.tr("providers.unsupported")
@@ -183,7 +187,7 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 				o.Detail = m.tr("providers.unavailable")
 			}
 			o.ActionID, o.ActionLabel = "providers.reload", m.tr("providers.retry")
-			o.ActionKind = buttonModalSecondary
+			o.ActionKind = components.ButtonModalSecondary
 			o.InlineAction, o.Disabled = true, p.pending || !p.active
 		case len(p.snapshot.Providers) > 0:
 			o.Title = m.tr("providers.no_matches." + string(p.kind))
@@ -199,18 +203,18 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 			}
 		}
 		b := m.emptyState(width, height, o)
-		return ruleBodyWindow{dashboardBlock: b, total: len(b.lines), prefix: len(b.lines)}
+		return ruleBodyWindow{Block: b, total: len(b.Lines), prefix: len(b.Lines)}
 	}
-	var b dashboardBlock
+	var b layout.Block
 	add := func(value, color string) {
-		b.lines = append(b.lines, strings.Split(wrapText(themed(clean(value), color, modalBackground, false), max(1, width)), "\n")...)
+		b.Lines = append(b.Lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(value), color, modalBackground, false), max(1, width)), "\n")...)
 	}
 	if p.err != nil {
-		add(m.localizeError(p.err), errorColor)
+		add(m.localizeError(p.err), theme.Error)
 	} else if p.snapshot.Error != "" {
-		add(m.locale.Diagnostic(p.snapshot.Error, p.snapshot.Diagnostic), errorColor)
+		add(m.locale.Diagnostic(p.snapshot.Error, p.snapshot.Diagnostic), theme.Error)
 	}
-	prefix := len(b.lines)
+	prefix := len(b.Lines)
 	total := prefix + len(list)*4 - 1
 	if height < 0 {
 		start, height = 0, total
@@ -218,10 +222,10 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 		start = max(0, min(start, max(0, total-height)))
 	}
 	end := min(total, start+height)
-	leading := b.lines
-	b.lines = nil
+	leading := b.Lines
+	b.Lines = nil
 	for index := max(0, start); index < min(prefix, end); index++ {
-		b.lines = append(b.lines, leading[index])
+		b.Lines = append(b.Lines, leading[index])
 	}
 	for index, provider := range list {
 		row := prefix + index*4
@@ -230,24 +234,24 @@ func (m *Model) providersBodyWindow(width, start, height int) ruleBodyWindow {
 			// Buttons have a two-cell focus gutter and one cell of face padding
 			// on either side, in both color and plain modes. Geometry needs no ANSI.
 			buttonWidth := ansi.StringWidth(label) + 4
-			b.targets = append(b.targets, hitRegion{ID: "provider.update." + provider.Name, X: max(0, width-buttonWidth), Y: row, W: buttonWidth, H: 1})
+			b.Targets = append(b.Targets, layout.Region{ID: "provider.update." + provider.Name, X: max(0, width-buttonWidth), Y: row, W: buttonWidth, H: 1})
 		}
-		b.targets = append(b.targets, hitRegion{ID: "provider.row." + provider.Name, Y: row, W: width, H: 3})
+		b.Targets = append(b.Targets, layout.Region{ID: "provider.row." + provider.Name, Y: row, W: width, H: 3})
 		if row >= end || row+4 <= start {
 			continue
 		}
 		if row+3 > start {
 			for offset, line := range m.providerRows(provider, width) {
 				if row+offset >= start && row+offset < end {
-					b.lines = append(b.lines, line)
+					b.Lines = append(b.Lines, line)
 				}
 			}
 		}
 		if index < len(list)-1 && row+3 >= start && row+3 < end {
-			b.lines = append(b.lines, themed(strings.Repeat("─", max(0, width)), divider, modalBackground, false))
+			b.Lines = append(b.Lines, theme.Render(strings.Repeat("─", max(0, width)), theme.Divider, modalBackground, false))
 		}
 	}
-	return ruleBodyWindow{dashboardBlock: b, start: start, total: total, prefix: prefix}
+	return ruleBodyWindow{Block: b, start: start, total: total, prefix: prefix}
 }
 
 // Shared by the page header and update-all action guards.
@@ -265,7 +269,7 @@ func (m *Model) providersCanUpdateAll() bool {
 }
 
 // The provider viewport is separate from the effective-rule list underneath it.
-func (m *Model) renderProviders(base string) (string, []hitRegion) {
+func (m *Model) renderProviders(base string) (string, []layout.Region) {
 	view, hits := m.layoutProviderPanel(base)
 	p := &m.providers
 	if p.open && len(p.controls) > 0 && !p.hasControl(m.focus) {
@@ -284,7 +288,7 @@ func (m *Model) renderProviders(base string) (string, []hitRegion) {
 	return view, hits
 }
 
-func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
+func (m *Model) layoutProviderPanel(base string) (string, []layout.Region) {
 	p := &m.providers
 	w, h := m.width, m.modalHeight()
 	if m.canFloatDocument() {
@@ -293,32 +297,32 @@ func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 	surface := m.newModalSurface(w, h)
 	p.bounds = surface.bounds
 	p.controls, p.rowTargets = nil, nil
-	p.bodyBounds = hitRegion{}
+	p.bodyBounds = layout.Region{}
 	if w <= 0 || h <= 0 {
 		return surface.render(base), nil
 	}
 	inner, inset := w-2*modalBodyInset, modalBodyInset
 	bodyY, bodyH := 8, h-11
 	closeY := h - 2
-	var hits []hitRegion
+	var hits []layout.Region
 	compact := w < 24 || h < 12 || h < 15 && (p.snapshot.State != "ready" || p.err != nil || p.snapshot.Error != "")
 	if compact {
 		// Keep the body available for the status and diagnosis near the minimum size.
 		inset = min(1, (w-1)/2)
 		inner = w - 2*inset
 		bodyY, closeY = 1, h-1
-		surface.put(inset, 0, cellCrop(m.providerTitle(), inner))
+		surface.put(inset, 0, layout.Crop(m.providerTitle(), inner))
 		if h >= 5 && inner >= 10 && p.snapshot.State == "ready" && len(p.snapshot.Providers) > 0 {
-			resizeSearchInput(&p.search, searchInputWidth(inner))
+			components.ResizeInput(&p.search, components.SearchInputWidth(inner))
 			input := p.search
 			input.Placeholder = m.providerSearchPlaceholder()
-			search := renderInputField(input, inputFieldOptions{
+			search := components.InputField(input, components.InputFieldOptions{
 				ID: "providers.search", ClearID: "providers.clear", Width: inner, Surface: modalBackground,
 				Compact: true, Focused: m.focus == "providers.search", Hovered: m.hover == "providers.search",
 				ClearFocused: m.focus == "providers.clear", ClearHovered: m.hover == "providers.clear",
 			})
-			surface.put(inset, bodyY, cellCrop(search.lines[0], inner))
-			for _, target := range search.targets {
+			surface.put(inset, bodyY, layout.Crop(search.Lines[0], inner))
+			for _, target := range search.Targets {
 				target.X += inset
 				target.Y += bodyY
 				hits = append(hits, surface.screen(target))
@@ -328,20 +332,20 @@ func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 		bodyH = max(0, closeY-bodyY)
 	} else {
 		allEnabled := m.providersCanUpdateAll()
-		all := renderButton(m.tr("providers.update_all"), buttonOptions{Kind: buttonPrimary, Surface: modalBackground,
+		all := components.Button(m.tr("providers.update_all"), components.ButtonOptions{Kind: components.ButtonPrimary, Surface: modalBackground,
 			Focused: m.focus == "providers.all", Hovered: m.hover == "providers.all", Disabled: !allEnabled, Plain: m.buttonPlain()})
 		allWidth := min(inner, ansi.StringWidth(all))
-		surface.put(inset, 1, cellCrop(m.providerTitle(), max(1, inner-allWidth-2)))
-		surface.put(w-inset-allWidth, 1, cellCrop(all, allWidth))
+		surface.put(inset, 1, layout.Crop(m.providerTitle(), max(1, inner-allWidth-2)))
+		surface.put(w-inset-allWidth, 1, layout.Crop(all, allWidth))
 		if allEnabled {
-			hits = append(hits, surface.screen(hitRegion{ID: "providers.all", X: w - inset - allWidth, Y: 1, W: allWidth, H: 1}))
+			hits = append(hits, surface.screen(layout.Region{ID: "providers.all", X: w - inset - allWidth, Y: 1, W: allWidth, H: 1}))
 		}
-		resizeSearchInput(&p.search, searchInputWidth(m.providerSearchFieldWidth(inner)))
+		components.ResizeInput(&p.search, components.SearchInputWidth(m.providerSearchFieldWidth(inner)))
 		search := m.providersToolbar(inner, 4)
-		for i, line := range search.lines {
-			surface.put(inset, 3+i, cellPad(line, inner))
+		for i, line := range search.Lines {
+			surface.put(inset, 3+i, layout.Pad(line, inner))
 		}
-		for _, target := range search.targets {
+		for _, target := range search.Targets {
 			target.X += inset
 			target.Y += 3
 			hits = append(hits, surface.screen(target))
@@ -360,7 +364,7 @@ func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 			p.controls = append(p.controls, hit)
 		}
 	}
-	p.bodyBounds = surface.screen(hitRegion{X: inset, Y: bodyY, W: inner, H: bodyH})
+	p.bodyBounds = surface.screen(layout.Region{X: inset, Y: bodyY, W: inner, H: bodyH})
 	resized := p.viewport.Width() != inner || p.viewport.Height() != bodyH
 	p.viewport.SetWidth(inner)
 	p.viewport.SetHeight(bodyH)
@@ -368,8 +372,8 @@ func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 	if bodyH > 0 {
 		doc = m.providersBodyWindow(inner, 0, -1)
 	}
-	p.rowTargets = doc.targets
-	p.viewport.SetContent(strings.Join(doc.lines, "\n"))
+	p.rowTargets = doc.Targets
+	p.viewport.SetContent(strings.Join(doc.Lines, "\n"))
 	if len(m.filteredProviders()) == 0 {
 		p.viewport.GotoTop()
 	}
@@ -380,21 +384,21 @@ func (m *Model) layoutProviderPanel(base string) (string, []hitRegion) {
 		if i >= bodyH {
 			break
 		}
-		surface.put(inset, bodyY+i, cellPad(line, inner))
+		surface.put(inset, bodyY+i, layout.Pad(line, inner))
 	}
-	for _, target := range doc.targets {
+	for _, target := range doc.Targets {
 		target.X += p.bodyBounds.X
 		target.Y += p.bodyBounds.Y - p.viewport.YOffset()
 		p.controls = append(p.controls, target)
-		if clipped, ok := clipRegion(target, p.bodyBounds.X, p.bodyBounds.Y, inner, bodyH); ok {
+		if clipped, ok := layout.Clip(target, p.bodyBounds.X, p.bodyBounds.Y, inner, bodyH); ok {
 			hits = append(hits, clipped)
 		}
 	}
-	back := m.modalButton("providers.back", m.tr("providers.close"), buttonSecondary, m.focus)
+	back := m.modalButton("providers.back", m.tr("providers.close"), components.ButtonSecondary, m.focus)
 	closeHits := surface.putBlock(inset, closeY, renderFooterButtons(inner, back))
 	hits, p.controls = append(hits, closeHits...), append(p.controls, closeHits...)
 	if bodyH > 0 && p.viewport.TotalLineCount() > bodyH {
-		surface.put(w-modalPaddingX, bodyY+bodyH-1, themed("↕", info, modalBackground, false))
+		surface.put(w-modalPaddingX, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
 	}
 	return surface.render(base), hits
 }

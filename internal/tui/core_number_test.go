@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
@@ -71,7 +73,7 @@ func TestKeepAliveSwitchPreservesReadOnlyTimers(t *testing.T) {
 	m.layout()
 	timers := []struct {
 		id, seconds string
-		hit         hitRegion
+		hit         layout.Region
 	}{
 		{"settings.keepAliveIdle", "47", findTarget(t, m, "settings.keepAliveIdle")},
 		{"settings.keepAliveInterval", "9", findTarget(t, m, "settings.keepAliveInterval")},

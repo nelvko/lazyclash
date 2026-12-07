@@ -7,7 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestProxiesBodyOmitsEmptyToolbarRows(t *testing.T) {
@@ -19,7 +21,7 @@ func TestProxiesBodyOmitsEmptyToolbarRows(t *testing.T) {
 			toolbar := m.proxiesToolbar(width)
 			body, hits := m.proxiesBody(width)
 			if size[0] >= 50 {
-				if len(toolbar.lines) != 0 || len(toolbar.targets) != 0 {
+				if len(toolbar.Lines) != 0 || len(toolbar.Targets) != 0 {
 					t.Fatalf("empty toolbar occupied rows: %+v", toolbar)
 				}
 				firstGroupY := -1
@@ -32,11 +34,11 @@ func TestProxiesBodyOmitsEmptyToolbarRows(t *testing.T) {
 					t.Fatalf("first group started at row %d instead of the body top", firstGroupY)
 				}
 			} else {
-				if len(toolbar.targets) == 0 || toolbar.targets[0].Y != 0 {
-					t.Fatalf("narrow mode choices retained a leading blank row: %+v", toolbar.targets)
+				if len(toolbar.Targets) == 0 || toolbar.Targets[0].Y != 0 {
+					t.Fatalf("narrow mode choices retained a leading blank row: %+v", toolbar.Targets)
 				}
 				fixed := m.proxiesFixedToolbar(m.dashboardOptions())
-				if !strings.HasPrefix(strings.Join(fixed.lines, "\n"), strings.Join(toolbar.lines, "\n")) || hasAction(hits, "mode.rule") {
+				if !strings.HasPrefix(strings.Join(fixed.Lines, "\n"), strings.Join(toolbar.Lines, "\n")) || hasAction(hits, "mode.rule") {
 					t.Fatal("narrow modes must lead the fixed toolbar and stay outside the scrolling body")
 				}
 			}
@@ -78,7 +80,7 @@ func TestProxiesCollapseAllUsesExistingTitleRow(t *testing.T) {
 					t.Fatal("Collapse all occupied a scrolling body target")
 				}
 				for _, target := range m.targets {
-					if target.ID != action && regionsOverlap(collapse, target) {
+					if target.ID != action && layout.Overlap(collapse, target) {
 						t.Fatalf("Collapse all overlaps %s: %+v / %+v", target.ID, collapse, target)
 					}
 				}

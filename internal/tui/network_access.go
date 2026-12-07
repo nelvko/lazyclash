@@ -6,9 +6,11 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const (
@@ -106,11 +108,11 @@ func (m *Model) drawNetworkAccess(d *wizardDocument) {
 	if p.kind == "lan" {
 		m.accessControlSwitch(d, allowLANID, m.tr("settings.allowLAN"), p.access.allowLAN)
 		d.space()
-		d.label(m.tr("settings.bindAddress") + "  " + themed("bind-address", muted, modalBackground, false))
+		d.label(m.tr("settings.bindAddress") + "  " + theme.Render("bind-address", theme.Muted, modalBackground, false))
 		if !p.access.allowLAN {
-			d.line(themed(p.current.ConfiguredBindAddress(), muted, modalBackground, false))
+			d.line(theme.Render(p.current.ConfiguredBindAddress(), theme.Muted, modalBackground, false))
 			d.space()
-			d.line(themed(m.tr("access.bindReadOnly"), muted, modalBackground, false))
+			d.line(theme.Render(m.tr("access.bindReadOnly"), theme.Muted, modalBackground, false))
 			return
 		}
 		input := p.field(bindAddressID)
@@ -118,7 +120,7 @@ func (m *Model) drawNetworkAccess(d *wizardDocument) {
 		appendAccessFields(d, 0, m.accessInputBlock(bindAddressID, d.width, m.height < 22))
 		m.drawBindChoices(d)
 		if input.Err != nil {
-			d.line(themed(m.localizeError(input.Err), errorColor, modalBackground, false))
+			d.line(theme.Render(m.localizeError(input.Err), theme.Error, modalBackground, false))
 		}
 		d.space()
 		hint := "access.bindHint"
@@ -126,13 +128,13 @@ func (m *Model) drawNetworkAccess(d *wizardDocument) {
 			hint = "access.bindManualHint"
 		}
 		if address := next.ConfiguredBindAddress(); len(issues) == 0 && address != p.current.ConfiguredBindAddress() {
-			d.line(themed(m.tr("ports.bindChange", address), muted, modalBackground, false))
+			d.line(theme.Render(m.tr("ports.bindChange", address), theme.Muted, modalBackground, false))
 		} else {
-			d.line(themed(m.tr(hint), muted, modalBackground, false))
+			d.line(theme.Render(m.tr(hint), theme.Muted, modalBackground, false))
 		}
 		return
 	}
-	d.line(themed(m.tr("access.rulesHint"), muted, modalBackground, false))
+	d.line(theme.Render(m.tr("access.rulesHint"), theme.Muted, modalBackground, false))
 	compact := d.width < 40 && m.height <= 24
 	allowHeight := 3
 	if compact {
@@ -147,16 +149,16 @@ func (m *Model) drawNetworkAccess(d *wizardDocument) {
 		if !compact || field.id == deniedNetworksID {
 			d.space()
 		}
-		d.label(m.tr(accessKey(field.id)) + "  " + themed(field.key, muted, modalBackground, false))
+		d.label(m.tr(accessKey(field.id)) + "  " + theme.Render(field.key, theme.Muted, modalBackground, false))
 		err := issues[field.id]
 		m.accessTextarea(d, field.id, err != nil)
 		if err != nil {
-			d.line(themed(m.localizeError(err), errorColor, modalBackground, false))
+			d.line(theme.Render(m.localizeError(err), theme.Error, modalBackground, false))
 		} else if field.id == allowedNetworksID {
 			if strings.TrimSpace(p.textarea(field.id).Value()) == "" {
-				d.line(themed(m.tr("access.emptyAllowWarning"), warning, modalBackground, false))
+				d.line(theme.Render(m.tr("access.emptyAllowWarning"), theme.Warning, modalBackground, false))
 			} else {
-				d.line(themed(m.tr("access.defaultAllowHint"), muted, modalBackground, false))
+				d.line(theme.Render(m.tr("access.defaultAllowHint"), theme.Muted, modalBackground, false))
 			}
 		}
 		if p.focus == field.id {

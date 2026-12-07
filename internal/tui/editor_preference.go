@@ -6,6 +6,9 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type editorPreferenceSavedMsg struct {
@@ -45,43 +48,43 @@ func (m *Model) closeEditorPreference() {
 	m.input.Blur()
 }
 
-func (m *Model) renderEditorPreference(base string) (string, []hitRegion) {
+func (m *Model) renderEditorPreference(base string) (string, []layout.Region) {
 	available := m.modalHeight()
 	if m.width < 24 || available < 6 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	width := min(56, max(24, m.width-2*modalPaddingX))
 	inner := width - 2*modalPaddingX
-	message, color := m.tr("settings.editorHint"), muted
+	message, color := m.tr("settings.editorHint"), theme.Muted
 	if m.failure != "" {
-		message, color = m.failure, errorColor
+		message, color = m.failure, theme.Error
 	}
-	notes := strings.Split(wrapText(message, inner), "\n")
+	notes := strings.Split(layout.Wrap(message, inner), "\n")
 	footer := m.singleInputFooter(inner)
 	bodyY := 3
-	compact := available < bodyY+3+len(notes)+len(footer.lines)+2
+	compact := available < bodyY+3+len(notes)+len(footer.Lines)+2
 	if compact {
 		bodyY = 2
 	}
 	body := m.formInputField(inner, compact, m.hover)
-	room := available - bodyY - len(body.lines) - len(footer.lines) - 1
+	room := available - bodyY - len(body.Lines) - len(footer.Lines) - 1
 	for i, line := range notes[:min(len(notes), room)] {
 		if i == room-1 && len(notes) > room {
-			line = cellCrop(line+"…", inner)
+			line = layout.Crop(line+"…", inner)
 		}
-		body.lines = append(body.lines, themed(line, color, modalBackground, false))
+		body.Lines = append(body.Lines, theme.Render(line, color, modalBackground, false))
 	}
 	if len(notes) < room {
-		body.blank()
+		body.Blank()
 	}
-	surface := m.newModalSurface(width, bodyY+len(body.lines)+len(footer.lines)+1)
+	surface := m.newModalSurface(width, bodyY+len(body.Lines)+len(footer.Lines)+1)
 	title := lipgloss.NewStyle().Bold(true).Render(m.tr("settings.editorCommand"))
-	surface.put(modalPaddingX, 1, themed(title, pageTitleForeground, modalBackground, false))
+	surface.put(modalPaddingX, 1, theme.Render(title, theme.PageTitleForeground, modalBackground, false))
 	if !compact {
 		surface.divider(2)
 	}
 	hits := surface.putBlock(modalPaddingX, bodyY, body)
-	footerY := bodyY + len(body.lines)
+	footerY := bodyY + len(body.Lines)
 	if len(notes) < room {
 		surface.divider(footerY - 1)
 	}

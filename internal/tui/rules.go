@@ -8,9 +8,12 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // rulesSource identifies the applied configuration and the running process.
@@ -51,7 +54,7 @@ type rulesState struct {
 }
 
 func newRulesState(locale i18n.Localizer) rulesState {
-	return rulesState{search: newSearchInput(locale.T("model.rule_search"), 512, inputBackground)}
+	return rulesState{search: components.NewSearchInput(locale.T("model.rule_search"), 512, theme.InputBackground)}
 }
 
 type rulesResultMsg struct {
@@ -175,7 +178,7 @@ func (m *Model) rulesFocusValid() bool {
 		return found
 	}
 	width := dashboardBodyWidth(m.dashboardOptions())
-	targets := m.rulesBodyLeading(width, list).targets
+	targets := m.rulesBodyLeading(width, list).Targets
 	for _, target := range append(targets, m.fixedContentTargets()...) {
 		if target.ID == m.focus {
 			return true
@@ -192,7 +195,7 @@ func (m *Model) revealRule() {
 	}
 	g := dashboardGeometry(m.dashboardOptions())
 	leading := m.rulesBodyLeading(g.width, list)
-	layout := m.rulesRowLayout(g.width, len(leading.lines), list)
+	layout := m.rulesRowLayout(g.width, len(leading.Lines), list)
 	target := layout.target(list.rows[index], index)
 	target.H = min(target.H, max(1, g.height))
 	m.revealBodyTarget(target)

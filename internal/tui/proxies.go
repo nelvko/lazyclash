@@ -12,8 +12,12 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const proxyLocatePrefix = "proxies.locate."
@@ -60,7 +64,7 @@ type proxyDirectReturn struct {
 }
 
 func newProxiesState() proxiesState {
-	search := newSearchInput("", 512, inputBackground)
+	search := components.NewSearchInput("", 512, theme.InputBackground)
 	return proxiesState{search: search, expanded: make(map[string]bool), sorts: make(map[string]string), order: make(map[string][]string)}
 }
 
@@ -662,7 +666,7 @@ func (m *Model) proxyHorizontal(delta int) bool {
 		return false
 	}
 	hits := m.proxyTargets(dashboardBodyWidth(m.dashboardOptions()), true)
-	var current hitRegion
+	var current layout.Region
 	currentID := proxyCardFocus(m.focus)
 	for _, h := range hits {
 		if h.ID == currentID && strings.HasPrefix(h.ID, "node.") {
@@ -673,7 +677,7 @@ func (m *Model) proxyHorizontal(delta int) bool {
 	if current.ID == "" {
 		return false
 	}
-	var nearest hitRegion
+	var nearest layout.Region
 	seen := make(map[string]bool)
 	for _, h := range hits {
 		if !strings.HasPrefix(h.ID, "node.") || seen[h.ID] {
@@ -705,7 +709,7 @@ func (m *Model) proxyListKey(k tea.KeyPressMsg) bool {
 		return false
 	}
 	hits := m.proxyTargets(dashboardBodyWidth(m.dashboardOptions()), true)
-	var list []hitRegion
+	var list []layout.Region
 	index := -1
 	listFocus := proxyListFocus(m.focus)
 	seen := make(map[string]bool)
@@ -828,7 +832,7 @@ func (m *Model) selectProxyMember(group controller.Group, node string) tea.Cmd {
 	}
 	cmd := m.begin(m.tr("model.switching_node"), m.tr("model.node_selected"), func(ctx context.Context) error {
 		return m.backend.Select(ctx, group.Name, node)
-	}, notificationOperation{Key: notificationKey("node.select", group.Name+"\x00"+node), Context: clean(group.Name) + " / " + clean(node)})
+	}, notificationOperation{Key: notificationKey("node.select", group.Name+"\x00"+node), Context: layout.Clean(group.Name) + " / " + layout.Clean(node)})
 	m.proxies.pendingGroup, m.proxies.pendingNode = group.Name, node
 	return cmd
 }

@@ -9,15 +9,17 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestSidebarLogoGradientKeepsLetterColorsAcrossClickFrames(t *testing.T) {
-	baseline := logoText(sidebarBackground, false)
+	baseline := logoText(theme.SidebarBackground, false)
 	colors := logoForegroundCells(baseline)
 	if ansi.Strip(baseline) != "lazyClash" || len(colors) != 9 {
 		t.Fatal("gradient changed the wordmark or its width")
 	}
-	if colors[0] != logoRGB(lipgloss.Color(logoGradientStart)) || colors[len(colors)-1] != logoRGB(lipgloss.Color(logoGradientEnd)) {
+	if colors[0] != logoRGB(lipgloss.Color("#8fc9ef")) || colors[len(colors)-1] != logoRGB(lipgloss.Color("#c4a7e7")) {
 		t.Fatal("wordmark did not begin in blue and end in purple")
 	}
 	seen := map[[3]uint32]bool{}
@@ -32,11 +34,11 @@ func TestSidebarLogoGradientKeepsLetterColorsAcrossClickFrames(t *testing.T) {
 	}
 	letters := logoOuterLetterColors(colors)
 	for index := 1; index < len(logoFrames); index++ {
-		frame := logoTextFrame(index, 0, sidebarBackground, false)
+		frame := logoTextFrame(index, 0, theme.SidebarBackground, false)
 		actual := logoOuterLetterColors(logoForegroundCells(frame))
 		for letter, want := range letters {
 			if logoFrameAt(index).wake {
-				want = logoRGB(lipgloss.Color(focus))
+				want = logoRGB(lipgloss.Color(theme.Focus))
 			}
 			if actual[letter] != want {
 				t.Fatalf("click frame %d changed the color of letter %d", index, letter)
@@ -51,20 +53,20 @@ func logoOuterLetterColors(cells [][3]uint32) [][3]uint32 {
 }
 
 func TestSidebarLogoGradientIntroBrightensAndRestoresEachLetter(t *testing.T) {
-	baseline := logoOuterLetterColors(logoForegroundCells(logoText(sidebarBackground, false)))
+	baseline := logoOuterLetterColors(logoForegroundCells(logoText(theme.SidebarBackground, false)))
 	previous := baseline
-	for frame := 1; frame <= logoIntroFrames; frame++ {
-		current := logoOuterLetterColors(logoForegroundCells(logoTextFrame(0, frame, sidebarBackground, false)))
+	for frame := 1; frame <= theme.WordmarkIntroFrames; frame++ {
+		current := logoOuterLetterColors(logoForegroundCells(logoTextFrame(0, frame, theme.SidebarBackground, false)))
 		for column := range baseline {
 			brightness := func(c [3]uint32) uint32 { return c[0] + c[1] + c[2] }
 			before, after := brightness(previous[column]), brightness(current[column])
-			if frame <= logoIntroFrames/2 && after < before || frame > logoIntroFrames/2 && after > before {
+			if frame <= theme.WordmarkIntroFrames/2 && after < before || frame > theme.WordmarkIntroFrames/2 && after > before {
 				t.Fatalf("intro reversed brightness at frame %d column %d", frame, column)
 			}
-			if frame == logoIntroFrames/2 && after <= brightness(baseline[column]) {
+			if frame == theme.WordmarkIntroFrames/2 && after <= brightness(baseline[column]) {
 				t.Fatalf("intro did not brighten column %d", column)
 			}
-			if frame == logoIntroFrames && current[column] != baseline[column] {
+			if frame == theme.WordmarkIntroFrames && current[column] != baseline[column] {
 				t.Fatalf("intro did not restore column %d", column)
 			}
 		}
@@ -79,7 +81,7 @@ func TestSidebarLogoGradientRespectsTerminalColorsAndDimmedBackdrop(t *testing.T
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 		t.Run(profile.String(), func(t *testing.T) {
 			for _, dimmed := range []bool{false, true} {
-				actual := terminalTheme(logoText(sidebarBackground, dimmed), profile)
+				actual := terminalTheme(logoText(theme.SidebarBackground, dimmed), profile)
 				if ansi.Strip(actual) != "lazyClash" || ansi.StringWidth(actual) != 9 {
 					t.Fatal("terminal color conversion changed the wordmark")
 				}
@@ -94,7 +96,7 @@ func TestSidebarLogoGradientRespectsTerminalColorsAndDimmedBackdrop(t *testing.T
 				}
 				colors := logoForegroundCells(actual)
 				if dimmed {
-					want := logoRGB(terminalColor(lipgloss.Color(backdropText), profile))
+					want := logoRGB(terminalColor(lipgloss.Color(theme.BackdropText), profile))
 					for _, c := range colors {
 						if c != want {
 							t.Fatal("gradient escaped the opaque modal backdrop")

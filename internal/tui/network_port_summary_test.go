@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
@@ -21,12 +22,12 @@ func TestOnlySettingsSummarizesSavedMixedPort(t *testing.T) {
 		for _, width := range []int{40, 100} {
 			o := m.dashboardOptions()
 			o.Snapshot = m.snapshot
-			for name, render := range map[string]func(dashboardOptions, int) dashboardBlock{
+			for name, render := range map[string]func(dashboardOptions, int) cardBlock{
 				"overview": overviewNetworkCard, "settings": settingsMihomo,
 			} {
 				t.Run(fmt.Sprintf("%s/%s/%d", language, name, width), func(t *testing.T) {
 					card := render(o, width)
-					plain := ansi.Strip(strings.Join(card.lines, "\n"))
+					plain := ansi.Strip(strings.Join(card.Lines, "\n"))
 					label := "7897 ❯"
 					if name == "settings" && strings.Count(plain, label) != 1 {
 						t.Fatalf("saved mixed port must occupy one summary row: %s", plain)
@@ -36,14 +37,14 @@ func TestOnlySettingsSummarizesSavedMixedPort(t *testing.T) {
 							t.Fatalf("summary exposed a draft or credential %q: %s", hidden, plain)
 						}
 					}
-					if name == "overview" && (strings.Contains(plain, "7897") || hasAction(card.targets, "runtime-settings")) {
+					if name == "overview" && (strings.Contains(plain, "7897") || hasAction(card.Targets, "runtime-settings")) {
 						t.Fatal("overview exposed a standalone port setting")
 					}
-					if name == "settings" && (!hasAction(card.targets, "runtime-settings") || !hasAction(card.targets, "settings.externalControl") || strings.Contains(plain, "9097")) {
+					if name == "settings" && (!hasAction(card.Targets, "runtime-settings") || !hasAction(card.Targets, "settings.externalControl") || strings.Contains(plain, "9097")) {
 						t.Fatal("settings lost its dedicated modal entries or exposed the control address")
 					}
-					assertCanvas(t, strings.Join(card.lines, "\n"), width, len(card.lines))
-					assertRegions(t, card.targets, width, len(card.lines))
+					assertCanvas(t, strings.Join(card.Lines, "\n"), width, len(card.Lines))
+					assertRegions(t, card.Targets, width, len(card.Lines))
 				})
 			}
 		}
@@ -61,7 +62,7 @@ func TestProxyPortSummaryCountsEnabledListeners(t *testing.T) {
 		settings := &o.Snapshot.RuntimeSettings
 		settings.MixedPort, settings.SOCKSPort, settings.HTTPPort = tc.mixed, tc.socks, tc.http
 		card := settingsMihomo(o, 60)
-		if !strings.Contains(settingsPaintedTarget(t, strings.Join(card.lines, "\n"), card.targets, "runtime-settings"), tc.summary) {
+		if !strings.Contains(settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, "runtime-settings"), tc.summary) {
 			t.Fatalf("missing %q", tc.summary)
 		}
 	}
@@ -83,7 +84,7 @@ func TestControlSummaryUsesSavedActiveProtocolsAtEachWidth(t *testing.T) {
 	} {
 		settings.ExternalControlPaused = tc.paused
 		card := settingsMihomo(o, tc.width)
-		row := settingsPaintedTarget(t, strings.Join(card.lines, "\n"), card.targets, "settings.externalControl")
+		row := settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, "settings.externalControl")
 		if !strings.Contains(row, tc.want+" "+settingsDetailChevron) || strings.Contains(row, "panel.example") ||
 			tc.paused && strings.Contains(row, "9443") {
 			t.Fatalf("width %d, paused %t: unexpected external control summary %q", tc.width, tc.paused, row)

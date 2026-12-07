@@ -4,7 +4,11 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func overviewProfileActionLabel(s *app.Snapshot) string {
@@ -17,12 +21,12 @@ func overviewProfileActionLabel(s *app.Snapshot) string {
 	return "profiles.add_subscription"
 }
 
-func overviewProfileCard(o dashboardOptions, width int) dashboardBlock {
+func overviewProfileCard(o dashboardOptions, width int) cardBlock {
 	tr := o.Locale.T
 	s := &o.Snapshot
 	inner := overviewInnerWidth(width)
 	action := overviewControlButton{id: "card.profiles", label: tr(overviewProfileActionLabel(s)), enabled: !o.Busy}
-	face := overviewButton(o, action, buttonText)
+	face := overviewButton(o, action, components.ButtonText)
 	actionID := ""
 	if action.enabled {
 		actionID = action.id
@@ -30,12 +34,12 @@ func overviewProfileCard(o dashboardOptions, width int) dashboardBlock {
 	title := tr("dashboard.profile.title")
 	if s.Applied == "" {
 		heading := overviewTextBlock([]string{overviewHeading(o, title)}, inner)
-		var body dashboardBlock
+		var body layout.Block
 		if hasSavedProfiles(s.Profiles) {
-			body = overviewTextBlock([]string{themed(tr("dashboard.profile.unselected"), muted, panel, o.Dim)}, inner)
+			body = overviewTextBlock([]string{theme.Render(tr("dashboard.profile.unselected"), theme.Muted, theme.Panel, o.Dim)}, inner)
 		}
-		overviewControl{face: face, id: actionID}.place(&body, 0, len(body.lines), inner)
-		return overviewEmptyPanel(o, width, heading, body, len(body.lines))
+		overviewControl{face: face, id: actionID}.place(&body, 0, len(body.Lines), inner)
+		return overviewEmptyPanel(o, width, heading, body, len(body.Lines))
 	}
 
 	nameWidth := inner
@@ -43,16 +47,16 @@ func overviewProfileCard(o dashboardOptions, width int) dashboardBlock {
 	if room := inner - ansi.StringWidth(face) - 2; room >= ansi.StringWidth(title) {
 		nameWidth = room
 	}
-	name := cellCrop(clean(snapshotProfileName(*s, s.Applied, o.Locale)), nameWidth)
+	name := layout.Crop(layout.Clean(snapshotProfileName(*s, s.Applied, o.Locale)), nameWidth)
 	heading := overviewLabelSlot(o, inner, overviewHeading(o, name), face, actionID, false)
 	var lines []string
 	info := snapshotProfileDetails(s, s.Applied)
 	switch {
 	case !s.ConfigReady:
-		lines = append(lines, themed(tr("dashboard.profile.notApplied"), muted, panel, o.Dim))
+		lines = append(lines, theme.Render(tr("dashboard.profile.notApplied"), theme.Muted, theme.Panel, o.Dim))
 	case info != nil:
 		if status := profileWarning(*info, s, o.Locale); status != "" {
-			lines = append(lines, themed(status, warning, panel, o.Dim))
+			lines = append(lines, theme.Render(status, theme.Warning, theme.Panel, o.Dim))
 		}
 	}
 	content := overviewTextBlock(lines, inner)
@@ -61,9 +65,9 @@ func overviewProfileCard(o dashboardOptions, width int) dashboardBlock {
 		if now.IsZero() {
 			now = time.Now()
 		}
-		for _, row := range profileCardDetails(*info, now, o.Locale, inner, panel, overviewAddressColor, "") {
+		for _, row := range profileCardDetails(*info, now, o.Locale, inner, theme.Panel, theme.OverviewAddressColor, "") {
 			if ansi.StringWidth(row) > 0 {
-				content.lines = append(content.lines, row)
+				content.Lines = append(content.Lines, row)
 			}
 		}
 	}

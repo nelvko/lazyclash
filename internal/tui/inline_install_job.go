@@ -14,6 +14,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) startingInstalledCore() bool {
@@ -172,12 +175,12 @@ func (d *inlineInstallDocument) installHeader(w wizardState, o dashboardOptions,
 	case w.step == stepInstalling:
 		status = m.inlineInstallPhase(w)
 		if !w.cancelling {
-			status = themed("·", warning, surface, false) + " " + status
+			status = theme.Render("·", theme.Warning, surface, false) + " " + status
 		}
 	case w.step == stepResult && w.err != "":
-		status = themed("×", errorColor, surface, false) + " " + m.tr("wizard.incomplete")
+		status = theme.Render("×", theme.Error, surface, false) + " " + m.tr("wizard.incomplete")
 	}
-	d.heading(lipgloss.NewStyle().Bold(true).Render(title), themed(status, muted, surface, false), surface, w, o.Now)
+	d.heading(lipgloss.NewStyle().Bold(true).Render(title), theme.Render(status, theme.Muted, surface, false), surface, w, o.Now)
 }
 
 func (d *inlineInstallDocument) heading(title, status, surface string, w wizardState, now time.Time) {
@@ -185,9 +188,9 @@ func (d *inlineInstallDocument) heading(title, status, surface string, w wizardS
 	if status != "" {
 		left += "  " + status
 	}
-	left = themed(left, text, surface, false)
+	left = theme.Render(left, theme.Foreground, surface, false)
 	if w.step != stepInstalling && w.step != stepResult {
-		d.lines = append(d.lines, strings.Split(wrapText(left, d.width), "\n")...)
+		d.Lines = append(d.Lines, strings.Split(layout.Wrap(left, d.width), "\n")...)
 		return
 	}
 	clock := d.model.installElapsed(w, now, d.width)
@@ -196,7 +199,7 @@ func (d *inlineInstallDocument) heading(title, status, surface string, w wizardS
 	// Reserve the wrapped rows before the clock for the whole transfer. These
 	// are the longest phase, cancellation and result headings in the supported locales.
 	headings := []string{left}
-	if surface == panel {
+	if surface == theme.Panel {
 		headings = append(headings,
 			title+"  · "+d.model.stageLabel("extract"),
 			title+"  "+d.model.tr("wizard.cancelling_progress"),
@@ -205,19 +208,19 @@ func (d *inlineInstallDocument) heading(title, status, surface string, w wizardS
 	rows := 0
 	for _, heading := range headings {
 		if ansi.StringWidth(heading)+2+clockWidth > d.width {
-			rows = max(rows, 1+strings.Count(wrapText(heading, d.width), "\n"))
+			rows = max(rows, 1+strings.Count(layout.Wrap(heading, d.width), "\n"))
 		}
 	}
 	if rows > 0 {
-		lines := strings.Split(wrapText(left, d.width), "\n")
-		d.lines = append(d.lines, lines...)
+		lines := strings.Split(layout.Wrap(left, d.width), "\n")
+		d.Lines = append(d.Lines, lines...)
 		for n := len(lines); n < rows; n++ {
 			d.space()
 		}
 		left = ""
 	}
-	d.clock = inlineInstallClock{x: x, y: len(d.lines), label: clock}
-	d.lines = append(d.lines, profileCardPair(left, themed(clock, muted, surface, false), d.width))
+	d.clock = inlineInstallClock{x: x, y: len(d.Lines), label: clock}
+	d.Lines = append(d.Lines, profileCardPair(left, theme.Render(clock, theme.Muted, surface, false), d.width))
 }
 
 func (m *Model) installCancelLabel(w wizardState) string {
@@ -268,7 +271,7 @@ func (d *inlineInstallDocument) transferRows(w wizardState, now time.Time) (miss
 			summary = active
 		}
 	}
-	d.line(title+"  "+themed(summary, muted, panel, false), text)
+	d.line(title+"  "+theme.Render(summary, theme.Muted, theme.Panel, false), theme.Foreground)
 	d.space()
 	for _, file := range files {
 		d.transferRow(grid, file)
@@ -284,20 +287,20 @@ func (d *inlineInstallDocument) completedGeoFiles(w wizardState, summary string,
 	if w.details {
 		marker = "▾ "
 	}
-	label := renderButton(marker+"GeoData "+summary, buttonOptions{
-		Kind: buttonText, Surface: panel, Compact: true, Plain: m.buttonPlain(),
+	label := components.Button(marker+"GeoData "+summary, components.ButtonOptions{
+		Kind: components.ButtonText, Surface: theme.Panel, Compact: true, Plain: m.buttonPlain(),
 		Focused: m.focus == id, Hovered: m.hover == id,
 	})
-	d.targets = append(d.targets, hitRegion{ID: id, Y: len(d.lines), W: d.width, H: 1})
-	d.lines = append(d.lines, cellCrop(label, d.width))
+	d.Targets = append(d.Targets, layout.Region{ID: id, Y: len(d.Lines), W: d.width, H: 1})
+	d.Lines = append(d.Lines, layout.Crop(label, d.width))
 	if w.details {
 		width := d.width - len(installFileIndent)
 		for _, file := range files {
-			status := themed(file.state, file.stateColor, panel, false)
+			status := theme.Render(file.state, file.stateColor, theme.Panel, false)
 			if file.size != "" {
-				status = themed(file.size, muted, panel, false) + "  " + status
+				status = theme.Render(file.size, theme.Muted, theme.Panel, false) + "  " + status
 			}
-			d.fileLine(profileCardPair(file.name, status, width), width, text)
+			d.fileLine(profileCardPair(file.name, status, width), width, theme.Foreground)
 		}
 	}
 }
@@ -309,14 +312,14 @@ func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
 	switch {
 	case w.readingInstallStatus():
 		d.space()
-		d.line(strings.Repeat("─", d.width), divider)
-		d.line(m.tr("dashboard.setup.readingStatus"), muted)
+		d.line(strings.Repeat("─", d.width), theme.Divider)
+		d.line(m.tr("dashboard.setup.readingStatus"), theme.Muted)
 		return
 	case w.step == stepInstalling:
 		actions = []wizardButton{{"cancel", m.installCancelLabel(w)}}
 	case w.err != "":
 		d.space()
-		d.line(clean(w.err), warning)
+		d.line(layout.Clean(w.err), theme.Warning)
 		actions = []wizardButton{{"done", m.tr("dashboard.setup.backToInstall")}}
 		if !w.localMode {
 			actions = append(actions, wizardButton{"job-route", m.tr("dashboard.setup.changeRoute")})
@@ -326,23 +329,23 @@ func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
 		geo := w.result.GeoData
 		if geo == nil {
 			d.space()
-			d.line(m.tr("dashboard.setup.installed"), text)
+			d.line(m.tr("dashboard.setup.installed"), theme.Foreground)
 		}
 		if geo != nil && geo.Warning != "" {
 			d.space()
-			d.line(clean(m.locale.Diagnostic(geo.Warning, geo.Diagnostic)), warning)
+			d.line(layout.Clean(m.locale.Diagnostic(geo.Warning, geo.Diagnostic)), theme.Warning)
 		}
 		if missingGeo && geo != nil && (len(geo.Failed) > 0 || geo.Cancelled || geo.Warning != "") {
 			d.space()
-			d.line(m.tr("dashboard.setup.geoIncomplete"), muted)
+			d.line(m.tr("dashboard.setup.geoIncomplete"), theme.Muted)
 		}
 		if !m.snapshotReady || m.snapshotStale {
 			d.space()
-			d.line(m.tr("dashboard.setup.refreshFailed"), warning)
+			d.line(m.tr("dashboard.setup.refreshFailed"), theme.Warning)
 		}
 		if w.startError != "" {
 			d.space()
-			d.line(clean(w.startError), warning)
+			d.line(layout.Clean(w.startError), theme.Warning)
 		}
 		actions = []wizardButton{{"done", m.tr("dashboard.setup.viewOverview")}}
 		switch m.installResultAction() {
@@ -361,7 +364,7 @@ func (d *inlineInstallDocument) installJob(w wizardState, now time.Time) {
 	}
 
 	d.space()
-	d.line(strings.Repeat("─", d.width), divider)
+	d.line(strings.Repeat("─", d.width), theme.Divider)
 	d.buttonGroup(actions, true)
 }
 
@@ -418,7 +421,7 @@ func (m *Model) advanceInstallProgress(v nextProgressMsg) tea.Cmd {
 				m.focus = "content"
 			}
 		} else {
-			m.wizard.logs = append(m.wizard.logs, m.stageLabel(v.progress.Stage)+": "+clean(m.localizeDetail(v.progress.Detail)))
+			m.wizard.logs = append(m.wizard.logs, m.stageLabel(v.progress.Stage)+": "+layout.Clean(m.localizeDetail(v.progress.Detail)))
 			if len(m.wizard.logs) > 80 {
 				m.wizard.logs = m.wizard.logs[len(m.wizard.logs)-80:]
 			}

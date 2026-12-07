@@ -6,8 +6,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
@@ -45,7 +47,7 @@ func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
 
 			lines := strings.Split(m.screen, "\n")
 			var fragments strings.Builder
-			var link hitRegion
+			var link layout.Region
 			for _, target := range m.targets {
 				if target.ID == "rules.proxy.23" {
 					fragments.WriteString(ansi.Strip(ansi.Cut(lines[target.Y], target.X, target.X+target.W)))

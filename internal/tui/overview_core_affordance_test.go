@@ -9,23 +9,25 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func coreCardTarget(t *testing.T, block dashboardBlock, id string) (hitRegion, string) {
+func coreCardTarget(t *testing.T, block cardBlock, id string) (layout.Region, string) {
 	t.Helper()
-	for _, hit := range block.targets {
+	for _, hit := range block.Targets {
 		if hit.ID == id {
 			if hit.H != 1 {
 				t.Fatalf("%s should occupy a single row: %+v", id, hit)
 			}
-			return hit, ansi.Strip(ansi.Cut(block.lines[hit.Y], hit.X, hit.X+hit.W))
+			return hit, ansi.Strip(ansi.Cut(block.Lines[hit.Y], hit.X, hit.X+hit.W))
 		}
 	}
-	t.Fatalf("missing %s: %+v", id, block.targets)
-	return hitRegion{}, ""
+	t.Fatalf("missing %s: %+v", id, block.Targets)
+	return layout.Region{}, ""
 }
 
 func TestCoreCardKeepsManagementAndStatusAsSeparateTargets(t *testing.T) {
@@ -39,19 +41,19 @@ func TestCoreCardKeepsManagementAndStatusAsSeparateTargets(t *testing.T) {
 						Service: service.Status{Active: true, State: "active", PID: 42, StartedAt: now.Add(-time.Hour)},
 					}}
 					block := overviewCoreCard(o, width)
-					assertCanvas(t, strings.Join(block.lines, "\n"), width, len(block.lines))
-					assertRegions(t, block.targets, width, len(block.lines))
+					assertCanvas(t, strings.Join(block.Lines, "\n"), width, len(block.Lines))
+					assertRegions(t, block.Targets, width, len(block.Lines))
 					manage, link := coreCardTarget(t, block, "core.manage")
-					stops := block.overviewFocusRegions()
+					stops := overviewFocusRegions(block.cards, block.Targets)
 					if len(stops) != 2 {
 						t.Fatalf("expected management and status controls: %+v", stops)
 					}
 					hit := stops[1]
 					if hit.ID != "core.toggle" || strings.TrimSpace(link) != o.Locale.T("dashboard.core.manageAction") ||
 						hit.X != 2 || manage.X+manage.W != width-2 || hit.Y <= manage.Y {
-						t.Fatalf("missing left-aligned status under the management heading: %+v", block.targets)
+						t.Fatalf("missing left-aligned status under the management heading: %+v", block.Targets)
 					}
-					body := ansi.Strip(strings.Join(block.lines[hit.Y+1:], "\n"))
+					body := ansi.Strip(strings.Join(block.Lines[hit.Y+1:], "\n"))
 					if !strings.Contains(body, "Mihomo") {
 						t.Fatal("Mihomo identity missing below status")
 					}
@@ -61,7 +63,7 @@ func TestCoreCardKeepsManagementAndStatusAsSeparateTargets(t *testing.T) {
 						if plain {
 							want = "[" + want + "]"
 						}
-						if strings.TrimSpace(face) != want || !strings.Contains(block.lines[hit.Y], "01:00:00") {
+						if strings.TrimSpace(face) != want || !strings.Contains(block.Lines[hit.Y], "01:00:00") {
 							t.Fatalf("expected actionable state beside uptime: %q", face)
 						}
 					}
@@ -84,7 +86,7 @@ func TestCoreStatusOnlyOffersAnActionForConfirmedServiceStates(t *testing.T) {
 		}}
 		card := overviewCoreCard(o, 72)
 		label, _, _ := headerCoreState(o)
-		if got := hasAction(card.targets, "core.toggle"); got != tc.actionable || !strings.Contains(ansi.Strip(strings.Join(card.lines, "\n")), label) {
+		if got := hasAction(card.Targets, "core.toggle"); got != tc.actionable || !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), label) {
 			t.Fatalf("%s: action=%t, label=%q", tc.state, got, label)
 		}
 		if tc.actionable {
@@ -164,7 +166,7 @@ func TestWrappedCoreSwitchHitRegionsMatchPaintedLines(t *testing.T) {
 	defer m.stopRuntime()
 	m.noColor, m.width, m.height = true, 20, 40
 	m.layout()
-	var rows []hitRegion
+	var rows []layout.Region
 	for _, h := range m.targets {
 		if h.ID == "core.toggle" {
 			rows = append(rows, h)

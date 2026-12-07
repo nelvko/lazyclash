@@ -6,11 +6,13 @@ import (
 
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestTrafficPaletteUsesExistingTerminalColorAdaptation(t *testing.T) {
-	for _, foreground := range []string{trafficUploadColor, trafficDownloadColor} {
-		original := themed("⠿", foreground, panel, false)
+	for _, foreground := range []string{theme.TrafficUploadColor, theme.TrafficDownloadColor} {
+		original := theme.Render("⠿", foreground, theme.Panel, false)
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 			t.Run(foreground+"/"+profile.String(), func(t *testing.T) {
 				actual := terminalTheme(original, profile)

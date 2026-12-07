@@ -8,6 +8,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 type connectionSort uint8
@@ -87,9 +88,9 @@ func (s connectionSort) row(c *controller.Connection, now, closedAt time.Time, r
 	case connectionSortDestination:
 		row.text = connectionDestination(*c)
 	case connectionSortProtocol:
-		row.text = clean(c.Metadata.Network)
+		row.text = layout.Clean(c.Metadata.Network)
 	case connectionSortProcess:
-		row.text = clean(c.Metadata.Process)
+		row.text = layout.Clean(c.Metadata.Process)
 	case connectionSortChain:
 		row.text = connectionChain(*c)
 	case connectionSortRule:

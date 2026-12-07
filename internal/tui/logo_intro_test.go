@@ -12,7 +12,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func newLogoIntroModel(t *testing.T) Model {
@@ -75,15 +77,15 @@ func TestSidebarLogoIntroDelayAndNaturalCompletionDoNotReplay(t *testing.T) {
 	if cmd == nil || !m.logoIntro.waiting || m.logoIntro.frame != 0 || m.screen != before {
 		t.Fatal("intro did not schedule a static initial delay")
 	}
-	if logoIntroDelay != 200*time.Millisecond || logoIntroFrames != 20 || logoIntroInterval != 50*time.Millisecond {
-		t.Fatalf("intro delay %s, %d frames at %s; want 200ms then 20 frames at 50ms", logoIntroDelay, logoIntroFrames, logoIntroInterval)
+	if logoIntroDelay != 200*time.Millisecond || theme.WordmarkIntroFrames != 20 || logoIntroInterval != 50*time.Millisecond {
+		t.Fatalf("intro delay %s, %d frames at %s; want 200ms then 20 frames at 50ms", logoIntroDelay, theme.WordmarkIntroFrames, logoIntroInterval)
 	}
 	generation := m.logoGeneration
 	msg, ok := cmd().(logoIntroMsg)
 	if !ok || msg.generation != generation {
 		t.Fatalf("delay returned an unrelated or stale message: %#v", msg)
 	}
-	for frame := 1; frame <= logoIntroFrames; frame++ {
+	for frame := 1; frame <= theme.WordmarkIntroFrames; frame++ {
 		m, cmd = update(m, msg)
 		if m.logoIntro.waiting || m.logoIntro.frame != frame || cmd == nil || m.logoFrame != 0 {
 			t.Fatalf("intro frame %d did not advance independently: %+v", frame, m.logoIntro)
@@ -224,24 +226,24 @@ func TestSidebarLogoIntroInitialFailureDoesNotReplayAfterRefresh(t *testing.T) {
 }
 
 func TestSidebarLogoIntroBrieflyReplacesZWithSleepEmoji(t *testing.T) {
-	for _, frame := range []int{-10, -1, logoIntroFrames + 1, 100} {
+	for _, frame := range []int{-10, -1, theme.WordmarkIntroFrames + 1, 100} {
 		if got := logoIntroCenter(frame); got != "z" {
 			t.Fatalf("invalid intro frame %d center = %q, want the resting z", frame, got)
 		}
 	}
-	if logoGradientColor(0, 0) != logoGradientStart || logoGradientColor(0, logoIntroFrames) != logoGradientStart || logoGradientColor(0, logoIntroFrames/2) != "#c5efff" {
+	if theme.WordmarkColor(0, 0) != "#8fc9ef" || theme.WordmarkColor(0, theme.WordmarkIntroFrames) != "#8fc9ef" || theme.WordmarkColor(0, theme.WordmarkIntroFrames/2) != "#c5efff" {
 		t.Fatal("intro did not restore the blue gradient endpoint after its pale cyan peak")
 	}
 	brightness := func(frame int) uint32 {
-		r, g, b, _ := lipgloss.Color(logoGradientColor(0, frame)).RGBA()
+		r, g, b, _ := lipgloss.Color(theme.WordmarkColor(0, frame)).RGBA()
 		return r + g + b
 	}
-	for frame := 1; frame <= logoIntroFrames; frame++ {
+	for frame := 1; frame <= theme.WordmarkIntroFrames; frame++ {
 		previous, current := brightness(frame-1), brightness(frame)
-		if frame <= logoIntroFrames/2 && current < previous || frame > logoIntroFrames/2 && current > previous {
+		if frame <= theme.WordmarkIntroFrames/2 && current < previous || frame > theme.WordmarkIntroFrames/2 && current > previous {
 			t.Fatalf("brightness reversed direction at frame %d", frame)
 		}
-		if logoGradientColor(0, frame) != logoGradientColor(0, logoIntroFrames-frame) {
+		if theme.WordmarkColor(0, frame) != theme.WordmarkColor(0, theme.WordmarkIntroFrames-frame) {
 			t.Fatalf("intro faded out differently from its rise at frame %d", frame)
 		}
 	}
@@ -251,7 +253,7 @@ func TestSidebarLogoIntroBrieflyReplacesZWithSleepEmoji(t *testing.T) {
 		baseRows := strings.Split(baseline, "\n")
 		basePlain := strings.Split(ansi.Strip(baseline), "\n")
 		headerY := dashboardGeometry(o).headerY
-		for frame := 0; frame <= logoIntroFrames; frame++ {
+		for frame := 0; frame <= theme.WordmarkIntroFrames; frame++ {
 			o.LogoIntroFrame = frame
 			screen, hits, _ := renderDashboard(o)
 			assertCanvas(t, screen, o.Width, o.Height)
@@ -270,10 +272,10 @@ func TestSidebarLogoIntroBrieflyReplacesZWithSleepEmoji(t *testing.T) {
 					t.Fatalf("frame %d added a bubble or changed another row %d", frame, row)
 				}
 			}
-			if frame == logoIntroFrames/2 && screen == baseline {
+			if frame == theme.WordmarkIntroFrames/2 && screen == baseline {
 				t.Fatal("peak frame did not visibly change the wordmark color")
 			}
-			if (frame == 0 || frame == logoIntroFrames) && screen != baseline {
+			if (frame == 0 || frame == theme.WordmarkIntroFrames) && screen != baseline {
 				t.Fatal("intro did not restore the original sidebar styling")
 			}
 		}

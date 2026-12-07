@@ -9,6 +9,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestWizardNetworkChecksKeepIndependentSemanticStates(t *testing.T) {
@@ -20,10 +24,10 @@ func TestWizardNetworkChecksKeepIndependentSemanticStates(t *testing.T) {
 	doc, _, _ := m.wizardDocument(120)
 	screen := strings.Join(doc.lines, "\n")
 	for _, sample := range []struct{ value, color string }{
-		{"Failed", errorColor}, {"Version information unavailable", errorColor},
-		{"Passed", success}, {"Asset probe passed", success},
+		{"Failed", theme.Error}, {"Version information unavailable", theme.Error},
+		{"Passed", theme.Success}, {"Asset probe passed", theme.Success},
 	} {
-		if !strings.Contains(screen, themed(sample.value, sample.color, raised, false)) {
+		if !strings.Contains(screen, theme.Render(sample.value, sample.color, theme.Raised, false)) {
 			t.Fatalf("network result %q did not retain its semantic state", sample.value)
 		}
 	}
@@ -52,7 +56,7 @@ func TestWizardFocusAndCurrentStepRemainVisibleWithoutColor(t *testing.T) {
 func TestWizardFailureHasOnePrimaryAction(t *testing.T) {
 	m := themeSample("failure")
 	screen, _ := m.renderWizard("")
-	primary := renderButton(m.tr("wizard.overview"), buttonOptions{Kind: buttonPrimary, Surface: raised, Plain: m.buttonPlain()})
+	primary := components.Button(m.tr("wizard.overview"), components.ButtonOptions{Kind: components.ButtonPrimary, Surface: theme.Raised, Plain: m.buttonPlain()})
 	if strings.Contains(screen, primary) {
 		t.Fatal("failure page made both retry and return primary actions")
 	}
@@ -66,7 +70,7 @@ func TestWizardFooterFocusHoverAndColorFallbackKeepHitRegionsStable(t *testing.T
 			m.width, m.height = size[0], size[1]
 			m.wizard.focus, m.hover = "done", ""
 			m.layout()
-			want := map[string]hitRegion{"done": findTarget(t, m, "done"), "retry": findTarget(t, m, "retry")}
+			want := map[string]layout.Region{"done": findTarget(t, m, "done"), "retry": findTarget(t, m, "retry")}
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII} {
 				m.colorProfile = profile
 				for _, focused := range []string{"done", "retry"} {

@@ -9,7 +9,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestSearchCursorColumnUsesBubblesVisibleCells(t *testing.T) {
@@ -133,7 +136,7 @@ func TestSearchCursorHidesBehindOverlaysAndClippedFields(t *testing.T) {
 		{"unfocused", func(m *Model) { m.focus = "content" }},
 		{"covered field", func(m *Model) { m.targets = nil }},
 		{"partial field", func(m *Model) {
-			m.targets = []hitRegion{findTarget(t, *m, id)}
+			m.targets = []layout.Region{findTarget(t, *m, id)}
 			m.targets[0].H = 2
 		}},
 	} {
@@ -193,7 +196,7 @@ func TestProxySearchCursorAndClearAcrossResize(t *testing.T) {
 				clear := findTarget(t, m, "proxies.clear")
 				cursor := m.View().Cursor
 				textRow := field.Y + field.H/2
-				if field.W > inputFieldMaxWidth || field.InputWidth != searchInputWidth(field.W) || clear.Y != textRow || cursor == nil || cursor.Y != textRow || cursor.X < field.X+2 || cursor.X > field.X+2+field.InputWidth {
+				if field.W > components.MaxInputWidth || field.InputWidth != components.SearchInputWidth(field.W) || clear.Y != textRow || cursor == nil || cursor.Y != textRow || cursor.X < field.X+2 || cursor.X > field.X+2+field.InputWidth {
 					t.Fatalf("input or cursor moved out of the text row at %v: field=%+v clear=%+v cursor=%+v", size, field, clear, cursor)
 				}
 				assertSearchCursorCell(t, m, "A")

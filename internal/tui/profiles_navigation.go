@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 // openProfileLibrary takes an empty-state action directly to its next step.
@@ -90,11 +92,11 @@ func (m *Model) profileGridKey(k tea.KeyPressMsg) bool {
 	return true
 }
 
-func (m *Model) profileGridCards() []hitRegion {
-	layout := m.layoutProfiles(dashboardBodyWidth(m.dashboardOptions()))
-	cards := make([]hitRegion, len(layout.names))
+func (m *Model) profileGridCards() []layout.Region {
+	grid := m.layoutProfiles(dashboardBodyWidth(m.dashboardOptions()))
+	cards := make([]layout.Region, len(grid.names))
 	for index := range cards {
-		cards[index] = layout.card(index)
+		cards[index] = grid.card(index)
 	}
 	return cards
 }

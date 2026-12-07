@@ -11,6 +11,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // The fixture backend returns an observation after a delay. A failed operation
@@ -21,7 +25,7 @@ type switchObservation struct {
 }
 
 type switchFixture struct {
-	controls         [2]Switch
+	controls         [2]components.Switch
 	generation       [2]int
 	calls            [2]int
 	focus, stale     int
@@ -34,7 +38,7 @@ type switchFixture struct {
 
 func newSwitchFixture(english bool) switchFixture {
 	m := switchFixture{width: 80, height: 24, profile: colorprofile.TrueColor, pending: "切换中…", unknown: "状态未知"}
-	m.controls[1] = Switch{Variant: Status, On: true, OnLabel: "运行中", OffLabel: "已停止"}
+	m.controls[1] = components.Switch{Variant: components.SwitchStatus, On: true, OnLabel: "运行中", OffLabel: "已停止"}
 	if english {
 		m.controls[1].OnLabel, m.controls[1].OffLabel = "Running", "Stopped"
 		m.pending, m.unknown = "Switching…", "Unknown"
@@ -59,7 +63,7 @@ func (m *switchFixture) request(index int, desired bool) tea.Cmd {
 }
 
 func (m switchFixture) face(index int) string {
-	return m.controls[index].View(switchOptions{Surface: panel, Focused: index == m.focus, Plain: m.profile == colorprofile.ASCII})
+	return m.controls[index].View(components.SwitchOptions{Surface: theme.Panel, Focused: index == m.focus, Plain: m.profile == colorprofile.ASCII})
 }
 
 const switchFixtureFirstRow = 2
@@ -69,7 +73,7 @@ func (m switchFixture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case tea.ColorProfileMsg:
-		m.profile = themeProfile(os.Environ(), msg.Profile)
+		m.profile = theme.Profile(os.Environ(), msg.Profile)
 	case switchObservation:
 		if msg.generation != m.generation[msg.index] {
 			m.stale++
@@ -119,7 +123,7 @@ func (m switchFixture) View() tea.View {
 	lines := []string{"LazyClash / Switch", ""}
 	for index, label := range []string{"Slider", "Status"} {
 		face := m.face(index)
-		lines = append(lines, cellPad(label, max(0, m.width-ansi.StringWidth(face)))+face)
+		lines = append(lines, layout.Pad(label, max(0, m.width-ansi.StringWidth(face)))+face)
 	}
 	lines = append(lines, "",
 		fmt.Sprintf("focus=%d calls=%d,%d", m.focus, m.calls[0], m.calls[1]),
@@ -132,7 +136,7 @@ func (m switchFixture) View() tea.View {
 		if i < len(lines) {
 			line = lines[i]
 		}
-		rows[i] = themed(cellPad(line, m.width), text, bg, false)
+		rows[i] = theme.Render(layout.Pad(line, m.width), theme.Foreground, theme.Background, false)
 	}
 	view := tea.NewView(terminalTheme(strings.Join(rows, "\n"), m.profile))
 	view.AltScreen, view.MouseMode = true, tea.MouseModeAllMotion

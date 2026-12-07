@@ -10,11 +10,13 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestMarianaTerminalProfilesPreserveContentAndAttributes(t *testing.T) {
 	content := "> Install · 已选择\nFailure: proxy unavailable\nnormal text 38;2;1;2;3"
-	screen := ansi.NewStyle().Bold().ForegroundColor(lipgloss.Color(text)).BackgroundColor(lipgloss.Color(panel)).String() + content + ansi.ResetStyle
+	screen := ansi.NewStyle().Bold().ForegroundColor(lipgloss.Color(theme.Foreground)).BackgroundColor(lipgloss.Color(theme.Panel)).String() + content + ansi.ResetStyle
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI, colorprofile.ASCII, colorprofile.NoTTY} {
 		t.Run(profile.String(), func(t *testing.T) {
 			actual := terminalTheme(screen, profile)
@@ -71,7 +73,7 @@ func TestXtermColorHint(t *testing.T) {
 		{"inside screen", []string{"TERM=xterm-256color", "TERM_PROGRAM=Termius", "STY=123.session"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := terminalColorEnvironment(tc.env).Getenv("COLORTERM"); got != tc.want {
+			if got := theme.ColorEnvironment(tc.env).Getenv("COLORTERM"); got != tc.want {
 				t.Errorf("COLORTERM = %q, want %q", got, tc.want)
 			}
 		})
@@ -80,15 +82,15 @@ func TestXtermColorHint(t *testing.T) {
 
 func TestNoColorCannotBeOverriddenByCapabilityResponse(t *testing.T) {
 	for _, value := range []string{"1", "true", "yes", "false", "0", "please"} {
-		profile := themeProfile([]string{"TERM=xterm-256color", "NO_COLOR=" + value}, colorprofile.TrueColor)
+		profile := theme.Profile([]string{"TERM=xterm-256color", "NO_COLOR=" + value}, colorprofile.TrueColor)
 		if profile != colorprofile.ASCII {
 			t.Fatalf("NO_COLOR=%s did not disable color", value)
 		}
-		if terminalColor(lipgloss.Color(bg), profile) != nil {
+		if terminalColor(lipgloss.Color(theme.Background), profile) != nil {
 			t.Fatal("uncolored View still changes terminal background")
 		}
 	}
-	if themeProfile([]string{"NO_COLOR="}, colorprofile.TrueColor) != colorprofile.TrueColor {
+	if theme.Profile([]string{"NO_COLOR="}, colorprofile.TrueColor) != colorprofile.TrueColor {
 		t.Fatal("empty NO_COLOR unexpectedly disabled color")
 	}
 }
@@ -97,46 +99,46 @@ func TestMarianaTrueColorAnd256Contrast(t *testing.T) {
 	for _, pair := range []struct {
 		name, foreground, background string
 	}{
-		{"body", text, bg},
-		{"modal body", text, raised},
-		{"muted on modal", muted, raised},
-		{"selection", selectionForeground, selectionBackground},
-		{"button", primaryButtonForeground, primaryButtonBackground},
-		{"secondary button", text, buttonSecondaryBackground},
-		{"secondary button hover", text, buttonSecondaryHoverBackground},
-		{"modal secondary button hover", text, modalButtonSecondaryHoverBackground},
-		{"button hover", text, buttonHoverBackground},
-		{"button selected", text, buttonSelectedBackground},
-		{"button selected hover", text, buttonSelectedHoverBackground},
-		{"ordinary node metadata and icons", muted, gridCardBackground},
-		{"ordinary node active spinner", proxyNodeEmphasizedBlue, gridCardBackground},
-		{"selected node metadata", proxyNodeEmphasizedMeta, proxyNodeSelectedBackground},
-		{"selected node switching and active spinner", proxyNodeEmphasizedBlue, proxyNodeSelectedBackground},
-		{"selected node error", proxyNodeEmphasizedError, proxyNodeSelectedBackground},
-		{"hovered node error", proxyNodeEmphasizedError, raised},
-		{"hovered node switching and active spinner", proxyNodeEmphasizedBlue, raised},
-		{"selected node fast delay", proxyNodeEmphasizedFast, proxyNodeSelectedBackground},
-		{"selected node slow delay", proxyNodeEmphasizedSlow, proxyNodeSelectedBackground},
-		{"hovered node metadata", proxyNodeEmphasizedMeta, raised},
-		{"hovered node fast delay", proxyNodeEmphasizedFast, raised},
-		{"hovered node slow delay", proxyNodeEmphasizedSlow, raised},
-		{"hovered website slow delay", websiteSlowLatency, hoverBackground},
-		{"routing tab idle", muted, panel},
-		{"routing tab selected", accent, panel},
-		{"button primary hover", primaryButtonForeground, buttonPrimaryHoverBackground},
-		{"button danger", buttonDangerForeground, raised},
-		{"button modal danger", buttonDangerForeground, panel},
-		{"button danger hover", buttonDangerForeground, buttonDangerHoverBackground},
-		{"button danger confirm", primaryButtonForeground, errorColor},
-		{"button danger confirm hover", primaryButtonForeground, buttonDangerForeground},
-		{"error", errorColor, inputBackground},
-		{"focus", focus, raised},
-		{"accent", accent, raised},
-		{"notification body", noticeText, noticeSlate},
-		{"notification check", noticeCheck, noticeSlate},
-		{"notification warning", noticeWarning, noticeSlate},
-		{"notification failure", noticeErrorText, noticeErrorFill},
-		{"notification failure mark", noticeErrorMark, noticeErrorFill},
+		{"body", theme.Foreground, theme.Background},
+		{"modal body", theme.Foreground, theme.Raised},
+		{"muted on modal", theme.Muted, theme.Raised},
+		{"selection", theme.SelectionForeground, theme.SelectionBackground},
+		{"button", theme.PrimaryButtonForeground, theme.PrimaryButtonBackground},
+		{"secondary button", theme.Foreground, theme.ButtonSecondaryBackground},
+		{"secondary button hover", theme.Foreground, theme.ButtonSecondaryHoverBackground},
+		{"modal secondary button hover", theme.Foreground, theme.ModalButtonSecondaryHoverBackground},
+		{"button hover", theme.Foreground, theme.ButtonHoverBackground},
+		{"button selected", theme.Foreground, theme.ButtonSelectedBackground},
+		{"button selected hover", theme.Foreground, theme.ButtonSelectedHoverBackground},
+		{"ordinary node metadata and icons", theme.Muted, theme.GridCardBackground},
+		{"ordinary node active spinner", theme.ProxyNodeEmphasizedBlue, theme.GridCardBackground},
+		{"selected node metadata", theme.ProxyNodeEmphasizedMeta, theme.ProxyNodeSelectedBackground},
+		{"selected node switching and active spinner", theme.ProxyNodeEmphasizedBlue, theme.ProxyNodeSelectedBackground},
+		{"selected node error", theme.ProxyNodeEmphasizedError, theme.ProxyNodeSelectedBackground},
+		{"hovered node error", theme.ProxyNodeEmphasizedError, theme.Raised},
+		{"hovered node switching and active spinner", theme.ProxyNodeEmphasizedBlue, theme.Raised},
+		{"selected node fast delay", theme.ProxyNodeEmphasizedFast, theme.ProxyNodeSelectedBackground},
+		{"selected node slow delay", theme.ProxyNodeEmphasizedSlow, theme.ProxyNodeSelectedBackground},
+		{"hovered node metadata", theme.ProxyNodeEmphasizedMeta, theme.Raised},
+		{"hovered node fast delay", theme.ProxyNodeEmphasizedFast, theme.Raised},
+		{"hovered node slow delay", theme.ProxyNodeEmphasizedSlow, theme.Raised},
+		{"hovered website slow delay", theme.WebsiteSlowLatency, theme.HoverBackground},
+		{"routing tab idle", theme.Muted, theme.Panel},
+		{"routing tab selected", theme.Accent, theme.Panel},
+		{"button primary hover", theme.PrimaryButtonForeground, theme.ButtonPrimaryHoverBackground},
+		{"button danger", theme.ButtonDangerForeground, theme.Raised},
+		{"button modal danger", theme.ButtonDangerForeground, theme.Panel},
+		{"button danger hover", theme.ButtonDangerForeground, theme.ButtonDangerHoverBackground},
+		{"button danger confirm", theme.PrimaryButtonForeground, theme.Error},
+		{"button danger confirm hover", theme.PrimaryButtonForeground, theme.ButtonDangerForeground},
+		{"error", theme.Error, theme.InputBackground},
+		{"focus", theme.Focus, theme.Raised},
+		{"accent", theme.Accent, theme.Raised},
+		{"notification body", theme.NoticeText, theme.NoticeSlate},
+		{"notification check", theme.NoticeCheck, theme.NoticeSlate},
+		{"notification warning", theme.NoticeWarning, theme.NoticeSlate},
+		{"notification failure", theme.NoticeErrorText, theme.NoticeErrorFill},
+		{"notification failure mark", theme.NoticeErrorMark, theme.NoticeErrorFill},
 	} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(profile.String()+"/"+pair.name, func(t *testing.T) {
@@ -152,8 +154,8 @@ func TestMarianaTrueColorAnd256Contrast(t *testing.T) {
 
 func TestProxyNodeActionIconsContrastOnSelectedCards(t *testing.T) {
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
-		background := terminalColor(lipgloss.Color(proxyNodeSelectedBackground), profile)
-		for _, foreground := range []string{muted, accent} {
+		background := terminalColor(lipgloss.Color(theme.ProxyNodeSelectedBackground), profile)
+		for _, foreground := range []string{theme.Muted, theme.Accent} {
 			if ratio := terminalContrast(terminalColor(lipgloss.Color(foreground), profile), background); ratio < 3 {
 				t.Errorf("%s selected node icon %s contrast is %.2f:1, want at least 3:1", profile, foreground, ratio)
 			}
@@ -163,7 +165,7 @@ func TestProxyNodeActionIconsContrastOnSelectedCards(t *testing.T) {
 
 func TestButtonTerminalFallbacksKeepHoverAndSelectionDistinct(t *testing.T) {
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
-		colors := []string{buttonSecondaryBackground, buttonSecondaryHoverBackground, buttonSelectedBackground, buttonSelectedHoverBackground}
+		colors := []string{theme.ButtonSecondaryBackground, theme.ButtonSecondaryHoverBackground, theme.ButtonSelectedBackground, theme.ButtonSelectedHoverBackground}
 		seen := map[color.Color]bool{}
 		for _, value := range colors {
 			c := terminalColor(lipgloss.Color(value), profile)

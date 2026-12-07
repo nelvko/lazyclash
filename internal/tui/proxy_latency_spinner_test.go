@@ -6,7 +6,9 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func visibleLatencyLabel(t *testing.T, m Model, id string) string {
@@ -103,15 +105,15 @@ func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 	queuedHit := findTarget(t, m, queuedID)
 	activeHit := findTarget(t, m, "proxies.delay.0.0")
 	before := themeViewCells(m)
-	expectThemeColor(t, "queued spinner", before.CellAt(queuedHit.X, queuedHit.Y).Style.Fg, muted)
-	expectThemeColor(t, "active spinner", before.CellAt(activeHit.X, activeHit.Y).Style.Fg, proxyNodeEmphasizedBlue)
+	expectThemeColor(t, "queued spinner", before.CellAt(queuedHit.X, queuedHit.Y).Style.Fg, theme.Muted)
+	expectThemeColor(t, "active spinner", before.CellAt(activeHit.X, activeHit.Y).Style.Fg, theme.ProxyNodeEmphasizedBlue)
 	m.applyProxyDelayTarget(id, app.ProxyDelayTargetUpdate{Target: queued, State: app.ProxyDelayRunning})
 	m.layout()
 	if visibleLatencyLabel(t, m, queuedID) != first || findTarget(t, m, queuedID) != queuedHit {
 		t.Fatal("queued node did not start animating in the same cell")
 	}
 	after := themeViewCells(m)
-	expectThemeColor(t, "spinner for newly active node", after.CellAt(queuedHit.X, queuedHit.Y).Style.Fg, proxyNodeEmphasizedBlue)
+	expectThemeColor(t, "spinner for newly active node", after.CellAt(queuedHit.X, queuedHit.Y).Style.Fg, theme.ProxyNodeEmphasizedBlue)
 
 	oldTick := m.latencySpinner.Tick()
 	m, _ = update(m, key("T"))

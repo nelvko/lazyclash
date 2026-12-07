@@ -6,41 +6,43 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func TestModalFooterFitsWholeGroupOrStacksAllButtons(t *testing.T) {
 	buttons := []footerButton{
-		{"cancel", "取消", buttonOptions{Focused: true, Plain: true}},
-		{"test", "Test", buttonOptions{Disabled: true, Plain: true, Width: 8}},
-		{"save", "保存", buttonOptions{Kind: buttonPrimary, Plain: true}},
+		{"cancel", "取消", components.ButtonOptions{Focused: true, Plain: true}},
+		{"test", "Test", components.ButtonOptions{Disabled: true, Plain: true, Width: 8}},
+		{"save", "保存", components.ButtonOptions{Kind: components.ButtonPrimary, Plain: true}},
 	}
 	// Natural widths are 8, 12 (reserved label width) and 8 terminal cells.
 	for _, width := range []int{40, 28, 27, 10} {
 		block := renderFooterButtons(width, buttons...)
-		if len(block.targets) != 2 || block.targets[0].ID != "cancel" || block.targets[1].ID != "save" {
-			t.Fatalf("width %d: disabled action acquired a target: %+v", width, block.targets)
+		if len(block.Targets) != 2 || block.Targets[0].ID != "cancel" || block.Targets[1].ID != "save" {
+			t.Fatalf("width %d: disabled action acquired a target: %+v", width, block.Targets)
 		}
-		cancel, save := block.targets[0], block.targets[1]
+		cancel, save := block.Targets[0], block.Targets[1]
 		if width >= 28 {
-			if len(block.lines) != 1 || cancel.X != width-28 || save.X+save.W != width {
-				t.Fatalf("width %d: misplaced single row: %+v", width, block.targets)
+			if len(block.Lines) != 1 || cancel.X != width-28 || save.X+save.W != width {
+				t.Fatalf("width %d: misplaced single row: %+v", width, block.Targets)
 			}
 		} else {
 			w := min(12, width)
-			if len(block.lines) != 3 || cancel.Y != 0 || save.Y != 2 || cancel.X != width-w || save.X != cancel.X || cancel.W != w || save.W != w {
-				t.Fatalf("width %d: expected a right-aligned column: %+v", width, block.targets)
+			if len(block.Lines) != 3 || cancel.Y != 0 || save.Y != 2 || cancel.X != width-w || save.X != cancel.X || cancel.W != w || save.W != w {
+				t.Fatalf("width %d: expected a right-aligned column: %+v", width, block.Targets)
 			}
 		}
-		for _, line := range block.lines {
+		for _, line := range block.Lines {
 			if ansi.StringWidth(line) != width {
 				t.Fatalf("width %d: footer line uses %d cells", width, ansi.StringWidth(line))
 			}
 		}
-		for _, hit := range block.targets {
-			cellText := ansi.Strip(ansi.Cut(block.lines[hit.Y], hit.X, hit.X+hit.W))
+		for _, hit := range block.Targets {
+			cellText := ansi.Strip(ansi.Cut(block.Lines[hit.Y], hit.X, hit.X+hit.W))
 			if !strings.Contains(cellText, map[string]string{"cancel": "取消", "save": "保存"}[hit.ID]) {
 				t.Fatalf("width %d: target %s covers %q", width, hit.ID, cellText)
 			}

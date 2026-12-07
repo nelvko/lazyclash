@@ -6,8 +6,10 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func assertAuxiliaryCentered(t *testing.T, lines []string, label string, width int) int {
@@ -56,23 +58,23 @@ func TestAuxiliaryProviderEmptyStatesUseTheirContentViewport(t *testing.T) {
 				want = "providers.loading"
 			}
 			doc := m.providersBodyWindow(74, 0, -1)
-			if len(doc.lines) != 12 {
-				t.Fatalf("%s/%s used %d rows outside the provider viewport", language, kind, len(doc.lines))
+			if len(doc.Lines) != 12 {
+				t.Fatalf("%s/%s used %d rows outside the provider viewport", language, kind, len(doc.Lines))
 			}
 			label := m.tr(want)
 			if action != "" {
-				label += " " + ansi.Strip(renderButton(m.tr("providers.retry"), dashboardButtonOptions(action, m.navigationOptions(), false, modalBackground)))
+				label += " " + ansi.Strip(components.Button(m.tr("providers.retry"), dashboardButtonOptions(action, m.navigationOptions(), false, modalBackground)))
 			}
-			if row := assertAuxiliaryCentered(t, doc.lines, label, 74); row <= 0 || row >= 10 {
+			if row := assertAuxiliaryCentered(t, doc.Lines, label, 74); row <= 0 || row >= 10 {
 				t.Fatalf("%s/%s placed its title at row %d", language, kind, row)
 			}
-			if action == "" && len(doc.targets) != 0 || action != "" && (len(doc.targets) != 1 || doc.targets[0].ID != action) {
-				t.Fatalf("%s/%s showed the wrong body actions: %+v", language, kind, doc.targets)
+			if action == "" && len(doc.Targets) != 0 || action != "" && (len(doc.Targets) != 1 || doc.Targets[0].ID != action) {
+				t.Fatalf("%s/%s showed the wrong body actions: %+v", language, kind, doc.Targets)
 			}
-			if kind == "filtered" && strings.TrimSpace(ansi.Strip(strings.Join(doc.lines, "\n"))) != m.tr(want) {
+			if kind == "filtered" && strings.TrimSpace(ansi.Strip(strings.Join(doc.Lines, "\n"))) != m.tr(want) {
 				t.Fatal("filtered providers should only show the centered message in the body")
 			}
-			if kind == "failed" && !strings.Contains(ansi.Strip(strings.Join(doc.lines, "\n")), "fixture provider read failed") {
+			if kind == "failed" && !strings.Contains(ansi.Strip(strings.Join(doc.Lines, "\n")), "fixture provider read failed") {
 				t.Fatal("provider failure lost its diagnostic")
 			}
 		}

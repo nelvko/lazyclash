@@ -17,6 +17,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestInlineInstallGlobalStatusFollowsTheCommittedCore(t *testing.T) {
@@ -423,13 +425,13 @@ func TestInstallClockFitsTheCardHeading(t *testing.T) {
 			m.wizard.progress = download.Progress{Stage: "download"}
 			m.wizard.transfers.previous = time.Hour + 23*time.Minute + 45*time.Second
 			card := m.inlineInstallCard(m.navigationOptions(), tc.width)
-			line := ansi.Strip(card.lines[tc.row])
+			line := ansi.Strip(card.Lines[tc.row])
 			left, _, ok := strings.Cut(line, tc.clock)
 			if !ok || ansi.StringWidth(left+tc.clock) != tc.width-tc.inset || card.clock.y != tc.row {
-				t.Fatalf("expected %q in the upper right:\n%s", tc.clock, ansi.Strip(strings.Join(card.lines, "\n")))
+				t.Fatalf("expected %q in the upper right:\n%s", tc.clock, ansi.Strip(strings.Join(card.Lines, "\n")))
 			}
-			if !strings.Contains(ansi.Strip(strings.Join(card.lines[:tc.row+1], "")), cellCrop(m.tr("dashboard.overview.service"), tc.width)) {
-				t.Fatalf("clock displaced the heading:\n%s", ansi.Strip(strings.Join(card.lines, "\n")))
+			if !strings.Contains(ansi.Strip(strings.Join(card.Lines[:tc.row+1], "")), layout.Crop(m.tr("dashboard.overview.service"), tc.width)) {
+				t.Fatalf("clock displaced the heading:\n%s", ansi.Strip(strings.Join(card.Lines, "\n")))
 			}
 		})
 	}
@@ -450,7 +452,7 @@ func TestInlineTransferResultsKeepFileOutcomesAndFitAtEveryWidth(t *testing.T) {
 	for _, width := range []int{22, 32, 40, 64, 92, 160} {
 		d := inlineInstallDocument{model: &m, width: width}
 		d.transferRows(w, now.Add(time.Hour))
-		view := ansi.Strip(strings.Join(d.lines, "\n"))
+		view := ansi.Strip(strings.Join(d.Lines, "\n"))
 		for _, want := range append(app.DefaultGeoFiles(), "Mihomo", "40 / 80 B", "120 B", "Failed") {
 			if !strings.Contains(view, want) {
 				t.Fatalf("width %d lost %q:\n%s", width, want, view)
@@ -461,7 +463,7 @@ func TestInlineTransferResultsKeepFileOutcomesAndFitAtEveryWidth(t *testing.T) {
 			!strings.Contains(flat, m.tr("dashboard.setup.transferNotReady")) || strings.Count(view, "✓") != 2 || strings.Contains(view, "/s") || strings.Contains(view, "left") {
 			t.Fatalf("result counts or transient metrics: %s", view)
 		}
-		for _, line := range d.lines {
+		for _, line := range d.Lines {
 			if ansi.StringWidth(line) > width {
 				t.Fatalf("width %d overflow: %q", width, line)
 			}
@@ -482,7 +484,7 @@ func TestInlineTransferResultsKeepFileOutcomesAndFitAtEveryWidth(t *testing.T) {
 	w.localMode, w.err = true, ""
 	d := inlineInstallDocument{model: &m, width: 64}
 	d.transferRows(w, now)
-	local := ansi.Strip(strings.Join(d.lines, "\n"))
+	local := ansi.Strip(strings.Join(d.Lines, "\n"))
 	if strings.Contains(local, "GeoSite") || strings.Contains(local, " B") || !strings.Contains(local, "Verify Mihomo") || !strings.Contains(local, "✓") {
 		t.Fatalf("local verification: %s", local)
 	}
@@ -531,7 +533,7 @@ func TestInstallMetersFollowReferenceGrid(t *testing.T) {
 			m.noColor, m.colorProfile = false, colorprofile.TrueColor
 			d := inlineInstallDocument{model: &m, width: width}
 			d.transferRows(w, now)
-			raw := strings.Join(d.lines, "\n")
+			raw := strings.Join(d.Lines, "\n")
 			lines := strings.Split(ansi.Strip(raw), "\n")
 			findLine := func(text string) int {
 				t.Helper()
@@ -571,21 +573,21 @@ func TestInstallMetersFollowReferenceGrid(t *testing.T) {
 					t.Fatalf("stacked progress should use the indented file width:\n%s", ansi.Strip(raw))
 				}
 			}
-			for _, color := range []string{info, divider} {
+			for _, color := range []string{theme.Info, theme.Divider} {
 				cell := lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Render("▂")
 				open, _, _ := strings.Cut(cell, "▂")
-				if open == "" || !strings.Contains(d.lines[meterRow], open+"▂") {
-					t.Fatalf("missing meter color %s: %q", color, d.lines[meterRow])
+				if open == "" || !strings.Contains(d.Lines[meterRow], open+"▂") {
+					t.Fatalf("missing meter color %s: %q", color, d.Lines[meterRow])
 				}
 			}
 			if width == 32 {
 				m.noColor = true
 				d = inlineInstallDocument{model: &m, width: width}
 				d.transferRows(w, now.Add(stalledTransfer))
-				meter := strings.TrimSpace(ansi.Strip(d.lines[meterRow]))
+				meter := strings.TrimSpace(ansi.Strip(d.Lines[meterRow]))
 				if strings.Count(meter, "━") != 8 || strings.Count(meter, "─") != 22 ||
-					!strings.HasPrefix(ansi.Strip(d.lines[speed]), "  已 10 秒未收到数据") {
-					t.Fatalf("monochrome or stalled rendering:\n%s", ansi.Strip(strings.Join(d.lines, "\n")))
+					!strings.HasPrefix(ansi.Strip(d.Lines[speed]), "  已 10 秒未收到数据") {
+					t.Fatalf("monochrome or stalled rendering:\n%s", ansi.Strip(strings.Join(d.Lines, "\n")))
 				}
 			}
 		})
@@ -618,7 +620,7 @@ func TestInstallMetersStayInPlaceAcrossStagesAndTransferUpdates(t *testing.T) {
 						t.Fatalf("at %s: clock moved from row %d to %d", m.wizard.progress.Stage, clockRow, card.clock.y)
 					}
 					var tracks []track
-					for y, line := range card.lines {
+					for y, line := range card.Lines {
 						line = ansi.Strip(line)
 						if left, _, found := strings.Cut(line, "▂"); found {
 							tracks = append(tracks, track{ansi.StringWidth(left), y, strings.Count(line, "▂")})

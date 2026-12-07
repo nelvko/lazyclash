@@ -4,11 +4,13 @@ import (
 	"os"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func (m *Model) tr(id string, args ...any) string    { return m.locale.T(id, args...) }
-func (m *Model) localizeError(err error) string      { return clean(m.locale.Error(err)) }
+func (m *Model) localizeError(err error) string      { return layout.Clean(m.locale.Error(err)) }
 func (m *Model) localizeDetail(detail string) string { return m.locale.Detail(detail) }
 
 func (m *Model) changeLanguage(language string) tea.Cmd {

@@ -17,6 +17,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T) {
@@ -35,7 +37,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 		"ip.refresh":  "dashboard.overview.ipInfo",
 		"website.all": "dashboard.website.title", "website.add": "dashboard.website.title",
 	}
-	renders := map[string]func(dashboardOptions, int) dashboardBlock{
+	renders := map[string]func(dashboardOptions, int) cardBlock{
 		"dashboard.control.core": overviewCoreCard, "dashboard.traffic.title": overviewTrafficCard,
 		"dashboard.control.routingMode": overviewModeCard, "dashboard.profile.title": overviewProfileCard,
 		"dashboard.overview.network": overviewNetworkCard, "dashboard.website.title": overviewWebsiteCard,
@@ -47,10 +49,10 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 				t.Run(fmt.Sprintf("%s/%dx%d", language, width, height), func(t *testing.T) {
 					o := dashboardOptions{websites: app.DefaultWebsites(), Locale: i18n.New(language), Snapshot: snapshot, Runtime: liveRuntime(), RuntimeReceived: true, Height: height}
 					body := overviewLayout(o, width)
-					assertCanvas(t, strings.Join(body.lines, "\n"), width, len(body.lines))
-					assertRegions(t, body.targets, width, len(body.lines))
-					assertRegions(t, body.cards, width, len(body.lines))
-					cards := make(map[string]hitRegion)
+					assertCanvas(t, strings.Join(body.Lines, "\n"), width, len(body.Lines))
+					assertRegions(t, body.Targets, width, len(body.Lines))
+					assertRegions(t, body.cards, width, len(body.Lines))
+					cards := make(map[string]layout.Region)
 					for index, card := range body.cards {
 						if _, found := cards[card.ID]; found {
 							t.Fatalf("duplicate card %s", card.ID)
@@ -58,16 +60,16 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 						cards[card.ID] = card
 						render := renders[strings.TrimPrefix(card.ID, "overview.card.")]
 						fixedHeight := width >= 90 && index >= 2 && index <= 5
-						if render == nil || !fixedHeight && card.H < len(render(o, card.W).lines) {
+						if render == nil || !fixedHeight && card.H < len(render(o, card.W).Lines) {
 							t.Fatalf("card %s clipped its required contents", card.ID)
 						}
 						for _, other := range body.cards[index+1:] {
-							if regionsOverlap(card, other) {
+							if layout.Overlap(card, other) {
 								t.Fatalf("card frames overlap: %+v / %+v", card, other)
 							}
 						}
 						for row := 0; row < card.H; row++ {
-							cells := ansi.Strip(ansi.Cut(body.lines[card.Y+row], card.X, card.X+card.W))
+							cells := ansi.Strip(ansi.Cut(body.Lines[card.Y+row], card.X, card.X+card.W))
 							if !strings.HasPrefix(cells, " ") || !strings.HasSuffix(cells, " ") || (row == 0 || row == card.H-1) && strings.TrimSpace(cells) != "" {
 								t.Fatalf("normal card perimeter is not blank: %+v row %d / %q", card, row, cells)
 							}
@@ -80,21 +82,21 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 						y := 0
 						for first := 0; first < 6; first += 2 {
 							left, right := body.cards[first], body.cards[first+1]
-							wantHeight := max(len(renders[strings.TrimPrefix(left.ID, "overview.card.")](o, left.W).lines),
-								len(renders[strings.TrimPrefix(right.ID, "overview.card.")](o, right.W).lines))
+							wantHeight := max(len(renders[strings.TrimPrefix(left.ID, "overview.card.")](o, left.W).Lines),
+								len(renders[strings.TrimPrefix(right.ID, "overview.card.")](o, right.W).Lines))
 							if first == 2 || first == 4 {
 								wantHeight = 9
 							}
 							if left.X != 0 || right.X != left.W+2 || width-left.W-right.W-2 != width%2 || left.W != right.W || left.H != right.H || left.H != wantHeight || left.Y != y || right.Y != y {
 								t.Fatalf("paired cards lost equal dimensions or aligned edges: %+v / %+v at y=%d", left, right, y)
 							}
-							if y > 0 && body.lines[y-1] != "" {
+							if y > 0 && body.Lines[y-1] != "" {
 								t.Fatal("paired cards lost their full-width page gutter")
 							}
 							y += max(left.H, right.H) + 1
 						}
 						traffic := cards["overview.card.dashboard.traffic.title"]
-						if traffic.X != 0 || traffic.W != width || traffic.Y != y || traffic.Y+traffic.H != len(body.lines) {
+						if traffic.X != 0 || traffic.W != width || traffic.Y != y || traffic.Y+traffic.H != len(body.Lines) {
 							t.Fatalf("full-width traffic card lost its row: %+v at y=%d", traffic, y)
 						}
 					} else {
@@ -103,7 +105,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 							if card.X != 0 || card.W != width || card.Y != y {
 								t.Fatalf("compact layout lost content order or natural spacing: %+v at y=%d", card, y)
 							}
-							if y > 0 && body.lines[y-1] != "" {
+							if y > 0 && body.Lines[y-1] != "" {
 								t.Fatal("stacked cards lost their page gutter")
 							}
 							y += card.H + 1
@@ -120,16 +122,16 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 					}
 					for id, owner := range owners {
 						found := false
-						for _, target := range body.targets {
+						for _, target := range body.Targets {
 							if target.ID != id {
 								continue
 							}
 							found = true
 							card := cards["overview.card."+owner]
-							if clipped, ok := clipRegion(target, card.X, card.Y, card.W, card.H); !ok || clipped != target {
+							if clipped, ok := layout.Clip(target, card.X, card.Y, card.W, card.H); !ok || clipped != target {
 								t.Fatalf("action %s left its semantic card: %+v / %+v", id, target, card)
 							}
-							if strings.TrimSpace(ansi.Strip(ansi.Cut(body.lines[target.Y], target.X, target.X+target.W))) == "" {
+							if strings.TrimSpace(ansi.Strip(ansi.Cut(body.Lines[target.Y], target.X, target.X+target.W))) == "" {
 								t.Fatalf("action %s has no rendered label", id)
 							}
 						}
@@ -150,7 +152,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 	}}
 	base.Snapshot.TerminalProxy.State = "on"
 	shortIP := netprobe.IPInfo{IP: "192.0.2.1", Country: "Japan", City: "Tokyo", ISP: "Example", ASN: "AS64500"}
-	checkRows := func(t *testing.T, o dashboardOptions, width int) dashboardBlock {
+	checkRows := func(t *testing.T, o dashboardOptions, width int) cardBlock {
 		t.Helper()
 		layout := overviewLayout(o, width)
 		if len(layout.cards) != 7 {
@@ -168,7 +170,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 		checkRows(t, o, width)
 		o.ipInfo.info = shortIP
 		layout := checkRows(t, o, width)
-		if hasAction(layout.targets, "route.page") || hasAction(layout.targets, "ip.page") {
+		if hasAction(layout.Targets, "route.page") || hasAction(layout.Targets, "ip.page") {
 			t.Fatal("short routing and IP details should fit on one page")
 		}
 	}
@@ -181,10 +183,10 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 		o.Snapshot.TerminalProxy.ActivationCommand = "source shell-hook"
 		layout := checkRows(t, o, 90)
 		card := layout.cards[2]
-		activation := findTarget(t, Model{targets: layout.targets}, "terminal.activation")
+		activation := findTarget(t, Model{targets: layout.Targets}, "terminal.activation")
 		label := o.Locale.T("dashboard.network.activationCommand")
 		if activation.Y <= card.Y || activation.Y >= card.Y+card.H-1 ||
-			!strings.Contains(ansi.Strip(ansi.Cut(layout.lines[activation.Y], activation.X, activation.X+activation.W)), label) {
+			!strings.Contains(ansi.Strip(ansi.Cut(layout.Lines[activation.Y], activation.X, activation.X+activation.W)), label) {
 			t.Fatalf("activation command left its visible target: %+v", activation)
 		}
 	})
@@ -203,10 +205,10 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 				Country: "United Kingdom", Region: "Northern Ireland", City: "Belfast",
 				ISP: strings.Repeat("Example Network ", 5), ASN: "AS64500"}
 			layout := checkRows(t, o, 90)
-			if layout.cards[6].Y != trafficY || !hasAction(layout.targets, overviewRouteGroupTarget) {
+			if layout.cards[6].Y != trafficY || !hasAction(layout.Targets, overviewRouteGroupTarget) {
 				t.Fatal("long content moved the traffic chart or hid the route group selector")
 			}
-			for _, action := range layout.targets {
+			for _, action := range layout.Targets {
 				if strings.HasSuffix(action.ID, ".page") {
 					t.Fatalf("unexpected paging control %q", action.ID)
 				}
@@ -228,7 +230,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 			o.websites = append(o.websites, app.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://example.test/%d", i)})
 		}
 		layout = overviewLayout(o, 89)
-		if layout.cards[4].H != 9 || !hasAction(layout.targets, "website.viewAll") || hasAction(layout.targets, websiteActionID(o.websites[len(o.websites)-1])) {
+		if layout.cards[4].H != 9 || !hasAction(layout.Targets, "website.viewAll") || hasAction(layout.Targets, websiteActionID(o.websites[len(o.websites)-1])) {
 			t.Fatal("single-column overflow failed to show a two-row preview with View all")
 		}
 	})
@@ -251,7 +253,7 @@ func TestOverviewRouteAndIPFocusIndependently(t *testing.T) {
 			if card.ID == "overview.card.dashboard.overview.ipInfo" {
 				y := g.y + card.Y - m.scroll - 1
 				for x := g.x; x < g.x+g.width; x++ {
-					expectThemeColor(t, "route/IP row gap", screen.CellAt(x, y).Style.Bg, bg)
+					expectThemeColor(t, "route/IP row gap", screen.CellAt(x, y).Style.Bg, theme.Background)
 				}
 			}
 		}
@@ -278,7 +280,7 @@ func TestOverviewOutlineFollowsCardFocusWithoutMovingContents(t *testing.T) {
 				t.Helper()
 				o := m.navigationOptions()
 				current := overviewLayout(o, dashboardBodyWidth(o))
-				if !slices.Equal(baseline.cards, current.cards) || !slices.Equal(baseline.targets, current.targets) {
+				if !slices.Equal(baseline.cards, current.cards) || !slices.Equal(baseline.Targets, current.Targets) {
 					t.Fatal("card focus changed semantic card or action geometry")
 				}
 			}
@@ -354,7 +356,7 @@ func TestOverviewCoreShowsVersionDetailsOnMismatch(t *testing.T) {
 				Service: service.Status{Active: true, State: "active", PID: 456},
 				Desired: app.DesiredState{Known: true, Running: true},
 			}}
-			core := func() string { return ansi.Strip(strings.Join(overviewCoreCard(o, 100).lines, "\n")) }
+			core := func() string { return ansi.Strip(strings.Join(overviewCoreCard(o, 100).Lines, "\n")) }
 			if value := core(); strings.Contains(value, "v1.19.33") || strings.Contains(value, "456") || strings.Contains(value, locale.T("dashboard.kernel.desired", locale.T("dashboard.status.running"))) {
 				t.Fatalf("normal core card retained diagnostic fields: %s", value)
 			}
@@ -380,8 +382,8 @@ func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
 			info.Quota = &profile.Quota{TotalBytes: 100, UsedBytes: 25, ExpiresAt: expiry.Unix()}
 			for _, width := range []int{25, 56} {
 				block := overviewProfileCard(m.navigationOptions(), width)
-				card := ansi.Strip(strings.Join(block.lines, "\n"))
-				profile := ansi.Strip(strings.Join(m.profileCard(2, width).lines, "\n"))
+				card := ansi.Strip(strings.Join(block.Lines, "\n"))
+				profile := ansi.Strip(strings.Join(m.profileCard(2, width).Lines, "\n"))
 				want := []string{info.Name, m.tr("profiles.updated_days", 40), "25 B / 100 B", "━", "─"}
 				if width == 56 {
 					want = append(want, info.Description, expiry.Format(time.DateOnly))
@@ -393,15 +395,15 @@ func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
 						t.Errorf("width %d: missing shared field %q:\noverview:\n%s\nprofiles:\n%s", width, field, card, profile)
 					}
 				}
-				if !strings.HasPrefix(ansi.Strip(block.lines[1]), "  "+info.Name) || strings.Count(card, info.Name) != 1 || len(block.targets) != 1 || block.targets[0].ID != "card.profiles" {
-					t.Errorf("width %d: incorrect overview heading or navigation: %s\n%+v", width, card, block.targets)
+				if !strings.HasPrefix(ansi.Strip(block.Lines[1]), "  "+info.Name) || strings.Count(card, info.Name) != 1 || len(block.Targets) != 1 || block.Targets[0].ID != "card.profiles" {
+					t.Errorf("width %d: incorrect overview heading or navigation: %s\n%+v", width, card, block.Targets)
 				}
 				for _, hidden := range []string{info.Origin, "Everyday", "⋯", "↻", "▌"} {
 					if strings.Contains(card, hidden) {
 						t.Errorf("width %d: overview unexpectedly shows %q:\n%s", width, hidden, card)
 					}
 				}
-				for _, row := range block.lines {
+				for _, row := range block.Lines {
 					if ansi.StringWidth(row) != width {
 						t.Errorf("row does not fit width %d: %q", width, row)
 					}
@@ -409,7 +411,7 @@ func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
 			}
 
 			card := func() string {
-				return ansi.Strip(strings.Join(overviewProfileCard(m.navigationOptions(), 56).lines, "\n"))
+				return ansi.Strip(strings.Join(overviewProfileCard(m.navigationOptions(), 56).Lines, "\n"))
 			}
 			info.Quota.ExpiresAt = now.Add(-time.Hour).Unix()
 			if view := card(); !strings.Contains(view, m.tr("profiles.expired")) {
@@ -442,7 +444,7 @@ func TestOverviewSubscriptionShowsApplicationState(t *testing.T) {
 			info := &m.snapshot.ProfileDetails[1]
 			check := func(key string) {
 				t.Helper()
-				view := ansi.Strip(strings.Join(overviewProfileCard(m.navigationOptions(), 56).lines, "\n"))
+				view := ansi.Strip(strings.Join(overviewProfileCard(m.navigationOptions(), 56).Lines, "\n"))
 				if !strings.Contains(view, m.tr(key)) {
 					t.Errorf("missing status %q: %s", m.tr(key), view)
 				}
@@ -468,9 +470,9 @@ func TestOverviewNetworkMovesAddressesToDetailsAndKeepsControllerMetadataSafe(t 
 			o := dashboardOptions{Locale: locale, Snapshot: app.Snapshot{
 				Installed: true, MixedPort: 17890, Controller: "http://private-user:private-password@127.0.0.1:19090/private-path?token=private-token#private-fragment",
 			}}
-			card := func() string { return ansi.Strip(strings.Join(overviewNetworkCard(o, 100).lines, "\n")) }
+			card := func() string { return ansi.Strip(strings.Join(overviewNetworkCard(o, 100).Lines, "\n")) }
 			o.Snapshot.TerminalProxy.State = "off"
-			if value := card(); strings.Contains(value, "127.0.0.1:") || !hasAction(overviewNetworkCard(o, 100).targets, "network.configure") {
+			if value := card(); strings.Contains(value, "127.0.0.1:") || !hasAction(overviewNetworkCard(o, 100).Targets, "network.configure") {
 				t.Fatalf("network overview retained detail addresses or lost its settings entry: %s", value)
 			}
 			for _, secret := range []string{"private-user", "private-password", "private-path", "private-token", "private-fragment"} {
@@ -485,7 +487,7 @@ func TestOverviewNetworkMovesAddressesToDetailsAndKeepsControllerMetadataSafe(t 
 				}
 			}
 			o.Snapshot.Installed, o.Snapshot.MixedPort = false, 17890
-			if value := card(); strings.Contains(value, "127.0.0.1:") || len(overviewNetworkCard(o, 100).targets) != 0 {
+			if value := card(); strings.Contains(value, "127.0.0.1:") || len(overviewNetworkCard(o, 100).Targets) != 0 {
 				t.Fatal("uninstalled network card exposed stale addresses or actions")
 			}
 		})
@@ -538,7 +540,7 @@ func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
 
 				card := overviewNetworkCard(o, 100)
 				var rows []string
-				for _, line := range card.lines {
+				for _, line := range card.Lines {
 					if text := strings.TrimSpace(ansi.Strip(ansi.Cut(line, 50, 100))); text != "" {
 						rows = append(rows, text)
 					}
@@ -554,7 +556,7 @@ func TestOverviewNetworkSummarizesHostTUNWithOneStatus(t *testing.T) {
 				if tc.indicator == "○" || tc.indicator == "●" {
 					control, _ := o.overviewSwitch("tun.toggle")
 					intent, ok := control.Intent()
-					if !ok || intent == tc.policy || !hasAction(card.targets, "tun.toggle") {
+					if !ok || intent == tc.policy || !hasAction(card.Targets, "tun.toggle") {
 						t.Fatalf("cannot reverse saved TUN policy %t through its switch", tc.policy)
 					}
 				}
@@ -597,13 +599,13 @@ func TestOverviewModeUsesActualModeAndDoesNotExposeStaleNodeSelection(t *testing
 					o.Snapshot.Groups = nil
 				}
 				block := overviewModeCard(o, 72)
-				plain := ansi.Strip(strings.Join(block.lines, "\n"))
+				plain := ansi.Strip(strings.Join(block.Lines, "\n"))
 				for _, node := range []string{"proxy-node", "global-node"} {
 					if strings.Contains(plain, node) != (node == state.want) {
 						t.Fatalf("mode card exposed or hid an unrelated node %q:\n%s", node, plain)
 					}
 				}
-				if state.actual == "direct" && (!strings.Contains(plain, o.Locale.T("dashboard.overview.modeDirect")) || hasAction(block.targets, overviewRouteGroupTarget)) {
+				if state.actual == "direct" && (!strings.Contains(plain, o.Locale.T("dashboard.overview.modeDirect")) || hasAction(block.Targets, overviewRouteGroupTarget)) {
 					t.Fatal("confirmed Direct should explain that traffic connects directly and hide group selection")
 				}
 				if state.noGroups && !strings.Contains(plain, o.Locale.T("dashboard.groups.empty")) {
@@ -612,7 +614,7 @@ func TestOverviewModeUsesActualModeAndDoesNotExposeStaleNodeSelection(t *testing
 				if (state.missingGlobal || state.unreadable) && !strings.Contains(plain, o.Locale.T("dashboard.overview.selectionUnavailable")) {
 					t.Fatal("missing group selection should be reported as unavailable")
 				}
-				if state.unsupported && hasAction(block.targets, "mode.global") {
+				if state.unsupported && hasAction(block.Targets, "mode.global") {
 					t.Fatal("control availability was confused with a valid observed mode")
 				}
 			})

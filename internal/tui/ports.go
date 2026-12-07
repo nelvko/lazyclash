@@ -13,8 +13,12 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type portsState struct {
@@ -38,7 +42,7 @@ type portsState struct {
 	copyAction                      string
 	err, refreshError               string
 	viewport                        viewport.Model
-	bodyBounds                      hitRegion
+	bodyBounds                      layout.Region
 	reveal                          bool
 }
 
@@ -79,7 +83,7 @@ func newPortsState() portsState {
 	input := textinput.New()
 	input.SetVirtualCursor(false)
 	input.CharLimit = 16
-	styleInput(&input, inputBackground, false)
+	components.StyleInput(&input, theme.InputBackground, false)
 	view := viewport.New()
 	view.SoftWrap = false
 	return portsState{mixed: input, focus: "ports.mixed", viewport: view}
@@ -299,7 +303,7 @@ func (m *Model) acceptPorts(msg portsMsg) tea.Cmd {
 	p.cancelling, p.reveal = false, true
 	p.err = ""
 	if msg.err != nil {
-		p.err = clean(m.localizeError(msg.err))
+		p.err = layout.Clean(m.localizeError(msg.err))
 	}
 	if msg.hasSnapshot {
 		m.adoptSnapshot(msg.snapshot)
@@ -751,9 +755,9 @@ func (m *Model) portsMouse(event tea.MouseMsg) tea.Cmd {
 		if m.notification.covers(k.X, k.Y) {
 			return nil
 		}
-		pointer := hitRegion{X: k.X, Y: k.Y, W: 1, H: 1}
+		pointer := layout.Region{X: k.X, Y: k.Y, W: 1, H: 1}
 		vertical := k.Button == tea.MouseWheelUp || k.Button == tea.MouseWheelDown
-		if menu := &m.ports.access.bindMenu; menu.open && vertical && regionsOverlap(pointer, menu.bounds) {
+		if menu := &m.ports.access.bindMenu; menu.open && vertical && layout.Overlap(pointer, menu.bounds) {
 			menu.mouse(event)
 			m.ports.reveal = true
 			return nil
@@ -767,7 +771,7 @@ func (m *Model) portsMouse(event tea.MouseMsg) tea.Cmd {
 			continue
 		}
 		m.hover = hit.ID
-		if hit.tooltipOnly() {
+		if hit.TooltipOnly() {
 			return nil
 		}
 		if _, clicked := event.(tea.MouseClickMsg); clicked && k.Button == tea.MouseLeft {
@@ -820,7 +824,7 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 	if p.keepAlive != nil {
 		d.pair(m.tr(p.keepAlive.setting), m.keepAliveReviewValue(p.keepAlive))
 		d.space()
-		d.line(themed(m.tr("ports.restart_warning"), warning, modalBackground, false))
+		d.line(theme.Render(m.tr("ports.restart_warning"), theme.Warning, modalBackground, false))
 		buttons = append(buttons, wizardButton{"ports.apply", m.tr(p.applyLabel())})
 		return d, buttons, m.tr("ports.reviewed")
 	}
@@ -861,7 +865,7 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 	case "review":
 		subtitle = m.tr("ports.confirmSave")
 		for _, key := range p.saveWarnings {
-			d.line(themed(m.tr(key), warning, modalBackground, false))
+			d.line(theme.Render(m.tr(key), theme.Warning, modalBackground, false))
 		}
 		if !p.plan.Active {
 			d.line(m.tr("ports.stopped_boundary"))
@@ -891,7 +895,7 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 		subtitle = m.tr("ports.applying")
 		d.label(m.tr("ports.applying_title"))
 		if p.cancelling {
-			d.line(themed(m.tr("ports.restoring"), warning, modalBackground, false))
+			d.line(theme.Render(m.tr("ports.restoring"), theme.Warning, modalBackground, false))
 		} else {
 			d.line(m.spinner.View() + m.tr("ports.updating"))
 		}
@@ -900,7 +904,7 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 		subtitle = m.tr("ports.result")
 		buttons = []wizardButton{{"ports.done", m.tr("ports.done")}}
 		if p.applied {
-			d.line(themed(m.tr("ports.applied"), success, modalBackground, false))
+			d.line(theme.Render(m.tr("ports.applied"), theme.Success, modalBackground, false))
 			if !p.accessEditor() {
 				d.pair(m.tr("ports.proxy_port"), strconv.Itoa(p.result.Settings.MixedPort))
 			}
@@ -921,12 +925,12 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 				d.line(m.tr("ports.unchanged"))
 			}
 		} else {
-			d.line(themed(m.tr("ports.incomplete"), errorColor, modalBackground, false))
+			d.line(theme.Render(m.tr("ports.incomplete"), theme.Error, modalBackground, false))
 			d.line(m.tr("ports.retry_boundary"))
 			buttons = append(buttons, wizardButton{"ports.retry", m.tr("ports.retry")})
 		}
 		if p.refreshError != "" {
-			d.line(themed(p.refreshError, warning, modalBackground, false))
+			d.line(theme.Render(p.refreshError, theme.Warning, modalBackground, false))
 		}
 	case "load-error":
 		subtitle = m.tr("ports.unavailable")
@@ -934,7 +938,7 @@ func (m *Model) portsDocument(width int) (wizardDocument, []wizardButton, string
 		buttons = append(buttons, wizardButton{"ports.retry", m.tr("ports.retry")})
 	}
 	if p.cancelling && p.step != "applying" {
-		d.line(themed(m.tr("ports.cancelling"), warning, modalBackground, false))
+		d.line(theme.Render(m.tr("ports.cancelling"), theme.Warning, modalBackground, false))
 	}
 	return d, buttons, subtitle
 }
@@ -954,7 +958,7 @@ func (p *portsState) normalizeProxyZero() {
 	}
 }
 
-func (m *Model) renderPorts(base string) (string, []hitRegion) {
+func (m *Model) renderPorts(base string) (string, []layout.Region) {
 	if m.ports.copyParent != nil && !m.ports.copyTarget.current(m, m.ports.copyParent) {
 		m.ports = *m.ports.copyParent
 	}
@@ -962,8 +966,8 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	if p.step == "edit" || p.step == "review" {
 		m.invalidateStaleAccessDraft()
 	}
-	p.access.bindMenu.bounds = hitRegion{}
-	p.bodyBounds = hitRegion{}
+	p.access.bindMenu.bounds = layout.Region{}
+	p.bodyBounds = layout.Region{}
 	w, h := m.width, m.modalHeight()
 	modal := m.canFloatDocument()
 	access := p.accessEditor() || p.kind == "copyProxy" || p.keepAlive != nil
@@ -989,7 +993,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		}
 		if p.kind == "activation" {
 			command := pendingActivationCommand(m.snapshot.TerminalProxy)
-			preferredWidth = max(preferredWidth, min(80, ansi.StringWidth(clean(command))+2*modalBodyInset))
+			preferredWidth = max(preferredWidth, min(80, ansi.StringWidth(layout.Clean(command))+2*modalBodyInset))
 		}
 		w = min(preferredWidth, max(0, w-4))
 		h = m.height - 2
@@ -1008,7 +1012,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		if p.kind == "" {
 			return m.renderModalNotice(label)
 		}
-		label = cellCrop(label, max(1, m.width-2))
+		label = layout.Crop(label, max(1, m.width-2))
 		surface := m.newModalSurface(ansi.StringWidth(label), 1)
 		surface.put(0, 0, label)
 		return surface.render(base), nil
@@ -1034,7 +1038,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		// The input frame follows its nested clear and picker targets for mouse
 		// hit testing. Keyboard traversal follows their positions on screen.
 		keyboardTargets = slices.Clone(doc.targets)
-		slices.SortStableFunc(keyboardTargets, func(a, b hitRegion) int {
+		slices.SortStableFunc(keyboardTargets, func(a, b layout.Region) int {
 			if a.Y != b.Y {
 				return a.Y - b.Y
 			}
@@ -1042,7 +1046,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		})
 	}
 	for _, hit := range keyboardTargets {
-		if !hit.tooltipOnly() && !strings.HasPrefix(hit.ID, bindOptionPrefix) {
+		if !hit.TooltipOnly() && !strings.HasPrefix(hit.ID, bindOptionPrefix) {
 			p.controls = append(p.controls, hit.ID)
 		}
 	}
@@ -1050,21 +1054,21 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	for _, button := range buttons {
 		blocked := m.busy && button.ID != "ports.cancel" || p.cancelling && button.ID == "ports.cancel" || doc.disabled != nil && doc.disabled(button.ID)
 		primary := button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "tun.save" || button.ID == "ports.save" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
-		kind := buttonSecondary
+		kind := components.ButtonSecondary
 		if button.ID == "ports.apply" {
-			kind = buttonDangerConfirm
+			kind = components.ButtonDangerConfirm
 		} else if primary {
-			kind = buttonPrimary
+			kind = components.ButtonPrimary
 		} else if strings.HasPrefix(button.ID, "terminal.copy") || button.ID == "ports.rulesReset" {
-			kind = buttonText
+			kind = components.ButtonText
 		}
-		actions = append(actions, modalFooterButton(button.ID, button.Label, buttonOptions{Kind: kind,
+		actions = append(actions, modalFooterButton(button.ID, button.Label, components.ButtonOptions{Kind: kind,
 			Compact: p.kind == "rules" && inner < 40,
 			Focused: p.focus == button.ID, Hovered: !access && m.hover == button.ID,
 			Disabled: blocked && !m.busy, Busy: blocked && m.busy, Plain: m.buttonPlain()}))
 	}
 	footer := renderFooterButtons(inner, actions...)
-	for _, hit := range footer.targets {
+	for _, hit := range footer.Targets {
 		p.controls = append(p.controls, hit.ID)
 	}
 	bodyY := 5
@@ -1080,21 +1084,21 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	}
 	var errors []string
 	if p.err != "" {
-		errors = strings.Split(wrapText(p.err, inner), "\n")
+		errors = strings.Split(layout.Wrap(p.err, inner), "\n")
 	}
 	if modal {
-		h = min(h, bodyY+len(doc.lines)+len(errors)+len(footer.lines)+2)
+		h = min(h, bodyY+len(doc.lines)+len(errors)+len(footer.Lines)+2)
 	}
-	footerY := h - len(footer.lines) - 1
+	footerY := h - len(footer.Lines) - 1
 	// Validation stays next to the fixed actions instead of disappearing below
 	// the editor. Keep at least a complete field in the scrolling body; unusually
 	// long diagnostics also remain available in full at the end of that body.
 	errorHeight := min(len(errors), max(1, (footerY-bodyY-1)/2))
 	if len(errors) > errorHeight {
 		doc.space()
-		doc.line(themed(p.err, errorColor, modalBackground, false))
+		doc.line(theme.Render(p.err, theme.Error, modalBackground, false))
 		errors = append([]string(nil), errors[:errorHeight]...)
-		errors[len(errors)-1] = cellCrop(errors[len(errors)-1], max(1, inner-2)) + " …"
+		errors[len(errors)-1] = layout.Crop(errors[len(errors)-1], max(1, inner-2)) + " …"
 	}
 	errorY := footerY - 1 - errorHeight
 	bodyH := max(1, errorY-bodyY)
@@ -1141,44 +1145,44 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		}
 		surface.accessHeader(m.tr(title), subtitle, inset)
 	} else {
-		surface.put(inset, 1, cellCrop(m.tr(title), inner))
+		surface.put(inset, 1, layout.Crop(m.tr(title), inner))
 		if bodyY == 5 {
-			surface.put(inset, 2, themed(subtitle, muted, modalBackground, false))
+			surface.put(inset, 2, theme.Render(subtitle, theme.Muted, modalBackground, false))
 			surface.divider(3)
 		}
 	}
-	var hits []hitRegion
+	var hits []layout.Region
 	for i, line := range strings.Split(p.viewport.View(), "\n") {
 		if i >= bodyH {
 			break
 		}
-		surface.put(inset, i+bodyY, cellPad(line, inner))
+		surface.put(inset, i+bodyY, layout.Pad(line, inner))
 	}
-	body := surface.screen(hitRegion{X: inset, Y: bodyY, W: inner, H: bodyH})
+	body := surface.screen(layout.Region{X: inset, Y: bodyY, W: inner, H: bodyH})
 	p.bodyBounds = body
-	screenBodyHit := func(hit hitRegion) (hitRegion, bool) {
+	screenBodyHit := func(hit layout.Region) (layout.Region, bool) {
 		hit.X += body.X
 		hit.Y += body.Y - p.viewport.YOffset()
-		if clipped, ok := clipRegion(hit, body.X, body.Y, body.W, body.H); ok {
+		if clipped, ok := layout.Clip(hit, body.X, body.Y, body.W, body.H); ok {
 			return clipped, true
 		}
-		return hitRegion{}, false
+		return layout.Region{}, false
 	}
 	p.access.bindMenu.bounds, _ = screenBodyHit(doc.optionList)
 	for _, hit := range doc.targets {
 		if clipped, ok := screenBodyHit(hit); ok {
 			hits = append(hits, clipped)
-		} else if hit.tip.owner != "" && hit.tip.owner == p.focus {
+		} else if hit.Tooltip.Owner != "" && hit.Tooltip.Owner == p.focus {
 			m.tooltip.offscreen = hit
 		}
 	}
 	for i, line := range errors {
-		surface.put(inset, errorY+i, themed(cellPad(line, inner), errorColor, modalBackground, false))
+		surface.put(inset, errorY+i, theme.Render(layout.Pad(line, inner), theme.Error, modalBackground, false))
 	}
 	surface.divider(footerY - 1)
 	hits = append(hits, surface.putBlock(inset, footerY, footer)...)
 	if len(doc.lines) > bodyH {
-		surface.put(w-inset, bodyY+bodyH-1, themed("↕", info, modalBackground, false))
+		surface.put(w-inset, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
 	}
 	return surface.render(base), hits
 }

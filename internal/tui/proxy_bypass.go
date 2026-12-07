@@ -9,9 +9,11 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const bypassField = "bypass.entries"
@@ -82,7 +84,7 @@ func (m *Model) bypassFields(d *wizardDocument) {
 	m.accessTextarea(d, bypassField, err != nil)
 	d.line(m.tr("bypass.help." + string(scope)))
 	if err != nil {
-		d.line(themed(m.localizeError(err), errorColor, modalBackground, false))
+		d.line(theme.Render(m.localizeError(err), theme.Error, modalBackground, false))
 	}
 	d.control("bypass.lan", m.tr("bypass.lan"), p.focus)
 	show := func(key, list string) {

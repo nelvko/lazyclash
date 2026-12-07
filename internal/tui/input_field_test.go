@@ -12,6 +12,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestInputFieldKeepsTextClearAndControlsIndependent(t *testing.T) {
@@ -20,18 +24,18 @@ func TestInputFieldKeepsTextClearAndControlsIndependent(t *testing.T) {
 			t.Run(fmt.Sprint(width, "/", value), func(t *testing.T) {
 				input := textinput.New()
 				input.SetValue(value)
-				controls := dashboardBlock{lines: []string{"Aa ab .*"}, targets: []hitRegion{{ID: "case", W: 2, H: 1}}}
-				field := renderInputField(input, inputFieldOptions{ID: "input", ClearID: "clear", Width: width, Surface: raised, Trailing: controls})
-				if len(field.lines) != inputFieldRows(width, 8, true) {
-					t.Fatalf("unexpected frame height: %v", field.lines)
+				controls := layout.Block{Lines: []string{"Aa ab .*"}, Targets: []layout.Region{{ID: "case", W: 2, H: 1}}}
+				field := components.InputField(input, components.InputFieldOptions{ID: "input", ClearID: "clear", Width: width, Surface: theme.Raised, Trailing: controls})
+				if len(field.Lines) != components.InputFieldRows(width, 8, true) {
+					t.Fatalf("unexpected frame height: %v", field.Lines)
 				}
-				for _, line := range field.lines {
+				for _, line := range field.Lines {
 					if ansi.StringWidth(line) > width {
 						t.Fatalf("frame overflows %d cells: %q", width, ansi.Strip(line))
 					}
 				}
-				var frame, clear, option hitRegion
-				for _, target := range field.targets {
+				var frame, clear, option layout.Region
+				for _, target := range field.Targets {
 					switch target.ID {
 					case "input":
 						frame = target
@@ -41,7 +45,7 @@ func TestInputFieldKeepsTextClearAndControlsIndependent(t *testing.T) {
 						option = target
 					}
 				}
-				if frame.W != width || frame.H != 3 || frame.InputWidth != inputFieldTextWidth(width, 8, true) && width >= 5 {
+				if frame.W != width || frame.H != 3 || frame.InputWidth != components.InputFieldTextWidth(width, 8, true) && width >= 5 {
 					t.Fatalf("incorrect editor geometry: %+v", frame)
 				}
 				if want := value != "" && width >= 12; (clear.ID != "") != want {
@@ -66,22 +70,22 @@ func TestInputFieldKeepsClearBeforeOptionsAndGenericRightInset(t *testing.T) {
 			t.Run(fmt.Sprint(width, "/controls=", withControls), func(t *testing.T) {
 				input := textinput.New()
 				input.SetValue("needle")
-				options := inputFieldOptions{ID: "input", ClearID: "clear", Width: width, Surface: bg}
+				options := components.InputFieldOptions{ID: "input", ClearID: "clear", Width: width, Surface: theme.Background}
 				if withControls {
-					options.Trailing = dashboardBlock{lines: []string{" Aa ab .*"}, targets: []hitRegion{{ID: "option", W: 3, H: 1}}}
+					options.Trailing = layout.Block{Lines: []string{" Aa ab .*"}, Targets: []layout.Region{{ID: "option", W: 3, H: 1}}}
 				}
-				var baseline []hitRegion
+				var baseline []layout.Region
 				for _, state := range []string{"idle", "input-focus", "clear-focus", "hover"} {
 					options.Focused, options.ClearFocused, options.ClearHovered = state == "input-focus", state == "clear-focus", state == "hover"
-					field := renderInputField(input, options)
+					field := components.InputField(input, options)
 					if baseline == nil {
-						baseline = field.targets
-					} else if !reflect.DeepEqual(field.targets, baseline) {
-						t.Fatalf("%s moved field controls: got %+v want %+v", state, field.targets, baseline)
+						baseline = field.Targets
+					} else if !reflect.DeepEqual(field.Targets, baseline) {
+						t.Fatalf("%s moved field controls: got %+v want %+v", state, field.Targets, baseline)
 					}
-					inline := withControls && len(field.lines) == 3
+					inline := withControls && len(field.Lines) == 3
 					for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ASCII} {
-						line := ansi.Strip(terminalTheme(field.lines[1], profile))
+						line := ansi.Strip(terminalTheme(field.Lines[1], profile))
 						if inline {
 							if !strings.Contains(line, "x │ Aa ab .*") {
 								t.Fatalf("%s/%s clear no longer precedes matching options: %q", state, profile, line)
@@ -90,7 +94,7 @@ func TestInputFieldKeepsClearBeforeOptionsAndGenericRightInset(t *testing.T) {
 							t.Fatalf("%s/%s ordinary clear icon lost its one-cell inset: %q", state, profile, line)
 						}
 					}
-					for _, hit := range field.targets {
+					for _, hit := range field.Targets {
 						if hit.ID != "clear" {
 							continue
 						}
@@ -110,13 +114,13 @@ func TestInputFieldKeepsClearBeforeOptionsAndGenericRightInset(t *testing.T) {
 
 func TestInputFieldEmptyQueryKeepsOptionsStillAndHidesSeparator(t *testing.T) {
 	input := textinput.New()
-	options := inputFieldOptions{ID: "input", ClearID: "clear", Width: 40,
-		Trailing: dashboardBlock{lines: []string{" Aa ab .*"}, targets: []hitRegion{{ID: "option", W: 3, H: 1}}}}
-	empty := renderInputField(input, options)
+	options := components.InputFieldOptions{ID: "input", ClearID: "clear", Width: 40,
+		Trailing: layout.Block{Lines: []string{" Aa ab .*"}, Targets: []layout.Region{{ID: "option", W: 3, H: 1}}}}
+	empty := components.InputField(input, options)
 	input.SetValue("needle")
-	populated := renderInputField(input, options)
-	var emptyOption, populatedOption, emptyFrame, populatedFrame hitRegion
-	for _, hit := range empty.targets {
+	populated := components.InputField(input, options)
+	var emptyOption, populatedOption, emptyFrame, populatedFrame layout.Region
+	for _, hit := range empty.Targets {
 		switch hit.ID {
 		case "clear":
 			t.Fatal("empty input exposed a clear action")
@@ -126,7 +130,7 @@ func TestInputFieldEmptyQueryKeepsOptionsStillAndHidesSeparator(t *testing.T) {
 			emptyFrame = hit
 		}
 	}
-	for _, hit := range populated.targets {
+	for _, hit := range populated.Targets {
 		switch hit.ID {
 		case "option":
 			populatedOption = hit
@@ -137,7 +141,7 @@ func TestInputFieldEmptyQueryKeepsOptionsStillAndHidesSeparator(t *testing.T) {
 	if emptyOption.ID == "" || emptyOption != populatedOption || emptyFrame != populatedFrame {
 		t.Fatal("showing the clear action moved the editor or matching options")
 	}
-	emptyLine, populatedLine := ansi.Strip(empty.lines[1]), ansi.Strip(populated.lines[1])
+	emptyLine, populatedLine := ansi.Strip(empty.Lines[1]), ansi.Strip(populated.Lines[1])
 	if strings.Count(emptyLine, "│") != 2 || strings.Count(populatedLine, "│") != 3 {
 		t.Fatalf("separator should appear only beside a visible clear action: empty=%q populated=%q", emptyLine, populatedLine)
 	}
@@ -151,8 +155,8 @@ func TestInputFieldSharesSurfaceAndPreservesMaskedEditor(t *testing.T) {
 	input.EchoMode, input.EchoCharacter = textinput.EchoPassword, '•'
 	input.SetValue("private-value")
 	input.Focus()
-	field := renderInputField(input, inputFieldOptions{ID: "input", ClearID: "clear", Width: 40, Surface: raised})
-	view := strings.Join(field.lines, "\n")
+	field := components.InputField(input, components.InputFieldOptions{ID: "input", ClearID: "clear", Width: 40, Surface: theme.Raised})
+	view := strings.Join(field.Lines, "\n")
 	if strings.Contains(ansi.Strip(view), "private-value") || !strings.Contains(ansi.Strip(view), "••••") {
 		t.Fatal("shared renderer changed Bubbles password echo")
 	}
@@ -162,7 +166,7 @@ func TestInputFieldSharesSurfaceAndPreservesMaskedEditor(t *testing.T) {
 	// Verify each printable cell, including padding, uses the requested modal
 	// surface; nested text spans must not restore the former input fill.
 	background := regexp.MustCompile(`48;2;[0-9]+;[0-9]+;[0-9]+`)
-	want := background.FindString(ansi.NewStyle().BackgroundColor(lipgloss.Color(raised)).String())
+	want := background.FindString(ansi.NewStyle().BackgroundColor(lipgloss.Color(theme.Raised)).String())
 	colors := background.FindAllString(view, -1)
 	if want == "" || len(colors) == 0 {
 		t.Fatal("fixture did not emit surface colors")
@@ -175,14 +179,14 @@ func TestInputFieldSharesSurfaceAndPreservesMaskedEditor(t *testing.T) {
 }
 
 func TestInputFieldClippingRemovesHardwareCursorGeometry(t *testing.T) {
-	field := hitRegion{ID: "input", X: 4, Y: 3, W: 30, H: 3, InputWidth: 22}
+	field := layout.Region{ID: "input", X: 4, Y: 3, W: 30, H: 3, InputWidth: 22}
 	for _, clip := range [][4]int{{5, 0, 40, 20}, {0, 4, 40, 20}, {0, 0, 30, 20}, {0, 0, 40, 5}} {
-		got, ok := clipRegion(field, clip[0], clip[1], clip[2], clip[3])
+		got, ok := layout.Clip(field, clip[0], clip[1], clip[2], clip[3])
 		if !ok || got.InputWidth != 0 {
 			t.Fatalf("partial frame retained cursor geometry: %+v", got)
 		}
 	}
-	got, ok := clipRegion(field, 0, 0, 40, 20)
+	got, ok := layout.Clip(field, 0, 0, 40, 20)
 	if !ok || got.InputWidth != field.InputWidth {
 		t.Fatal("complete frame lost cursor geometry")
 	}
@@ -194,18 +198,18 @@ func TestInputFieldCompactKeepsEditorAndClearOnOneRow(t *testing.T) {
 			t.Run(fmt.Sprint(width, "/", value), func(t *testing.T) {
 				input := textinput.New()
 				input.SetValue(value)
-				options := inputFieldOptions{ID: "input", ClearID: "clear", Width: width}
-				framed := renderInputField(input, options)
+				options := components.InputFieldOptions{ID: "input", ClearID: "clear", Width: width}
+				framed := components.InputField(input, options)
 				options.Compact = true
-				compact := renderInputField(input, options)
-				if len(compact.lines) != 1 || compact.lines[0] != framed.lines[1] {
-					t.Fatalf("compact field changed its text row: compact=%+v framed=%+v", compact.lines, framed.lines)
+				compact := components.InputField(input, options)
+				if len(compact.Lines) != 1 || compact.Lines[0] != framed.Lines[1] {
+					t.Fatalf("compact field changed its text row: compact=%+v framed=%+v", compact.Lines, framed.Lines)
 				}
-				if ansi.StringWidth(compact.lines[0]) > width || len(compact.targets) != len(framed.targets) {
+				if ansi.StringWidth(compact.Lines[0]) > width || len(compact.Targets) != len(framed.Targets) {
 					t.Fatalf("compact field lost controls or exceeded its width: %+v", compact)
 				}
-				for i, target := range compact.targets {
-					want := framed.targets[i]
+				for i, target := range compact.Targets {
+					want := framed.Targets[i]
 					if target.ID == "input" {
 						want.H = 1
 					} else {
@@ -215,7 +219,7 @@ func TestInputFieldCompactKeepsEditorAndClearOnOneRow(t *testing.T) {
 						t.Fatalf("compact field moved horizontal geometry: got %+v want %+v", target, want)
 					}
 				}
-				assertRegions(t, compact.targets, width, 1)
+				assertRegions(t, compact.Targets, width, 1)
 			})
 		}
 	}

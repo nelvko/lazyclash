@@ -7,6 +7,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func selectMenuItems() []menuItem {
@@ -16,7 +20,7 @@ func selectMenuItems() []menuItem {
 func TestSelectMenuKeepsCurrentCheckIndependentFromPendingChoice(t *testing.T) {
 	items := selectMenuItems()
 	var menu actionMenu
-	(dropdown{Items: items, Value: "info"}).show(&menu, hitRegion{X: 10, Y: 4, W: 8, H: 1})
+	(dropdown{Items: items, Value: "info"}).show(&menu, layout.Region{X: 10, Y: 4, W: 8, H: 1})
 	if menu.selected != 1 || !menu.items[1].Checked || items[1].Checked {
 		t.Fatal("selection did not focus and check a copied current item")
 	}
@@ -41,7 +45,7 @@ func TestDropdownTriggerAndPopupShareGeometry(t *testing.T) {
 	for _, language := range d.Items {
 		d.Value = language.ID
 		for _, expanded := range []bool{false, true} {
-			value, hit := d.render("language", buttonOptions{Focused: true, Surface: panel}, expanded, 0)
+			value, hit := d.render("language", components.ButtonOptions{Focused: true, Surface: theme.Panel}, expanded, 0)
 			plain := ansi.Strip(value)
 			if hit.W != 16 || ansi.StringWidth(plain) != hit.W || !strings.Contains(plain, language.Label) ||
 				strings.Contains(plain, "›") == expanded || strings.Contains(plain, "▴") != expanded {
@@ -54,7 +58,7 @@ func TestDropdownTriggerAndPopupShareGeometry(t *testing.T) {
 		}
 	}
 	for _, right := range []bool{false, true} {
-		hit := hitRegion{X: 24, W: 8, DropdownRight: right}
+		hit := layout.Region{X: 24, W: 8, DropdownRight: right}
 		x, w, _ := d.popupGeometry(hit, 80)
 		if right && x+w != hit.X+hit.W || !right && x != hit.X+dropdownGutter {
 			t.Fatalf("popup missed clipped trigger: right=%v x=%d w=%d", right, x, w)
@@ -66,7 +70,7 @@ func TestSelectMenuCancellationAndPointerMovementDoNotCommit(t *testing.T) {
 	for _, close := range []string{"esc", "tab", "outside"} {
 		t.Run(close, func(t *testing.T) {
 			var menu actionMenu
-			(dropdown{Items: selectMenuItems(), Value: "info"}).show(&menu, hitRegion{X: 10, Y: 4, W: 8, H: 1})
+			(dropdown{Items: selectMenuItems(), Value: "info"}).show(&menu, layout.Region{X: 10, Y: 4, W: 8, H: 1})
 			menu.render("", 80, 24, 23, false)
 			pointer := menuMouse(menu, 3, tea.MouseLeft)
 			for _, event := range []tea.MouseMsg{tea.MouseMotionMsg(pointer), tea.MouseReleaseMsg(pointer), tea.MouseWheelMsg{X: pointer.X, Y: pointer.Y, Button: tea.MouseWheelUp}} {
@@ -89,9 +93,9 @@ func TestSelectMenuCancellationAndPointerMovementDoNotCommit(t *testing.T) {
 
 func TestSelectMenuAnchorsBelowOrAboveWithoutMovingPage(t *testing.T) {
 	const width, height = 80, 24
-	footer := cellPad("Ctrl+T Hide bar · q Quit", width)
+	footer := layout.Pad("Ctrl+T Hide bar · q Quit", width)
 	base := strings.Repeat(strings.Repeat(" ", width)+"\n", height-1) + footer
-	for _, anchor := range []hitRegion{{X: 10, Y: 4, W: 8, H: 1}, {X: 72, Y: 20, W: 8, H: 1}} {
+	for _, anchor := range []layout.Region{{X: 10, Y: 4, W: 8, H: 1}, {X: 72, Y: 20, W: 8, H: 1}} {
 		var menu actionMenu
 		(dropdown{Items: selectMenuItems(), Value: "error"}).show(&menu, anchor)
 		view := menu.render(base, width, height, height-1, false)
@@ -117,11 +121,11 @@ func TestSelectMenuAnchorsBelowOrAboveWithoutMovingPage(t *testing.T) {
 
 func TestSelectMenuResizeKeepsCurrentAndCursorVisible(t *testing.T) {
 	var menu actionMenu
-	(dropdown{Items: selectMenuItems(), Value: "info"}).show(&menu, hitRegion{X: 70, Y: 20, W: 8, H: 1})
+	(dropdown{Items: selectMenuItems(), Value: "info"}).show(&menu, layout.Region{X: 70, Y: 20, W: 8, H: 1})
 	menu.key(special(tea.KeyEnd))
 	for _, size := range [][2]int{{80, 24}, {40, 16}, {24, 7}, {8, 4}, {3, 2}, {1, 1}, {80, 24}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			menu.setAnchor(hitRegion{X: size[0] - 8, Y: size[1] / 2, W: 8, H: 1})
+			menu.setAnchor(layout.Region{X: size[0] - 8, Y: size[1] / 2, W: 8, H: 1})
 			view := menu.render("", size[0], size[1], size[1], false)
 			assertCanvas(t, view, size[0], size[1])
 			bounds := menu.bounds
@@ -151,11 +155,11 @@ func TestSelectMenuUnavailableCurrentFallsBackToAvailableCursor(t *testing.T) {
 	items := selectMenuItems()
 	items[1].DisabledReason = "Unavailable"
 	var menu actionMenu
-	(dropdown{Items: items, Value: "info"}).show(&menu, hitRegion{H: 1})
+	(dropdown{Items: items, Value: "info"}).show(&menu, layout.Region{H: 1})
 	if menu.selected != 0 || !menu.items[1].Checked {
 		t.Fatal("disabled current value became actionable or lost its check")
 	}
-	(dropdown{Items: nil, Value: "info"}).show(&menu, hitRegion{H: 1})
+	(dropdown{Items: nil, Value: "info"}).show(&menu, layout.Region{H: 1})
 	if menu.open {
 		t.Fatal("empty selection menu opened")
 	}

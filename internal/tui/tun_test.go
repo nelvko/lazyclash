@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -111,8 +112,8 @@ func TestOverviewShowsHostTUNWhileUserControlsStayUnavailable(t *testing.T) {
 	b := hostTUNBackend()
 	o := dashboardOptions{Snapshot: b.snapshot}
 	block := overviewNetworkCard(o, 64)
-	plain := ansi.Strip(strings.Join(block.lines, "\n"))
-	if !strings.Contains(plain, "Host TUN") || !hasAction(block.targets, "tun.toggle") {
+	plain := ansi.Strip(strings.Join(block.Lines, "\n"))
+	if !strings.Contains(plain, "Host TUN") || !hasAction(block.Targets, "tun.toggle") {
 		t.Fatal("access card omitted host TUN scope or control")
 	}
 	b.snapshot.Capabilities = app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}}

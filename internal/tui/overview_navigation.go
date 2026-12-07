@@ -4,13 +4,14 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 // Wrapped controls contribute a mouse region per painted line. Keyboard
 // navigation uses the bounding box to reveal the whole control as one stop.
-func (b dashboardBlock) overviewFocusRegions() []hitRegion {
-	stops := b.cards
-	for _, hit := range b.targets {
+func overviewFocusRegions(stops, targets []layout.Region) []layout.Region {
+	for _, hit := range targets {
 		if strings.HasPrefix(hit.ID, overviewWebsiteDragPrefix) || strings.HasPrefix(hit.ID, overviewWebsiteDropPrefix) {
 			continue
 		}

@@ -7,7 +7,9 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
@@ -18,27 +20,27 @@ func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 	}
 	rows := strings.Split(source, "\n")
 	m := Model{width: 72, height: len(rows), screen: styled, colorProfile: colorprofile.TrueColor}
-	for _, theme := range []string{app.ThemeDark, app.ThemeLight} {
-		m.theme = theme
+	for _, preference := range []string{app.ThemeDark, app.ThemeLight} {
+		m.theme = preference
 		cells := themeViewCells(m)
 		for _, tc := range []struct {
 			row                int
 			value, dark, light string
 		}{
-			{0, "# example", muted, mistMuted},
-			{1, "键", accent, mistBlue},
-			{1, "true", warning, mistAmber},
-			{1, "-12", warning, mistAmber},
-			{1, "\"12\"", success, mistGreen},
-			{1, "null", warning, mistAmber},
-			{2, "#b", success, mistGreen},
-			{2, "# note", muted, mistMuted},
-			{4, "# literal", success, mistGreen},
-			{5, "第二行", success, mistGreen},
+			{0, "# example", theme.Muted, theme.MistMuted},
+			{1, "键", theme.Accent, theme.MistBlue},
+			{1, "true", theme.Warning, theme.MistAmber},
+			{1, "-12", theme.Warning, theme.MistAmber},
+			{1, "\"12\"", theme.Success, theme.MistGreen},
+			{1, "null", theme.Warning, theme.MistAmber},
+			{2, "#b", theme.Success, theme.MistGreen},
+			{2, "# note", theme.Muted, theme.MistMuted},
+			{4, "# literal", theme.Success, theme.MistGreen},
+			{5, "第二行", theme.Success, theme.MistGreen},
 		} {
 			before, _, _ := strings.Cut(rows[tc.row], tc.value)
 			want := tc.dark
-			if theme == app.ThemeLight {
+			if preference == app.ThemeLight {
 				want = tc.light
 			}
 			expectThemeColor(t, tc.value, cells.CellAt(ansi.StringWidth(before), tc.row).Style.Fg, want)
@@ -61,7 +63,7 @@ func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 	if ansi.Strip(m.screen) != "8080" {
 		t.Fatalf("clipped viewport shows %q", ansi.Strip(m.screen))
 	}
-	expectThemeColor(t, "scrolled block scalar", themeViewCells(m).CellAt(0, 0).Style.Fg, success)
+	expectThemeColor(t, "scrolled block scalar", themeViewCells(m).CellAt(0, 0).Style.Fg, theme.Success)
 }
 
 func TestRuntimeYAMLHighlightingFallsBackToSource(t *testing.T) {

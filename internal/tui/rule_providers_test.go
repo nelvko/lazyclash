@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -291,7 +292,7 @@ func TestRulesProvidersSearchPreservesNamesAndInlineIsReadOnly(t *testing.T) {
 		t.Fatal("Inline provider exposed an update operation")
 	}
 	body := m.providersBodyWindow(100, 0, -1)
-	for _, target := range body.targets {
+	for _, target := range body.Targets {
 		if strings.HasPrefix(target.ID, "provider.update.") {
 			t.Fatal("Inline row included a mouse update target")
 		}
@@ -315,12 +316,12 @@ func TestRulesProvidersNarrowRowsKeepNamesWithoutInvisibleUpdateTargets(t *testi
 	label, _ := m.providerUpdateLabel(provider)
 	for _, width := range []int{1, 5, 10, ansi.StringWidth(label) + 7} {
 		body := m.providersBodyWindow(width, 0, -1)
-		for _, target := range body.targets {
+		for _, target := range body.Targets {
 			if strings.HasPrefix(target.ID, "provider.update.") {
 				t.Fatalf("width %d retained an action where its button cannot fit", width)
 			}
 		}
-		for _, line := range body.lines {
+		for _, line := range body.Lines {
 			if ansi.StringWidth(line) > width {
 				t.Fatalf("width %d overflowed: %q", width, ansi.Strip(line))
 			}
@@ -348,9 +349,9 @@ func TestRulesProvidersWindowMatchesCompleteBody(t *testing.T) {
 				}
 				full := m.providersBodyWindow(g.width, 0, -1)
 				window := m.providersBodyWindow(g.width, offset, g.height)
-				o.Body, o.BodyTargets = strings.Join(full.lines, "\n"), full.targets
+				o.Body, o.BodyTargets = strings.Join(full.Lines, "\n"), full.Targets
 				want, wantHits, wantTotal := renderDashboard(o)
-				o.Body, o.BodyTargets, o.BodyStart, o.BodyTotal = strings.Join(window.lines, "\n"), window.targets, window.start, window.total
+				o.Body, o.BodyTargets, o.BodyStart, o.BodyTotal = strings.Join(window.Lines, "\n"), window.Targets, window.start, window.total
 				got, gotHits, gotTotal := renderDashboard(o)
 				if got != want || !reflect.DeepEqual(gotHits, wantHits) || gotTotal != wantTotal {
 					t.Fatalf("provider viewport differs at offset %d", offset)
@@ -371,7 +372,7 @@ func TestRulesProvidersUnavailableDropsRowsAndQueuedUpdates(t *testing.T) {
 		t.Fatal("stopped core retained old provider data or queued mutations")
 	}
 	body := m.providersBodyWindow(100, 0, -1)
-	plain := ansi.Strip(strings.Join(body.lines, "\n"))
+	plain := ansi.Strip(strings.Join(body.Lines, "\n"))
 	if strings.Contains(plain, "provider-00") {
 		t.Fatal("stopped core displayed stale provider names")
 	}

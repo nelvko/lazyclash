@@ -8,9 +8,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func assertCanvas(t *testing.T, value string, width, height int) {
@@ -26,12 +28,12 @@ func assertCanvas(t *testing.T, value string, width, height int) {
 	}
 }
 
-func renderDashboard(o dashboardOptions) (string, []hitRegion, int) {
+func renderDashboard(o dashboardOptions) (string, []layout.Region, int) {
 	screen, targets, total, _ := drawDashboard(o)
 	return screen, targets, total
 }
 
-func assertRegions(t *testing.T, regions []hitRegion, width, height int) {
+func assertRegions(t *testing.T, regions []layout.Region, width, height int) {
 	t.Helper()
 	for _, r := range regions {
 		if r.X < 0 || r.Y < 0 || r.W <= 0 || r.H <= 0 || r.X+r.W > width || r.Y+r.H > height {
@@ -39,7 +41,7 @@ func assertRegions(t *testing.T, regions []hitRegion, width, height int) {
 		}
 	}
 }
-func hasAction(regions []hitRegion, id string) bool {
+func hasAction(regions []layout.Region, id string) bool {
 	for _, r := range regions {
 		if r.ID == id {
 			return true
@@ -56,7 +58,7 @@ func TestDashboardResponsiveCanvas(t *testing.T) {
 		for _, page := range []string{"overview", "proxies", "profiles", "settings"} {
 			for _, scroll := range []int{0, 3, 10000} {
 				t.Run(fmt.Sprintf("%dx%d/%s/%d", size[0], size[1], page, scroll), func(t *testing.T) {
-					options := dashboardOptions{Width: size[0], Height: size[1], Page: page, Snapshot: snapshot, Scroll: scroll, Body: wrapText(long, max(1, size[0]-4)), BodyTargets: []hitRegion{{ID: "test", X: 0, Y: 0, W: 4, H: 1}}}
+					options := dashboardOptions{Width: size[0], Height: size[1], Page: page, Snapshot: snapshot, Scroll: scroll, Body: layout.Wrap(long, max(1, size[0]-4)), BodyTargets: []layout.Region{{ID: "test", X: 0, Y: 0, W: 4, H: 1}}}
 					screen, regions, _ := renderDashboard(options)
 					assertCanvas(t, screen, size[0], size[1])
 					assertRegions(t, regions, size[0], size[1])
@@ -71,7 +73,7 @@ func TestOverviewUninitializedIsBrowsable(t *testing.T) {
 	value, targets, total := renderDashboard(options)
 	body, bodyTargets := overviewContent(options, dashboardBodyWidth(options))
 	plain := ansi.Strip(value + "\n" + body)
-	allTargets := append(append([]hitRegion(nil), targets...), bodyTargets...)
+	allTargets := append(append([]layout.Region(nil), targets...), bodyTargets...)
 	for _, part := range []string{"Core Status", "Mihomo", "Install core", "− Not installed"} {
 		if !strings.Contains(plain, part) {
 			t.Errorf("missing %q", part)
@@ -125,7 +127,7 @@ func TestDashboardContentReachesRowBeforeFooter(t *testing.T) {
 			for i := 0; i < g.height+3; i++ {
 				label := fmt.Sprintf("Row%02d", i)
 				body = append(body, label)
-				o.BodyTargets = append(o.BodyTargets, hitRegion{ID: label, Y: i, W: 5, H: 1})
+				o.BodyTargets = append(o.BodyTargets, layout.Region{ID: label, Y: i, W: 5, H: 1})
 			}
 			o.Body = strings.Join(body, "\n")
 			for _, atEnd := range []bool{false, true} {
@@ -179,7 +181,7 @@ func TestSidebarExtendsToContentBottomAndShieldsMouseTargets(t *testing.T) {
 				return
 			}
 			o.Body = strings.Repeat("underlay\n", g.height)
-			o.BodyTargets = []hitRegion{{ID: "underlay", Y: g.height - 1, W: 8, H: 1}}
+			o.BodyTargets = []layout.Region{{ID: "underlay", Y: g.height - 1, W: 8, H: 1}}
 			o.SidebarOpen = false
 			_, targets, _ := renderDashboard(o)
 			if !hasAction(targets, "underlay") {
@@ -203,7 +205,7 @@ func TestDashboardSidebarHasSevenCenteredContiguousItems(t *testing.T) {
 	rows := strings.Split(screen, "\n")
 	previousY, previousHeight := -1, 0
 	for i, page := range navPages() {
-		var hit hitRegion
+		var hit layout.Region
 		for _, target := range targets {
 			if target.ID == "nav."+page {
 				hit = target
@@ -327,7 +329,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 			}
 			for i, hit := range hits {
 				for _, other := range hits[i+1:] {
-					if regionsOverlap(hit, other) {
+					if layout.Overlap(hit, other) {
 						t.Errorf("overview action targets overlap: %+v and %+v", hit, other)
 					}
 				}
@@ -336,7 +338,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 	}
 	t.Run("uninstalled", func(t *testing.T) {
 		o := dashboardOptions{Snapshot: app.Snapshot{ServiceError: "Service management is unsupported on macOS"}}
-		card := ansi.Strip(strings.Join(overviewModeCard(o, 80).lines, "\n"))
+		card := ansi.Strip(strings.Join(overviewModeCard(o, 80).Lines, "\n"))
 		if !strings.Contains(card, o.Locale.T("dashboard.control.modeAfterInstall")) || strings.Contains(card, "Service unavailable") {
 			t.Fatalf("uninstalled core was presented as a service failure: %s", card)
 		}
@@ -390,8 +392,8 @@ func TestDashboardMouseCoordinatesFollowScrolling(t *testing.T) {
 	scroll := max(0, total-g.height)
 	body := overviewLayout(o, g.width)
 	scrolledAway := 0
-	for _, target := range body.targets {
-		visible, ok := clipRegion(target, 0, scroll, g.width, g.height)
+	for _, target := range body.Targets {
+		visible, ok := layout.Clip(target, 0, scroll, g.width, g.height)
 		if hasAction(regions, target.ID) != ok {
 			t.Fatalf("scroll %d: action %s visibility disagrees with card geometry", scroll, target.ID)
 		}
@@ -461,7 +463,7 @@ func TestSettingsOnlyOffersAvailableActions(t *testing.T) {
 }
 
 func TestBodyTargetTranslationAndClip(t *testing.T) {
-	o := dashboardOptions{Width: 80, Height: 24, Page: "proxies", Body: strings.Repeat("row\n", 30), BodyTargets: []hitRegion{{ID: "node.first", X: 3, Y: 0, W: 8, H: 1}, {ID: "node.last", X: 3, Y: 29, W: 8, H: 1}}}
+	o := dashboardOptions{Width: 80, Height: 24, Page: "proxies", Body: strings.Repeat("row\n", 30), BodyTargets: []layout.Region{{ID: "node.first", X: 3, Y: 0, W: 8, H: 1}, {ID: "node.last", X: 3, Y: 29, W: 8, H: 1}}}
 	_, regions, _ := renderDashboard(o)
 	g := dashboardGeometry(o)
 	for _, r := range regions {
@@ -482,15 +484,15 @@ func TestBodyTargetTranslationAndClip(t *testing.T) {
 func TestCellWrappingOverlayAndFocus(t *testing.T) {
 	source := "https://example.invalid/" + strings.Repeat("很长的路径", 20)
 	for _, w := range []int{1, 2, 3, 20, 40} {
-		assertCanvas(t, wrapText(source, w), w, 1000)
-		if ansi.StringWidth(cellCrop(source, w)) > w {
+		assertCanvas(t, layout.Wrap(source, w), w, 1000)
+		if ansi.StringWidth(layout.Crop(source, w)) > w {
 			t.Fatal("crop exceeds cells")
 		}
 	}
 	base := strings.Repeat("中文abcdef\n", 8)
 	box := "┌──────┐\n│选择  │\n└──────┘"
 	for _, xy := range [][2]int{{2, 2}, {-1, -1}, {18, 7}} {
-		assertCanvas(t, overlay(base, box, xy[0], xy[1], 20, 8), 20, 8)
+		assertCanvas(t, layout.Overlay(base, box, xy[0], xy[1], 20, 8), 20, 8)
 	}
 	o := dashboardOptions{Width: 120, Height: 32, Page: "overview"}
 	selected, _, _ := renderDashboard(o)

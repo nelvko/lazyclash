@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -14,17 +15,17 @@ func TestCompactProxyGridShowsMoreMembersWithoutLosingActions(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m, _ := proxiesModel(t, size[0], size[1])
 			card := m.proxyNode(0, 0, 50)
-			if len(card.lines) != 2 || !strings.Contains(ansi.Strip(card.lines[0]), "AUTO") || !strings.Contains(ansi.Strip(card.lines[1]), "URLTest · HK 02") {
-				t.Fatalf("compact node lost its two content rows: %q", ansi.Strip(strings.Join(card.lines, "\n")))
+			if len(card.Lines) != 2 || !strings.Contains(ansi.Strip(card.Lines[0]), "AUTO") || !strings.Contains(ansi.Strip(card.Lines[1]), "URLTest · HK 02") {
+				t.Fatalf("compact node lost its two content rows: %q", ansi.Strip(strings.Join(card.Lines, "\n")))
 			}
-			for _, hit := range card.targets {
+			for _, hit := range card.Targets {
 				if hit.ID == "proxies.delay.0.0" && hit.Y != 0 || hit.ID == "proxies.reference.0.0" && hit.Y != 1 {
 					t.Fatalf("compact node action did not follow its content row: %+v", hit)
 				}
 			}
-			assertRegions(t, card.targets, 50, 2)
+			assertRegions(t, card.Targets, 50, 2)
 			body := m.proxyGroupBody(0, dashboardBodyWidth(m.dashboardOptions()))
-			for _, line := range body.lines {
+			for _, line := range body.Lines {
 				if strings.TrimSpace(ansi.Strip(line)) == "" {
 					t.Fatal("compact grid retained an empty padding or separator row")
 				}
@@ -80,8 +81,8 @@ func TestNarrowProxyHeaderKeepsTypeAndNodeVisuallySeparate(t *testing.T) {
 	setProxyTestGroup(&m, "Direct")
 	for _, width := range []int{18, 19} {
 		header := m.proxyGroupHeader(0, width, m.proxyHeaderColumns())
-		if got := strings.TrimSpace(ansi.Strip(header.lines[1])); !strings.HasPrefix(got, "Selector") || !strings.Contains(ansi.Strip(header.lines[0]), "DIR") {
-			t.Errorf("%d columns: expected node above type, got %q", width, header.lines)
+		if got := strings.TrimSpace(ansi.Strip(header.Lines[1])); !strings.HasPrefix(got, "Selector") || !strings.Contains(ansi.Strip(header.Lines[0]), "DIR") {
+			t.Errorf("%d columns: expected node above type, got %q", width, header.Lines)
 		}
 	}
 }
@@ -91,21 +92,21 @@ func TestCompactProfilesKeepMetadataStatusAndTitleActions(t *testing.T) {
 		m := profilesPreview(false)
 		m.width, m.height = size[0], size[1]
 		card := m.profileCard(0, 60)
-		if len(card.lines) != 4 {
-			t.Fatalf("%v: compact profile has %d rows", size, len(card.lines))
+		if len(card.Lines) != 4 {
+			t.Fatalf("%v: compact profile has %d rows", size, len(card.Lines))
 		}
-		plain := ansi.Strip(strings.Join(card.lines, "\n"))
+		plain := ansi.Strip(strings.Join(card.Lines, "\n"))
 		for _, want := range []string{"Everyday", "subscription.example", "2h ago", m.tr("profiles.refresh_failed")} {
 			if !strings.Contains(plain, want) {
 				t.Fatalf("%v: compact profile lost %q: %s", size, want, plain)
 			}
 		}
-		for _, hit := range card.targets {
+		for _, hit := range card.Targets {
 			if hit.ID != "profile.0" && hit.Y != 0 {
 				t.Fatalf("title action did not follow the compact title: %+v", hit)
 			}
 		}
-		assertRegions(t, card.targets, 60, 4)
+		assertRegions(t, card.Targets, 60, 4)
 	}
 	m := profilesPreview(false)
 	m.width, m.height, m.focus, m.scroll = 80, 24, "profiles.url", 0

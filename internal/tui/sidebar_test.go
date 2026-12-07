@@ -8,11 +8,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func visibleSidebarTargets(targets []hitRegion) []hitRegion {
-	var visible []hitRegion
+func visibleSidebarTargets(targets []layout.Region) []layout.Region {
+	var visible []layout.Region
 	for _, target := range targets {
 		if strings.HasPrefix(target.ID, "nav.") {
 			visible = append(visible, target)
@@ -275,7 +277,7 @@ func TestSidebarLabelsStayCenteredAcrossStatesAndColorProfiles(t *testing.T) {
 							assertCanvas(t, screen, o.Width, o.Height)
 							assertRegions(t, targets, o.Width, o.Height)
 							width := min(sidebarWidth, o.Width)
-							label := cellCrop(pageTitle(page, o.Locale), max(1, width-6))
+							label := layout.Crop(pageTitle(page, o.Locale), max(1, width-6))
 							left := (width - ansi.StringWidth(label)) / 2
 							for _, hit := range targets {
 								if hit.ID != "nav."+page {

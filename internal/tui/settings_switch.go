@@ -4,7 +4,9 @@ import (
 	"context"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 // The UI names Keep-alive positively, while Mihomo stores disable-keep-alive.
@@ -33,12 +35,12 @@ func coreBool(s mihomo.GeneralSettings, id string) coreBoolSetting {
 	return coreBoolSetting{}
 }
 
-func (o dashboardOptions) settingsSwitch(id string) (Switch, bool) {
+func (o dashboardOptions) settingsSwitch(id string) (components.Switch, bool) {
 	if id == "key-hints.toggle" {
-		return Switch{On: !o.HideKeyHints, Pending: o.KeyHintsPending}, true
+		return components.Switch{On: !o.HideKeyHints, Pending: o.KeyHintsPending}, true
 	}
 	s := o.Snapshot
-	control := Switch{Disabled: o.Busy || o.StateUnavailable || !s.Installed, Pending: o.PendingOperation == id}
+	control := components.Switch{Disabled: o.Busy || o.StateUnavailable || !s.Installed, Pending: o.PendingOperation == id}
 	switch id {
 	case autostartToggleTarget:
 		control.On = s.Service.Enabled
@@ -49,7 +51,7 @@ func (o dashboardOptions) settingsSwitch(id string) (Switch, bool) {
 		control.On = (setting.current == "on") != setting.inverted
 		control.Disabled = control.Disabled || (setting.current != "on" && setting.current != "off") || (id == "settings.ipv6" && s.TUN)
 	default:
-		return Switch{}, false
+		return components.Switch{}, false
 	}
 	return control, true
 }

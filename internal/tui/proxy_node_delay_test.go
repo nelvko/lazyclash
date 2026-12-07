@@ -11,9 +11,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type proxyNodeDelayFixture struct {
@@ -176,13 +179,13 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 				defer m.stopProxyTests()
 				for _, width := range []int{14, 29, 50, 72} {
 					card := m.proxyNode(0, 1, width)
-					var action hitRegion
-					for _, hit := range card.targets {
+					var action layout.Region
+					for _, hit := range card.Targets {
 						if hit.ID == "proxies.delay.0.1" {
 							action = hit
 						}
 					}
-					label := cellCrop(expected, (width-4)/2)
+					label := layout.Crop(expected, (width-4)/2)
 					labelWidth := ansi.StringWidth(label)
 					wantX := width - 2 - labelWidth
 					switch state {
@@ -194,7 +197,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					if action.Y != 1 || action.H != 1 || action.W != labelWidth || action.X != wantX {
 						t.Fatalf("delay action does not match its label at width %d: label=%q action=%+v", width, label, action)
 					}
-					line := ansi.Strip(card.lines[1])
+					line := ansi.Strip(card.Lines[1])
 					if state == "untested" {
 						label = strings.Repeat(" ", labelWidth)
 					}
@@ -228,12 +231,12 @@ func TestProxiesNodeDelayTimeoutDoesNotUnderlineOnHoverOrFocus(t *testing.T) {
 					for _, width := range []int{18, 36, 50} {
 						card := m.proxyNode(0, 1, width)
 						wantUnderline := false
-						if got := underline.MatchString(card.lines[1]); got != wantUnderline {
-							t.Fatalf("delay underline changed incorrectly: width=%d state=%s interaction=%s underline=%t line=%q", width, state, interaction, got, card.lines[1])
+						if got := underline.MatchString(card.Lines[1]); got != wantUnderline {
+							t.Fatalf("delay underline changed incorrectly: width=%d state=%s interaction=%s underline=%t line=%q", width, state, interaction, got, card.Lines[1])
 						}
 					}
 					label, color, _ := m.proxyDelayLabel("PROXY", "HK 01")
-					if state == "timeout" && (label != m.tr("proxies.timeout") || color != errorColor) {
+					if state == "timeout" && (label != m.tr("proxies.timeout") || color != theme.Error) {
 						t.Fatalf("timeout text or color changed: label=%q color=%s", label, color)
 					}
 				})
@@ -270,7 +273,7 @@ func TestProxiesNodeDelayDisabledTextIsInertAndItsSurroundingsSelectTheCard(t *t
 			labelX := labelEnd - ansi.StringWidth(label)
 			for x := labelX - 1; x < width; x++ {
 				hitID := ""
-				for _, hit := range card.targets {
+				for _, hit := range card.Targets {
 					if hit.Y <= 1 && hit.Y+hit.H > 1 && hit.X <= x && hit.X+hit.W > x {
 						hitID = hit.ID
 					}
@@ -676,7 +679,7 @@ func TestProxiesNodeDelayFocusFollowsNodeIdentityAndOwnsItsCard(t *testing.T) {
 	m.focus = "proxies.delay.0.1"
 	m.layout()
 	card := m.proxyNode(0, 1, 50)
-	if !strings.HasPrefix(ansi.Strip(card.lines[1]), " ›HK 01") || m.snapshot.Groups[0].Now != "AUTO" {
+	if !strings.HasPrefix(ansi.Strip(card.Lines[1]), " ›HK 01") || m.snapshot.Groups[0].Now != "AUTO" {
 		t.Fatal("focusing the delay lost its card focus or changed selection")
 	}
 	m.snapshot.Groups[0], m.snapshot.Groups[2] = m.snapshot.Groups[2], m.snapshot.Groups[0]

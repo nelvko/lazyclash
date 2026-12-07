@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -47,7 +48,7 @@ func TestConnectionsHeaderTotalsUseResponseAndExcludeMemory(t *testing.T) {
 				t.Fatal("search or archive selection changed core-wide cumulative totals")
 			}
 			bar := m.connectionsToolbar(160, m.connectionToolbarRows(160))
-			body := ansi.Strip(strings.Join(bar.lines, "\n"))
+			body := ansi.Strip(strings.Join(bar.Lines, "\n"))
 			if strings.Contains(body, m.tr("connections.summary_download")) || strings.Contains(body, m.tr("connections.summary_upload")) || strings.Contains(body, "7.0 MiB") {
 				t.Fatal("old summary metrics remain in the list toolbar")
 			}
@@ -78,7 +79,7 @@ func TestConnectionsHeaderTotalsDistinguishUnavailableAndEmpty(t *testing.T) {
 						t.Fatalf("empty active array discarded cumulative totals: %q", value)
 					}
 				} else if state == "zero" {
-					if strings.Count(value, "0 B") != 2 || !strings.Contains(ansi.Strip(strings.Join(m.connectionViewControl().layout(80).lines, "\n")), m.tr("connections.tab_active")+" 0") {
+					if strings.Count(value, "0 B") != 2 || !strings.Contains(ansi.Strip(strings.Join(m.connectionViewControl().Layout(80).Lines, "\n")), m.tr("connections.tab_active")+" 0") {
 						t.Fatalf("measured zero count or totals were hidden: %q", value)
 					}
 				} else if strings.Count(value, "--") != 2 || strings.Contains(value, "0 B") {

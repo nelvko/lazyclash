@@ -1,15 +1,11 @@
 package tui
 
-import "strings"
+import (
+	"strings"
 
-const (
-	noticeSlate     = "#4e6377"
-	noticeText      = "#eff4f8"
-	noticeCheck     = "#c5e8b9"
-	noticeWarning   = "#ffe3a7"
-	noticeErrorFill = "#81524f"
-	noticeErrorText = "#fff2ef"
-	noticeErrorMark = "#ffd2c8"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 type noticePaint struct {
@@ -19,21 +15,21 @@ type noticePaint struct {
 func notificationPaint(kind string) noticePaint {
 	switch kind {
 	case "done":
-		return noticePaint{noticeSlate, noticeText, noticeCheck, "✓"}
+		return noticePaint{theme.NoticeSlate, theme.NoticeText, theme.NoticeCheck, "✓"}
 	case "error":
-		return noticePaint{noticeErrorFill, noticeErrorText, noticeErrorMark, "!"}
+		return noticePaint{theme.NoticeErrorFill, theme.NoticeErrorText, theme.NoticeErrorMark, "!"}
 	case "warning":
-		return noticePaint{noticeSlate, noticeText, noticeWarning, "!"}
+		return noticePaint{theme.NoticeSlate, theme.NoticeText, theme.NoticeWarning, "!"}
 	case "info":
-		return noticePaint{noticeSlate, noticeText, noticeText, "i"}
+		return noticePaint{theme.NoticeSlate, theme.NoticeText, theme.NoticeText, "i"}
 	default: // Working notifications already include a spinner.
-		return noticePaint{noticeSlate, noticeText, noticeText, ""}
+		return noticePaint{theme.NoticeSlate, theme.NoticeText, theme.NoticeText, ""}
 	}
 }
 
-func (p noticePaint) button(id, label string, kind buttonKind, width int, o dashboardOptions) string {
-	label = cellCrop(strings.Trim(label, "[] "), max(1, width-4))
-	return cellCrop(renderButton(label, buttonOptions{
+func (p noticePaint) button(id, label string, kind components.ButtonKind, width int, o dashboardOptions) string {
+	label = layout.Crop(strings.Trim(label, "[] "), max(1, width-4))
+	return layout.Crop(components.Button(label, components.ButtonOptions{
 		Kind: kind, Surface: p.background, TextColor: p.foreground,
 		Focused: o.Focus == id, Hovered: o.Hover == id, Plain: o.PlainButtons,
 	}), width)

@@ -8,9 +8,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
@@ -50,17 +52,17 @@ func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
 					}
 					g := dashboardGeometry(m.dashboardOptions())
 					body := m.rulesBodyWindow(g.width, 0, -1)
-					plain := ansi.Strip(strings.Join(body.lines, "\n"))
+					plain := ansi.Strip(strings.Join(body.Lines, "\n"))
 					if !strings.Contains(plain, m.tr(want)) {
 						t.Fatalf("wrong empty-state category: %s", plain)
 					}
-					if action != "" && !hasAction(body.targets, action) {
-						t.Fatalf("missing recovery action %s: %+v", action, body.targets)
+					if action != "" && !hasAction(body.Targets, action) {
+						t.Fatalf("missing recovery action %s: %+v", action, body.Targets)
 					}
-					if action == "" && len(body.targets) != 0 {
-						t.Fatalf("unexpected empty-list action: %+v", body.targets)
+					if action == "" && len(body.Targets) != 0 {
+						t.Fatalf("unexpected empty-list action: %+v", body.Targets)
 					}
-					assertRulesProxyEmptyCentered(t, body.lines, body.targets, g.width, g.height)
+					assertRulesProxyEmptyCentered(t, body.Lines, body.Targets, g.width, g.height)
 					m.layout()
 					if action == "rules.retry" {
 						retry := findTarget(t, m, action)
@@ -344,7 +346,7 @@ func assertSearchTabStop(t *testing.T, m Model, id string) {
 	}
 }
 
-func assertRulesProxyEmptyCentered(t *testing.T, lines []string, hits []hitRegion, width, height int) {
+func assertRulesProxyEmptyCentered(t *testing.T, lines []string, hits []layout.Region, width, height int) {
 	t.Helper()
 	first, last := -1, -1
 	for y, line := range lines {

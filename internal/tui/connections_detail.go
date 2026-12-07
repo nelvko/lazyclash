@@ -7,7 +7,11 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // Only the inspector handles input while it is open. Its viewport scrolls
@@ -42,7 +46,7 @@ func (m *Model) connectionDetailKey(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *Model) connectionDialogMouse(event tea.MouseMsg) tea.Cmd {
 	point := event.Mouse()
-	inside := func(h hitRegion) bool {
+	inside := func(h layout.Region) bool {
 		return point.X >= h.X && point.X < h.X+h.W && point.Y >= h.Y && point.Y < h.Y+h.H
 	}
 	_, clicked := event.(tea.MouseClickMsg)
@@ -75,38 +79,38 @@ func (m *Model) connectionDialogMouse(event tea.MouseMsg) tea.Cmd {
 func (m *Model) connectionDetailLines(width int, active bool) []string {
 	c := *m.connections.detail
 	tr := m.tr
-	status, statusColor := tr("connections.inactive_detail"), muted
+	status, statusColor := tr("connections.inactive_detail"), theme.Muted
 	rate := connections.Rate{Upload: -1, Download: -1}
 	now := m.connectionObservedAt()
 	if m.connections.detailHistorical {
 		status = tr("connections.archived")
 		now = m.connections.detailClosedAt
 	} else if active {
-		status, statusColor = tr("connections.active"), success
+		status, statusColor = tr("connections.active"), theme.Success
 		rate = m.connections.rates.For(c.ID)
 		if request, ok := m.connections.closeRequests[c.ID]; ok && request.start.Equal(c.Start) {
-			status, statusColor = tr("connections.close_requested"), muted
+			status, statusColor = tr("connections.close_requested"), theme.Muted
 		}
 	}
-	lines := strings.Split(wrapText(connectionDestination(c), width), "\n")
-	lines = append(lines, strings.Split(wrapText(themed(status, statusColor, inspectorBackground, false), width), "\n")...)
+	lines := strings.Split(layout.Wrap(connectionDestination(c), width), "\n")
+	lines = append(lines, strings.Split(layout.Wrap(theme.Render(status, statusColor, inspectorBackground, false), width), "\n")...)
 	if m.failure != "" && m.notification.operation.Key == notificationKey("connection.close", c.ID) {
-		lines = append(lines, strings.Split(wrapText(themed(clean(m.failure), errorColor, inspectorBackground, false), width), "\n")...)
+		lines = append(lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(m.failure), theme.Error, inspectorBackground, false), width), "\n")...)
 	}
 	lines = append(lines, "")
 	labelWidth := max(ansi.StringWidth(tr("connections.network_inbound")), ansi.StringWidth(tr("connections.closed_observed")))
 	field := func(key, value string) {
 		if width-labelWidth < 10 {
-			lines = append(lines, strings.Split(wrapText(themed(tr(key), muted, inspectorBackground, false), width), "\n")...)
-			lines = append(lines, strings.Split(wrapText(connectionValue(value), width), "\n")...)
+			lines = append(lines, strings.Split(layout.Wrap(theme.Render(tr(key), theme.Muted, inspectorBackground, false), width), "\n")...)
+			lines = append(lines, strings.Split(layout.Wrap(connectionValue(value), width), "\n")...)
 			return
 		}
-		label := cellPad(tr(key), labelWidth)
-		for i, part := range strings.Split(wrapText(connectionValue(value), width-labelWidth-2), "\n") {
+		label := layout.Pad(tr(key), labelWidth)
+		for i, part := range strings.Split(layout.Wrap(connectionValue(value), width-labelWidth-2), "\n") {
 			if i != 0 {
 				label = strings.Repeat(" ", labelWidth)
 			}
-			lines = append(lines, themed(label, muted, inspectorBackground, false)+"  "+part)
+			lines = append(lines, theme.Render(label, theme.Muted, inspectorBackground, false)+"  "+part)
 		}
 	}
 	md := c.Metadata
@@ -122,7 +126,7 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 	field("connections.download_total", formatBytes(c.Download))
 	field("connections.upload_total", formatBytes(c.Upload))
 	if m.connections.detailHistorical {
-		lines = append(lines, strings.Split(wrapText(themed(tr("connections.archived_hint"), muted, inspectorBackground, false), width), "\n")...)
+		lines = append(lines, strings.Split(layout.Wrap(theme.Render(tr("connections.archived_hint"), theme.Muted, inspectorBackground, false), width), "\n")...)
 	}
 	lines = append(lines, "")
 	field("connections.duration", connectionDuration(c, now))
@@ -139,7 +143,7 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 	return lines
 }
 
-func (m *Model) renderConnectionDetail(base string) (string, []hitRegion) {
+func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 	if m.connections.detailViewport == nil {
 		v := viewport.New()
 		m.connections.detailViewport = &v
@@ -158,10 +162,10 @@ func (m *Model) renderConnectionDetail(base string) (string, []hitRegion) {
 	}
 	if w < 18 || m.height < 9 {
 		m.focus = "conn.back"
-		surface := m.newInspectorSurface(hitRegion{X: x, Y: m.height / 2, W: w, H: 1})
+		surface := m.newInspectorSurface(layout.Region{X: x, Y: m.height / 2, W: w, H: 1})
 		m.connections.detailBounds = surface.bounds
 		surface.put(0, 0, "×")
-		return surface.render(base), []hitRegion{surface.screen(hitRegion{ID: "conn.back", W: w, H: 1}.iconHelp("tooltip.closeDetail"))}
+		return surface.render(base), []layout.Region{surface.screen(layout.Region{ID: "conn.back", W: w, H: 1}.WithTooltip("tooltip.closeDetail"))}
 	}
 	inner := w - 2*modalPaddingX
 	document := m.connectionDetailLines(inner, active)
@@ -172,25 +176,25 @@ func (m *Model) renderConnectionDetail(base string) (string, []hitRegion) {
 	if wide {
 		y = m.height - h - 2
 	}
-	surface := m.newInspectorSurface(hitRegion{X: x, Y: y, W: w, H: h})
+	surface := m.newInspectorSurface(layout.Region{X: x, Y: y, W: w, H: h})
 	m.connections.detailBounds = surface.bounds
 	v.SetWidth(inner)
 	v.SetHeight(h - 6)
 	v.SetContentLines(document)
-	button := func(id, label string, kind buttonKind) footerButton {
-		return footerButton{id, label, buttonOptions{Kind: kind, Surface: inspectorBackground, Compact: true,
+	button := func(id, label string, kind components.ButtonKind) footerButton {
+		return footerButton{id, label, components.ButtonOptions{Kind: kind, Surface: inspectorBackground, Compact: true,
 			Focused: m.focus == id, Hovered: m.hover == id, Plain: m.buttonPlain()}}
 	}
-	back := button("conn.back", "×", buttonIcon)
-	closeButton := renderButton(back.label, back.options)
+	back := button("conn.back", "×", components.ButtonIcon)
+	closeButton := components.Button(back.label, back.options)
 	closeWidth := ansi.StringWidth(closeButton)
-	heading := cellPad(m.tr("connections.details"), inner-closeWidth) + closeButton
+	heading := layout.Pad(m.tr("connections.details"), inner-closeWidth) + closeButton
 	surface.put(modalPaddingX, 1, heading)
 	surface.divider(2)
 	for i, line := range strings.Split(v.View(), "\n") {
-		surface.put(modalPaddingX, 3+i, cellCrop(line, inner))
+		surface.put(modalPaddingX, 3+i, layout.Crop(line, inner))
 	}
-	hits := []hitRegion{surface.screen(hitRegion{ID: "conn.back", X: w - modalPaddingX - closeWidth, Y: 1, W: closeWidth, H: 1}.iconHelp("tooltip.closeDetail"))}
+	hits := []layout.Region{surface.screen(layout.Region{ID: "conn.back", X: w - modalPaddingX - closeWidth, Y: 1, W: closeWidth, H: 1}.WithTooltip("tooltip.closeDetail"))}
 	arrow := ""
 	if !v.AtTop() || !v.AtBottom() {
 		arrow = "↓"
@@ -201,11 +205,11 @@ func (m *Model) renderConnectionDetail(base string) (string, []hitRegion) {
 		}
 	}
 	if m.canCloseDetail() {
-		footer := renderFooterButtons(inner, button("conn.close", m.tr("connections.close"), buttonDanger))
+		footer := renderFooterButtons(inner, button("conn.close", m.tr("connections.close"), components.ButtonDanger))
 		hits = append(hits, surface.putBlock(modalPaddingX, h-2, footer)...)
 	}
 	if arrow != "" {
-		surface.put(w-modalPaddingX-1, h-3, themed(arrow, muted, inspectorBackground, false))
+		surface.put(w-modalPaddingX-1, h-3, theme.Render(arrow, theme.Muted, inspectorBackground, false))
 	}
 	return surface.render(base), hits
 }

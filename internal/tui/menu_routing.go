@@ -4,6 +4,8 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 // Each menu shares presentation and input; its owner validates the result
@@ -126,7 +128,7 @@ func (m *Model) openPageSelectionMenu(page, trigger string, control dropdown) bo
 	return false
 }
 
-func (m *Model) anchorPageSelectionMenu(targets []hitRegion) {
+func (m *Model) anchorPageSelectionMenu(targets []layout.Region) {
 	if m.menu.dropdown == nil {
 		return
 	}

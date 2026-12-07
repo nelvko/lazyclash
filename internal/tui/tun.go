@@ -5,6 +5,10 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) tunAction(enabled bool) tea.Cmd {
@@ -81,23 +85,23 @@ func (m *Model) tunConfirmationAction(id string) tea.Cmd {
 	return m.applyTUN(true)
 }
 
-func (m *Model) renderTUNConfirmation(base string) (string, []hitRegion) {
+func (m *Model) renderTUNConfirmation(base string) (string, []layout.Region) {
 	width := min(76, m.width)
 	if width < 24 || m.modalHeight() < 9 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := width - 2*modalPaddingX
-	lines := strings.Split(wrapText(themed(m.tr("tun.confirm_title"), text, modalBackground, false), inner), "\n")
+	lines := strings.Split(layout.Wrap(theme.Render(m.tr("tun.confirm_title"), theme.Foreground, modalBackground, false), inner), "\n")
 	lines = append(lines, "")
 	for _, detail := range []string{m.tr("tun.confirm_host"), m.tr("tun.confirm_restart")} {
-		lines = append(lines, strings.Split(wrapText(themed(detail, warning, modalBackground, false), inner), "\n")...)
+		lines = append(lines, strings.Split(layout.Wrap(theme.Render(detail, theme.Warning, modalBackground, false), inner), "\n")...)
 	}
 	lines = append(lines, "")
 	buttons := renderFooterButtons(inner,
-		m.modalButton("tun.cancel", m.tr("wizard.cancel"), buttonSecondary, m.overview.tunFocus),
-		m.modalButton("tun.confirm", m.tr("tun.enable"), buttonDangerConfirm, m.overview.tunFocus),
+		m.modalButton("tun.cancel", m.tr("wizard.cancel"), components.ButtonSecondary, m.overview.tunFocus),
+		m.modalButton("tun.confirm", m.tr("tun.enable"), components.ButtonDangerConfirm, m.overview.tunFocus),
 	)
-	height := len(lines) + len(buttons.lines) + 2
+	height := len(lines) + len(buttons.Lines) + 2
 	if height > m.modalHeight() {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}

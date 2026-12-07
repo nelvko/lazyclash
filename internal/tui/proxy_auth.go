@@ -9,9 +9,13 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 const proxyAuthAdd = "ports.auth.add"
@@ -87,7 +91,7 @@ func (draft *proxyAuthDraft) firstField() string {
 
 func (m *Model) appendProxyAuthRow(original, password string) {
 	row := proxyAuthRow{original: original, savedPassword: password, username: textinput.New(), password: textinput.New()}
-	row.username.SetValue(clean(original))
+	row.username.SetValue(layout.Clean(original))
 	row.password.SetValue(password)
 	draft := &m.ports.access.auth
 	draft.rows = append(draft.rows, row)
@@ -133,7 +137,7 @@ func (m *Model) activateProxyAuth(id string) bool {
 
 func (m *Model) proxyAuthEdit(d *wizardDocument) {
 	p := &m.ports
-	d.line(themed(m.tr("access.authHint"), muted, modalBackground, false))
+	d.line(theme.Render(m.tr("access.authHint"), theme.Muted, modalBackground, false))
 	d.space()
 	if len(p.access.auth.rows) == 0 {
 		d.line(m.tr("access.authEmpty"))
@@ -143,7 +147,7 @@ func (m *Model) proxyAuthEdit(d *wizardDocument) {
 		m.proxyAuthAccount(d, i)
 		row := &p.access.auth.rows[i]
 		if row.original != "" && (row.username.Value() != row.original || row.password.Value() != row.savedPassword) {
-			d.line(themed(m.tr("ports.updateCredentials"), muted, modalBackground, false))
+			d.line(theme.Render(m.tr("ports.updateCredentials"), theme.Muted, modalBackground, false))
 		} else {
 			d.space()
 		}
@@ -164,18 +168,18 @@ func (m *Model) proxyAuthEdit(d *wizardDocument) {
 		}
 	}
 	if m.accessSection(d, m.tr("access.authBypass")+" · "+summary, proxyAuthBypass) {
-		d.line(themed("skip-auth-prefixes", muted, modalBackground, false))
+		d.line(theme.Render("skip-auth-prefixes", theme.Muted, modalBackground, false))
 		if p.textarea(proxyAuthPrefixes) == nil {
-			d.line(themed(m.tr("access.authBypassReadOnly"), muted, modalBackground, false))
+			d.line(theme.Render(m.tr("access.authBypassReadOnly"), theme.Muted, modalBackground, false))
 			if prefixes != "" {
-				d.line(themed(prefixes, muted, modalBackground, false))
+				d.line(theme.Render(prefixes, theme.Muted, modalBackground, false))
 			}
 			return
 		}
 		d.line(m.tr("access.authBypassHint"))
 		m.accessTextarea(d, proxyAuthPrefixes, err != nil)
 		if err != nil {
-			d.line(themed(m.localizeError(err), errorColor, modalBackground, false))
+			d.line(theme.Render(m.localizeError(err), theme.Error, modalBackground, false))
 		}
 	}
 }
@@ -208,9 +212,9 @@ func (m *Model) proxyAuthChanged(prefixes string) bool {
 func (m *Model) proxyAuthAccount(d *wizardDocument, i int) {
 	const gap = 2
 	copyButton := m.accessCopyButton(authRowID("copy", i))
-	removeButton := m.accessTextAction(authRowID("remove", i), m.tr("access.authRemove"), buttonDangerForeground, !m.busy)
-	actions := joinDashboardBlocks(1, copyButton, removeButton)
-	actionWidth := ansi.StringWidth(actions.lines[0])
+	removeButton := m.accessTextAction(authRowID("remove", i), m.tr("access.authRemove"), theme.ButtonDangerForeground, !m.busy)
+	actions := components.Join(1, copyButton, removeButton)
+	actionWidth := ansi.StringWidth(actions.Lines[0])
 	fieldsWidth := d.width - actionWidth - 2*gap
 	nameWidth, passwordWidth := d.width, d.width
 	columns := fieldsWidth >= 36
@@ -221,10 +225,10 @@ func (m *Model) proxyAuthAccount(d *wizardDocument, i int) {
 	name := m.accessFieldBlock(authRowID("username", i), m.tr("access.authUsername"), nameWidth)
 	password := m.accessFieldBlock(authRowID("password", i), m.tr("access.authPassword"), passwordWidth)
 	if columns {
-		var aligned dashboardBlock
-		aligned.blank()
-		aligned.blank()
-		aligned.append(actions)
+		var aligned layout.Block
+		aligned.Blank()
+		aligned.Blank()
+		aligned.Append(actions)
 		appendAccessFields(d, gap, name, password, aligned)
 	} else {
 		appendAccessFields(d, 0, name)
@@ -286,14 +290,14 @@ func (m *Model) proxyAuthReview(d *wizardDocument) {
 		if row.empty() {
 			continue
 		}
-		name := clean(row.username.Value())
+		name := layout.Clean(row.username.Value())
 		retained[row.original] = true
 		if row.original == "" {
 			d.accessReviewRow(m.tr("access.authAdded"), name)
 			continue
 		}
 		if name != row.original {
-			d.accessReviewRow(m.tr("access.authRenamed"), clean(row.original)+" → "+name)
+			d.accessReviewRow(m.tr("access.authRenamed"), layout.Clean(row.original)+" → "+name)
 		}
 		if row.password.Value() != row.savedPassword {
 			d.accessReviewRow(m.tr("access.authPasswordChanged"), name)
@@ -301,7 +305,7 @@ func (m *Model) proxyAuthReview(d *wizardDocument) {
 	}
 	for _, name := range draft.current.Usernames {
 		if !retained[name] {
-			d.accessReviewRow(m.tr("access.authRemoved"), clean(name))
+			d.accessReviewRow(m.tr("access.authRemoved"), layout.Clean(name))
 		}
 	}
 	current := strings.Fields(draft.current.SkipAuthPrefixes)
@@ -324,5 +328,5 @@ func (m *Model) proxyAuthReview(d *wizardDocument) {
 		}
 	}
 	d.space()
-	d.line(themed(m.tr("access.authManagedHint"), muted, modalBackground, false))
+	d.line(theme.Render(m.tr("access.authManagedHint"), theme.Muted, modalBackground, false))
 }

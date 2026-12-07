@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -51,7 +52,7 @@ func TestConnectionTableNumbersAlignWithTheirHeaders(t *testing.T) {
 				m.connections.rates.Observe(connectionRateSnapshot(at.Add(-time.Second), prior), at)
 				m.connections.rates.Observe(connectionRateSnapshot(at, c), at)
 				columns, _, numericColumn := m.connectionColumns(width)
-				lines := m.connectionTable([]controller.Connection{c}, width).lines
+				lines := m.connectionTable([]controller.Connection{c}, width).Lines
 				values := []string{"2.0 KiB/s", "0 B/s"}
 				if width >= 155 {
 					values = append(values, formatBytes(c.Download), formatBytes(c.Upload))
@@ -81,7 +82,7 @@ func TestConnectionTablePrioritizesHostAndPreservesOutbound(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	c := fixtureConnection("long", "abcdefghijklmnopqrstuvw.xy", 0)
 	c.Chains = []string{"东京出口", "中间选择组", "入口策略组"}
-	lines := m.connectionTable([]controller.Connection{c}, 95).lines
+	lines := m.connectionTable([]controller.Connection{c}, 95).Lines
 	plain := ansi.Strip(lines[1])
 	if !strings.Contains(plain, connectionDestination(c)) || !strings.Contains(plain, "… → 东京出口") {
 		t.Fatalf("host or final outbound was clipped before intermediate groups: %q", plain)

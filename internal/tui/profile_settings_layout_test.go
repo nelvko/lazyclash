@@ -6,8 +6,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
@@ -71,7 +73,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 		t.Fatal("paging through the form should expose subscription metadata and keep Save in place at 80×24")
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
-	var actions []hitRegion
+	var actions []layout.Region
 	for _, id := range []string{"profile-create.cancel", "profile-settings.deactivate", "profile-create.save"} {
 		action := findTarget(t, m, id)
 		if len(actions) > 0 {

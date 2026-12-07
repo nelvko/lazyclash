@@ -7,7 +7,11 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (o dashboardOptions) hasSystemNetworkSetting() bool {
@@ -19,7 +23,7 @@ func (o dashboardOptions) canOpenSystemSettings() bool {
 	return o.Snapshot.Installed || o.hasSystemNetworkSetting()
 }
 
-func (o dashboardOptions) systemProxySwitch() Switch {
+func (o dashboardOptions) systemProxySwitch() components.Switch {
 	control := o.networkSwitch()
 	s := o.Snapshot.SystemProxy
 	if !o.hasSystemNetworkSetting() || o.StateUnavailable {
@@ -35,7 +39,7 @@ func (o dashboardOptions) systemProxySwitch() Switch {
 		// The face names the observation. Where a receipt can be released,
 		// the only allowed intent is an explicit disable.
 		control.On = s.CanDisable
-		control.Message, control.Color = o.Locale.T("system.summary."+s.State), warning
+		control.Message, control.Color = o.Locale.T("system.summary."+s.State), theme.Warning
 	case "error":
 		control.On = s.CanDisable
 		control.Message = o.Locale.T("dashboard.status.unknown")
@@ -92,7 +96,7 @@ func (m *Model) systemProxyDocument(d *wizardDocument) []wizardButton {
 func (m *Model) systemProxyReadback(d *wizardDocument) {
 	o := m.navigationOptions()
 	s := o.Snapshot.SystemProxy
-	d.pair(m.tr("system.desktop"), clean(s.Desktop))
+	d.pair(m.tr("system.desktop"), layout.Clean(s.Desktop))
 	state := m.tr("dashboard.status.unknown")
 	switch s.State {
 	case "on", "off", "unavailable", "unapplied", "conflict":
@@ -103,7 +107,7 @@ func (m *Model) systemProxyReadback(d *wizardDocument) {
 		d.pair(m.tr("ports.proxy_address"), net.JoinHostPort(localproxy.Host, strconv.Itoa(s.Port)))
 	}
 	if s.Detail != "" {
-		d.line(clean(m.locale.Detail(s.Detail)))
+		d.line(layout.Clean(m.locale.Detail(s.Detail)))
 	} else if s.State == "off" && !s.CanEnable {
 		d.line(m.tr("system.listenerRequired"))
 	}

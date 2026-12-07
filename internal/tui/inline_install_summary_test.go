@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func installTextPosition(t *testing.T, screen, label string) (int, int) {
@@ -54,7 +55,7 @@ func TestInlineInstallSelectorsReflowWithCardWidth(t *testing.T) {
 				source, route, install := targets[0], targets[1], targets[2]
 				for _, field := range []struct {
 					label  string
-					target hitRegion
+					target layout.Region
 				}{
 					{m.tr("dashboard.setup.source"), source}, {m.tr("dashboard.setup.downloadMethod"), route},
 				} {

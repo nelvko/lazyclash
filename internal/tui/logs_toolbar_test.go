@@ -6,8 +6,10 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func logsToolbarFixture(language string, width int) Model {
@@ -93,7 +95,7 @@ func TestLogsToolbarCountAndCacheGrowthKeepControlGeometry(t *testing.T) {
 				m := logsToolbarFixture(language, width)
 				defer m.stopRuntime()
 				ctx, generation := m.runtime.ctx, m.runtime.generation
-				baseline := map[string]hitRegion{}
+				baseline := map[string]layout.Region{}
 				for _, id := range []string{"logs.search", "logs.level"} {
 					baseline[id] = findTarget(t, m, id)
 				}

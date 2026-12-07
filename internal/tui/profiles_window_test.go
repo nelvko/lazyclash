@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestProfileSlotsDependOnAvailableWidth(t *testing.T) {
@@ -37,7 +39,7 @@ func TestProfileWindowMatchesFullGrid(t *testing.T) {
 			o := m.dashboardOptions()
 			g := dashboardGeometry(o)
 			o.Body, o.BodyTargets = m.profilesBody(g.width)
-			keyboardTargets := slices.DeleteFunc(slices.Clone(o.BodyTargets), func(hit hitRegion) bool {
+			keyboardTargets := slices.DeleteFunc(slices.Clone(o.BodyTargets), func(hit layout.Region) bool {
 				return strings.HasPrefix(hit.ID, profileDragPrefix) || strings.HasPrefix(hit.ID, profileGripPrefix)
 			})
 			if !reflect.DeepEqual(keyboardTargets, m.profilesTargets(g.width)) {

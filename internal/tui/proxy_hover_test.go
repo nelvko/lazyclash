@@ -10,7 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func proxyHoverModel(t testing.TB, count int) Model {
@@ -46,7 +48,7 @@ func BenchmarkProxyHover(b *testing.B) {
 		for _, mode := range []string{"reconcile", "switch", "same-card"} {
 			b.Run(fmt.Sprintf("%d/%s", count, mode), func(b *testing.B) {
 				m := proxyHoverModel(b, count)
-				var nodes []hitRegion
+				var nodes []layout.Region
 				seen := make(map[string]bool)
 				for _, hit := range m.targets {
 					if !seen[hit.ID] && (hit.ID == "node.0.1" || hit.ID == "node.0.2") {
@@ -271,7 +273,7 @@ func TestProxyNameTooltipRevealsNameClippedByPinnedHeader(t *testing.T) {
 	m.renderLayout()
 
 	visibleCard := findTarget(t, m, m.focus)
-	if visibleCard.Y != g.y+headerHeight || visibleCard.tip.text != "" || m.tooltip.offscreen.ID != m.focus {
+	if visibleCard.Y != g.y+headerHeight || visibleCard.Tooltip.Text != "" || m.tooltip.offscreen.ID != m.focus {
 		t.Fatalf("expected only the lower rows of the card to remain visible under the pinned header: %+v", visibleCard)
 	}
 	m, cmd := update(m, tea.MouseMotionMsg{X: visibleCard.X + 2, Y: visibleCard.Y})
@@ -281,7 +283,7 @@ func TestProxyNameTooltipRevealsNameClippedByPinnedHeader(t *testing.T) {
 	m, _ = update(m, special(tea.KeyF1))
 	revealed := findTarget(t, m, m.focus)
 	tooltip := m.tooltip.bounds
-	if !m.tooltip.keyboard || revealed.tip.text != name || tooltip.W == 0 || tooltip.Y != revealed.Y+m.proxyCardPadding()+1 {
+	if !m.tooltip.keyboard || revealed.Tooltip.Text != name || tooltip.W == 0 || tooltip.Y != revealed.Y+m.proxyCardPadding()+1 {
 		t.Fatalf("F1 should reveal the name and put the tooltip below it, clear of the pinned header: card=%+v, tip=%+v", revealed, tooltip)
 	}
 }

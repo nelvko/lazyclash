@@ -20,6 +20,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 type fakeBackend struct {
@@ -663,7 +664,7 @@ func confirmModel(t *testing.T, b *fakeBackend) Model {
 	m.layout()
 	return m
 }
-func findTarget(t *testing.T, m Model, id string) hitRegion {
+func findTarget(t *testing.T, m Model, id string) layout.Region {
 	t.Helper()
 	for _, r := range m.targets {
 		if r.ID == id {
@@ -671,9 +672,9 @@ func findTarget(t *testing.T, m Model, id string) hitRegion {
 		}
 	}
 	t.Fatalf("target %q absent; got %+v", id, m.targets)
-	return hitRegion{}
+	return layout.Region{}
 }
-func click(m Model, r hitRegion) (Model, tea.Cmd) {
+func click(m Model, r layout.Region) (Model, tea.Cmd) {
 	x, y := r.X+r.W/2, r.Y+r.H/2
 	if r.InputWidth > 0 {
 		// A shared input frame also contains inner actions. Clicking the input
