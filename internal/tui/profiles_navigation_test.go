@@ -55,7 +55,7 @@ func profileNavigationPress(t *testing.T, m *Model, button string, expected int)
 
 func profileNavigationVisible(t *testing.T, m Model) {
 	t.Helper()
-	for _, card := range m.profileGridCards() {
+	for _, card := range m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards() {
 		if card.ID != m.focus {
 			continue
 		}
@@ -70,7 +70,7 @@ func profileNavigationVisible(t *testing.T, m Model) {
 
 func TestProfileGridArrowsFollowRowsAndColumns(t *testing.T) {
 	m := profileNavigationModel(160, 32)
-	cards := m.profileGridCards()
+	cards := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards()
 	if len(cards) != 5 || cards[0].Y != cards[1].Y || cards[0].X == cards[1].X || cards[2].Y <= cards[0].Y {
 		t.Fatalf("wide Profiles did not render a two-column grid: %+v", cards)
 	}
@@ -94,7 +94,7 @@ func TestProfileGridSingleColumnAndReflowPreserveFocus(t *testing.T) {
 	m.focus = "profile.3"
 	m.width, m.height = 80, 24
 	m.layout()
-	cards := m.profileGridCards()
+	cards := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards()
 	if cards[0].X != cards[1].X || cards[0].Y == cards[1].Y {
 		t.Fatalf("narrow Profiles did not render one column: %+v", cards)
 	}
@@ -122,8 +122,8 @@ func TestWideProfileGridNavigationAfterResize(t *testing.T) {
 	}
 	profileNavigationPress(t, &m, "down", 3) // Only the first slot in the last row is occupied.
 	m = profileMenuRightClick(t, m, "profiles.menu.3")
-	if m.profilesUI.menuProfile != "delta" {
-		t.Fatalf("fourth-column menu opened for %q", m.profilesUI.menuProfile)
+	if m.profileDialogs.menuProfile != "delta" {
+		t.Fatalf("fourth-column menu opened for %q", m.profileDialogs.menuProfile)
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 200, Height: 32})
@@ -139,8 +139,8 @@ func TestWideProfileGridNavigationAfterResize(t *testing.T) {
 		t.Fatal("empty third slot in the last row opened a card menu")
 	}
 	m = profileMenuRightClick(t, m, card.ID)
-	if m.profilesUI.menuProfile != "epsilon" {
-		t.Fatalf("last-row menu opened for %q", m.profilesUI.menuProfile)
+	if m.profileDialogs.menuProfile != "epsilon" {
+		t.Fatalf("last-row menu opened for %q", m.profileDialogs.menuProfile)
 	}
 }
 
@@ -190,7 +190,7 @@ func TestProfileGridIgnoresGlobalKeysInputsAndModals(t *testing.T) {
 			case "form":
 				m.form = "source"
 			case "inline-input":
-				m.profilesUI.editing = true
+				m.profilesUI.Editing = true
 			case "ports":
 				m.ports.open = true
 			case "wizard":
@@ -226,15 +226,15 @@ func TestProfileURLInputOwnsTextPasteAndFocusKeys(t *testing.T) {
 	}
 	m, _ = update(m, tea.PasteMsg{Content: ".example/private?token=secret123"})
 	want := "https://1q.example/private?token=secret123"
-	if m.profilesUI.url.Value() != want || m.page != "profiles" || m.quitting || !m.profilesUI.editing {
-		t.Fatalf("URL text escaped the editor: url=%q page=%s quitting=%v", m.profilesUI.url.Value(), m.page, m.quitting)
+	if m.profilesUI.URL.Value() != want || m.page != "profiles" || m.quitting || !m.profilesUI.Editing {
+		t.Fatalf("URL text escaped the editor: url=%q page=%s quitting=%v", m.profilesUI.URL.Value(), m.page, m.quitting)
 	}
 	if !strings.Contains(ansi.Strip(m.View().Content), want) {
 		t.Fatal("subscription URL is not visible for editing")
 	}
 	for _, target := range []string{"profiles.url.clear", "profiles.url.paste", "profiles.add"} {
 		m, _ = update(m, special(tea.KeyTab))
-		if m.focus != target || m.profilesUI.editing || m.profilesUI.url.Focused() {
+		if m.focus != target || m.profilesUI.Editing || m.profilesUI.URL.Focused() {
 			t.Fatalf("Tab focused %s instead of %s", m.focus, target)
 		}
 	}
@@ -245,11 +245,11 @@ func TestProfileURLInputOwnsTextPasteAndFocusKeys(t *testing.T) {
 		}
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.focus != "profiles.url" || !m.profilesUI.editing || !m.profilesUI.url.Focused() {
+	if m.focus != "profiles.url" || !m.profilesUI.Editing || !m.profilesUI.URL.Focused() {
 		t.Fatalf("Shift+Tab did not return to the URL editor: %s", m.focus)
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.focus != "profiles.add" || m.profilesUI.editing || m.profilesUI.url.Value() != want {
+	if m.focus != "profiles.add" || m.profilesUI.Editing || m.profilesUI.URL.Value() != want {
 		t.Fatal("Escape did not leave the editor while preserving its draft")
 	}
 	m.activate("profiles.url")
@@ -284,7 +284,7 @@ func TestProfileURLImportUsesAutomaticNameWithoutModalOrApply(t *testing.T) {
 		t.Fatal("URL submission opened a naming modal instead of adding immediately")
 	}
 	m = finishProfileJob(t, m, cmd)
-	if addedName != "" || addedURL != "https://example.com/private-token" || backend.applied != 0 || m.form != "" || m.profilesUI.url.Value() != "" {
+	if addedName != "" || addedURL != "https://example.com/private-token" || backend.applied != 0 || m.form != "" || m.profilesUI.URL.Value() != "" {
 		t.Fatal("automatic import did not save and clear its input without applying")
 	}
 }
@@ -315,7 +315,7 @@ func TestProfileFailedImportRetainsURLForRetry(t *testing.T) {
 		if len(m.notification.items) != 1 || m.notification.items[0].Silent || strings.Contains(m.notification.items[0].Message, address) {
 			t.Fatalf("attempt %d did not produce a single safe result: %+v", attempt, m.notification.items)
 		}
-		if attempt == 0 && (m.failure == "" || m.profilesUI.url.Value() != address) {
+		if attempt == 0 && (m.failure == "" || m.profilesUI.URL.Value() != address) {
 			t.Fatal("failed import lost its editable source URL")
 		}
 		if attempt == 0 && !strings.Contains(ansi.Strip(m.View().Content), "private-retry-token") {
@@ -323,7 +323,7 @@ func TestProfileFailedImportRetainsURLForRetry(t *testing.T) {
 		}
 		// The completed attempt focuses Add; Enter retries without retyping.
 	}
-	if attempts != 2 || m.failure != "" || m.profilesUI.url.Value() != "" {
+	if attempts != 2 || m.failure != "" || m.profilesUI.URL.Value() != "" {
 		t.Fatal("successful retry did not clear the URL and error")
 	}
 }
@@ -365,7 +365,7 @@ func TestProfileRefreshControlsKeepTheCurrentSelection(t *testing.T) {
 func TestProfileURLCannotStartAnotherOperationWhileBusy(t *testing.T) {
 	m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 32)
 	m.focus, m.busy = "profiles.url", true
-	m.profilesUI.url.SetValue("https://example.com/new")
+	m.profilesUI.URL.SetValue("https://example.com/new")
 	before := m.id
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, key("q"))
@@ -395,7 +395,7 @@ func TestSelectedProfileWarnsOnlyOnRuntimeErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "work", Profiles: []string{"work"}, ProfileDetails: profileFixtures("work"), Service: service.Status{Active: tc.active}, APIError: tc.apiError, ServiceError: tc.serviceError}}, 160, 40)
-			text := ansi.Strip(strings.Join(m.profileCard(0, 64).Lines, "\n"))
+			text := ansi.Strip(strings.Join(m.profileView().Card(0, 64).Lines, "\n"))
 			if strings.Contains(text, m.tr("profiles.selected_unavailable")) != tc.warn || strings.Contains(text, "IN USE") || strings.Contains(text, "SELECTED") {
 				t.Fatalf("%s: unexpected state on card: %s", tc.name, text)
 			}

@@ -101,3 +101,13 @@ func Clean(s string) string {
 		return r
 	}, ansi.Strip(s))
 }
+
+// The right-hand value shares the card controls' right margin.
+func Pair(left, right string, width int) string {
+	if right == "" {
+		return Crop(left, width)
+	}
+	right = Crop(right, width)
+	available := width - ansi.StringWidth(right)
+	return Pad(Crop(left, max(0, available-1)), available) + right
+}

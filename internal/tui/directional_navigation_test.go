@@ -206,7 +206,7 @@ func TestDirectionalNavigationInputsOwnCursorAndPrintableKeys(t *testing.T) {
 		setup func(*testing.T) Model
 		input func(*Model) *textinput.Model
 	}{
-		{"profile URL", func(*testing.T) Model { m := profileNavigationModel(120, 32); m.activate("profiles.url"); return m }, func(m *Model) *textinput.Model { return &m.profilesUI.url }},
+		{"profile URL", func(*testing.T) Model { m := profileNavigationModel(120, 32); m.activate("profiles.url"); return m }, func(m *Model) *textinput.Model { return &m.profilesUI.URL }},
 		{"connection search", func(t *testing.T) Model {
 			m := connectionsModel(t, &fakeBackend{})
 			m.focusConnectionSearch()
@@ -311,7 +311,7 @@ func TestDirectionalNavigationShiftTabStillMovesToPreviousControl(t *testing.T) 
 			m := profileNavigationModel(120, 32)
 			directionCleanup(t, &m)
 			m.focus = "profiles.add"
-			m.profilesUI.url.SetValue("https://example.invalid/sub")
+			m.profilesUI.URL.SetValue("https://example.invalid/sub")
 			previous := "profiles.url.paste"
 			if busy {
 				m.newJob("action")

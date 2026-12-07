@@ -384,7 +384,7 @@ func TestOverviewSubscriptionShowsAppliedCardMetadata(t *testing.T) {
 			for _, width := range []int{25, 56} {
 				block := overviewProfileCard(m.navigationOptions(), width)
 				card := ansi.Strip(strings.Join(block.Lines, "\n"))
-				profile := ansi.Strip(strings.Join(m.profileCard(2, width).Lines, "\n"))
+				profile := ansi.Strip(strings.Join(m.profileView().Card(2, width).Lines, "\n"))
 				want := []string{info.Name, m.tr("profiles.updated_days", 40), "25 B / 100 B", "━", "─"}
 				if width == 56 {
 					want = append(want, info.Description, expiry.Format(time.DateOnly))

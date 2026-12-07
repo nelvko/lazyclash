@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -375,7 +376,7 @@ func notificationInputs(o dashboardOptions, g dashboardLayout) []layout.Region {
 	}
 	for _, target := range o.BodyTargets {
 		switch target.ID {
-		case "profiles.url", "profiles.url.paste", "profiles.url.clear", "profiles.add", "profiles.create", profileCancelImportID,
+		case "profiles.url", "profiles.url.paste", "profiles.url.clear", "profiles.add", "profiles.create", profilepage.CancelImportID,
 			"proxies.search", "conn.search", "rules.search", "providers.search", "logs.search":
 		default:
 			if !strings.HasPrefix(target.ID, "profiles.validate.") {

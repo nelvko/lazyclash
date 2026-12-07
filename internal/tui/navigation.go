@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -231,21 +232,21 @@ func (m *Model) contextHelp() string {
 			return m.tr("navigation.hints.busy")
 		}
 		hint := m.tr("profiles.create_footer")
-		if m.profilesUI.fields.field == profileCreateSource {
+		if m.profileDialogs.fields.field == profileCreateSource {
 			if _, ok := m.paths.selectedPath(); ok {
 				hint = m.tr("profiles.create_path_keys")
-			} else if m.form == "profile-create" && strings.TrimSpace(m.profilesUI.fields.source.Value()) != "" {
+			} else if m.form == "profile-create" && strings.TrimSpace(m.profileDialogs.fields.source.Value()) != "" {
 				hint = m.tr("profiles.create_source_keys")
 			}
 		} else {
 			for _, action := range m.profileFormActions() {
-				if m.profilesUI.fields.field == action.field {
+				if m.profileDialogs.fields.field == action.field {
 					hint = m.tr("navigation.hints.form", m.tr(action.label))
 					break
 				}
 			}
 		}
-		if m.profilesUI.fields.scrollable {
+		if m.profileDialogs.fields.scrollable {
 			hint += " · " + m.tr("profiles.form_scroll")
 		}
 		return hint
@@ -254,7 +255,7 @@ func (m *Model) contextHelp() string {
 		return m.providersContextHelp()
 	}
 	if m.menu.IsOpen() {
-		if m.profilesUI.menuProfile != "" && m.menu.SelectedIndex() >= 0 && m.menu.SelectedItem().ID == "edit-config" && m.profileInfo(m.profilesUI.menuProfile).Kind == "remote" {
+		if m.profileDialogs.menuProfile != "" && m.menu.SelectedIndex() >= 0 && m.menu.SelectedItem().ID == "edit-config" && profileview.Info(&m.snapshot, m.profileDialogs.menuProfile).Kind == "remote" {
 			return m.tr("profile_editor.replaced")
 		}
 		if m.menu.SelectedIndex() < 0 {
@@ -266,7 +267,7 @@ func (m *Model) contextHelp() string {
 	case "editor-preference", "source":
 		return m.singleInputHelp()
 	case "runtime-config":
-		if m.profilesUI.runtimeConfig.input.Focused() {
+		if m.profileDialogs.runtimeConfig.input.Focused() {
 			return m.tr("profiles.runtime_search_keys")
 		}
 		return m.tr("profiles.runtime_keys")
@@ -280,7 +281,7 @@ func (m *Model) contextHelp() string {
 			return m.tr("websiteEditor.cancelSave")
 		}
 		close := m.profileEditorAction(editorRecoveryClose)
-		action := m.profileEditorAction(m.profilesUI.editor.action)
+		action := m.profileEditorAction(m.profileDialogs.editor.action)
 		return m.tr("navigation.hints.recovery", m.tr(action.labelKey), m.tr(close.labelKey))
 	case "tun-confirm":
 		label := "wizard.cancel"
@@ -329,7 +330,7 @@ func (m *Model) contextHelp() string {
 	if strings.HasPrefix(m.focus, "notification.") {
 		return m.notificationContextHelp()
 	}
-	if hint := m.profileDragHelp(); hint != "" {
+	if hint := m.profileView().DragHelp(); hint != "" {
 		return hint
 	}
 	if strings.HasPrefix(m.focus, "nav.") || m.focus == "menu" {

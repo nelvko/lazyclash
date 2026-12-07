@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -46,7 +47,7 @@ func TestProfilesCanvasAcrossSizesAndColors(t *testing.T) {
 			for _, detail := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%dx%d/%s/details=%v", size[0], size[1], profile, detail), func(t *testing.T) {
 					m := profilesPreview(detail)
-					m.profilesUI.url.SetValue("https://private-user:private-password@example.invalid/private-path?token=private-query")
+					m.profilesUI.URL.SetValue("https://private-user:private-password@example.invalid/private-path?token=private-query")
 					m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 					m.colorProfile = profile
 					view := m.View().Content

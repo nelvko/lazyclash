@@ -63,7 +63,7 @@ func TestSettingsLanguageSwitchPersistsBeforeChangingVisibleLanguage(t *testing.
 	if !strings.Contains(plain, "简体中文 ▾") || !strings.Contains(plain, "概览") || m.focus != "settings.language" {
 		t.Fatalf("settings did not redraw in Chinese:\n%s", plain)
 	}
-	if m.logs.Input().Placeholder == "Message or level" || !strings.Contains(m.profilesUI.url.Placeholder, "订阅") {
+	if m.logs.Input().Placeholder == "Message or level" || !strings.Contains(m.profilesUI.URL.Placeholder, "订阅") {
 		t.Fatal("input placeholders did not follow locale")
 	}
 	m, _ = click(m, findTarget(t, m, "settings.language"))

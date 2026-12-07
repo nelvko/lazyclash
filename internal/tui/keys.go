@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -17,7 +18,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.hover = ""
 	}
 	key := v.String()
-	profileDragging := m.profilesUI.drag.active()
+	profileDragging := m.profilesUI.Drag.Active()
 	m.cancelProfileDrag()
 	if profileDragging && key == "esc" {
 		return cmd, false
@@ -222,7 +223,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		if m.focus == settingspage.GeoID && (key == "enter" || key == "space" || key == " ") {
 			return m.manageGeo(), false
 		}
-		if (key == "enter" || key == "space" || key == " ") && (m.focus == "key-hints.toggle" || m.focus == "profiles.install" || m.focus == profileCancelImportID) {
+		if (key == "enter" || key == "space" || key == " ") && (m.focus == "key-hints.toggle" || m.focus == "profiles.install" || m.focus == profilepage.CancelImportID) {
 			return m.activateControl(m.focus, &v), false
 		}
 		switch key {

@@ -10,8 +10,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
-
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
@@ -105,13 +106,13 @@ func TestLogRecoveryStatusLocalizesWithoutChangingCoreMessages(t *testing.T) {
 
 func TestProfileUpdateFormattingAndInputsUseSelectedLanguage(t *testing.T) {
 	now := time.Date(2026, 10, 31, 8, 0, 0, 0, time.UTC)
-	if got := profileAge(now.Add(-2*time.Hour), now, i18n.New(i18n.Chinese)); got != "2 小时前" {
+	if got := profileview.Age(now.Add(-2*time.Hour), now, i18n.New(i18n.Chinese)); got != "2 小时前" {
 		t.Fatalf("unexpected Chinese relative time: %s", got)
 	}
-	if got := profileAge(now.Add(-2*time.Hour), now, i18n.New(i18n.English)); got != "2h ago" {
+	if got := profileview.Age(now.Add(-2*time.Hour), now, i18n.New(i18n.English)); got != "2h ago" {
 		t.Fatalf("English formatter changed: %s", got)
 	}
-	if got := newProfilesState(i18n.New(i18n.Chinese)).url.Placeholder; got != "订阅链接或本地文件路径" {
+	if got := profilepage.New(i18n.New(i18n.Chinese)).URL.Placeholder; got != "订阅链接或本地文件路径" {
 		t.Fatalf("unexpected subscription placeholder: %s", got)
 	}
 	if got := localizedLogInput(i18n.New(i18n.Chinese)); got != "搜索日志" {

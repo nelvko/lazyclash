@@ -21,6 +21,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
@@ -1217,7 +1218,7 @@ func TestFailedRefreshPreservesLastSnapshotAndProfilesDeduplicate(t *testing.T) 
 	if !m.snapshot.Installed || m.snapshot.Version != "known" || !strings.Contains(m.failure, "refresh current state") {
 		t.Fatal("failed refresh erased valid dashboard state")
 	}
-	if got := strings.Join(m.profiles(), ","); got != "work" {
+	if got := strings.Join(profileview.IDs(m.snapshot.Profiles), ","); got != "work" {
 		t.Fatal(got)
 	}
 }

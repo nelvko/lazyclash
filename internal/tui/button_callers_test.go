@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -33,13 +34,13 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 				}},
 				{"profile-toolbar", "profiles.add", "profiles.create", func(m *Model) (string, []layout.Region) {
 					m.focus = "profiles.create"
-					m.profilesUI.url.SetValue("https://example.invalid/sub")
-					b := m.profilesToolbar(120)
+					m.profilesUI.URL.SetValue("https://example.invalid/sub")
+					b := m.profileView().Toolbar(120)
 					return strings.Join(b.Lines, "\n"), b.Targets
 				}},
 				{"profile-actions", "profiles.rename.1", "profiles.delete.1", func(m *Model) (string, []layout.Region) {
 					m.focus = "profiles.delete.1"
-					b := m.profileButtons([]profileButton{{"profiles.rename.1", m.tr("profiles.rename"), false}, {"profiles.delete.1", m.tr("profiles.delete"), false}}, 120, theme.Background)
+					b := m.profileView().Buttons([]profilepage.Button{{"profiles.rename.1", m.tr("profiles.rename"), false}, {"profiles.delete.1", m.tr("profiles.delete"), false}}, 120, theme.Background)
 					return strings.Join(b.Lines, "\n"), b.Targets
 				}},
 				{"profile-create", "profile-create.cancel", "profile-create.save", func(m *Model) (string, []layout.Region) {
@@ -49,7 +50,7 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 				}},
 				{"profile-delete", "profile-delete.cancel", "profile-delete.confirm", func(m *Model) (string, []layout.Region) {
 					m.openProfileDelete("work")
-					m.profilesUI.deleteFocus = "profile-delete.confirm"
+					m.profileDialogs.deleteFocus = "profile-delete.confirm"
 					return m.renderProfileDeleteForm("")
 				}},
 				{"host-confirmation", "tun.cancel", "tun.confirm", func(m *Model) (string, []layout.Region) {

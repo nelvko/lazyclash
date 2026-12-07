@@ -9,7 +9,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
@@ -67,7 +66,7 @@ func TestNarrowExclusiveKeyHintsDoNotAdvertiseGlobalToggle(t *testing.T) {
 func TestBusyProfileInputDoesNotAdvertiseImport(t *testing.T) {
 	m, _ := profileClickModel(t, true, true, false, false)
 	m.focus, m.busy = "profiles.url", true
-	m.profilesUI.url.SetValue("https://example.invalid/sub")
+	m.profilesUI.URL.SetValue("https://example.invalid/sub")
 	if strings.Contains(m.contextHelp(), "Enter") {
 		t.Fatal("busy URL field advertised an import it cannot accept")
 	}

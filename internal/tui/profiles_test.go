@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 )
 
 type profileBackend struct {
@@ -100,11 +101,11 @@ func TestProfileCreateFormSubmitsRemoteMetadataAndClosesOnSuccess(t *testing.T) 
 		m.layout()
 		assertCanvas(t, m.View().Content, size[0], size[1])
 	}
-	m.profilesUI.fields.name.SetValue("Travel")
-	m.profilesUI.fields.description.SetValue("personal route")
-	m.profilesUI.fields.source.SetValue("https://example.com/profile.yaml")
-	m.profilesUI.fields.field = profileCreateSource
-	m.profilesUI.fields.source.Focus()
+	m.profileDialogs.fields.name.SetValue("Travel")
+	m.profileDialogs.fields.description.SetValue("personal route")
+	m.profileDialogs.fields.source.SetValue("https://example.com/profile.yaml")
+	m.profileDialogs.fields.field = profileCreateSource
+	m.profileDialogs.fields.source.Focus()
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
 	if got.Name != "Travel" || got.Description != "personal route" || got.Address != "https://example.com/profile.yaml" {
@@ -131,11 +132,11 @@ func TestProfileToolbarKeepsSourceForRetryAndClearsItAfterSuccess(t *testing.T) 
 		var cmd tea.Cmd
 		m, cmd = click(m, findTarget(t, m, "profiles.add"))
 		m = finishProfileJob(t, m, cmd)
-		if attempt == 1 && m.profilesUI.url.Value() != source {
+		if attempt == 1 && m.profilesUI.URL.Value() != source {
 			t.Fatal("failed import lost the source")
 		}
 	}
-	if m.profilesUI.url.Value() != "" {
+	if m.profilesUI.URL.Value() != "" {
 		t.Fatal("successful import left a stale source")
 	}
 	if len(drafts) != 2 || drafts[0].Address != source || drafts[0] != drafts[1] {
@@ -165,15 +166,15 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 		var cmd tea.Cmd
 		if form {
 			m.openProfileCreate()
-			m.profilesUI.fields.source.SetValue("/tmp/work.yaml")
+			m.profileDialogs.fields.source.SetValue("/tmp/work.yaml")
 			cmd = m.submitProfileCreate()
 		} else {
-			m.profilesUI.url.SetValue("/tmp/work.yaml")
+			m.profilesUI.URL.SetValue("/tmp/work.yaml")
 			cmd = m.beginProfileURLImport()
 		}
 		importOperation := m.notification.operation.ID
 		m.syncNotification()
-		buttons := m.profilesToolbar(80)
+		buttons := m.profileView().Toolbar(80)
 		if form {
 			buttons = m.profileFormFooter(48)
 		}
@@ -183,7 +184,7 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 		result := profileJobResult(t, cmd)
 		oldGeneration := m.statusGeneration
 		m, cmd = update(m, result)
-		if calls != 0 || !m.busy || m.form != "" || m.profilesUI.url.Value() != "" ||
+		if calls != 0 || !m.busy || m.form != "" || m.profilesUI.URL.Value() != "" ||
 			len(m.snapshot.ProfileDetails) != 1 || m.snapshot.ProfileDetails[0] != saved.ProfileInfo || m.snapshot.Applied != "default" {
 			t.Fatalf("form=%t: saved card missing or activation shown prematurely", form)
 		}
@@ -224,7 +225,7 @@ func TestAdditionalImportPublishesOnlyItsFinalResult(t *testing.T) {
 			return nil
 		}
 		m := ready(b)
-		m.profilesUI.url.SetValue("/tmp/travel.yaml")
+		m.profilesUI.URL.SetValue("/tmp/travel.yaml")
 		cmd := m.beginProfileURLImport()
 		m.syncNotification()
 		if len(m.notification.items) != 0 {
@@ -254,7 +255,7 @@ func TestCommittedImportCancellationKeepsSnapshotWithoutCheckingOrSwitching(t *t
 			return saved, nil
 		}}
 		m := ready(b)
-		m.profilesUI.url.SetValue("/tmp/work.yaml")
+		m.profilesUI.URL.SetValue("/tmp/work.yaml")
 		cmd := m.beginProfileURLImport()
 		result := profileJobResult(t, cmd)
 		m.cancelTask(false) // The write has committed but its message has not yet arrived.
@@ -271,7 +272,7 @@ func TestCommittedImportCancellationKeepsSnapshotWithoutCheckingOrSwitching(t *t
 		} else {
 			want += "\n" + m.tr("profiles.validation_canceled")
 		}
-		if m.busy || len(m.snapshot.Profiles) != 1 || m.snapshot.Profiles[0] != saved.ID || m.profilesUI.url.Value() != "" ||
+		if m.busy || len(m.snapshot.Profiles) != 1 || m.snapshot.Profiles[0] != saved.ID || m.profilesUI.URL.Value() != "" ||
 			len(m.notification.items) != 1 || m.notification.items[0].Message != want {
 			t.Fatalf("first=%t: lost saved outcome or started activation", first)
 		}
@@ -306,8 +307,8 @@ func TestRetrySavedProfileFromCardAndMenu(t *testing.T) {
 				m, cmd = update(m, special(tea.KeyEnter))
 			}
 			m = finishProfileJob(t, m, cmd)
-			if checked != info.ID || !m.profileInfo(info.ID).Validated || len(b.calls) != 0 {
-				t.Fatalf("retry checked %q, selected %v, profile %+v", checked, b.calls, m.profileInfo(info.ID))
+			if checked != info.ID || !profileview.Info(&m.snapshot, info.ID).Validated || len(b.calls) != 0 {
+				t.Fatalf("retry checked %q, selected %v, profile %+v", checked, b.calls, profileview.Info(&m.snapshot, info.ID))
 			}
 		})
 	}
@@ -320,7 +321,7 @@ func TestCanceledImportPublishesOneResultAfterReadingTheSavedProfile(t *testing.
 	m := ready(b)
 	m.page = "profiles"
 	m.openProfileCreate()
-	m.profilesUI.fields.source.SetValue("/tmp/work.yaml")
+	m.profileDialogs.fields.source.SetValue("/tmp/work.yaml")
 	cmd := m.submitProfileCreate()
 	b.snapshotErr = errors.New("snapshot read interrupted")
 	result := profileJobResult(t, cmd)
@@ -361,12 +362,12 @@ func TestFailedFirstActivationKeepsSavedProfileAvailable(t *testing.T) {
 	}
 	m := ready(b)
 	m.page = "profiles"
-	m.profilesUI.url.SetValue("/tmp/work.yaml")
+	m.profilesUI.URL.SetValue("/tmp/work.yaml")
 	cmd := m.beginProfileURLImport()
 	m, cmd = update(m, profileJobResult(t, cmd))
 	m.cancelTask(false)
 	m = finishProfileJob(t, m, cmd)
-	if m.busy || m.snapshot.Applied != "default" || len(m.profiles()) != 1 || m.profiles()[0] != saved.ID ||
+	if m.busy || m.snapshot.Applied != "default" || len(profileview.IDs(m.snapshot.Profiles)) != 1 || profileview.IDs(m.snapshot.Profiles)[0] != saved.ID ||
 		!m.notification.critical || !strings.Contains(m.failure, "subscription Work was saved, but automatic selection could not be confirmed") || len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" {
 		t.Fatalf("saved import or actionable activation failure was hidden: %q, %+v", m.failure, m.notification.items)
 	}
@@ -393,12 +394,12 @@ func TestFirstImportFeedbackObservesAConcurrentSelection(t *testing.T) {
 	}
 	m := ready(b)
 	m.page = "profiles"
-	m.profilesUI.url.SetValue("/tmp/work.yaml")
+	m.profilesUI.URL.SetValue("/tmp/work.yaml")
 	cmd := m.beginProfileURLImport()
 	m, cmd = update(m, profileJobResult(t, cmd))
 	m = finishProfileJob(t, m, cmd)
-	if want := m.tr("feedback.selection_changed", m.tr("feedback.current", "Other")); m.failure != want || m.profilesUI.url.Value() != "" {
-		t.Fatalf("concurrent selection: failure = %q, source = %q", m.failure, m.profilesUI.url.Value())
+	if want := m.tr("feedback.selection_changed", m.tr("feedback.current", "Other")); m.failure != want || m.profilesUI.URL.Value() != "" {
+		t.Fatalf("concurrent selection: failure = %q, source = %q", m.failure, m.profilesUI.URL.Value())
 	}
 }
 
@@ -408,13 +409,13 @@ func TestProfileCreateFormRetainsDraftAfterFailure(t *testing.T) {
 	}})
 	m.page = "profiles"
 	m.activate("profiles.create")
-	m.profilesUI.fields.name.SetValue("Travel")
-	m.profilesUI.fields.source.SetValue("https://example.com/profile.yaml")
-	m.profilesUI.fields.field = profileCreateSource
-	m.profilesUI.fields.source.Focus()
+	m.profileDialogs.fields.name.SetValue("Travel")
+	m.profileDialogs.fields.source.SetValue("https://example.com/profile.yaml")
+	m.profileDialogs.fields.field = profileCreateSource
+	m.profileDialogs.fields.source.Focus()
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
-	if m.form != "profile-create" || m.profilesUI.fields.name.Value() != "Travel" || m.profilesUI.fields.source.Value() == "" {
+	if m.form != "profile-create" || m.profileDialogs.fields.name.Value() != "Travel" || m.profileDialogs.fields.source.Value() == "" {
 		t.Fatal("failed creation discarded the editable draft")
 	}
 	if len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" || !strings.Contains(m.notification.items[0].Message, "HTTP 503") {
@@ -431,7 +432,7 @@ func TestProfileCreateFormRetainsDraftAfterFailure(t *testing.T) {
 		t.Fatal("cannot focus the download result from the form", m.focus)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if len(m.notification.items) != 0 || m.form != "profile-create" || m.profilesUI.fields.name.Value() != "Travel" {
+	if len(m.notification.items) != 0 || m.form != "profile-create" || m.profileDialogs.fields.name.Value() != "Travel" {
 		t.Fatal("dismissing the error lost the draft")
 	}
 }
@@ -445,7 +446,7 @@ func TestProfileCreateFormButtonsUseModalHitTargets(t *testing.T) {
 	m.page = "profiles"
 	m.width, m.height = 120, 30
 	m.activate("profiles.create")
-	m.profilesUI.fields.source.SetValue("https://example.com/profile.yaml")
+	m.profileDialogs.fields.source.SetValue("https://example.com/profile.yaml")
 	m.layout()
 	m, cmd := click(m, findTarget(t, m, "profile-create.save"))
 	m = finishProfileJob(t, m, cmd)

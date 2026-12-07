@@ -1,11 +1,9 @@
 package tui
 
 import (
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"strings"
 	"time"
-
-	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
-	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -13,6 +11,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -224,8 +224,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.Clipboard() == ansi.SystemClipboard {
 			cmd = m.finishProfilePaste(v.Content)
 		}
-	case profilePasteTimeoutMsg:
-		if v.deadline == m.profilesUI.pasteDeadline {
+	case profilepage.PasteTimeout:
+		if v.Deadline == m.profilesUI.PasteDeadline {
 			cmd = m.finishProfilePaste("")
 		}
 	case tea.MouseMsg:
@@ -282,7 +282,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.overview.websiteDrag.active() && (!m.websiteInteractionsAvailable() || m.menu.IsOpen()) {
 		m.cancelOverviewWebsiteDrag()
 	}
-	if m.profilesUI.drag.active() && !m.profileDragAvailable() {
+	if m.profilesUI.Drag.Active() && !m.profileDragAvailable() {
 		m.cancelProfileDrag()
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok && m.tooltipFocus() != initialFocus {

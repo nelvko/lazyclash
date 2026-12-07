@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -168,8 +169,8 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 		allID = "website.all"
 	}
 	footer := m.profileFooter(inner,
-		profileButton{id: "website.back", label: m.tr("dashboard.website.back")},
-		profileButton{id: allID, label: iconTestAll + " " + m.tr("dashboard.website.all"), primary: true},
+		profilepage.Button{ID: "website.back", Label: m.tr("dashboard.website.back")},
+		profilepage.Button{ID: allID, Label: iconTestAll + " " + m.tr("dashboard.website.all"), Primary: true},
 	)
 	height := min(len(body.Lines)+6+len(footer.Lines), m.modalHeight())
 	surface := m.newModalSurface(inner+2*modalPaddingX, height)

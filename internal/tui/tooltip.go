@@ -25,7 +25,7 @@ func (m *Model) tooltipFocus() string {
 	case "editor-preference", "source":
 		return m.inputFocus
 	case "profile-delete":
-		return m.profilesUI.deleteFocus
+		return m.profileDialogs.deleteFocus
 	}
 	return m.focus
 }

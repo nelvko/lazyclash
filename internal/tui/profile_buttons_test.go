@@ -21,13 +21,13 @@ func TestProfileCardControlsKeepGeometryAcrossFocusAndColor(t *testing.T) {
 				m := profilesPreview(false)
 				m.colorProfile = profile
 				m.focus, m.hover = "", ""
-				before := m.profileCard(0, width)
+				before := m.profileView().Card(0, width)
 				for _, target := range before.Targets {
 					if !strings.HasPrefix(target.ID, "profiles.") {
 						continue
 					}
 					m.focus, m.hover = target.ID, target.ID
-					after := m.profileCard(0, width)
+					after := m.profileView().Card(0, width)
 					for i, hit := range before.Targets {
 						if hit != after.Targets[i] {
 							t.Fatalf("focus or hover moved a control: before=%+v after=%+v", hit, after.Targets[i])
@@ -52,7 +52,7 @@ func TestProfileDeleteDefaultsToCancelAndRequiresExplicitConfirmation(t *testing
 		deleteProfile: func(context.Context, string) error { calls++; return nil }})
 	m.page = "profiles"
 	m.openProfileDelete("work")
-	if m.profilesUI.deleteFocus != "profile-delete.cancel" || m.input.Focused() {
+	if m.profileDialogs.deleteFocus != "profile-delete.cancel" || m.input.Focused() {
 		t.Fatal("delete confirmation did not default to Cancel")
 	}
 	if cmd := m.formKey(special(tea.KeyEnter)); cmd != nil || m.form != "" || calls != 0 {
@@ -60,7 +60,7 @@ func TestProfileDeleteDefaultsToCancelAndRequiresExplicitConfirmation(t *testing
 	}
 	m.openProfileDelete("work")
 	m.formKey(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.profilesUI.deleteFocus != "profile-delete.confirm" || m.input.Focused() {
+	if m.profileDialogs.deleteFocus != "profile-delete.confirm" || m.input.Focused() {
 		t.Fatal("Shift+Tab did not reach the confirmation button")
 	}
 	m = finishProfileJob(t, m, m.formKey(special(tea.KeyEnter)))
@@ -110,7 +110,7 @@ func TestProfileDeleteOwnsInputAndCancellation(t *testing.T) {
 		m.page = "profiles"
 		m.openProfileDelete("work")
 		m, _ = update(m, key)
-		if m.profilesUI.deleteFocus != "profile-delete.confirm" {
+		if m.profileDialogs.deleteFocus != "profile-delete.confirm" {
 			t.Fatal("confirmation button is not keyboard accessible")
 		}
 		for _, text := range []string{"q", "3", "work"} {

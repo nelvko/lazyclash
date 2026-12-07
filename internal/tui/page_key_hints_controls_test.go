@@ -21,7 +21,7 @@ func TestProfilesHintsFollowInputAndDetailActions(t *testing.T) {
 			t.Fatal("profile input retained card shortcuts")
 		}
 		m, _ = update(m, key("m"))
-		if m.profilesUI.url.Value() != "m" || m.menu.IsOpen() {
+		if m.profilesUI.URL.Value() != "m" || m.menu.IsOpen() {
 			t.Fatal("menu hint does not match text input ownership")
 		}
 		m, _ = update(m, special(tea.KeyEscape))

@@ -17,7 +17,7 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 		return m.websiteMenuResult(result)
 	case m.form == "profile-delete":
 		if result.Closed && result.Action != "" && !m.busy && !m.quitting {
-			m.profilesUI.deleteReplacement = result.Action
+			m.profileDialogs.deleteReplacement = result.Action
 		}
 		return nil
 	case m.ownsLogMenu():

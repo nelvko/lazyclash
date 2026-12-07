@@ -31,18 +31,18 @@ func (m *Model) forwardTextInput(msg tea.Msg) tea.Cmd {
 	case m.form == "website-editor":
 		return m.updateWebsiteEditorInput(msg)
 	case m.form == "runtime-config":
-		return m.profilesUI.runtimeConfig.updateInput(msg)
+		return m.profileDialogs.runtimeConfig.updateInput(msg)
 	case m.form == "website-list" || m.form == "tun-confirm" || m.form == "profile-delete" || m.form == "profile-document":
 		return nil
 	case m.form != "":
 		return m.forwardFormInput(msg, pasted)
 	case m.page == "profiles" && m.focus == "profiles.url":
 		if pasted && !m.busy && !m.quitting && !m.sidebarOpen {
-			return m.pasteProfileURL(paste)
+			return m.profilesUI.Paste(paste)
 		}
 		if !pasted {
 			var cmd tea.Cmd
-			m.profilesUI.url, cmd = m.profilesUI.url.Update(msg)
+			m.profilesUI.URL, cmd = m.profilesUI.URL.Update(msg)
 			return cmd
 		}
 	}
@@ -60,12 +60,12 @@ func (m *Model) forwardFormInput(msg tea.Msg, pasted bool) tea.Cmd {
 			*input, cmd = input.Update(msg)
 			return cmd
 		}
-		m.profilesUI.fields.manualScroll = false
+		m.profileDialogs.fields.manualScroll = false
 		before := input.Value()
 		*input, cmd = input.Update(msg)
 		if before != input.Value() {
 			m.failure = ""
-			if m.profilesUI.fields.field == profileCreateSource {
+			if m.profileDialogs.fields.field == profileCreateSource {
 				m.paths.reset()
 			}
 		}

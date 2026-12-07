@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -27,7 +28,7 @@ func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
 					m = openSettingsForTest(t, m, "Everyday")
 					title = m.tr("profile_settings.title")
 				}
-				m.profilesUI.fields.source.SetValue("https://example.invalid/sub")
+				m.profileDialogs.fields.source.SetValue("https://example.invalid/sub")
 				m.layout()
 				source := findTarget(t, m, "profile-create.source")
 				description := findTarget(t, m, "profile-create.description")
@@ -105,7 +106,7 @@ func TestProfileCreateShortWindowPlacesMatchesBelowSource(t *testing.T) {
 	m := profilesPreview(false)
 	m.width, m.height = 40, 16
 	m.openProfileCreate()
-	m.profilesUI.fields.source.SetValue("~/sub")
+	m.profileDialogs.fields.source.SetValue("~/sub")
 	m.paths = pathCompletion{active: true, index: 1, matches: []pathMatch{{label: "sub-a.yaml", path: "~/sub-a.yaml"}, {label: "sub-b.yaml", path: "~/sub-b.yaml"}}}
 	m.layout()
 	source := findTarget(t, m, "profile-create.source")
@@ -121,7 +122,7 @@ func TestProfileCreateShortWindowPlacesMatchesBelowSource(t *testing.T) {
 		}
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	if m.profilesUI.fields.source.Value() != "~/sub-b.yaml" || m.focus != source.ID {
+	if m.profileDialogs.fields.source.Value() != "~/sub-b.yaml" || m.focus != source.ID {
 		t.Fatal("Tab did not complete the visible selection into the source field")
 	}
 }

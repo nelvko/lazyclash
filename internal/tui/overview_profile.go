@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -15,7 +16,7 @@ func overviewProfileActionLabel(s *app.Snapshot) string {
 	if s.Applied != "" {
 		return "dashboard.overview.profilesAction"
 	}
-	if hasSavedProfiles(s.Profiles) {
+	if profileview.HasSaved(s.Profiles) {
 		return "dashboard.profile.choose"
 	}
 	return "profiles.add_subscription"
@@ -35,7 +36,7 @@ func overviewProfileCard(o dashboardOptions, width int) cardBlock {
 	if s.Applied == "" {
 		heading := overviewTextBlock([]string{overviewHeading(o, title)}, inner)
 		var body layout.Block
-		if hasSavedProfiles(s.Profiles) {
+		if profileview.HasSaved(s.Profiles) {
 			body = overviewTextBlock([]string{theme.Render(tr("dashboard.profile.unselected"), theme.Muted, theme.Panel, o.Dim)}, inner)
 		}
 		overviewControl{face: face, id: actionID}.place(&body, 0, len(body.Lines), inner)
@@ -47,15 +48,15 @@ func overviewProfileCard(o dashboardOptions, width int) cardBlock {
 	if room := inner - ansi.StringWidth(face) - 2; room >= ansi.StringWidth(title) {
 		nameWidth = room
 	}
-	name := layout.Crop(layout.Clean(snapshotProfileName(*s, s.Applied, o.Locale)), nameWidth)
+	name := layout.Crop(layout.Clean(profileview.Name(*s, s.Applied, o.Locale)), nameWidth)
 	heading := overviewLabelSlot(o, inner, overviewHeading(o, name), face, actionID, false)
 	var lines []string
-	info := snapshotProfileDetails(s, s.Applied)
+	info := profileview.Find(s, s.Applied)
 	switch {
 	case !s.ConfigReady:
 		lines = append(lines, theme.Render(tr("dashboard.profile.notApplied"), theme.Muted, theme.Panel, o.Dim))
 	case info != nil:
-		if status := profileWarning(*info, s, o.Locale); status != "" {
+		if status := profileview.Warning(*info, s, o.Locale); status != "" {
 			lines = append(lines, theme.Render(status, theme.Warning, theme.Panel, o.Dim))
 		}
 	}
@@ -65,7 +66,7 @@ func overviewProfileCard(o dashboardOptions, width int) cardBlock {
 		if now.IsZero() {
 			now = time.Now()
 		}
-		for _, row := range profileCardDetails(*info, now, o.Locale, inner, theme.Panel, theme.OverviewAddressColor, "") {
+		for _, row := range profileview.Details(*info, now, o.Locale, inner, theme.Panel, theme.OverviewAddressColor, "") {
 			if ansi.StringWidth(row) > 0 {
 				content.Lines = append(content.Lines, row)
 			}

@@ -410,7 +410,7 @@ func TestPageNavigationRestoresScrollSelectionAndDraft(t *testing.T) {
 		m.snapshot.Profiles = append(m.snapshot.Profiles, fmt.Sprintf("profile-%02d", index))
 	}
 	m.navigate("profiles")
-	m.profilesUI.url.SetValue("https://example.invalid/unfinished-subscription")
+	m.profilesUI.URL.SetValue("https://example.invalid/unfinished-subscription")
 	m.focusProfileControl("profile.20")
 	m.layout()
 	wantScroll := m.scroll
@@ -420,8 +420,8 @@ func TestPageNavigationRestoresScrollSelectionAndDraft(t *testing.T) {
 	m.returnToNavigation()
 	m, _ = update(m, special(tea.KeyEnd))
 	m, _ = update(m, key("3"))
-	if m.page != "profiles" || m.focus != "profile.20" || m.scroll != wantScroll || m.profilesUI.url.Value() != "https://example.invalid/unfinished-subscription" {
-		t.Fatalf("returning reset the profile view: focus=%s scroll=%d want=%d draft=%q", m.focus, m.scroll, wantScroll, m.profilesUI.url.Value())
+	if m.page != "profiles" || m.focus != "profile.20" || m.scroll != wantScroll || m.profilesUI.URL.Value() != "https://example.invalid/unfinished-subscription" {
+		t.Fatalf("returning reset the profile view: focus=%s scroll=%d want=%d draft=%q", m.focus, m.scroll, wantScroll, m.profilesUI.URL.Value())
 	}
 	m, _ = update(m, key("3"))
 	if m.focus != "profile.20" || m.scroll != wantScroll {

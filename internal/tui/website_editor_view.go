@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -33,8 +34,8 @@ func (m *Model) renderWebsiteEditor(base string) (string, []layout.Region) {
 			ClearHovered: m.hover == field.id+".clear", Disabled: m.busy, Compact: m.modalHeight() < 17}))
 	}
 	footer := m.profileFooter(inner,
-		profileButton{id: "websiteEditor.cancel", label: m.tr("websiteEditor.cancel")},
-		profileButton{id: "websiteEditor.save", label: m.tr("websiteEditor.save"), primary: true},
+		profilepage.Button{ID: "websiteEditor.cancel", Label: m.tr("websiteEditor.cancel")},
+		profilepage.Button{ID: "websiteEditor.save", Label: m.tr("websiteEditor.save"), Primary: true},
 	)
 	if e.err != "" || e.canceled || m.busy {
 		message, color := e.err, theme.Error

@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -38,8 +39,8 @@ func TestProfileCardsKeepBoundedMetadataAndAlignedStatus(t *testing.T) {
 				m.width, m.height = 160, 40
 				m.locale = i18n.New(language)
 				m.snapshot.ProfileDetails[1].Origin = strings.Repeat("long-source.", 12) + "example"
-				for index := range m.profiles() {
-					card := m.profileCard(index, width)
+				for index := range profileview.IDs(m.snapshot.Profiles) {
+					card := m.profileView().Card(index, width)
 					if len(card.Lines) != 5 {
 						t.Fatalf("card %d changed the grid height: %d rows", index, len(card.Lines))
 					}
@@ -69,14 +70,14 @@ func TestFailedProfileCardWrapsReasonAndKeepsRetryInsideItsRow(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
 				m := profilesPreview(false)
 				m.locale = i18n.New(language)
-				info := snapshotProfileDetails(&m.snapshot, "Home")
+				info := profileview.Find(&m.snapshot, "Home")
 				info.Validated = false
 				info.ValidationFailure = profile.ValidationFailure{Code: "diagnostic.config.ruleOutbound", Entry: 2}
-				grid := m.layoutProfiles(width)
-				body := m.paintProfiles(grid, 0, grid.total)
-				card := grid.card(1)
+				grid := m.profileView().Grid(width)
+				body := m.profileView().Paint(grid, 0, grid.Total)
+				card := grid.Card(1)
 				var reason string
-				for _, line := range body.Lines[card.Y+grid.cardHeight : card.Y+card.H] {
+				for _, line := range body.Lines[card.Y+grid.CardHeight : card.Y+card.H] {
 					segment := ansi.Cut(ansi.Strip(line), card.X, card.X+card.W)
 					reason += strings.Join(strings.Fields(segment), "")
 				}
@@ -84,15 +85,15 @@ func TestFailedProfileCardWrapsReasonAndKeepsRetryInsideItsRow(t *testing.T) {
 				if reason != want {
 					t.Fatalf("card lost part of the reason: got %q, want %q", reason, want)
 				}
-				next := grid.card(2)
+				next := grid.Card(2)
 				if next.Y <= card.Y+card.H {
 					t.Fatalf("next row overlaps error details: card %+v, next %+v", card, next)
 				}
-				for _, targets := range [][]layout.Region{body.Targets, m.profilesTargets(width)} {
+				for _, targets := range [][]layout.Region{body.Targets, m.profileView().Targets(width)} {
 					found := false
 					for _, target := range targets {
 						if target.ID == "profiles.validate.1" {
-							found = target.X >= card.X && target.X+target.W <= card.X+card.W && target.Y == card.Y+m.profileCardTopPadding()
+							found = target.X >= card.X && target.X+target.W <= card.X+card.W && target.Y == card.Y+m.profileView().TopPadding()
 						}
 						if target.ID == "profiles.refresh.1" {
 							t.Fatal("failed card still offers a source refresh in the retry slot")
@@ -163,14 +164,14 @@ func TestProfileCardOriginAndAgeAlignBelowTitleAndActions(t *testing.T) {
 	info.Kind, info.Origin = "remote", "subscription.example"
 	info.UpdatedAt = time.Now().Add(-32 * 24 * time.Hour)
 	for _, size := range []struct{ width, inset int }{{55, 3}, {32, 3}, {16, 2}} {
-		row := ansi.Strip(m.profileCard(1, size.width).Lines[2])
+		row := ansi.Strip(m.profileView().Card(1, size.width).Lines[2])
 		if !strings.HasSuffix(row, "32d ago  ") || !strings.HasPrefix(row, strings.Repeat(" ", size.inset)+"sub") || strings.Contains(row, "Updated") {
 			t.Fatalf("width %d misplaced origin or age: %q", size.width, row)
 		}
 	}
 	info.Description = strings.Repeat("出差备用", 12)
 	for _, width := range []int{32, 55} {
-		card := m.profileCard(1, width)
+		card := m.profileView().Card(1, width)
 		row := ansi.Strip(card.Lines[2])
 		if ansi.StringWidth(row) != width || !strings.HasPrefix(row, "   出差备用") ||
 			!strings.Contains(row, "…") || !strings.HasSuffix(row, "32d ago  ") || strings.Contains(row, info.Origin) {
@@ -179,7 +180,7 @@ func TestProfileCardOriginAndAgeAlignBelowTitleAndActions(t *testing.T) {
 	}
 	info.Description = " "
 	info.UpdatedAt = time.Time{}
-	if row := ansi.Strip(m.profileCard(1, 55).Lines[2]); strings.TrimSpace(row) != info.Origin {
+	if row := ansi.Strip(m.profileView().Card(1, 55).Lines[2]); strings.TrimSpace(row) != info.Origin {
 		t.Fatalf("missing timestamp produced metadata %q", row)
 	}
 }
@@ -216,7 +217,7 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 			if !strings.HasPrefix(title, "▌  "+info.Name) {
 				t.Fatalf("misplaced title: %q", title)
 			}
-			pending := m.profileCard(1, first.W)
+			pending := m.profileView().Card(1, first.W)
 			if !strings.Contains(ansi.Strip(pending.Lines[3]), m.tr("profiles.validation_pending")) ||
 				size.titleRow == 1 && strings.TrimSpace(ansi.Strip(pending.Lines[4])) != "" {
 				t.Fatalf("standalone validation status misplaced: %q", ansi.Strip(strings.Join(pending.Lines, "\n")))
@@ -236,7 +237,7 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 				t.Fatal("right-click in the row gap opened a card menu")
 			}
 			m, _ = update(m, tea.MouseClickMsg{X: x, Y: bottom, Button: tea.MouseRight})
-			if !m.menu.IsOpen() || m.profilesUI.menuProfile != info.ID {
+			if !m.menu.IsOpen() || m.profileDialogs.menuProfile != info.ID {
 				t.Fatal("right-click on the progress bar did not open its card menu")
 			}
 		})
@@ -264,7 +265,7 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 		{0, 0, 0, "", "", 0, 0},
 	} {
 		info.Quota = &profile.Quota{UsedBytes: tc.used, TotalBytes: tc.total, ExpiresAt: tc.expire}
-		card := m.profileCard(0, 56)
+		card := m.profileView().Card(0, 56)
 		row, bar := ansi.Strip(card.Lines[3]), ansi.Strip(card.Lines[4])
 		// Strip only the fixed selection marker and layout whitespace; this
 		// catches stale date labels and unexpected text in the empty state.
@@ -282,7 +283,7 @@ func TestProfileCardShowsUsedFractionAndOptionalExpiry(t *testing.T) {
 	} {
 		m.locale = i18n.New(lang.id)
 		for _, width := range []int{25, 31} {
-			card := m.profileCard(0, width)
+			card := m.profileView().Card(0, width)
 			content := strings.Fields(strings.TrimPrefix(ansi.Strip(card.Lines[3]), "▌"))
 			want := "25 B / 100 B"
 			if width == 31 {
@@ -362,7 +363,7 @@ func TestProfileCardExpiryUsesExactInstantAndLocalizedExpiredLabel(t *testing.T)
 			{"at", expiry.Unix(), expiry, language.expired},
 			{"after", expiry.Unix(), expiry.Add(time.Second), language.expired},
 		} {
-			if got := profileCardExpiry(tc.expiresAt, tc.now, locale); got != tc.want {
+			if got := profileview.Expiry(tc.expiresAt, tc.now, locale); got != tc.want {
 				t.Errorf("%s/%s: got %q, want %q", language.name, tc.name, got, tc.want)
 			}
 		}
@@ -378,7 +379,7 @@ func TestIdleProfilesRedrawAtExpiryAndCancelOnExit(t *testing.T) {
 	m.snapshot.ProfileDetails[2].Quota = &profile.Quota{ExpiresAt: now + 60}
 
 	wake := m.syncProfileExpiry(nil, "overview")
-	if wake == nil || m.profilesUI.expiryAt != first.Quota.ExpiresAt || m.syncProfileExpiry(coreStatusMsg{}, "profiles") != nil {
+	if wake == nil || m.profileDialogs.expiryAt != first.Quota.ExpiresAt || m.syncProfileExpiry(coreStatusMsg{}, "profiles") != nil {
 		t.Fatal("an idle page must schedule one wakeup for the earliest expiry")
 	}
 	msg := wake()
@@ -387,11 +388,11 @@ func TestIdleProfilesRedrawAtExpiryAndCancelOnExit(t *testing.T) {
 	}
 	updated, _ := m.Update(msg)
 	m = updated.(Model)
-	if !strings.Contains(ansi.Strip(m.screen), "Expired") || m.profilesUI.expiryAt != now+60 {
+	if !strings.Contains(ansi.Strip(m.screen), "Expired") || m.profileDialogs.expiryAt != now+60 {
 		t.Fatal("idle page missed the expiry or failed to schedule the next one")
 	}
 	m.page = "overview"
-	if m.syncProfileExpiry(nil, "profiles") != nil || m.profilesUI.cancelExpiry != nil {
+	if m.syncProfileExpiry(nil, "profiles") != nil || m.profileDialogs.cancelExpiry != nil {
 		t.Fatal("leaving Profiles retained the expiry timer")
 	}
 }
@@ -403,15 +404,15 @@ func TestOverviewSchedulesExpiryOnlyForAppliedSubscription(t *testing.T) {
 	m.snapshot.ProfileDetails[1].Quota = &profile.Quota{ExpiresAt: now + 60}
 	m.snapshot.ProfileDetails[2].Quota = &profile.Quota{ExpiresAt: now + 30}
 
-	if cmd := m.syncProfileExpiry(nil, "profiles"); cmd == nil || m.profilesUI.expiryAt != now+60 {
-		t.Fatalf("overview scheduled expiry %d, want applied subscription at %d", m.profilesUI.expiryAt, now+60)
+	if cmd := m.syncProfileExpiry(nil, "profiles"); cmd == nil || m.profileDialogs.expiryAt != now+60 {
+		t.Fatalf("overview scheduled expiry %d, want applied subscription at %d", m.profileDialogs.expiryAt, now+60)
 	}
 	m.snapshot.Applied = m.snapshot.ProfileDetails[2].ID
-	if cmd := m.syncProfileExpiry(resultMsg{}, "overview"); cmd == nil || m.profilesUI.expiryAt != now+30 {
-		t.Fatalf("newly selected subscription expiry was not scheduled: %d", m.profilesUI.expiryAt)
+	if cmd := m.syncProfileExpiry(resultMsg{}, "overview"); cmd == nil || m.profileDialogs.expiryAt != now+30 {
+		t.Fatalf("newly selected subscription expiry was not scheduled: %d", m.profileDialogs.expiryAt)
 	}
 	m.snapshot.Applied = ""
-	if cmd := m.syncProfileExpiry(resultMsg{}, "overview"); cmd != nil || m.profilesUI.cancelExpiry != nil {
+	if cmd := m.syncProfileExpiry(resultMsg{}, "overview"); cmd != nil || m.profileDialogs.cancelExpiry != nil {
 		t.Fatal("empty subscription card retained an expiry timer")
 	}
 }
@@ -426,7 +427,7 @@ func TestExpiredProfileCardKeepsActualDateInDetails(t *testing.T) {
 		m.locale = i18n.New(language.name)
 		info := &m.snapshot.ProfileDetails[1]
 		info.Quota = &profile.Quota{ExpiresAt: expiry.Unix()}
-		card := ansi.Strip(strings.Join(m.profileCard(0, 56).Lines, "\n"))
+		card := ansi.Strip(strings.Join(m.profileView().Card(0, 56).Lines, "\n"))
 		if !strings.Contains(card, language.expired) || strings.Contains(card, "2001-03-04") {
 			t.Errorf("%s card lost expired status: %s", language.name, card)
 		}
@@ -453,7 +454,7 @@ func TestProfileCardSelectionSpansEveryRowWithOrWithoutFocus(t *testing.T) {
 				{1, "profile.1", " "},
 			} {
 				m.focus = tc.focus
-				card := m.profileCard(tc.index, width)
+				card := m.profileView().Card(tc.index, width)
 				for y, row := range card.Lines {
 					line := ansi.Strip(row)
 					if !strings.HasPrefix(line, tc.edge) || ansi.StringWidth(line) != width || strings.Contains(line, "IN USE") {
@@ -472,7 +473,7 @@ func TestProfileCardsLocalizeSourceType(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := profilesPreview(false)
 		m.locale = i18n.New(language)
-		card := ansi.Strip(strings.Join(m.profileCard(1, 55).Lines, "\n"))
+		card := ansi.Strip(strings.Join(m.profileView().Card(1, 55).Lines, "\n"))
 		if !strings.Contains(card, m.tr("profiles.create_local")) {
 			t.Fatalf("local source label did not follow %s: %s", language, card)
 		}
@@ -489,7 +490,7 @@ func TestProfilesGridListsOnlySavedProfiles(t *testing.T) {
 			},
 		}})
 		m.locale, m.page, m.focus = i18n.New(language), "profiles", "profiles.url"
-		body, targets := m.profilesBody(112)
+		body, targets := m.profileView().Body(112)
 		view := ansi.Strip(body)
 		if !hasAction(targets, "profile.0") || hasAction(targets, "profile.1") ||
 			strings.Count(view, "Work subscription") != 1 || strings.Contains(view, m.tr("profiles.none_selected")) ||
@@ -498,7 +499,7 @@ func TestProfilesGridListsOnlySavedProfiles(t *testing.T) {
 		}
 		for _, tc := range []struct{ focus, prefix string }{{"profiles.url", "  "}, {"profile.0", " ›"}} {
 			m.focus = tc.focus
-			title := ansi.Strip(m.profileCard(0, 55).Lines[0])
+			title := ansi.Strip(m.profileView().Card(0, 55).Lines[0])
 			if !strings.HasPrefix(title, tc.prefix+"Work subscription") || strings.Contains(title, "⠿") {
 				t.Fatalf("wrong focus or grip for the only subscription: %q", title)
 			}

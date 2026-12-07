@@ -43,7 +43,7 @@ func TestProfileEditorNoChangeDoesNotSaveOrRefresh(t *testing.T) {
 			return nil
 		}
 		m = openedEditorForTest(t, m, "p-stable-profile-id", kind)
-		state := m.profilesUI.editor
+		state := m.profileDialogs.editor
 		for name, mode := range map[string]os.FileMode{state.path: 0600, state.tempDir: 0700} {
 			st, err := os.Stat(name)
 			if err != nil || st.Mode().Perm() != mode {
@@ -86,7 +86,7 @@ func TestProfileEditorRetainsWorkOnSaveFailureAndRetry(t *testing.T) {
 			return nil
 		}
 		m = openedEditorForTest(t, m, "p-stable-profile-id", app.ProfileConfiguration)
-		state := m.profilesUI.editor
+		state := m.profileDialogs.editor
 		if local && (state.path != file || state.tempDir != "") {
 			t.Fatal("local source did not use its original path")
 		}
@@ -98,11 +98,11 @@ func TestProfileEditorRetainsWorkOnSaveFailureAndRetry(t *testing.T) {
 		if m.form != "profile-document" || !strings.Contains(m.failure, "rejected") {
 			t.Fatal("failed save dismissed recovery dialog", m.failure)
 		}
-		if m.profilesUI.editor.action != editorRecoveryEdit {
+		if m.profileDialogs.editor.action != editorRecoveryEdit {
 			t.Fatal("recovery should open on Continue editing to preserve the draft")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.form != "profile-document" || m.profilesUI.editor.action != editorRecoveryClose {
+		if m.form != "profile-document" || m.profileDialogs.editor.action != editorRecoveryClose {
 			t.Fatal("Escape should focus the exit without discarding edits")
 		}
 		m, _ = update(m, tea.WindowSizeMsg{Width: 8, Height: 4})
@@ -129,12 +129,12 @@ func TestProfileEditorRetainsWorkOnSaveFailureAndRetry(t *testing.T) {
 		}
 		for _, action := range []int{editorRecoveryEdit, editorRecoveryRetry, editorRecoveryClose} {
 			m, _ = update(m, special(tea.KeyTab))
-			if m.profilesUI.editor.action != action {
+			if m.profileDialogs.editor.action != action {
 				t.Fatalf("Tab should focus %s", profileEditorActions[action].id)
 			}
 		}
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		if m.profilesUI.editor.action != editorRecoveryRetry {
+		if m.profileDialogs.editor.action != editorRecoveryRetry {
 			t.Fatal("Shift+Tab from exit should wrap to Retry save")
 		}
 		retry := m.formKey(special(tea.KeyEnter))
@@ -160,7 +160,7 @@ func TestProfileEditorCloseOnlyRemovesItsPrivateWorkingDirectory(t *testing.T) {
 		return app.ProfileDocument{ID: id, Kind: kind, Bytes: []byte("rules: []")}, nil
 	}
 	m = openedEditorForTest(t, m, "p-stable-profile-id", app.ProfileConfiguration)
-	state := m.profilesUI.editor
+	state := m.profileDialogs.editor
 	m.finishProfileEditor(profileEditorExitedMsg{request: m.id, err: errors.New("editor failed")})
 	if err := os.WriteFile(state.path+".swp", nil, 0600); err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestInterruptedProfileEditorQuitsAndKeepsPotentialEdits(t *testing.T) {
 				return app.ProfileDocument{ID: id, Kind: k, Bytes: []byte("rules: []\n")}, nil
 			}
 			m = openedEditorForTest(t, m, "p-stable-profile-id", app.ProfileConfiguration)
-			state := m.profilesUI.editor
+			state := m.profileDialogs.editor
 			if tc.changed {
 				if err := os.WriteFile(state.path, []byte("# edited\n"), 0600); err != nil {
 					t.Fatal(err)

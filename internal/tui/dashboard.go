@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -133,7 +134,7 @@ func dashboardGeometry(o dashboardOptions) dashboardLayout {
 	}
 	hasHeaderActions := o.Page != "" && o.Page != "overview" && o.Page != "settings"
 	if o.Page == "profiles" {
-		hasHeaderActions = o.Snapshot.ConfigReady || hasSavedProfiles(o.Snapshot.Profiles) && (o.Snapshot.Installed || o.StateUnavailable)
+		hasHeaderActions = o.Snapshot.ConfigReady || profileview.HasSaved(o.Snapshot.Profiles) && (o.Snapshot.Installed || o.StateUnavailable)
 	}
 	narrowHeader := o.Width < 70 || o.Page == "proxies" && o.Width < sidebarMinWidth
 	if o.Height < 24 && hasHeaderActions && narrowHeader {

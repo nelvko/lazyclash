@@ -20,6 +20,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -68,7 +69,8 @@ type Model struct {
 	inputFocus            string // The single-field dialog owns focus while its page keeps the opener.
 	overview              overviewState
 	settings              settingspage.Model
-	profilesUI            profilesState
+	profilesUI            profilepage.Model
+	profileDialogs        profileDialogs
 	proxies               proxiesState
 	menu                  components.Menu
 	input                 textinput.Model
@@ -128,7 +130,8 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	m.keyHints.hidden = prefs.HideKeyHints
 	m.wizard.cfg = prefs.Network.Normalized()
 	m.wizard.draft = m.wizard.cfg
-	m.profilesUI = newProfilesState(m.locale)
+	m.profilesUI = profilepage.New(m.locale)
+	m.profileDialogs.fields = newProfileCreateState()
 	m.message = m.tr("model.loading")
 	m.connections = newConnectionsState(m.locale)
 	m.rules = rulepage.New(m.locale)
@@ -154,8 +157,8 @@ func Run(ctx context.Context, backend Backend, languages ...string) error {
 			session.Close()
 			session.Wait()
 		}
-		if m.profilesUI.editor.tempDir != "" {
-			fmt.Fprintln(os.Stderr, m.tr("profile_editor.recovery_file", layout.Clean(m.profilesUI.editor.path)))
+		if m.profileDialogs.editor.tempDir != "" {
+			fmt.Fprintln(os.Stderr, m.tr("profile_editor.recovery_file", layout.Clean(m.profileDialogs.editor.path)))
 		}
 	}
 	return err

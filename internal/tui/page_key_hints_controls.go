@@ -3,7 +3,9 @@ package tui
 import (
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -20,15 +22,15 @@ func (m *Model) controlActionHelp(label string) string {
 
 func (m *Model) profilesContextHelp() string {
 	if m.focus == "profiles.url" {
-		if !m.profilesUI.pasteDeadline.IsZero() {
+		if !m.profilesUI.PasteDeadline.IsZero() {
 			return m.tr("profiles.clipboard_waiting")
 		}
-		if m.profilesUI.importSource() == "" {
+		if m.profilesUI.Source() == "" {
 			return m.tr("navigation.profiles.inputEmpty")
 		}
 		return m.tr("navigation.profiles.importing")
 	}
-	profiles := m.profiles()
+	profiles := profileview.IDs(m.snapshot.Profiles)
 	base := m.tr("navigation.profiles.controls")
 	if m.profilesNeedCore() && len(profiles) == 0 {
 		base = m.tr("navigation.hints.back")
@@ -52,19 +54,19 @@ func (m *Model) profilesContextHelp() string {
 	case "profiles.runtime":
 		action = m.tr("profiles.view_runtime")
 	case "profiles.update-all":
-		if len(m.profiles()) > 0 {
+		if len(profileview.IDs(m.snapshot.Profiles)) > 0 {
 			return m.tr("navigation.updateProfiles")
 		}
 	case "page.refresh":
 		return m.tr("navigation.refresh")
 	}
-	if _, ok := profileActionIndex(m.focus, "profile.", len(profiles)); ok {
+	if _, ok := profilepage.ActionIndex(m.focus, "profile.", len(profiles)); ok {
 		return m.tr("navigation.profiles")
 	}
 	for _, item := range []struct{ prefix, label string }{
 		{"profiles.validate.", "profiles.retry_validation"}, {"profiles.menu.", "navigation.controls.menu"}, {"profiles.refresh.", "profiles.update"},
 	} {
-		if _, ok := profileActionIndex(m.focus, item.prefix, len(profiles)); ok {
+		if _, ok := profilepage.ActionIndex(m.focus, item.prefix, len(profiles)); ok {
 			action = m.tr(item.label)
 			break
 		}

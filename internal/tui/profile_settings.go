@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -59,20 +60,20 @@ func (m *Model) acceptProfileSettings(msg profileSettingsLoadedMsg) tea.Cmd {
 		return nil
 	}
 	m.resolveNotificationIssue(m.notification.operation.Key)
-	m.profilesUI.fields.settings = &msg.values
-	m.profilesUI.fields.name.SetValue(msg.values.Name)
-	m.profilesUI.fields.description.SetValue(msg.values.Description)
-	m.profilesUI.fields.source.SetValue(msg.values.Address)
-	m.profilesUI.fields.userAgent.SetValue(msg.values.UserAgent)
+	m.profileDialogs.fields.settings = &msg.values
+	m.profileDialogs.fields.name.SetValue(msg.values.Name)
+	m.profileDialogs.fields.description.SetValue(msg.values.Description)
+	m.profileDialogs.fields.source.SetValue(msg.values.Address)
+	m.profileDialogs.fields.userAgent.SetValue(msg.values.UserAgent)
 	return textinput.Blink
 }
 
 func (m *Model) profileSettingsDirty() bool {
-	record := m.profilesUI.fields.settings
-	return record != nil && (m.profilesUI.fields.name.Value() != record.Name ||
-		m.profilesUI.fields.description.Value() != record.Description ||
-		m.profilesUI.fields.source.Value() != record.Address ||
-		m.profilesUI.fields.effectiveUserAgent() != record.UserAgent)
+	record := m.profileDialogs.fields.settings
+	return record != nil && (m.profileDialogs.fields.name.Value() != record.Name ||
+		m.profileDialogs.fields.description.Value() != record.Description ||
+		m.profileDialogs.fields.source.Value() != record.Address ||
+		m.profileDialogs.fields.effectiveUserAgent() != record.UserAgent)
 }
 
 func (m *Model) profileSourceReadOnly(field int) bool {
@@ -80,19 +81,19 @@ func (m *Model) profileSourceReadOnly(field int) bool {
 }
 
 func (m *Model) saveProfileSettings() tea.Cmd {
-	if m.profilesUI.fields.settings == nil {
+	if m.profileDialogs.fields.settings == nil {
 		return nil
 	}
 	if !m.profileSettingsDirty() {
 		m.closeProfileCreate()
 		return nil
 	}
-	values := *m.profilesUI.fields.settings
-	values.Name = m.profilesUI.fields.name.Value()
-	values.Description = m.profilesUI.fields.description.Value()
-	values.UserAgent = m.profilesUI.fields.effectiveUserAgent()
-	address := strings.TrimSpace(m.profilesUI.fields.source.Value())
-	if m.profilesNeedCore() && (address != values.Address || values.UserAgent != m.profilesUI.fields.settings.UserAgent) {
+	values := *m.profileDialogs.fields.settings
+	values.Name = m.profileDialogs.fields.name.Value()
+	values.Description = m.profileDialogs.fields.description.Value()
+	values.UserAgent = m.profileDialogs.fields.effectiveUserAgent()
+	address := strings.TrimSpace(m.profileDialogs.fields.source.Value())
+	if m.profilesNeedCore() && (address != values.Address || values.UserAgent != m.profileDialogs.fields.settings.UserAgent) {
 		m.failure = m.tr("profiles.install_required")
 		return nil
 	}
@@ -108,7 +109,7 @@ func (m *Model) saveProfileSettings() tea.Cmd {
 		address = normalized
 	}
 	values.Address = address
-	m.profilesUI.fields.submitting = true
+	m.profileDialogs.fields.submitting = true
 	label := m.tr("profile_settings.saving")
 	return m.begin(label, m.tr("profile_settings.saved"), func(ctx context.Context) error {
 		return m.backend.SaveProfileSettings(ctx, values)
@@ -116,7 +117,7 @@ func (m *Model) saveProfileSettings() tea.Cmd {
 }
 
 func (m *Model) focusProfileByID(id string) {
-	if i := slices.Index(m.profiles(), id); i >= 0 {
+	if i := slices.Index(profileview.IDs(m.snapshot.Profiles), id); i >= 0 {
 		m.focusProfileControl(fmt.Sprintf("profile.%d", i))
 		m.rememberPageView()
 	} else {
@@ -126,7 +127,7 @@ func (m *Model) focusProfileByID(id string) {
 
 func (m *Model) deactivateProfileFromSettings() tea.Cmd {
 	id := m.name
-	if m.profilesUI.fields.settings == nil || m.profileSettingsDirty() {
+	if m.profileDialogs.fields.settings == nil || m.profileSettingsDirty() {
 		m.failure = m.tr("profile_settings.save_first")
 		return nil
 	}
@@ -148,7 +149,7 @@ func (m *Model) profileSettingsMetadata(info app.ProfileInfo, width int) layout.
 	if !info.UpdatedAt.IsZero() {
 		add("profiles.updated_date", info.UpdatedAt.Local().Format(time.DateTime))
 	}
-	quota, expiresAt := profileQuotaSummary(info)
+	quota, expiresAt := profileview.Quota(info)
 	if quota != "" {
 		add("profiles.used", quota)
 	}

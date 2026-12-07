@@ -18,7 +18,7 @@ func TestSubscriptionToolbarLeavesRoomForUpdateNotifications(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := profileNavigationModel(size[0], size[1])
 			m.locale = i18n.New(i18n.Chinese)
-			m.profilesUI.url.SetValue("https://example.test/feed")
+			m.profilesUI.URL.SetValue("https://example.test/feed")
 			for _, item := range []notificationItem{
 				{ID: 1, Page: "profiles", Kind: "working", Message: "正在更新配置…"},
 				{ID: 1, Page: "profiles", Kind: "error", Context: "全部更新", standaloneFailure: true, Message: "2 项失败", Details: "MarukoMihomo (1)：订阅下载失败\nMarukoMihomo：订阅下载失败"},

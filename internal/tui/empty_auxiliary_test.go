@@ -86,14 +86,14 @@ func TestEmptyProfilesKeepImportControlsAboveCenteredHint(t *testing.T) {
 		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}})
 		m.page, m.width, m.height, m.locale = "profiles", 80, 24, i18n.New(language)
 		width := dashboardGeometry(m.dashboardOptions()).width
-		body, targets := m.profilesBody(width)
+		body, targets := m.profileView().Body(width)
 		lines := strings.Split(body, "\n")
 		row := assertAuxiliaryCentered(t, lines, m.tr("empty.profiles.none"), width)
 		if hasAction(targets, "profile.0") || !hasAction(targets, "profiles.url") || !hasAction(targets, "profiles.create") || row <= findAuxiliaryLine(lines, m.tr("profiles.create")) {
 			t.Fatal("empty library should show import controls and a centered hint")
 		}
 		m.snapshotReady = false
-		body, targets = m.unavailableProfiles(width)
+		body, targets = m.profileView().Body(width)
 		lines = strings.Split(body, "\n")
 		if row := assertAuxiliaryCentered(t, lines, m.tr("profiles.unavailable"), width); row <= 0 || !hasAction(targets, "page.refresh") {
 			t.Fatal("profile read failure lost centered explanation or retry")

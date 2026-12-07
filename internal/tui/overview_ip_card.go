@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -44,7 +45,7 @@ func overviewIPCard(o dashboardOptions, width int) cardBlock {
 			{label: tr("dashboard.ip.asn"), value: cmp.Or(info.ASN, "—")},
 		}
 		if !state.failed {
-			updated = profileAge(state.checkedAt, o.Now, o.Locale)
+			updated = profileview.Age(state.checkedAt, o.Now, o.Locale)
 		}
 	case state.loading:
 		notice = theme.Render(tr("dashboard.ip.loading"), theme.Muted, theme.Panel, o.Dim)

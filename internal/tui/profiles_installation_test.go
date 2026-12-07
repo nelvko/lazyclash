@@ -71,27 +71,27 @@ func TestProfilesInstallNoticeFollowsLibraryAtBothWidths(t *testing.T) {
 		m := ready(&fakeBackend{})
 		m.page, m.locale, m.width, m.height = "profiles", i18n.New(i18n.Chinese), size[0], size[1]
 		width := dashboardBodyWidth(m.dashboardOptions())
-		layout := m.layoutProfiles(width)
-		title := findAuxiliaryLine(layout.empty.Lines, m.tr("empty.profiles.none"))
-		if len(layout.intro.Lines) != 0 || title < 1 || len(layout.empty.Targets) != 1 {
+		layout := m.profileView().Grid(width)
+		title := findAuxiliaryLine(layout.Empty.Lines, m.tr("empty.profiles.none"))
+		if len(layout.Intro.Lines) != 0 || title < 1 || len(layout.Empty.Targets) != 1 {
 			t.Fatalf("%v: empty library should group the title and action", size)
 		}
-		button := layout.empty.Targets[0]
-		if button.ID != "profiles.install" || button.Y != title+2 || strings.TrimSpace(ansi.Strip(layout.empty.Lines[title+1])) != "" || button.X != (width-button.W)/2 {
+		button := layout.Empty.Targets[0]
+		if button.ID != "profiles.install" || button.Y != title+2 || strings.TrimSpace(ansi.Strip(layout.Empty.Lines[title+1])) != "" || button.X != (width-button.W)/2 {
 			t.Fatalf("%v: installation target is not centered beneath the title: %+v", size, button)
 		}
 		m.snapshot.Profiles = []string{"saved"}
 		m.snapshot.ProfileDetails = profileFixtures("saved")
-		layout = m.layoutProfiles(width)
-		if len(layout.empty.Lines) != 0 || len(layout.intro.Targets) != 1 {
+		layout = m.profileView().Grid(width)
+		if len(layout.Empty.Lines) != 0 || len(layout.Intro.Targets) != 1 {
 			t.Fatalf("%v: saved library should keep its install shortcut above the list", size)
 		}
-		button = layout.intro.Targets[0]
+		button = layout.Intro.Targets[0]
 		wantRow := 0
 		if size[0] == 42 {
 			wantRow = 1
 		}
-		if button.ID != "profiles.install" || button.Y != wantRow || layout.card(0).Y <= button.Y {
+		if button.ID != "profiles.install" || button.Y != wantRow || layout.Card(0).Y <= button.Y {
 			t.Fatalf("%v: incorrect toolbar reflow: %+v", size, button)
 		}
 	}
@@ -126,11 +126,11 @@ func TestProfileSettingsWithoutCorePermitMetadataAndBlockSourceChanges(t *testin
 			}
 			switch field {
 			case "source":
-				m.profilesUI.fields.source.SetValue("https://subscription.example.invalid/new")
+				m.profileDialogs.fields.source.SetValue("https://subscription.example.invalid/new")
 			case "user-agent":
-				m.profilesUI.fields.userAgent.SetValue("Fixture/2")
+				m.profileDialogs.fields.userAgent.SetValue("Fixture/2")
 			case "description":
-				m.profilesUI.fields.description.SetValue("New description")
+				m.profileDialogs.fields.description.SetValue("New description")
 			}
 			m, cmd := click(m, findTarget(t, m, "profile-create.save"))
 			if field == "description" {

@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestImportRequiresNonblankSource(t *testing.T) {
@@ -21,7 +22,7 @@ func TestImportRequiresNonblankSource(t *testing.T) {
 		m.activate("profiles.url")
 		m, _ = update(m, tea.PasteMsg{Content: "　 "})
 		m, _ = update(m, special(tea.KeyEnter))
-		if m.busy || m.profilesUI.urlError != "" || hasAction(m.targets, "profiles.add") ||
+		if m.busy || m.profilesUI.URLError != "" || hasAction(m.targets, "profiles.add") ||
 			strings.Contains(strings.ReplaceAll(ansi.Strip(m.screen), " ", ""), "[Import]") {
 			t.Fatal("whitespace enabled submission or produced a validation error")
 		}
@@ -50,13 +51,13 @@ func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
 				m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, width, 32)
 				m.locale = i18n.New(language)
 				const source = "/tmp/office.yaml"
-				m.profilesUI.url.SetValue(source)
+				m.profilesUI.URL.SetValue(source)
 				m.layout()
 				add := findTarget(t, m, "profiles.add")
 				newButton := findTarget(t, m, "profiles.create")
 				paste := findTarget(t, m, "profiles.url.paste")
 				cancelSlot := paste
-				cancelSlot.ID, cancelSlot.Tooltip = profileCancelImportID, layout.Tooltip{} // Cancel has a text label.
+				cancelSlot.ID, cancelSlot.Tooltip = profilepage.CancelImportID, layout.Tooltip{} // Cancel has a text label.
 				m, cmd := click(m, add)
 				textAt := func(hit layout.Region) string {
 					line := strings.Split(m.screen, "\n")[hit.Y]
@@ -66,7 +67,7 @@ func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
 					!strings.Contains(textAt(newButton), m.tr("profiles.create")) {
 					t.Fatalf("busy labels moved: import %q, new %q", textAt(add), textAt(newButton))
 				}
-				cancel := findTarget(t, m, profileCancelImportID)
+				cancel := findTarget(t, m, profilepage.CancelImportID)
 				if cancel != cancelSlot || !strings.Contains(textAt(cancel), m.tr("profiles.create_cancel")) {
 					t.Fatalf("cancel did not replace paste in place: %+v, want %+v", cancel, cancelSlot)
 				}
@@ -91,7 +92,7 @@ func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
 					t.Fatal("import did not receive cancellation")
 				}
 				m = finishProfileJob(t, m, cmd)
-				if m.busy || m.profilesUI.url.Value() != source || findTarget(t, m, "profiles.url.paste") != paste ||
+				if m.busy || m.profilesUI.URL.Value() != source || findTarget(t, m, "profiles.url.paste") != paste ||
 					findTarget(t, m, "profiles.add") != add || findTarget(t, m, "profiles.create") != newButton {
 					t.Fatal("cancellation did not restore the draft and original toolbar")
 				}
@@ -110,21 +111,21 @@ func TestProfileAddressValidationStaysWithEditableInput(t *testing.T) {
 					return nil
 				}}, 120, 32)
 				m.locale = i18n.New(language)
-				m.profilesUI.url.SetValue(source)
+				m.profilesUI.URL.SetValue(source)
 				m.focus = "profiles.add"
 				m, _ = update(m, special(tea.KeyEnter))
-				if calls != 0 || m.busy || m.failure != "" || m.profilesUI.urlError == "" || m.profilesUI.url.Value() != source {
-					t.Fatal("invalid address escaped local validation or discarded its input", m.failure, m.profilesUI.urlError)
+				if calls != 0 || m.busy || m.failure != "" || m.profilesUI.URLError == "" || m.profilesUI.URL.Value() != source {
+					t.Fatal("invalid address escaped local validation or discarded its input", m.failure, m.profilesUI.URLError)
 				}
-				if m.focus != "profiles.url" || !m.profilesUI.editing {
+				if m.focus != "profiles.url" || !m.profilesUI.Editing {
 					t.Fatal("invalid input is not ready for correction")
 				}
-				body, _ := m.profilesBody(86)
-				if !strings.Contains(strings.Join(strings.Fields(ansi.Strip(body)), " "), m.profilesUI.urlError) {
+				body, _ := m.profileView().Body(86)
+				if !strings.Contains(strings.Join(strings.Fields(ansi.Strip(body)), " "), m.profilesUI.URLError) {
 					t.Fatal("local validation was not rendered beside the URL")
 				}
 				m, _ = update(m, tea.PasteMsg{Content: "a"})
-				if m.profilesUI.urlError != "" {
+				if m.profilesUI.URLError != "" {
 					t.Fatal("editing left the previous validation issue visible")
 				}
 			})
@@ -136,9 +137,9 @@ func TestProfileAddressValidationLeavesToolbarTargetsAccurate(t *testing.T) {
 	for _, width := range []int{18, 25, 40, 69, 70, 86, 112} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, max(40, width), 24)
-			m.profilesUI.url.SetValue("1243")
+			m.profilesUI.URL.SetValue("1243")
 			m.beginProfileURLImport()
-			block := m.profilesToolbar(width)
+			block := m.profileView().Toolbar(width)
 			for _, line := range block.Lines {
 				if ansi.StringWidth(line) > width {
 					t.Fatalf("validation overflowed toolbar: %q", ansi.Strip(line))
@@ -158,11 +159,11 @@ func TestProfileAddressValidationLeavesToolbarTargetsAccurate(t *testing.T) {
 
 func TestProfileAddressValidationClearsWhenLeavingPage(t *testing.T) {
 	m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 32)
-	m.profilesUI.url.SetValue("1243")
+	m.profilesUI.URL.SetValue("1243")
 	m.beginProfileURLImport()
 	m.navigate("settings")
 	m.reconcileProfiles()
-	if m.profilesUI.urlError != "" || m.profilesUI.url.Value() != "1243" {
+	if m.profilesUI.URLError != "" || m.profilesUI.URL.Value() != "1243" {
 		t.Fatal("navigation carried local validation to another page or discarded the draft")
 	}
 }

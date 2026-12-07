@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -137,7 +138,7 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	m.proxies.latency.directory = nil
 	m.proxies.latency.obsolete = configurationObsolete
 	m.snapshotReadError = nil
-	if d := m.profilesUI.drag; d.active() && !slices.Equal(d.order, m.profiles()) {
+	if d := m.profilesUI.Drag; d.Active() && !slices.Equal(d.Order, profileview.IDs(m.snapshot.Profiles)) {
 		m.cancelProfileDrag()
 	}
 	if searchFocus.group != "" {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileSlotsDependOnAvailableWidth(t *testing.T) {
@@ -19,10 +20,10 @@ func TestProfileSlotsDependOnAvailableWidth(t *testing.T) {
 	} {
 		for _, count := range []int{1, len(names)} {
 			m.snapshot.Profiles = names[:count]
-			l := m.layoutProfiles(tc.available)
-			if l.columns != tc.columns || l.cardWidth != tc.cardWidth {
+			l := m.profileView().Grid(tc.available)
+			if l.Columns != tc.columns || l.CardWidth != tc.cardWidth {
 				t.Errorf("%d content cells, %d profiles: got %d columns of %d, want %d of %d",
-					tc.available, count, l.columns, l.cardWidth, tc.columns, tc.cardWidth)
+					tc.available, count, l.Columns, l.CardWidth, tc.columns, tc.cardWidth)
 			}
 		}
 	}
@@ -38,15 +39,15 @@ func TestProfileWindowMatchesFullGrid(t *testing.T) {
 
 			o := m.dashboardOptions()
 			g := dashboardGeometry(o)
-			o.Body, o.BodyTargets = m.profilesBody(g.width)
+			o.Body, o.BodyTargets = m.profileView().Body(g.width)
 			keyboardTargets := slices.DeleteFunc(slices.Clone(o.BodyTargets), func(hit layout.Region) bool {
-				return strings.HasPrefix(hit.ID, profileDragPrefix) || strings.HasPrefix(hit.ID, profileGripPrefix)
+				return strings.HasPrefix(hit.ID, profilepage.DragPrefix) || strings.HasPrefix(hit.ID, profilepage.GripPrefix)
 			})
-			if !reflect.DeepEqual(keyboardTargets, m.profilesTargets(g.width)) {
+			if !reflect.DeepEqual(keyboardTargets, m.profileView().Targets(g.width)) {
 				t.Fatal("logical focus and full-grid mouse targets differ")
 			}
 			rows := strings.Count(o.Body, "\n") + 1
-			cards := m.profileGridCards()
+			cards := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards()
 			last := cards[len(cards)-1]
 			if rows != last.Y+last.H {
 				t.Fatalf("grid scrolls past its last card: %d rows, last card %+v", rows, last)

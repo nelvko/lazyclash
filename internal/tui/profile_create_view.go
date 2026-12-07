@@ -7,12 +7,14 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
-	width, height := min(inputImportMaxWidth+2*modalPaddingX, m.width), m.height-2
+	width, height := min(profilepage.InputMaxWidth+2*modalPaddingX, m.width), m.height-2
 	if width < 24 || height < 12 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
@@ -29,7 +31,7 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
 	footer := m.profileFormFooter(inner)
 	bodyH := height - bodyY - len(footer.Lines) - 2
 	body, overflow := m.profileFormBody(inner, bodyH)
-	m.profilesUI.fields.scrollable = overflow
+	m.profileDialogs.fields.scrollable = overflow
 	if !overflow {
 		bodyH = len(body.Lines)
 	}
@@ -85,24 +87,24 @@ func (m *Model) profileFormField(field, width int) layout.Block {
 	if m.profileSourceReadOnly(field) {
 		options.ID, options.ClearID, options.Disabled = "", "", true
 	}
-	block.Append(components.InputField(*m.profilesUI.fields.input(field), options))
+	block.Append(components.InputField(*m.profileDialogs.fields.input(field), options))
 	return block
 }
 
 func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 	var rows []layout.Block
 	for _, field := range m.profileFieldOrder() {
-		if m.profilesUI.fields.input(field) == nil {
+		if m.profileDialogs.fields.input(field) == nil {
 			break // The remaining controls live in the fixed footer.
 		}
 		row := m.profileFormField(field, width)
-		if field == profileCreateSource && m.profilesUI.fields.field == field {
+		if field == profileCreateSource && m.profileDialogs.fields.field == field {
 			row.Lines = append(row.Lines, m.paths.view(width, min(4, height-len(row.Lines)), m.locale)...)
 		}
 		rows = append(rows, row)
 	}
 	if m.form == "profile-settings" {
-		meta := m.profileSettingsMetadata(m.profileInfo(m.name), width)
+		meta := m.profileSettingsMetadata(profileview.Info(&m.snapshot, m.name), width)
 		for lines := range slices.Chunk(meta.Lines, height) {
 			rows = append(rows, layout.Block{Lines: lines})
 		}
@@ -122,7 +124,7 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 	if total+len(rows)-1 <= height {
 		gap = 1
 	}
-	if m.profilesUI.fields.manualScroll {
+	if m.profileDialogs.fields.manualScroll {
 		active = len(rows) - 1
 	}
 	first, used := active, len(rows[active].Lines)
@@ -130,9 +132,9 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 		first--
 		used += len(rows[first].Lines) + gap
 	}
-	if m.profilesUI.fields.manualScroll {
+	if m.profileDialogs.fields.manualScroll {
 		// Stop at the first row of the last page, even after a resize.
-		first = min(m.profilesUI.fields.firstRow, first)
+		first = min(m.profileDialogs.fields.firstRow, first)
 	}
 	var body layout.Block
 	visible := 0
@@ -148,7 +150,7 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 		body.Append(row)
 		visible++
 	}
-	m.profilesUI.fields.firstRow, m.profilesUI.fields.pageRows = first, visible
+	m.profileDialogs.fields.firstRow, m.profileDialogs.fields.pageRows = first, visible
 	return body, visible < len(rows)
 }
 
@@ -164,10 +166,10 @@ func (m *Model) profileFormFooter(width int) layout.Block {
 		footer.Lines = append(footer.Lines, theme.Render(layout.Crop(m.spinner.View()+" "+m.message, width), theme.Accent, modalBackground, false))
 	}
 
-	var buttons []profileButton
+	var buttons []profilepage.Button
 	for _, action := range m.profileFormActions() {
-		buttons = append(buttons, profileButton{
-			id: profileCreateFieldID(action.field), label: m.tr(action.label), primary: action.field == profileCreateSave,
+		buttons = append(buttons, profilepage.Button{
+			ID: profileCreateFieldID(action.field), Label: m.tr(action.label), Primary: action.field == profileCreateSave,
 		})
 	}
 	footer.Append(m.profileFooter(width, buttons...))

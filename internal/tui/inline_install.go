@@ -685,7 +685,7 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 			status = "○ " + m.tr("dashboard.status.notInstalled")
 		}
 		heading := theme.Render(lipgloss.NewStyle().Bold(true).Render(title), theme.PageTitleForeground, theme.Panel, o.Dim)
-		d.Lines = append(d.Lines, profileCardPair(heading, theme.Render(status, color, theme.Panel, o.Dim), d.width))
+		d.Lines = append(d.Lines, layout.Pair(heading, theme.Render(status, color, theme.Panel, o.Dim), d.width))
 	} else {
 		d.installHeader(w, o, title, theme.Panel)
 		d.space()

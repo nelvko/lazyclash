@@ -92,7 +92,7 @@ func (o dashboardOptions) paintWebsiteDropArrow(card *layout.Block, width int, s
 			if o.websiteProxyAvailable() {
 				name.H = 2 // Include the result row below the name.
 			}
-			paintGridDropArrow(card, width, name, overviewWebsiteDropPrefix+drag.neighbor.URL, drag.direction, surface, o.Dim)
+			components.PaintGridDropArrow(card, width, name, overviewWebsiteDropPrefix+drag.neighbor.URL, drag.direction, surface, o.Dim)
 			return
 		}
 	}
@@ -187,7 +187,7 @@ func (o dashboardOptions) websiteCell(site preferences.Website, width int, backg
 	hovered := !o.websiteDrag.active() && !o.Busy && o.Hover == dragID && len(o.websites) > 1
 	marker := ""
 	if inset == 2 {
-		marker = dragGrip(source, hovered, background, o.Dim)
+		marker = components.DragGrip(source, hovered, background, o.Dim)
 	}
 	if !showResult && o.Focus == id && marker == "" && inset > 0 {
 		marker = theme.Render(components.IconFocus, theme.Focus, background, o.Dim)

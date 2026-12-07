@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -462,7 +463,7 @@ func (m *Model) proxyEmptyDirectory() components.EmptyStateOptions {
 		return components.EmptyStateOptions{Title: m.tr("proxies.no_groups")}
 	}
 	title := m.tr("proxies.no_profiles")
-	if hasSavedProfiles(m.snapshot.Profiles) {
+	if profileview.HasSaved(m.snapshot.Profiles) {
 		title = m.tr("dashboard.profile.unselected")
 	}
 	return components.EmptyStateOptions{

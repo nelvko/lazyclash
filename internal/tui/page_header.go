@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -83,7 +84,7 @@ func (m *Model) pageHeader() pageHeader {
 		if m.snapshot.ConfigReady {
 			h.actions = append(h.actions, headerAction{"profiles.runtime", tr("profiles.view_runtime"), profileRuntimeIcon, !m.quitting})
 		}
-		if hasSavedProfiles(m.snapshot.Profiles) && !m.profilesNeedCore() {
+		if profileview.HasSaved(m.snapshot.Profiles) && !m.profilesNeedCore() {
 			h.actions = append(h.actions, headerAction{"profiles.update-all", tr("tooltip.updateProfiles"), profileUpdateAllIcon, true})
 		}
 	case "connections":

@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 type overviewWebsiteDragState struct {
@@ -92,7 +93,7 @@ func (m *Model) websiteDragDirection(from, to int) string {
 	if m.form == "website-list" {
 		width = m.websiteListInnerWidth()
 	}
-	return gridDragDirection(from, to, websiteColumns(width))
+	return components.GridDragDirection(from, to, websiteColumns(width))
 }
 
 func (m *Model) overviewWebsiteIndex(id string) int {

@@ -8,7 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 )
 
 func finishProfileSettingsLoad(t *testing.T, m Model, cmd tea.Cmd) Model {
@@ -51,30 +53,30 @@ func TestProfileSettingsSaveTogetherAndRetainFailedEdits(t *testing.T) {
 		}}
 	m := profileInteractionsModel(b, 120, 32)
 	m = openSettingsForTest(t, m, original.ID)
-	if m.profilesUI.fields.name.Value() != original.Name || m.profilesUI.fields.description.Value() != original.Description || m.profilesUI.fields.source.Value() != original.Address || m.profilesUI.fields.userAgent.Value() != original.UserAgent {
+	if m.profileDialogs.fields.name.Value() != original.Name || m.profileDialogs.fields.description.Value() != original.Description || m.profileDialogs.fields.source.Value() != original.Address || m.profileDialogs.fields.userAgent.Value() != original.UserAgent {
 		t.Fatal("fields not prefilled")
 	}
-	m.profilesUI.fields.userAgent.SetValue("")
+	m.profileDialogs.fields.userAgent.SetValue("")
 	if !m.profileSettingsDirty() {
 		t.Fatal("clearing only the User-Agent was not detected as an edit")
 	}
-	m.profilesUI.fields.name.SetValue("new name")
-	m.profilesUI.fields.description.SetValue("")
+	m.profileDialogs.fields.name.SetValue("new name")
+	m.profileDialogs.fields.description.SetValue("")
 	m.profileCreateSetField(profileCreateSource)
 	for _, invalid := range []string{"", "https://"} {
-		m.profilesUI.fields.source.SetValue(invalid)
+		m.profileDialogs.fields.source.SetValue(invalid)
 		m, _ = update(m, special(tea.KeyEnter))
 		if m.busy || m.failure == "" || m.form != "profile-settings" || len(saved) != 0 {
 			t.Fatal("missing or malformed source escaped form validation")
 		}
 	}
-	m.profilesUI.fields.source.SetValue("https://example.invalid/new")
+	m.profileDialogs.fields.source.SetValue("https://example.invalid/new")
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
-	if m.form != "profile-settings" || m.failure == "" || m.profilesUI.fields.source.Value() != "https://example.invalid/new" || m.profilesUI.fields.name.Value() != "new name" {
+	if m.form != "profile-settings" || m.failure == "" || m.profileDialogs.fields.source.Value() != "https://example.invalid/new" || m.profileDialogs.fields.name.Value() != "new name" {
 		t.Fatal("failed save lost draft")
 	}
-	m.profilesUI.fields.source.SetValue(original.Address)
+	m.profileDialogs.fields.source.SetValue(original.Address)
 	m, _ = update(m, special(tea.KeyTab))
 	if m.focus != "profile-create.user-agent" {
 		t.Fatalf("remote settings skipped User-Agent, focus = %s", m.focus)
@@ -118,7 +120,7 @@ func TestProfileSettingsKeyboardResizeAndExternalChanges(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.form != "" || m.focus != "profile.0" {
-		t.Fatalf("Escape did not restore current card position: form=%q focus=%q names=%v", m.form, m.focus, m.profiles())
+		t.Fatalf("Escape did not restore current card position: form=%q focus=%q names=%v", m.form, m.focus, profileview.IDs(m.snapshot.Profiles))
 	}
 	m = openSettingsForTest(t, m, "gamma")
 	next.Profiles = []string{"alpha"}

@@ -9,13 +9,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 // Proxy cards and tooltips use the current frame's hit regions for hover.
 // Repaint when the hovered target or displayed tooltip changes.
 func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
-	if m.profilesUI.drag.active() {
+	if m.profilesUI.Drag.Active() {
 		return false, nil
 	}
 	if m.page != "proxies" && len(m.tooltip.anchors) == 0 {
@@ -110,7 +111,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == "runtime-config" {
-		return m.profilesUI.runtimeConfig.scroll(wheel)
+		return m.profileDialogs.runtimeConfig.scroll(wheel)
 	}
 	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == "website-list" {
 		m.websiteListWheel(wheel)
@@ -149,7 +150,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		} else if m.page == "logs" && m.form == "" {
 			m.applyLogs(m.logs.Scroll(d, m.logViewport()))
 		} else if m.profileFieldsForm() {
-			m.profilesUI.fields.scrollBy(cmp.Compare(d, 0))
+			m.profileDialogs.fields.scrollBy(cmp.Compare(d, 0))
 		} else if m.form == "" {
 			m.scroll = max(0, m.scroll+d)
 		}
@@ -174,7 +175,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 				if m.form != "" {
 					if m.form == "runtime-config" {
 						if r.ID == runtimeSearchID {
-							return m.profilesUI.runtimeConfig.input.Focus()
+							return m.profileDialogs.runtimeConfig.input.Focus()
 						}
 						if r.ID == runtimeCloseID {
 							m.closeRuntimeConfig()
@@ -220,7 +221,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					m.focus = r.ID
 					return m.inlineInstallActivate(r.ID)
 				}
-				if !m.busy || r.ID == "key-hints.toggle" || r.ID == "profiles.install" || r.ID == profileCancelImportID || strings.HasPrefix(r.ID, "settings.tab.") {
+				if !m.busy || r.ID == "key-hints.toggle" || r.ID == "profiles.install" || r.ID == profilepage.CancelImportID || strings.HasPrefix(r.ID, "settings.tab.") {
 					if r.ID == "logo" {
 						return m.startLogoPulse()
 					}

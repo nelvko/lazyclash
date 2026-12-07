@@ -83,8 +83,8 @@ func inputFieldsScenario(t *testing.T, scenario, language string) (Model, string
 	switch scenario {
 	case "profile-url":
 		id = "profiles.url"
-		m.profilesUI.editing = true
-		m.profilesUI.url.Focus()
+		m.profilesUI.Editing = true
+		m.profilesUI.URL.Focus()
 	case "generic-form", "masked-form":
 		m.openForm()
 		id = "import-input"
@@ -178,17 +178,17 @@ func (m *inputFieldsPTY) input() *textinput.Model {
 	case "search-providers":
 		return &m.model.providers.search
 	case "profile-url":
-		return &m.model.profilesUI.url
+		return &m.model.profilesUI.URL
 	case "generic-form", "masked-form":
 		return &m.model.input
 	case "create-name", "rename-form":
-		return &m.model.profilesUI.fields.name
+		return &m.model.profileDialogs.fields.name
 	case "create-description":
-		return &m.model.profilesUI.fields.description
+		return &m.model.profileDialogs.fields.description
 	case "create-source":
-		return &m.model.profilesUI.fields.source
+		return &m.model.profileDialogs.fields.source
 	case "create-user-agent":
-		return &m.model.profilesUI.fields.userAgent
+		return &m.model.profileDialogs.fields.userAgent
 	case "ports-mixed":
 		return &m.model.ports.mixed
 	case "ports-controller":

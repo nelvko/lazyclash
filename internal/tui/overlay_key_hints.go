@@ -123,7 +123,7 @@ func (m *Model) portsContextHelp() string {
 
 func (m *Model) profileDeleteContextHelp() string {
 	label := m.tr("navigation.hints.continue")
-	switch m.profilesUI.deleteFocus {
+	switch m.profileDialogs.deleteFocus {
 	case "profile-delete.cancel":
 		label = m.tr("profiles.create_cancel")
 	case deleteChoice:

@@ -220,7 +220,7 @@ func (d *inlineInstallDocument) heading(title, status, surface string, w wizardS
 		left = ""
 	}
 	d.clock = inlineInstallClock{x: x, y: len(d.Lines), label: clock}
-	d.Lines = append(d.Lines, profileCardPair(left, theme.Render(clock, theme.Muted, surface, false), d.width))
+	d.Lines = append(d.Lines, layout.Pair(left, theme.Render(clock, theme.Muted, surface, false), d.width))
 }
 
 func (m *Model) installCancelLabel(w wizardState) string {
@@ -300,7 +300,7 @@ func (d *inlineInstallDocument) completedGeoFiles(w wizardState, summary string,
 			if file.size != "" {
 				status = theme.Render(file.size, theme.Muted, theme.Panel, false) + "  " + status
 			}
-			d.fileLine(profileCardPair(file.name, status, width), width, theme.Foreground)
+			d.fileLine(layout.Pair(file.name, status, width), width, theme.Foreground)
 		}
 	}
 }

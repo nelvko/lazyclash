@@ -668,7 +668,7 @@ func TestInlineInstallResultImportsThroughProfileToolbar(t *testing.T) {
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
-			if m.page != "profiles" || m.focus != "profiles.url" || !m.profilesUI.editing || !m.profilesUI.url.Focused() || len(drafts) != 0 {
+			if m.page != "profiles" || m.focus != "profiles.url" || !m.profilesUI.Editing || !m.profilesUI.URL.Focused() || len(drafts) != 0 {
 				t.Fatalf("import did not open the subscription input: %s %s", m.page, m.focus)
 			}
 			m, _ = update(m, tea.PasteMsg{Content: source})

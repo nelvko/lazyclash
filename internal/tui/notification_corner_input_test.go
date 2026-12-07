@@ -53,12 +53,12 @@ func TestNotificationDirectDetailsCollapseAndOutsideClickIsConsumed(t *testing.T
 func TestEmptyNotificationShortcutKeepsProfileInputDraftAndCursor(t *testing.T) {
 	m := profileNavigationModel(40, 24)
 	m.activate("profiles.url")
-	m.profilesUI.url.SetValue("draft subscription")
-	m.profilesUI.url.SetCursor(3)
+	m.profilesUI.URL.SetValue("draft subscription")
+	m.profilesUI.URL.SetCursor(3)
 	m.layout()
 	m, _ = update(m, tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
 	if m.notification.panel.open || m.page != "profiles" || m.focus != "profiles.url" ||
-		!m.profilesUI.url.Focused() || m.profilesUI.url.Value() != "draft subscription" || m.profilesUI.url.Position() != 3 {
+		!m.profilesUI.URL.Focused() || m.profilesUI.URL.Value() != "draft subscription" || m.profilesUI.URL.Position() != 3 {
 		t.Fatal("empty shortcut changed the active input")
 	}
 }

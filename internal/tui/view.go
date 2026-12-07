@@ -66,7 +66,7 @@ func (m *Model) pageBody(width int) (string, []layout.Region) {
 		return m.logsBody(width)
 	}
 	if m.page == "profiles" {
-		return m.profilesBody(width)
+		return m.profileView().Body(width)
 	}
 	if m.page == "proxies" {
 		return m.proxiesBody(width)
@@ -101,11 +101,11 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 		return
 	}
 	if m.page == "profiles" {
-		layout := m.layoutProfiles(g.width)
-		start := max(0, min(m.scroll, layout.total-g.height))
-		body := m.paintProfiles(layout, start, min(layout.total, start+g.height))
+		layout := m.profileView().Grid(g.width)
+		start := max(0, min(m.scroll, layout.Total-g.height))
+		body := m.profileView().Paint(layout, start, min(layout.Total, start+g.height))
 		o.Body, o.BodyTargets = strings.Join(body.Lines, "\n"), body.Targets
-		o.BodyStart, o.BodyTotal = start, layout.total
+		o.BodyStart, o.BodyTotal = start, layout.Total
 		return
 	}
 	if m.page == "proxies" {

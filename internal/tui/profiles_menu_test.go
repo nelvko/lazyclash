@@ -44,7 +44,7 @@ func TestProfileMenuMouseAndKeyboardEntrypointsDoNotApply(t *testing.T) {
 				m.focus = "profile.0"
 				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyF10, Mod: tea.ModShift})
 			}
-			if !m.menu.IsOpen() || m.profilesUI.menuProfile != "p-stable-profile-id" || m.busy || len(b.calls) != 0 || m.snapshot.Applied != "default" {
+			if !m.menu.IsOpen() || m.profileDialogs.menuProfile != "p-stable-profile-id" || m.busy || len(b.calls) != 0 || m.snapshot.Applied != "default" {
 				t.Fatalf("menu entry %q applied a profile or lost its identity", entry)
 			}
 		})
@@ -77,7 +77,7 @@ func TestProfileMenuOwnsPasteAndPageShortcuts(t *testing.T) {
 		m, b := profileClickModel(t, true, true, false, false)
 		m = profileMenuRightClick(t, m, "profile.0")
 		m, _ = update(m, msg)
-		if m.quitting || m.page != "profiles" || m.profilesUI.url.Value() != "" || m.form != "" || m.busy || len(b.calls) != 0 {
+		if m.quitting || m.page != "profiles" || m.profilesUI.URL.Value() != "" || m.form != "" || m.busy || len(b.calls) != 0 {
 			t.Fatalf("menu input %T escaped to the page or its URL field", msg)
 		}
 	}
@@ -144,7 +144,7 @@ func TestProfileMenuDispatchesSharedActionsByStableID(t *testing.T) {
 				}
 			case "settings":
 				m = finishProfileSettingsLoad(t, m, cmd)
-				if m.form != "profile-settings" || m.name != "p-stable-profile-id" || m.profilesUI.fields.name.Value() != "Office display name" || len(b.calls) != 0 {
+				if m.form != "profile-settings" || m.name != "p-stable-profile-id" || m.profileDialogs.fields.name.Value() != "Office display name" || len(b.calls) != 0 {
 					t.Fatal("Settings did not open the selected profile's metadata")
 				}
 			case "delete":
@@ -173,12 +173,12 @@ func TestProfileMenuSurvivesReorderAndClosesWhenTargetDisappears(t *testing.T) {
 			b.snapshot = next
 			m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: next})
 			if removed {
-				if m.menu.IsOpen() || m.profilesUI.menuProfile != "" || len(b.calls) != 0 {
+				if m.menu.IsOpen() || m.profileDialogs.menuProfile != "" || len(b.calls) != 0 {
 					t.Fatal("menu retained a deleted profile or applied its replacement")
 				}
 				return
 			}
-			if !m.menu.IsOpen() || m.profilesUI.menuProfile != "p-stable-profile-id" {
+			if !m.menu.IsOpen() || m.profileDialogs.menuProfile != "p-stable-profile-id" {
 				t.Fatal("reordering changed the menu's stable target")
 			}
 			m, cmd := chooseProfileMenuItem(t, m, "refresh")
@@ -234,7 +234,7 @@ func TestProfileMenuUsesUncoveredCardCellsWithoutClickingThroughToast(t *testing
 		t.Fatal("header toast moved down into the profile card")
 	}
 	m, _ = update(m, tea.MouseClickMsg{X: card.X, Y: card.Y, Button: tea.MouseRight})
-	if !m.menu.IsOpen() || m.profilesUI.menuProfile != "p-stable-profile-id" || len(b.calls) != 0 {
+	if !m.menu.IsOpen() || m.profileDialogs.menuProfile != "p-stable-profile-id" || len(b.calls) != 0 {
 		t.Fatal("toast blocked a visible card's context menu")
 	}
 	m, _ = update(m, special(tea.KeyEscape))

@@ -1,4 +1,4 @@
-package tui
+package profileview
 
 import (
 	"strings"
@@ -18,24 +18,24 @@ import (
 
 // The subscription grid reserves all three detail rows. The overview uses the
 // same rows when populated and places its status directly below the name.
-func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localizer, inner int, surface, originColor, status string) [3]string {
-	age := profileAge(info.UpdatedAt, now, locale)
+func Details(info app.ProfileInfo, now time.Time, locale i18n.Localizer, inner int, surface, originColor, status string) [3]string {
+	age := Age(info.UpdatedAt, now, locale)
 	subtitle := strings.TrimSpace(layout.Clean(info.Description))
 	if subtitle == "" {
-		subtitle = profileOrigin(info, locale)
+		subtitle = Origin(info, locale)
 		if subtitle != "" && info.Kind == "remote" && originColor != theme.Muted {
 			subtitle = theme.Render(subtitle, originColor, surface, false)
 		}
 	}
-	metadata := profileCardPair(subtitle, age, inner)
-	quota, expiresAt := profileQuotaSummary(info)
-	expiry := profileCardExpiry(expiresAt, now, locale)
+	metadata := layout.Pair(subtitle, age, inner)
+	quota, expiresAt := Quota(info)
+	expiry := Expiry(expiresAt, now, locale)
 	// Keep the usage and total intact when the date would displace them.
 	// The detail pane always has room for both, on separate rows.
 	if quota != "" && ansi.StringWidth(quota)+2+ansi.StringWidth(expiry) > inner {
 		expiry = ""
 	}
-	quotaRow := profileCardPair(quota, expiry, inner)
+	quotaRow := layout.Pair(quota, expiry, inner)
 	footer := theme.Render(layout.Crop(status, inner), theme.Warning, surface, false)
 	if q := info.Quota; q != nil && q.TotalBytes > 0 {
 		barWidth := inner
@@ -55,17 +55,7 @@ func profileCardDetails(info app.ProfileInfo, now time.Time, locale i18n.Localiz
 	return [3]string{theme.Render(metadata, theme.Muted, surface, false), theme.Render(quotaRow, theme.Foreground, surface, false), footer}
 }
 
-// The right-hand value shares the card controls' right margin.
-func profileCardPair(left, right string, width int) string {
-	if right == "" {
-		return layout.Crop(left, width)
-	}
-	right = layout.Crop(right, width)
-	available := width - ansi.StringWidth(right)
-	return layout.Pad(layout.Crop(left, max(0, available-1)), available) + right
-}
-
-func profileQuotaSummary(info app.ProfileInfo) (amount string, expiresAt int64) {
+func Quota(info app.ProfileInfo) (amount string, expiresAt int64) {
 	if q := info.Quota; q != nil {
 		if q.TotalBytes > 0 {
 			amount = termtext.Bytes(q.UsedBytes) + " / " + termtext.Bytes(q.TotalBytes)
@@ -75,7 +65,7 @@ func profileQuotaSummary(info app.ProfileInfo) (amount string, expiresAt int64) 
 	return amount, expiresAt
 }
 
-func profileCardExpiry(expiresAt int64, now time.Time, locale i18n.Localizer) string {
+func Expiry(expiresAt int64, now time.Time, locale i18n.Localizer) string {
 	if expiresAt <= 0 {
 		return ""
 	}
@@ -85,7 +75,7 @@ func profileCardExpiry(expiresAt int64, now time.Time, locale i18n.Localizer) st
 	return time.Unix(expiresAt, 0).Format(time.DateOnly)
 }
 
-func profileWarning(info app.ProfileInfo, snapshot *app.Snapshot, locale i18n.Localizer) string {
+func Warning(info app.ProfileInfo, snapshot *app.Snapshot, locale i18n.Localizer) string {
 	switch {
 	case info.ID == snapshot.Applied && (snapshot.ServiceError != "" || (snapshot.Service.Active && snapshot.APIError != "")):
 		return locale.T("profiles.selected_unavailable")
@@ -100,15 +90,15 @@ func profileWarning(info app.ProfileInfo, snapshot *app.Snapshot, locale i18n.Lo
 	}
 }
 
-func (m *Model) profileFailureLines(info app.ProfileInfo, width int) []string {
+func FailureLines(info app.ProfileInfo, width int, locale i18n.Localizer) []string {
 	failure := info.ValidationFailure
 	if failure.Code == "" {
 		return nil
 	}
-	return strings.Split(layout.Wrap(m.profileFailureReason(failure), max(1, width-5)), "\n")
+	return strings.Split(layout.Wrap(FailureReason(locale, failure), max(1, width-5)), "\n")
 }
 
-func (m *Model) profileFailureReason(failure profile.ValidationFailure) string {
+func FailureReason(locale i18n.Localizer, failure profile.ValidationFailure) string {
 	var args []any
 	if failure.Field != "" {
 		args = append(args, failure.Field)
@@ -116,10 +106,10 @@ func (m *Model) profileFailureReason(failure profile.ValidationFailure) string {
 	if failure.Entry > 0 {
 		args = append(args, failure.Entry)
 	}
-	return layout.Clean(m.tr(failure.Code, args...))
+	return layout.Clean(locale.T(failure.Code, args...))
 }
 
-func profileAge(updated, now time.Time, locale i18n.Localizer) string {
+func Age(updated, now time.Time, locale i18n.Localizer) string {
 	if updated.IsZero() {
 		return ""
 	}
@@ -136,9 +126,65 @@ func profileAge(updated, now time.Time, locale i18n.Localizer) string {
 	}
 }
 
-func profileOrigin(info app.ProfileInfo, locale i18n.Localizer) string {
+func Origin(info app.ProfileInfo, locale i18n.Localizer) string {
 	if info.Kind == "local" {
 		return locale.T("profiles.create_local")
 	}
 	return strings.TrimSpace(layout.Clean(info.Origin))
+}
+func Find(s *app.Snapshot, id string) *app.ProfileInfo {
+	if id == "" {
+		return nil
+	}
+	for i := range s.ProfileDetails {
+		if s.ProfileDetails[i].ID == id {
+			return &s.ProfileDetails[i]
+		}
+	}
+	return nil
+}
+
+func Name(snapshot app.Snapshot, id string, locales ...i18n.Localizer) string {
+	if id == "" {
+		var locale i18n.Localizer
+		if len(locales) > 0 {
+			locale = locales[0]
+		}
+		return locale.T("profiles.none_selected")
+	}
+	if id == snapshot.Applied && snapshot.AppliedName != "" {
+		return snapshot.AppliedName
+	}
+	if info := Find(&snapshot, id); info != nil {
+		return info.Name
+	}
+	return id
+}
+
+func IDs(ids []string) []string {
+	var p []string
+	seen := map[string]bool{"default": true}
+	for _, n := range ids {
+		if !seen[n] {
+			p = append(p, n)
+			seen[n] = true
+		}
+	}
+	return p
+}
+
+func Info(s *app.Snapshot, id string) app.ProfileInfo {
+	if info := Find(s, id); info != nil {
+		return *info
+	}
+	return app.ProfileInfo{ID: id, Name: id}
+}
+
+func HasSaved(ids []string) bool {
+	for _, id := range ids {
+		if id != "default" {
+			return true
+		}
+	}
+	return false
 }

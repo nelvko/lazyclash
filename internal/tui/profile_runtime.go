@@ -25,8 +25,8 @@ type runtimeConfigLoadedMsg struct {
 func (m *Model) openRuntimeConfig() tea.Cmd {
 	m.form = "runtime-config"
 	m.message = m.tr("profiles.runtime_loading")
-	m.profilesUI.runtimeConfig = runtimeConfigViewer{view: viewport.New()}
-	m.profilesUI.runtimeConfig.view.SetContent(m.message)
+	m.profileDialogs.runtimeConfig = runtimeConfigViewer{view: viewport.New()}
+	m.profileDialogs.runtimeConfig.view.SetContent(m.message)
 	ctx := m.newJob("profiles.runtime", notificationOperation{Key: "profiles.runtime", Context: m.tr("profiles.view_runtime")})
 	request, backend := m.id, m.backend
 	return func() tea.Msg {
@@ -60,7 +60,7 @@ func (m *Model) acceptRuntimeConfig(msg runtimeConfigLoadedMsg) tea.Cmd {
 		return nil
 	}
 	m.resolveNotificationIssue(m.notification.operation.Key)
-	m.profilesUI.runtimeConfig = msg.view
+	m.profileDialogs.runtimeConfig = msg.view
 	return nil
 }
 
@@ -68,12 +68,12 @@ func (m *Model) closeRuntimeConfig() {
 	if m.busy {
 		m.abortLookup()
 	}
-	m.profilesUI.runtimeConfig = runtimeConfigViewer{}
+	m.profileDialogs.runtimeConfig = runtimeConfigViewer{}
 	m.form, m.focus = "", "profiles.runtime"
 }
 
 func (m *Model) runtimeConfigKey(k tea.KeyPressMsg) tea.Cmd {
-	v := &m.profilesUI.runtimeConfig
+	v := &m.profileDialogs.runtimeConfig
 	if v.input.Focused() {
 		switch k.String() {
 		case "enter":
@@ -119,7 +119,7 @@ func (m *Model) renderRuntimeConfig(base string) (string, []layout.Region) {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := w - 2*modalPaddingX
-	v := &m.profilesUI.runtimeConfig
+	v := &m.profileDialogs.runtimeConfig
 	v.setSize(inner, h-5)
 	surface := m.newModalSurface(w, h)
 	surface.put(modalPaddingX, 1, layout.Crop(m.tr("profiles.runtime_title"), inner))

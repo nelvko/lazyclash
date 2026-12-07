@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -23,27 +24,27 @@ func (m *Model) openProfileDelete(name string) {
 	m.input.Reset()
 	m.paths.reset()
 	m.profileDeleteSetFocus(deleteCancel)
-	m.profilesUI.deleteCurrent = m.canUseDefaultFrom(m.name)
-	m.profilesUI.deleteReplacement = ""
-	if m.profilesUI.deleteCurrent {
+	m.profileDialogs.deleteCurrent = m.canUseDefaultFrom(m.name)
+	m.profileDialogs.deleteReplacement = ""
+	if m.profileDialogs.deleteCurrent {
 		items := m.profileReplacementDropdown().Items
 		// The final item is direct routing. Preselect the sole saved alternative,
 		// or direct routing if the library has no alternative.
 		if len(items) <= 2 {
-			m.profilesUI.deleteReplacement = items[0].ID
+			m.profileDialogs.deleteReplacement = items[0].ID
 		}
 	}
 }
 
 func (m *Model) profileReplacementDropdown() components.Dropdown {
 	var items []components.MenuItem
-	for _, id := range m.profiles() {
+	for _, id := range profileview.IDs(m.snapshot.Profiles) {
 		if id != m.name {
-			items = append(items, components.MenuItem{ID: id, Label: layout.Clean(m.profileInfo(id).Name)})
+			items = append(items, components.MenuItem{ID: id, Label: layout.Clean(profileview.Info(&m.snapshot, id).Name)})
 		}
 	}
 	items = append(items, components.MenuItem{ID: "default", Label: m.tr("profiles.direct")})
-	return components.Dropdown{Items: items, Value: m.profilesUI.deleteReplacement, Placeholder: m.tr("profiles.choose_replacement")}
+	return components.Dropdown{Items: items, Value: m.profileDialogs.deleteReplacement, Placeholder: m.tr("profiles.choose_replacement")}
 }
 
 func (m *Model) renderReplacementMenu() {
@@ -78,7 +79,7 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 	if len(targets) == 0 {
 		return nil
 	}
-	idx := slices.IndexFunc(targets, func(hit layout.Region) bool { return hit.ID == m.profilesUI.deleteFocus })
+	idx := slices.IndexFunc(targets, func(hit layout.Region) bool { return hit.ID == m.profileDialogs.deleteFocus })
 	switch k.String() {
 	case "tab", "right", "shift+tab", "left":
 		step := 1
@@ -96,7 +97,7 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 		case deleteChoice:
 			m.profileReplacementDropdown().Show(&m.menu, targets[idx])
 		case deleteConfirm:
-			name, replacement := m.name, m.profilesUI.deleteReplacement
+			name, replacement := m.name, m.profileDialogs.deleteReplacement
 			m.closeProfileForm()
 			label := m.tr("profiles.deleting")
 			message := m.tr("feedback.deleted", m.profileFeedbackName(name))
@@ -120,8 +121,8 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 	}
 
 	inner := width - 2*modalPaddingX
-	active := m.profilesUI.deleteCurrent
-	valid := slices.Contains(m.profiles(), m.name) && active == m.canUseDefaultFrom(m.name)
+	active := m.profileDialogs.deleteCurrent
+	valid := slices.Contains(profileview.IDs(m.snapshot.Profiles), m.name) && active == m.canUseDefaultFrom(m.name)
 	hint, confirm := m.tr("profiles.delete_hint"), m.tr("profiles.delete_confirm")
 	var choice components.Dropdown
 	if !valid {
@@ -148,10 +149,10 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 			choice = replacements
 		}
 	}
-	title := m.tr("profiles.delete_title", layout.Clean(m.profileInfo(m.name).Name))
+	title := m.tr("profiles.delete_title", layout.Clean(profileview.Info(&m.snapshot, m.name).Name))
 	lines := strings.Split(layout.Wrap(hint, inner), "\n")
-	cancel := m.modalButton(deleteCancel, m.tr("profiles.create_cancel"), components.ButtonSecondary, m.profilesUI.deleteFocus)
-	remove := m.modalButton(deleteConfirm, confirm, components.ButtonDangerConfirm, m.profilesUI.deleteFocus)
+	cancel := m.modalButton(deleteCancel, m.tr("profiles.create_cancel"), components.ButtonSecondary, m.profileDialogs.deleteFocus)
+	remove := m.modalButton(deleteConfirm, confirm, components.ButtonDangerConfirm, m.profileDialogs.deleteFocus)
 	cancel.options.Disabled = m.busy || m.quitting
 	remove.options.Disabled = !valid || cancel.options.Disabled
 	buttons := renderFooterButtons(inner, cancel, remove)
@@ -180,7 +181,7 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 	var hits []layout.Region
 	if len(choice.Items) > 0 {
 		row := buttonRow - 1
-		o := components.ButtonOptions{Surface: modalBackground, Focused: m.profilesUI.deleteFocus == deleteChoice, Hovered: m.hover == deleteChoice, Disabled: m.busy || m.quitting, Plain: m.buttonPlain()}
+		o := components.ButtonOptions{Surface: modalBackground, Focused: m.profileDialogs.deleteFocus == deleteChoice, Hovered: m.hover == deleteChoice, Disabled: m.busy || m.quitting, Plain: m.buttonPlain()}
 		value, hit := choice.Render(deleteChoice, o, m.menu.DropdownOpen(deleteChoice), inner)
 		put(row, value)
 		if !o.Disabled {

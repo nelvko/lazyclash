@@ -18,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 )
 
 func onboardingReady(t *testing.T, backend Backend, language string) Model {
@@ -261,7 +262,7 @@ func TestOnboardingDefaultConfigurationNeedsNoSubscriptionOrGuideCompletion(t *t
 					t.Fatalf("normal built-in running strategy missing %q", label)
 				}
 			}
-			if name := snapshotProfileName(m.snapshot, m.snapshot.Applied, m.locale); name != m.tr("profiles.none_selected") {
+			if name := profileview.Name(m.snapshot, m.snapshot.Applied, m.locale); name != m.tr("profiles.none_selected") {
 				t.Fatal("starting the core should preserve the empty subscription selection")
 			}
 		})

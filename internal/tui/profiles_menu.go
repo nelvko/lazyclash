@@ -6,9 +6,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
-
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func (m *Model) profileMenuAvailable() bool {
@@ -17,7 +18,7 @@ func (m *Model) profileMenuAvailable() bool {
 }
 
 func (m *Model) profileMenuItems(id string) []components.MenuItem {
-	info := m.profileInfo(id)
+	info := profileview.Info(&m.snapshot, id)
 	var items []components.MenuItem
 	current := id == m.snapshot.Applied
 	if !current {
@@ -50,13 +51,12 @@ func (m *Model) profileMenuItems(id string) []components.MenuItem {
 }
 
 func (m *Model) openProfileMenu(index, x, y int) {
-	if !m.profileMenuAvailable() || index < 0 || index >= len(m.profiles()) {
+	if !m.profileMenuAvailable() || index < 0 || index >= len(profileview.IDs(m.snapshot.Profiles)) {
 		return
 	}
-	id := m.profiles()[index]
-	m.profilesUI.editing = false
-	m.profilesUI.url.Blur()
-	m.profilesUI.menuProfile = id
+	id := profileview.IDs(m.snapshot.Profiles)[index]
+	m.profilesUI.Blur()
+	m.profileDialogs.menuProfile = id
 	m.focus, m.hover = fmt.Sprintf("profile.%d", index), ""
 	m.menu.Show(m.profileMenuItems(id), x, y)
 }
@@ -69,7 +69,7 @@ func (m *Model) openProfileMenuAt(x, y int) {
 		if x < hit.X || x >= hit.X+hit.W || y < hit.Y || y >= hit.Y+hit.H {
 			continue
 		}
-		if index, ok := profileActionIndex(hit.ID, "profile.", len(m.profiles())); ok {
+		if index, ok := profilepage.ActionIndex(hit.ID, "profile.", len(profileview.IDs(m.snapshot.Profiles))); ok {
 			m.openProfileMenu(index, x, y)
 		}
 		return
@@ -81,7 +81,7 @@ func (m *Model) openProfileMenuAt(x, y int) {
 func (m *Model) profileMenuCardRegions() []layout.Region {
 	g := dashboardGeometry(m.dashboardOptions())
 	var regions []layout.Region
-	for _, hit := range m.profileGridCards() {
+	for _, hit := range m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions())).Cards() {
 		hit.X += g.x
 		hit.Y += g.y - m.scroll
 		if visible, ok := layout.Clip(hit, g.x, g.y, g.width, g.height); ok {
@@ -92,7 +92,7 @@ func (m *Model) profileMenuCardRegions() []layout.Region {
 }
 
 func (m *Model) openProfileMenuForCard(index int) {
-	if !m.profileMenuAvailable() || index < 0 || index >= len(m.profiles()) {
+	if !m.profileMenuAvailable() || index < 0 || index >= len(profileview.IDs(m.snapshot.Profiles)) {
 		return
 	}
 	cardID := fmt.Sprintf("profile.%d", index)
@@ -107,13 +107,13 @@ func (m *Model) openProfileMenuForCard(index int) {
 }
 
 func (m *Model) profileMenuKey(k tea.KeyPressMsg) bool {
-	if !m.profileMenuAvailable() || m.profilesUI.editing {
+	if !m.profileMenuAvailable() || m.profilesUI.Editing {
 		return false
 	}
 	switch k.String() {
 	case "m", "shift+f10", "menu":
 		for _, prefix := range []string{"profile.", "profiles.menu.", "profiles.refresh.", "profiles.validate."} {
-			if index, ok := profileActionIndex(m.focus, prefix, len(m.profiles())); ok {
+			if index, ok := profilepage.ActionIndex(m.focus, prefix, len(profileview.IDs(m.snapshot.Profiles))); ok {
 				m.openProfileMenuForCard(index)
 				return true
 			}
@@ -123,13 +123,13 @@ func (m *Model) profileMenuKey(k tea.KeyPressMsg) bool {
 }
 
 func (m *Model) dismissProfileMenu() {
-	id := m.profilesUI.menuProfile
+	id := m.profileDialogs.menuProfile
 	m.menu.Dismiss()
-	m.profilesUI.menuProfile, m.hover = "", ""
+	m.profileDialogs.menuProfile, m.hover = "", ""
 	if id == "" || m.page != "profiles" {
 		return
 	}
-	for index, profile := range m.profiles() {
+	for index, profile := range profileview.IDs(m.snapshot.Profiles) {
 		if profile == id {
 			m.focusProfileControl(fmt.Sprintf("profile.%d", index))
 			return
@@ -146,8 +146,8 @@ func (m *Model) reconcileProfileMenu() {
 		m.dismissProfileMenu()
 		return
 	}
-	for index, id := range m.profiles() {
-		if id != m.profilesUI.menuProfile {
+	for index, id := range profileview.IDs(m.snapshot.Profiles) {
+		if id != m.profileDialogs.menuProfile {
 			continue
 		}
 		m.focus = fmt.Sprintf("profile.%d", index)
@@ -162,7 +162,7 @@ func (m *Model) profileMenuResult(result components.MenuResult) tea.Cmd {
 	if !result.Closed {
 		return nil
 	}
-	id := m.profilesUI.menuProfile
+	id := m.profileDialogs.menuProfile
 	m.dismissProfileMenu()
 	if result.Action == "" || !m.profileMenuAvailable() {
 		return nil
@@ -171,7 +171,7 @@ func (m *Model) profileMenuResult(result components.MenuResult) tea.Cmd {
 		if item.ID != result.Action || item.DisabledReason != "" {
 			continue
 		}
-		for index, profile := range m.profiles() {
+		for index, profile := range profileview.IDs(m.snapshot.Profiles) {
 			if profile != id {
 				continue
 			}

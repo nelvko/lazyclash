@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/editor"
 	"github.com/nelvko/lazyclash/internal/store"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -102,13 +103,13 @@ func (m *Model) acceptProfileEditor(msg profileEditorOpenedMsg) tea.Cmd {
 		return nil
 	}
 	m.resolveNotificationIssue(m.notification.operation.Key)
-	m.profilesUI.editor = msg.state
+	m.profileDialogs.editor = msg.state
 	return m.launchProfileEditor()
 }
 
 func (m *Model) launchProfileEditor() tea.Cmd {
 	ctx := m.newJob("profile.document.edit")
-	command, err := editor.Command(ctx, m.editorPreference, m.profilesUI.editor.path)
+	command, err := editor.Command(ctx, m.editorPreference, m.profileDialogs.editor.path)
 	if err != nil {
 		m.cancel()
 		m.busy, m.job = false, ""
@@ -116,7 +117,7 @@ func (m *Model) launchProfileEditor() tea.Cmd {
 		return nil
 	}
 	m.message = m.tr("profile_editor.opening")
-	request, path := m.id, m.profilesUI.editor.path
+	request, path := m.id, m.profileDialogs.editor.path
 	return tea.ExecProcess(command, func(err error) tea.Msg {
 		if err != nil {
 			return profileEditorExitedMsg{request: request, err: diagnostic.New("profile_editor.process_failed", "The editor exited with an error. Your file is available for editing or retry.")}
@@ -142,7 +143,7 @@ func (m *Model) finishProfileEditor(msg profileEditorExitedMsg) tea.Cmd {
 	if m.quitting || m.ctx.Err() != nil {
 		// A failed editor can leave a recoverable swap file even when the
 		// original bytes appear unchanged. Preserve the whole working directory.
-		if msg.err == nil && bytes.Equal(msg.edited, m.profilesUI.editor.document.Bytes) {
+		if msg.err == nil && bytes.Equal(msg.edited, m.profileDialogs.editor.document.Bytes) {
 			m.closeProfileEditor()
 		}
 		m.quitting = true
@@ -155,7 +156,7 @@ func (m *Model) finishProfileEditor(msg profileEditorExitedMsg) tea.Cmd {
 		m.failure = m.localizeError(msg.err)
 		return nil
 	}
-	state, raw := m.profilesUI.editor, msg.edited
+	state, raw := m.profileDialogs.editor, msg.edited
 	if bytes.Equal(raw, state.document.Bytes) {
 		m.closeProfileEditor()
 		return nil
@@ -172,8 +173,8 @@ func (m *Model) finishProfileEditor(msg profileEditorExitedMsg) tea.Cmd {
 
 func (m *Model) closeProfileEditor() {
 	id := m.name
-	m.profilesUI.editor.cleanup()
-	m.profilesUI.editor = profileEditorState{}
+	m.profileDialogs.editor.cleanup()
+	m.profileDialogs.editor = profileEditorState{}
 	m.form, m.name, m.failure, m.message = "", "", "", ""
 	m.focusProfileByID(id)
 }
@@ -197,7 +198,7 @@ var profileEditorActions = [...]editorRecoveryAction{
 
 func (m *Model) profileEditorAction(index int) editorRecoveryAction {
 	action := profileEditorActions[index]
-	if index == editorRecoveryClose && m.profilesUI.editor.tempDir != "" {
+	if index == editorRecoveryClose && m.profileDialogs.editor.tempDir != "" {
 		action.labelKey, action.kind = "profile_editor.discard", components.ButtonDanger
 	}
 	return action
@@ -212,7 +213,7 @@ func (m *Model) profileEditorActivate(id string) tea.Cmd {
 		return m.launchProfileEditor()
 	case "profile-editor.retry":
 		m.newJob("profile.document.read-edit")
-		request, path := m.id, m.profilesUI.editor.path
+		request, path := m.id, m.profileDialogs.editor.path
 		m.message = m.tr("profile_editor.saving")
 		return func() tea.Msg { return readEditorOutput(request, path) }
 	case "profile-editor.close":
@@ -230,18 +231,18 @@ func (m *Model) profileEditorKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 	switch k.String() {
 	case "tab", "right", "down":
-		m.profilesUI.editor.action = (m.profilesUI.editor.action + 1) % len(profileEditorActions)
+		m.profileDialogs.editor.action = (m.profileDialogs.editor.action + 1) % len(profileEditorActions)
 	case "shift+tab", "left", "up":
-		m.profilesUI.editor.action = (m.profilesUI.editor.action + len(profileEditorActions) - 1) % len(profileEditorActions)
+		m.profileDialogs.editor.action = (m.profileDialogs.editor.action + len(profileEditorActions) - 1) % len(profileEditorActions)
 	case "esc":
 		// Select the explicit close/discard action; a stray Escape never
 		// deletes a private working copy after an unsuccessful save.
-		m.profilesUI.editor.action = editorRecoveryClose
+		m.profileDialogs.editor.action = editorRecoveryClose
 	case "enter":
 		if len(m.targets) == 0 {
 			return nil
 		}
-		return m.profileEditorActivate(profileEditorActions[m.profilesUI.editor.action].id)
+		return m.profileEditorActivate(profileEditorActions[m.profileDialogs.editor.action].id)
 	}
 	return nil
 }
@@ -252,7 +253,7 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := w - 2*modalPaddingX
-	title := m.tr("profile_editor.title", layout.Clean(m.profileInfo(m.name).Name))
+	title := m.tr("profile_editor.title", layout.Clean(profileview.Info(&m.snapshot, m.name).Name))
 	lines := []string{theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false)}
 	if m.busy {
 		lines = append(lines, theme.Render(layout.Crop(m.message, inner), theme.Muted, modalBackground, false))
@@ -262,13 +263,13 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 		}
 		// The path also lets the user save a copy in their editor if another
 		// interface has changed the profile and this session can no longer commit.
-		for _, line := range strings.Split(layout.Wrap(m.tr("profile_editor.file", layout.Clean(m.profilesUI.editor.path)), inner), "\n") {
+		for _, line := range strings.Split(layout.Wrap(m.tr("profile_editor.file", layout.Clean(m.profileDialogs.editor.path)), inner), "\n") {
 			lines = append(lines, theme.Render(layout.Crop(line, inner), theme.Muted, modalBackground, false))
 		}
 	}
 	var actions []footerButton
 	if !m.busy {
-		focusID := profileEditorActions[m.profilesUI.editor.action].id
+		focusID := profileEditorActions[m.profileDialogs.editor.action].id
 		for i := range profileEditorActions {
 			action := m.profileEditorAction(i)
 			actions = append(actions, m.modalButton(action.id, m.tr(action.labelKey), action.kind, focusID))

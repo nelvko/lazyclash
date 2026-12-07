@@ -8,15 +8,17 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 )
 
 const savedProfileObservationKey = "profile.save-observation"
 
 func (m *Model) profileFeedbackName(id string) string {
-	return profile.DisplayName(snapshotProfileName(m.snapshot, id, m.locale), id)
+	return profile.DisplayName(profileview.Name(m.snapshot, id, m.locale), id)
 }
 
 func (m *Model) importingProfile() bool {
@@ -124,12 +126,12 @@ func (m *Model) finishImportFailure(result resultMsg) {
 		m.message = savedMessage + "\n" + m.message
 		return
 	}
-	if info := snapshotProfileDetails(&result.snapshot, saved.ID); info != nil && info.ValidationFailure.Code != "" {
+	if info := profileview.Find(&result.snapshot, saved.ID); info != nil && info.ValidationFailure.Code != "" {
 		// A stale receipt or a separate recovery error can coincide with an old
 		// card failure. Only replace wrappers for this check's own diagnostic.
 		for cause := result.err; cause != nil; cause = errors.Unwrap(cause) {
 			if d, ok := cause.(*diagnostic.Error); ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
-				m.failure = m.tr("profiles.import_validation_failed", saved.Name) + "\n" + m.profileFailureReason(info.ValidationFailure)
+				m.failure = m.tr("profiles.import_validation_failed", saved.Name) + "\n" + profileview.FailureReason(m.locale, info.ValidationFailure)
 				m.notification.details = ""
 				m.notification.operation.standaloneFailure = true
 				return
@@ -153,7 +155,7 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 	s := result.snapshot
 	noProfile := s.Applied == "" || s.Applied == "default"
 	targetConfirmed := key == notificationKey("profile.apply", s.Applied) || deactivating && noProfile
-	name := profile.DisplayName(snapshotProfileName(s, s.Applied, m.locale), s.Applied)
+	name := profile.DisplayName(profileview.Name(s, s.Applied, m.locale), s.Applied)
 	current := m.tr("feedback.current", name)
 	if noProfile {
 		current = m.tr("profiles.none_selected")
@@ -208,25 +210,25 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 }
 
 func (m *Model) finishProfileInput(v resultMsg) {
-	if m.profilesUI.importing {
+	if m.profilesUI.Importing {
 		if v.savedProfile != nil {
-			m.profilesUI.url.Reset()
+			m.profilesUI.URL.Reset()
 		}
-		m.profilesUI.importing = false
+		m.profilesUI.Importing = false
 	}
 	if m.form == "profile-document" && v.actionSucceeded {
 		m.closeProfileEditor()
 		m.notification.operation.Dialog = false
 	}
-	if m.profileFieldsForm() && m.profilesUI.fields.submitting {
-		m.profilesUI.fields.submitting = false
+	if m.profileFieldsForm() && m.profileDialogs.fields.submitting {
+		m.profileDialogs.fields.submitting = false
 		if v.actionSucceeded {
 			if m.form == "profile-create" {
 				m.notification.operation.Dialog = false
 			}
 			m.closeProfileCreate()
 		} else if m.form == "profile-create" {
-			m.profilesUI.fields.resultOperation = m.notification.operation.ID
+			m.profileDialogs.fields.resultOperation = m.notification.operation.ID
 		}
 	}
 }

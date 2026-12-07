@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -15,33 +14,24 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-type profilesState struct {
+type profileDialogs struct {
 	editor            profileEditorState
 	fields            profileCreateState
 	runtimeConfig     runtimeConfigViewer
-	url               textinput.Model
-	drag              profileDragState
-	urlError          string
-	urlErrorValue     string
-	pasteDeadline     time.Time
 	expiryAt          int64
 	cancelExpiry      context.CancelFunc
-	pasteUnavailable  bool
-	editing           bool
-	importing         bool
 	menuProfile       string
 	deleteFocus       string
 	deleteCurrent     bool
 	deleteReplacement string
 }
-
-const profilePasteTimeout = 15 * time.Second
 
 func (m *Model) profilesNeedCore() bool {
 	return m.snapshotReady && !m.snapshotStale && !m.snapshot.Installed
@@ -61,8 +51,6 @@ func profileDownloadControl(id string) bool {
 	}
 	return strings.HasPrefix(id, "profiles.validate.") || strings.HasPrefix(id, "profiles.refresh.") || strings.HasPrefix(id, "profiles.update.")
 }
-
-type profilePasteTimeoutMsg struct{ deadline time.Time }
 
 type profileExpiredMsg struct{}
 
@@ -88,19 +76,19 @@ func (m *Model) syncProfileExpiry(msg tea.Msg, previousPage string) tea.Cmd {
 			}
 		}
 	}
-	if next == m.profilesUI.expiryAt {
+	if next == m.profileDialogs.expiryAt {
 		return nil
 	}
-	if m.profilesUI.cancelExpiry != nil {
-		m.profilesUI.cancelExpiry()
-		m.profilesUI.cancelExpiry = nil
+	if m.profileDialogs.cancelExpiry != nil {
+		m.profileDialogs.cancelExpiry()
+		m.profileDialogs.cancelExpiry = nil
 	}
-	m.profilesUI.expiryAt = next
+	m.profileDialogs.expiryAt = next
 	if next == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithDeadline(m.ctx, time.Unix(next, 0))
-	m.profilesUI.cancelExpiry = cancel
+	m.profileDialogs.cancelExpiry = cancel
 	return func() tea.Msg {
 		<-ctx.Done()
 		if ctx.Err() == context.DeadlineExceeded {
@@ -110,83 +98,23 @@ func (m *Model) syncProfileExpiry(msg tea.Msg, previousPage string) tea.Cmd {
 	}
 }
 
-func newProfilesState(locales ...i18n.Localizer) profilesState {
-	var locale i18n.Localizer
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
-	input := components.NewSearchInput(locale.T("profiles.url_placeholder"), 8192, theme.InputBackground)
-	return profilesState{url: input, fields: newProfileCreateState()}
-}
-
 func (m *Model) profileURLKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if m.page != "profiles" || m.focus != "profiles.url" || m.form != "" || m.sidebarOpen || m.busy || m.quitting {
 		return false, nil
 	}
-	m.profilesUI.editing = true
-	m.profilesUI.url.Focus()
-	switch k.String() {
-	case "tab", "shift+tab":
-		m.profilesUI.editing = false
-		m.profilesUI.url.Blur()
-		return false, nil
-	case "esc":
-		m.profilesUI.editing = false
-		m.profilesUI.url.Blur()
-		m.focus = "profiles.add"
-		return true, nil
-	case "enter":
+	action, handled := m.profilesUI.InputKey(k)
+	if action.Focus != "" {
+		m.focus = action.Focus
+	}
+	if action.Import {
 		return true, m.beginProfileURLImport()
 	}
-	m.profilesUI.pasteDeadline = time.Time{}
-	m.profilesUI.pasteUnavailable = false
-	var cmd tea.Cmd
-	m.profilesUI.url, cmd = m.profilesUI.url.Update(k)
-	m.reconcileProfileValidation()
-	return true, cmd
-}
-
-func (m *Model) requestProfilePaste() tea.Cmd {
-	m.focus, m.profilesUI.editing = "profiles.url", true
-	focus := m.profilesUI.url.Focus()
-	if !m.profilesUI.pasteDeadline.IsZero() {
-		return focus
-	}
-	m.profilesUI.pasteUnavailable = false
-	deadline := time.Now().Add(profilePasteTimeout)
-	m.profilesUI.pasteDeadline = deadline
-	return tea.Batch(focus, tea.ReadClipboard, tea.Tick(profilePasteTimeout, func(time.Time) tea.Msg {
-		return profilePasteTimeoutMsg{deadline: deadline}
-	}))
+	return handled, action.Command
 }
 
 func (m *Model) finishProfilePaste(content string) tea.Cmd {
-	if m.profilesUI.pasteDeadline.IsZero() {
-		return nil
-	}
-	m.profilesUI.pasteDeadline = time.Time{}
-	if _, id, active := m.activeInputField(); !active || id != "profiles.url" {
-		return nil
-	}
-	if strings.TrimSpace(content) == "" {
-		m.profilesUI.pasteUnavailable = true
-		return nil
-	}
-	return m.pasteProfileURL(tea.PasteMsg{Content: content})
-}
-
-func (m *Model) pasteProfileURL(paste tea.PasteMsg) tea.Cmd {
-	m.profilesUI.pasteDeadline = time.Time{}
-	m.profilesUI.pasteUnavailable = false
-	m.profilesUI.editing = true
-	m.profilesUI.url.Focus()
-	var cmd tea.Cmd
-	m.profilesUI.url, cmd = m.profilesUI.url.Update(paste)
-	return cmd
-}
-
-func (p *profilesState) importSource() string {
-	return strings.TrimSpace(p.url.Value())
+	_, id, active := m.activeInputField()
+	return m.profilesUI.FinishPaste(content, active && id == "profiles.url")
 }
 
 func (m *Model) beginProfileURLImport() tea.Cmd {
@@ -194,21 +122,20 @@ func (m *Model) beginProfileURLImport() tea.Cmd {
 		m.focus = m.profileInstallFocus()
 		return nil
 	}
-	m.profilesUI.pasteDeadline = time.Time{}
-	m.profilesUI.pasteUnavailable = false
-	source := m.profilesUI.importSource()
+	m.profilesUI.PasteDeadline = time.Time{}
+	m.profilesUI.PasteUnavailable = false
+	source := m.profilesUI.Source()
 	if source == "" {
 		return nil
 	}
 	if err := validateProfileSource(source); err != nil {
-		m.profilesUI.urlError, m.profilesUI.urlErrorValue = m.localizeError(err), m.profilesUI.url.Value()
-		m.focus, m.profilesUI.editing = "profiles.url", true
-		return m.profilesUI.url.Focus()
+		m.profilesUI.URLError, m.profilesUI.URLErrorValue = m.localizeError(err), m.profilesUI.URL.Value()
+		m.focus, m.profilesUI.Editing = "profiles.url", true
+		return m.profilesUI.URL.Focus()
 	}
-	m.clearProfileValidation()
-	m.profilesUI.editing = false
-	m.profilesUI.url.Blur()
-	m.profilesUI.importing = true
+	m.profilesUI.ClearValidation()
+	m.profilesUI.Blur()
+	m.profilesUI.Importing = true
 	m.focus = "profiles.add"
 	return m.beginProfileImport(app.ProfileDraft{Address: source}, "profile.add")
 }
@@ -227,13 +154,9 @@ func validateProfileSource(source string) error {
 	return nil
 }
 
-func (m *Model) clearProfileValidation() {
-	m.profilesUI.urlError, m.profilesUI.urlErrorValue = "", ""
-}
-
 func (m *Model) reconcileProfileValidation() {
-	if m.page != "profiles" || m.profilesUI.url.Value() != m.profilesUI.urlErrorValue {
-		m.clearProfileValidation()
+	if m.page != "profiles" || m.profilesUI.URL.Value() != m.profilesUI.URLErrorValue {
+		m.profilesUI.ClearValidation()
 	}
 }
 
@@ -253,48 +176,40 @@ func (m *Model) focusProfileControl(id string) {
 func (m *Model) reconcileProfiles() {
 	m.reconcileProfileValidation()
 	if m.page == "profiles" && m.form == "" {
-		if m.focus == profileCancelImportID && !m.importingProfile() {
+		if m.focus == profilepage.CancelImportID && !m.importingProfile() {
 			m.focus = "profiles.url.paste"
 		}
 		if m.profilesNeedCore() && profileDownloadControl(m.focus) {
-			m.focus, m.profilesUI.editing = m.profileInstallFocus(), false
-			m.profilesUI.url.Blur()
+			m.focus, m.profilesUI.Editing = m.profileInstallFocus(), false
+			m.profilesUI.URL.Blur()
 		} else if !m.profilesNeedCore() && m.focus == "profiles.install" {
 			m.enterContent()
 		}
 	}
-	if m.profileSourceReadOnly(m.profilesUI.fields.field) {
+	if m.profileSourceReadOnly(m.profileDialogs.fields.field) {
 		m.profileCreateSetField(profileCreateName)
 	}
-	if m.profilesUI.importSource() == "" {
+	if m.profilesUI.Source() == "" {
 		if m.page == "profiles" && m.focus == "profiles.add" && !m.importingProfile() {
 			m.focus = "profiles.create"
 		}
 	}
-	if !m.profilesUI.pasteDeadline.IsZero() {
+	if !m.profilesUI.PasteDeadline.IsZero() {
 		if _, id, active := m.activeInputField(); !active || id != "profiles.url" {
-			m.profilesUI.pasteDeadline = time.Time{}
+			m.profilesUI.PasteDeadline = time.Time{}
 		}
 	}
 	if m.page != "profiles" {
-		m.profilesUI.pasteUnavailable = false
+		m.profilesUI.PasteUnavailable = false
 	}
-	if m.form == "profile-settings" && !slices.Contains(m.profiles(), m.name) {
+	if m.form == "profile-settings" && !slices.Contains(profileview.IDs(m.snapshot.Profiles), m.name) {
 		m.closeProfileCreate()
 	}
 }
 
-func profileActionIndex(id, prefix string, size int) (int, bool) {
-	if !strings.HasPrefix(id, prefix) {
-		return 0, false
-	}
-	n, err := strconv.Atoi(strings.TrimPrefix(id, prefix))
-	return n, err == nil && n >= 0 && n < size
-}
-
 // Mouse clicks switch installed configurations. Enter opens settings.
 func (m *Model) profileCardClick(id string) (bool, tea.Cmd) {
-	index, card := profileActionIndex(id, "profile.", len(m.profiles()))
+	index, card := profilepage.ActionIndex(id, "profile.", len(profileview.IDs(m.snapshot.Profiles)))
 	if m.page != "profiles" || !card {
 		return false, nil
 	}
@@ -304,9 +219,8 @@ func (m *Model) profileCardClick(id string) (bool, tea.Cmd) {
 	if !m.snapshot.Installed {
 		return m.profileAction(id)
 	}
-	m.profilesUI.editing = false
-	m.profilesUI.url.Blur()
-	name := m.profiles()[index]
+	m.profilesUI.Blur()
+	name := profileview.IDs(m.snapshot.Profiles)[index]
 	if name == m.snapshot.Applied {
 		return true, nil
 	}
@@ -322,7 +236,7 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
-	index, card := profileActionIndex(id, "profile.", len(m.profiles()))
+	index, card := profilepage.ActionIndex(id, "profile.", len(profileview.IDs(m.snapshot.Profiles)))
 	if !card && !strings.HasPrefix(id, "profiles.") && !strings.HasPrefix(id, "profile.delete.") {
 		return false, nil
 	}
@@ -332,7 +246,7 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
-	if id == profileCancelImportID {
+	if id == profilepage.CancelImportID {
 		if m.importingProfile() && !m.quitting {
 			m.cancelTask(false)
 		}
@@ -345,24 +259,24 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		m.focus = m.profileInstallFocus()
 		return true, nil
 	}
-	if index, ok := profileActionIndex(id, "profiles.menu.", len(m.profiles())); ok {
+	if index, ok := profilepage.ActionIndex(id, "profiles.menu.", len(profileview.IDs(m.snapshot.Profiles))); ok {
 		m.openProfileMenuForCard(index)
 		return true, nil
 	}
 	if id == "profiles.url" {
-		m.focus, m.profilesUI.editing = id, true
-		return true, m.profilesUI.url.Focus()
+		m.focus, m.profilesUI.Editing = id, true
+		return true, m.profilesUI.URL.Focus()
 	}
 	if id == "profiles.url.paste" && m.page == "profiles" {
-		return true, m.requestProfilePaste()
+		m.focus = "profiles.url"
+		return true, m.profilesUI.RequestPaste()
 	}
 	if id == "profiles.add" {
 		return true, m.beginProfileURLImport()
 	}
-	m.profilesUI.editing = false
-	m.profilesUI.url.Blur()
+	m.profilesUI.Blur()
 	if card {
-		return true, m.openProfileSettings(m.profiles()[index])
+		return true, m.openProfileSettings(profileview.IDs(m.snapshot.Profiles)[index])
 	}
 	switch id {
 	case "profiles.create":
@@ -373,7 +287,7 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case "profiles.update-all":
-		if len(m.profiles()) == 0 {
+		if len(profileview.IDs(m.snapshot.Profiles)) == 0 {
 			return true, nil
 		}
 		label := m.tr("profiles.updating_all")
@@ -393,12 +307,12 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		}, notificationOperation{Key: "profile.refresh-all", Context: m.tr("header.updateAll")})
 
 	}
-	profiles := m.profiles()
+	profiles := profileview.IDs(m.snapshot.Profiles)
 	for _, action := range []struct{ prefix, operation string }{
 		{"profiles.validate.", "validate"}, {"profiles.apply.", "apply"}, {"profiles.refresh.", "refresh"}, {"profiles.update.", "refresh"},
 		{"profiles.delete.", "delete"}, {"profile.delete.", "delete"},
 	} {
-		i, ok := profileActionIndex(id, action.prefix, len(profiles))
+		i, ok := profilepage.ActionIndex(id, action.prefix, len(profiles))
 		if !ok {
 			continue
 		}
@@ -438,13 +352,13 @@ func (m *Model) profileNotification(operation, label, name string) notificationO
 
 func (m *Model) closeProfileForm() {
 	m.form, m.name = "", ""
-	m.profilesUI.deleteFocus, m.profilesUI.deleteReplacement, m.profilesUI.deleteCurrent = "", "", false
+	m.profileDialogs.deleteFocus, m.profileDialogs.deleteReplacement, m.profileDialogs.deleteCurrent = "", "", false
 	m.input.Reset()
 	m.input.Blur()
 }
 
 func (m *Model) profileDeleteSetFocus(id string) tea.Cmd {
-	m.profilesUI.deleteFocus = id
+	m.profileDialogs.deleteFocus = id
 	m.input.Blur()
 	return nil
 }
@@ -465,7 +379,7 @@ func (m *Model) renderProfileForm(base string) (string, []layout.Region) {
 	if m.form == "profile-delete" {
 		return m.renderProfileDeleteForm(base)
 	}
-	boxW, boxH := min(inputImportMaxWidth+2*modalPaddingX, m.width), min(18, m.modalHeight())
+	boxW, boxH := min(profilepage.InputMaxWidth+2*modalPaddingX, m.width), min(18, m.modalHeight())
 	if boxW < 24 || boxH < 6 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
@@ -513,18 +427,6 @@ func (m *Model) formInputField(width int, compact bool, hover string) layout.Blo
 		ClearHovered: hover == formClearID, ClearFocused: m.inputFocus == formClearID,
 		Focused: m.input.Focused(), Hovered: hover == "import-input", Invalid: m.failure != "", Disabled: m.busy || m.quitting,
 	})
-}
-
-func (m *Model) profiles() []string {
-	var p []string
-	seen := map[string]bool{"default": true}
-	for _, n := range m.snapshot.Profiles {
-		if !seen[n] {
-			p = append(p, n)
-			seen[n] = true
-		}
-	}
-	return p
 }
 
 func (m *Model) openForm() tea.Cmd {

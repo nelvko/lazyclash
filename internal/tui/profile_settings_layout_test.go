@@ -17,8 +17,8 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 		t.Run(language, func(t *testing.T) {
 			m := profilesPreview(true)
 			m.width, m.height, m.locale = 160, 45, i18n.New(language)
-			m.profilesUI.fields.source.SetValue("https://example.invalid/sub")
-			m.profilesUI.fields.description.SetValue("工作")
+			m.profileDialogs.fields.source.SetValue("https://example.invalid/sub")
+			m.profileDialogs.fields.description.SetValue("工作")
 			m.layout()
 
 			description := findTarget(t, m, "profile-create.description")
@@ -29,11 +29,11 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 			m, _ = update(m, special(tea.KeyLeft))
 			assertSearchCursorCell(t, m, "作")
 			m, _ = click(m, findTarget(t, m, "profile-create.description.clear"))
-			if m.focus != description.ID || m.profilesUI.fields.description.Value() != "" || m.profilesUI.fields.name.Value() == "" {
+			if m.focus != description.ID || m.profileDialogs.fields.description.Value() != "" || m.profileDialogs.fields.name.Value() == "" {
 				t.Fatal("clicking the description's clear button should clear only that editor")
 			}
 
-			m.profilesUI.fields.source.SetValue("/configs/home.yaml")
+			m.profileDialogs.fields.source.SetValue("/configs/home.yaml")
 			m.layout()
 			for _, hit := range m.targets {
 				if hit.ID == agent.ID {
@@ -45,7 +45,7 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 				t.Fatal("hiding User-Agent should shorten the form")
 			}
 			m.profileCreateSetField(profileCreateSource)
-			m.profilesUI.fields.source.SetValue("https://")
+			m.profileDialogs.fields.source.SetValue("https://")
 			m, _ = update(m, special(tea.KeyEnter))
 			if m.failure == "" || !strings.Contains(ansi.Strip(m.screen), m.failure) {
 				t.Fatalf("invalid source should display its validation error: %q", m.failure)
@@ -57,7 +57,7 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T) {
 	m := profilesPreview(true)
 	m.width, m.height, m.locale = 40, 36, i18n.New(i18n.Chinese)
-	m.profilesUI.fields.source.SetValue("https://example.invalid/sub")
+	m.profileDialogs.fields.source.SetValue("https://example.invalid/sub")
 	m.layout()
 	name, description := findTarget(t, m, "profile-create.name"), findTarget(t, m, "profile-create.description")
 	if name.X != description.X || name.W != description.W || description.Y < name.Y+name.H {
@@ -93,7 +93,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 		t.Fatal("paging down should move the first editor out of view")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "q"})
-	if m.View().Cursor == nil || !strings.HasSuffix(m.profilesUI.fields.source.Value(), "q") {
+	if m.View().Cursor == nil || !strings.HasSuffix(m.profileDialogs.fields.source.Value(), "q") {
 		t.Fatal("typing into the focused editor should bring it back into view")
 	}
 	for _, id := range []string{"profile-create.source", "profile-create.user-agent", name.ID, description.ID} {
@@ -125,7 +125,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 	}
 
 	m.profileCreateSetField(profileCreateSource)
-	m.profilesUI.fields.source.SetValue("~/work")
+	m.profileDialogs.fields.source.SetValue("~/work")
 	m.paths = pathCompletion{active: true, matches: []pathMatch{{label: "work.yaml", path: "~/work.yaml"}}}
 	m.layout()
 	source := findTarget(t, m, "profile-create.source")
@@ -134,7 +134,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 		t.Fatalf("selected path should follow its source editor:\n%s", ansi.Strip(m.screen))
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	if m.profilesUI.fields.source.Value() != "~/work.yaml" || m.focus != source.ID {
+	if m.profileDialogs.fields.source.Value() != "~/work.yaml" || m.focus != source.ID {
 		t.Fatal("Tab did not complete the visible path")
 	}
 }

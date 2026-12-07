@@ -64,17 +64,17 @@ func TestInputClearTabAndEnter(t *testing.T) {
 func inputForClearTest(m *Model, id string) *textinput.Model {
 	switch id {
 	case "profiles.url":
-		return &m.profilesUI.url
+		return &m.profilesUI.URL
 	case "import-input":
 		return &m.input
 	case "profile-create.name":
-		return &m.profilesUI.fields.name
+		return &m.profileDialogs.fields.name
 	case "profile-create.description":
-		return &m.profilesUI.fields.description
+		return &m.profileDialogs.fields.description
 	case "profile-create.source":
-		return &m.profilesUI.fields.source
+		return &m.profileDialogs.fields.source
 	case "profile-create.user-agent":
-		return &m.profilesUI.fields.userAgent
+		return &m.profileDialogs.fields.userAgent
 	case "ports.mixed":
 		return &m.ports.mixed
 	case "ports.address":
@@ -92,10 +92,10 @@ func inputForClearTest(m *Model, id string) *textinput.Model {
 func TestInputClearInvalidatesErrorsCompletionAndPlans(t *testing.T) {
 	t.Run("profile-url", func(t *testing.T) {
 		m, id, _ := inputFieldsScenario(t, "profile-url", "en")
-		m.profilesUI.url.SetValue("invalid")
-		m.profilesUI.urlError, m.profilesUI.urlErrorValue = "invalid address", "invalid"
+		m.profilesUI.URL.SetValue("invalid")
+		m.profilesUI.URLError, m.profilesUI.URLErrorValue = "invalid address", "invalid"
 		m.clearInputField(id + ".clear")
-		if m.profilesUI.urlError != "" || m.profilesUI.urlErrorValue != "" || !m.profilesUI.editing || m.focus != id {
+		if m.profilesUI.URLError != "" || m.profilesUI.URLErrorValue != "" || !m.profilesUI.Editing || m.focus != id {
 			t.Fatal("clear retained URL validation or lost editing focus")
 		}
 	})
@@ -111,13 +111,13 @@ func TestInputClearInvalidatesErrorsCompletionAndPlans(t *testing.T) {
 	})
 	t.Run("create", func(t *testing.T) {
 		m, id, _ := inputFieldsScenario(t, "create-source", "en")
-		m.profilesUI.fields.name.SetValue("name")
-		m.profilesUI.fields.description.SetValue("description")
-		m.profilesUI.fields.source.SetValue("/tmp/profile")
+		m.profileDialogs.fields.name.SetValue("name")
+		m.profileDialogs.fields.description.SetValue("description")
+		m.profileDialogs.fields.source.SetValue("/tmp/profile")
 		m.profileCreateSetField(profileCreateName)
 		m.failure, m.paths.active = "invalid source", true
 		m.clearInputField(id + ".clear")
-		if m.profilesUI.fields.name.Value() != "name" || m.profilesUI.fields.description.Value() != "description" || m.profilesUI.fields.field != profileCreateSource || m.failure != "" || m.paths.active {
+		if m.profileDialogs.fields.name.Value() != "name" || m.profileDialogs.fields.description.Value() != "description" || m.profileDialogs.fields.field != profileCreateSource || m.failure != "" || m.paths.active {
 			t.Fatal("clear altered another draft field or retained stale validation")
 		}
 	})
@@ -159,7 +159,7 @@ func TestDeleteConfirmationIgnoresStaleInputClear(t *testing.T) {
 	m.openProfileDelete("input-fixture")
 	m.profileDeleteSetFocus("profile-delete.confirm")
 	m.clearInputField("import-input.clear")
-	if m.form != "profile-delete" || m.name != "input-fixture" || m.profilesUI.deleteFocus != "profile-delete.confirm" || m.input.Focused() || m.input.Value() != "" || m.failure != "" || m.busy || writes.Load() != 0 {
+	if m.form != "profile-delete" || m.name != "input-fixture" || m.profileDialogs.deleteFocus != "profile-delete.confirm" || m.input.Focused() || m.input.Value() != "" || m.failure != "" || m.busy || writes.Load() != 0 {
 		t.Fatal("stale input clear changed or activated the confirmation")
 	}
 }

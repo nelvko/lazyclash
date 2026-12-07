@@ -10,7 +10,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -38,8 +40,8 @@ func (m *Model) rememberPageView() {
 	if m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") && !strings.HasPrefix(m.focus, "notification.") {
 		state.focus = m.focus
 		state.profile, state.group, state.node = "", "", ""
-		if index, ok := profileActionIndex(m.focus, "profile.", len(m.profiles())); ok {
-			state.profile = m.profiles()[index]
+		if index, ok := profilepage.ActionIndex(m.focus, "profile.", len(profileview.IDs(m.snapshot.Profiles))); ok {
+			state.profile = profileview.IDs(m.snapshot.Profiles)[index]
 		}
 		if m.page == "proxies" && !m.proxiesDirect() {
 			identity := m.proxyFocusIdentity()
@@ -127,7 +129,7 @@ func (m *Model) contentTargets() []layout.Region {
 	case "rules":
 		return m.rulesView().Targets(width)
 	case "profiles":
-		return m.profilesTargets(width)
+		return m.profileView().Targets(width)
 	case "proxies":
 		return m.proxyTargets(width, false)
 	default:
@@ -162,7 +164,7 @@ func (m *Model) fixedContentTargets() []layout.Region {
 
 func (m *Model) restoredContentFocus(state pageViewState) string {
 	if state.profile != "" {
-		for index, name := range m.profiles() {
+		for index, name := range profileview.IDs(m.snapshot.Profiles) {
 			if name == state.profile {
 				return "profile." + strconv.Itoa(index)
 			}
@@ -273,7 +275,7 @@ func (m *Model) enterContent() {
 		case "logs":
 			chosen = "logs.list"
 		case "profiles":
-			profiles := m.profiles()
+			profiles := profileview.IDs(m.snapshot.Profiles)
 			if len(profiles) == 0 && m.snapshotReady {
 				chosen = "profiles.create"
 				if m.profilesNeedCore() {
@@ -322,8 +324,8 @@ func (m *Model) enterContent() {
 	}
 	m.focus = chosen
 	if chosen == "profiles.url" {
-		m.profilesUI.editing = true
-		m.profilesUI.url.Focus()
+		m.profilesUI.Editing = true
+		m.profilesUI.URL.Focus()
 	}
 	for _, target := range targets {
 		if target.ID == chosen {
@@ -670,11 +672,10 @@ func (m *Model) cycleFocus(delta int) {
 		m.focusProfileControl(m.focus)
 	}
 	if m.focus == "profiles.url" {
-		m.profilesUI.editing = true
-		m.profilesUI.url.Focus()
+		m.profilesUI.Editing = true
+		m.profilesUI.URL.Focus()
 	} else {
-		m.profilesUI.editing = false
-		m.profilesUI.url.Blur()
+		m.profilesUI.Blur()
 	}
 	if strings.HasPrefix(m.focus, "connection.") {
 		m.connections.selected = strings.TrimPrefix(m.focus, "connection.")
@@ -697,8 +698,7 @@ func (m *Model) cycleFocus(delta int) {
 }
 
 func (m *Model) blurPageEditors() {
-	m.profilesUI.editing = false
-	m.profilesUI.url.Blur()
+	m.profilesUI.Blur()
 	m.connections.editing = false
 	m.connections.search.Blur()
 	m.proxies.editing = false

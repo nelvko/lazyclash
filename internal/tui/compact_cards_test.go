@@ -91,7 +91,7 @@ func TestCompactProfilesKeepMetadataStatusAndTitleActions(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {60, 18}, {160, 24}} {
 		m := profilesPreview(false)
 		m.width, m.height = size[0], size[1]
-		card := m.profileCard(0, 60)
+		card := m.profileView().Card(0, 60)
 		if len(card.Lines) != 4 {
 			t.Fatalf("%v: compact profile has %d rows", size, len(card.Lines))
 		}

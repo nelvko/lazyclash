@@ -168,7 +168,7 @@ func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
 		m, _ = click(m, findTarget(t, m, "profiles.url"))
 		m, _ = update(m, key("?"))
 		m, _ = update(m, key("？"))
-		if m.profilesUI.url.Value() != "?？" || m.tooltip.open != "" {
+		if m.profilesUI.URL.Value() != "?？" || m.tooltip.open != "" {
 			t.Fatal("typing question marks into the subscription address invoked help")
 		}
 	}

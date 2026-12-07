@@ -1,11 +1,13 @@
 package tui
 
 import (
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 )
 
@@ -30,17 +32,17 @@ func TestProfilePasteMouseInsertsAtCursor(t *testing.T) {
 
 		reply := tea.ClipboardMsg{Content: "测试-q123", Selection: ansi.SystemClipboard}
 		model, _ = update(model, reply)
-		if model.profilesUI.url.Value() != "https://example.invalid/.yaml" {
+		if model.profilesUI.URL.Value() != "https://example.invalid/.yaml" {
 			t.Fatal("an unsolicited clipboard reply changed the URL")
 		}
 		model, command := click(model, paste)
-		if command == nil || model.profilesUI.pasteDeadline.IsZero() || model.focus != "profiles.url" {
+		if command == nil || model.profilesUI.PasteDeadline.IsZero() || model.focus != "profiles.url" {
 			t.Fatalf("width %d: paste click did not request clipboard access and focus the URL", width)
 		}
 		model, _ = update(model, reply)
-		if model.profilesUI.url.Value() != "https://example.invalid/测试-q123.yaml" || model.busy || model.page != "profiles" ||
-			model.focus != "profiles.url" || !model.profilesUI.pasteDeadline.IsZero() {
-			t.Fatalf("width %d: reply did not edit the URL in place: %q", width, model.profilesUI.url.Value())
+		if model.profilesUI.URL.Value() != "https://example.invalid/测试-q123.yaml" || model.busy || model.page != "profiles" ||
+			model.focus != "profiles.url" || !model.profilesUI.PasteDeadline.IsZero() {
+			t.Fatalf("width %d: reply did not edit the URL in place: %q", width, model.profilesUI.URL.Value())
 		}
 	}
 }
@@ -54,17 +56,17 @@ func TestProfilePasteFailurePreservesDraftAndAllowsTerminalPaste(t *testing.T) {
 			model, _ = update(model, special(tea.KeyTab))
 			model, _ = update(model, special(tea.KeyTab))
 			model, _ = update(model, special(tea.KeyEnter))
-			deadline := model.profilesUI.pasteDeadline
+			deadline := model.profilesUI.PasteDeadline
 			if deadline.IsZero() || model.busy {
 				t.Fatal("Enter on the paste button did not begin a clipboard request")
 			}
 			if scenario == "empty reply" {
 				model, _ = update(model, tea.ClipboardMsg{Selection: ansi.SystemClipboard})
 			} else {
-				model, _ = update(model, profilePasteTimeoutMsg{deadline: deadline})
+				model, _ = update(model, profilepage.PasteTimeout{Deadline: deadline})
 			}
 			model, _ = update(model, tea.ClipboardMsg{Content: "late", Selection: ansi.SystemClipboard})
-			if model.profilesUI.url.Value() != "https://example.invalid/" || model.busy {
+			if model.profilesUI.URL.Value() != "https://example.invalid/" || model.busy {
 				t.Fatal("clipboard failure changed the URL or submitted it")
 			}
 			if !strings.Contains(ansi.Strip(model.View().Content), model.tr("profiles.clipboard_unavailable")) {
@@ -72,7 +74,7 @@ func TestProfilePasteFailurePreservesDraftAndAllowsTerminalPaste(t *testing.T) {
 			}
 
 			model, _ = update(model, tea.PasteMsg{Content: "manual"})
-			if model.profilesUI.url.Value() != "https://example.invalid/manual" || model.profilesUI.pasteUnavailable {
+			if model.profilesUI.URL.Value() != "https://example.invalid/manual" || model.profilesUI.PasteUnavailable {
 				t.Fatal("terminal paste did not edit the URL and clear the clipboard hint")
 			}
 		})
@@ -82,22 +84,22 @@ func TestProfilePasteFailurePreservesDraftAndAllowsTerminalPaste(t *testing.T) {
 func TestProfilePasteDiscardsAbandonedRequest(t *testing.T) {
 	model := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, 120, 24)
 	model, _ = click(model, findTarget(t, model, "profiles.url.paste"))
-	oldDeadline := model.profilesUI.pasteDeadline
+	oldDeadline := model.profilesUI.PasteDeadline
 	model, _ = update(model, special(tea.KeyTab))
 	model.activate("profiles.url")
 	model, _ = update(model, tea.ClipboardMsg{Content: "abandoned", Selection: ansi.SystemClipboard})
-	if model.profilesUI.url.Value() != "" {
+	if model.profilesUI.URL.Value() != "" {
 		t.Fatal("a reply after leaving and returning to the field changed the draft")
 	}
 
 	model, _ = click(model, findTarget(t, model, "profiles.url.paste"))
-	model, _ = update(model, profilePasteTimeoutMsg{deadline: oldDeadline})
-	if model.profilesUI.pasteDeadline.IsZero() || model.profilesUI.pasteUnavailable {
+	model, _ = update(model, profilepage.PasteTimeout{Deadline: oldDeadline})
+	if model.profilesUI.PasteDeadline.IsZero() || model.profilesUI.PasteUnavailable {
 		t.Fatal("an old timer ended the next request")
 	}
 	model, _ = update(model, tea.PasteMsg{Content: "manual"})
 	model, _ = update(model, tea.ClipboardMsg{Content: "late", Selection: ansi.SystemClipboard})
-	if model.profilesUI.url.Value() != "manual" || model.profilesUI.pasteUnavailable {
+	if model.profilesUI.URL.Value() != "manual" || model.profilesUI.PasteUnavailable {
 		t.Fatal("a late reply interfered with terminal paste")
 	}
 }

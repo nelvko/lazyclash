@@ -61,13 +61,13 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 		return textinput.Model{}, "", false
 	}
 	if m.form == "runtime-config" {
-		input := m.profilesUI.runtimeConfig.input
+		input := m.profileDialogs.runtimeConfig.input
 		return input, runtimeSearchID, input.Focused()
 	}
 	if m.form != "" {
 		if m.profileFieldsForm() {
 			if input := m.profileCreateActive(); input != nil && input.Focused() {
-				return *input, profileCreateFieldID(m.profilesUI.fields.field), true
+				return *input, profileCreateFieldID(m.profileDialogs.fields.field), true
 			}
 		} else if m.form != "tun-confirm" && m.form != "website-list" && m.input.Focused() {
 			return m.input, "import-input", true
@@ -84,7 +84,7 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 	case "proxies":
 		return m.proxies.search, "proxies.search", m.proxies.editing && m.focus == "proxies.search"
 	case "profiles":
-		return m.profilesUI.url, "profiles.url", m.profilesUI.editing && m.focus == "profiles.url"
+		return m.profilesUI.URL, "profiles.url", m.profilesUI.Editing && m.focus == "profiles.url"
 	case "connections":
 		return m.connections.search, "conn.search", m.connections.editing && m.focus == "conn.search"
 	case "rules":

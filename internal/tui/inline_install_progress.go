@@ -309,9 +309,9 @@ func (d *inlineInstallDocument) transferRow(g installTransferGrid, r installTran
 	if g.narrow {
 		if g.nameWidth+1+g.stateWidth > width {
 			d.fileLine(r.name, width, theme.Foreground)
-			d.fileLine(profileCardPair("", status, width), width, theme.Foreground)
+			d.fileLine(layout.Pair("", status, width), width, theme.Foreground)
 		} else {
-			d.fileLine(profileCardPair(r.name, status, width), width, theme.Foreground)
+			d.fileLine(layout.Pair(r.name, status, width), width, theme.Foreground)
 		}
 		d.fileLine(meter, width, theme.Muted)
 		if g.remote || r.size != "" {
@@ -348,7 +348,7 @@ func (d *inlineInstallDocument) transferRow(g installTransferGrid, r installTran
 	if g.narrow {
 		d.fileLine(detail, width, r.detailColor)
 	} else {
-		d.line(profileCardPair("", detail, d.width), r.detailColor)
+		d.line(layout.Pair("", detail, d.width), r.detailColor)
 	}
 }
 

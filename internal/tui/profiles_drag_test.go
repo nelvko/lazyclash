@@ -8,7 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/profile"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
 
 func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
@@ -19,25 +21,25 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 			m.adoptSnapshot(backend.snapshot)
 			m.layout()
 
-			title := findTarget(t, m, profileDragPrefix+"0")
+			title := findTarget(t, m, profilepage.DragPrefix+"0")
 			point := tea.Mouse{X: title.X, Y: title.Y, Button: tea.MouseLeft}
 			if action == "grip click" {
 				m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
-				grip := findTarget(t, m, profileGripPrefix+"0")
+				grip := findTarget(t, m, profilepage.GripPrefix+"0")
 				if grip.X+2 != title.X || grip.Y != title.Y {
 					t.Fatalf("grip moved the title or missed its left edge: title=%+v grip=%+v", title, grip)
 				}
 				point.X = grip.X
 			}
 			m, cmd := update(m, tea.MouseClickMsg(point))
-			if cmd != nil || m.busy || !m.profilesUI.drag.active() {
+			if cmd != nil || m.busy || !m.profilesUI.Drag.Active() {
 				t.Fatal("press should start a gesture without applying the subscription")
 			}
 			switch action {
 			case "escape":
 				m, _ = update(m, key("esc"))
 			case "return to source":
-				target := findTarget(t, m, profileDragPrefix+"1")
+				target := findTarget(t, m, profilepage.DragPrefix+"1")
 				m, _ = update(m, tea.MouseMotionMsg{X: target.X, Y: target.Y, Button: tea.MouseLeft})
 			case "snapshot reordered":
 				backend.snapshot.Profiles = slices.Clone(backend.snapshot.Profiles)
@@ -49,7 +51,7 @@ func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 				}
 			}
 			m, cmd = update(m, tea.MouseReleaseMsg(point))
-			if m.profilesUI.drag.active() {
+			if m.profilesUI.Drag.Active() {
 				t.Fatal("release did not clear the gesture")
 			}
 			if action != "click" {
@@ -75,7 +77,7 @@ func TestProfileGripAndFocusKeepTitleInPlace(t *testing.T) {
 			info.Description, info.Kind, info.Origin = "", "remote", "subscription.example"
 			info.Quota = &profile.Quota{UsedBytes: 25, TotalBytes: 100}
 			m.layout()
-			title := findTarget(t, m, profileDragPrefix+"0")
+			title := findTarget(t, m, profilepage.DragPrefix+"0")
 			card := findTarget(t, m, "profile.0")
 			assertTitle := func(prefix string) {
 				t.Helper()
@@ -100,20 +102,20 @@ func TestProfileGripAndFocusKeepTitleInPlace(t *testing.T) {
 			m, _ = update(m, tea.MouseMotionMsg(body))
 			assertTitle("▌⠿ ")
 			body.Button = tea.MouseLeft
-			if handled, _ := m.profileDragMouse(tea.MouseClickMsg(body)); handled || m.profilesUI.drag.active() {
+			if handled, _ := m.profileDragMouse(tea.MouseClickMsg(body)); handled || m.profilesUI.Drag.Active() {
 				t.Fatal("hovering the card body made it a drag target")
 			}
 			for _, control := range []string{"profiles.refresh.0", "profiles.menu.0", "profiles.url"} {
 				hit := findTarget(t, m, control)
 				m, _ = update(m, tea.MouseMotionMsg{X: hit.X, Y: hit.Y})
 				assertTitle("▌  ")
-				if hasAction(m.targets, profileGripPrefix+"0") {
+				if hasAction(m.targets, profilepage.GripPrefix+"0") {
 					t.Fatalf("hidden grip retained its hit region over %s", control)
 				}
 			}
 			m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
 			assertTitle("▌⠿ ")
-			grip := findTarget(t, m, profileGripPrefix+"0")
+			grip := findTarget(t, m, profilepage.GripPrefix+"0")
 			if grip.X != title.X-2 || grip.Y != title.Y || grip.W != 2 {
 				t.Fatalf("grip hit must cover its glyph and spacer: %+v", grip)
 			}

@@ -101,7 +101,7 @@ func TestEditingHintExplainsHowToToggleHints(t *testing.T) {
 			case "proxies":
 				m.focusProxySearch()
 			case "profiles":
-				m.focus, m.profilesUI.editing = "profiles.url", true
+				m.focus, m.profilesUI.Editing = "profiles.url", true
 			case "connections":
 				m.focus, m.connections.editing = "conn.search", true
 			case "rules":
