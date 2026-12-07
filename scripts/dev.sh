@@ -23,7 +23,7 @@ command -v orb >/dev/null || { printf 'OrbStack CLI is required.\n' >&2; exit 1;
 command -v go >/dev/null || { printf 'Go is required on macOS.\n' >&2; exit 1; }
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-vm=${1:-${LAZYCLASH_VM:-}}
+vm=${1:-}
 machines=$(orb list --quiet)
 if [[ -z $vm ]]; then
   matches=0
@@ -55,7 +55,6 @@ orb -m "$vm" sh -ec '
   fi
   command -v getent >/dev/null
   command -v mac >/dev/null
-  systemctl --user show --property=SystemState --value >/dev/null
 '
 machine_arch=$(orb -m "$vm" uname -m)
 case "$machine_arch" in
