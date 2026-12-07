@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
@@ -189,12 +190,12 @@ func TestRulesProviderCompletionAfterPanelCloseRefreshesOnlyItsCurrentCore(t *te
 			// An update may have reached Mihomo before closing the panel canceled
 			// its client request. Its row completion is stale, but this core's
 			// effective rule observation must still be invalidated.
-			source := m.providerSource()
+			source := m.providerFrame().Source
 			if !current {
-				source = "another applied configuration or process"
+				source.Generation += "-stale"
 			}
-			m.providers.open = false
-			m.acceptProviderUpdate(providerUpdateResultMsg{kind: providerRules, source: source, generation: 99, name: "closed-panel-source", update: 1})
+			m.providersOpen = false
+			m.updateProviders(providers.UpdateResult{Kind: providers.Rules, Source: source})
 			request := m.syncRules()
 			if !current {
 				if request != nil || !m.rules.Active || reads != 1 {

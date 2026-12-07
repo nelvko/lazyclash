@@ -14,14 +14,14 @@ import (
 )
 
 func TestModalFooterFitsWholeGroupOrStacksAllButtons(t *testing.T) {
-	buttons := []footerButton{
-		{"cancel", "取消", components.ButtonOptions{Focused: true, Plain: true}},
-		{"test", "Test", components.ButtonOptions{Disabled: true, Plain: true, Width: 8}},
-		{"save", "保存", components.ButtonOptions{Kind: components.ButtonPrimary, Plain: true}},
+	buttons := []components.FooterButton{
+		{ID: "cancel", Label: "取消", Options: components.ButtonOptions{Focused: true, Plain: true}},
+		{ID: "test", Label: "Test", Options: components.ButtonOptions{Disabled: true, Plain: true, Width: 8}},
+		{ID: "save", Label: "保存", Options: components.ButtonOptions{Kind: components.ButtonPrimary, Plain: true}},
 	}
 	// Natural widths are 8, 12 (reserved label width) and 8 terminal cells.
 	for _, width := range []int{40, 28, 27, 10} {
-		block := renderFooterButtons(width, buttons...)
+		block := components.FooterButtons(width, buttons...)
 		if len(block.Targets) != 2 || block.Targets[0].ID != "cancel" || block.Targets[1].ID != "save" {
 			t.Fatalf("width %d: disabled action acquired a target: %+v", width, block.Targets)
 		}

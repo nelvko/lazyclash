@@ -76,7 +76,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `runtime.go`：端口检查、启动/停止/重启、API 就绪及节点选择。
 - `monitor.go`：有超时的运行采样、活动连接列表与按 ID 关闭；网络采样期间不持有应用锁。
 - `rules.go`：读取当前内核的规则，保留匹配顺序，查询前后校验服务及安装身份；不把规则加入高频监控快照。
-- `providers.go`：规则与代理集合共用内核归属、generation、PID 检查和锁外 HTTP 事务。`rule_providers.go` / `proxy_providers.go` 分别提供类型化元数据与更新用例；TUI 的 `provider_panel.go` / `provider_panel_view.go` 共用读取、三并发队列、取消、搜索与滚动，代理更新完成后自动观察主列表。
+- 应用层的 `providers.go` 核验规则与代理集合的内核归属、配置代际和 PID，并在锁外执行 HTTP 请求。`rule_providers.go`、`proxy_providers.go` 提供类型化元数据与更新用例。
 - `custom_rules.go`：以 Profile 稳定 ID 和完整配置配方指纹绑定独立 `prepend-rules` 草稿，原子保存及显式应用复用现有配置构建、校验和回滚事务；订阅源规则与自定义规则分开存储。
 - `logs.go` 核对内核身份并订阅私有 Unix socket 上的实时日志。`runtime_stream.go` 给 TUI 的共享监控会话提供日志、流量、内存和连接数据。
 - `snapshot.go`：供界面和 CLI 使用的运行及安装状态。
@@ -116,6 +116,7 @@ TUI 根 Model 持有应用快照、运行监控、导航、焦点、尺寸和前
 - `pages/profiles` 持有订阅网格、导入输入框、剪贴板请求和拖拽预览。根 Model 协调订阅编辑弹窗、前台写入及变更后的快照。
 - `pages/rules` 持有异步查询、搜索、展开项和当前选择。跳转代理组时由根 Model 传递组名，再由代理页定位。
 - `pages/settings` 持有页签、卡片导航、开关显示和行内数字编辑。根 Model 处理共享弹窗、应用审阅及保存。
+- `tui/internal/providers` 为规则和代理页共用的 Provider 弹窗提供内容渲染、搜索、滚动、轮询与三并发更新队列。根 Model 协调弹窗开关和焦点。若在途请求晚于弹窗关闭返回，根 Model 仍按配置代际和进程刷新当前内核的规则或代理列表。
 - `components` 负责实际复用的控件外观、可见区域和局部交互。输入框、表格、视口与进度条直接使用 Bubbles。`layout` 计算宽字符、裁剪和鼠标区域。`theme` 处理终端调色板与退化后的样式，页面保留自己的渲染和排版逻辑。
 
 概览、日志和连接页共享同一实时会话。流量历史按真实收帧时间保留最近 60 秒、最多 128 点。切页或打开弹窗后数据继续接收，实例身份变化时拒绝上一进程的迟到结果。[日志](logs.md) · [连接](connections.md)

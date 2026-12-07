@@ -50,7 +50,7 @@ func (m *Model) newJob(kind string, operations ...notificationOperation) context
 		m.proxies.StopTests()
 	}
 	m.rules.Stop()
-	m.stopProviders()
+	m.providers.Stop()
 	m.stopCoreStatus()
 	if m.cancel != nil {
 		m.cancel()
@@ -153,7 +153,7 @@ func (m *Model) cancelTask(quit bool) {
 		m.quitting = m.quitting || quit
 		return
 	}
-	m.stopProviders()
+	m.providers.Stop()
 	m.rules.Stop()
 	if quit {
 		m.proxies.CloseTests()

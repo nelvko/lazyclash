@@ -164,11 +164,11 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 	if w < 18 || m.height < 9 {
 		m.focus = "conn.back"
 		surface := m.newInspectorSurface(layout.Region{X: x, Y: m.height / 2, W: w, H: 1})
-		m.connections.detailBounds = surface.bounds
-		surface.put(0, 0, "×")
-		return surface.render(base), []layout.Region{surface.screen(layout.Region{ID: "conn.back", W: w, H: 1}.WithTooltip("tooltip.closeDetail"))}
+		m.connections.detailBounds = surface.Bounds
+		surface.Put(0, 0, "×")
+		return surface.Render(base), []layout.Region{surface.Screen(layout.Region{ID: "conn.back", W: w, H: 1}.WithTooltip("tooltip.closeDetail"))}
 	}
-	inner := w - 2*modalPaddingX
+	inner := w - 2*components.DialogPadding
 	document := m.connectionDetailLines(inner, active)
 	// Six rows frame the scrolling fields: borders, title, separator,
 	// and a fixed action row with one row of breathing room.
@@ -178,24 +178,24 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 		y = m.height - h - 2
 	}
 	surface := m.newInspectorSurface(layout.Region{X: x, Y: y, W: w, H: h})
-	m.connections.detailBounds = surface.bounds
+	m.connections.detailBounds = surface.Bounds
 	v.SetWidth(inner)
 	v.SetHeight(h - 6)
 	v.SetContentLines(document)
-	button := func(id, label string, kind components.ButtonKind) footerButton {
-		return footerButton{id, label, components.ButtonOptions{Kind: kind, Surface: inspectorBackground, Compact: true,
+	button := func(id, label string, kind components.ButtonKind) components.FooterButton {
+		return components.FooterButton{ID: id, Label: label, Options: components.ButtonOptions{Kind: kind, Surface: inspectorBackground, Compact: true,
 			Focused: m.focus == id, Hovered: m.hover == id, Plain: m.buttonPlain()}}
 	}
 	back := button("conn.back", "×", components.ButtonIcon)
-	closeButton := components.Button(back.label, back.options)
+	closeButton := components.Button(back.Label, back.Options)
 	closeWidth := ansi.StringWidth(closeButton)
 	heading := layout.Pad(m.tr("connections.details"), inner-closeWidth) + closeButton
-	surface.put(modalPaddingX, 1, heading)
-	surface.divider(2)
+	surface.Put(components.DialogPadding, 1, heading)
+	surface.Divider(2)
 	for i, line := range strings.Split(v.View(), "\n") {
-		surface.put(modalPaddingX, 3+i, layout.Crop(line, inner))
+		surface.Put(components.DialogPadding, 3+i, layout.Crop(line, inner))
 	}
-	hits := []layout.Region{surface.screen(layout.Region{ID: "conn.back", X: w - modalPaddingX - closeWidth, Y: 1, W: closeWidth, H: 1}.WithTooltip("tooltip.closeDetail"))}
+	hits := []layout.Region{surface.Screen(layout.Region{ID: "conn.back", X: w - components.DialogPadding - closeWidth, Y: 1, W: closeWidth, H: 1}.WithTooltip("tooltip.closeDetail"))}
 	arrow := ""
 	if !v.AtTop() || !v.AtBottom() {
 		arrow = "↓"
@@ -206,11 +206,11 @@ func (m *Model) renderConnectionDetail(base string) (string, []layout.Region) {
 		}
 	}
 	if m.canCloseDetail() {
-		footer := renderFooterButtons(inner, button("conn.close", m.tr("connections.close"), components.ButtonDanger))
-		hits = append(hits, surface.putBlock(modalPaddingX, h-2, footer)...)
+		footer := components.FooterButtons(inner, button("conn.close", m.tr("connections.close"), components.ButtonDanger))
+		hits = append(hits, surface.PutBlock(components.DialogPadding, h-2, footer)...)
 	}
 	if arrow != "" {
-		surface.put(w-modalPaddingX-1, h-3, theme.Render(arrow, theme.Muted, inspectorBackground, false))
+		surface.Put(w-components.DialogPadding-1, h-3, theme.Render(arrow, theme.Muted, inspectorBackground, false))
 	}
-	return surface.render(base), hits
+	return surface.Render(base), hits
 }

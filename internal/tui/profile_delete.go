@@ -115,12 +115,12 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
-	width := min(components.MaxInputWidth+2*modalPaddingX, m.width)
+	width := min(components.MaxInputWidth+2*components.DialogPadding, m.width)
 	if width < 24 || m.modalHeight() < 6 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 
-	inner := width - 2*modalPaddingX
+	inner := width - 2*components.DialogPadding
 	active := m.profileDialogs.deleteCurrent
 	valid := slices.Contains(profileview.IDs(m.snapshot.Profiles), m.name) && active == m.canUseDefaultFrom(m.name)
 	hint, confirm := m.tr("profiles.delete_hint"), m.tr("profiles.delete_confirm")
@@ -153,9 +153,9 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 	lines := strings.Split(layout.Wrap(hint, inner), "\n")
 	cancel := m.modalButton(deleteCancel, m.tr("profiles.create_cancel"), components.ButtonSecondary, m.profileDialogs.deleteFocus)
 	remove := m.modalButton(deleteConfirm, confirm, components.ButtonDangerConfirm, m.profileDialogs.deleteFocus)
-	cancel.options.Disabled = m.busy || m.quitting
-	remove.options.Disabled = !valid || cancel.options.Disabled
-	buttons := renderFooterButtons(inner, cancel, remove)
+	cancel.Options.Disabled = m.busy || m.quitting
+	remove.Options.Disabled = !valid || cancel.Options.Disabled
+	buttons := components.FooterButtons(inner, cancel, remove)
 	height := min(8, m.modalHeight())
 	if active {
 		height = 4 + len(lines) + len(buttons.Lines)
@@ -169,7 +169,7 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 		}
 	}
 	surface := m.newModalSurface(width, height)
-	put := func(row int, value string) { surface.put(modalPaddingX, row, layout.Crop(value, inner)) }
+	put := func(row int, value string) { surface.Put(components.DialogPadding, row, layout.Crop(value, inner)) }
 	put(1, theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false))
 	buttonRow := height - 1 - len(buttons.Lines)
 	for i, line := range lines {
@@ -185,11 +185,11 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 		value, hit := choice.Render(deleteChoice, o, m.menu.DropdownOpen(deleteChoice), inner)
 		put(row, value)
 		if !o.Disabled {
-			hit.X += modalPaddingX
+			hit.X += components.DialogPadding
 			hit.Y += row
-			hits = append(hits, surface.screen(hit))
+			hits = append(hits, surface.Screen(hit))
 		}
 	}
-	hits = append(hits, surface.putBlock(modalPaddingX, buttonRow, buttons)...)
-	return surface.render(base), hits
+	hits = append(hits, surface.PutBlock(components.DialogPadding, buttonRow, buttons)...)
+	return surface.Render(base), hits
 }

@@ -96,7 +96,7 @@ func TestProxiesDirectModeHidesBrowsingAndKeepsModeAndProviderControls(t *testin
 				for _, id := range []string{"mode.rule", "mode.global", "mode.direct", "proxies.providers"} {
 					findTarget(t, m, id)
 				}
-				if cmd := m.activate("proxies.providers"); cmd == nil || !m.providers.open {
+				if cmd := m.activate("proxies.providers"); cmd == nil || !m.providersOpen {
 					t.Fatal("Direct mode disabled the proxy provider panel")
 				}
 				m.closeProviders()

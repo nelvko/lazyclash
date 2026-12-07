@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
@@ -138,12 +139,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.Color != nil && m.theme == preferences.ThemeAuto {
 			m.terminalLight = !v.IsDark()
 		}
-	case providersResultMsg:
-		cmd = m.acceptProviders(v)
-	case providerUpdateResultMsg:
-		cmd = m.acceptProviderUpdate(v)
-	case providersTickMsg:
-		cmd = m.acceptProviderTick(v)
+	case providers.ReadResult, providers.Poll, providers.UpdateResult:
+		cmd = m.updateProviders(v)
 	case rulepage.ReadResult:
 		if m.acceptRules(v) && v.Err == nil {
 			cmd = m.observeCoreState(v.Snapshot.State)
@@ -167,7 +164,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.proxies.CloseTests()
 		m.stopRuntime()
 		m.rules.Stop()
-		m.stopProviders()
+		m.providers.Stop()
 		m.stopCoreStatus()
 		if m.busy {
 			m.cancelTask(true)
@@ -274,7 +271,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, lookup)
 	}
 	nextRules := m.syncRules()
-	nextRuleProviders := m.syncProviders()
+	var nextProviders tea.Cmd
+	if m.providersOpen {
+		nextProviders = m.providerFrame().Sync()
+	}
 	if expiry := m.syncProfileExpiry(msg, previousPage); expiry != nil {
 		cmd = tea.Batch(cmd, expiry)
 	}
@@ -303,8 +303,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.layout()
 	intro := m.syncLogoIntro()
 	timers := m.syncNotificationTimers(time.Now())
-	if inline != nil || timers != nil || completion != nil || next != nil || nextRules != nil || nextRuleProviders != nil || intro != nil || nextProxies != nil {
-		return m, tea.Batch(cmd, inline, timers, completion, next, nextRules, nextRuleProviders, intro, nextProxies)
+	if inline != nil || timers != nil || completion != nil || next != nil || nextRules != nil || nextProviders != nil || intro != nil || nextProxies != nil {
+		return m, tea.Batch(cmd, inline, timers, completion, next, nextRules, nextProviders, intro, nextProxies)
 	}
 	return m, cmd
 }

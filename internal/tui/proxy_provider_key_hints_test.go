@@ -131,59 +131,14 @@ func TestProxyHintsFollowGroupContextAndMemberType(t *testing.T) {
 	}
 }
 
-func TestProviderHintsFollowSearchFocusAndUpdateEligibility(t *testing.T) {
-	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, kind := range []providerKind{providerProxies, providerRules} {
-			m, _ := proxyProviderPanelModel(t)
-			m.locale = i18n.New(language)
-			if kind == providerRules {
-				m.page = "rules"
-				request := m.openProviders(kind)
-				m.acceptProviders(request().(providersResultMsg))
-			}
-			row := m.providers.snapshot.Providers[0]
-			m.providers.selected, m.focus = row.Name, "provider.row."+row.Name
-			if hint := m.providersContextHelp(); !strings.Contains(hint, "u ") || strings.Contains(hint, "Enter") {
-				t.Fatalf("provider row advertised the wrong activation: %s", hint)
-			}
-			m.focus = "provider.update." + row.Name
-			if !strings.Contains(m.providersContextHelp(), m.tr("navigation.providers.activate", m.tr("providers.update"))) {
-				t.Fatal("update button lost its Enter action")
-			}
-			_, cmd := m.providersKey(key("u"))
-			if cmd == nil || m.providers.updates[row.Name].state != "updating" {
-				t.Fatal("advertised provider update did not begin")
-			}
-			if hint := m.providersContextHelp(); strings.Contains(hint, "u ") || strings.Contains(hint, "Enter") {
-				t.Fatalf("running provider advertised a duplicate update: %s", hint)
-			}
-			m.stopProviders()
-			m.providers.active, m.providers.open = true, true
-			m.providers.snapshot.Providers[0].updateable = false
-			m.focus = "provider.row." + row.Name
-			if strings.Contains(m.providersContextHelp(), "u ") {
-				t.Fatal("read-only provider advertised an update")
-			}
-			m.focusProvidersSearch()
-			if hint := m.providersContextHelp(); strings.Contains(hint, "q ") || strings.Contains(hint, "u ") || !strings.Contains(hint, m.tr("navigation.providers.searching")) {
-				t.Fatalf("provider search advertised keys owned by text input: %s", hint)
-			}
-			m.providersKey(key("u"))
-			if m.providers.search.Value() != "u" {
-				t.Fatal("provider search did not own the update key")
-			}
-			m.providersKey(special(tea.KeyEscape))
-			if m.providers.editing || !m.providers.open {
-				t.Fatal("search Escape should end input without closing providers")
-			}
-			for width := 20; width <= 100; width++ {
-				o := m.dashboardOptions()
-				o.Width, o.OverlayOwnsKeys, o.Help = width, true, m.contextHelp()
-				footer, _ := dashboardKeyHints(o)
-				if ansi.StringWidth(footer) > width-4 || strings.Contains(footer, "…") {
-					t.Fatal("provider footer clipped a shortcut")
-				}
-			}
+func TestProviderFooterFitsAvailableWidth(t *testing.T) {
+	m, _ := ruleProvidersModel(t, 3)
+	for width := 20; width <= 100; width++ {
+		o := m.dashboardOptions()
+		o.Width, o.OverlayOwnsKeys, o.Help = width, true, m.contextHelp()
+		footer, _ := dashboardKeyHints(o)
+		if ansi.StringWidth(footer) > width-4 || strings.Contains(footer, "…") {
+			t.Fatal("provider footer clipped a shortcut")
 		}
 	}
 }

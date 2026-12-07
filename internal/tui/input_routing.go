@@ -11,17 +11,9 @@ func (m *Model) forwardTextInput(msg tea.Msg) tea.Cmd {
 		return m.updateCoreNumber(msg)
 	case pasted && (m.notification.panel.open || m.menu.IsOpen()):
 		return nil
-	case m.providers.open:
-		if !m.providers.editing {
-			return nil
-		}
-		var cmd tea.Cmd
-		m.providers.search, cmd = m.providers.search.Update(msg)
-		if pasted {
-			m.providers.viewport.GotoTop()
-			m.reconcileProviders()
-		}
-		return cmd
+	case m.providersOpen:
+		frame := m.providerFrame()
+		return m.applyProviderFrame(frame, frame.UpdateInput(msg))
 	case m.ports.open:
 		return m.updatePortsInput(msg)
 	case m.wizard.open || m.wizard.networkOpen:

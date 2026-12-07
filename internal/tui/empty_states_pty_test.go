@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 )
 
 // This opt-in fixture renders explicit, isolated observations in the real Tea
@@ -40,10 +41,14 @@ func TestEmptyStatesPTYFixture(t *testing.T) {
 	}
 }
 
-type emptyStatesPTYBackend struct{ *rulesPTYBackend }
+type emptyStatesPTYBackend struct {
+	*rulesPTYBackend
+	providerSnapshot app.RuleProviderSnapshot
+	providerError    error
+}
 
 func (b *emptyStatesPTYBackend) RuleProviders(ctx context.Context) (app.RuleProviderSnapshot, error) {
-	return app.RuleProviderSnapshot{State: "ready"}, ctx.Err()
+	return b.providerSnapshot, b.providerError
 }
 func (b *emptyStatesPTYBackend) UpdateRuleProvider(ctx context.Context, _ string) error {
 	return ctx.Err()
@@ -144,16 +149,23 @@ func (f *emptyStatesPTYModel) selectCase() {
 	}
 	if c.page == "providers" {
 		m.page = "rules"
-		m.providers.kind = providerRules
-		m.providers.open, m.providers.active, m.providers.received = true, true, true
-		m.providers.snapshot.State = "ready"
+		m.providersOpen = true
+		m.providers.Open(providers.Rules)
+		f.backend.providerSnapshot, f.backend.providerError = app.RuleProviderSnapshot{State: "ready"}, nil
+		switch c.state {
+		case "filtered":
+			f.backend.providerSnapshot.Providers = []controller.RuleProvider{{Name: "Fixture provider", Type: "Rule", VehicleType: "HTTP"}}
+		case "stopped":
+			f.backend.providerSnapshot.State = "stopped"
+		case "failed":
+			f.backend.providerError = errors.New("Fixture provider source unavailable")
+		}
+		m.updateProviders(m.providerFrame().Sync()())
 		if c.state == "filtered" {
-			m.providers.snapshot.Providers = []providerRow{{Name: "Fixture provider", Type: "Rule", VehicleType: "HTTP"}}
-			m.providers.search.SetValue("missing")
-		} else if c.state == "stopped" {
-			m.providers.snapshot.State = "stopped"
-		} else if c.state == "failed" {
-			m.providers.err = errors.New("Fixture provider source unavailable")
+			m.layout()
+			m.handleKey(key("/"))
+			m.forwardTextInput(tea.PasteMsg{Content: "missing"})
+			m.handleKey(special(tea.KeyEnter))
 		}
 	}
 	if c.page == "profiles" && c.state == "failed" {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -81,7 +82,7 @@ func (m *Model) pageHeader() pageHeader {
 		if frame.CanCollapseAll() {
 			h.titleAction = headerAction{id: "proxies.collapse_all", label: tr("proxies.collapse_all"), enabled: !m.quitting}
 		}
-		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providerProxies)})
+		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providers.Proxies)})
 	case "profiles":
 		if m.snapshot.ConfigReady {
 			h.actions = append(h.actions, headerAction{"profiles.runtime", tr("profiles.view_runtime"), profileRuntimeIcon, !m.quitting})
@@ -101,7 +102,7 @@ func (m *Model) pageHeader() pageHeader {
 		}
 		h.actions = []headerAction{{"conn.pause", pause, compact, m.canPauseConnections()}, bulk}
 	case "rules":
-		h.actions = []headerAction{{"rules.providers", tr("providers.title.rules"), "≡", m.canOpenProviders(providerRules)}}
+		h.actions = []headerAction{{"rules.providers", tr("providers.title.rules"), "≡", m.canOpenProviders(providers.Rules)}}
 	case "logs":
 		follow, compact := tr("logs.pause_display"), "Ⅱ"
 		if m.logs.Paused() {

@@ -55,11 +55,9 @@ func (m *Model) rememberPageView() {
 // Browsing changes the page while retaining ownership of the navigation keys.
 func (m *Model) browsePage(page string) {
 	m.settings.Shortcut = ""
-	if m.providers.open {
-		m.providersActivate("providers.back")
+	if m.providersOpen {
+		m.closeProviders()
 	}
-	m.providers.editing = false
-	m.providers.search.Blur()
 	m.sidebar.reveal = true
 	if page != m.page {
 		m.proxies.StopTests()
@@ -79,11 +77,9 @@ func (m *Model) browsePage(page string) {
 }
 
 func (m *Model) returnToNavigation() {
-	if m.providers.open {
-		m.providersActivate("providers.back")
+	if m.providersOpen {
+		m.closeProviders()
 	}
-	m.providers.editing = false
-	m.providers.search.Blur()
 	m.rememberPageView()
 	m.blurInlineInput()
 	m.blurPageEditors()
@@ -319,7 +315,7 @@ func (m *Model) enterContent() {
 }
 
 func (m *Model) revealContentFocus() {
-	if m.providers.open || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.sidebarOpen {
+	if m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.sidebarOpen {
 		return
 	}
 	if m.menu.IsOpen() && !m.menu.DropdownOpen(overview.RouteGroupID) {
@@ -529,7 +525,7 @@ func (m *Model) requestQuit() tea.Cmd {
 	m.stopInlineVersionCheck()
 	m.dismissMenu()
 	m.overview.Stop()
-	m.stopProviders()
+	m.providers.Stop()
 	m.proxies.CloseTests()
 	m.stopRuntime()
 	m.rules.Stop()
@@ -546,7 +542,7 @@ func (m *Model) requestQuit() tea.Cmd {
 }
 
 func (m *Model) repairPageFocus() {
-	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) || m.providers.open || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.menu.IsOpen() {
+	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) || m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.menu.IsOpen() {
 		return
 	}
 	if m.page == "connections" && !m.canSortConnections() {
@@ -616,8 +612,10 @@ func (m *Model) navigate(page string) {
 }
 
 func (m *Model) cycleFocus(delta int) {
-	if m.providers.open {
-		m.cycleProvidersFocus(delta)
+	if m.providersOpen {
+		frame := m.providerFrame()
+		frame.CycleFocus(delta)
+		m.applyProviderFrame(frame, nil)
 		return
 	}
 	targets := m.focusTargets()
@@ -655,9 +653,6 @@ func (m *Model) cycleFocus(delta int) {
 	if strings.HasPrefix(m.focus, "connection.") {
 		m.connections.selected = strings.TrimPrefix(m.focus, "connection.")
 		m.reconcileConnections()
-	}
-	if strings.HasPrefix(m.focus, "provider.row.") {
-		m.providersActivate(m.focus)
 	}
 	if m.focus != "menu" && !strings.HasPrefix(m.focus, "nav.") {
 		for _, target := range m.contentTargets() {

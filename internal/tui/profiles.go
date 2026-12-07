@@ -379,14 +379,14 @@ func (m *Model) renderProfileForm(base string) (string, []layout.Region) {
 	if m.form == "profile-delete" {
 		return m.renderProfileDeleteForm(base)
 	}
-	boxW, boxH := min(profilepage.InputMaxWidth+2*modalPaddingX, m.width), min(18, m.modalHeight())
+	boxW, boxH := min(profilepage.InputMaxWidth+2*components.DialogPadding, m.width), min(18, m.modalHeight())
 	if boxW < 24 || boxH < 6 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	title, label, hint := m.tr("profiles.add_subscription"), m.tr("profiles.source_label"), m.tr("profiles.source_hint")
-	inner := boxW - 2*modalPaddingX
+	inner := boxW - 2*components.DialogPadding
 	surface := m.newModalSurface(boxW, boxH)
-	put := func(row int, value string) { surface.put(modalPaddingX, row, layout.Crop(value, inner)) }
+	put := func(row int, value string) { surface.Put(components.DialogPadding, row, layout.Crop(value, inner)) }
 	put(1, theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false))
 	inputRow := 2
 	if boxH >= 11 {
@@ -400,11 +400,11 @@ func (m *Model) renderProfileForm(base string) (string, []layout.Region) {
 	footer := m.singleInputFooter(inner)
 	footerY := boxH - len(footer.Lines) - 1
 	field := m.formInputField(inner, footerY-inputRow < 4, m.hover)
-	hits := surface.putBlock(modalPaddingX, inputRow, field)
+	hits := surface.PutBlock(components.DialogPadding, inputRow, field)
 	bodyEnd := inputRow + len(field.Lines)
 	lastRow := footerY - 1
 	if lastRow > bodyEnd {
-		surface.divider(lastRow)
+		surface.Divider(lastRow)
 		lastRow--
 	}
 	if m.failure != "" && lastRow >= bodyEnd {
@@ -416,8 +416,8 @@ func (m *Model) renderProfileForm(base string) (string, []layout.Region) {
 			put(bodyEnd+i, line)
 		}
 	}
-	hits = append(hits, surface.putBlock(modalPaddingX, footerY, footer)...)
-	return surface.render(base), hits
+	hits = append(hits, surface.PutBlock(components.DialogPadding, footerY, footer)...)
+	return surface.Render(base), hits
 }
 
 func (m *Model) formInputField(width int, compact bool, hover string) layout.Block {

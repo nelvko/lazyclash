@@ -14,11 +14,11 @@ import (
 )
 
 func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
-	width, height := min(profilepage.InputMaxWidth+2*modalPaddingX, m.width), m.height-2
+	width, height := min(profilepage.InputMaxWidth+2*components.DialogPadding, m.width), m.height-2
 	if width < 24 || height < 12 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := width - 2*modalPaddingX
+	inner := width - 2*components.DialogPadding
 	title := m.tr("profiles.create_title")
 	if m.form == "profile-settings" {
 		title = m.tr("profile_settings.title")
@@ -37,24 +37,24 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
 	}
 	height = bodyY + bodyH + len(footer.Lines) + 2
 	surface := m.newModalSurface(width, height)
-	put := func(row int, line string) { surface.put(modalPaddingX, row, layout.Crop(line, inner)) }
+	put := func(row int, line string) { surface.Put(components.DialogPadding, row, layout.Crop(line, inner)) }
 	put(1, header)
 	for i, line := range body.Lines {
 		put(bodyY+i, line)
 	}
-	surface.divider(bodyY + bodyH)
+	surface.Divider(bodyY + bodyH)
 	if overflow {
-		surface.put(width-modalPaddingX-1, bodyY+bodyH, theme.Render("↕", theme.Muted, modalBackground, false))
+		surface.Put(width-components.DialogPadding-1, bodyY+bodyH, theme.Render("↕", theme.Muted, modalBackground, false))
 	}
 	var targets []layout.Region
 	for _, hit := range body.Targets {
-		hit.X += modalPaddingX
+		hit.X += components.DialogPadding
 		hit.Y += bodyY
-		targets = append(targets, surface.screen(hit))
+		targets = append(targets, surface.Screen(hit))
 	}
 	footerY := bodyY + bodyH + 1
-	targets = append(targets, surface.putBlock(modalPaddingX, footerY, footer)...)
-	return surface.render(base), targets
+	targets = append(targets, surface.PutBlock(components.DialogPadding, footerY, footer)...)
+	return surface.Render(base), targets
 }
 
 func (m *Model) profileFormField(field, width int) layout.Block {

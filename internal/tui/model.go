@@ -18,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
@@ -95,7 +96,8 @@ type Model struct {
 	runtime               runtimeState
 	connections           connectionsState
 	rules                 rulepage.Model
-	providers             providerPanelState
+	providersOpen         bool
+	providers             providers.Model
 	logs                  logs.Model
 	ports                 portsState
 }
@@ -141,7 +143,7 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	m.message = m.tr("model.loading")
 	m.connections = newConnectionsState(m.locale)
 	m.rules = rulepage.New(m.locale)
-	m.providers = newProviderPanelState(m.locale)
+	m.providers = providers.New()
 	m.logs = logs.New(m.locale)
 	env := theme.ColorEnvironment(os.Environ())
 	m.colorProfile = theme.Profile(env, colorprofile.Env(env))

@@ -552,11 +552,11 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 		}
 		surface := m.newModalSurface(boxW, boxH)
 		for y, line := range lines {
-			surface.put(0, y, layout.Crop(line, boxW))
+			surface.Put(0, y, layout.Crop(line, boxW))
 		}
-		return surface.render(base), nil
+		return surface.Render(base), nil
 	}
-	innerW := boxW - 2*modalBodyInset
+	innerW := boxW - 2*components.DialogInset
 	doc, buttons, title := m.wizardDocument(innerW)
 	footer := m.wizardFooter(buttons, innerW)
 	footerH := len(footer.Lines)
@@ -599,7 +599,7 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	}
 	w.scroll = max(0, min(w.scroll, max(0, len(doc.lines)-bodyH)))
 	surface := m.newModalSurface(boxW, boxH)
-	surface.put(modalBodyInset, 1, lipgloss.NewStyle().Bold(true).Render(layout.Crop(title, innerW)))
+	surface.Put(components.DialogInset, 1, lipgloss.NewStyle().Bold(true).Render(layout.Crop(title, innerW)))
 	step := wizardStepLabel(m.locale, w.step)
 	if w.networkOpen {
 		step = m.tr("wizard.network.subtitle")
@@ -608,32 +608,32 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 		}
 	}
 	if bodyY == 5 {
-		surface.put(modalBodyInset, 2, theme.Render(layout.Crop(step, innerW), theme.Muted, modalBackground, false))
-		surface.divider(3)
+		surface.Put(components.DialogInset, 2, theme.Render(layout.Crop(step, innerW), theme.Muted, modalBackground, false))
+		surface.Divider(3)
 	}
 	for i := 0; i < bodyH && w.scroll+i < len(doc.lines); i++ {
-		surface.put(modalBodyInset, bodyY+i, layout.Pad(doc.lines[w.scroll+i], innerW))
+		surface.Put(components.DialogInset, bodyY+i, layout.Pad(doc.lines[w.scroll+i], innerW))
 	}
 	var hits []layout.Region
 	for _, r := range doc.targets {
-		r.X += modalBodyInset
+		r.X += components.DialogInset
 		r.Y += bodyY - w.scroll
-		if clipped, ok := layout.Clip(r, modalBodyInset, bodyY, innerW, bodyH); ok {
-			hits = append(hits, surface.screen(clipped))
+		if clipped, ok := layout.Clip(r, components.DialogInset, bodyY, innerW, bodyH); ok {
+			hits = append(hits, surface.Screen(clipped))
 		}
 	}
 	footerY := boxH - footerH - 1
-	surface.divider(footerY - 1)
-	hits = append(hits, surface.putBlock(modalBodyInset, footerY, footer)...)
+	surface.Divider(footerY - 1)
+	hits = append(hits, surface.PutBlock(components.DialogInset, footerY, footer)...)
 	if len(doc.lines) > bodyH {
-		surface.put(boxW-modalBodyInset, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
+		surface.Put(boxW-components.DialogInset, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
 	}
-	return surface.render(base), hits
+	return surface.Render(base), hits
 }
 
 func (m *Model) wizardFooter(buttons []wizardButton, width int) layout.Block {
 	w := &m.wizard
-	var actions []footerButton
+	var actions []components.FooterButton
 	for _, b := range buttons {
 		kind := components.ButtonSecondary
 		switch b.ID {
@@ -655,8 +655,8 @@ func (m *Model) wizardFooter(buttons []wizardButton, width int) layout.Block {
 		}
 		blocked := m.wizardControlDisabled(b.ID)
 		action := m.modalButton(b.ID, b.Label, kind, w.focus)
-		action.options.Disabled, action.options.Busy = blocked && !m.busy, blocked && m.busy
+		action.Options.Disabled, action.Options.Busy = blocked && !m.busy, blocked && m.busy
 		actions = append(actions, action)
 	}
-	return renderFooterButtons(width, actions...)
+	return components.FooterButtons(width, actions...)
 }

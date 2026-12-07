@@ -230,7 +230,7 @@ func (m *Model) renderLayout() {
 		if m.form == "profile-delete" && m.menu.IsOpen() {
 			m.renderReplacementMenu()
 		}
-	} else if m.providers.open {
+	} else if m.providersOpen {
 		m.screen, m.targets = m.renderProviders(base)
 	} else if m.page == "connections" && m.connections.detail != nil {
 		m.screen, m.targets = m.renderConnectionDetail(base)

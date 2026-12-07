@@ -149,7 +149,7 @@ func (m *Model) websiteListWheel(w tea.MouseWheelMsg) {
 	}
 }
 
-func (m *Model) websiteListInnerWidth() int { return min(82, m.width) - 2*modalPaddingX }
+func (m *Model) websiteListInnerWidth() int { return min(82, m.width) - 2*components.DialogPadding }
 
 func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	if m.width < 24 || m.modalHeight() < 10 {
@@ -168,8 +168,8 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 		profilepage.Button{ID: allID, Label: components.IconTest + " " + m.tr("dashboard.website.all"), Primary: true},
 	)
 	height := min(len(body.Lines)+6+len(footer.Lines), m.modalHeight())
-	surface := m.newModalSurface(inner+2*modalPaddingX, height)
-	surface.accessHeader(m.tr("dashboard.website.listTitle"), m.tr("dashboard.website.count", len(m.overview.Sites())), modalPaddingX)
+	surface := m.newModalSurface(inner+2*components.DialogPadding, height)
+	accessHeader(surface, m.tr("dashboard.website.listTitle"), m.tr("dashboard.website.count", len(m.overview.Sites())), components.DialogPadding)
 	list := m.websiteList
 	v := &list.viewport
 	v.SetWidth(inner)
@@ -190,21 +190,21 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 		list.reveal = false
 	}
 	const top = 4
-	list.gridBounds = surface.screen(layout.Region{X: modalPaddingX, Y: top, W: inner, H: v.Height()})
+	list.gridBounds = surface.Screen(layout.Region{X: components.DialogPadding, Y: top, W: inner, H: v.Height()})
 	for i, line := range strings.Split(v.View(), "\n") {
-		surface.put(modalPaddingX, top+i, layout.Crop(line, inner))
+		surface.Put(components.DialogPadding, top+i, layout.Crop(line, inner))
 	}
 	var hits []layout.Region
 	for _, hit := range body.Targets {
 		if clipped, ok := layout.Clip(hit, 0, v.YOffset(), inner, v.Height()); ok {
-			clipped.X += modalPaddingX
+			clipped.X += components.DialogPadding
 			clipped.Y += top - v.YOffset()
-			hits = append(hits, surface.screen(clipped))
+			hits = append(hits, surface.Screen(clipped))
 		}
 	}
 	footerY := height - 1 - len(footer.Lines)
-	surface.divider(footerY - 1)
-	hits = append(hits, surface.putBlock(modalPaddingX, footerY, footer)...)
+	surface.Divider(footerY - 1)
+	hits = append(hits, surface.PutBlock(components.DialogPadding, footerY, footer)...)
 	if !v.AtBottom() || !v.AtTop() {
 		marker := "↕"
 		if v.AtBottom() {
@@ -212,7 +212,7 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 		} else if v.AtTop() {
 			marker = "↓"
 		}
-		surface.put(inner+modalPaddingX-ansi.StringWidth(marker), footerY-1, theme.Render(marker, theme.Muted, modalBackground, false))
+		surface.Put(inner+components.DialogPadding-ansi.StringWidth(marker), footerY-1, theme.Render(marker, theme.Muted, modalBackground, false))
 	}
-	return surface.render(base), hits
+	return surface.Render(base), hits
 }

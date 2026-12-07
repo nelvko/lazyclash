@@ -16,7 +16,7 @@ func (m *Model) renderWebsiteEditor(base string) (string, []layout.Region) {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	width := min(58, m.width)
-	inner := width - 2*modalPaddingX
+	inner := width - 2*components.DialogPadding
 	e := &m.websiteEditor
 	title := m.tr("websiteEditor.add")
 	var body layout.Block
@@ -63,16 +63,16 @@ func (m *Model) renderWebsiteEditor(base string) (string, []layout.Region) {
 	}
 	body.Append(footer)
 	surface := m.newModalSurface(width, 4+len(body.Lines))
-	surface.accessHeader(title, "", modalPaddingX)
+	accessHeader(surface, title, "", components.DialogPadding)
 	for i, line := range body.Lines {
-		surface.put(modalPaddingX, 3+i, line)
+		surface.Put(components.DialogPadding, 3+i, line)
 	}
 	for i, hit := range body.Targets {
-		hit.X, hit.Y = hit.X+modalPaddingX, hit.Y+3
-		body.Targets[i] = surface.screen(hit)
+		hit.X, hit.Y = hit.X+components.DialogPadding, hit.Y+3
+		body.Targets[i] = surface.Screen(hit)
 	}
 	if m.busy {
 		body.Targets = nil
 	}
-	return surface.render(base), body.Targets
+	return surface.Render(base), body.Targets
 }

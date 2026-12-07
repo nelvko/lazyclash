@@ -74,8 +74,9 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 		}
 		return textinput.Model{}, "", false
 	}
-	if m.providers.open {
-		return m.providers.search, "providers.search", m.providers.editing && m.focus == "providers.search"
+	if m.providersOpen {
+		input, editing := m.providers.Input()
+		return input, "providers.search", editing && m.focus == "providers.search"
 	}
 	if m.inlineInputActive() {
 		return *m.inlineField(m.focus), m.focus, true

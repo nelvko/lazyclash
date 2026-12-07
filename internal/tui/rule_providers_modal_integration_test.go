@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
@@ -23,13 +24,13 @@ func TestRulesProviderModalOwnsInputAndRestoresUnderlyingList(t *testing.T) {
 	scroll, selected, expanded := m.scroll, m.rules.Selected, m.rules.Expanded
 	backgroundNavigation := findTarget(t, m, "nav.logs")
 	view := m.pageViews["rules"]
-	command := m.openProviders(providerRules)
+	command := m.openProviders(providers.Rules)
 	if command == nil {
 		t.Fatal("opening providers did not request a current observation")
 	}
-	m.acceptProviders(command().(providersResultMsg))
+	m.updateProviders(command())
 	m.layout()
-	if !m.providers.open || !m.dashboardOptions().Dim || m.scroll != scroll {
+	if !m.providersOpen || !m.dashboardOptions().Dim || m.scroll != scroll {
 		t.Fatal("opening modal moved or failed to dim its underlying list")
 	}
 	for _, input := range []tea.KeyPressMsg{key("1"), key("2"), key("r"), ctrlT(), key("?"), key("？"), special(tea.KeyLeft)} {
@@ -37,7 +38,7 @@ func TestRulesProviderModalOwnsInputAndRestoresUnderlyingList(t *testing.T) {
 	}
 	m, _ = click(m, backgroundNavigation)
 	m, _ = update(m, tea.MouseWheelMsg{X: 0, Y: 0, Button: tea.MouseWheelDown})
-	if !m.providers.open || m.page != "rules" || m.keyHints.generation != 0 || m.sidebarOpen || m.scroll != scroll {
+	if !m.providersOpen || m.page != "rules" || m.keyHints.generation != 0 || m.sidebarOpen || m.scroll != scroll {
 		t.Fatal("modal let navigation, keyboard shortcuts or background wheel events escape")
 	}
 	if !reflect.DeepEqual(m.pageViews["rules"], view) {
@@ -45,14 +46,14 @@ func TestRulesProviderModalOwnsInputAndRestoresUnderlyingList(t *testing.T) {
 	}
 	row := findTarget(t, m, "provider.row."+backend.providers[0].Name)
 	m, _ = update(m, tea.MouseWheelMsg{X: row.X + row.W/2, Y: row.Y, Button: tea.MouseWheelDown})
-	if m.providers.viewport.YOffset() == 0 || m.scroll != scroll {
+	if hasAction(m.targets, row.ID) || m.scroll != scroll {
 		t.Fatal("provider wheel did not scroll independently from the main rules")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.providers.open || m.focus != "rules.providers" || m.scroll != scroll || m.rules.Selected != selected || m.rules.Expanded != expanded || m.rules.Search.Value() != "中文" || !m.rules.CaseSensitive {
+	if m.providersOpen || m.focus != "rules.providers" || m.scroll != scroll || m.rules.Selected != selected || m.rules.Expanded != expanded || m.rules.Search.Value() != "中文" || !m.rules.CaseSensitive {
 		t.Fatal("closing provider modal lost the underlying rules query, cursor, expansion or scroll")
 	}
-	if m.providers.active || m.providers.pending {
-		t.Fatal("closed provider modal retained observation work")
+	if len(m.providers.Controls()) != 0 {
+		t.Fatal("closed provider modal retained its controls")
 	}
 }

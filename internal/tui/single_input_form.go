@@ -37,8 +37,8 @@ func (m *Model) formSubmitLabel() string {
 func (m *Model) singleInputFooter(width int) layout.Block {
 	cancel := m.modalButton(formCancelID, m.tr("profiles.create_cancel"), components.ButtonSecondary, m.inputFocus)
 	submit := m.modalButton(formSubmitID, m.formSubmitLabel(), components.ButtonPrimary, m.inputFocus)
-	cancel.options.Disabled, submit.options.Disabled = m.busy || m.quitting, m.busy || m.quitting
-	return renderFooterButtons(width, cancel, submit)
+	cancel.Options.Disabled, submit.Options.Disabled = m.busy || m.quitting, m.busy || m.quitting
+	return components.FooterButtons(width, cancel, submit)
 }
 
 func (m *Model) singleInputHelp() string {

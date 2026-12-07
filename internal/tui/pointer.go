@@ -88,8 +88,9 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 	}
-	if m.providers.open {
-		return m.providersMouse(event)
+	if m.providersOpen {
+		frame := m.providerFrame()
+		return m.applyProviderFrame(frame, frame.Mouse(event, m.targets))
 	}
 	if m.notification.panel.open {
 		m.notificationAction(m.notification.panel.mouse(event))

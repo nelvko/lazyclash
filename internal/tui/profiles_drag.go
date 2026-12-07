@@ -13,7 +13,7 @@ import (
 )
 
 func (m *Model) profileDragAvailable() bool {
-	return m.profileMenuAvailable() && !m.menu.IsOpen() && !m.notification.panel.open && !m.providers.open
+	return m.profileMenuAvailable() && !m.menu.IsOpen() && !m.notification.panel.open && !m.providersOpen
 }
 
 func (m *Model) cancelProfileDrag() {

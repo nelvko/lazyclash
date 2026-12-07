@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
@@ -30,7 +31,7 @@ func (m *Model) ruleFrame(width, height, fixedRows int) rulepage.View {
 }
 
 func (m *Model) rulesVisible() bool {
-	return m.page == "rules" && !m.providers.open && !m.busy && !m.quitting && !m.ports.open && !m.wizard.open && !m.wizard.networkOpen && m.form == "" && m.ctx.Err() == nil
+	return m.page == "rules" && !m.providersOpen && !m.busy && !m.quitting && !m.ports.open && !m.wizard.open && !m.wizard.networkOpen && m.form == "" && m.ctx.Err() == nil
 }
 
 func (m *Model) syncRules() tea.Cmd {
@@ -74,7 +75,7 @@ func (m *Model) revealRule() {
 func (m *Model) applyRuleAction(action rulepage.Action) tea.Cmd {
 	switch {
 	case action.Providers:
-		return m.openProviders(providerRules)
+		return m.openProviders(providers.Rules)
 	case action.ProxyRule != "":
 		m.openRuleProxy(action.ProxyRule)
 	case action.Retry:

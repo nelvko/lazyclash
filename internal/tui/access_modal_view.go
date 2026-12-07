@@ -6,17 +6,18 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (s modalSurface) accessHeader(title, phase string, inset int) {
-	inner := s.bounds.W - 2*inset
-	s.put(inset, 1, theme.Render(lipgloss.NewStyle().Bold(true).Render(layout.Crop(title, inner)), theme.PageTitleForeground, modalBackground, false))
+func accessHeader(s components.Surface, title, phase string, inset int) {
+	inner := s.Bounds.W - 2*inset
+	s.Put(inset, 1, theme.Render(lipgloss.NewStyle().Bold(true).Render(layout.Crop(title, inner)), theme.PageTitleForeground, modalBackground, false))
 	if phase != "" && ansi.StringWidth(title)+2+ansi.StringWidth(phase) <= inner {
-		s.put(s.bounds.W-inset-ansi.StringWidth(phase), 1, theme.Render(phase, theme.Muted, modalBackground, false))
+		s.Put(s.Bounds.W-inset-ansi.StringWidth(phase), 1, theme.Render(phase, theme.Muted, modalBackground, false))
 	}
-	s.divider(2)
+	s.Divider(2)
 }
 
 // Wrap each column independently so multi-line changes keep their label.

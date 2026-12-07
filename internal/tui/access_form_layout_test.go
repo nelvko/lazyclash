@@ -17,11 +17,11 @@ import (
 func TestAccessHeaderAlignsPlainTitleWithBody(t *testing.T) {
 	m := Model{width: 80, height: 24}
 	for _, width := range []int{36, 74} {
-		surface := m.modalSurfaceAt(layout.Region{W: width, H: 6}, modalBackground, false)
+		surface := components.NewSurface(layout.Region{W: width, H: 6}, m.width, m.height, modalBackground, false)
 		title, phase := "编辑代理端口", "确认变更"
-		surface.accessHeader(title, phase, modalBodyInset)
-		line := ansi.Strip(surface.rows[1])
-		if !strings.HasPrefix(line, strings.Repeat(" ", modalBodyInset)+title) || !strings.HasSuffix(strings.TrimRight(line, " "), phase) {
+		accessHeader(surface, title, phase, components.DialogInset)
+		line := ansi.Strip(strings.Split(surface.Render(""), "\n")[1])
+		if !strings.HasPrefix(line, strings.Repeat(" ", components.DialogInset)+title) || !strings.HasSuffix(strings.TrimRight(line, " "), phase) {
 			t.Fatalf("width %d: expected a title aligned with the body and a trailing phase, got %q", width, line)
 		}
 	}

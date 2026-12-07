@@ -313,6 +313,9 @@ func TestSearchFieldClearClickReturnsToEditableInput(t *testing.T) {
 				m, id := cursorSearchModel(t, page)
 				m.locale = i18n.New(language)
 				clearID := searchClearID(id)
+				if page == "providers" {
+					clearID = "providers.clear"
+				}
 				if hasAction(m.targets, clearID) {
 					t.Fatal("empty input exposed an inactive clear action")
 				}
@@ -325,7 +328,8 @@ func TestSearchFieldClearClickReturnsToEditableInput(t *testing.T) {
 				m, _ = click(m, clear)
 				var input *textinput.Model
 				if page == "providers" {
-					input = &m.providers.search
+					value, _ := m.providers.Input()
+					input = &value
 				} else {
 					input = pageSearchInput(&m)
 				}

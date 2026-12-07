@@ -998,7 +998,7 @@ func (m *Model) renderPorts(base string) (string, []layout.Region) {
 		}
 		if p.kind == "activation" {
 			command := networkview.ActivationCommand(m.snapshot.TerminalProxy)
-			preferredWidth = max(preferredWidth, min(80, ansi.StringWidth(layout.Clean(command))+2*modalBodyInset))
+			preferredWidth = max(preferredWidth, min(80, ansi.StringWidth(layout.Clean(command))+2*components.DialogInset))
 		}
 		w = min(preferredWidth, max(0, w-4))
 		h = m.height - 2
@@ -1019,12 +1019,12 @@ func (m *Model) renderPorts(base string) (string, []layout.Region) {
 		}
 		label = layout.Crop(label, max(1, m.width-2))
 		surface := m.newModalSurface(ansi.StringWidth(label), 1)
-		surface.put(0, 0, label)
-		return surface.render(base), nil
+		surface.Put(0, 0, label)
+		return surface.Render(base), nil
 	}
-	inset := modalBodyInset
+	inset := components.DialogInset
 	if p.kind == "proxy" && w < 54 {
-		inset = modalPaddingX
+		inset = components.DialogPadding
 	}
 	if w < 34 {
 		inset = 1
@@ -1055,7 +1055,7 @@ func (m *Model) renderPorts(base string) (string, []layout.Region) {
 			p.controls = append(p.controls, hit.ID)
 		}
 	}
-	var actions []footerButton
+	var actions []components.FooterButton
 	for _, button := range buttons {
 		blocked := m.busy && button.ID != "ports.cancel" || p.cancelling && button.ID == "ports.cancel" || doc.disabled != nil && doc.disabled(button.ID)
 		primary := button.ID == "ports.start" || p.kind == "system" && button.ID != "ports.cancel" || button.ID == "tun.save" || button.ID == "ports.save" || button.ID == "ports.apply" || button.ID == "ports.retry" || button.ID == "ports.done" && p.applied
@@ -1067,12 +1067,12 @@ func (m *Model) renderPorts(base string) (string, []layout.Region) {
 		} else if strings.HasPrefix(button.ID, "terminal.copy") || button.ID == "ports.rulesReset" {
 			kind = components.ButtonText
 		}
-		actions = append(actions, modalFooterButton(button.ID, button.Label, components.ButtonOptions{Kind: kind,
+		actions = append(actions, components.ModalFooterButton(button.ID, button.Label, components.ButtonOptions{Kind: kind,
 			Compact: p.kind == "rules" && inner < 40,
 			Focused: p.focus == button.ID, Hovered: !access && m.hover == button.ID,
 			Disabled: blocked && !m.busy, Busy: blocked && m.busy, Plain: m.buttonPlain()}))
 	}
-	footer := renderFooterButtons(inner, actions...)
+	footer := components.FooterButtons(inner, actions...)
 	for _, hit := range footer.Targets {
 		p.controls = append(p.controls, hit.ID)
 	}
@@ -1148,12 +1148,12 @@ func (m *Model) renderPorts(base string) (string, []layout.Region) {
 		if p.step == "edit" {
 			subtitle = ""
 		}
-		surface.accessHeader(m.tr(title), subtitle, inset)
+		accessHeader(surface, m.tr(title), subtitle, inset)
 	} else {
-		surface.put(inset, 1, layout.Crop(m.tr(title), inner))
+		surface.Put(inset, 1, layout.Crop(m.tr(title), inner))
 		if bodyY == 5 {
-			surface.put(inset, 2, theme.Render(subtitle, theme.Muted, modalBackground, false))
-			surface.divider(3)
+			surface.Put(inset, 2, theme.Render(subtitle, theme.Muted, modalBackground, false))
+			surface.Divider(3)
 		}
 	}
 	var hits []layout.Region
@@ -1161,9 +1161,9 @@ func (m *Model) renderPorts(base string) (string, []layout.Region) {
 		if i >= bodyH {
 			break
 		}
-		surface.put(inset, i+bodyY, layout.Pad(line, inner))
+		surface.Put(inset, i+bodyY, layout.Pad(line, inner))
 	}
-	body := surface.screen(layout.Region{X: inset, Y: bodyY, W: inner, H: bodyH})
+	body := surface.Screen(layout.Region{X: inset, Y: bodyY, W: inner, H: bodyH})
 	p.bodyBounds = body
 	screenBodyHit := func(hit layout.Region) (layout.Region, bool) {
 		hit.X += body.X
@@ -1182,12 +1182,12 @@ func (m *Model) renderPorts(base string) (string, []layout.Region) {
 		}
 	}
 	for i, line := range errors {
-		surface.put(inset, errorY+i, theme.Render(layout.Pad(line, inner), theme.Error, modalBackground, false))
+		surface.Put(inset, errorY+i, theme.Render(layout.Pad(line, inner), theme.Error, modalBackground, false))
 	}
-	surface.divider(footerY - 1)
-	hits = append(hits, surface.putBlock(inset, footerY, footer)...)
+	surface.Divider(footerY - 1)
+	hits = append(hits, surface.PutBlock(inset, footerY, footer)...)
 	if len(doc.lines) > bodyH {
-		surface.put(w-inset, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
+		surface.Put(w-inset, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
 	}
-	return surface.render(base), hits
+	return surface.Render(base), hits
 }

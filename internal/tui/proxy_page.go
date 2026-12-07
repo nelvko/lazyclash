@@ -33,7 +33,7 @@ func (m *Model) proxyFrameFor(o dashboardOptions) *proxies.Frame {
 		Spinner: m.latencySpinner.View(), Dropdown: dropdown,
 		SnapshotReady: m.snapshotReady, SnapshotStale: m.snapshotStale, Busy: m.busy, Quitting: m.quitting,
 		SidebarOpen: m.sidebarOpen, MenuOpen: m.menu.IsOpen(),
-		RevealBlocked: m.providers.open || m.form != "" || m.wizard.open || m.wizard.networkOpen ||
+		RevealBlocked: m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen ||
 			m.ports.open || m.notification.panel.open || m.sidebarOpen || m.menu.IsOpen() && !m.menu.DropdownOpen(overview.RouteGroupID),
 		Bookmark: m.pageViews["proxies"].proxyBookmark(),
 	}
@@ -92,7 +92,7 @@ func (m *Model) syncProxies() tea.Cmd {
 			}
 		}
 	}
-	if m.providers.open {
+	if m.providersOpen {
 		// Catalog refresh can repair the page while the modal owns focus.
 		frame.Focus = m.focus
 	}

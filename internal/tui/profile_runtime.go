@@ -118,11 +118,11 @@ func (m *Model) renderRuntimeConfig(base string) (string, []layout.Region) {
 	if w < 16 || h < 6 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := w - 2*modalPaddingX
+	inner := w - 2*components.DialogPadding
 	v := &m.profileDialogs.runtimeConfig
 	v.setSize(inner, h-5)
 	surface := m.newModalSurface(w, h)
-	surface.put(modalPaddingX, 1, layout.Crop(m.tr("profiles.runtime_title"), inner))
+	surface.Put(components.DialogPadding, 1, layout.Crop(m.tr("profiles.runtime_title"), inner))
 	var hits []layout.Region
 	focusID := runtimeCloseID
 	if v.lines != nil {
@@ -139,17 +139,17 @@ func (m *Model) renderRuntimeConfig(base string) (string, []layout.Region) {
 		fieldWidth := min(inner, components.MaxInputWidth)
 		if status != "" {
 			fieldWidth = min(fieldWidth, inner-2-ansi.StringWidth(status))
-			surface.put(modalPaddingX+fieldWidth+2, 2, status)
+			surface.Put(components.DialogPadding+fieldWidth+2, 2, status)
 		}
 		v.input.Placeholder = m.tr("profiles.runtime_search")
 		field := components.InputField(v.input, components.InputFieldOptions{ID: runtimeSearchID, Width: fieldWidth,
 			Surface: modalBackground, Compact: true, Focused: v.input.Focused(), Hovered: m.hover == runtimeSearchID})
-		hits = surface.putBlock(modalPaddingX, 2, field)
+		hits = surface.PutBlock(components.DialogPadding, 2, field)
 	}
 	for i, line := range strings.Split(v.documentView(), "\n") {
-		surface.put(modalPaddingX, 3+i, line)
+		surface.Put(components.DialogPadding, 3+i, line)
 	}
-	footer := renderFooterButtons(inner, m.modalButton(runtimeCloseID, m.tr("profiles.close"), components.ButtonSecondary, focusID))
-	hits = append(hits, surface.putBlock(modalPaddingX, h-2, footer)...)
-	return surface.render(base), hits
+	footer := components.FooterButtons(inner, m.modalButton(runtimeCloseID, m.tr("profiles.close"), components.ButtonSecondary, focusID))
+	hits = append(hits, surface.PutBlock(components.DialogPadding, h-2, footer)...)
+	return surface.Render(base), hits
 }

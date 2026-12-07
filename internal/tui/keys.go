@@ -54,8 +54,9 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.settings.Number.ID != "" {
 		return m.updateCoreNumber(v), false
 	}
-	if m.providers.open {
-		_, cmd = m.providersKey(v)
+	if m.providersOpen {
+		frame := m.providerFrame()
+		cmd = m.applyProviderFrame(frame, frame.Key(v))
 		return cmd, false
 	}
 	if m.menu.IsOpen() {

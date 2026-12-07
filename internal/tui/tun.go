@@ -91,14 +91,14 @@ func (m *Model) renderTUNConfirmation(base string) (string, []layout.Region) {
 	if width < 24 || m.modalHeight() < 9 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := width - 2*modalPaddingX
+	inner := width - 2*components.DialogPadding
 	lines := strings.Split(layout.Wrap(theme.Render(m.tr("tun.confirm_title"), theme.Foreground, modalBackground, false), inner), "\n")
 	lines = append(lines, "")
 	for _, detail := range []string{m.tr("tun.confirm_host"), m.tr("tun.confirm_restart")} {
 		lines = append(lines, strings.Split(layout.Wrap(theme.Render(detail, theme.Warning, modalBackground, false), inner), "\n")...)
 	}
 	lines = append(lines, "")
-	buttons := renderFooterButtons(inner,
+	buttons := components.FooterButtons(inner,
 		m.modalButton("tun.cancel", m.tr("wizard.cancel"), components.ButtonSecondary, m.tunFocus),
 		m.modalButton("tun.confirm", m.tr("tun.enable"), components.ButtonDangerConfirm, m.tunFocus),
 	)
@@ -108,8 +108,8 @@ func (m *Model) renderTUNConfirmation(base string) (string, []layout.Region) {
 	}
 	surface := m.newModalSurface(width, height)
 	for i, line := range lines {
-		surface.put(modalPaddingX, i+1, line)
+		surface.Put(components.DialogPadding, i+1, line)
 	}
-	targets := surface.putBlock(modalPaddingX, len(lines)+1, buttons)
-	return surface.render(base), targets
+	targets := surface.PutBlock(components.DialogPadding, len(lines)+1, buttons)
+	return surface.Render(base), targets
 }

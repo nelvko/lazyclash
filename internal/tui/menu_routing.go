@@ -110,7 +110,7 @@ func (m *Model) dismissMenu() {
 func (m *Model) pageSelectionMenuAvailable(page string) bool {
 	lookup := page == "overview" && m.wizard.inline && m.wizard.step == stepVersion && m.job == "check-update"
 	return m.page == page && (!m.busy || lookup) && !m.quitting && !m.sidebarOpen &&
-		!m.providers.open && !m.ports.open && !m.wizard.open &&
+		!m.providersOpen && !m.ports.open && !m.wizard.open &&
 		!m.wizard.networkOpen && m.form == "" && !m.notification.panel.open
 }
 

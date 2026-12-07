@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
@@ -42,7 +43,7 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 		return nil
 	}
 	if id == "proxies.providers" {
-		return m.openProviders(providerProxies)
+		return m.openProviders(providers.Proxies)
 	}
 	cmd := frame.Activate(id)
 	return tea.Batch(m.applyProxyFrame(frame), cmd)

@@ -252,7 +252,7 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 	if w < 10 || m.modalHeight() < 5 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
-	inner := w - 2*modalPaddingX
+	inner := w - 2*components.DialogPadding
 	title := m.tr("profile_editor.title", layout.Clean(profileview.Info(&m.snapshot, m.name).Name))
 	lines := []string{theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false)}
 	if m.busy {
@@ -267,7 +267,7 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 			lines = append(lines, theme.Render(layout.Crop(line, inner), theme.Muted, modalBackground, false))
 		}
 	}
-	var actions []footerButton
+	var actions []components.FooterButton
 	if !m.busy {
 		focusID := profileEditorActions[m.profileDialogs.editor.action].id
 		for i := range profileEditorActions {
@@ -275,7 +275,7 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 			actions = append(actions, m.modalButton(action.id, m.tr(action.labelKey), action.kind, focusID))
 		}
 	}
-	buttons := renderFooterButtons(inner, actions...)
+	buttons := components.FooterButtons(inner, actions...)
 	available := m.modalHeight() - 2 - len(buttons.Lines)
 	if available < 1 {
 		return m.renderModalNotice(m.resizeDialogMessage())
@@ -283,8 +283,8 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 	lines = lines[:min(len(lines), available)]
 	surface := m.newModalSurface(w, 2+len(lines)+len(buttons.Lines))
 	for i, line := range lines {
-		surface.put(modalPaddingX, 1+i, layout.Crop(line, inner))
+		surface.Put(components.DialogPadding, 1+i, layout.Crop(line, inner))
 	}
-	hits := surface.putBlock(modalPaddingX, 1+len(lines), buttons)
-	return surface.render(base), hits
+	hits := surface.PutBlock(components.DialogPadding, 1+len(lines), buttons)
+	return surface.Render(base), hits
 }

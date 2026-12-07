@@ -5,7 +5,7 @@ import tea "charm.land/bubbletea/v2"
 // Motion and wheel messages only change pointer styling and the viewport.
 // Avoid data reconciliation and focus repair for these high frequency events.
 func (m *Model) updateRulesMouse(event tea.MouseMsg) bool {
-	if m.page != "rules" || m.providers.open || m.menu.IsOpen() || m.ports.open || m.wizard.open || m.wizard.networkOpen || m.form != "" || m.notification.needsMouseUpdate() {
+	if m.page != "rules" || m.providersOpen || m.menu.IsOpen() || m.ports.open || m.wizard.open || m.wizard.networkOpen || m.form != "" || m.notification.needsMouseUpdate() {
 		return false
 	}
 	switch event.(type) {

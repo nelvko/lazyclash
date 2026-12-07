@@ -31,13 +31,13 @@ func TestModalSurfaceUsesPaddingForLowColorOutline(t *testing.T) {
 			for _, size := range [][2]int{{11, 5}, {19, 5}, {11, 9}, {19, 9}} {
 				w, h := size[0], size[1]
 				s := m.newModalSurface(w, h)
-				s.put(2, 1, "按钮")
-				hit := s.screen(layout.Region{ID: "action", X: 2, Y: 1, W: 4, H: 1})
+				s.Put(2, 1, "按钮")
+				hit := s.Screen(layout.Region{ID: "action", X: 2, Y: 1, W: 4, H: 1})
 				x, y := (m.width-w)/2, (m.height-h)/2
 				if hit != (layout.Region{ID: "action", X: x + 2, Y: y + 1, W: 4, H: 1}) {
 					t.Fatalf("wrong screen coordinates at %v: %+v", size, hit)
 				}
-				view := s.render(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height))
+				view := s.Render(strings.Repeat(strings.Repeat(".", m.width)+"\n", m.height))
 				assertCanvas(t, view, m.width, m.height)
 				rows := strings.Split(ansi.Strip(view), "\n")
 				if got := ansi.Cut(rows[hit.Y], hit.X, hit.X+hit.W); got != "按钮" {
@@ -63,14 +63,14 @@ func TestModalSurfaceRestoresBackgroundBetweenControls(t *testing.T) {
 	m := Model{width: 24, height: 8, colorProfile: colorprofile.TrueColor}
 	s := m.newModalSurface(16, 4)
 	action := theme.Render("按钮", theme.Foreground, theme.PrimaryButtonBackground, false)
-	s.put(2, 1, action+"  "+action)
+	s.Put(2, 1, action+"  "+action)
 	screen := uv.NewScreenBuffer(m.width, m.height)
-	uv.NewStyledString(s.render("")).Draw(screen, screen.Bounds())
+	uv.NewStyledString(s.Render("")).Draw(screen, screen.Bounds())
 	for _, sample := range []struct {
 		x    int
 		want string
 	}{{0, theme.Raised}, {2, theme.PrimaryButtonBackground}, {6, theme.Raised}, {7, theme.Raised}, {8, theme.PrimaryButtonBackground}, {12, theme.Raised}} {
-		cell := screen.CellAt(s.bounds.X+sample.x, s.bounds.Y+1)
+		cell := screen.CellAt(s.Bounds.X+sample.x, s.Bounds.Y+1)
 		style := cell.Style
 		style.Bg = lipgloss.Color(sample.want)
 		if !cell.Style.Equal(&style) {
@@ -82,7 +82,7 @@ func TestModalSurfaceRestoresBackgroundBetweenControls(t *testing.T) {
 func TestModalBackdropFillsPartialWideCellsAtBothEdges(t *testing.T) {
 	m := Model{width: 10, height: 3, form: "source", colorProfile: colorprofile.TrueColor}
 	base := theme.Backdrop(strings.Repeat("中文中文中\n", 2) + "中文中文中")
-	m.screen = m.newModalSurface(4, 1).render(base) // Starts and ends halfway through a wide glyph.
+	m.screen = m.newModalSurface(4, 1).Render(base) // Starts and ends halfway through a wide glyph.
 	screen := uv.NewScreenBuffer(m.width, m.height)
 	uv.NewStyledString(m.View().Content).Draw(screen, screen.Bounds())
 	for _, x := range []int{2, 7} {

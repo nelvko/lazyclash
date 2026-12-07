@@ -27,8 +27,8 @@ func listTarget(id string) bool {
 // Navigation and the active list each form one Tab stop; arrows move inside
 // those groups. All other controls retain their visual reading order.
 func (m *Model) focusTargets() []layout.Region {
-	if m.providers.open {
-		return m.providers.controls
+	if m.providersOpen {
+		return m.providers.Controls()
 	}
 	if m.sidebarOpen {
 		return []layout.Region{{ID: "nav." + m.page}}
@@ -239,8 +239,8 @@ func (m *Model) contextHelp() string {
 		}
 		return hint
 	}
-	if m.providers.open {
-		return m.providersContextHelp()
+	if m.providersOpen {
+		return m.providerFrame().ContextHelp()
 	}
 	if m.menu.IsOpen() {
 		if m.profileDialogs.menuProfile != "" && m.menu.SelectedIndex() >= 0 && m.menu.SelectedItem().ID == "edit-config" && profileview.Info(&m.snapshot, m.profileDialogs.menuProfile).Kind == "remote" {

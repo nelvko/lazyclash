@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -129,22 +131,23 @@ func TestProxiesDirectoryRecoveryPreservesProviderPanel(t *testing.T) {
 	unavailable.APIError = "fixture directory read failed"
 	unavailable.Groups, unavailable.Proxies, unavailable.ProxyMembers = nil, nil, nil
 	m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: unavailable})
-	request := m.openProviders(providerProxies)
+	request := m.openProviders(providers.Proxies)
 	if request == nil {
 		t.Fatal("an independent directory failure disabled providers")
 	}
 	m, _ = update(m, request())
 	m, _ = update(m, special(tea.KeyEnd))
-	focus, selected, offset := m.focus, m.providers.selected, m.providers.viewport.YOffset()
-	if focus != "provider.row."+selected || offset == 0 {
-		t.Fatalf("invalid scrolled provider fixture: focus=%q selected=%q offset=%d", focus, selected, offset)
+	focus := m.focus
+	last := findTarget(t, m, focus)
+	if !strings.HasPrefix(focus, "provider.row.") || hasAction(m.targets, "provider.row.proxy-0-中文") {
+		t.Fatalf("invalid scrolled provider fixture: focus=%q", focus)
 	}
 	m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: healthy})
-	if !m.providers.open || m.focus != focus || m.providers.selected != selected || m.providers.viewport.YOffset() != offset {
+	if !m.providersOpen || m.focus != focus || findTarget(t, m, focus) != last {
 		t.Fatal("recovering the background directory interrupted the provider panel")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.providers.open || m.focus != "proxies.providers" || m.proxies.ActiveGroup != "AUTO" || len(m.proxies.History) != 1 {
+	if m.providersOpen || m.focus != "proxies.providers" || m.proxies.ActiveGroup != "AUTO" || len(m.proxies.History) != 1 {
 		t.Fatal("closing the restored provider panel lost its opener or nested group")
 	}
 }

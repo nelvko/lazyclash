@@ -208,11 +208,11 @@ func TestLightThemeOutlinesFloatingProviderDialog(t *testing.T) {
 				m.colorProfile, m.noColor, m.theme = colorprofile.TrueColor, false, preferences.ThemeDark
 				m.layout()
 				before := ansi.Strip(m.View().Content)
-				bounds, controls := m.providers.bounds, slices.Clone(m.providers.controls)
+				bounds, controls := m.providerSurface().Bounds, slices.Clone(m.providers.Controls())
 				m.theme = theme
 				m, _ = update(m, tea.BackgroundColorMsg{Color: color.White})
 				after := ansi.Strip(m.View().Content)
-				if m.providers.bounds != bounds || !slices.Equal(m.providers.controls, controls) {
+				if m.providerSurface().Bounds != bounds || !slices.Equal(m.providers.Controls(), controls) {
 					t.Fatal("changing the theme moved the dialog or its controls")
 				}
 				if !size.floating {

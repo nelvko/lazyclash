@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -73,12 +74,12 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 		return m.screen, layout.Region{}
 	}
 	bounds := layout.Region{X: x, Y: y, W: width, H: bodyRows + 2*edge}
-	surface := m.modalSurfaceAt(bounds, background, edge != 0)
+	surface := components.NewSurface(bounds, m.width, m.height, background, edge != 0)
 	for i, line := range lines[:bodyRows] {
 		if i == bodyRows-1 && len(lines) > bodyRows {
 			line += "…"
 		}
-		surface.put(inset, i+edge, layout.Crop(line, contentWidth))
+		surface.Put(inset, i+edge, layout.Crop(line, contentWidth))
 	}
-	return surface.render(m.screen), bounds
+	return surface.Render(m.screen), bounds
 }

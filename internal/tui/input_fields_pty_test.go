@@ -38,7 +38,7 @@ func TestInputFieldsPTYFixture(t *testing.T) {
 	final := result.(inputFieldsPTY)
 	final.model.stopRuntime()
 	final.model.rules.Stop()
-	final.model.stopProviders()
+	final.model.providers.Stop()
 	final.writeState()
 }
 
@@ -52,9 +52,7 @@ func inputFieldsScenario(t *testing.T, scenario, language string) (Model, string
 		if page == "providers" {
 			m, _ = ruleProvidersModel(t, 3)
 			id = "providers.search"
-			m.providers.editing = true
-			m.providers.search.Focus()
-			m.focus = id
+			m, _ = update(m, key("/"))
 		} else {
 			m, id = searchFieldModel(t, page, 160, 45)
 			m, _ = click(m, findTarget(t, m, id))
@@ -176,7 +174,8 @@ func (m *inputFieldsPTY) input() *textinput.Model {
 		input := m.model.logs.Input()
 		return &input
 	case "search-providers":
-		return &m.model.providers.search
+		input, _ := m.model.providers.Input()
+		return &input
 	case "profile-url":
 		return &m.model.profilesUI.URL
 	case "generic-form", "masked-form":
@@ -211,7 +210,9 @@ func (m inputFieldsPTY) writeState() {
 		"focused": input.Focused(), "char_limit": input.CharLimit, "width": m.model.width, "height": m.model.height,
 		"writes": m.writes.Load(), "targets": m.model.targets}
 	clearID := searchClearID(m.fieldID)
-	if clearID == "" {
+	if m.fieldID == "providers.search" {
+		clearID = "providers.clear"
+	} else if clearID == "" {
 		clearID = m.fieldID + ".clear"
 	}
 	state["clear_id"] = clearID

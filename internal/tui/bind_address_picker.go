@@ -7,10 +7,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
-
-	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 const (
@@ -46,7 +45,7 @@ func (p *portsState) bindDialogWidth() int {
 	// Leave room for a bracketed IPv6 address in the editor beside its controls.
 	width := 60
 	for _, item := range p.access.bindMenu.items {
-		width = max(width, ansi.StringWidth(item.Text())+bindChoiceGutter+2*modalBodyInset)
+		width = max(width, ansi.StringWidth(item.Text())+bindChoiceGutter+2*components.DialogInset)
 	}
 	return width
 }
