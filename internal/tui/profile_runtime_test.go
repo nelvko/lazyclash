@@ -10,7 +10,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -74,7 +74,7 @@ func TestRuntimeConfigSearchKeepsYAMLColorsAndMovesBetweenOccurrences(t *testing
 	m := headerModel("profiles", 80, 24)
 	m.form = "runtime-config"
 	m.profilesUI.runtimeConfig = newRuntimeConfigViewer(source)
-	m.theme, m.colorProfile, m.noColor = app.ThemeDark, colorprofile.TrueColor, false
+	m.theme, m.colorProfile, m.noColor = preferences.ThemeDark, colorprofile.TrueColor, false
 	m.layout()
 	m, _ = update(m, key("/"))
 	if cursor := m.View().Cursor; cursor == nil || cursor.Y != findTarget(t, m, runtimeSearchID).Y {

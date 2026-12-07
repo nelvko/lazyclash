@@ -7,9 +7,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -44,9 +44,9 @@ type settingsRow struct {
 
 func themeMenuItems(locale i18n.Localizer) []components.MenuItem {
 	return []components.MenuItem{
-		{ID: app.ThemeAuto, Label: locale.T("settings.theme.auto")},
-		{ID: app.ThemeLight, Label: locale.T("settings.theme.light")},
-		{ID: app.ThemeDark, Label: locale.T("settings.theme.dark")},
+		{ID: preferences.ThemeAuto, Label: locale.T("settings.theme.auto")},
+		{ID: preferences.ThemeLight, Label: locale.T("settings.theme.light")},
+		{ID: preferences.ThemeDark, Label: locale.T("settings.theme.dark")},
 	}
 }
 
@@ -64,9 +64,9 @@ func (o dashboardOptions) settingsDropdown(id string) components.Dropdown {
 		for i, page := range pages {
 			items[i] = components.MenuItem{ID: page, Label: pageTitle(page, o.Locale)}
 		}
-		return components.Dropdown{Items: items, Value: cmp.Or(o.StartPage, app.StartPageOverview)}
+		return components.Dropdown{Items: items, Value: cmp.Or(o.StartPage, preferences.StartPageOverview)}
 	case "settings.theme":
-		return components.Dropdown{Items: themeMenuItems(o.Locale), Value: cmp.Or(o.Theme, app.ThemeDark)}
+		return components.Dropdown{Items: themeMenuItems(o.Locale), Value: cmp.Or(o.Theme, preferences.ThemeDark)}
 	case "settings.logLevel":
 		return components.Dropdown{Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
 	case "settings.geodataLoader":
@@ -173,7 +173,7 @@ func settingsInterface(o dashboardOptions, width int) cardBlock {
 
 func settingsThemeRow(o dashboardOptions) settingsRow {
 	row := settingsSelectRow(o, "settings.theme", o.Locale.T("settings.theme"))
-	if o.Theme == app.ThemeAuto {
+	if o.Theme == preferences.ThemeAuto {
 		effective := components.Dropdown{Items: themeMenuItems(o.Locale), Value: o.EffectiveTheme}
 		row.note = o.Locale.T("settings.themeAuto", effective.Label())
 	}
@@ -182,7 +182,7 @@ func settingsThemeRow(o dashboardOptions) settingsRow {
 
 // Keep keyboard focus distinct from both the card and the inactive rail in ANSI 256.
 func (o dashboardOptions) markSettingsRow() bool {
-	return o.Monochrome || o.EffectiveTheme == app.ThemeLight
+	return o.Monochrome || o.EffectiveTheme == preferences.ThemeLight
 }
 
 // Navigation, hints and tooltips use the logical focus even when the settings
@@ -254,7 +254,7 @@ func settingsSection(o dashboardOptions, width int, title, description string, r
 			prefix := padding
 			if y == 0 && focused && (o.markSettingsRow() || row.control == settingsLink) && inset > 0 {
 				marker := "›"
-				if o.EffectiveTheme == app.ThemeLight {
+				if o.EffectiveTheme == preferences.ThemeLight {
 					marker = theme.Render(marker, theme.Focus, surface, o.Dim)
 				}
 				prefix = marker + padding[1:]

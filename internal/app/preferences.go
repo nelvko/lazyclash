@@ -2,151 +2,34 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/editor"
-	"github.com/nelvko/lazyclash/internal/localproxy"
-	"github.com/nelvko/lazyclash/internal/store"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
-
-const (
-	ThemeLight = "light"
-	ThemeDark  = "dark"
-	ThemeAuto  = "auto"
-)
-
-const StartPageOverview = "overview"
-
-// StartPages lists selectable startup pages in navigation order.
-func StartPages() []string {
-	return []string{StartPageOverview, "proxies", "profiles", "connections", "rules", "logs", "settings"}
-}
-
-// Preferences never contains controller credentials or subscription URLs.
-type Preferences struct {
-	TerminalBypass  string `json:",omitempty"`
-	SystemBypass    string `json:",omitempty"`
-	TerminalDefault bool   `json:",omitempty"`
-	Network         download.Config
-	GuideDismissed  bool
-	HasRun          bool
-	Language        string    `json:",omitempty"`
-	Theme           string    `json:",omitempty"`
-	StartPage       string    `json:",omitempty"`
-	Editor          string    `json:",omitempty"`
-	HideKeyHints    bool      `json:",omitempty"`
-	Websites        []Website `json:",omitzero"`
-}
-
-func defaultPreferences() Preferences {
-	return Preferences{Network: download.Config{Method: download.MethodDirect}, Theme: ThemeDark, StartPage: StartPageOverview}
-}
-
-func (a *App) loadPreferencesLocked() (Preferences, []byte, error) {
-	path := filepath.Join(a.Home, "preferences.json")
-	raw, err := store.Read(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return defaultPreferences(), nil, nil
-	}
-	if err != nil {
-		return Preferences{}, nil, err
-	}
-	var p Preferences
-	if json.Unmarshal(raw, &p) != nil {
-		return p, nil, diagnostic.New("diagnostic.preferences.invalid", "invalid preferences file; preserving it for inspection")
-	}
-	if !validTheme(p.Theme) {
-		p.Theme = ThemeDark
-	}
-	if !slices.Contains(StartPages(), p.StartPage) {
-		p.StartPage = StartPageOverview
-	}
-	p.Network = p.Network.Normalized()
-	if err := p.Network.ValidateForSave(); err != nil {
-		return p, nil, diagnostic.New("diagnostic.preferences.networkInvalid", "stored download settings are invalid or contain credentials; file preserved")
-	}
-	if p.TerminalBypass, err = localproxy.NormalizeBypass(localproxy.TerminalBypass, p.TerminalBypass); err != nil {
-		return Preferences{}, nil, err
-	}
-	if p.SystemBypass, err = localproxy.NormalizeBypass(localproxy.SystemBypass, p.SystemBypass); err != nil {
-		return Preferences{}, nil, err
-	}
-	for i, site := range p.Websites {
-		normalized, err := site.Normalized()
-		if err != nil {
-			return Preferences{}, nil, err
-		}
-		if err := uniqueWebsite(p.Websites[:i], normalized); err != nil {
-			return Preferences{}, nil, err
-		}
-		p.Websites[i] = normalized
-	}
-	return p, raw, nil
-}
-
-func (a *App) LoadPreferences(ctx context.Context) (Preferences, error) {
-	unlock, err := store.Lock(ctx, a.Home)
-	if err != nil {
-		return Preferences{}, err
-	}
-	defer unlock()
-	p, _, err := a.loadPreferencesLocked()
-	return p, err
-}
 
 // ReadPreferences is for read-only commands: it neither creates storage nor
 // runs recovery. Writers publish preferences atomically.
-func (a *App) ReadPreferences(ctx context.Context) (Preferences, error) {
+func (a *App) ReadPreferences(ctx context.Context) (preferences.Values, error) {
 	if err := ctx.Err(); err != nil {
-		return Preferences{}, err
+		return preferences.Values{}, err
 	}
-	p, _, err := a.loadPreferencesLocked()
+	p, _, err := preferences.Read(a.Home)
 	return p, err
 }
 
-func (a *App) savePreferencesLocked(p Preferences, old []byte) error {
-	raw, err := json.MarshalIndent(p, "", "  ")
-	if err != nil {
-		return err
-	}
-	return store.Replace(filepath.Join(a.Home, "preferences.json"), raw, old, 0600)
-}
-
-func (a *App) editPreferences(ctx context.Context, edit func(*Preferences) error) error {
-	unlock, err := store.Lock(ctx, a.Home)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	p, old, err := a.loadPreferencesLocked()
-	if err != nil {
-		return err
-	}
-	if err := edit(&p); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return a.savePreferencesLocked(p, old)
-}
-
 func (a *App) SaveNetworkPreferences(ctx context.Context, cfg download.Config) error {
-	return a.editPreferences(ctx, func(p *Preferences) error {
+	return preferences.Edit(ctx, a.Home, func(p *preferences.Values) error {
 		p.Network = p.Network.WithRoute(cfg)
 		return p.Network.ValidateForSave()
 	})
 }
 
 func (a *App) SetGuideDismissed(ctx context.Context, dismissed bool) error {
-	return a.editPreferences(ctx, func(p *Preferences) error { p.GuideDismissed = dismissed; return nil })
+	return preferences.Edit(ctx, a.Home, func(p *preferences.Values) error { p.GuideDismissed = dismissed; return nil })
 }
 
 // SaveEditorPreference stores the user's command, or an empty string for automatic selection.
@@ -155,7 +38,7 @@ func (a *App) SaveEditorPreference(ctx context.Context, command string) error {
 	if err := editor.Validate(command); err != nil {
 		return err
 	}
-	return a.editPreferences(ctx, func(p *Preferences) error { p.Editor = command; return nil })
+	return preferences.Edit(ctx, a.Home, func(p *preferences.Values) error { p.Editor = command; return nil })
 }
 
 // SaveLanguagePreference changes presentation only and preserves other preferences.
@@ -163,34 +46,30 @@ func (a *App) SaveLanguagePreference(ctx context.Context, language string) error
 	if language != "auto" && language != "en" && language != "zh-Hans" {
 		return diagnostic.New("language.unsupported", "Language must be auto, en or zh-Hans")
 	}
-	return a.editPreferences(ctx, func(p *Preferences) error { p.Language = language; return nil })
-}
-
-func validTheme(theme string) bool {
-	return theme == ThemeLight || theme == ThemeDark || theme == ThemeAuto
+	return preferences.Edit(ctx, a.Home, func(p *preferences.Values) error { p.Language = language; return nil })
 }
 
 func (a *App) SaveThemePreference(ctx context.Context, theme string) error {
-	if !validTheme(theme) {
+	if !preferences.ValidTheme(theme) {
 		return diagnostic.New("theme.unsupported", "Theme must be Light, Dark or Auto")
 	}
-	return a.editPreferences(ctx, func(p *Preferences) error { p.Theme = theme; return nil })
+	return preferences.Edit(ctx, a.Home, func(p *preferences.Values) error { p.Theme = theme; return nil })
 }
 
 func (a *App) SaveStartPagePreference(ctx context.Context, page string) error {
-	if !slices.Contains(StartPages(), page) {
+	if !slices.Contains(preferences.StartPages(), page) {
 		return diagnostic.New("startPage.unsupported", "Unknown startup page")
 	}
-	return a.editPreferences(ctx, func(p *Preferences) error { p.StartPage = page; return nil })
+	return preferences.Edit(ctx, a.Home, func(p *preferences.Values) error { p.StartPage = page; return nil })
 }
 
 // SaveKeyHintsPreference changes presentation without replacing other preferences.
 func (a *App) SaveKeyHintsPreference(ctx context.Context, hidden bool) error {
-	return a.editPreferences(ctx, func(p *Preferences) error { p.HideKeyHints = hidden; return nil })
+	return preferences.Edit(ctx, a.Home, func(p *preferences.Values) error { p.HideKeyHints = hidden; return nil })
 }
 
 func (a *App) markHasRunLocked(ctx context.Context) error {
-	p, old, err := a.loadPreferencesLocked()
+	p, old, err := preferences.Read(a.Home)
 	if err != nil || p.HasRun {
 		return err
 	}
@@ -198,5 +77,5 @@ func (a *App) markHasRunLocked(ctx context.Context) error {
 		return err
 	}
 	p.HasRun = true
-	return a.savePreferencesLocked(p, old)
+	return preferences.Write(a.Home, p, old)
 }

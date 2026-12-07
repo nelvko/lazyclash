@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -33,7 +33,7 @@ func TestMistReadableMetadataAndStatusText(t *testing.T) {
 		{"notification warning", theme.NoticeWarning, theme.NoticeSlate},
 		{"notification error", theme.NoticeErrorMark, theme.NoticeErrorFill},
 	}
-	m := Model{width: len(pairs), height: 1, theme: app.ThemeLight}
+	m := Model{width: len(pairs), height: 1, theme: preferences.ThemeLight}
 	for _, pair := range pairs {
 		m.screen += theme.Render("X", pair.ink, pair.surface, false)
 	}
@@ -56,8 +56,8 @@ func TestAuthDialogSecondaryActionsUseSoftThemeColors(t *testing.T) {
 		theme, face, ink string
 		indexedFace      ansi.IndexedColor
 	}{
-		{app.ThemeDark, "#4e5b67", theme.Foreground, 240},
-		{app.ThemeLight, "#bac6cf", theme.MistBody, 250},
+		{preferences.ThemeDark, "#4e5b67", theme.Foreground, 240},
+		{preferences.ThemeLight, "#bac6cf", theme.MistBody, 250},
 	} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(tc.theme+"/"+profile.String(), func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestMistInstallPathUsesReadableStateSurfaces(t *testing.T) {
 		{name: "disabled under pointer", hover: "setup.local", busy: true, ink: theme.Muted, surface: theme.Panel},
 	}
 	for _, state := range states {
-		for _, preference := range []string{app.ThemeLight, app.ThemeAuto} {
+		for _, preference := range []string{preferences.ThemeLight, preferences.ThemeAuto} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI} {
 				t.Run(fmt.Sprintf("%s/%s/%s", state.name, preference, profile), func(t *testing.T) {
 					m := Model{width: 48, theme: preference, terminalLight: true, colorProfile: profile, hover: state.hover, busy: state.busy}
@@ -140,7 +140,7 @@ func TestMistLinkHoverKeepsDistinctReadableInk(t *testing.T) {
 	options.Hovered = true
 	hover := components.Button("Link", options)
 	column := strings.Index(ansi.Strip(idle), "Link")
-	m := Model{width: ansi.StringWidth(idle), height: 2, theme: app.ThemeLight, screen: idle + "\n" + hover}
+	m := Model{width: ansi.StringWidth(idle), height: 2, theme: preferences.ThemeLight, screen: idle + "\n" + hover}
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI} {
 		m.colorProfile = profile
 		cells := themeViewCells(m)
@@ -153,7 +153,7 @@ func TestMistLinkHoverKeepsDistinctReadableInk(t *testing.T) {
 
 func TestConnectionFocusInkInBothLayouts(t *testing.T) {
 	for _, width := range []int{80, 160} {
-		for _, preference := range []string{app.ThemeLight, app.ThemeDark} {
+		for _, preference := range []string{preferences.ThemeLight, preferences.ThemeDark} {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI} {
 				t.Run(fmt.Sprintf("%d/%s/%s", width, preference, profile), func(t *testing.T) {
 					m := connectionsModel(t, &fakeBackend{})
@@ -166,7 +166,7 @@ func TestConnectionFocusInkInBothLayouts(t *testing.T) {
 					if arrow.Content != "›" || host.Content != "o" {
 						t.Fatalf("expected a focus marker and one.example.invalid, got %q %q", arrow.Content, host.Content)
 					}
-					light := preference == app.ThemeLight
+					light := preference == preferences.ThemeLight
 					hostInk := theme.Focus
 					if light {
 						hostInk = theme.Foreground

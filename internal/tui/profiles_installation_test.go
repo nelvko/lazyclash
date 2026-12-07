@@ -10,6 +10,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 func TestProfilesWithoutCoreOpenInstallationFromKeyboardAndMouse(t *testing.T) {
@@ -156,7 +157,7 @@ func TestEmptyProfilesInstallShortcutAtNarrowWidths(t *testing.T) {
 		{"English 20x12", i18n.English, 20, 12, []string{"No saved", "profiles"}, "Core setup", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b := &fakeBackend{prefs: app.Preferences{StartPage: "profiles"}}
+			b := &fakeBackend{prefs: preferences.Values{StartPage: "profiles"}}
 			m := New(t.Context(), b, tc.language)
 			t.Cleanup(m.cancel)
 			m.noColor = true

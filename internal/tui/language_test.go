@@ -10,9 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
@@ -79,7 +79,7 @@ func TestSettingsLanguageSwitchPersistsBeforeChangingVisibleLanguage(t *testing.
 }
 
 func TestLanguageMenuCancelAndReselectSavedLanguage(t *testing.T) {
-	b := &fakeBackend{prefs: app.Preferences{Language: i18n.English}}
+	b := &fakeBackend{prefs: preferences.Values{Language: i18n.English}}
 	m := languageModel(t, b)
 	id := m.id
 	m, _ = update(m, special(tea.KeyEnter))
@@ -103,7 +103,7 @@ func TestLanguageMenuCancelAndReselectSavedLanguage(t *testing.T) {
 }
 
 func TestLanguageMenuCanPersistDisplayedLanguageOverride(t *testing.T) {
-	b := &fakeBackend{prefs: app.Preferences{Language: i18n.Chinese}}
+	b := &fakeBackend{prefs: preferences.Values{Language: i18n.Chinese}}
 	m := languageModel(t, b) // ready starts the model with an explicit English override.
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyUp)) // Select English in place of the saved Chinese preference.
@@ -162,7 +162,7 @@ func TestSavedLanguageLoadsAndExplicitLanguageOverridesIt(t *testing.T) {
 	for _, explicit := range []string{"", "en"} {
 		t.Run("explicit="+explicit, func(t *testing.T) {
 			t.Setenv("LC_ALL", "C")
-			b := &fakeBackend{prefs: app.Preferences{Language: i18n.Chinese}}
+			b := &fakeBackend{prefs: preferences.Values{Language: i18n.Chinese}}
 			m := New(t.Context(), b, explicit)
 			msg := m.snapshotCmd(m.id, m.opCtx, true)()
 			m, _ = update(m, msg)

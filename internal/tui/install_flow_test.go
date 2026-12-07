@@ -17,12 +17,13 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 func TestInstallUsesSharedStableCheckAndPinsItsVersionWithoutAnotherConfirmation(t *testing.T) {
 	var events []string
 	cfg := download.Config{Method: "environment"}
-	b := &fakeBackend{prefs: app.Preferences{Network: cfg}}
+	b := &fakeBackend{prefs: preferences.Values{Network: cfg}}
 	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, used download.Config) (app.CoreUpdateCheck, error) {
 		events = append(events, "check")
 		if channel != mihomo.ChannelStable || used != cfg {

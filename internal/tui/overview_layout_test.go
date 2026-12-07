@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -47,7 +48,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 		for _, width := range []int{16, 40, 72, 89, 90, 91, 112, 180} {
 			for _, height := range []int{19, 20, 45} {
 				t.Run(fmt.Sprintf("%s/%dx%d", language, width, height), func(t *testing.T) {
-					o := dashboardOptions{websites: app.DefaultWebsites(), Locale: i18n.New(language), Snapshot: snapshot, Runtime: liveRuntime(), RuntimeReceived: true, Height: height}
+					o := dashboardOptions{websites: preferences.DefaultWebsites(), Locale: i18n.New(language), Snapshot: snapshot, Runtime: liveRuntime(), RuntimeReceived: true, Height: height}
 					body := overviewLayout(o, width)
 					assertCanvas(t, strings.Join(body.Lines, "\n"), width, len(body.Lines))
 					assertRegions(t, body.Targets, width, len(body.Lines))
@@ -146,7 +147,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 }
 
 func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
-	base := dashboardOptions{Locale: i18n.New(i18n.Chinese), websites: app.DefaultWebsites(), Snapshot: app.Snapshot{
+	base := dashboardOptions{Locale: i18n.New(i18n.Chinese), websites: preferences.DefaultWebsites(), Snapshot: app.Snapshot{
 		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 		Mode: app.ModeStatus{Desired: "rule", Actual: "rule"},
 	}}
@@ -227,7 +228,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 		}
 		for len(o.websites) <= websiteCapacity(overviewInnerWidth(89)) {
 			i := len(o.websites)
-			o.websites = append(o.websites, app.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://example.test/%d", i)})
+			o.websites = append(o.websites, preferences.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://example.test/%d", i)})
 		}
 		layout = overviewLayout(o, 89)
 		if layout.cards[4].H != 9 || !hasAction(layout.Targets, "website.viewAll") || hasAction(layout.Targets, websiteActionID(o.websites[len(o.websites)-1])) {

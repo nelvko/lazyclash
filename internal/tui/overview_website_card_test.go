@@ -17,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -25,7 +26,7 @@ import (
 
 func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		sites := app.DefaultWebsites()
+		sites := preferences.DefaultWebsites()
 		sites[2].Name = "状态页面"
 		o := dashboardOptions{websites: sites, Locale: i18n.New(language), tooltips: &tooltipState{}, Snapshot: app.Snapshot{
 			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
@@ -153,7 +154,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 func TestWebsiteHeaderIconsKeepIndependentHoverAndKeyboardStyles(t *testing.T) {
 	const width = 60
 	o := dashboardOptions{
-		Locale: i18n.New(i18n.English), websites: app.DefaultWebsites(), Hover: "website.all", Focus: "website.add",
+		Locale: i18n.New(i18n.English), websites: preferences.DefaultWebsites(), Hover: "website.all", Focus: "website.add",
 		Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}},
 	}
 	header := overviewWebsiteHeading(o, width)
@@ -185,7 +186,7 @@ func TestWebsiteHeaderIconsKeepIndependentHoverAndKeyboardStyles(t *testing.T) {
 }
 
 func TestWebsiteCardCentersOnlySingleRowInFinalBody(t *testing.T) {
-	sites := append(app.DefaultWebsites(), app.Website{Name: "Example", URL: "https://example.org/"})
+	sites := append(preferences.DefaultWebsites(), preferences.Website{Name: "Example", URL: "https://example.org/"})
 	for _, tc := range []struct {
 		name                  string
 		width, count, columns int
@@ -269,13 +270,13 @@ func TestWebsiteCardScrollsFocusedTestIntoCompactViewport(t *testing.T) {
 		m := themeSample("overview-running")
 		m.locale, m.width, m.height, m.snapshot.MixedPort = i18n.New(lang), 40, 16, 7890
 		m.overview.websiteTests.rows = map[string]websiteTestRow{}
-		for _, site := range app.DefaultWebsites() {
+		for _, site := range preferences.DefaultWebsites() {
 			m.overview.websiteTests.rows[site.URL] = websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 403, Duration: 231 * time.Millisecond}}
 		}
 		m.focus = "overview.card.dashboard.website.title"
 		m.revealContentFocus()
 		m.layout()
-		for _, id := range []string{"website.viewAll", "website.add", "website.all", websiteActionID(app.DefaultWebsites()[0]), websiteActionID(app.DefaultWebsites()[1])} {
+		for _, id := range []string{"website.viewAll", "website.add", "website.all", websiteActionID(preferences.DefaultWebsites()[0]), websiteActionID(preferences.DefaultWebsites()[1])} {
 			k := special(tea.KeyTab)
 			if id == "website.viewAll" {
 				k = special(tea.KeyEnter)
@@ -289,19 +290,19 @@ func TestWebsiteCardScrollsFocusedTestIntoCompactViewport(t *testing.T) {
 }
 
 func TestWebsiteResultIsOnlyKeyboardActionAndNeverOverlapsName(t *testing.T) {
-	site := app.Website{Name: "X", URL: "https://example.org/"}
-	other := app.Website{Name: "Y", URL: "https://other.example/"}
+	site := preferences.Website{Name: "X", URL: "https://example.org/"}
+	other := preferences.Website{Name: "Y", URL: "https://other.example/"}
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: app.Snapshot{
 		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 	}}
 	for _, width := range []int{6, 24} {
-		o.websites, o.Focus, o.Hover = []app.Website{site}, "", overviewWebsiteDragID(site)
+		o.websites, o.Focus, o.Hover = []preferences.Website{site}, "", overviewWebsiteDragID(site)
 		cell := o.websiteCell(site, width, theme.Panel)
 		if len(cell.Targets) != 2 || cell.Targets[0].ID != overviewWebsiteDragID(site) || cell.Targets[1].ID != websiteActionID(site) || cell.Targets[1].Y != 1 ||
 			strings.Contains(ansi.Strip(cell.Lines[0]), "⠿") {
 			t.Fatalf("width %d: a lone site name must have a separate context-menu target: %+v", width, cell)
 		}
-		o.websites = []app.Website{site, other}
+		o.websites = []preferences.Website{site, other}
 		o.Focus, o.Hover = websiteActionID(site), ""
 		cell = o.websiteCell(site, width, theme.Panel)
 		name, result := cell.Targets[0], cell.Targets[1]
@@ -329,7 +330,7 @@ func TestWebsiteResultIsOnlyKeyboardActionAndNeverOverlapsName(t *testing.T) {
 }
 
 func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
-	site := app.DefaultWebsites()[0]
+	site := preferences.DefaultWebsites()[0]
 	id := websiteActionID(site)
 	for _, state := range []struct {
 		name, label, color string
@@ -412,7 +413,7 @@ func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
 	} {
 		t.Run(surface.name, func(t *testing.T) {
 			m, _ := overviewWebsiteDragModel(t, 8)
-			m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, app.ThemeDark, false
+			m.colorProfile, m.theme, m.noColor = colorprofile.TrueColor, preferences.ThemeDark, false
 			if surface.openList {
 				m.activate("website.viewAll")
 				if m.form != "website-list" {
@@ -441,7 +442,7 @@ func TestWebsiteUntestedLightningHighlightsOnlyUnderPointer(t *testing.T) {
 }
 
 func TestWebsiteNameHoverExtendsItsMouseTargetToTheGrip(t *testing.T) {
-	sites := app.DefaultWebsites()
+	sites := preferences.DefaultWebsites()
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ASCII} {
 		o := dashboardOptions{websites: sites, Locale: i18n.New(i18n.Chinese), Monochrome: profile == colorprofile.ASCII,
 			Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}}}
@@ -481,7 +482,7 @@ func TestWebsiteNameHoverExtendsItsMouseTargetToTheGrip(t *testing.T) {
 }
 
 func TestWebsiteGripNeedsRoomForItsSpacer(t *testing.T) {
-	sites := app.DefaultWebsites()
+	sites := preferences.DefaultWebsites()
 	for _, width := range []int{3, 4, 5} {
 		o := dashboardOptions{websites: sites}
 		name := overviewWebsiteDragID(sites[0])
@@ -501,7 +502,7 @@ func TestWebsiteGripNeedsRoomForItsSpacer(t *testing.T) {
 }
 
 func TestWebsiteDragPreviewAndKeyboardManagementShareOfflineNames(t *testing.T) {
-	sites := app.DefaultWebsites()
+	sites := preferences.DefaultWebsites()
 	o := dashboardOptions{Locale: i18n.New(i18n.English), websites: sites}
 	neutral := overviewWebsiteCard(o, 48)
 	o.websiteDrag.source, o.websiteDrag.neighbor = sites[0], sites[1]
@@ -530,8 +531,8 @@ func TestWebsiteDragPreviewAndKeyboardManagementShareOfflineNames(t *testing.T) 
 }
 
 func TestWebsiteDragMarkersPointIntoTheTargetWithoutMovingControls(t *testing.T) {
-	defaults := app.DefaultWebsites()
-	sites := []app.Website{
+	defaults := preferences.DefaultWebsites()
+	sites := []preferences.Website{
 		{Name: strings.Repeat("长站名", 10), URL: "https://long.example/"},
 		{Name: "gpt", URL: "https://gpt.example/"}, defaults[2],
 		defaults[0], defaults[1], {Name: "京东", URL: "https://jd.example/"},

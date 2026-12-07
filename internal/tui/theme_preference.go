@@ -4,7 +4,8 @@ import (
 	"cmp"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/nelvko/lazyclash/internal/app"
+
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 type themeSavedMsg struct {
@@ -26,19 +27,19 @@ func (m *Model) changeTheme(theme string) tea.Cmd {
 }
 
 func (m *Model) applyThemePreference(theme string) tea.Cmd {
-	m.theme = cmp.Or(theme, app.ThemeDark)
+	m.theme = cmp.Or(theme, preferences.ThemeDark)
 	m.terminalLight = false
-	if m.theme == app.ThemeAuto {
+	if m.theme == preferences.ThemeAuto {
 		return tea.RequestBackgroundColor
 	}
 	return nil
 }
 
 func (m *Model) effectiveTheme() string {
-	if m.theme == app.ThemeLight || m.theme == app.ThemeAuto && m.terminalLight {
-		return app.ThemeLight
+	if m.theme == preferences.ThemeLight || m.theme == preferences.ThemeAuto && m.terminalLight {
+		return preferences.ThemeLight
 	}
-	return app.ThemeDark
+	return preferences.ThemeDark
 }
 
 func (m *Model) finishThemeSave(v themeSavedMsg) tea.Cmd {

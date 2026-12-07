@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 func clearDownloadProxyEnvironment(t *testing.T) {
@@ -71,7 +72,7 @@ func TestDownloadTabsFollowDraftAndKeyboardOrder(t *testing.T) {
 
 func TestSavedEnvironmentTabRemainsReachableWithoutProxy(t *testing.T) {
 	clearDownloadProxyEnvironment(t)
-	m := ready(&fakeBackend{prefs: app.Preferences{Network: download.Config{Method: download.MethodEnvironment}}})
+	m := ready(&fakeBackend{prefs: preferences.Values{Network: download.Config{Method: download.MethodEnvironment}}})
 	m.openNetwork()
 	doc, _, _ := m.wizardDocument(100)
 	if !hasAction(doc.targets, "method-environment") || m.wizard.focus != "method-environment" {
@@ -84,7 +85,7 @@ func TestOverviewSelectsPresetOrSavedAccelerator(t *testing.T) {
 		{"", "https://gh-proxy.org/"},
 		{"https://custom.example/", "https://custom.example/"},
 	} {
-		m := ready(&fakeBackend{prefs: app.Preferences{Network: download.Config{Method: download.MethodDirect, Prefix: tc.saved}}})
+		m := ready(&fakeBackend{prefs: preferences.Values{Network: download.Config{Method: download.MethodDirect, Prefix: tc.saved}}})
 		cmd := m.applyInstallChoice("setup.method", download.MethodAccelerated)
 		if m.job != "save-network" || m.wizard.prefix.Value() != tc.want {
 			t.Fatalf("saved prefix %q: job=%q, editor=%q", tc.saved, m.job, m.wizard.prefix.Value())

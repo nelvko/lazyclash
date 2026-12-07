@@ -8,6 +8,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -15,10 +16,10 @@ type overviewState struct {
 	group         string
 	route         overviewProxyRoute
 	ipInfo        overviewIPState
-	websites      []app.Website
+	websites      []preferences.Website
 	websiteTests  websiteTestState
 	websiteDrag   overviewWebsiteDragState
-	websiteMenu   app.Website
+	websiteMenu   preferences.Website
 	websiteEditor websiteEditorState
 	websiteList   *websiteListState
 	tunFocus      string
@@ -89,7 +90,7 @@ func (m *Model) overviewAction(id string) (bool, tea.Cmd) {
 	switch id {
 	case "website.add":
 		if m.pageSelectionMenuAvailable("overview") {
-			return true, m.beginWebsiteEdit(app.Website{})
+			return true, m.beginWebsiteEdit(preferences.Website{})
 		}
 		return true, nil
 	case "website.viewAll":

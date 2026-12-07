@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/desktopproxy"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
@@ -69,7 +70,7 @@ func (a *App) SaveSystemProxyBypass(ctx context.Context, original, draft string)
 		return err
 	}
 	return a.locked(ctx, func() error {
-		p, raw, err := a.loadPreferencesLocked()
+		p, raw, err := preferences.Read(a.Home)
 		if err != nil {
 			return err
 		}
@@ -81,7 +82,7 @@ func (a *App) SaveSystemProxyBypass(ctx context.Context, original, draft string)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := a.savePreferencesLocked(p, raw); err != nil {
+			if err := preferences.Write(a.Home, p, raw); err != nil {
 				return err
 			}
 		}

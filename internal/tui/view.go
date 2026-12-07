@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -298,7 +298,7 @@ func (m Model) View() tea.View {
 	}
 	// Style the canvas cells only. View's foreground/background properties emit
 	// OSC 10/11 and change the terminal's default palette, which we do not own.
-	light := m.effectiveTheme() == app.ThemeLight
+	light := m.effectiveTheme() == preferences.ThemeLight
 	view := tea.NewView(theme.Adapt(theme.Render(m.screen, theme.Foreground, m.canvasBackground(), false), profile, light))
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeAllMotion

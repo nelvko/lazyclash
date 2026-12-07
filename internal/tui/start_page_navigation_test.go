@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/nelvko/lazyclash/internal/app"
+
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 func TestStartPageEntersSelectedPage(t *testing.T) {
-	for i, page := range app.StartPages() {
+	for i, page := range preferences.StartPages() {
 		t.Run(page, func(t *testing.T) {
-			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: app.Preferences{StartPage: page}}
+			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: preferences.Values{StartPage: page}}
 			m := New(t.Context(), b, "en")
 			directionCleanup(t, &m)
 			if m.page != page {
@@ -37,7 +38,7 @@ func TestStartPageEntersSelectedPage(t *testing.T) {
 func TestStartPageRespectsNavigationDuringInitialSnapshot(t *testing.T) {
 	for _, target := range []struct{ key, page string }{{"1", "overview"}, {"7", "settings"}} {
 		t.Run(target.page, func(t *testing.T) {
-			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: app.Preferences{StartPage: "rules"}}
+			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: preferences.Values{StartPage: "rules"}}
 			m := New(t.Context(), b, "en")
 			directionCleanup(t, &m)
 			initial := m.snapshotCmd(m.id, m.opCtx, true)()
@@ -51,7 +52,7 @@ func TestStartPageRespectsNavigationDuringInitialSnapshot(t *testing.T) {
 }
 
 func TestStartPageBeforeInstallKeepsGuideOnOverview(t *testing.T) {
-	b := &fakeBackend{prefs: app.Preferences{StartPage: "profiles"}}
+	b := &fakeBackend{prefs: preferences.Values{StartPage: "profiles"}}
 	m := New(t.Context(), b, "en")
 	directionCleanup(t, &m)
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
@@ -67,13 +68,13 @@ func TestStartPageBeforeInstallKeepsGuideOnOverview(t *testing.T) {
 func TestStartPageUnreadablePreferenceFallsBackToOverview(t *testing.T) {
 	b := &fakeBackend{
 		snapshot: settingsTestSnapshot(),
-		prefs:    app.Preferences{StartPage: "logs"},
+		prefs:    preferences.Values{StartPage: "logs"},
 		prefsErr: errors.New("unreadable preferences"),
 	}
 	m := New(t.Context(), b, "en")
 	directionCleanup(t, &m)
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
-	if m.page != app.StartPageOverview || !strings.Contains(m.failure, b.prefsErr.Error()) {
+	if m.page != preferences.StartPageOverview || !strings.Contains(m.failure, b.prefsErr.Error()) {
 		t.Fatalf("page=%s, failure=%q", m.page, m.failure)
 	}
 }

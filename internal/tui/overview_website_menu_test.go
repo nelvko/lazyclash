@@ -10,8 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 func TestWebsiteListOfflineManagementWithoutTestResults(t *testing.T) {
@@ -99,26 +99,26 @@ func TestOverviewWebsiteMenuDismissesOnStaleSelection(t *testing.T) {
 }
 
 func TestOverviewWebsiteMenuRemovesSelectedSiteImmediately(t *testing.T) {
-	sites := app.DefaultWebsites()
-	renamed := app.Website{Name: "Work", URL: sites[1].URL}
+	sites := preferences.DefaultWebsites()
+	renamed := preferences.Website{Name: "Work", URL: sites[1].URL}
 	stale := diagnostic.New("diagnostic.website.missing", "stale website")
 	for _, tc := range []struct {
 		name           string
-		initial, saved []app.Website
-		selected       app.Website
+		initial, saved []preferences.Website
+		selected       preferences.Website
 		err            error
 		focus          string
 	}{
-		{"middle", sites, []app.Website{sites[0], sites[2]}, sites[1], nil, websiteActionID(sites[2])},
-		{"last remaining", sites[:1], []app.Website{}, sites[0], nil, "website.add"},
+		{"middle", sites, []preferences.Website{sites[0], sites[2]}, sites[1], nil, websiteActionID(sites[2])},
+		{"last remaining", sites[:1], []preferences.Website{}, sites[0], nil, "website.add"},
 		{"write failed", sites, nil, sites[1], errors.New("write failed"), websiteActionID(sites[1])},
 		{"already removed", sites, sites[1:], sites[0], stale, websiteActionID(sites[1])},
-		{"renamed and moved", sites, []app.Website{sites[0], sites[2], renamed}, sites[1], stale, websiteActionID(renamed)},
+		{"renamed and moved", sites, []preferences.Website{sites[0], sites[2], renamed}, sites[1], stale, websiteActionID(renamed)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, b := overviewWebsiteDragModel(t, len(tc.initial))
 			calls := 0
-			b.removeWebsite = func(_ context.Context, site app.Website) ([]app.Website, error) {
+			b.removeWebsite = func(_ context.Context, site preferences.Website) ([]preferences.Website, error) {
 				calls++
 				if site != tc.selected {
 					t.Fatalf("removed %+v, want %+v", site, tc.selected)

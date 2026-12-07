@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -107,7 +108,7 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	var routes []string
 	b := &fakeBackend{
-		prefs: app.Preferences{Network: download.Config{Method: download.MethodDirect}},
+		prefs: preferences.Values{Network: download.Config{Method: download.MethodDirect}},
 		checkUpdate: func(_ context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 			routes = append(routes, cfg.Method)
 			if cfg.Method == download.MethodDirect {

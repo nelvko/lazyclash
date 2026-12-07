@@ -5,13 +5,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 const maxActiveWebsiteTests = 3
 
-func websiteActionID(site app.Website) string { return "website.site." + site.URL }
+func websiteActionID(site preferences.Website) string { return "website.site." + site.URL }
 
 func websiteColumns(inner int) int {
 	switch {
@@ -50,7 +50,7 @@ type websiteTestMsg struct {
 	err     error
 }
 
-func (s websiteTestState) canTestAll(sites []app.Website) bool {
+func (s websiteTestState) canTestAll(sites []preferences.Website) bool {
 	if !s.batch {
 		for _, site := range sites {
 			if !s.rows[site.URL].pending() {
@@ -61,7 +61,7 @@ func (s websiteTestState) canTestAll(sites []app.Website) bool {
 	return false
 }
 
-func (m *Model) setWebsites(sites []app.Website) {
+func (m *Model) setWebsites(sites []preferences.Website) {
 	kept := make(map[string]bool, len(sites))
 	for _, site := range sites {
 		kept[site.URL] = true

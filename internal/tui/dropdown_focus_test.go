@@ -9,9 +9,9 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
@@ -21,13 +21,13 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 		profile     colorprofile.Profile
 		wantCursor  bool
 	}{
-		{"Mist ANSI16", app.ThemeLight, colorprofile.ANSI, true},
-		{"Mariana ANSI16", app.ThemeDark, colorprofile.ANSI, false},
-		{"Mist ANSI256", app.ThemeLight, colorprofile.ANSI256, true},
-		{"Mist truecolor", app.ThemeLight, colorprofile.TrueColor, true},
-		{"Mist no color", app.ThemeLight, colorprofile.ASCII, true},
-		{"Mariana truecolor", app.ThemeDark, colorprofile.TrueColor, false},
-		{"No color", app.ThemeDark, colorprofile.ASCII, true},
+		{"Mist ANSI16", preferences.ThemeLight, colorprofile.ANSI, true},
+		{"Mariana ANSI16", preferences.ThemeDark, colorprofile.ANSI, false},
+		{"Mist ANSI256", preferences.ThemeLight, colorprofile.ANSI256, true},
+		{"Mist truecolor", preferences.ThemeLight, colorprofile.TrueColor, true},
+		{"Mist no color", preferences.ThemeLight, colorprofile.ASCII, true},
+		{"Mariana truecolor", preferences.ThemeDark, colorprofile.TrueColor, false},
+		{"No color", preferences.ThemeDark, colorprofile.ASCII, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
@@ -44,7 +44,7 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 			if tc.wantCursor && !ownerMarker() {
 				t.Fatal("closed language selector has no keyboard focus marker")
 			}
-			if tc.theme == app.ThemeLight && tc.profile == colorprofile.TrueColor {
+			if tc.theme == preferences.ThemeLight && tc.profile == colorprofile.TrueColor {
 				field := findTarget(t, m, "settings.language")
 				screen := themeViewCells(m)
 				gap := screen.CellAt(field.X-1, field.Y).Style.Bg
@@ -73,7 +73,7 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				strings.Contains(saved, "›") || !strings.Contains(saved, "✓") || strings.Contains(ansi.Strip(after), "✓") {
 				t.Fatalf("arrow navigation did not indicate the pending option: before %q, after %q", before, after)
 			}
-			if tc.theme == app.ThemeLight && tc.profile == colorprofile.TrueColor {
+			if tc.theme == preferences.ThemeLight && tc.profile == colorprofile.TrueColor {
 				screen := themeViewCells(m)
 				frame := screen.CellAt(bounds.X, bounds.Y).Style
 				ink := theme.ForegroundForProfile(lipgloss.Color(theme.Border), tc.profile, true)
@@ -96,7 +96,7 @@ func TestLightSettingsCopyAddressMarksItsRowOnTab(t *testing.T) {
 			b.snapshot.RuntimeSettings.ProxyUserCount = 1
 			b.snapshot.RuntimeSettings.MixedPort = 7897
 			m := focusedPortsEntry(b, 160, 45)
-			m.theme, m.colorProfile, m.noColor = app.ThemeLight, profile, profile == colorprofile.ASCII
+			m.theme, m.colorProfile, m.noColor = preferences.ThemeLight, profile, profile == colorprofile.ASCII
 			m.focus = "settings.copyProxyAddress"
 			m.revealContentFocus()
 			m.layout()

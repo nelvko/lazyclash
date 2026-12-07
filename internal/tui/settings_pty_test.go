@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -76,7 +77,7 @@ func TestSettingsPTYFixture(t *testing.T) {
 type settingsPTYBackend struct {
 	*fakeBackend
 	mu                                               sync.Mutex
-	preferences                                      app.Preferences
+	preferences                                      preferences.Values
 	coreSettings                                     mihomo.GeneralSettings
 	runtimeSettings                                  app.RuntimeSettings
 	coreChanges                                      [][2]string
@@ -130,7 +131,7 @@ func (b *settingsPTYBackend) ConfirmKeepAliveSetting(ctx context.Context, _ app.
 	return b.SetCoreSetting(ctx, proposal[0], proposal[1])
 }
 
-func (b *settingsPTYBackend) ReadPreferences(ctx context.Context) (app.Preferences, error) {
+func (b *settingsPTYBackend) ReadPreferences(ctx context.Context) (preferences.Values, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.preferences, ctx.Err()

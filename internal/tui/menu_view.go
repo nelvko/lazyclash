@@ -1,9 +1,9 @@
 package tui
 
-import "github.com/nelvko/lazyclash/internal/app"
+import "github.com/nelvko/lazyclash/internal/preferences"
 
 func (m *Model) markDropdownFocus() bool {
-	return m.monochrome() || m.effectiveTheme() == app.ThemeLight
+	return m.monochrome() || m.effectiveTheme() == preferences.ThemeLight
 }
 
 func (m *Model) renderMenu(base string, contentBottom int) string {

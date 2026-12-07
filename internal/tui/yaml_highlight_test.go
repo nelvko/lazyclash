@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -20,7 +20,7 @@ func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 	}
 	rows := strings.Split(source, "\n")
 	m := Model{width: 72, height: len(rows), screen: styled, colorProfile: colorprofile.TrueColor}
-	for _, preference := range []string{app.ThemeDark, app.ThemeLight} {
+	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
 		m.theme = preference
 		cells := themeViewCells(m)
 		for _, tc := range []struct {
@@ -40,7 +40,7 @@ func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 		} {
 			before, _, _ := strings.Cut(rows[tc.row], tc.value)
 			want := tc.dark
-			if preference == app.ThemeLight {
+			if preference == preferences.ThemeLight {
 				want = tc.light
 			}
 			expectThemeColor(t, tc.value, cells.CellAt(ansi.StringWidth(before), tc.row).Style.Fg, want)
@@ -59,7 +59,7 @@ func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 	v.SetContent(styled)
 	v.SetYOffset(4)
 	v.SetXOffset(8)
-	m = Model{width: 4, height: 1, screen: v.View(), theme: app.ThemeDark, colorProfile: colorprofile.TrueColor}
+	m = Model{width: 4, height: 1, screen: v.View(), theme: preferences.ThemeDark, colorProfile: colorprofile.TrueColor}
 	if ansi.Strip(m.screen) != "8080" {
 		t.Fatalf("clipped viewport shows %q", ansi.Strip(m.screen))
 	}

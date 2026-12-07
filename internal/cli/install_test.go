@@ -94,7 +94,7 @@ func TestInstallCLIUsesSharedPlanDefaultsOverridesAndExplicitReinstall(t *testin
 	if queries != 3 || downloads != 2 || svc.installs != 1 || svc.actions != 0 {
 		t.Fatalf("queries=%d downloads=%d svc=%+v", queries, downloads, svc)
 	}
-	loaded, err := a.LoadPreferences(t.Context())
+	loaded, err := a.ReadPreferences(t.Context())
 	if err != nil || loaded.Network != saved {
 		t.Fatalf("override was implicitly remembered: %+v %v", loaded, err)
 	}
@@ -223,7 +223,7 @@ func TestInstallCLIUsesStoredProxyAndKeepsExplicitOverridesPrivate(t *testing.T)
 			t.Fatalf("proxy dry run failed or exposed credentials: %v", err)
 		}
 	}
-	prefs, err := a.LoadPreferences(t.Context())
+	prefs, err := a.ReadPreferences(t.Context())
 	if err != nil || prefs.Network != saved {
 		t.Fatal("command-line override changed saved preferences", err)
 	}

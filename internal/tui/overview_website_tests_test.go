@@ -12,13 +12,14 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
 func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 	calls := make(map[string]int)
-	b := &fakeBackend{testWebsite: func(_ context.Context, site app.Website) (netprobe.WebsiteResult, error) {
+	b := &fakeBackend{testWebsite: func(_ context.Context, site preferences.Website) (netprobe.WebsiteResult, error) {
 		calls[site.Name]++
 		if site.Name == "Cloudflare" {
 			return netprobe.WebsiteResult{}, context.DeadlineExceeded
@@ -28,9 +29,9 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 	m := New(t.Context(), b, "en")
 	m.busy = false
 	m.adoptSnapshot(app.Snapshot{Installed: true, MixedPort: 17890, Service: service.Status{State: "active", Active: true, PID: 42}})
-	github := m.activate(websiteActionID(app.DefaultWebsites()[0]))
+	github := m.activate(websiteActionID(preferences.DefaultWebsites()[0]))
 	all := m.activate("website.all")
-	if github == nil || all == nil || m.activate(websiteActionID(app.DefaultWebsites()[0])) != nil || m.activate("website.all") != nil || m.busy {
+	if github == nil || all == nil || m.activate(websiteActionID(preferences.DefaultWebsites()[0])) != nil || m.activate("website.all") != nil || m.busy {
 		t.Fatal("expected an independent GitHub request and a nonblocking batch for the remaining websites")
 	}
 	cmds := all().(tea.BatchMsg)
@@ -38,9 +39,9 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 		t.Fatalf("batch issued %d new requests, want 2", len(cmds))
 	}
 	m.acceptWebsiteTest(cmds[1]().(websiteTestMsg))
-	cloudflare := m.overview.websiteTests.rows[app.DefaultWebsites()[2].URL]
+	cloudflare := m.overview.websiteTests.rows[preferences.DefaultWebsites()[2].URL]
 	if cloudflare.pending() || !errors.Is(cloudflare.err, context.DeadlineExceeded) ||
-		!m.overview.websiteTests.rows[app.DefaultWebsites()[0].URL].pending() || m.activate("website.all") != nil {
+		!m.overview.websiteTests.rows[preferences.DefaultWebsites()[0].URL].pending() || m.activate("website.all") != nil {
 		t.Fatal("a timeout should update just its own row while the batch is running")
 	}
 	m.acceptWebsiteTest(github().(websiteTestMsg))
@@ -50,7 +51,7 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 		t.Fatal("only the overview should dispatch a website test")
 	}
 	m.navigate("overview")
-	for _, site := range app.DefaultWebsites() {
+	for _, site := range preferences.DefaultWebsites() {
 		row := m.overview.websiteTests.rows[site.URL]
 		if calls[site.Name] != 1 || row.pending() {
 			t.Fatalf("%s row after batch = %+v, calls = %d", site, row, calls[site.Name])
@@ -59,7 +60,7 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 			t.Fatalf("%s result = %+v", site, row)
 		}
 	}
-	if m.activate("website.example") != nil || m.activate(websiteActionID(app.DefaultWebsites()[2])) == nil {
+	if m.activate("website.example") != nil || m.activate(websiteActionID(preferences.DefaultWebsites()[2])) == nil {
 		t.Fatal("only the configured sites should accept a new test")
 	}
 	m.overview.websiteTests.clear()
@@ -123,7 +124,7 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 }
 
 func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
-	b := &fakeBackend{testWebsite: func(ctx context.Context, _ app.Website) (netprobe.WebsiteResult, error) {
+	b := &fakeBackend{testWebsite: func(ctx context.Context, _ preferences.Website) (netprobe.WebsiteResult, error) {
 		return netprobe.WebsiteResult{StatusCode: 200}, ctx.Err()
 	}}
 	m := New(t.Context(), b, "en")
@@ -131,17 +132,17 @@ func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
 	s := app.Snapshot{Installed: true, MixedPort: 17890, Service: service.Status{State: "active", Active: true, PID: 42},
 		Mode: app.ModeStatus{Actual: "rule"}}
 	m.adoptSnapshot(s)
-	old := m.activate(websiteActionID(app.DefaultWebsites()[1]))
+	old := m.activate(websiteActionID(preferences.DefaultWebsites()[1]))
 	s.Mode.Actual = "global"
 	m.adoptSnapshot(s)
 	canceled := old().(websiteTestMsg)
 	if !errors.Is(canceled.err, context.Canceled) || len(m.overview.websiteTests.rows) != 0 {
 		t.Fatal("a route change should cancel and invalidate the previous route's tests")
 	}
-	current := m.activate(websiteActionID(app.DefaultWebsites()[1]))
+	current := m.activate(websiteActionID(preferences.DefaultWebsites()[1]))
 	canceled.err = nil // A completion can race with cancellation.
 	m.acceptWebsiteTest(canceled)
-	if !m.overview.websiteTests.rows[app.DefaultWebsites()[1].URL].pending() {
+	if !m.overview.websiteTests.rows[preferences.DefaultWebsites()[1].URL].pending() {
 		t.Fatal("late completion replaced the newer test")
 	}
 	m.acceptWebsiteTest(current().(websiteTestMsg))
@@ -150,7 +151,7 @@ func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
 	if len(m.overview.websiteTests.rows) != 0 {
 		t.Fatal("a restarted process inherited website results")
 	}
-	pending := m.activate(websiteActionID(app.DefaultWebsites()[1]))
+	pending := m.activate(websiteActionID(preferences.DefaultWebsites()[1]))
 	s.Service.State, s.Service.Active = "inactive", false
 	m.adoptSnapshot(s)
 	if !errors.Is(pending().(websiteTestMsg).err, context.Canceled) || m.activate("website.all") != nil {
@@ -158,7 +159,7 @@ func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
 	}
 	s.Service.State, s.Service.Active = "active", true
 	m.adoptSnapshot(s)
-	pending = m.activate(websiteActionID(app.DefaultWebsites()[1]))
+	pending = m.activate(websiteActionID(preferences.DefaultWebsites()[1]))
 	m.requestQuit()
 	if !errors.Is(pending().(websiteTestMsg).err, context.Canceled) || len(m.overview.websiteTests.rows) != 0 {
 		t.Fatal("quit should cancel remaining website requests")
@@ -215,13 +216,13 @@ func TestOverviewWebsiteBatchRevealsResults(t *testing.T) {
 }
 
 func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
-	sites := app.DefaultWebsites()
+	sites := preferences.DefaultWebsites()
 	for i := 4; i <= 8; i++ {
-		sites = append(sites, app.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://s%d.example/", i)})
+		sites = append(sites, preferences.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://s%d.example/", i)})
 	}
 	sites[4].Name = "all"
 	calls := make(map[string]int)
-	b := &fakeBackend{prefs: app.Preferences{Websites: sites}, testWebsite: func(_ context.Context, site app.Website) (netprobe.WebsiteResult, error) {
+	b := &fakeBackend{prefs: preferences.Values{Websites: sites}, testWebsite: func(_ context.Context, site preferences.Website) (netprobe.WebsiteResult, error) {
 		calls[site.URL]++
 		return netprobe.WebsiteResult{StatusCode: 204}, nil
 	}}
@@ -280,7 +281,7 @@ func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
 		t.Fatal("site named all launched a batch")
 	}
 	m.acceptWebsiteTest(single().(websiteTestMsg))
-	m.setWebsites([]app.Website{})
+	m.setWebsites([]preferences.Website{})
 	if m.activate("website.all") != nil || !hasAction(m.contentTargets(), "website.add") {
 		t.Fatal("empty list must only offer management")
 	}
@@ -305,11 +306,11 @@ func TestWebsiteListKeepsFocusedResultVisibleAcrossResize(t *testing.T) {
 }
 
 func TestWebsiteResultsFollowURLAcrossEditsAndReordering(t *testing.T) {
-	sites := app.DefaultWebsites()
+	sites := preferences.DefaultWebsites()
 	m := Model{overview: overviewState{websites: sites}}
 	result := netprobe.WebsiteResult{StatusCode: 200, Duration: 42 * time.Millisecond}
 	m.overview.websiteTests.rows = map[string]websiteTestRow{sites[0].URL: {result: result}}
-	moved := []app.Website{sites[1], {Name: "New name", URL: sites[0].URL}, sites[2]}
+	moved := []preferences.Website{sites[1], {Name: "New name", URL: sites[0].URL}, sites[2]}
 	m.setWebsites(moved)
 	if m.overview.websiteTests.rows[moved[1].URL].result != result {
 		t.Fatal("renaming or moving a site lost the result for its URL")

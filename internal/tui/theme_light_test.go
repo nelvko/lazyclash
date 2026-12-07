@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -33,7 +34,7 @@ func TestLightThemePaintsEveryPageWithoutMovingControls(t *testing.T) {
 	for _, page := range navPages() {
 		t.Run(page, func(t *testing.T) {
 			m, _ := proxiesModel(t, 140, 38)
-			m.theme = app.ThemeAuto
+			m.theme = preferences.ThemeAuto
 			m.navigate(page)
 			m.layout()
 			before, focus, targets := ansi.Strip(m.View().Content), m.focus, slices.Clone(m.targets)
@@ -62,7 +63,7 @@ func TestLightThemePaintsEveryPageWithoutMovingControls(t *testing.T) {
 
 func TestLightThemeProxyCardsKeepMetadataAndDelayColors(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	m.theme = app.ThemeLight
+	m.theme = preferences.ThemeLight
 	m.snapshot.Groups[0].Now = "HK 01"
 	m.snapshot.Proxies["HK 02"].History[0].Delay = 250
 	m.hover = "node.0.2"
@@ -105,7 +106,7 @@ func TestLightThemeRolesAndTerminalProfiles(t *testing.T) {
 		{theme.Warning, theme.Panel, "#785313", "#e2e8ee"},
 		{theme.Error, theme.Panel, "#993f42", "#e2e8ee"},
 	}
-	m := Model{width: len(pairs), height: 1, theme: app.ThemeLight}
+	m := Model{width: len(pairs), height: 1, theme: preferences.ThemeLight}
 	for _, pair := range pairs {
 		m.screen += theme.Render("X", pair.fg, pair.bg, false)
 	}
@@ -149,7 +150,7 @@ func TestLightThemeRolesAndTerminalProfiles(t *testing.T) {
 func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	backend := &app.App{Home: t.TempDir()}
-	for _, preference := range []string{app.ThemeLight, app.ThemeAuto} {
+	for _, preference := range []string{preferences.ThemeLight, preferences.ThemeAuto} {
 		if err := backend.SaveThemePreference(t.Context(), preference); err != nil {
 			t.Fatal(err)
 		}
@@ -160,7 +161,7 @@ func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 			screen := themeViewCells(m)
 			return screen.CellAt(0, 0).Style.Bg
 		}
-		if preference == app.ThemeAuto {
+		if preference == preferences.ThemeAuto {
 			expectThemeColor(t, "auto before terminal response", sidebar(), theme.SidebarBackground)
 		} else {
 			expectThemeColor(t, "saved light before terminal response", sidebar(), "#e0e6eb")
@@ -168,7 +169,7 @@ func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 		m, _ = update(m, tea.BackgroundColorMsg{Color: color.White})
 		expectThemeColor(t, "reported light", sidebar(), "#e0e6eb")
 		m, _ = update(m, tea.BackgroundColorMsg{Color: color.Black})
-		if preference == app.ThemeAuto {
+		if preference == preferences.ThemeAuto {
 			expectThemeColor(t, "reported dark", sidebar(), theme.SidebarBackground)
 		} else {
 			expectThemeColor(t, "explicit light on dark terminal", sidebar(), "#e0e6eb")
@@ -178,7 +179,7 @@ func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 
 func TestLightThemeUpdatesActiveSearchCursor(t *testing.T) {
 	m, id := cursorSearchModel(t, "logs")
-	m.theme, m.colorProfile, m.noColor = app.ThemeAuto, colorprofile.TrueColor, false
+	m.theme, m.colorProfile, m.noColor = preferences.ThemeAuto, colorprofile.TrueColor, false
 	m, _ = click(m, findTarget(t, m, id))
 	before := m.View().Cursor
 	m, _ = update(m, tea.BackgroundColorMsg{Color: color.White})
@@ -200,11 +201,11 @@ func TestLightThemeOutlinesFloatingProviderDialog(t *testing.T) {
 		width, height int
 		floating      bool
 	}{{"floating", 140, 38, true}, {"full-screen", 90, 27, false}} {
-		for _, theme := range []string{app.ThemeLight, app.ThemeAuto} {
+		for _, theme := range []string{preferences.ThemeLight, preferences.ThemeAuto} {
 			t.Run(size.name+"/"+theme, func(t *testing.T) {
 				m, _ := ruleProvidersModel(t, 3)
 				m.width, m.height = size.width, size.height
-				m.colorProfile, m.noColor, m.theme = colorprofile.TrueColor, false, app.ThemeDark
+				m.colorProfile, m.noColor, m.theme = colorprofile.TrueColor, false, preferences.ThemeDark
 				m.layout()
 				before := ansi.Strip(m.View().Content)
 				bounds, controls := m.providers.bounds, slices.Clone(m.providers.controls)

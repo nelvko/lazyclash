@@ -8,9 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
@@ -27,12 +27,12 @@ func TestSettingsStartPageMenu(t *testing.T) {
 		t.Fatal("expected start page selector after the language selector")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	pages := app.StartPages()
+	pages := preferences.StartPages()
 	if !m.menu.IsOpen() || len(m.menu.Items()) != len(pages) {
 		t.Fatalf("wrong number of start pages: %+v", m.menu.Items())
 	}
 	for i, page := range pages {
-		want := components.MenuItem{ID: page, Label: pageTitle(page, m.locale), Checked: page == app.StartPageOverview}
+		want := components.MenuItem{ID: page, Label: pageTitle(page, m.locale), Checked: page == preferences.StartPageOverview}
 		if got := m.menu.Items()[i]; got != want {
 			t.Fatalf("option %d = %+v, want %+v", i, got, want)
 		}
@@ -55,7 +55,7 @@ func TestSettingsStartPageMenu(t *testing.T) {
 		}
 		var cmd tea.Cmd
 		m, cmd = update(m, menuMouse(m.menu, 1, tea.MouseLeft))
-		if !m.busy || m.menu.IsOpen() || m.navigationOptions().settingsDropdown(trigger).Value != app.StartPageOverview {
+		if !m.busy || m.menu.IsOpen() || m.navigationOptions().settingsDropdown(trigger).Value != preferences.StartPageOverview {
 			t.Fatal("start page changed before the save finished")
 		}
 		var result tea.Msg = cmd()

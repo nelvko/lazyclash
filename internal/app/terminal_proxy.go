@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/store"
-	"golang.org/x/sys/unix"
 )
 
 func (a *App) terminalEndpoint(port int) shellintegration.Endpoint {
@@ -94,7 +96,7 @@ func (a *App) terminalEndpointLocked(ctx context.Context) (shellintegration.Endp
 }
 
 func (a *App) configuredTerminalEndpointLocked(ctx context.Context, port int, users []string) (shellintegration.Endpoint, error) {
-	prefs, _, err := a.loadPreferencesLocked()
+	prefs, _, err := preferences.Read(a.Home)
 	if err != nil {
 		return shellintegration.Endpoint{}, err
 	}
@@ -160,7 +162,7 @@ func (a *App) saveTerminalPreferencesLocked(ctx context.Context, enabled *bool, 
 	if enabled == nil && bypass == nil {
 		return nil
 	}
-	prefs, old, err := a.loadPreferencesLocked()
+	prefs, old, err := preferences.Read(a.Home)
 	if err != nil {
 		return err
 	}
@@ -176,7 +178,7 @@ func (a *App) saveTerminalPreferencesLocked(ctx context.Context, enabled *bool, 
 	if bypass != nil {
 		prefs.TerminalBypass = *bypass
 	}
-	return a.savePreferencesLocked(prefs, old)
+	return preferences.Write(a.Home, prefs, old)
 }
 
 func (a *App) TerminalDefaultNamespace(ctx context.Context) string {

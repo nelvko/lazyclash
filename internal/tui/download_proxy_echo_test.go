@@ -8,14 +8,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/download"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 func openDownloadProxyEditor(t *testing.T, saved download.Config) (Model, *[]download.Config) {
 	t.Helper()
 	var writes []download.Config
-	b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: app.Preferences{Network: saved}}
+	b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: preferences.Values{Network: saved}}
 	b.save = func(_ context.Context, cfg download.Config) error {
 		writes = append(writes, cfg)
 		return nil

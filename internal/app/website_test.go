@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 func TestWebsiteTargetsUseConfiguredProxy(t *testing.T) {
@@ -35,7 +36,7 @@ func TestWebsiteTargetsUseConfiguredProxy(t *testing.T) {
 	t.Setenv("NO_PROXY", "*")
 	svc.active = true
 	serveConfigReadback(a, fmt.Sprintf(`{"mixed-port":%d}`, settings.MixedPort))
-	sites := append(DefaultWebsites(), Website{URL: "example.net:8443/health"}, Website{URL: "http://example.net/health"})
+	sites := append(preferences.DefaultWebsites(), preferences.Website{URL: "example.net:8443/health"}, preferences.Website{URL: "http://example.net/health"})
 	wantRequests := []string{"CONNECT github.com:443", "CONNECT www.google.com:443", "CONNECT www.cloudflare.com:443", "CONNECT example.net:8443", "GET example.net"}
 	for i, site := range sites {
 		if result, err := a.TestWebsite(t.Context(), site); err == nil || errors.Is(err, context.DeadlineExceeded) || result != (netprobe.WebsiteResult{}) {
@@ -50,7 +51,7 @@ func TestWebsiteTargetsUseConfiguredProxy(t *testing.T) {
 			t.Fatalf("no proxy request for %s", site.Name)
 		}
 	}
-	if _, err := a.TestWebsite(t.Context(), Website{URL: "file:///private"}); err == nil || len(requests) != 0 {
+	if _, err := a.TestWebsite(t.Context(), preferences.Website{URL: "file:///private"}); err == nil || len(requests) != 0 {
 		t.Fatal("expected invalid target to be rejected before sending requests")
 	}
 }

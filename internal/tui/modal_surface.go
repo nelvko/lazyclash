@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -54,7 +54,7 @@ func (m *Model) modalHeight() int {
 func (m *Model) newModalSurface(width, height int) modalSurface {
 	width, height = max(0, min(width, m.width)), max(0, min(height, m.modalHeight()))
 	bounds := layout.Region{X: (m.width - width) / 2, Y: (m.height - height) / 2, W: width, H: height}
-	outline := (m.lowColor() || m.effectiveTheme() == app.ThemeLight) && (width < m.width || height < m.modalHeight())
+	outline := (m.lowColor() || m.effectiveTheme() == preferences.ThemeLight) && (width < m.width || height < m.modalHeight())
 	return m.modalSurfaceAt(bounds, modalBackground, outline)
 }
 

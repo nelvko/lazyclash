@@ -10,8 +10,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -193,7 +193,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) layout.
 	surface := theme.Background
 	if m.hover == id || m.hover == locateID || m.hover == testID || m.hover == sortID {
 		surface = theme.HoverBackground
-		if m.effectiveTheme() == app.ThemeDark {
+		if m.effectiveTheme() == preferences.ThemeDark {
 			surface = theme.Raised
 		}
 	}
@@ -614,7 +614,7 @@ func (m *Model) proxyNode(gi, ni, width int) layout.Block {
 	id := nodeLayout.card.ID
 	selected := g.Now == node && g.Type != "LoadBalance" && g.Type != "Relay"
 	hovered := m.hover != "" && (m.hover == id || m.hover == nodeLayout.reference.ID || m.hover == nodeLayout.delay.ID)
-	dark := m.effectiveTheme() == app.ThemeDark
+	dark := m.effectiveTheme() == preferences.ThemeDark
 	surface := theme.GridCardBackground
 	if selected {
 		surface = theme.ProxyNodeSelectedBackground

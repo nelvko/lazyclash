@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
@@ -207,42 +208,42 @@ func (b *overviewPTYBackend) LookupIPInfo(ctx context.Context) (netprobe.IPInfo,
 	}, ctx.Err()
 }
 
-func (b *overviewPTYBackend) ReadPreferences(ctx context.Context) (app.Preferences, error) {
+func (b *overviewPTYBackend) ReadPreferences(ctx context.Context) (preferences.Values, error) {
 	if b.websitePrefs != nil {
 		return b.websitePrefs.ReadPreferences(ctx)
 	}
 	return b.fakeBackend.ReadPreferences(ctx)
 }
 
-func (b *overviewPTYBackend) AddWebsite(ctx context.Context, site app.Website) ([]app.Website, error) {
+func (b *overviewPTYBackend) AddWebsite(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
 	if b.websitePrefs == nil {
 		return nil, errors.New("website editing is unavailable in this fixture")
 	}
 	return b.websitePrefs.AddWebsite(ctx, site)
 }
 
-func (b *overviewPTYBackend) UpdateWebsite(ctx context.Context, original, replacement app.Website) ([]app.Website, error) {
+func (b *overviewPTYBackend) UpdateWebsite(ctx context.Context, original, replacement preferences.Website) ([]preferences.Website, error) {
 	if b.websitePrefs == nil {
 		return nil, errors.New("website editing is unavailable in this fixture")
 	}
 	return b.websitePrefs.UpdateWebsite(ctx, original, replacement)
 }
 
-func (b *overviewPTYBackend) RelocateWebsite(ctx context.Context, site, neighbor app.Website, after bool) ([]app.Website, error) {
+func (b *overviewPTYBackend) RelocateWebsite(ctx context.Context, site, neighbor preferences.Website, after bool) ([]preferences.Website, error) {
 	if b.websitePrefs == nil {
 		return nil, errors.New("website editing is unavailable in this fixture")
 	}
 	return b.websitePrefs.RelocateWebsite(ctx, site, neighbor, after)
 }
 
-func (b *overviewPTYBackend) RemoveWebsite(ctx context.Context, site app.Website) ([]app.Website, error) {
+func (b *overviewPTYBackend) RemoveWebsite(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
 	if b.websitePrefs == nil {
 		return nil, errors.New("website editing is unavailable in this fixture")
 	}
 	return b.websitePrefs.RemoveWebsite(ctx, site)
 }
 
-func (b *overviewPTYBackend) TestWebsite(ctx context.Context, site app.Website) (netprobe.WebsiteResult, error) {
+func (b *overviewPTYBackend) TestWebsite(ctx context.Context, site preferences.Website) (netprobe.WebsiteResult, error) {
 	if b.scenario == "website-list" {
 		// Leave the bounded batch visible long enough for the PTY to inspect its rows.
 		select {

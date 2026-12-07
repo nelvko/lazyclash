@@ -17,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -447,7 +448,7 @@ func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPla
 			return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 		}
 		if original != next {
-			prefs, _, err := a.loadPreferencesLocked()
+			prefs, _, err := preferences.Read(a.Home)
 			if err != nil {
 				return err
 			}

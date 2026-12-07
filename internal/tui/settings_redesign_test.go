@@ -18,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
@@ -255,7 +256,7 @@ func TestSettingsEditorRowShowsSavedCommandAndOpensFullValue(t *testing.T) {
 		{"nvim -f", "nvim -f ❯"},
 		{"nvim --cmd 'echo " + strings.Repeat("编辑", 15) + "'", "… ❯"},
 	} {
-		m := ready(&fakeBackend{prefs: app.Preferences{Editor: tc.command}})
+		m := ready(&fakeBackend{prefs: preferences.Values{Editor: tc.command}})
 		m.page, m.focus, m.width, m.height = "settings", "settings.language", width, 24
 		m.locale = i18n.New(i18n.Chinese)
 		m.layout()
@@ -606,9 +607,9 @@ func TestSettingsThemeMenuTracksTriggerAndKeepsChoicePending(t *testing.T) {
 			m, _ = update(m, special(tea.KeyEnter))
 			checkTrigger("▴")
 			options := []components.MenuItem{
-				{ID: app.ThemeAuto, Label: tc.auto},
-				{ID: app.ThemeLight, Label: tc.light},
-				{ID: app.ThemeDark, Label: tc.dark, Checked: true},
+				{ID: preferences.ThemeAuto, Label: tc.auto},
+				{ID: preferences.ThemeLight, Label: tc.light},
+				{ID: preferences.ThemeDark, Label: tc.dark, Checked: true},
 			}
 			if !m.menu.IsOpen() || len(m.menu.Items()) != len(options) {
 				t.Fatalf("expected three theme options, got %+v", m.menu)
@@ -625,7 +626,7 @@ func TestSettingsThemeMenuTracksTriggerAndKeepsChoicePending(t *testing.T) {
 				t.Fatal("resizing lost the trigger, pending light choice, or saved dark check")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.menu.IsOpen() || m.busy || m.theme != app.ThemeDark || m.focus != id {
+			if m.menu.IsOpen() || m.busy || m.theme != preferences.ThemeDark || m.focus != id {
 				t.Fatalf("cancelling changed the theme or focus: %s, %s", m.theme, m.focus)
 			}
 			checkTrigger("▾")
@@ -639,10 +640,10 @@ func TestSettingsThemeExplainsAutoChoice(t *testing.T) {
 		{i18n.Chinese, "浅色", "深色", "自动", "当前使用深色。", "当前使用浅色。"},
 	} {
 		for _, want := range []struct{ theme, effective, label, note string }{
-			{app.ThemeDark, app.ThemeDark, tc.dark, ""},
-			{app.ThemeLight, app.ThemeLight, tc.light, ""},
-			{app.ThemeAuto, app.ThemeDark, tc.auto, tc.autoDark},
-			{app.ThemeAuto, app.ThemeLight, tc.auto, tc.autoLight},
+			{preferences.ThemeDark, preferences.ThemeDark, tc.dark, ""},
+			{preferences.ThemeLight, preferences.ThemeLight, tc.light, ""},
+			{preferences.ThemeAuto, preferences.ThemeDark, tc.auto, tc.autoDark},
+			{preferences.ThemeAuto, preferences.ThemeLight, tc.auto, tc.autoLight},
 		} {
 			o := dashboardOptions{Locale: i18n.New(tc.language), Theme: want.theme, EffectiveTheme: want.effective}
 			row := settingsThemeRow(o)

@@ -13,7 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -24,7 +24,9 @@ const (
 	overviewWebsiteDropPrefix = "website.drop."
 )
 
-func overviewWebsiteDragID(site app.Website) string { return overviewWebsiteDragPrefix + site.URL }
+func overviewWebsiteDragID(site preferences.Website) string {
+	return overviewWebsiteDragPrefix + site.URL
+}
 
 func overviewWebsiteCard(o dashboardOptions, width int) cardBlock {
 	inner := overviewInnerWidth(width)
@@ -50,7 +52,7 @@ func overviewWebsiteCard(o dashboardOptions, width int) cardBlock {
 	return card
 }
 
-func (o dashboardOptions) websiteGrid(sites []app.Website, inner int, surface string) layout.Block {
+func (o dashboardOptions) websiteGrid(sites []preferences.Website, inner int, surface string) layout.Block {
 	if len(sites) == 0 {
 		return overviewTextBlock([]string{theme.Render(o.Locale.T("dashboard.website.empty"), theme.Muted, surface, o.Dim)}, inner)
 	}
@@ -175,7 +177,7 @@ func (o dashboardOptions) websiteProxyAvailable() bool {
 	return !o.StateUnavailable && overviewProxyAvailable(o.Snapshot)
 }
 
-func (o dashboardOptions) websiteCell(site app.Website, width int, background string) layout.Block {
+func (o dashboardOptions) websiteCell(site preferences.Website, width int, background string) layout.Block {
 	dragID := overviewWebsiteDragID(site)
 	id := websiteActionID(site)
 	showResult := o.websiteProxyAvailable()

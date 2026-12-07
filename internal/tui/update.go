@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -130,7 +130,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.EnvMsg:
 		return m, querySSHSynchronizedOutput(v)
 	case tea.BackgroundColorMsg:
-		if v.Color != nil && m.theme == app.ThemeAuto {
+		if v.Color != nil && m.theme == preferences.ThemeAuto {
 			m.terminalLight = !v.IsDark()
 		}
 	case providersResultMsg:

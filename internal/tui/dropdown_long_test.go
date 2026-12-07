@@ -9,15 +9,15 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func TestDropdownPagingHintUsesReadableTextBesideDivider(t *testing.T) {
-	for _, preference := range []string{app.ThemeDark, app.ThemeLight} {
+	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(preference+"/"+profile.String(), func(t *testing.T) {
 				m := Model{width: 24, height: 12, theme: preference, colorProfile: profile}
@@ -42,7 +42,7 @@ func TestDropdownPagingHintUsesReadableTextBesideDivider(t *testing.T) {
 					t.Fatalf("missing styled hint or separator: %v / %v", hint, rule)
 				}
 				ink := func(role string) color.Color {
-					return theme.ForegroundForProfile(lipgloss.Color(role), profile, preference == app.ThemeLight)
+					return theme.ForegroundForProfile(lipgloss.Color(role), profile, preference == preferences.ThemeLight)
 				}
 				if ratio := terminalContrast(hint.Style.Fg, hint.Style.Bg); ratio < 4.5 {
 					t.Errorf("paging hint contrast %.2f:1, want at least 4.5:1", ratio)

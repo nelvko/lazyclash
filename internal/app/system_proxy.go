@@ -7,6 +7,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/desktopproxy"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 // SystemProxyStatus describes the calling desktop and the observed local listener.
@@ -36,7 +37,7 @@ func (a *App) SetSystemProxy(ctx context.Context, enabled bool) error {
 		if err := checkAnonymousListener(ctx, port); err != nil {
 			return err
 		}
-		p, _, err := a.loadPreferencesLocked()
+		p, _, err := preferences.Read(a.Home)
 		if err != nil {
 			return err
 		}
@@ -109,7 +110,7 @@ func systemProxyStatus(actual desktopproxy.Status, port int, err error) SystemPr
 func (a *App) reconcileManagedDesktop(ctx context.Context, port int) error {
 	var bypass []string
 	if port > 0 {
-		p, _, err := a.loadPreferencesLocked()
+		p, _, err := preferences.Read(a.Home)
 		if err != nil {
 			return err
 		}

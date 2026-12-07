@@ -19,6 +19,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
@@ -35,12 +36,12 @@ type fakeBackend struct {
 	snapshot            app.Snapshot
 	snapshotErr         error
 	lookupIPInfo        func(context.Context) (netprobe.IPInfo, error)
-	addWebsite          func(context.Context, app.Website) ([]app.Website, error)
-	updateWebsite       func(context.Context, app.Website, app.Website) ([]app.Website, error)
-	relocateWebsite     func(context.Context, app.Website, app.Website, bool) ([]app.Website, error)
-	removeWebsite       func(context.Context, app.Website) ([]app.Website, error)
-	testWebsite         func(context.Context, app.Website) (netprobe.WebsiteResult, error)
-	prefs               app.Preferences
+	addWebsite          func(context.Context, preferences.Website) ([]preferences.Website, error)
+	updateWebsite       func(context.Context, preferences.Website, preferences.Website) ([]preferences.Website, error)
+	relocateWebsite     func(context.Context, preferences.Website, preferences.Website, bool) ([]preferences.Website, error)
+	removeWebsite       func(context.Context, preferences.Website) ([]preferences.Website, error)
+	testWebsite         func(context.Context, preferences.Website) (netprobe.WebsiteResult, error)
+	prefs               preferences.Values
 	prefsErr            error
 	saveLanguage        func(context.Context, string) error
 	saveStartPage       func(context.Context, string) error
@@ -217,25 +218,25 @@ func (f *fakeBackend) LookupIPInfo(ctx context.Context) (netprobe.IPInfo, error)
 	}
 	return netprobe.IPInfo{}, errors.New("missing IP info fixture")
 }
-func (f *fakeBackend) AddWebsite(ctx context.Context, site app.Website) ([]app.Website, error) {
+func (f *fakeBackend) AddWebsite(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
 	if f.addWebsite != nil {
 		return f.addWebsite(ctx, site)
 	}
 	return nil, errors.New("missing add website fixture")
 }
-func (f *fakeBackend) RemoveWebsite(ctx context.Context, site app.Website) ([]app.Website, error) {
+func (f *fakeBackend) RemoveWebsite(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
 	if f.removeWebsite != nil {
 		return f.removeWebsite(ctx, site)
 	}
 	return nil, errors.New("missing remove website fixture")
 }
-func (f *fakeBackend) UpdateWebsite(ctx context.Context, original, replacement app.Website) ([]app.Website, error) {
+func (f *fakeBackend) UpdateWebsite(ctx context.Context, original, replacement preferences.Website) ([]preferences.Website, error) {
 	if f.updateWebsite != nil {
 		return f.updateWebsite(ctx, original, replacement)
 	}
 	return nil, errors.New("missing update website fixture")
 }
-func (f *fakeBackend) RelocateWebsite(ctx context.Context, site, neighbor app.Website, after bool) ([]app.Website, error) {
+func (f *fakeBackend) RelocateWebsite(ctx context.Context, site, neighbor preferences.Website, after bool) ([]preferences.Website, error) {
 	if f.relocateWebsite != nil {
 		return f.relocateWebsite(ctx, site, neighbor, after)
 	}
@@ -244,13 +245,13 @@ func (f *fakeBackend) RelocateWebsite(ctx context.Context, site, neighbor app.We
 func (f *fakeBackend) RelocateProfile(context.Context, string, string, bool) error {
 	return errors.New("missing relocate profile fixture")
 }
-func (f *fakeBackend) TestWebsite(ctx context.Context, site app.Website) (netprobe.WebsiteResult, error) {
+func (f *fakeBackend) TestWebsite(ctx context.Context, site preferences.Website) (netprobe.WebsiteResult, error) {
 	if f.testWebsite != nil {
 		return f.testWebsite(ctx, site)
 	}
 	return netprobe.WebsiteResult{}, errors.New("missing website test fixture")
 }
-func (f *fakeBackend) ReadPreferences(context.Context) (app.Preferences, error) {
+func (f *fakeBackend) ReadPreferences(context.Context) (preferences.Values, error) {
 	return f.prefs, f.prefsErr
 }
 func (f *fakeBackend) SaveKeyHintsPreference(_ context.Context, hidden bool) error {

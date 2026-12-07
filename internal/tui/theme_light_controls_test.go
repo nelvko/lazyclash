@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -16,7 +16,7 @@ func TestLightThemeSeparatesRaisedControlsFromCards(t *testing.T) {
 	// same raised surface and may themselves contain secondary actions.
 	for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI} {
 		t.Run(profile.String(), func(t *testing.T) {
-			m := Model{theme: app.ThemeLight, colorProfile: profile, width: 4, height: 1}
+			m := Model{theme: preferences.ThemeLight, colorProfile: profile, width: 4, height: 1}
 			for _, surface := range []string{theme.Panel, theme.Raised, theme.ButtonSecondaryBackground, theme.ButtonSecondaryHoverBackground} {
 				m.screen += theme.Render(" ", theme.Foreground, surface, false)
 			}
@@ -40,7 +40,7 @@ func TestLightThemeDangerHoverKeepsCancelFocused(t *testing.T) {
 				t.Fatal("hover or default Enter submitted the destructive action")
 				return nil
 			}})
-			m.theme, m.colorProfile, m.noColor = app.ThemeLight, profile, profile == colorprofile.ASCII
+			m.theme, m.colorProfile, m.noColor = preferences.ThemeLight, profile, profile == colorprofile.ASCII
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 			m, _ = click(m, findTarget(t, m, "conn.close-all"))
 			button := findTarget(t, m, "conn.confirm")

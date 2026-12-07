@@ -142,7 +142,7 @@ func TestRuntimeUsesCoreTotalsIncludingClosedConnectionsAndCounterReset(t *testi
 			t.Fatal("runtime counters were persisted between observations")
 		}
 	}
-	prefs, err := a.LoadPreferences(t.Context())
+	prefs, err := a.ReadPreferences(t.Context())
 	if err != nil || !prefs.HasRun {
 		t.Fatalf("observed successful external start was not remembered: %+v %v", prefs, err)
 	}
@@ -303,7 +303,7 @@ func TestRuntimeRejectsSamplesSpanningDifferentCoreProcesses(t *testing.T) {
 			if err != nil || got.State != "unavailable" || got.RunningVersion != "" || got.Traffic != nil || got.Connections != nil || got.Memory != nil {
 				t.Fatalf("stale runtime sample: %+v, err=%v", got, err)
 			}
-			prefs, err := a.LoadPreferences(t.Context())
+			prefs, err := a.ReadPreferences(t.Context())
 			if err != nil || prefs.HasRun {
 				t.Fatalf("recorded a start using a stale observation: HasRun=%v, err=%v", prefs.HasRun, err)
 			}

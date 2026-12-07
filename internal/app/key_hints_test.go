@@ -13,7 +13,7 @@ func TestKeyHintsPreferenceDefaultsAndPreservesOtherSettings(t *testing.T) {
 	a, _ := testApp(t)
 	path := filepath.Join(a.Home, "preferences.json")
 	write(t, path, []byte(`{"Network":{"method":"environment"},"Language":"zh-Hans","HasRun":true,"GuideDismissed":true}`))
-	p, err := a.LoadPreferences(t.Context())
+	p, err := a.ReadPreferences(t.Context())
 	if err != nil || p.HideKeyHints {
 		t.Fatalf("legacy preference should show hints: %+v, %v", p, err)
 	}
@@ -25,7 +25,7 @@ func TestKeyHintsPreferenceDefaultsAndPreservesOtherSettings(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err = other.LoadPreferences(t.Context())
+		p, err = other.ReadPreferences(t.Context())
 		if err != nil || p.HideKeyHints != hidden || p.Language != "zh-Hans" || !p.HasRun || !p.GuideDismissed || p.Network != (download.Config{Method: download.MethodEnvironment}) {
 			t.Fatalf("save replaced another preference: %+v, %v", p, err)
 		}

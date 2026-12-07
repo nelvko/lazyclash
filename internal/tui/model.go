@@ -18,6 +18,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -110,18 +111,18 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	prefs, err := backend.ReadPreferences(ctx)
 	if err != nil {
 		m.initialPreferencesErr = err
-		prefs = app.Preferences{}
+		prefs = preferences.Values{}
 	}
-	m.overview.websites = prefs.WebsitesForTesting()
-	m.startPage = cmp.Or(prefs.StartPage, app.StartPageOverview)
+	m.overview.websites = prefs.Sites()
+	m.startPage = cmp.Or(prefs.StartPage, preferences.StartPageOverview)
 	m.page = m.startPage
-	if m.page == app.StartPageOverview {
+	if m.page == preferences.StartPageOverview {
 		m.focus = "core.install"
 	}
 	m.savedLanguage, _ = i18n.Normalize(prefs.Language)
 	m.savedLanguage = cmp.Or(m.savedLanguage, i18n.Auto)
 	m.locale = i18n.New(i18n.Resolve(m.languageOverride, m.savedLanguage, os.Getenv))
-	m.theme = cmp.Or(prefs.Theme, app.ThemeDark)
+	m.theme = cmp.Or(prefs.Theme, preferences.ThemeDark)
 	m.editorPreference = prefs.Editor
 	m.keyHints.hidden = prefs.HideKeyHints
 	m.wizard.cfg = prefs.Network.Normalized()
@@ -162,7 +163,7 @@ func Run(ctx context.Context, backend Backend, languages ...string) error {
 func (m Model) Init() tea.Cmd {
 	ctx := m.ctx
 	var background tea.Cmd
-	if m.theme == app.ThemeAuto {
+	if m.theme == preferences.ThemeAuto {
 		background = tea.RequestBackgroundColor
 	}
 	return tea.Batch(m.snapshotCmd(m.id, m.opCtx, true), background, m.spinner.Tick, func() tea.Msg { <-ctx.Done(); return parentCanceledMsg{} })

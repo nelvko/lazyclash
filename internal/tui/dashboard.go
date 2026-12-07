@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -80,7 +81,7 @@ type dashboardOptions struct {
 	websiteTests                    websiteTestState
 	websiteSpinnerFrame             string
 	websiteDrag                     overviewWebsiteDragState
-	websites                        []app.Website
+	websites                        []preferences.Website
 	// Body and its targets are relative to the first content row beneath the
 	// page header. They are used by the Proxies, Profiles, Connections, Rules and Logs pages.
 	Body          string
@@ -408,7 +409,7 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 
 // The sidebar and the 1–7 shortcuts follow the start page options.
 func navPages() []string {
-	return app.StartPages()
+	return preferences.StartPages()
 }
 
 func pageTitle(page string, locales ...i18n.Localizer) string {

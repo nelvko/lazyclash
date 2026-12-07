@@ -11,6 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -110,7 +111,7 @@ func TestProfileCardActionIconsKeepIndependentHoverAndFocus(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := profilesPreview(false)
-			m.width, m.height, m.theme = size[0], size[1], app.ThemeDark
+			m.width, m.height, m.theme = size[0], size[1], preferences.ThemeDark
 			m.focus = "profiles.url"
 			m.layout()
 			refresh := findTarget(t, m, "profiles.refresh.0")

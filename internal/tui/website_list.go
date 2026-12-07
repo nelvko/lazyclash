@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -143,7 +143,7 @@ func (m *Model) websiteListWheel(w tea.MouseWheelMsg) {
 	list.viewport.SetYOffset(list.viewport.YOffset() + step)
 	m.hover = ""
 	if m.overview.websiteDrag.active() {
-		m.overview.websiteDrag.neighbor, m.overview.websiteDrag.direction = app.Website{}, ""
+		m.overview.websiteDrag.neighbor, m.overview.websiteDrag.direction = preferences.Website{}, ""
 	}
 }
 

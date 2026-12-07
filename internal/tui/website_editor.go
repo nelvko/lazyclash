@@ -8,23 +8,24 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/nelvko/lazyclash/internal/app"
+
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 type websiteEditorState struct {
 	address, name textinput.Model
-	original      app.Website
+	original      preferences.Website
 	err           string
 	canceled      bool
 }
 
 type websiteListSavedMsg struct {
 	id    uint64
-	sites []app.Website
+	sites []preferences.Website
 	err   error
 }
 
-func (m *Model) beginWebsiteEdit(original app.Website) tea.Cmd {
+func (m *Model) beginWebsiteEdit(original preferences.Website) tea.Cmd {
 	e := websiteEditorState{original: original, address: textinput.New(), name: textinput.New()}
 	e.address.Placeholder = "example.com"
 	e.name.Placeholder = m.tr("websiteEditor.hostname")
@@ -42,8 +43,8 @@ func (m *Model) closeWebsiteEditor(index int) {
 	m.focusWebsiteAt(index)
 }
 
-func (e *websiteEditorState) draft() app.Website {
-	return app.Website{Name: strings.TrimSpace(e.name.Value()), URL: strings.TrimSpace(e.address.Value())}
+func (e *websiteEditorState) draft() preferences.Website {
+	return preferences.Website{Name: strings.TrimSpace(e.name.Value()), URL: strings.TrimSpace(e.address.Value())}
 }
 
 func (m *Model) websiteEditorInput() *textinput.Model {
@@ -151,7 +152,7 @@ func (m *Model) websiteEditorAction(id string) tea.Cmd {
 		backend, request := m.backend, m.id
 		e.err, e.canceled = "", false
 		return func() tea.Msg {
-			var sites []app.Website
+			var sites []preferences.Website
 			var err error
 			if original.URL != "" {
 				sites, err = backend.UpdateWebsite(ctx, original, site)
@@ -179,7 +180,7 @@ func (m *Model) acceptWebsiteList(msg websiteListSavedMsg) tea.Cmd {
 			if saved, err := e.draft().Normalized(); err == nil {
 				index = slices.Index(msg.sites, saved)
 			}
-		} else if current := slices.IndexFunc(msg.sites, func(s app.Website) bool { return s.URL == e.original.URL }); current >= 0 {
+		} else if current := slices.IndexFunc(msg.sites, func(s preferences.Website) bool { return s.URL == e.original.URL }); current >= 0 {
 			index = current
 		}
 		m.setWebsites(msg.sites)

@@ -27,7 +27,7 @@ func TestLanguagePreferencePersistsAndPreservesOtherPreferences(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := other.LoadPreferences(t.Context())
+		p, err := other.ReadPreferences(t.Context())
 		if err != nil || p.Language != language || p.Network != network || !p.GuideDismissed {
 			t.Fatalf("preferences=%+v err=%v", p, err)
 		}
@@ -54,7 +54,7 @@ func TestLanguagePreferenceAcceptsLegacyFileAndPreservesDamagedFile(t *testing.T
 	a, _ := testApp(t)
 	path := filepath.Join(a.Home, "preferences.json")
 	write(t, path, []byte(`{"Network":{"method":"direct"},"HasRun":true}`))
-	p, err := a.LoadPreferences(t.Context())
+	p, err := a.ReadPreferences(t.Context())
 	if err != nil || p.Language != "" || !p.HasRun {
 		t.Fatalf("legacy=%+v err=%v", p, err)
 	}

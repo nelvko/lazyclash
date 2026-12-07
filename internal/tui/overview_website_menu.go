@@ -6,9 +6,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
@@ -67,7 +67,7 @@ func (m *Model) openWebsiteMenu(anchor layout.Region) {
 
 func (m *Model) dismissWebsiteMenu() {
 	m.menu.Dismiss()
-	m.overview.websiteMenu, m.hover = app.Website{}, ""
+	m.overview.websiteMenu, m.hover = preferences.Website{}, ""
 }
 
 func (m *Model) websiteMenuResult(result components.MenuResult) tea.Cmd {
@@ -110,12 +110,12 @@ func (m *Model) focusWebsiteAt(index int) {
 
 type websiteChangeMsg struct {
 	id    uint64
-	site  app.Website
-	sites []app.Website
+	site  preferences.Website
+	sites []preferences.Website
 	err   error
 }
 
-func (m *Model) removeWebsite(site app.Website) tea.Cmd {
+func (m *Model) removeWebsite(site preferences.Website) tea.Cmd {
 	ctx := m.newJob("website-remove")
 	backend, request := m.backend, m.id
 	return func() tea.Msg {
@@ -124,7 +124,7 @@ func (m *Model) removeWebsite(site app.Website) tea.Cmd {
 	}
 }
 
-func (m *Model) relocateWebsite(site, neighbor app.Website, after bool) tea.Cmd {
+func (m *Model) relocateWebsite(site, neighbor preferences.Website, after bool) tea.Cmd {
 	if site == neighbor || !m.websiteInteractionsAvailable() {
 		return nil
 	}
@@ -144,7 +144,7 @@ func (m *Model) acceptWebsiteChange(msg websiteChangeMsg) tea.Cmd {
 	}
 	m.abortLookup()
 	if msg.sites != nil {
-		index := slices.IndexFunc(msg.sites, func(s app.Website) bool { return s.URL == msg.site.URL })
+		index := slices.IndexFunc(msg.sites, func(s preferences.Website) bool { return s.URL == msg.site.URL })
 		if job == "website-remove" && index < 0 {
 			index = slices.Index(m.overview.websites, msg.site)
 		}

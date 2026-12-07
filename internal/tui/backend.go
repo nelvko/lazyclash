@@ -9,18 +9,19 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/netprobe"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 // Backend provides the use cases consumed by the terminal program.
 type Backend interface {
 	Snapshot(context.Context) (app.Snapshot, error)
 	LookupIPInfo(context.Context) (netprobe.IPInfo, error)
-	AddWebsite(context.Context, app.Website) ([]app.Website, error)
-	UpdateWebsite(context.Context, app.Website, app.Website) ([]app.Website, error)
-	RelocateWebsite(context.Context, app.Website, app.Website, bool) ([]app.Website, error)
-	RemoveWebsite(context.Context, app.Website) ([]app.Website, error)
-	TestWebsite(context.Context, app.Website) (netprobe.WebsiteResult, error)
-	ReadPreferences(context.Context) (app.Preferences, error)
+	AddWebsite(context.Context, preferences.Website) ([]preferences.Website, error)
+	UpdateWebsite(context.Context, preferences.Website, preferences.Website) ([]preferences.Website, error)
+	RelocateWebsite(context.Context, preferences.Website, preferences.Website, bool) ([]preferences.Website, error)
+	RemoveWebsite(context.Context, preferences.Website) ([]preferences.Website, error)
+	TestWebsite(context.Context, preferences.Website) (netprobe.WebsiteResult, error)
+	ReadPreferences(context.Context) (preferences.Values, error)
 	SaveNetworkPreferences(context.Context, download.Config) error
 	SaveSystemProxyBypass(context.Context, string, string) error
 	SaveLanguagePreference(context.Context, string) error

@@ -6,11 +6,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 type overviewWebsiteDragState struct {
-	source, neighbor app.Website
+	source, neighbor preferences.Website
 	after            bool
 	direction        string
 }
@@ -67,7 +67,7 @@ func (m *Model) overviewWebsiteDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 	}
 	d.direction = ""
 	to := m.overviewWebsiteIndex(hit.ID)
-	d.neighbor, d.after = app.Website{}, false
+	d.neighbor, d.after = preferences.Website{}, false
 	if to < 0 {
 		return true, nil
 	}
@@ -98,7 +98,7 @@ func (m *Model) websiteDragDirection(from, to int) string {
 func (m *Model) overviewWebsiteIndex(id string) int {
 	for _, prefix := range []string{overviewWebsiteDragPrefix, overviewWebsiteDropPrefix, "website.site."} {
 		if url, ok := strings.CutPrefix(id, prefix); ok {
-			return slices.IndexFunc(m.overview.websites, func(site app.Website) bool { return site.URL == url })
+			return slices.IndexFunc(m.overview.websites, func(site preferences.Website) bool { return site.URL == url })
 		}
 	}
 	return -1

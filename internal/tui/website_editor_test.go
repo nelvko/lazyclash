@@ -10,9 +10,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/app"
+
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 func finishWebsiteAction(t *testing.T, m Model, cmd tea.Cmd) Model {
@@ -35,10 +36,10 @@ func finishWebsiteAction(t *testing.T, m Model, cmd tea.Cmd) Model {
 func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		b := &fakeBackend{snapshot: settingsTestSnapshot()}
-		got := app.Website{Name: "Status", URL: "status.example"}
-		added := app.Website{Name: got.Name, URL: "https://status.example/"}
+		got := preferences.Website{Name: "Status", URL: "status.example"}
+		added := preferences.Website{Name: got.Name, URL: "https://status.example/"}
 		calls := 0
-		b.addWebsite = func(_ context.Context, site app.Website) ([]app.Website, error) {
+		b.addWebsite = func(_ context.Context, site preferences.Website) ([]preferences.Website, error) {
 			calls++
 			if site != got {
 				t.Fatalf("incorrect draft: %+v", site)
@@ -46,18 +47,18 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 			if calls == 1 {
 				return nil, errors.New("save failed")
 			}
-			return append(app.DefaultWebsites(), added), nil
+			return append(preferences.DefaultWebsites(), added), nil
 		}
 		m := ready(b)
 		directionCleanup(t, &m)
 		m.locale, m.width, m.height = i18n.New(language), 40, 16
-		m.beginWebsiteEdit(app.Website{})
+		m.beginWebsiteEdit(preferences.Website{})
 		m.layout()
 		m, _ = update(m, special(tea.KeyEscape))
 		if m.form != "" || m.focus != "website.add" || calls != 0 {
 			t.Fatal("canceling Add should return to the plus button")
 		}
-		m.beginWebsiteEdit(app.Website{})
+		m.beginWebsiteEdit(preferences.Website{})
 		m.layout()
 		if m.form != "website-editor" || m.focus != "websiteEditor.address" || m.inputCursor() == nil {
 			t.Fatalf("unexpected initial form focus %s/%s", m.form, m.focus)
@@ -78,7 +79,7 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 		m, cmd = click(m, findTarget(t, m, "websiteEditor.save"))
 		m = finishWebsiteAction(t, m, cmd)
 		if m.form != "website-editor" || !strings.Contains(ansi.Strip(m.screen), "save failed") ||
-			m.overview.websiteEditor.address.Value() != got.URL || m.overview.websiteEditor.name.Value() != got.Name || !slices.Equal(m.overview.websites, app.DefaultWebsites()) {
+			m.overview.websiteEditor.address.Value() != got.URL || m.overview.websiteEditor.name.Value() != got.Name || !slices.Equal(m.overview.websites, preferences.DefaultWebsites()) {
 			t.Fatal("failed save lost the draft or changed the website list")
 		}
 		m, cmd = click(m, findTarget(t, m, "websiteEditor.save"))
@@ -90,14 +91,14 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 }
 
 func TestWebsiteEditorCancelPrecedesSubmit(t *testing.T) {
-	site := app.DefaultWebsites()[0]
+	site := preferences.DefaultWebsites()[0]
 	for _, operation := range []string{"add", "edit"} {
 		t.Run(operation, func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
 			directionCleanup(t, &m)
 			m.width, m.height = 40, 16
 			if operation == "add" {
-				m.beginWebsiteEdit(app.Website{})
+				m.beginWebsiteEdit(preferences.Website{})
 			} else {
 				m.beginWebsiteEdit(site)
 			}
@@ -124,11 +125,13 @@ func TestWebsiteEditorCancelPrecedesSubmit(t *testing.T) {
 }
 
 func TestWebsiteEditorStaleSiteRestoresCurrentList(t *testing.T) {
-	initial := app.DefaultWebsites()
+	initial := preferences.DefaultWebsites()
 	current := initial[1:]
 	stale := diagnostic.New("diagnostic.website.missing", "website was removed")
 	b := &fakeBackend{snapshot: settingsTestSnapshot(),
-		updateWebsite: func(context.Context, app.Website, app.Website) ([]app.Website, error) { return current, stale },
+		updateWebsite: func(context.Context, preferences.Website, preferences.Website) ([]preferences.Website, error) {
+			return current, stale
+		},
 	}
 	m := ready(b)
 	m.locale = i18n.New(i18n.Chinese)
@@ -146,17 +149,17 @@ func TestWebsiteEditorStaleSiteRestoresCurrentList(t *testing.T) {
 }
 
 func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
-	initial := app.DefaultWebsites()
-	changed := app.Website{Name: "Work", URL: "https://work.example/"}
+	initial := preferences.DefaultWebsites()
+	changed := preferences.Website{Name: "Work", URL: "https://work.example/"}
 	b := &fakeBackend{snapshot: settingsTestSnapshot()}
 	calls := 0
-	b.updateWebsite = func(_ context.Context, original, replacement app.Website) ([]app.Website, error) {
+	b.updateWebsite = func(_ context.Context, original, replacement preferences.Website) ([]preferences.Website, error) {
 		calls++
-		if original != initial[1] || replacement != (app.Website{Name: changed.Name, URL: "Work.Example"}) {
+		if original != initial[1] || replacement != (preferences.Website{Name: changed.Name, URL: "Work.Example"}) {
 			t.Fatalf("incorrect update %+v -> %+v", original, replacement)
 		}
 		// Another session moved the website before this edit acquired the lock.
-		return []app.Website{initial[0], initial[2], changed}, nil
+		return []preferences.Website{initial[0], initial[2], changed}, nil
 	}
 	m := ready(b)
 	directionCleanup(t, &m)
@@ -190,21 +193,21 @@ func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
 func TestWebsiteEditorCancelsPendingSave(t *testing.T) {
 	for _, tc := range []struct{ edit, committed bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
 		committed := tc.committed
-		original := app.Website{}
+		original := preferences.Website{}
 		if tc.edit {
-			original = app.DefaultWebsites()[0]
+			original = preferences.DefaultWebsites()[0]
 		}
 		entered := make(chan struct{})
-		added := app.Website{Name: "New", URL: "https://status.example/"}
+		added := preferences.Website{Name: "New", URL: "https://status.example/"}
 		b := &fakeBackend{snapshot: settingsTestSnapshot()}
-		publish := func(ctx context.Context, site app.Website) ([]app.Website, error) {
+		publish := func(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
 			if site != added {
 				t.Errorf("incorrect draft: %+v", site)
 			}
 			close(entered)
 			<-ctx.Done()
 			if committed {
-				sites := app.DefaultWebsites()
+				sites := preferences.DefaultWebsites()
 				if tc.edit {
 					sites[0] = added
 					return sites, nil
@@ -214,7 +217,7 @@ func TestWebsiteEditorCancelsPendingSave(t *testing.T) {
 			return nil, ctx.Err()
 		}
 		b.addWebsite = publish
-		b.updateWebsite = func(ctx context.Context, before, after app.Website) ([]app.Website, error) {
+		b.updateWebsite = func(ctx context.Context, before, after preferences.Website) ([]preferences.Website, error) {
 			if before != original {
 				t.Errorf("submitted stale draft base %+v", before)
 			}

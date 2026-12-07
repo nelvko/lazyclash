@@ -4,7 +4,8 @@ import (
 	"cmp"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/nelvko/lazyclash/internal/app"
+
+	"github.com/nelvko/lazyclash/internal/preferences"
 )
 
 type startPageSavedMsg struct {
@@ -14,7 +15,7 @@ type startPageSavedMsg struct {
 }
 
 func (m *Model) changeStartPage(page string) tea.Cmd {
-	if !m.pageSelectionMenuAvailable("settings") || page == cmp.Or(m.startPage, app.StartPageOverview) {
+	if !m.pageSelectionMenuAvailable("settings") || page == cmp.Or(m.startPage, preferences.StartPageOverview) {
 		return nil
 	}
 	ctx := m.newJob("start-page", notificationOperation{Key: "settings.startPage", Context: m.tr("settings.startPage")})

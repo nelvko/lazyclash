@@ -11,6 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -233,7 +234,7 @@ func (m *Model) connectionRowLine(line, surface string, width int, focused bool)
 	if !focused {
 		return theme.Render(line, theme.Foreground, surface, false)
 	}
-	if m.effectiveTheme() == app.ThemeDark {
+	if m.effectiveTheme() == preferences.ThemeDark {
 		return theme.Render(line, theme.Focus, surface, false)
 	}
 	// Both layouts reserve the first cell for the focus marker.
