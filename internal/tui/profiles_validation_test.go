@@ -20,7 +20,7 @@ func TestImportRequiresNonblankSource(t *testing.T) {
 		m, _ = update(m, tea.PasteMsg{Content: "　 "})
 		m, _ = update(m, special(tea.KeyEnter))
 		if m.busy || m.profilesUI.urlError != "" || hasAction(m.targets, "profiles.add") ||
-			strings.Contains(ansi.Strip(m.screen), "[Import]") {
+			strings.Contains(strings.ReplaceAll(ansi.Strip(m.screen), " ", ""), "[Import]") {
 			t.Fatal("whitespace enabled submission or produced a validation error")
 		}
 		m.focus = "profiles.url.paste"
@@ -31,12 +31,69 @@ func TestImportRequiresNonblankSource(t *testing.T) {
 
 		m.activate("profiles.url")
 		m, _ = update(m, tea.PasteMsg{Content: "/tmp/profile.yaml"})
-		if !hasAction(m.targets, "profiles.add") || !strings.Contains(ansi.Strip(m.screen), "[Import]") {
+		if !hasAction(m.targets, "profiles.add") || !strings.Contains(strings.ReplaceAll(ansi.Strip(m.screen), " ", ""), "[Import]") {
 			t.Fatal("entering a path did not enable Import")
 		}
 		m, _ = click(m, findTarget(t, m, "profiles.url.clear"))
 		if hasAction(m.targets, "profiles.add") || !hasAction(m.targets, "profiles.create") {
 			t.Fatal("clearing the field did not leave only New available")
+		}
+	}
+}
+
+func TestImportToolbarKeepsItsPositionsAndCancels(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, width := range []int{24, 28, 48, 80, 100, 160} {
+			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
+				m := profileInteractionsModel(&fakeBackend{snapshot: app.Snapshot{Installed: true}}, width, 32)
+				m.locale = i18n.New(language)
+				const source = "/tmp/office.yaml"
+				m.profilesUI.url.SetValue(source)
+				m.layout()
+				add := findTarget(t, m, "profiles.add")
+				newButton := findTarget(t, m, "profiles.create")
+				paste := findTarget(t, m, "profiles.url.paste")
+				cancelSlot := paste
+				cancelSlot.ID, cancelSlot.tip = profileCancelImportID, tooltipBinding{} // Cancel has a text label.
+				m, cmd := click(m, add)
+				textAt := func(hit hitRegion) string {
+					line := strings.Split(m.screen, "\n")[hit.Y]
+					return ansi.Strip(ansi.Cut(line, hit.X, hit.X+hit.W))
+				}
+				if !strings.Contains(textAt(add), "⠋ "+m.tr("profiles.importing")) ||
+					!strings.Contains(textAt(newButton), m.tr("profiles.create")) {
+					t.Fatalf("busy labels moved: import %q, new %q", textAt(add), textAt(newButton))
+				}
+				cancel := findTarget(t, m, profileCancelImportID)
+				if cancel != cancelSlot || !strings.Contains(textAt(cancel), m.tr("profiles.create_cancel")) {
+					t.Fatalf("cancel did not replace paste in place: %+v, want %+v", cancel, cancelSlot)
+				}
+				for _, id := range []string{"profiles.add", "profiles.create", "profiles.url.paste", "profiles.url.clear"} {
+					if hasAction(m.targets, id) {
+						t.Fatalf("busy control %s is actionable", id)
+					}
+				}
+				job := m.id
+				m, _ = click(m, add)
+				m, _ = click(m, newButton)
+				m, _ = update(m, m.spinner.Tick())
+				if !strings.Contains(textAt(add), "⠙ "+m.tr("profiles.importing")) || m.id != job || m.opCtx.Err() != nil || m.form != "" {
+					t.Fatal("repeated clicks or the next spinner frame changed the running import")
+				}
+				if language == i18n.Chinese {
+					m, _ = click(m, cancel)
+				} else {
+					m, _ = update(m, special(tea.KeyEscape))
+				}
+				if m.opCtx.Err() != context.Canceled {
+					t.Fatal("import did not receive cancellation")
+				}
+				m = finishProfileJob(t, m, cmd)
+				if m.busy || m.profilesUI.url.Value() != source || findTarget(t, m, "profiles.url.paste") != paste ||
+					findTarget(t, m, "profiles.add") != add || findTarget(t, m, "profiles.create") != newButton {
+					t.Fatal("cancellation did not restore the draft and original toolbar")
+				}
+			})
 		}
 	}
 }

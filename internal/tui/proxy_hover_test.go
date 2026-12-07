@@ -97,8 +97,9 @@ func TestProxyHoverMatchesFullLayoutWithoutChangingSelection(t *testing.T) {
 		if m.screen != want.screen || !reflect.DeepEqual(m.targets, want.targets) {
 			t.Fatalf("hover %q diverged from a full layout", id)
 		}
-		if cmd != nil || m.focus != focus || m.scroll != scroll || m.snapshot.Groups[0].Now != selected || backend.selections != 0 {
-			t.Fatalf("hover %q changed selection, focus, scrolling or started a command", id)
+		wantDelay := id == "proxies.reference.0.0"
+		if (cmd != nil) != wantDelay || wantDelay && m.tooltip.pointer.ID != id || m.focus != focus || m.scroll != scroll || m.snapshot.Groups[0].Now != selected || backend.selections != 0 {
+			t.Fatalf("hover %q changed selection, focus, scrolling or scheduled unexpected work", id)
 		}
 		// Motion inside the same hit remains a no-op.
 		screen := m.screen
@@ -187,8 +188,8 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 
 			delay := findTarget(t, m, "proxies.delay.0.1")
 			m, cmd = update(m, tea.MouseMotionMsg{X: delay.X, Y: delay.Y})
-			if cmd != nil || m.tooltip.open != "" || m.hover != delay.ID {
-				t.Fatal("hovering the delay action should only highlight that action")
+			if cmd == nil || m.tooltip.open != "" || m.tooltip.pointer.ID != delay.ID || m.hover != delay.ID {
+				t.Fatal("hovering the delay icon should schedule its action description")
 			}
 			short := findTarget(t, m, "node.0.2")
 			shortAt := tea.MouseMotionMsg{X: short.X + 2, Y: short.Y + m.proxyCardPadding()}

@@ -70,7 +70,7 @@ func (a *App) publishProfileGeneration(ctx context.Context, old string, m manife
 			return err
 		}
 		if !maps.Equal(currentFiles, candidate.Before) {
-			return diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation; retry the operation")
+			return diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation")
 		}
 		change = planGeoTransition(m.GeoSources, candidate)
 		m.GeoSources = candidate.Sources
@@ -210,7 +210,7 @@ func (a *App) checkProfileProcess(ctx context.Context, expected service.Status) 
 		return err
 	}
 	if observed.Active != expected.Active || observed.State != expected.State || profileProcess(observed) != profileProcess(expected) {
-		return diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile; retry the operation")
+		return diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
 	}
 	return nil
 }

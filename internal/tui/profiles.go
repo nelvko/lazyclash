@@ -15,10 +15,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/store"
 )
 
 type profilesState struct {
+	runtimeConfig     runtimeConfigViewer
 	url               textinput.Model
 	drag              profileDragState
 	urlError          string
@@ -53,7 +53,7 @@ func profileDownloadControl(id string) bool {
 	case "profiles.url", "profiles.url.clear", "profiles.url.paste", "profiles.add", "profiles.create", "profiles.update-all":
 		return true
 	}
-	return strings.HasPrefix(id, "profiles.refresh.") || strings.HasPrefix(id, "profiles.update.")
+	return strings.HasPrefix(id, "profiles.validate.") || strings.HasPrefix(id, "profiles.refresh.") || strings.HasPrefix(id, "profiles.update.")
 }
 
 type profilePasteTimeoutMsg struct{ deadline time.Time }
@@ -208,7 +208,7 @@ func (m *Model) beginProfileURLImport() tea.Cmd {
 	m.profilesUI.url.Blur()
 	m.profilesUI.importing = true
 	m.focus = "profiles.add"
-	return m.beginProfileImport(app.ProfileDraft{Address: source}, "profile.add", m.tr("profiles.fetching"))
+	return m.beginProfileImport(app.ProfileDraft{Address: source}, "profile.add")
 }
 
 func validateProfileSource(source string) error {
@@ -251,6 +251,9 @@ func (m *Model) focusProfileControl(id string) {
 func (m *Model) reconcileProfiles() {
 	m.reconcileProfileValidation()
 	if m.page == "profiles" && m.form == "" {
+		if m.focus == profileCancelImportID && !m.importingProfile() {
+			m.focus = "profiles.url.paste"
+		}
 		if m.profilesNeedCore() && profileDownloadControl(m.focus) {
 			m.focus, m.profilesUI.editing = m.profileInstallFocus(), false
 			m.profilesUI.url.Blur()
@@ -262,7 +265,7 @@ func (m *Model) reconcileProfiles() {
 		m.profileCreateSetField(profileCreateName)
 	}
 	if m.profilesUI.importSource() == "" {
-		if m.page == "profiles" && m.focus == "profiles.add" {
+		if m.page == "profiles" && m.focus == "profiles.add" && !m.importingProfile() {
 			m.focus = "profiles.create"
 		}
 	}
@@ -312,13 +315,18 @@ func (m *Model) profileCardClick(id string) (bool, tea.Cmd) {
 // not recreate schema or active-profile validation.
 func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	index, card := profileActionIndex(id, "profile.", len(m.profiles()))
-	if !card && !strings.HasPrefix(id, "profiles.") &&
-		!strings.HasPrefix(id, "profile.overrides.") && !strings.HasPrefix(id, "profile.delete.") {
+	if !card && !strings.HasPrefix(id, "profiles.") && !strings.HasPrefix(id, "profile.delete.") {
 		return false, nil
 	}
 	if id == "profiles.install" {
 		if m.page == "profiles" && m.profilesNeedCore() && !m.quitting {
 			m.navigate("overview")
+		}
+		return true, nil
+	}
+	if id == profileCancelImportID {
+		if m.importingProfile() && !m.quitting {
+			m.cancelTask(false)
 		}
 		return true, nil
 	}
@@ -351,6 +359,11 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	switch id {
 	case "profiles.create":
 		return true, m.openProfileCreate()
+	case "profiles.runtime":
+		if m.page == "profiles" && m.snapshot.ConfigReady {
+			return true, m.openRuntimeConfig()
+		}
+		return true, nil
 	case "profiles.update-all":
 		if len(m.profiles()) == 0 {
 			return true, nil
@@ -374,8 +387,7 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	}
 	profiles := m.profiles()
 	for _, action := range []struct{ prefix, operation string }{
-		{"profiles.apply.", "apply"}, {"profiles.refresh.", "refresh"}, {"profiles.update.", "refresh"},
-		{"profiles.overrides.", "overrides"}, {"profile.overrides.", "overrides"},
+		{"profiles.validate.", "validate"}, {"profiles.apply.", "apply"}, {"profiles.refresh.", "refresh"}, {"profiles.update.", "refresh"},
 		{"profiles.delete.", "delete"}, {"profile.delete.", "delete"},
 	} {
 		i, ok := profileActionIndex(id, action.prefix, len(profiles))
@@ -384,15 +396,16 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		}
 		name := profiles[i]
 		switch action.operation {
+		case "validate":
+			return true, m.beginProfileValidation(name)
 		case "apply":
 			return true, m.applyProfile(name)
 		case "refresh":
 			return true, m.begin(m.tr("profiles.updating"), m.tr("feedback.refreshed", m.profileFeedbackName(name)), func(ctx context.Context) error { return m.backend.Refresh(ctx, name) },
 				m.profileNotification("refresh", m.tr("profiles.update"), name))
-		case "overrides":
-			return true, m.openProfileEdit("profile-overrides", name)
 		case "delete":
-			return true, m.openProfileEdit("profile-delete", name)
+			m.openProfileDelete(name)
+			return true, nil
 		}
 	}
 	return true, nil
@@ -415,23 +428,6 @@ func (m *Model) profileNotification(operation, label, name string) notificationO
 	}
 }
 
-func (m *Model) openProfileEdit(form, name string) tea.Cmd {
-	m.form, m.name = form, name
-	m.failure = ""
-	m.input.Reset()
-	m.paths.reset()
-	m.input.EchoMode = textinput.EchoNormal
-	m.input.Placeholder = ""
-	if form == "profile-overrides" {
-		m.input.Placeholder = m.tr("profiles.overrides_path")
-	}
-	if form == "profile-delete" {
-		m.prepareProfileDelete()
-		return nil
-	}
-	return m.focusFormInput(formInputID)
-}
-
 func (m *Model) closeProfileForm() {
 	m.form, m.name = "", ""
 	m.profilesUI.deleteFocus, m.profilesUI.deleteReplacement, m.profilesUI.deleteCurrent = "", "", false
@@ -445,21 +441,10 @@ func (m *Model) profileDeleteSetFocus(id string) tea.Cmd {
 	return nil
 }
 
-func readProfileOverrides(path string) ([]byte, error) {
-	if !filepath.IsAbs(path) {
-		return nil, diagnostic.New("diagnostic.overrides_absolute", "overrides input must be an absolute file path")
-	}
-	raw, err := store.Read(path)
-	if err != nil {
-		return nil, diagnostic.New("diagnostic.overrides_read", "cannot read overrides; use a regular file of at most 8 MiB")
-	}
-	if len(raw) > 8<<20 {
-		return nil, diagnostic.New("diagnostic.overrides_size", "overrides input exceeds 8 MiB")
-	}
-	return raw, nil
-}
-
 func (m *Model) renderProfileForm(base string) (string, []hitRegion) {
+	if m.form == "runtime-config" {
+		return m.renderRuntimeConfig(base)
+	}
 	if m.form == "editor-preference" {
 		return m.renderEditorPreference(base)
 	}
@@ -477,10 +462,6 @@ func (m *Model) renderProfileForm(base string) (string, []hitRegion) {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	title, label, hint := m.tr("profiles.add_subscription"), m.tr("profiles.source_label"), m.tr("profiles.source_hint")
-	if m.form == "profile-overrides" {
-		title, label = m.tr("profiles.overrides_title", clean(m.profileInfo(m.name).Name)), m.tr("profiles.overrides_path")
-		hint = m.tr("profiles.overrides_hint")
-	}
 	inner := boxW - 2*modalPaddingX
 	surface := m.newModalSurface(boxW, boxH)
 	put := func(row int, value string) { surface.put(modalPaddingX, row, cellCrop(value, inner)) }

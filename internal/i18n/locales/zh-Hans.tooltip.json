@@ -1,4 +1,17 @@
 {
+  "tooltip.updateProfiles": "更新全部订阅",
+  "tooltip.refreshProfile": "从来源重新读取此订阅",
+  "tooltip.pasteProfile": "粘贴订阅链接或文件路径",
+  "tooltip.profileMenu": "打开订阅操作菜单",
+  "tooltip.testSite": "测试网站延迟",
+  "tooltip.testNode": "测试节点延迟",
+  "tooltip.openGroup": "打开引用的代理组",
+  "tooltip.refreshIP": "刷新公网 IP 信息",
+  "tooltip.closeDetail": "关闭详情",
+  "tooltip.dismissNotice": "关闭这条通知",
+  "tooltip.noticeDetails": "查看通知详情",
+  "tooltip.cancelTask": "取消当前任务",
+  "tooltip.latestLogs": "跳到最新日志",
   "tooltip.shortcut": "? 说明",
   "tooltip.editShortcut": "F1 说明",
   "tooltip.dismiss": "Esc 关闭说明"

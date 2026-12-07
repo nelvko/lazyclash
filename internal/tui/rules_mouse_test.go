@@ -157,7 +157,8 @@ func TestRulesMouseHoverMatchesFreshLayout(t *testing.T) {
 					if m.screen != want.screen || !reflect.DeepEqual(m.targets, want.targets) {
 						t.Fatalf("hover %q differs from fresh layout", id)
 					}
-					if cmd != nil || m.focus != focus || m.rules.selected != selected || m.rules.generation != generation || m.scroll != scroll || m.rules.expanded != "" {
+					wantDelay := id == "rules.case"
+					if (cmd != nil) != wantDelay || wantDelay && m.tooltip.pointer.ID != id || m.focus != focus || m.rules.selected != selected || m.rules.generation != generation || m.scroll != scroll || m.rules.expanded != "" {
 						t.Fatalf("hover %q changed focus, selection, request or viewport", id)
 					}
 					screen := m.screen

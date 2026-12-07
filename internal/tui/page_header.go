@@ -7,6 +7,7 @@ import (
 )
 
 const profileUpdateAllIcon = "↻"
+const profileRuntimeIcon = "▤"
 
 type headerAction struct {
 	id, label, compact string
@@ -75,8 +76,11 @@ func (m *Model) pageHeader() pageHeader {
 		}
 		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providerProxies)})
 	case "profiles":
+		if m.snapshot.ConfigReady {
+			h.actions = append(h.actions, headerAction{"profiles.runtime", tr("profiles.view_runtime"), profileRuntimeIcon, !m.quitting})
+		}
 		if hasSavedProfiles(m.snapshot.Profiles) && !m.profilesNeedCore() {
-			h.actions = []headerAction{{"profiles.update-all", profileUpdateAllIcon, profileUpdateAllIcon, true}}
+			h.actions = append(h.actions, headerAction{"profiles.update-all", tr("tooltip.updateProfiles"), profileUpdateAllIcon, true})
 		}
 	case "connections":
 		h.summary, h.compactSummary = m.connectionTotals(false), m.connectionTotals(true)
@@ -123,7 +127,8 @@ func renderHeaderButton(o dashboardOptions, action headerAction, label string) s
 	options := dashboardButtonOptions(action.id, o, false, bg)
 	options.Disabled = !action.enabled || o.Busy
 	switch action.id {
-	case "profiles.update-all":
+	case "profiles.runtime", "profiles.update-all":
+		label = action.compact
 		options.Kind = buttonText
 		options.Bold = true
 		options.Width = 3
@@ -131,6 +136,14 @@ func renderHeaderButton(o dashboardOptions, action headerAction, label string) s
 		options.Kind = buttonDanger
 	}
 	return renderButton(label, options)
+}
+
+func (action headerAction) target(x, y, width int, compact bool) hitRegion {
+	hit := hitRegion{ID: action.id, X: x, Y: y, W: width, H: 1}
+	if compact || action.id == "profiles.runtime" || action.id == "profiles.update-all" {
+		hit.tip = tooltipBinding{owner: hit.ID, text: action.label, onFocus: true}
+	}
+	return hit
 }
 
 // On small terminals actions get their own header row. They remain outside the
@@ -147,7 +160,9 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 	right := g.headerX + g.headerWidth
 	available := max(0, right-left)
 	squeeze := false
+	compactLabels := false
 	buttons := func(compact bool) ([]string, int) {
+		compactLabels = compact
 		var values []string
 		total := 0
 		for _, action := range h.actions {
@@ -187,7 +202,7 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 	for i, action := range h.actions {
 		w := ansi.StringWidth(values[i])
 		if action.enabled && !o.Busy {
-			hits = append(hits, hitRegion{ID: action.id, X: x, Y: y, W: w, H: 1})
+			hits = append(hits, action.target(x, y, w, compactLabels))
 		}
 		x += w
 	}
@@ -212,7 +227,9 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 // between the two groups. Smaller terminals use a dedicated header row.
 func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, modes dashboardBlock) (string, int, int, []hitRegion) {
 	h := o.Header
+	compactLabels := false
 	renderActions := func(compact bool) []string {
+		compactLabels = compact
 		var values []string
 		for _, action := range h.actions {
 			label := action.label
@@ -251,7 +268,7 @@ func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, mode
 	for i, action := range h.actions {
 		w := ansi.StringWidth(actions[i])
 		if action.enabled && !o.Busy {
-			hits = append(hits, hitRegion{ID: action.id, X: x, Y: y, W: w, H: 1})
+			hits = append(hits, action.target(x, y, w, compactLabels))
 		}
 		x += w
 	}

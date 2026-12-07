@@ -58,6 +58,50 @@ func TestProfileCardsKeepBoundedMetadataAndAlignedStatus(t *testing.T) {
 	}
 }
 
+func TestFailedProfileCardWrapsReasonAndKeepsRetryInsideItsRow(t *testing.T) {
+	for _, language := range []string{i18n.English, i18n.Chinese} {
+		for _, width := range []int{22, 106} {
+			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
+				m := profilesPreview(false)
+				m.locale = i18n.New(language)
+				info := snapshotProfileDetails(&m.snapshot, "Home")
+				info.Validated = false
+				info.ValidationFailure = configuration.ValidationFailure{Code: "diagnostic.config.ruleOutbound", Entry: 2}
+				layout := m.layoutProfiles(width)
+				body := m.paintProfiles(layout, 0, layout.total)
+				card := layout.card(1)
+				var reason string
+				for _, line := range body.lines[card.Y+layout.cardHeight : card.Y+card.H] {
+					segment := ansi.Cut(ansi.Strip(line), card.X, card.X+card.W)
+					reason += strings.Join(strings.Fields(segment), "")
+				}
+				want := strings.Join(strings.Fields(m.tr(info.ValidationFailure.Code, 2)), "")
+				if reason != want {
+					t.Fatalf("card lost part of the reason: got %q, want %q", reason, want)
+				}
+				next := layout.card(2)
+				if next.Y <= card.Y+card.H {
+					t.Fatalf("next row overlaps error details: card %+v, next %+v", card, next)
+				}
+				for _, targets := range [][]hitRegion{body.targets, m.profilesTargets(width)} {
+					found := false
+					for _, target := range targets {
+						if target.ID == "profiles.validate.1" {
+							found = target.X >= card.X && target.X+target.W <= card.X+card.W && target.Y == card.Y+m.profileCardTopPadding()
+						}
+						if target.ID == "profiles.refresh.1" {
+							t.Fatal("failed card still offers a source refresh in the retry slot")
+						}
+					}
+					if !found {
+						t.Fatalf("retry target missing from failed card %+v", card)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestProfileCardActionIconsKeepIndependentHoverAndFocus(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {

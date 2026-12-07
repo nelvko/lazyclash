@@ -331,7 +331,13 @@ def run_suite(args, parser, preview):
             assert not library().get("profiles"), "editing a URL unexpectedly saved a profile"
             terminal.key(b"\r")
             wait_until(terminal, lambda: revision() == hashlib.sha256(payload[0]).hexdigest(), "automatic subscription was not persisted")
-            terminal.wait("Takes effect at the next core start")
+            terminal.wait("Takes effect")
+            screen = terminal.screen.text()
+            x, y = terminal.screen.require_text("Takes effect")
+            detail = " ".join("".join(row[x:]).strip() for row in terminal.screen.cells[y:y + 2])
+            assert "Takes effect at the next core start" in detail, screen
+            assert "Imported and selected" in screen and screen.count("×") == 1, screen
+            preview.capture(terminal, output, "profiles-first-import-result", args)
             dismiss_notifications(terminal)
             primary_id[0] = profile_id("pty-airport")
             assert primary_id[0] and library()["profiles"][primary_id[0]]["name_source"] == "provider"
@@ -407,8 +413,7 @@ def run_suite(args, parser, preview):
             terminal.key(b"\t")
             terminal.wait("›[Cancel]")
             terminal.key(b"\t")
-            terminal.wait("› Import overrides…")
-            terminal.key(b"\t")  # Deactivate
+            terminal.wait("› Deactivate")
             terminal.key(b"\t")
             terminal.wait("›[Save]")
             terminal.click_text("[Save]")
@@ -445,7 +450,7 @@ def run_suite(args, parser, preview):
             mouse_text(terminal, "Settings…")
             terminal.wait("Profile settings")
             assert_settings_usage(terminal, "6.0 GiB / 10.0 GiB", cutoff_date)
-            terminal.wait(memo)
+            terminal.wait("│ " + memo)
             # A malformed replacement must preserve both the record and the draft.
             prior = primary_profile()
             new_memo = "Changed together"
@@ -479,7 +484,7 @@ def run_suite(args, parser, preview):
             mouse_text(terminal, "My Airport", button=2)
             mouse_text(terminal, "Settings…")
             terminal.wait("Profile settings")
-            terminal.settle()
+            terminal.wait("│ My Airport")
             (output / "profiles-settings-60x20.txt").write_text(terminal.screen.text())
             terminal.key(b"\x1b")
             terminal.wait_absent("Profile settings")
@@ -542,7 +547,7 @@ def run_suite(args, parser, preview):
             terminal.wait("› pty-local")
             terminal.key(b"\r")
             wait_until(terminal, lambda: profile_id("pty-local") is not None, "new local profile was not persisted")
-            terminal.wait_absent("Creating profile")
+            terminal.wait_absent("Importing")
             terminal.wait_absent("nested folder")
             terminal.header_icon(smoke.PROFILE_UPDATE_ICON)
             local_id = profile_id("pty-local")
@@ -607,13 +612,13 @@ def run_suite(args, parser, preview):
             before = len(requests)
             terminal.key(b"\r")
             wait_until(terminal, remote_started.is_set, "New profile did not start its remote download")
-            terminal.wait("Creating profile")
+            terminal.wait("Importing")
             terminal.key(b"\r\t\r")
             paste(terminal, "busy-input-must-not-edit")
             assert len(library()["profiles"]) == 2, "busy creation published a partial profile"
             remote_release.set()
             wait_until(terminal, lambda: profile_id(remote_name) is not None, "named remote profile was not created")
-            terminal.wait_absent("Creating profile")
+            terminal.wait_absent("Importing")
             terminal.wait_absent("User-Agent")
             remote_id = profile_id(remote_name)
             remote_record = library()["profiles"][remote_id]
@@ -669,13 +674,12 @@ def run_suite(args, parser, preview):
             terminal.wait("Enter Import")
             terminal.key(b"\r")
             wait_until(terminal, lambda: profile_id("My Airport (1)") is not None, "duplicate automatic name was not disambiguated")
-            terminal.wait_absent("Fetching and validating")
             duplicate_id = profile_id("My Airport (1)")
             assert duplicate_id != primary_id[0], "duplicate import reused the existing profile ID"
             assert requests[before:] == ["/replacement"], "duplicate import did not fetch its intended source once"
-            # A saved record precedes the TUI receiving the action result.
-            # Wait for the new card before clicking the header.
-            terminal.wait("My Airport (1)")
+            # The card appears while validation still owns the header controls.
+            terminal.wait("Imported “My Airport (1)”")
+            dismiss_notifications(terminal)
             for _ in range(2):
                 before = len(requests)
                 before_remote = len(remote_agents)
@@ -798,6 +802,9 @@ def run_activation_suite(binary, output, preview, args):
         cleanup.callback(terminal.cleanup)
         cleanup.callback(source.release.set)
         terminal.wait("No saved profiles")
+        terminal.wait("⎘")
+        paste_row = terminal.screen.require_text("⎘")[1]
+        new_position = terminal.screen.require_text("New")
 
         def import_from_page(name):
             terminal.click_text("Subscription URL or local file path")
@@ -818,34 +825,106 @@ def run_activation_suite(binary, output, preview, args):
             terminal.wait(f"Selected subscription “{name}”")
             assert_still_stopped(instance, saved(name)[0])
 
-        # Hold the first core validation while its card and notifications appear.
+        def single_notice(text):
+            terminal.wait(text)
+            terminal.settle()
+            screen = terminal.screen.text()
+            assert screen.count("×") == 1, "expected one import notification\n" + screen
+
+        def clear_failed_import(name):
+            dismiss_notifications(terminal)
+            terminal.click_text(name + ".yaml")
+            terminal.key(b"\x01\x0b")
+            terminal.wait("Subscription URL or local file path")
+
+        def import_in_progress(validating=False):
+            terminal.wait("Importing")
+            assert terminal.screen.require_text("New") == new_position
+            terminal.screen.require_text("Cancel", first_row=paste_row, last_row=paste_row + 1)
+            assert terminal.screen.find_text("⎘") is None
+            if validating:
+                terminal.wait("Validating configuration")
+            # A regular slow job would publish a progress toast after 500 ms.
+            deadline = time.monotonic() + 0.8
+            while time.monotonic() < deadline:
+                terminal.read(0.05)
+                if not terminal.screen.synchronized and terminal.screen.state == "text":
+                    assert "×" not in terminal.screen.text(), "import published a progress notification"
+
+        source.held = "/Missing.yaml"
+        import_from_page("Missing")
+        wait_until(terminal, source.entered.is_set, "download did not start")
+        import_in_progress()
+        terminal.wait("No saved profiles")
+        preview.capture(terminal, output, "profiles-import-download-120x32", args)
+        source.release.set()
+        single_notice("download failed (HTTP 503)")
+        clear_failed_import("Missing")
+
+        for name, body, notice in (
+            ("Homepage", b"<!doctype html><title>Home</title>", "web page"),
+            ("Empty", b" \n", "empty content"),
+            ("Expired", b"subscription expired", "recognized as a subscription"),
+            ("Error", b'{"message":"subscription expired"}', "recognized as a subscription"),
+        ):
+            source.content[f"/{name}.yaml"] = body
+            import_from_page(name)
+            single_notice(notice)
+            assert_saved_cards(terminal, 0)
+            clear_failed_import(name)
+
+        source.entered.clear()
+        source.release.clear()
         source.held = "/db-Office"
         import_from_page("Office")
         wait_until(terminal, source.entered.is_set, "first subscription did not start GeoSite validation")
-        terminal.wait("Activating “Office”")
-        terminal.wait("Saved subscription “Office”")
-        terminal.wait("Engine validation pending")
+        import_in_progress(validating=True)
         assert not saved("Office")[1]["validated"]
         preview.capture(terminal, output, "profiles-saved-activating-120x32", args)
         source.release.set()  # No database yet: the core rejects the candidate.
-        terminal.wait("Use to retry")
+        single_notice("Saved “Office”. Validation failed")
+        terminal.wait("Retry")
+        preview.capture(terminal, output, "profiles-import-failure-notice-120x32", args)
         assert not json.loads(subprocess.check_output(instance.product("status", "--json")))["Applied"]
+        dismiss_notifications(terminal)
+        terminal.wait("Validation failed")
+        terminal.wait("could not load the GeoSite database")
         preview.capture(terminal, output, "profiles-activation-failed-120x32", args)
         source.content["/db-Office"] = geosite("office.fixture.invalid")
         use("Office")
         assert source.requests.count("/Office.yaml") == 1, "retry downloaded the saved subscription again"
 
-        source.content["/db-Travel"] = geosite("travel.fixture.invalid")
+        dismiss_notifications(terminal)
+        source.held = "/db-Travel"
+        source.entered.clear()
+        source.release.clear()
         import_from_page("Travel")
-        terminal.wait("Saved subscription “Travel”")
-        assert not saved("Travel")[1]["validated"] and "/db-Travel" not in source.requests
+        wait_until(terminal, source.entered.is_set, "additional subscription did not start validation")
+        import_in_progress(validating=True)
+        source.release.set()
+        single_notice("Saved “Travel”. Validation failed")
+        terminal.wait("Retry")
+        assert saved("Travel")[1]["validation_failure"]["code"] == "diagnostic.config.validationGeoSite"
+        assert_still_stopped(instance, saved("Office")[0])
+        preview.capture(terminal, output, "profiles-retry-snapshot-120x32", args)
+        terminal.resize(48, 24)
+        terminal.wait("GeoSite")
+        preview.capture(terminal, output, "profiles-retry-snapshot-48x24", args)
+        terminal.resize(120, 32)
+        terminal.wait("could not load the GeoSite database")
+        source.content["/db-Travel"] = geosite("travel.fixture.invalid")
+        del source.content["/Travel.yaml"]
+        terminal.click_text("Retry")
+        terminal.wait("Validated subscription “Travel”")
+        assert saved("Travel")[1]["validated"] and "validation_failure" not in saved("Travel")[1]
+        assert source.requests.count("/Travel.yaml") == 1
         assert_still_stopped(instance, saved("Office")[0])
         preview.capture(terminal, output, "profiles-saved-inactive-120x32", args)
         use("Travel")
-        assert "/db-Travel" in source.requests and saved("Travel")[1]["validated"]
+        assert source.requests.count("/Travel.yaml") == 1 and saved("Travel")[1]["validated"]
         preview.capture(terminal, output, "profiles-manual-selection-120x32", args)
         terminal.exit()
-    print("PASS first subscription saved before activation, retained after failure, manual retry and later selection")
+    print("PASS first subscription activation, failed snapshot retry without downloading, and later manual selection")
 
 
 def run_drag_suite(binary, output, preview, args):

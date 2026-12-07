@@ -56,6 +56,10 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 		}
 		return textinput.Model{}, "", false
 	}
+	if m.form == "runtime-config" {
+		input := m.profilesUI.runtimeConfig.input
+		return input, runtimeSearchID, input.Focused()
+	}
 	if m.form != "" {
 		if m.profileFieldsForm() {
 			if input := m.profileCreateActive(); input != nil && input.Focused() {

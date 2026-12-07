@@ -55,6 +55,7 @@ func (a *App) commitProfileEdit(ctx context.Context, lib configuration.Library, 
 	}
 	next := lib.Profiles[id]
 	next.Validated = target != ""
+	next.ValidationFailure = configuration.ValidationFailure{}
 	lib.Profiles[id] = next
 	if !selected || (m.Build != nil && m.Build.fingerprint() == recipe.fingerprint()) {
 		return a.library().Save(lib, old)

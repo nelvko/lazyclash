@@ -89,11 +89,10 @@ func TestImportCompletionUsesSelectedMatchAndRejectsClosedResults(t *testing.T) 
 	}
 }
 
-func TestRelativePathImportAndOverrideResolveBeforeCallingBackend(t *testing.T) {
+func TestRelativePathImportResolvesBeforeCallingBackend(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "config.yaml")
-	raw := []byte("set: {}\n")
-	if err := os.WriteFile(file, raw, 0600); err != nil {
+	if err := os.WriteFile(file, []byte("rules: ['MATCH,DIRECT']\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	working, err := os.Getwd()
@@ -104,20 +103,13 @@ func TestRelativePathImportAndOverrideResolveBeforeCallingBackend(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	imports, overrides := 0, 0
+	imports := 0
 	m := ready(&fakeBackend{
-		snapshot: app.Snapshot{Installed: true, Profiles: []string{"default", "work"}, ProfileDetails: profileFixtures("default", "work")},
+		snapshot: app.Snapshot{Installed: true},
 		add: func(_ context.Context, _, path string) error {
 			imports++
 			if path != file {
 				t.Fatal("backend received an unresolved local path", path)
-			}
-			return nil
-		},
-		setOverrides: func(_ context.Context, id string, received []byte) error {
-			overrides++
-			if id != "work" || string(received) != string(raw) {
-				t.Fatal("relative override changed its target or content")
 			}
 			return nil
 		},
@@ -126,11 +118,7 @@ func TestRelativePathImportAndOverrideResolveBeforeCallingBackend(t *testing.T) 
 	m.input.SetValue(relative)
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
-	m.openProfileEdit("profile-overrides", "work")
-	m.input.SetValue(relative)
-	m, cmd = update(m, special(tea.KeyEnter))
-	m = finishProfileJob(t, m, cmd)
-	if imports != 1 || overrides != 1 || m.failure != "" {
+	if imports != 1 || m.failure != "" {
 		t.Fatal("relative paths were not accepted", m.failure)
 	}
 }

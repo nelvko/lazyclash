@@ -586,7 +586,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 					progress(file)
 				}
 				if scenario == "publish-fail" {
-					geo.Diagnostic = diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile; retry the operation")
+					geo.Diagnostic = diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
 					geo.Warning = geo.Diagnostic.Error()
 				}
 			}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -53,15 +54,19 @@ func TestRemoteProfileImportAndRefreshStoreDecodedYAML(t *testing.T) {
 	checkSnapshot(updated)
 }
 
-func TestRemoteProfileRefreshRejectsNodeLinksWithoutChangingSavedProfile(t *testing.T) {
+func TestRemoteProfileReportsSourceFailuresBeforeSaving(t *testing.T) {
 	a, _ := installedApp(t)
 	const source = "https://subscription.example.invalid/remote?token=private-subscription-token"
 	const validYAML = "rules: ['MATCH,DIRECT']\n"
 	const links = "trojan://private-node-password@node.example.invalid:443#private-node-label\n" +
 		"vless://a75e51ab-f41c-4073-8ae8-b246573f2d91@node.example.invalid:443#example-node\n"
 	body := validYAML
+	status := http.StatusOK
 	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
-		return proxyTestResponse(r, body), nil
+		resp := proxyTestResponse(r, body)
+		resp.StatusCode = status
+		resp.Header.Set("Content-Type", "text/html; charset=utf-8")
+		return resp, nil
 	})}
 	ctx := t.Context()
 	if err := a.AddSubscription(ctx, "work", source); err != nil {
@@ -71,16 +76,33 @@ func TestRemoteProfileRefreshRejectsNodeLinksWithoutChangingSavedProfile(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, response := range []string{links, base64.StdEncoding.EncodeToString([]byte(links))} {
-		body = response
-		err := a.Refresh(ctx, "work")
-		var message *diagnostic.Error
-		if !errors.As(err, &message) || message.Code != "diagnostic.config.nodeLinks" {
-			t.Fatal("expected the node-link subscription diagnostic")
-		}
-		for _, secret := range []string{"private-subscription-token", "private-node-password", "private-node-label", "node.example.invalid", response} {
-			if strings.Contains(err.Error(), secret) {
-				t.Fatal("node-link diagnostic exposed the subscription URL or content")
+	a.Validate = func(context.Context, string, string, string) error {
+		t.Fatal("rejected source reached core validation")
+		return nil
+	}
+	for _, tc := range []struct {
+		status     int
+		body, code string
+	}{
+		{200, links, "diagnostic.config.nodeLinks"},
+		{200, base64.StdEncoding.EncodeToString([]byte(links)), "diagnostic.config.nodeLinks"},
+		{200, "<main>private-login-page</main>", "diagnostic.source.webPage"},
+		{200, "", "diagnostic.source.emptyResponse"},
+		{200, "private subscription expired", "diagnostic.source.unrecognized"},
+		{200, `{"error":"private subscription expired"}`, "diagnostic.source.unrecognized"},
+		{403, "", "diagnostic.source.http"},
+		{404, `{"error":"private subscription expired"}`, "diagnostic.source.http"},
+	} {
+		status, body = tc.status, tc.body
+		for _, err := range []error{a.AddSubscription(ctx, "new", source), a.Refresh(ctx, "work")} {
+			var message *diagnostic.Error
+			if !errors.As(err, &message) || message.Code != tc.code {
+				t.Fatalf("expected the %s diagnostic, got %v", tc.code, err)
+			}
+			for _, secret := range []string{"private-subscription-token", "private-node-password", "private-node-label", "node.example.invalid", "private-login-page", body} {
+				if secret != "" && strings.Contains(err.Error(), secret) {
+					t.Fatal("diagnostic exposed the subscription URL or content")
+				}
 			}
 		}
 		_, after, err := a.library().Load()

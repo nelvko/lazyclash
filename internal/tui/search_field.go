@@ -96,15 +96,16 @@ func (m *Model) searchMatchingButtons(prefix string, caseSensitive, wholeWord, r
 	var b dashboardBlock
 	line := ""
 	for _, item := range []struct {
-		id, label string
-		selected  bool
-	}{{prefix + ".case", "Aa", caseSensitive}, {prefix + ".word", "ab", wholeWord}, {prefix + ".regex", ".*", regular}} {
+		id, label, help string
+		selected        bool
+	}{{prefix + ".case", "Aa", "rules.filter_case", caseSensitive}, {prefix + ".word", "ab", "rules.filter_word", wholeWord}, {prefix + ".regex", ".*", "rules.filter_regex", regular}} {
 		o := m.searchControlOptions(item.id)
 		o.Disabled = m.busy || m.quitting
 		o.Selected = item.selected
 		value := renderSearchToggle(item.label, o)
 		if !o.Disabled {
-			b.targets = append(b.targets, hitRegion{ID: item.id, X: ansi.StringWidth(line), W: ansi.StringWidth(value), H: 1})
+			hit := hitRegion{ID: item.id, X: ansi.StringWidth(line), W: ansi.StringWidth(value), H: 1}
+			b.targets = append(b.targets, hit.iconHelp(item.help))
 		}
 		line += value
 	}

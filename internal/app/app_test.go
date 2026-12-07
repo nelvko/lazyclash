@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -307,22 +308,27 @@ func TestInstallRecoveryPreservesNewUserFiles(t *testing.T) {
 	}
 }
 
-func TestAdditionalHTTPSubscriptionDefersCoreValidationUntilSelection(t *testing.T) {
+func TestAdditionalHTTPSubscriptionValidatesAndRetriesItsSavedSnapshot(t *testing.T) {
 	a, s := installedApp(t)
 	addFixtureProfile(t, a, "current")
 	before := read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))
 	valid := []byte("proxies: []\nproxy-groups: []\nrules: ['MATCH,DIRECT']\n")
 	var fixture atomic.Value
 	fixture.Store(valid)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(fixture.Load().([]byte)) }))
+	var downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		downloads.Add(1)
+		_, _ = w.Write(fixture.Load().([]byte))
+	}))
 	defer server.Close()
 	// Exercise a real local HTTP fixture rather than the readiness transport.
 	a.HTTP = nil
 	validations := 0
+	reject := true
 	a.Validate = func(ctx context.Context, bin, config, data string) error {
 		validations++
-		if strings.Contains(string(read(t, config)), "reject-engine") {
-			return errors.New("engine rejected configuration")
+		if reject && strings.Contains(string(read(t, config)), "reject-engine") {
+			return diagnostic.New("diagnostic.config.validationRule", "Mihomo could not parse rule %d", 1)
 		}
 		return ctx.Err()
 	}
@@ -341,18 +347,43 @@ func TestAdditionalHTTPSubscriptionDefersCoreValidationUntilSelection(t *testing
 	}
 	assertLibraryEntryMissing(t, a, "bad-yaml")
 	fixture.Store([]byte("x-test: reject-engine\nrules: ['MATCH,REJECT']"))
-	if err := a.AddSubscription(t.Context(), "bad-engine", server.URL); err != nil {
-		t.Fatal(err)
-	}
-	if validations != 0 {
-		t.Fatalf("saving additional subscriptions ran the core %d times", validations)
-	}
-	if err := a.Apply(t.Context(), "bad-engine"); err == nil || validations != 1 {
-		t.Fatalf("selecting rejected profile: err=%v validations=%d", err, validations)
+	if err := a.AddSubscription(t.Context(), "bad-engine", server.URL); err == nil || validations != 2 {
+		t.Fatalf("additional import error=%v validations=%d", err, validations)
 	}
 	info, err := a.ProfileDetails(t.Context(), "bad-engine")
-	if err != nil || info.Validated || !bytes.Equal(before, read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))) {
-		t.Fatalf("rejected selection changed profile state: %+v, %v", info, err)
+	if err != nil || info.Validated || info.ValidationFailure.Entry != 1 || info.ValidationFailure.Code != "diagnostic.config.validationRule" {
+		t.Fatalf("missing saved failure: %+v, %v", info, err)
+	}
+	// An interrupted retry must preserve the reason from the last completed check.
+	retryCtx, cancel := context.WithCancel(t.Context())
+	validate := a.Validate
+	a.Validate = func(ctx context.Context, _, _, _ string) error {
+		cancel()
+		return ctx.Err()
+	}
+	if err := a.ValidateSavedProfile(retryCtx, info.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("retry cancellation: %v", err)
+	}
+	if interrupted, err := a.ProfileDetails(t.Context(), info.ID); err != nil || interrupted != info {
+		t.Fatalf("cancelled retry changed the saved profile: %+v, %v", interrupted, err)
+	}
+	a.Validate = validate
+	fixture.Store([]byte("rules: [")) // A retry must use the already downloaded bytes.
+	reject = false
+	if err := a.ValidateSavedProfile(t.Context(), info.ID); err != nil || validations != 3 {
+		t.Fatalf("retry error=%v validations=%d", err, validations)
+	}
+	after, err := a.ProfileDetails(t.Context(), info.ID)
+	if err != nil || !after.Validated || after.ValidationFailure.Code != "" || after.UpdatedAt != info.UpdatedAt ||
+		!bytes.Equal(before, read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))) || len(s.actions) != 0 {
+		t.Fatalf("retry changed the active configuration or left a failure: %+v, %v", after, err)
+	}
+	reject = true
+	if err := a.Apply(t.Context(), info.ID); err == nil || validations != 4 || downloads.Load() != 3 {
+		t.Fatalf("selection bypassed final validation or fetched the source: %v checks=%d downloads=%d", err, validations, downloads.Load())
+	}
+	if m, _, err := a.load(); err != nil || m.Applied != "current" {
+		t.Fatalf("failed selection changed active profile to %q: %v", m.Applied, err)
 	}
 }
 

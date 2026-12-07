@@ -12,7 +12,7 @@ func (op notificationOperation) announcesSuccess(page string) bool {
 	switch action {
 	case geoMaintenanceID, "core.remove":
 		return true
-	case "profile.apply", "profile.deactivate", "profile.add", "profile.create",
+	case "profile.apply", "profile.deactivate", "profile.add", "profile.create", "profile.validate",
 		"profile.delete", "profile.refresh", "profile.refresh-all", "service.restart", "terminal-proxy":
 		return true
 	case "service.start", "service.stop", "tun", "system-proxy":

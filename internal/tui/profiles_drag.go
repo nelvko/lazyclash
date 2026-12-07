@@ -124,7 +124,7 @@ func (m *Model) profileDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 }
 
 func profileDropIndex(id string, count int) int {
-	for _, prefix := range []string{profileDragPrefix, profileGripPrefix, profileDropPrefix, "profile.", "profiles.refresh.", "profiles.menu."} {
+	for _, prefix := range []string{profileDragPrefix, profileGripPrefix, profileDropPrefix, "profile.", "profiles.refresh.", "profiles.validate.", "profiles.menu."} {
 		if index, ok := profileActionIndex(id, prefix, count); ok {
 			return index
 		}

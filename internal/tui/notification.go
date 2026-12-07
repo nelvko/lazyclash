@@ -28,6 +28,7 @@ type notificationOperation struct {
 	Key, Page, Context string
 	Dialog             bool
 	Inline             bool
+	profileImport      bool // Progress belongs to the import button and saved card.
 	standaloneFailure  bool
 }
 
@@ -115,12 +116,19 @@ func (m *Model) syncNotification() {
 	n.source = source
 	op := n.operation
 	index := n.itemIndex(op.ID, op.Key)
+	if op.profileImport {
+		// The button and card own progress. Only publish the final result,
+		// including when another dialog is covering the subscriptions page.
+		if source.busy || op.ID == n.dismissedOperation || index >= 0 && n.items[index].Operation == op.ID {
+			return
+		}
+	}
 	// An already published operation must reach its result even after its owner
 	// moves back into view. New ordinary feedback belongs to that owner.
 	if op.Inline && source.inlineVisible && !n.critical && index < 0 {
 		return
 	}
-	retain := n.retainDialog || (n.critical && source.failure != "")
+	retain := op.profileImport || n.retainDialog || (n.critical && source.failure != "")
 	if ((m.feedbackDialogOpen() || n.operation.Dialog) && !retain) || (source.failure == "" && (source.message == "" || (source.transient && index < 0))) || (source.busy && m.job == "refresh" && index < 0) {
 		return
 	}
@@ -146,7 +154,7 @@ func (m *Model) syncNotification() {
 	if source.busy && n.retainDialog {
 		item.Critical = true
 	}
-	item.Silent = !item.Critical && (kind == "info" && op.Key != geoMaintenanceID || kind == "done" && !op.announcesSuccess(m.page))
+	item.Silent = !item.Critical && !op.profileImport && (kind == "info" && op.Key != geoMaintenanceID || kind == "done" && !op.announcesSuccess(m.page))
 	if kind == "working" && !item.Critical {
 		item.showAfter = time.Now().Add(500 * time.Millisecond)
 		if index >= 0 && n.items[index].Kind == "working" {

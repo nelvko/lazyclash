@@ -6,7 +6,7 @@ import (
 )
 
 func (m *Model) pathForm() bool {
-	return m.form == "source" || m.form == "profile-overrides" || (m.profileFieldsForm() && m.profileCreate.field == profileCreateSource)
+	return m.form == "source" || (m.profileFieldsForm() && m.profileCreate.field == profileCreateSource)
 }
 
 func (m *Model) pathInputValue() string {

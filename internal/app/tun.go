@@ -149,7 +149,7 @@ func (a *App) SetTUN(ctx context.Context, enabled bool) error {
 					return err
 				}
 				if !maps.Equal(stable, after) {
-					return diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation; retry the operation")
+					return diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation")
 				}
 				candidate.After = after
 			}

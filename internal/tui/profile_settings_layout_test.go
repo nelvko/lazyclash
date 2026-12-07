@@ -72,7 +72,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 	var actions []hitRegion
-	for _, id := range []string{"profile-create.cancel", "profile-settings.overrides", "profile-settings.deactivate", "profile-create.save"} {
+	for _, id := range []string{"profile-create.cancel", "profile-settings.deactivate", "profile-create.save"} {
 		action := findTarget(t, m, id)
 		if len(actions) > 0 {
 			prev := actions[len(actions)-1]

@@ -60,7 +60,7 @@ func TestReplacementSelectorKeepsIdentityAndMakesChoiceExplicit(t *testing.T) {
 	m, b := profileClickModel(t, true, true, true, false)
 	m.snapshot.Profiles = append(m.snapshot.Profiles, "alt-b", "alt-c")
 	m.snapshot.ProfileDetails = append(m.snapshot.ProfileDetails, app.ProfileInfo{ID: "alt-b", Name: "Beta"}, app.ProfileInfo{ID: "alt-c", Name: "Gamma"})
-	m.openProfileEdit("profile-delete", "p-stable-profile-id")
+	m.openProfileDelete("p-stable-profile-id")
 	m.layout()
 	if hasAction(m.targets, deleteConfirm) || m.profilesUI.deleteReplacement != "" {
 		t.Fatal("multiple saved alternatives must not pick arbitrary routing")
@@ -101,7 +101,7 @@ func TestReplacementSelectorKeepsIdentityAndMakesChoiceExplicit(t *testing.T) {
 func TestReplacementDropdownClosesWhenPendingOptionDisappears(t *testing.T) {
 	m, _ := profileClickModel(t, true, true, true, false)
 	m.snapshot.Profiles = append(m.snapshot.Profiles, "alpha", "beta", "gamma")
-	m.openProfileEdit("profile-delete", "p-stable-profile-id")
+	m.openProfileDelete("p-stable-profile-id")
 	m.profilesUI.deleteReplacement = "gamma"
 	m.layout()
 	m, _ = click(m, findTarget(t, m, deleteChoice))
@@ -125,7 +125,7 @@ func TestReplacementDropdownClosesWhenPendingOptionDisappears(t *testing.T) {
 func TestStaleProfileDeletionCannotSwitchToAnotherProfile(t *testing.T) {
 	m, _ := profileClickModel(t, true, true, true, false)
 	m.snapshot.Profiles = append(m.snapshot.Profiles, "only-alternative")
-	m.openProfileEdit("profile-delete", "p-stable-profile-id")
+	m.openProfileDelete("p-stable-profile-id")
 	m.layout()
 	if m.profilesUI.deleteReplacement != "only-alternative" || !hasAction(m.targets, deleteConfirm) {
 		t.Fatal("sole candidate should be preselected")
@@ -151,7 +151,7 @@ func TestReplacementPickerSupportsMouseAndEscapeAcrossResize(t *testing.T) {
 	m, _ := profileClickModel(t, true, true, true, false)
 	m.snapshot.Profiles = append(m.snapshot.Profiles, "office")
 	m.snapshot.ProfileDetails = append(m.snapshot.ProfileDetails, app.ProfileInfo{ID: "office", Name: "Office"})
-	m.openProfileEdit("profile-delete", "p-stable-profile-id")
+	m.openProfileDelete("p-stable-profile-id")
 	m.layout()
 	m, _ = click(m, findTarget(t, m, deleteChoice))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})

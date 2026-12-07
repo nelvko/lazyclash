@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 func TestTooltipLabelUsesRenderedCells(t *testing.T) {
@@ -105,5 +106,92 @@ func TestFocusedGroupTestTooltipDismissalAndActivation(t *testing.T) {
 	defer m.stopProxyTests()
 	if !m.proxyGroupTesting("PROXY") || m.tooltip.open != "" || m.tooltip.bounds.W != 0 {
 		t.Fatal("Enter must start the group test and hide its tooltip")
+	}
+}
+
+func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		m := headerModel("profiles", 80, 24)
+		m.locale, m.snapshot.ConfigReady = i18n.New(lang), true
+		m.focus = "profiles.update-all"
+		m.layout()
+		viewer := findTarget(t, m, "profiles.runtime")
+		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		label := m.tr("profiles.view_runtime")
+		assertShown := func() {
+			t.Helper()
+			box := m.tooltip.bounds
+			if m.tooltip.open != viewer.ID || box.H == 0 || regionsOverlap(box, viewer) {
+				t.Fatalf("%s: expected a visible tooltip clear of its icon, got %+v", lang, box)
+			}
+			rows := strings.Split(ansi.Strip(m.screen), "\n")
+			if !strings.Contains(strings.Join(rows[box.Y:box.Y+box.H], "\n"), label) {
+				t.Fatalf("%s: tooltip missing its localized action", lang)
+			}
+			if !strings.Contains(rows[m.height-1], m.tr("tooltip.dismiss")) {
+				t.Fatalf("%s: the footer should explain what Escape does while help is open", lang)
+			}
+		}
+		assertShown()
+		for _, toggle := range []tea.KeyPressMsg{key("?"), key("？")} {
+			m, _ = update(m, toggle)
+			if m.focus != viewer.ID || m.tooltip.open != "" || m.form != "" {
+				t.Fatal("toggling the description moved focus or activated the viewer")
+			}
+			m, _ = update(m, toggle)
+			assertShown()
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		m, _ = update(m, special(tea.KeyTab))
+		if m.tooltip.open != "profiles.update-all" {
+			t.Fatal("Tab did not replace the dismissed description with the next icon's")
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		m, _ = update(m, tea.MouseMotionMsg{X: viewer.X + viewer.W/2, Y: viewer.Y})
+		if m.tooltip.open != "" || m.tooltip.pointer.ID != viewer.ID {
+			t.Fatal("hover did not wait for the pointer to dwell")
+		}
+		m, _ = update(m, m.tooltip.generation)
+		assertShown()
+		if m.focus != "profiles.update-all" || m.tooltip.keyboard {
+			t.Fatal("mouse hover claimed keyboard focus")
+		}
+		m, _ = click(m, viewer)
+		if m.form != "runtime-config" || m.tooltip.open != "" {
+			t.Fatal("a tooltip intercepted the click on its icon")
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+		m, _ = click(m, findTarget(t, m, "profiles.url"))
+		m, _ = update(m, key("?"))
+		m, _ = update(m, key("？"))
+		if m.profilesUI.url.Value() != "?？" || m.tooltip.open != "" {
+			t.Fatal("typing question marks into the subscription address invoked help")
+		}
+	}
+}
+
+func TestDialogIconHelpBelongsToTheOpenInspector(t *testing.T) {
+	m := connectionsModel(t, &fakeBackend{})
+	m, _ = update(m, special(tea.KeyEnter))
+	close := findTarget(t, m, "conn.back")
+	if m.tooltip.open != "" || m.focus != close.ID {
+		t.Fatal("opening the inspector should leave its close control ready for input")
+	}
+	m, _ = update(m, key("？"))
+	if m.tooltip.open != close.ID || m.tooltip.bounds.H == 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("tooltip.closeDetail")) {
+		t.Fatal("help described a background control instead of the inspector")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.connections.detail == nil || m.focus != close.ID || m.tooltip.open != "" {
+		t.Fatal("dismissing help closed or unfocused the inspector")
+	}
+	m, _ = update(m, tea.MouseMotionMsg{X: close.X, Y: close.Y})
+	m, _ = update(m, m.tooltip.generation)
+	if m.tooltip.open != close.ID || m.tooltip.bounds.H == 0 {
+		t.Fatal("hover could not show the inspector's close action")
+	}
+	m, _ = click(m, close)
+	if m.connections.detail != nil || m.tooltip.open != "" {
+		t.Fatal("the tooltip intercepted the inspector's close action")
 	}
 }

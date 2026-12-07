@@ -55,17 +55,17 @@ func (a *App) downloadSource(ctx context.Context, source, userAgent string) (dow
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			return downloadedSource{}, diagnostic.New("diagnostic.source.http", "subscription download returned HTTP %d", resp.StatusCode)
+			return downloadedSource{}, diagnostic.New("diagnostic.source.http", "subscription download failed (HTTP %d)", resp.StatusCode)
 		}
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, configuration.MaxDocumentSize+1))
 		if err != nil {
 			if ctx.Err() != nil {
 				return downloadedSource{}, ctx.Err()
 			}
-			return downloadedSource{}, diagnostic.New("diagnostic.source.readResponse", "cannot read subscription response")
+			return downloadedSource{}, diagnostic.New("diagnostic.source.readResponse", "subscription download failed while reading the response")
 		}
 		if len(raw) > configuration.MaxDocumentSize {
-			return downloadedSource{}, diagnostic.New("diagnostic.source.size", "subscription exceeds 8 MiB")
+			return downloadedSource{}, diagnostic.New("diagnostic.source.size", "subscription download failed: response exceeds 8 MiB")
 		}
 		return downloadedSource{Raw: raw, Headers: resp.Header.Clone()}, nil
 	}

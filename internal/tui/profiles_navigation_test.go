@@ -307,7 +307,13 @@ func TestProfileFailedImportRetainsURLForRetry(t *testing.T) {
 		if m.form != "" || !m.busy {
 			t.Fatal("retry opened a naming form instead of reusing its URL")
 		}
+		if len(m.notification.items) != 0 {
+			t.Fatalf("attempt %d showed feedback before completion: %+v", attempt, m.notification.items)
+		}
 		m = finishProfileJob(t, m, cmd)
+		if len(m.notification.items) != 1 || m.notification.items[0].Silent || strings.Contains(m.notification.items[0].Message, address) {
+			t.Fatalf("attempt %d did not produce a single safe result: %+v", attempt, m.notification.items)
+		}
 		if attempt == 0 && (m.failure == "" || m.profilesUI.url.Value() != address) {
 			t.Fatal("failed import lost its editable source URL")
 		}

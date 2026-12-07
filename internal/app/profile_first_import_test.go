@@ -54,7 +54,7 @@ func TestFirstImportSelectsValidatedCandidateAndPreservesServiceState(t *testing
 				t.Fatalf("subsequent import = %+v, %v", got, err)
 			}
 			_, after, err := a.load()
-			if err != nil || after != target || *reloads != wantReloads || len(svc.actions) != 0 {
+			if err != nil || after != target || validations != 2 || *reloads != wantReloads || len(svc.actions) != 0 {
 				t.Fatalf("subsequent import changed deployment: %q, %v, %v", after, svc.actions, err)
 			}
 		})
@@ -86,15 +86,20 @@ func TestSaveProfilePublishesBeforeCoreValidationAndKeepsRejectedSnapshot(t *tes
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := a.ActivateFirstProfile(cancelled, first); !errors.Is(err, context.Canceled) || validations != 0 {
+	if err := a.CompleteProfileImport(cancelled, first); !errors.Is(err, context.Canceled) || validations != 0 {
 		t.Fatalf("cancelled activation called the engine: %v", err)
 	}
-	err = a.ActivateFirstProfile(t.Context(), first)
+	err = a.CompleteProfileImport(t.Context(), first)
 	if err == nil || !strings.Contains(err.Error(), "core rejected the profile") || validations != 1 {
 		t.Fatalf("validation error=%v validations=%d", err, validations)
 	}
-	if info, err := a.ProfileDetails(t.Context(), first.ID); err != nil || info != first.ProfileInfo {
-		t.Fatal("failed validation changed the saved profile", err)
+	failed, err := a.ProfileDetails(t.Context(), first.ID)
+	if err != nil || failed.ValidationFailure.Code == "" || failed.Validated {
+		t.Fatal("missing failed check", err)
+	}
+	failed.ValidationFailure = first.ValidationFailure
+	if failed != first.ProfileInfo {
+		t.Fatal("failed validation changed the saved snapshot or metadata")
 	}
 	if m, _, err := a.load(); err != nil || m.Applied != "default" {
 		t.Fatalf("rejected profile changed selection: %s %v", m.Applied, err)
@@ -105,7 +110,7 @@ func TestSaveProfilePublishesBeforeCoreValidationAndKeepsRejectedSnapshot(t *tes
 	}
 }
 
-func TestActivateFirstProfileRejectsSupersededSave(t *testing.T) {
+func TestCompleteProfileImportRejectsSupersededSave(t *testing.T) {
 	for _, change := range []string{"selection", "selected then deactivated", "edit", "delete and recreate", "reinstall"} {
 		t.Run(change, func(t *testing.T) {
 			a, _ := installedApp(t)
@@ -155,7 +160,7 @@ func TestActivateFirstProfileRejectsSupersededSave(t *testing.T) {
 				t.Fatal("stale activation ran the validator")
 				return nil
 			}
-			err = a.ActivateFirstProfile(ctx, saved)
+			err = a.CompleteProfileImport(ctx, saved)
 			var cause *diagnostic.Error
 			if !errors.As(errors.Unwrap(err), &cause) || cause.Code != "diagnostic.profile.activationChanged" {
 				t.Fatalf("expected stale activation, got %v", err)
@@ -164,6 +169,45 @@ func TestActivateFirstProfileRejectsSupersededSave(t *testing.T) {
 				t.Fatal("stale activation published a generation", err)
 			}
 		})
+	}
+}
+
+func TestAdditionalImportValidatesOnlyItsSavedRevisionAcrossSelectionChanges(t *testing.T) {
+	a, _ := installedApp(t)
+	ctx := t.Context()
+	addFixtureProfile(t, a, "current")
+	path := filepath.Join(t.TempDir(), "extra.yaml")
+	write(t, path, []byte("rules: ['MATCH,REJECT']"))
+	saved, err := a.SaveProfile(ctx, ProfileDraft{Name: "extra", Address: path})
+	if err != nil || saved.AutoActivate {
+		t.Fatal("save an additional profile", err)
+	}
+	if err := a.DeactivateProfile(ctx, "current"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.UpdateProfileDescription(ctx, saved.ID, "new description"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CompleteProfileImport(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := a.ProfileDetails(ctx, saved.ID); err != nil || !info.Validated || info.Description != "new description" {
+		t.Fatalf("check after metadata edit: %+v, %v", info, err)
+	}
+	if m, _, err := a.load(); err != nil || m.Applied != "default" {
+		t.Fatalf("inactive validation changed selection: %v, %v", m.Applied, err)
+	}
+	write(t, path, []byte("rules: ['MATCH,DIRECT']"))
+	if err := a.Refresh(ctx, saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	a.Validate = func(context.Context, string, string, string) error {
+		t.Fatal("stale completion validated a different revision")
+		return nil
+	}
+	var cause *diagnostic.Error
+	if err := a.CompleteProfileImport(ctx, saved); !errors.As(err, &cause) || cause.Code != "diagnostic.profile.activationChanged" {
+		t.Fatalf("stale import result: %v", err)
 	}
 }
 

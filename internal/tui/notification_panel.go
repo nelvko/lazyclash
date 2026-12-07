@@ -132,7 +132,7 @@ func (p *notificationPanel) renderContents(items []notificationItem, width, heig
 		}
 		buttonWidth := ansi.StringWidth(button)
 		p.bounds = hitRegion{X: width - right - buttonWidth, Y: y, W: buttonWidth, H: 1}
-		p.targets = []hitRegion{{ID: options.Focus, X: p.bounds.X, Y: y, W: buttonWidth, H: 1}}
+		p.targets = []hitRegion{hitRegion{ID: options.Focus, X: p.bounds.X, Y: y, W: buttonWidth, H: 1}.iconHelp("tooltip.closeDetail")}
 		return button, p.targets
 	}
 	for _, item := range items {
@@ -178,7 +178,7 @@ func (p *notificationPanel) renderDetail(item notificationItem, locale i18n.Loca
 
 	rows := strings.Split(p.viewport.View(), "\n")
 	rows[0] = cellPad(rows[0], p.viewport.Width()) + close
-	p.targets = append(p.targets, hitRegion{ID: id, X: p.bounds.X + 2 + p.viewport.Width(), Y: p.contentY, W: closeWidth, H: 1})
+	p.targets = append(p.targets, hitRegion{ID: id, X: p.bounds.X + 2 + p.viewport.Width(), Y: p.contentY, W: closeWidth, H: 1}.iconHelp("tooltip.dismissNotice"))
 	blank := themed(strings.Repeat(" ", w), paint.foreground, paint.background, false)
 	for i, row := range rows {
 		rows[i] = themed("  "+cellPad(row, inner)+"  ", paint.foreground, paint.background, false)

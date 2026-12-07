@@ -45,7 +45,7 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					return m.renderProfileFieldsForm("")
 				}},
 				{"profile-delete", "profile-delete.cancel", "profile-delete.confirm", func(m *Model) (string, []hitRegion) {
-					m.openProfileEdit("profile-delete", "work")
+					m.openProfileDelete("work")
 					m.profilesUI.deleteFocus = "profile-delete.confirm"
 					return m.renderProfileDeleteForm("")
 				}},

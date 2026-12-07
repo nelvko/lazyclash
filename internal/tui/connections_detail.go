@@ -160,7 +160,7 @@ func (m *Model) renderConnectionDetail(base string) (string, []hitRegion) {
 		surface := m.newInspectorSurface(hitRegion{X: x, Y: m.height / 2, W: w, H: 1})
 		m.connections.detailBounds = surface.bounds
 		surface.put(0, 0, "×")
-		return surface.render(base), []hitRegion{surface.screen(hitRegion{ID: "conn.back", W: w, H: 1})}
+		return surface.render(base), []hitRegion{surface.screen(hitRegion{ID: "conn.back", W: w, H: 1}.iconHelp("tooltip.closeDetail"))}
 	}
 	inner := w - 2*modalPaddingX
 	document := m.connectionDetailLines(inner, active)
@@ -189,7 +189,7 @@ func (m *Model) renderConnectionDetail(base string) (string, []hitRegion) {
 	for i, line := range strings.Split(v.View(), "\n") {
 		surface.put(modalPaddingX, 3+i, cellCrop(line, inner))
 	}
-	hits := []hitRegion{surface.screen(hitRegion{ID: "conn.back", X: w - modalPaddingX - closeWidth, Y: 1, W: closeWidth, H: 1})}
+	hits := []hitRegion{surface.screen(hitRegion{ID: "conn.back", X: w - modalPaddingX - closeWidth, Y: 1, W: closeWidth, H: 1}.iconHelp("tooltip.closeDetail"))}
 	arrow := ""
 	if !v.AtTop() || !v.AtBottom() {
 		arrow = "↓"

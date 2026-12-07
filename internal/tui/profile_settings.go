@@ -121,26 +121,19 @@ func (m *Model) focusProfileByID(id string) {
 	}
 }
 
-func (m *Model) profileSettingsAction(field int) tea.Cmd {
+func (m *Model) deactivateProfileFromSettings() tea.Cmd {
 	id := m.name
 	if m.profileCreate.settings == nil || m.profileSettingsDirty() {
 		m.failure = m.tr("profile_settings.save_first")
 		return nil
 	}
-	switch field {
-	case profileSettingsImport:
-		m.closeProfileCreate()
-		return m.openProfileEdit("profile-overrides", id)
-	case profileSettingsDeactivate:
-		if m.canUseDefaultFrom(id) {
-			m.closeProfileCreate()
-			label := m.tr("profiles.deactivating")
-			return m.begin(label, m.tr("feedback.deactivated", m.profileFeedbackName(id)), func(ctx context.Context) error {
-				return m.backend.DeactivateProfile(ctx, id)
-			}, m.profileNotification("deactivate", m.tr("profile_settings.deactivate"), id))
-		}
+	if !m.canUseDefaultFrom(id) {
+		return nil
 	}
-	return nil
+	m.closeProfileCreate()
+	return m.begin(m.tr("profiles.deactivating"), m.tr("feedback.deactivated", m.profileFeedbackName(id)), func(ctx context.Context) error {
+		return m.backend.DeactivateProfile(ctx, id)
+	}, m.profileNotification("deactivate", m.tr("profile_settings.deactivate"), id))
 }
 
 func (m *Model) profileSettingsMetadata(info app.ProfileInfo, width int) dashboardBlock {

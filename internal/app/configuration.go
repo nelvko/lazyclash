@@ -124,7 +124,8 @@ type ProfileInfo struct {
 	Validated    bool      `json:"validated"`
 	HasOverrides bool      `json:"has_overrides"`
 
-	Quota *configuration.SubscriptionQuota `json:"quota,omitempty"`
+	ValidationFailure configuration.ValidationFailure  `json:"validation_failure,omitzero"`
+	Quota             *configuration.SubscriptionQuota `json:"quota,omitempty"`
 }
 
 func (a *App) profileInfo(lib configuration.Library, name string, m manifest, installed bool) (ProfileInfo, error) {
@@ -140,7 +141,7 @@ func (a *App) profileInfo(lib configuration.Library, name string, m manifest, in
 		ID: name, Name: entry.Name, Description: entry.Description,
 		NameSource: entry.NameSource, NameBase: entry.NameBase,
 		Core: entry.Spec.Core, UpdatedAt: entry.UpdatedAt,
-		Kind: "local", Origin: "Local file", Validated: entry.Validated,
+		Kind: "local", Origin: "Local file", Validated: entry.Validated, ValidationFailure: entry.ValidationFailure,
 		HasOverrides: entry.Spec.Overrides != "",
 	}
 	if quota := entry.Quota; quota != (configuration.SubscriptionQuota{}) {
@@ -197,34 +198,6 @@ func (a *App) ProfileDetails(ctx context.Context, name string) (ProfileInfo, err
 	return info, err
 }
 
-// SetProfileOverrides imports an override document and deploys it if selected.
-func (a *App) SetProfileOverrides(ctx context.Context, name string, raw []byte) error {
-	if len(raw) > configuration.MaxDocumentSize {
-		return diagnostic.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB")
-	}
-	return a.locked(ctx, func() error {
-		lib, old, err := a.library().Load()
-		if err != nil {
-			return err
-		}
-		name, err = resolveProfileID(lib, name)
-		if err != nil {
-			return err
-		}
-		entry, ok := lib.Profiles[name]
-		if !ok {
-			return diagnostic.New("diagnostic.profile.chooseOverrides", "choose a saved profile to edit overrides")
-		}
-		if err := mihomo.CheckNewOverrideAccess(raw); err != nil {
-			return err
-		}
-		previous := entry
-		entry.Spec.Overrides = string(raw)
-		lib.Profiles[name] = entry
-		return a.saveProfileEdit(ctx, lib, old, name, previous)
-	})
-}
-
 func (a *App) DeleteProfile(ctx context.Context, name string) error {
 	return a.DeleteProfileWithReplacement(ctx, name, "")
 }
@@ -265,7 +238,7 @@ func (a *App) DeleteProfileWithReplacement(ctx context.Context, id, replacementI
 		if id == replacementID {
 			return diagnostic.New("diagnostic.profile.deleteSame", "choose a different replacement profile")
 		}
-		if err := a.applyProfileLocked(ctx, lib, replacementID, m, target); err != nil {
+		if err := a.applyProfileLocked(ctx, lib, old, replacementID, m, target); err != nil {
 			return err
 		}
 		// Apply may have marked the replacement's revision validated.

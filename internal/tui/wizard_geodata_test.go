@@ -42,7 +42,7 @@ func TestInstallResultShowsCommittedCoreAfterPartialGeoCancellation(t *testing.T
 
 func TestInlineInstallRuleDataReadinessAndHint(t *testing.T) {
 	files := app.DefaultGeoFiles()
-	changed := diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile; retry the operation")
+	changed := diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
 	for _, tc := range []struct {
 		name     string
 		geo      app.GeoPreparation

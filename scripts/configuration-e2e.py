@@ -100,8 +100,8 @@ def main():
 
 
 def check_configuration(instance):
-    def cli(*words, success=True):
-        result = subprocess.run(instance.command(*words), capture_output=True, timeout=60)
+    def cli(*words, success=True, body=None):
+        result = subprocess.run(instance.command(*words), input=body, capture_output=True, timeout=60)
         if (result.returncode == 0) != success:
             raise AssertionError('Configuration command returned unexpected status: ' + ' '.join(words[:2]))
         return result.stdout
@@ -184,7 +184,7 @@ def check_configuration(instance):
     with tempfile.TemporaryDirectory(prefix='configuration-', dir=instance.home.parent) as directory, \
             subscription(Path(directory) / 'full.yaml') as (source, headers):
         work = Path(directory)
-        full_path, override_path = work / 'full.yaml', work / 'override.yaml'
+        full_path = work / 'full.yaml'
         second_path = work / 'second.yaml'
 
         def full(version):
@@ -200,10 +200,9 @@ def check_configuration(instance):
                     ('Match', '', 'FULL-E2E')]
 
         write(full_path, full(1))
-        write(override_path, "prepend-rules: ['DOMAIN,user-custom.invalid,REJECT']\n")
         cli('profile', 'add', source, '--name', full_profile)
         full_profile = json.loads(cli('profile', 'show', full_profile))['id']
-        cli('profile', 'override', full_profile, str(override_path))
+        cli('profile', 'edit-overrides', full_profile, body=b"prepend-rules: ['DOMAIN,user-custom.invalid,REJECT']\n")
         first_revision = snapshot(full_profile, full(1).encode())
         assert record(full_profile)['address'] == source, 'remembered profile lost its refresh address'
         assert status()['Service']['PID'] == initial['Service']['PID'] and generation() == initial_generation, 'saving configuration changed the running core'
@@ -249,14 +248,13 @@ def check_configuration(instance):
         assert quota['quota'] == {'used_bytes': 32, 'total_bytes': 64} and not quota['pending']
         assert generation() == before_refresh and status()['Service']['PID'] == applied['Service']['PID']
 
-        write(override_path, "prepend-rules: ['DOMAIN,user-saved.invalid,REJECT']\n")
-        cli('profile', 'override', full_profile, str(override_path))
+        saved_override = b"prepend-rules: ['DOMAIN,user-saved.invalid,REJECT']\n"
+        cli('profile', 'edit-overrides', full_profile, body=saved_override)
         edited = runtime(full_profile, first_revision, expected_full(1))
         assert edited['Service']['PID'] == applied['Service']['PID'] and not edited['ProfilePending']
-        write(override_path, "# New source comments only\nprepend-rules: ['DOMAIN,user-saved.invalid,REJECT']\n")
         effective = (current / 'config.yaml').read_bytes()
         with instance.paused_core(edited['Service']['PID']):
-            cli('profile', 'override', full_profile, str(override_path))
+            cli('profile', 'edit-overrides', full_profile, body=b"# A comment-only edit\n" + saved_override)
         assert (current / 'config.yaml').read_bytes() == effective
         assert runtime(full_profile, first_revision, expected_full(1))['Service']['PID'] == edited['Service']['PID']
         write(full_path, full(2))
@@ -308,28 +306,27 @@ def check_configuration(instance):
         runtime(full_profile, second_revision, expected_full(2))
         print(f"A real controller timeout restored old rules and the original generation (PID {same['Service']['PID']} → {recovered_pid}); the next refresh hot loaded the saved source")
 
-        # The editor/import transaction must roll back the library as well as the
+        # The editor transaction must roll back the library as well as the
         # active generation. Retrying the unchanged input then deploys the edit.
         old_library, old_generation = library.read_bytes(), generation()
-        retry_input = "prepend-rules: ['DOMAIN,retry-edit.invalid,DIRECT']\n"
-        write(override_path, retry_input)
-        with subprocess.Popen(instance.fixture('profile', 'override', full_profile, str(override_path)),
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as edit:
+        retry_input = b"prepend-rules: ['DOMAIN,retry-edit.invalid,DIRECT']\n"
+        with subprocess.Popen(instance.fixture('profile', 'edit-overrides', full_profile),
+                              stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as edit:
             with instance.paused_core(recovered_pid):
+                edit.stdin.write(retry_input)
+                edit.stdin.close()
                 wait_pointer(lambda link: link != old_generation, edit, 'timed-out edit did not reach the candidate')
                 wait_pointer(lambda link: link == old_generation, edit, 'timed-out edit did not restore the old generation')
             assert edit.wait(timeout=30) != 0
         restored = runtime(full_profile, second_revision, expected_full(2))
         assert not restored['ProfilePending'] and library.read_bytes() == old_library
-        assert override_path.read_text() == retry_input
         recovered_pid = restored['Service']['PID']
-        cli('profile', 'override', full_profile, str(override_path))
+        cli('profile', 'edit-overrides', full_profile, body=retry_input)
         assert rules()[0] == ('Domain', 'retry-edit.invalid', 'DIRECT')
         assert status()['Service']['PID'] == recovered_pid
-        write(override_path, "prepend-rules: ['DOMAIN,user-saved.invalid,REJECT']\n")
-        cli('profile', 'override', full_profile, str(override_path))
+        cli('profile', 'edit-overrides', full_profile, body=saved_override)
         runtime(full_profile, second_revision, expected_full(2))
-        print('An edit that timed out restored the accepted source and live rules; retry loaded the preserved file')
+        print('An edit that timed out restored the accepted source and live rules; retry applied the same draft')
         saved_library, saved_generation, saved_pid = library.read_bytes(), generation(), recovered_pid
         for response in ('proxies: [malformed YAML\n',
                          '{"error":"private-response-token","code":403}',
@@ -338,8 +335,7 @@ def check_configuration(instance):
             cli('profile', 'refresh', full_profile, success=False)
             assert library.read_bytes() == saved_library and generation() == saved_generation and status()['Service']['PID'] == saved_pid, 'failed refresh replaced the accepted profile or running generation'
             runtime(full_profile, second_revision, expected_full(2))
-        write(override_path, "prepend-rules: ['DOMAIN,invalid-custom.invalid,missing-group']\n")
-        cli('profile', 'override', full_profile, str(override_path), success=False)
+        cli('profile', 'edit-overrides', full_profile, body=b"prepend-rules: ['DOMAIN,invalid-custom.invalid,missing-group']\n", success=False)
         cli('profile', 'delete', full_profile, success=False)
         assert library.read_bytes() == saved_library, 'invalid override or protected deletion changed saved inputs'
         write(full_path, equivalent)
@@ -420,8 +416,7 @@ def check_configuration(instance):
         cli('stop')
         write(full_path, full(4))
         cli('profile', 'refresh', full_profile)
-        write(override_path, "prepend-rules: ['DOMAIN,stopped-edit.invalid,REJECT']\n")
-        cli('profile', 'override', full_profile, str(override_path))
+        cli('profile', 'edit-overrides', full_profile, body=b"prepend-rules: ['DOMAIN,stopped-edit.invalid,REJECT']\n")
         stopped_revision = snapshot(full_profile, full(4).encode())
         stopped = json.loads(cli('status', '--json'))
         assert stopped['Applied'] == full_profile and not stopped['Service']['Active'] and not stopped['ProfilePending']

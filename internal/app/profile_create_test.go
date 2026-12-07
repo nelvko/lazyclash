@@ -49,7 +49,7 @@ func TestCreateHTTPSProfileKeepsMetadataAndRunningGenerationSeparate(t *testing.
 				t.Fatal("unexpected import result", imported)
 			}
 			requireProfileName(t, a, profile.ID, tc.want, tc.source, tc.want)
-			if profile.Description != "日常 路由 说明" || profile.Kind != "remote" || profile.Validated || profile.Pending {
+			if profile.Description != "日常 路由 说明" || profile.Kind != "remote" || !profile.Validated || profile.Pending {
 				t.Fatalf("remote profile metadata is incomplete: %+v", profile)
 			}
 			lib, _, err := a.library().Load()

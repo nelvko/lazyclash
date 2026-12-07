@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -86,11 +87,32 @@ func profileWarning(info app.ProfileInfo, snapshot *app.Snapshot, locale i18n.Lo
 		return locale.T("profiles.selected_unavailable")
 	case info.Pending || (info.ID == snapshot.Applied && snapshot.ProfilePending):
 		return locale.T("profiles.refresh_failed")
+	case info.ValidationFailure.Code != "":
+		return locale.T("profiles.validation_failed")
 	case !info.Validated:
 		return locale.T("profiles.validation_pending")
 	default:
 		return ""
 	}
+}
+
+func (m *Model) profileFailureLines(info app.ProfileInfo, width int) []string {
+	failure := info.ValidationFailure
+	if failure.Code == "" {
+		return nil
+	}
+	return strings.Split(wrapText(m.profileFailureReason(failure), max(1, width-5)), "\n")
+}
+
+func (m *Model) profileFailureReason(failure configuration.ValidationFailure) string {
+	var args []any
+	if failure.Field != "" {
+		args = append(args, failure.Field)
+	}
+	if failure.Entry > 0 {
+		args = append(args, failure.Entry)
+	}
+	return clean(m.tr(failure.Code, args...))
 }
 
 func profileAge(updated, now time.Time, locale i18n.Localizer) string {

@@ -13,6 +13,15 @@ import (
 	"testing"
 )
 
+func editProfileOverrides(t *testing.T, a *App, id string, edited []byte) error {
+	t.Helper()
+	doc, err := a.GetProfileDocument(t.Context(), id, ProfileOverrides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a.SaveProfileDocument(t.Context(), doc, edited)
+}
+
 func TestDocumentSourceEditingUsesOriginalOrPrivateRevision(t *testing.T) {
 	for _, kind := range []string{"local", "remote"} {
 		t.Run(kind, func(t *testing.T) {

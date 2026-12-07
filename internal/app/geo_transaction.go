@@ -329,7 +329,7 @@ func (a *App) stopGeoService(ctx context.Context, allowStop bool) error {
 		return nil
 	}
 	if !allowStop {
-		return diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile; retry the operation")
+		return diagnostic.New("diagnostic.profile.serviceChanged", "service changed while validating the profile")
 	}
 	return a.Service.Action(ctx, "stop")
 }

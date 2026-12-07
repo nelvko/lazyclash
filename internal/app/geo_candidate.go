@@ -151,7 +151,7 @@ func (a *App) prepareGeoCandidate(ctx context.Context, bin string, m manifest, c
 		return nil, err
 	}
 	if !maps.Equal(copied, inherited) {
-		return nil, diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation; retry the operation")
+		return nil, diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation")
 	}
 	// A corrupt unused database must not block MATCH-only profiles. Let -t
 	// reacquire a corrupt inherited MMDB only when the candidate needs it.
@@ -344,7 +344,7 @@ func inspectGeoFile(ctx context.Context, dir, name string, verify bool) (string,
 		return "", err
 	}
 	if !now.ModTime().Equal(info.ModTime()) || now.Size() != info.Size() {
-		return "", diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation; retry the operation")
+		return "", diagnostic.New("diagnostic.geo.changed", "GEO data changed during validation")
 	}
 	return hex.EncodeToString(h.Sum(nil)), ctx.Err()
 }

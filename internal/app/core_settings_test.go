@@ -86,7 +86,7 @@ rules: ['MATCH,DIRECT']
 		t.Fatal("editing settings changed the raw subscription")
 	}
 	overrides := []byte("set: {log-level: warning, tcp-concurrent: false, disable-keep-alive: false, find-process-mode: always, etag-support: true}\n")
-	if err := a.SetProfileOverrides(ctx, "two", overrides); err != nil {
+	if err := editProfileOverrides(t, a, "two", overrides); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(ctx, "two"); err != nil {

@@ -138,7 +138,7 @@ func dashboardGeometry(o dashboardOptions) dashboardLayout {
 	}
 	hasHeaderActions := o.Page != "" && o.Page != "overview" && o.Page != "settings"
 	if o.Page == "profiles" {
-		hasHeaderActions = hasSavedProfiles(o.Snapshot.Profiles) && (o.Snapshot.Installed || o.StateUnavailable)
+		hasHeaderActions = o.Snapshot.ConfigReady || hasSavedProfiles(o.Snapshot.Profiles) && (o.Snapshot.Installed || o.StateUnavailable)
 	}
 	narrowHeader := o.Width < 70 || o.Page == "proxies" && o.Width < sidebarMinWidth
 	if o.Height < 24 && hasHeaderActions && narrowHeader {
@@ -224,10 +224,10 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 	}
 	put := func(x, y int, s string) { putRows(rows, x, y, s, o.Width) }
 	var targets []hitRegion
-	tipsEnabled := !o.Dim && !o.SidebarOpen && !o.OverlayOwnsKeys && !o.EditingInput
+	tipsEnabled := !o.Dim && !o.SidebarOpen && !o.OverlayOwnsKeys
 	add := func(r hitRegion) {
-		if r.tip.text != "" && !tipsEnabled {
-			if r.tip.owner != r.ID {
+		if !tipsEnabled || o.EditingInput && !r.tip.onFocus && r.tip.messageKey == "" {
+			if r.tooltipOnly() {
 				return
 			}
 			r.tip = tooltipBinding{}
@@ -344,7 +344,7 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 		if visible {
 			add(r)
 		}
-		if tipsEnabled && (!visible || r.tip.text == "") && bodyHit.tip.text != "" && bodyHit.tip.owner == o.Focus {
+		if tipsEnabled && !o.EditingInput && (!visible || r.tip.owner == "") && bodyHit.tip.owner != "" && bodyHit.tip.owner == o.Focus {
 			o.tooltips.offscreen = bodyHit
 		}
 	}
@@ -400,7 +400,7 @@ func drawDashboard(o dashboardOptions) (string, []hitRegion, int, []notification
 		}
 	}
 
-	o.tooltips.sync(targets, o.Focus, o.Hover)
+	o.tooltips.sync(targets, o.Focus, o.Hover, o.Locale)
 	if !o.HideKeyHints && !o.Dim {
 		footer, searchHint := dashboardKeyHints(o)
 		put(0, o.Height-1, themed(cellPad("  "+footer, o.Width), text, shellBackground, o.Dim))

@@ -664,12 +664,6 @@ func (m *Model) portsKey(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
-	if m.ports.hasFieldTooltips() && m.tooltip.key(k, m.ports.focus, m.ports.editingText()) {
-		if m.tooltip.open != "" && m.tooltip.open == m.tooltip.offscreen.ID {
-			m.ports.reveal = true
-		}
-		return nil
-	}
 	p := &m.ports
 	if m.busy {
 		if k.String() == "esc" {
@@ -773,7 +767,7 @@ func (m *Model) portsMouse(event tea.MouseMsg) tea.Cmd {
 			continue
 		}
 		m.hover = hit.ID
-		if hit.tip.text != "" {
+		if hit.tooltipOnly() {
 			return nil
 		}
 		if _, clicked := event.(tea.MouseClickMsg); clicked && k.Button == tea.MouseLeft {
@@ -1048,7 +1042,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 		})
 	}
 	for _, hit := range keyboardTargets {
-		if hit.tip.text == "" && !strings.HasPrefix(hit.ID, bindOptionPrefix) {
+		if !hit.tooltipOnly() && !strings.HasPrefix(hit.ID, bindOptionPrefix) {
 			p.controls = append(p.controls, hit.ID)
 		}
 	}
@@ -1174,7 +1168,7 @@ func (m *Model) renderPorts(base string) (string, []hitRegion) {
 	for _, hit := range doc.targets {
 		if clipped, ok := screenBodyHit(hit); ok {
 			hits = append(hits, clipped)
-		} else if hit.tip.text != "" && hit.tip.owner == p.focus {
+		} else if hit.tip.owner != "" && hit.tip.owner == p.focus {
 			m.tooltip.offscreen = hit
 		}
 	}

@@ -14,7 +14,7 @@ func TestProfileFormCancellationLeavesNoFeedback(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m, _ := profileClickModel(t, true, true, false, false)
 		m.locale = i18n.New(language)
-		m.openProfileEdit("profile-overrides", "p-stable-profile-id")
+		m.openForm()
 		m.failure = "old validation failure"
 		m, _ = update(m, special(tea.KeyEscape))
 		if m.form != "" || m.failure != "" || m.message != "" || len(m.notification.items) != 0 {

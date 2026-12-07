@@ -55,6 +55,11 @@ func overviewIPCard(o dashboardOptions, width int) dashboardBlock {
 		o.Hover = ""
 	}
 	heading := overviewIPHeading(o, inner, updated, refresh)
+	for i, hit := range heading.targets {
+		if hit.ID == refresh.id && refresh.label == "↻" {
+			heading.targets[i] = hit.iconHelp("tooltip.refreshIP")
+		}
+	}
 	if notice != "" {
 		return overviewEmptyPanel(o, width, heading, overviewTextBlock([]string{notice}, inner), 1)
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/testfixture"
@@ -198,13 +200,17 @@ func profile(ctx context.Context, a *app.App, args []string) error {
 		if len(args) == 2 {
 			return a.Refresh(ctx, args[1])
 		}
-	case "override":
-		if len(args) == 3 {
-			raw, err := os.ReadFile(args[2])
+	case "edit-overrides":
+		if len(args) == 2 {
+			doc, err := a.GetProfileDocument(ctx, args[1], app.ProfileOverrides)
 			if err != nil {
 				return err
 			}
-			return a.SetProfileOverrides(ctx, args[1], raw)
+			edited, err := io.ReadAll(io.LimitReader(os.Stdin, configuration.MaxDocumentSize+1))
+			if err != nil {
+				return err
+			}
+			return a.SaveProfileDocument(ctx, doc, edited)
 		}
 	case "delete":
 		if len(args) >= 2 {

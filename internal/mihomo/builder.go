@@ -107,6 +107,9 @@ func applyGeoDefaults(cfg map[string]any) error {
 	return nil
 }
 
+var sourceRoutingFields = []string{"proxies", "proxy-groups", "proxy-providers", "rules", "rule-providers"}
+var sourceSettingsFields = []string{"mode", "dns", "hosts", "sniffer", "profile"}
+
 // ValidateSource checks that a downloaded document contains Mihomo fields.
 // Build checks its complete routing and the application's runtime constraints.
 func ValidateSource(raw []byte) error {
@@ -118,7 +121,7 @@ func ValidateSource(raw []byte) error {
 	// object or another core's document as an empty, direct-routing profile.
 	// Identify the downloaded format before building an effective configuration.
 	hasRouting := false
-	for _, key := range []string{"proxies", "proxy-groups", "proxy-providers", "rules", "rule-providers"} {
+	for _, key := range sourceRoutingFields {
 		if _, exists := cfg[key]; exists {
 			hasRouting = true
 			break
@@ -130,7 +133,7 @@ func ValidateSource(raw []byte) error {
 		}
 	}
 	hasField := hasRouting
-	for _, key := range []string{"mode", "dns", "hosts", "sniffer", "profile"} {
+	for _, key := range sourceSettingsFields {
 		if _, exists := cfg[key]; exists {
 			hasField = true
 			break

@@ -145,7 +145,7 @@ func TestDialogHintsUseOneScreenRowAndRespectVisibility(t *testing.T) {
 				m.focus = "providers.back"
 				button, hint = m.focus, "Enter "+m.tr("providers.close")
 			case "profile-delete":
-				m.openProfileEdit("profile-delete", "work")
+				m.openProfileDelete("work")
 				button, hint = deleteCancel, "Enter "+m.tr("profiles.create_cancel")
 			}
 			for _, size := range [][2]int{{130, 36}, {40, 16}} {

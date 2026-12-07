@@ -45,7 +45,7 @@ func (a *App) RelocateProfile(ctx context.Context, id, neighborID string, after 
 
 func (a *App) Apply(ctx context.Context, name string) error {
 	return a.locked(ctx, func() error {
-		lib, _, err := a.library().Load()
+		lib, old, err := a.library().Load()
 		if err != nil {
 			return err
 		}
@@ -60,7 +60,7 @@ func (a *App) Apply(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		return a.applyProfileLocked(ctx, lib, id, m, target)
+		return a.applyProfileLocked(ctx, lib, old, id, m, target)
 	})
 }
 
@@ -75,29 +75,29 @@ func (a *App) DeactivateProfile(ctx context.Context, expectedID string) error {
 		if expectedID != "" && expectedID != m.Applied {
 			return diagnostic.New("diagnostic.profile.deactivateSelectionChanged", "the selected profile changed; review the selection before deactivating it")
 		}
-		return a.applyProfileLocked(ctx, configuration.Library{}, "default", m, target)
+		return a.applyProfileLocked(ctx, configuration.Library{}, nil, "default", m, target)
 	})
 }
 
-func (a *App) applyProfileLocked(ctx context.Context, lib configuration.Library, name string, m manifest, target string) error {
+func (a *App) applyProfileLocked(ctx context.Context, lib configuration.Library, old []byte, name string, m manifest, target string) error {
 	status, err := a.profileServiceStatus(ctx)
 	if err != nil {
 		return err
 	}
 	cfg, inputs, err := a.buildProfile(ctx, lib, name, m, false)
 	if err != nil {
-		return err
+		return a.recordProfileValidation(ctx, lib, old, name, err)
 	}
 	candidate, err := a.prepareProfileCandidate(ctx, name, m, cfg)
 	if err != nil {
-		return err
+		return a.recordProfileValidation(ctx, lib, old, name, err)
 	}
 	defer candidate.Close()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	// Engine validation is complete even when the subsequent reload fails.
-	if err := a.markProfileValidated(name); err != nil {
+	if err := a.recordProfileValidation(ctx, lib, old, name, nil); err != nil {
 		return err
 	}
 	return a.publishProfileSelection(ctx, target, m, cfg, inputs, status, candidate)
@@ -120,7 +120,7 @@ func (a *App) profileServiceStatus(ctx context.Context) (service.Status, error) 
 	}
 	status, err := a.Service.Inspect(ctx)
 	if err == nil && (status.State == "activating" || status.State == "deactivating" || status.State == "reloading") {
-		return status, diagnostic.New("diagnostic.profile.serviceChanging", "service is changing state; wait before applying a profile")
+		return status, diagnostic.New("diagnostic.profile.serviceChanging", "service is changing state")
 	}
 	return status, err
 }

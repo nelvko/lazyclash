@@ -48,13 +48,13 @@ type fakeBackend struct {
 	add                 func(context.Context, string, string) error
 	createProfile       func(context.Context, app.ProfileDraft) error
 	saveProfile         func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error)
-	activateFirst       func(context.Context, app.ProfileSaveResult) error
+	completeImport      func(context.Context, app.ProfileSaveResult) error
+	validateSaved       func(context.Context, string) error
 	getProfileSettings  func(context.Context, string) (app.ProfileSettings, error)
 	saveProfileSettings func(context.Context, app.ProfileSettings) error
 	refresh             func(context.Context, string) error
 	refreshAllProfiles  func(context.Context) (app.ProfileRefreshSummary, error)
 	deleteProfile       func(context.Context, string) error
-	setOverrides        func(context.Context, string, []byte) error
 	control             func(context.Context, string) error
 	startWithPort       func(context.Context, *app.StartPortConflict, int) error
 	autostart           func(context.Context, bool) error
@@ -358,9 +358,16 @@ func (f *fakeBackend) SaveProfile(ctx context.Context, draft app.ProfileDraft) (
 	return app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "new-profile", Name: name}}, nil
 }
 
-func (f *fakeBackend) ActivateFirstProfile(ctx context.Context, saved app.ProfileSaveResult) error {
-	if f.activateFirst != nil {
-		return f.activateFirst(ctx, saved)
+func (f *fakeBackend) CompleteProfileImport(ctx context.Context, saved app.ProfileSaveResult) error {
+	if f.completeImport != nil {
+		return f.completeImport(ctx, saved)
+	}
+	return ctx.Err()
+}
+
+func (f *fakeBackend) ValidateSavedProfile(ctx context.Context, id string) error {
+	if f.validateSaved != nil {
+		return f.validateSaved(ctx, id)
 	}
 	return ctx.Err()
 }
@@ -370,6 +377,9 @@ func (f *fakeBackend) GetProfileDocument(ctx context.Context, id string, k app.P
 		return f.getDocument(ctx, id, k)
 	}
 	return app.ProfileDocument{ID: id, Kind: k}, ctx.Err()
+}
+func (f *fakeBackend) ReadRuntimeConfig(ctx context.Context) ([]byte, error) {
+	return []byte("mode: rule\n" + strings.Repeat("  - MATCH,DIRECT\n", 40) + "ipv6: true\n"), ctx.Err()
 }
 func (f *fakeBackend) SaveProfileDocument(ctx context.Context, d app.ProfileDocument, b []byte) error {
 	if f.saveDocument != nil {
@@ -416,12 +426,6 @@ func (f *fakeBackend) DeleteProfileWithReplacement(ctx context.Context, name, re
 	}
 	if f.deleteProfile != nil {
 		return f.deleteProfile(ctx, name)
-	}
-	return ctx.Err()
-}
-func (f *fakeBackend) SetProfileOverrides(ctx context.Context, name string, raw []byte) error {
-	if f.setOverrides != nil {
-		return f.setOverrides(ctx, name, raw)
 	}
 	return ctx.Err()
 }

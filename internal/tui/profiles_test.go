@@ -3,14 +3,13 @@ package tui
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -59,7 +58,11 @@ func profileJobResult(t *testing.T, cmd tea.Cmd) resultMsg {
 
 func finishProfileJob(t *testing.T, m Model, cmd tea.Cmd) Model {
 	t.Helper()
-	m, _ = update(m, profileJobResult(t, cmd))
+	result := profileJobResult(t, cmd)
+	m, cmd = update(m, result)
+	if result.savedProfile != nil && m.busy {
+		m, _ = update(m, profileJobResult(t, cmd))
+	}
 	return m
 }
 
@@ -146,7 +149,7 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 			return saved, nil
 		}}
 		calls := 0
-		b.activateFirst = func(_ context.Context, got app.ProfileSaveResult) error {
+		b.completeImport = func(_ context.Context, got app.ProfileSaveResult) error {
 			calls++
 			if got != saved {
 				t.Fatal("activation lost the saved profile receipt")
@@ -167,6 +170,15 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 			m.profilesUI.url.SetValue("/tmp/work.yaml")
 			cmd = m.beginProfileURLImport()
 		}
+		importOperation := m.notification.operation.ID
+		m.syncNotification()
+		buttons := m.profilesToolbar(80)
+		if form {
+			buttons = m.profileFormFooter(48)
+		}
+		if len(m.notification.items) != 0 || !strings.Contains(ansi.Strip(strings.Join(buttons.lines, "\n")), m.tr("profiles.importing")) {
+			t.Fatalf("form=%t: download status missing from its button or leaked into notifications", form)
+		}
 		result := profileJobResult(t, cmd)
 		oldGeneration := m.statusGeneration
 		m, cmd = update(m, result)
@@ -175,9 +187,8 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 			t.Fatalf("form=%t: saved card missing or activation shown prematurely", form)
 		}
 		items := m.notification.items
-		if len(items) != 2 || items[0].Kind != "done" || items[0].Message != m.tr("feedback.profile_created", saved.Name) ||
-			items[1].Kind != "working" || items[1].Message != m.tr("profiles.activating", saved.Name) || items[0].Operation == items[1].Operation {
-			t.Fatalf("form=%t: missing independent save/activation feedback: %+v", form, items)
+		if len(items) != 0 || !m.checkingProfile(saved.ID) {
+			t.Fatalf("form=%t: activation should show status only on the card: %+v", form, items)
 		}
 		// Late arrivals from the save or an earlier full read cannot remove the card or restart activation.
 		m, _ = update(m, result)
@@ -186,16 +197,58 @@ func TestFirstImportShowsSavedCardBeforeActivation(t *testing.T) {
 			t.Fatal("late result changed the saved card")
 		}
 		m = finishProfileJob(t, m, cmd)
-		want := m.tr("feedback.selected", saved.Name) + "\n" + m.tr("feedback.next_start")
-		if calls != 1 || m.busy || len(m.notification.items) != 2 || m.notification.items[1].Kind != "done" || m.message != want {
+		want := m.tr("profiles.imported_selected", saved.Name) + "\n" + m.tr("feedback.next_start")
+		if calls != 1 || m.busy || len(m.notification.items) != 1 || m.notification.items[0].Operation != importOperation || m.notification.items[0].Kind != "done" || m.message != want {
 			t.Fatalf("form=%t: first activation feedback = %q, notifications = %+v", form, m.message, m.notification.items)
 		}
 	}
 }
 
-func TestCommittedImportDoesNotStartCanceledOrUnrequestedActivation(t *testing.T) {
-	for _, canceled := range []bool{false, true} {
-		saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "saved", Name: "Work"}, AutoActivate: canceled}
+func TestAdditionalImportPublishesOnlyItsFinalResult(t *testing.T) {
+	for _, reject := range []bool{false, true} {
+		saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "travel-id", Name: "Travel"}}
+		b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "office"},
+			saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) { return saved, nil }}
+		b.completeImport = func(context.Context, app.ProfileSaveResult) error {
+			info := saved.ProfileInfo
+			info.Validated = !reject
+			if reject {
+				info.ValidationFailure = configuration.ValidationFailure{Code: "diagnostic.config.validationRule", Entry: 2}
+			}
+			b.snapshot.ProfileDetails = []app.ProfileInfo{info}
+			if reject {
+				cause := diagnostic.New(info.ValidationFailure.Code, "Mihomo could not parse rule %d", 2)
+				return diagnostic.New("diagnostic.profile.validate", "profile %s failed core validation: %w", info.ID, cause)
+			}
+			return nil
+		}
+		m := ready(b)
+		m.profilesUI.url.SetValue("/tmp/travel.yaml")
+		cmd := m.beginProfileURLImport()
+		m.syncNotification()
+		if len(m.notification.items) != 0 {
+			t.Fatal("download published a progress notification")
+		}
+		m, cmd = update(m, profileJobResult(t, cmd))
+		if len(m.notification.items) != 0 || !m.checkingProfile(saved.ID) {
+			t.Fatalf("validation did not stay on the saved card: %+v", m.notification.items)
+		}
+		m = finishProfileJob(t, m, cmd)
+		kind, message := "done", m.tr("profiles.imported", saved.Name)
+		if reject {
+			kind = "error"
+			message = m.tr("profiles.import_validation_failed", saved.Name) + "\n" + m.tr("diagnostic.config.validationRule", 2)
+		}
+		items := m.notification.items
+		if len(items) != 1 || items[0].Kind != kind || items[0].Message != message || items[0].Details != "" {
+			t.Fatalf("reject=%t: unexpected import notices: %+v", reject, items)
+		}
+	}
+}
+
+func TestCommittedImportCancellationKeepsSnapshotWithoutCheckingOrSwitching(t *testing.T) {
+	for _, first := range []bool{false, true} {
+		saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "saved", Name: "Work"}, AutoActivate: first}
 		b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) {
 			return saved, nil
 		}}
@@ -203,23 +256,63 @@ func TestCommittedImportDoesNotStartCanceledOrUnrequestedActivation(t *testing.T
 		m.profilesUI.url.SetValue("/tmp/work.yaml")
 		cmd := m.beginProfileURLImport()
 		result := profileJobResult(t, cmd)
-		if canceled {
-			m.cancelTask(false) // The write has committed but its message has not yet arrived.
+		m.cancelTask(false) // The write has committed but its message has not yet arrived.
+		m, cmd = update(m, result)
+		m, _ = update(m, result)
+		if len(m.notification.items) != 0 {
+			t.Fatal("canceled import published a result before reconciling the saved snapshot")
 		}
-		m, _ = update(m, result)
-		m, _ = update(m, result)
+		b.snapshot = m.snapshot
+		m = finishProfileJob(t, m, cmd)
 		want := m.tr("feedback.profile_created", saved.Name)
-		if canceled {
+		if first {
 			want += "\n" + m.tr("profiles.activation_canceled")
+		} else {
+			want += "\n" + m.tr("profiles.validation_canceled")
 		}
 		if m.busy || len(m.snapshot.Profiles) != 1 || m.snapshot.Profiles[0] != saved.ID || m.profilesUI.url.Value() != "" ||
 			len(m.notification.items) != 1 || m.notification.items[0].Message != want {
-			t.Fatalf("canceled=%t: lost saved outcome or started activation", canceled)
+			t.Fatalf("first=%t: lost saved outcome or started activation", first)
 		}
 	}
 }
 
-func TestSavedProfileRefreshFailureKeepsReceiptAndIndependentFeedback(t *testing.T) {
+func TestRetrySavedProfileFromCardAndMenu(t *testing.T) {
+	for _, entry := range []string{"card", "menu"} {
+		t.Run(entry, func(t *testing.T) {
+			m, b := profileClickModel(t, true, false, false, false)
+			info := &b.snapshot.ProfileDetails[1]
+			info.Validated = false
+			info.ValidationFailure = configuration.ValidationFailure{Code: "diagnostic.config.validationGeoSite"}
+			m.adoptSnapshot(b.snapshot)
+			b.refresh = func(context.Context, string) error {
+				t.Fatal("retry requested the source")
+				return nil
+			}
+			var checked string
+			b.validateSaved = func(ctx context.Context, id string) error {
+				checked = id
+				info.Validated, info.ValidationFailure = true, configuration.ValidationFailure{}
+				return ctx.Err()
+			}
+			m.layout()
+			var cmd tea.Cmd
+			if entry == "menu" {
+				m = profileMenuRightClick(t, m, "profile.0")
+				m, cmd = chooseProfileMenuItem(t, m, "validate")
+			} else {
+				m.focus = "profiles.validate.0"
+				m, cmd = update(m, special(tea.KeyEnter))
+			}
+			m = finishProfileJob(t, m, cmd)
+			if checked != info.ID || !m.profileInfo(info.ID).Validated || len(b.calls) != 0 {
+				t.Fatalf("retry checked %q, selected %v, profile %+v", checked, b.calls, m.profileInfo(info.ID))
+			}
+		})
+	}
+}
+
+func TestCanceledImportPublishesOneResultAfterReadingTheSavedProfile(t *testing.T) {
 	saved := app.ProfileSaveResult{ProfileInfo: app.ProfileInfo{ID: "work", Name: "New name", Origin: "new.example"}}
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Profiles: []string{saved.ID}, ProfileDetails: profileFixtures(saved.ID)},
 		saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) { return saved, nil }}
@@ -229,15 +322,20 @@ func TestSavedProfileRefreshFailureKeepsReceiptAndIndependentFeedback(t *testing
 	m.profileCreate.source.SetValue("/tmp/work.yaml")
 	cmd := m.submitProfileCreate()
 	b.snapshotErr = errors.New("snapshot read interrupted")
-	m, cmd = update(m, profileJobResult(t, cmd))
-	if m.busy || m.form != "" || len(m.snapshot.Profiles) != 1 || len(m.snapshot.ProfileDetails) != 1 ||
+	result := profileJobResult(t, cmd)
+	m.cancelTask(false)
+	m, cmd = update(m, result)
+	if !m.busy || m.form != "" || len(m.snapshot.Profiles) != 1 || len(m.snapshot.ProfileDetails) != 1 ||
 		m.snapshot.ProfileDetails[0] != saved.ProfileInfo || len(m.snapshot.UnvalidatedProfiles) != 1 || m.snapshot.UnvalidatedProfiles[0] != saved.ID {
 		t.Fatal("the saved receipt did not immediately replace the obsolete card")
 	}
+	if len(m.notification.items) != 0 {
+		t.Fatalf("premature cancellation result: %+v", m.notification.items)
+	}
 	failedRead := profileJobMessage(t, cmd)
 	m, _ = update(m, failedRead)
-	if !m.snapshotStale || len(m.notification.items) != 2 || m.notification.items[0].Kind != "done" || m.notification.items[0].Message != m.tr("feedback.profile_created", saved.Name) ||
-		m.notification.items[1].Kind != "error" || !m.notification.items[1].Critical || !strings.Contains(m.notification.items[1].Details, b.snapshotErr.Error()) {
+	if m.busy || !m.snapshotStale || len(m.notification.items) != 1 || !strings.Contains(m.notification.items[0].Message, m.tr("feedback.profile_created", saved.Name)) ||
+		m.notification.items[0].Kind != "error" || !m.notification.items[0].Critical || !strings.Contains(m.notification.items[0].Details, b.snapshotErr.Error()) {
 		t.Fatalf("save and subsequent observation failure = %+v; stale = %v", m.notification.items, m.snapshotStale)
 	}
 	b.snapshotErr = nil
@@ -245,7 +343,7 @@ func TestSavedProfileRefreshFailureKeepsReceiptAndIndependentFeedback(t *testing
 	cmd = m.refreshCoreStatus()
 	m, _ = update(m, profileJobMessage(t, cmd))
 	m, _ = update(m, failedRead)
-	if m.snapshotStale || len(m.notification.items) != 1 || m.notification.items[0].Kind != "done" || m.snapshot.ProfileDetails[0] != saved.ProfileInfo {
+	if m.snapshotStale || len(m.notification.items) != 0 || m.snapshot.ProfileDetails[0] != saved.ProfileInfo {
 		t.Fatal("recovered observation did not clear its own error or was overwritten by its stale predecessor")
 	}
 }
@@ -255,10 +353,10 @@ func TestFailedFirstActivationKeepsSavedProfileAvailable(t *testing.T) {
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Applied: "default"}, saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) {
 		return saved, nil
 	}}
-	b.activateFirst = func(ctx context.Context, _ app.ProfileSaveResult) error {
+	b.completeImport = func(ctx context.Context, _ app.ProfileSaveResult) error {
 		b.snapshot.Profiles = []string{saved.ID}
 		b.snapshot.ProfileDetails = []app.ProfileInfo{saved.ProfileInfo}
-		return diagnostic.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed. If it is not selected, choose Use to retry: %w", saved.Name, ctx.Err())
+		return diagnostic.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed: %w", saved.Name, ctx.Err())
 	}
 	m := ready(b)
 	m.page = "profiles"
@@ -268,15 +366,15 @@ func TestFailedFirstActivationKeepsSavedProfileAvailable(t *testing.T) {
 	m.cancelTask(false)
 	m = finishProfileJob(t, m, cmd)
 	if m.busy || m.snapshot.Applied != "default" || len(m.profiles()) != 1 || m.profiles()[0] != saved.ID ||
-		!m.notification.critical || !strings.Contains(m.failure, "choose Use to retry") || m.notification.items[0].Kind != "done" {
+		!m.notification.critical || !strings.Contains(m.failure, "subscription Work was saved, but automatic selection could not be confirmed") || len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" {
 		t.Fatalf("saved import or actionable activation failure was hidden: %q, %+v", m.failure, m.notification.items)
 	}
-	failedID := m.notification.items[1].ID
+	failedID := m.notification.items[0].ID
 	b.snapshot.Applied = saved.ID
 	b.snapshot.Service.State = "inactive"
 	cmd = m.applyProfile(saved.ID)
 	m = finishProfileJob(t, m, cmd)
-	if len(m.notification.items) != 2 || m.notification.items[1].ID != failedID || m.notification.items[1].Kind != "done" ||
+	if len(m.notification.items) != 1 || m.notification.items[0].ID != failedID || m.notification.items[0].Kind != "done" ||
 		m.message != m.tr("feedback.selected", saved.Name) || m.failure != "" {
 		t.Fatalf("manual Use did not replace the activation failure: %+v", m.notification.items)
 	}
@@ -287,7 +385,7 @@ func TestFirstImportFeedbackObservesAConcurrentSelection(t *testing.T) {
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, saveProfile: func(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error) {
 		return saved, nil
 	}}
-	b.activateFirst = func(context.Context, app.ProfileSaveResult) error {
+	b.completeImport = func(context.Context, app.ProfileSaveResult) error {
 		b.snapshot.Applied = "other"
 		b.snapshot.ProfileDetails = []app.ProfileInfo{{ID: "other", Name: "Other"}}
 		return nil
@@ -305,7 +403,7 @@ func TestFirstImportFeedbackObservesAConcurrentSelection(t *testing.T) {
 
 func TestProfileCreateFormRetainsDraftAfterFailure(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true}, createProfile: func(context.Context, app.ProfileDraft) error {
-		return errors.New("create failed")
+		return diagnostic.New("diagnostic.source.http", "subscription download failed (HTTP %d)", 503)
 	}})
 	m.page = "profiles"
 	m.activate("profiles.create")
@@ -317,6 +415,23 @@ func TestProfileCreateFormRetainsDraftAfterFailure(t *testing.T) {
 	m = finishProfileJob(t, m, cmd)
 	if m.form != "profile-create" || m.profileCreate.name.Value() != "Travel" || m.profileCreate.source.Value() == "" {
 		t.Fatal("failed creation discarded the editable draft")
+	}
+	if len(m.notification.items) != 1 || m.notification.items[0].Kind != "error" || !strings.Contains(m.notification.items[0].Message, "HTTP 503") {
+		t.Fatalf("missing download failure in the form: %+v", m.notification.items)
+	}
+	m.width, m.height = 100, 30
+	m.layout()
+	if view := ansi.Strip(m.screen); strings.Count(view, "HTTP 503") != 1 || strings.Count(view, "×") != 1 {
+		t.Fatal("expected a single download failure in the form", view)
+	}
+	m.profileCreateSetField(profileCreateCancel)
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if !strings.HasPrefix(m.focus, "notification.close.") {
+		t.Fatal("cannot focus the download result from the form", m.focus)
+	}
+	m, _ = update(m, special(tea.KeyEnter))
+	if len(m.notification.items) != 0 || m.form != "profile-create" || m.profileCreate.name.Value() != "Travel" {
+		t.Fatal("dismissing the error lost the draft")
 	}
 }
 
@@ -338,78 +453,25 @@ func TestProfileCreateFormButtonsUseModalHitTargets(t *testing.T) {
 	}
 }
 
-func TestProfileOverridesSaveAndRecipeDeletionRequiresConfirmation(t *testing.T) {
-	raw := []byte("prepend-rules: ['DOMAIN,local.example,DIRECT']\n")
-	path := filepath.Join(t.TempDir(), "overrides.yaml")
-	if err := os.WriteFile(path, raw, 0600); err != nil {
-		t.Fatal(err)
-	}
-	var savedName, deletedName string
-	var saved []byte
+func TestProfileDeletionRequiresConfirmation(t *testing.T) {
+	var deletedName string
 	b := &fakeBackend{
-		snapshot: app.Snapshot{Profiles: []string{"work"}, ProfileDetails: profileFixtures("default", "work")},
-		setOverrides: func(_ context.Context, name string, data []byte) error {
-			savedName, saved = name, data
-			return nil
-		},
+		snapshot:      app.Snapshot{Profiles: []string{"work"}, ProfileDetails: profileFixtures("default", "work")},
 		deleteProfile: func(_ context.Context, name string) error { deletedName = name; return nil },
 	}
 	backend := &profileBackend{fakeBackend: b}
 	m := ready(b)
 	m.backend = backend
 	m.page = "profiles"
-	m.activate("profile.overrides.0")
-	m.input.SetValue(path)
-	cmd := m.formKey(special(tea.KeyEnter))
-	m = finishProfileJob(t, m, cmd)
-	if savedName != "work" || string(saved) != string(raw) || backend.applied != 0 || m.message != m.tr("profiles.overrides_saved") {
-		t.Fatal("override import applied or changed its content")
-	}
 	m.activate("profile.delete.0")
 	if m.form != "profile-delete" || m.busy || deletedName != "" {
 		t.Fatal("recipe deletion skipped confirmation")
 	}
 	m.profileDeleteSetFocus("profile-delete.confirm")
-	cmd = m.formKey(special(tea.KeyEnter))
+	cmd := m.formKey(special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)
 	if deletedName != "work" || backend.applied != 0 {
 		t.Fatal("recipe deletion did not call the shared use case")
-	}
-}
-
-func TestProfileOverridesRejectSymlinkAndOversizedFiles(t *testing.T) {
-	if _, err := readProfileOverrides("relative.yaml"); err == nil {
-		t.Fatal("accepted relative override path")
-	}
-	path := filepath.Join(t.TempDir(), "overrides.yaml")
-	if err := os.WriteFile(path, []byte("set: {}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "overrides-link.yaml")
-	if err := os.Symlink(path, link); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readProfileOverrides(link); err == nil {
-		t.Fatal("accepted symlink override path")
-	}
-	if err := os.WriteFile(path, make([]byte, (8<<20)+1), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readProfileOverrides(path); err == nil {
-		t.Fatal("accepted oversized override input")
-	}
-	calls := 0
-	b := &fakeBackend{
-		snapshot:     app.Snapshot{Profiles: []string{"work"}, ProfileDetails: profileFixtures("default", "work")},
-		setOverrides: func(context.Context, string, []byte) error { calls++; return nil },
-	}
-	m := ready(b)
-	m.activate("profile.overrides.0")
-	m.input.SetValue(link)
-	cmd := m.formKey(special(tea.KeyEnter))
-	m = finishProfileJob(t, m, cmd)
-	if calls != 0 || !strings.Contains(m.failure, "cannot read overrides") {
-		t.Fatal("invalid file reached the application", m.failure)
 	}
 }
 

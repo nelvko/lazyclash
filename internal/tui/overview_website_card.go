@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"slices"
 	"strings"
 
@@ -142,6 +143,9 @@ func overviewWebsiteHeading(o dashboardOptions, width int) dashboardBlock {
 			w := min(width, ansi.StringWidth(action.face))
 			if action.control.enabled {
 				hit := hitRegion{ID: action.control.id, X: x, Y: len(row.lines) - 1, W: w, H: 1}
+				if hit.ID == add.id {
+					hit = hit.iconHelp("dashboard.website.add")
+				}
 				if o.tooltips != nil && hit.ID == all.id && canTestAll {
 					hit.tip = tooltipBinding{owner: all.id, text: o.Locale.T("dashboard.website.allTooltip"), onFocus: true}
 				}
@@ -198,6 +202,10 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 		hit := hitRegion{ID: dragID, X: nameStart, W: nameWidth, H: 1}
 		if marker != "" {
 			hit.X, hit.W = markerStart, inset+nameWidth
+			if hovered {
+				hit = hit.iconHelp("dashboard.website.dragName")
+				hit.tip.textAnchor = image.Rect(0, 0, ansi.StringWidth(marker), 1)
+			}
 		}
 		b.targets = append(b.targets, hit)
 		if !showResult {
@@ -236,7 +244,11 @@ func (o dashboardOptions) websiteCell(site app.Website, width int, background st
 	line := cellPad(focusMarker, start) + themed(value, color, background, o.Dim)
 	b.lines = append(b.lines, themed(cellPad(line, width), text, background, o.Dim))
 	if !o.Busy && valueWidth > 0 {
-		b.targets = append(b.targets, hitRegion{ID: id, X: start, Y: 1, W: valueWidth, H: 1})
+		hit := hitRegion{ID: id, X: start, Y: 1, W: valueWidth, H: 1}
+		if value == iconTestAll {
+			hit = hit.iconHelp("tooltip.testSite")
+		}
+		b.targets = append(b.targets, hit)
 	}
 	return b
 }

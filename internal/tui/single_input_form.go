@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"slices"
 	"strings"
 
@@ -41,9 +40,6 @@ func (m *Model) singleInputFooter(width int) dashboardBlock {
 
 func (m *Model) singleInputHelp() string {
 	if m.busy || m.quitting {
-		if m.form == "profile-overrides" {
-			return m.tr("websiteEditor.cancelSave")
-		}
 		return m.tr("navigation.hints.quit")
 	}
 	label := m.formSubmitLabel()
@@ -65,9 +61,6 @@ func (m *Model) singleInputHelp() string {
 func (m *Model) singleInputKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
 	if m.busy || m.quitting {
-		if m.busy && m.form == "profile-overrides" && key == "esc" {
-			m.cancelTask(false)
-		}
 		return nil
 	}
 	if key == "esc" {
@@ -150,7 +143,7 @@ func (m *Model) singleInputAction(id string) tea.Cmd {
 }
 
 func (m *Model) submitPathForm() tea.Cmd {
-	if m.form == "source" && m.profilesNeedCore() {
+	if m.profilesNeedCore() {
 		m.failure = m.tr("profiles.install_required")
 		return nil
 	}
@@ -159,7 +152,7 @@ func (m *Model) submitPathForm() tea.Cmd {
 	}
 	value := strings.TrimSpace(m.input.Value())
 	if value == "" {
-		m.failure = m.tr("profiles.value_required")
+		m.failure = m.tr("profiles.source_required")
 		return m.focusFormInput(formInputID)
 	}
 	source, err := resolveLocalPath(value)
@@ -167,20 +160,10 @@ func (m *Model) submitPathForm() tea.Cmd {
 		m.failure = m.localizeError(err)
 		return m.focusFormInput(formInputID)
 	}
-	if m.form == "profile-overrides" {
-		name := m.name
-		return m.begin(m.tr("profiles.importing_overrides"), m.tr("profiles.overrides_saved"), func(ctx context.Context) error {
-			raw, err := readProfileOverrides(source)
-			if err != nil {
-				return err
-			}
-			return m.backend.SetProfileOverrides(ctx, name, raw)
-		}, m.profileNotification("overrides", m.tr("profiles.overrides"), name))
-	}
 	if err := validateProfileSource(source); err != nil {
 		m.failure = m.localizeError(err)
 		return m.focusFormInput(formInputID)
 	}
 	m.closeProfileForm()
-	return m.beginProfileImport(app.ProfileDraft{Address: source}, "profile.add", m.tr("model.fetch_config"))
+	return m.beginProfileImport(app.ProfileDraft{Address: source}, "profile.add")
 }

@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 const (
@@ -18,12 +19,40 @@ const (
 // The owner is the control's focus ID. A text anchor narrows both hover and placement.
 type tooltipBinding struct {
 	owner, text string
+	messageKey  string          // Shared controls can defer translation until their frame is displayed.
 	onFocus     bool            // Show immediately when keyboard navigation reaches this action.
 	textAnchor  image.Rectangle // Relative to the hit region.
 	aboveRows   int             // Rows free of other text above the text anchor.
 }
 
 func (b tooltipBinding) id() string { return tooltipPrefix + b.owner }
+
+func (r hitRegion) iconHelp(key string) hitRegion {
+	r.tip = tooltipBinding{owner: r.ID, messageKey: key, onFocus: true}
+	return r
+}
+
+func (r hitRegion) tooltipOnly() bool { return strings.HasPrefix(r.ID, tooltipPrefix) }
+
+// Each dialog uses the same owner as its Enter handler.
+func (m *Model) tooltipFocus() string {
+	if p := &m.notification.panel; p.open && len(p.targets) == 1 {
+		return p.targets[0].ID
+	}
+	if m.ports.open {
+		return m.ports.focus
+	}
+	if m.wizard.open || m.wizard.networkOpen {
+		return m.wizard.focus
+	}
+	switch m.form {
+	case "editor-preference", "source":
+		return m.inputFocus
+	case "profile-delete":
+		return m.profilesUI.deleteFocus
+	}
+	return m.focus
+}
 
 func (r hitRegion) tooltipTextRect() image.Rectangle {
 	return r.tip.textAnchor.Add(image.Pt(r.X, r.Y))
@@ -78,6 +107,13 @@ func tooltipAnchor(targets []hitRegion, id string) hitRegion {
 func (t *tooltipState) focused(focus string) hitRegion {
 	if t.offscreen.ID != "" && t.offscreen.tip.owner == focus {
 		return t.offscreen
+	}
+	if hit := tooltipAnchor(t.anchors, focus); hit.ID != "" {
+		return hit
+	}
+	// A field's own explanation takes precedence over its embedded clear button.
+	if hit := tooltipAnchor(t.anchors, tooltipPrefix+focus); hit.ID != "" {
+		return hit
 	}
 	for _, hit := range t.anchors {
 		if hit.tip.owner == focus {
@@ -153,8 +189,11 @@ func (t *tooltipState) key(msg tea.KeyPressMsg, focus string, editing bool) bool
 	return true
 }
 
-func (t *tooltipState) sync(targets []hitRegion, focus, hover string) {
+func (t *tooltipState) sync(targets []hitRegion, focus, hover string, locale i18n.Localizer) {
 	for _, hit := range targets {
+		if hit.tip.messageKey != "" {
+			hit.tip.text = locale.T(hit.tip.messageKey)
+		}
 		if hit.tip.text != "" {
 			t.anchors = append(t.anchors, hit)
 		}
@@ -173,7 +212,7 @@ func (t *tooltipState) sync(targets []hitRegion, focus, hover string) {
 		t.pointer = hitRegion{}
 	}
 	open := tooltipAnchor(t.anchors, t.open)
-	if open.ID == "" || t.keyboard && open.tip.owner != focus || !t.keyboard && open.ID != t.pointer.ID {
+	if open.ID == "" || t.keyboard && open.tip.owner != focus && open.ID != focus || !t.keyboard && open.ID != t.pointer.ID {
 		t.open, t.keyboard, t.bounds = "", false, hitRegion{}
 	}
 }

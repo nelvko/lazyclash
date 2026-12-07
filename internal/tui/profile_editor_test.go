@@ -169,34 +169,6 @@ func TestProfileEditorCloseOnlyRemovesItsPrivateWorkingDirectory(t *testing.T) {
 	}
 }
 
-func TestProfileOverrideImportRetainsPathOnFailure(t *testing.T) {
-	m, b := profileClickModel(t, true, true, true, false)
-	file := filepath.Join(t.TempDir(), "overrides.yaml")
-	if err := os.WriteFile(file, []byte("rules: []"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	b.setOverrides = func(context.Context, string, []byte) error {
-		calls++
-		if calls == 1 {
-			return errors.New("invalid override")
-		}
-		return nil
-	}
-	m.openProfileEdit("profile-overrides", "p-stable-profile-id")
-	m.input.SetValue(file)
-	for i := 0; i < 2; i++ {
-		cmd := m.formKey(special(tea.KeyEnter))
-		m = finishProfileJob(t, m, cmd)
-		if i == 0 && (m.form != "profile-overrides" || m.failure == "" || m.input.Value() != file) {
-			t.Fatal("import error discarded editable path")
-		}
-	}
-	if calls != 2 || m.form != "" || m.failure != "" {
-		t.Fatal("second import failed")
-	}
-}
-
 func TestInterruptedProfileEditorQuitsAndKeepsPotentialEdits(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

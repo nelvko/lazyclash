@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 )
@@ -74,7 +75,7 @@ func (m *Model) profileFormField(field, width int) dashboardBlock {
 	block := dashboardBlock{lines: []string{heading}}
 	options := inputFieldOptions{
 		ID: id, ClearID: id + ".clear", Width: width, Surface: modalBackground,
-		Focused: m.focus == id, Hovered: m.hover == id, Invalid: m.failure != "" && m.focus == id,
+		Focused: m.focus == id, Hovered: m.hover == id, Invalid: m.failure != "" && m.focus == id && m.profileCreateNotice() == nil,
 		Disabled: m.busy || m.quitting, ClearHovered: m.hover == id+".clear", ClearFocused: m.focus == id+".clear",
 	}
 	if m.profileSourceReadOnly(field) {
@@ -149,9 +150,13 @@ func (m *Model) profileFormBody(width, height int) (dashboardBlock, bool) {
 
 func (m *Model) profileFormFooter(width int) dashboardBlock {
 	var footer dashboardBlock
-	if m.failure != "" {
+	if notice := m.profileCreateNotice(); notice != nil {
+		options := dashboardOptions{Locale: m.locale, Focus: m.focus, Hover: m.hover, PlainButtons: m.buttonPlain()}
+		card := notificationCard(*notice, options, width, max(1, min(4, m.height-13)), true)
+		footer = dashboardBlock{lines: strings.Split(card.Content, "\n"), targets: card.Targets}
+	} else if m.failure != "" {
 		footer.lines = append(footer.lines, themed(cellCrop(m.failure, width), errorColor, modalBackground, false))
-	} else if m.busy {
+	} else if m.busy && !m.importingProfile() {
 		footer.lines = append(footer.lines, themed(cellCrop(m.spinner.View()+" "+m.message, width), accent, modalBackground, false))
 	}
 

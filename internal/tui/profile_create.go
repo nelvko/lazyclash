@@ -17,22 +17,22 @@ const (
 	profileCreateUserAgent
 	profileCreateSave
 	profileCreateCancel
-	profileSettingsImport
 	profileSettingsDeactivate
 )
 
 type profileCreateState struct {
-	name         textinput.Model
-	description  textinput.Model
-	source       textinput.Model
-	userAgent    textinput.Model
-	field        int
-	submitting   bool
-	settings     *app.ProfileSettings
-	firstRow     int
-	pageRows     int
-	manualScroll bool
-	scrollable   bool
+	name            textinput.Model
+	description     textinput.Model
+	source          textinput.Model
+	userAgent       textinput.Model
+	field           int
+	submitting      bool
+	resultOperation uint64
+	settings        *app.ProfileSettings
+	firstRow        int
+	pageRows        int
+	manualScroll    bool
+	scrollable      bool
 }
 
 func newProfileCreateState() profileCreateState {
@@ -83,7 +83,19 @@ func (m *Model) openProfileFields(form string, initialField int) {
 	m.profileCreateSetField(initialField)
 }
 
+func (m *Model) profileCreateNotice() *notificationItem {
+	if id := m.profileCreate.resultOperation; id != 0 {
+		if i := m.notification.itemIndex(id, ""); i >= 0 {
+			return &m.notification.items[i]
+		}
+	}
+	return nil
+}
+
 func (m *Model) closeProfileCreate() {
+	if notice := m.profileCreateNotice(); notice != nil && !notice.Critical {
+		m.dismissNotificationID(notice.ID)
+	}
 	id := m.name
 	settings := m.form == "profile-settings"
 	m.name = ""
@@ -135,9 +147,11 @@ type profileFormAction struct {
 func (m *Model) profileFormActions() []profileFormAction {
 	actions := []profileFormAction{{profileCreateCancel, "profiles.create_cancel"}}
 	submit := "profiles.create_save"
+	if m.form == "profile-create" && m.importingProfile() {
+		submit = "profiles.importing"
+	}
 	if m.form == "profile-settings" {
 		submit = "profile_settings.save"
-		actions = append(actions, profileFormAction{profileSettingsImport, "profile_settings.import"})
 		if m.canUseDefaultFrom(m.name) {
 			actions = append(actions, profileFormAction{profileSettingsDeactivate, "profile_settings.deactivate"})
 		}
@@ -155,8 +169,32 @@ func (m *Model) moveProfileField(delta int) {
 	if m.form == "profile-settings" && m.profilesNeedCore() {
 		order = order[slices.Index(order, profileCreateName):]
 	}
-	i := slices.Index(order, m.profileCreate.field)
-	m.profileCreateSetField(order[(i+delta+len(order))%len(order)])
+	type control struct {
+		field int
+		id    string
+	}
+	var controls []control
+	for _, field := range order {
+		// The result sits immediately before the footer actions.
+		if field == profileCreateCancel && m.profileCreate.resultOperation != 0 {
+			for _, target := range m.targets {
+				if strings.HasPrefix(target.ID, "notification.") {
+					controls = append(controls, control{field, target.ID})
+				}
+			}
+		}
+		controls = append(controls, control{field, profileCreateFieldID(field)})
+	}
+	i := slices.IndexFunc(controls, func(c control) bool { return c.id == m.focus })
+	if i < 0 {
+		i = slices.IndexFunc(controls, func(c control) bool { return c.id == profileCreateFieldID(m.profileCreate.field) })
+	}
+	next := controls[(i+delta+len(controls))%len(controls)]
+	m.profileCreateSetField(next.field)
+	if next.id != m.focus {
+		m.notification.restoreFocus = m.focus
+		m.focus = next.id
+	}
 }
 
 func (m *Model) profileCreateSetField(field int) {
@@ -191,8 +229,6 @@ func profileCreateFieldID(field int) string {
 		return "profile-create.save"
 	case profileCreateCancel:
 		return "profile-create.cancel"
-	case profileSettingsImport:
-		return "profile-settings.overrides"
 	case profileSettingsDeactivate:
 		return "profile-settings.deactivate"
 	default:
@@ -209,6 +245,16 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 			m.cancelTask(false)
 		}
 		return true, nil
+	}
+	if strings.HasPrefix(m.focus, "notification.") {
+		switch k.String() {
+		case "enter", "space", " ":
+			m.notificationAction(m.focus)
+			return true, nil
+		case "esc":
+			m.dismissFocusedNotification()
+			return true, nil
+		}
 	}
 	switch k.String() {
 	case "pgup", "pgdown":
@@ -254,8 +300,8 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, textinput.Blink
 	case "enter":
 		switch m.profileCreate.field {
-		case profileSettingsImport, profileSettingsDeactivate:
-			return true, m.profileSettingsAction(m.profileCreate.field)
+		case profileSettingsDeactivate:
+			return true, m.deactivateProfileFromSettings()
 		case profileCreateCancel:
 			m.closeProfileCreate()
 			return true, nil
@@ -295,6 +341,10 @@ func (m *Model) submitProfileCreate() tea.Cmd {
 	if m.form == "profile-settings" {
 		return m.saveProfileSettings()
 	}
+	if notice := m.profileCreateNotice(); notice != nil {
+		m.dismissNotificationID(notice.ID)
+	}
+	m.profileCreate.resultOperation = 0
 	if m.profilesNeedCore() {
 		m.failure = m.tr("profiles.install_required")
 		return nil
@@ -312,7 +362,7 @@ func (m *Model) submitProfileCreate() tea.Cmd {
 	if err != nil {
 		m.profileCreateSetField(profileCreateSource)
 		if draft.Address == "" {
-			m.failure = m.tr("profiles.value_required")
+			m.failure = m.tr("profiles.source_required")
 		} else {
 			m.failure = m.localizeError(err)
 		}
@@ -321,11 +371,18 @@ func (m *Model) submitProfileCreate() tea.Cmd {
 	draft.Address = source
 	m.failure = ""
 	m.profileCreate.submitting = true
-	return m.beginProfileImport(draft, "profile.create", m.tr("profiles.creating"))
+	return m.beginProfileImport(draft, "profile.create")
 }
 
 func (m *Model) profileCreateMouse(id string) tea.Cmd {
+	if m.form == "profile-create" && id == "profile-create.cancel" && m.importingProfile() {
+		m.cancelTask(false)
+		return nil
+	}
 	if !m.profileFieldsForm() || m.busy || m.quitting {
+		return nil
+	}
+	if m.notificationAction(id) {
 		return nil
 	}
 	switch id {
@@ -337,10 +394,8 @@ func (m *Model) profileCreateMouse(id string) tea.Cmd {
 		m.profileCreateSetField(profileCreateSource)
 	case "profile-create.user-agent":
 		m.profileCreateSetField(profileCreateUserAgent)
-	case "profile-settings.overrides":
-		return m.profileSettingsAction(profileSettingsImport)
 	case "profile-settings.deactivate":
-		return m.profileSettingsAction(profileSettingsDeactivate)
+		return m.deactivateProfileFromSettings()
 	case "profile-create.cancel":
 		m.closeProfileCreate()
 	case "profile-create.save":

@@ -197,8 +197,10 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	summary = clean(summary)
 	count := fmt.Sprintf("%*d", cols.count, len(g.All))
 	trailing := "  " + count + "  " + arrow + " "
+	arrowX := width - 2
 	if width < 32 {
 		trailing = " " + count + " " + arrow
+		arrowX = width - 1
 	}
 	// The wide columns depend only on the directory and available width, so
 	// opening a group or updating its test progress never shifts its identity.
@@ -342,8 +344,21 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 		b.lines[i] = themed(cellPad(line, width), text, surface, false)
 	}
 
+	// The disclosure belongs to the group row. Only its glyph triggers hover help.
+	groupHit := func(x, y, w, h int) hitRegion {
+		hit := hitRegion{ID: id, X: x, Y: y, W: w, H: h}
+		arrowY := m.proxyHeaderPadding()
+		if image.Pt(arrowX, arrowY).In(image.Rect(x, y, x+w, y+h)) {
+			key := "navigation.proxies.action.expand"
+			if expanded {
+				key = "navigation.proxies.action.collapse"
+			}
+			hit.tip = tooltipBinding{owner: id, text: m.tr(key), textAnchor: image.Rect(arrowX-x, arrowY-y, arrowX-x+1, arrowY-y+1)}
+		}
+		return hit
+	}
 	if actionWidth == 0 {
-		b.targets = []hitRegion{{ID: id, W: width, H: len(b.lines)}}
+		b.targets = []hitRegion{groupHit(0, 0, width, len(b.lines))}
 		return b
 	}
 	if !m.busy && !m.quitting {
@@ -367,14 +382,14 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) dashboa
 	}
 	// Keep the primary group target full-height for keyboard navigation.
 	// Disabled actions reserve their cells so a click there cannot fold the group.
-	b.targets = append(b.targets, hitRegion{ID: id, W: leftWidth, H: len(b.lines)})
+	b.targets = append(b.targets, groupHit(0, 0, leftWidth, len(b.lines)))
 	for y := range b.lines {
 		x := leftWidth
 		if y == actionY {
 			x += actionWidth
 		}
 		if x < width {
-			b.targets = append(b.targets, hitRegion{ID: id, X: x, Y: y, W: width - x, H: 1})
+			b.targets = append(b.targets, groupHit(x, y, width-x, 1))
 		}
 	}
 	return b
@@ -565,6 +580,10 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 		delayWidth += iconWidth - 1
 	}
 	layout.delay = hitRegion{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - delayWidth, Y: padding, W: valueWidth, H: 1}
+	if layout.value == iconTestAll {
+		layout.delay = layout.delay.iconHelp("tooltip.testNode")
+		layout.delay.tip.owner = layout.card.ID
+	}
 	layout.nameWidth = contentWidth - delayWidth - gap
 	layout.card.W = layout.delay.X
 
@@ -575,6 +594,7 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 		arrowWidth := ansi.StringWidth(iconEnterProxyGroup)
 		referenceWidth := max(arrowWidth, iconWidth)
 		layout.reference = hitRegion{ID: fmt.Sprintf("proxies.reference.%d.%d", gi, ni), X: right - referenceWidth, Y: padding + 1, W: arrowWidth, H: 1}
+		layout.reference = layout.reference.iconHelp("tooltip.openGroup")
 		layout.metaWidth = contentWidth - referenceWidth - gap
 		layout.referenceEnabled = ready
 		layout.card.W = min(layout.card.W, layout.reference.X)

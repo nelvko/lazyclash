@@ -170,7 +170,6 @@ def main():
     saved_profile = profile.read_bytes()
     fixture_id = json.loads(cli("profile", "show", "fixture"))["id"]
     saved_overrides = json.loads(saved_profile)["profiles"][fixture_id]["spec"].get("overrides", "")
-    override_file = args.home.parent / "ports-overrides.yaml"
     unit_hash = digest(args.unit)
     pointer = os.readlink(args.home / "installation" / "current")
     pid = status()["Service"]["PID"]
@@ -265,9 +264,7 @@ def main():
 
         # Editing the selected profile hot-reloads it. The following port moves
         # must preserve both the live rule and the saved profile.
-        override_file.write_text("prepend-rules: ['DOMAIN,pending-config.invalid,REJECT']\n")
-        override_file.chmod(0o600)
-        cli("profile", "override", "fixture", str(override_file))
+        cli("profile", "edit-overrides", fixture_id, body=b"prepend-rules: ['DOMAIN,pending-config.invalid,REJECT']\n")
         edited_profile = profile.read_bytes()
         if edited_profile == saved_profile or status()["ProfilePending"] or status()["Service"]["PID"] != pid:
             raise AssertionError("Editing a selected profile did not hot reload it in place")
@@ -314,8 +311,7 @@ def main():
         invariant(edited_profile)
         free_after_move(mixed_b)
         free_after_move(control_b)
-        override_file.write_text(saved_overrides)
-        cli("profile", "override", "fixture", str(override_file))
+        cli("profile", "edit-overrides", fixture_id, body=saved_overrides.encode())
         cli("profile", "apply", "fixture")
         if settings() != dict(initial, mixed_port=mixed_a, controller_port=control_a) or status()["Service"]["Active"]:
             raise AssertionError("Profile application discarded the new ports or started the stopped core")

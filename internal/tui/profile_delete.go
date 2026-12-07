@@ -14,7 +14,10 @@ const (
 	deleteChoice  = "profile-delete.replacement"
 )
 
-func (m *Model) prepareProfileDelete() {
+func (m *Model) openProfileDelete(name string) {
+	m.form, m.name, m.failure = "profile-delete", name, ""
+	m.input.Reset()
+	m.paths.reset()
 	m.profileDeleteSetFocus(deleteCancel)
 	m.profilesUI.deleteCurrent = m.canUseDefaultFrom(m.name)
 	m.profilesUI.deleteReplacement = ""

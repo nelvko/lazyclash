@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"time"
 
@@ -37,22 +36,25 @@ type ProfileSaveResult struct {
 	guard        string
 }
 
-// CreateProfile saves a source and completes first-profile activation if needed.
+// CreateProfile saves and validates a source, selecting it on the first import.
 func (a *App) CreateProfile(ctx context.Context, draft ProfileDraft) error {
 	_, err := a.ImportProfile(ctx, draft)
 	return err
 }
 
-// ImportProfile selects the first profile saved to an empty library when the
-// default configuration is selected. A saved entry is returned even if selection fails.
+// ImportProfile validates the downloaded snapshot with the current settings.
+// A saved entry is returned even if its validation or selection fails.
 func (a *App) ImportProfile(ctx context.Context, draft ProfileDraft) (ProfileImportResult, error) {
 	saved, err := a.SaveProfile(ctx, draft)
 	result := ProfileImportResult{ID: saved.ID, Name: saved.Name}
-	if err != nil || !saved.AutoActivate {
+	if err != nil {
 		return result, err
 	}
-	err = a.ActivateFirstProfile(ctx, saved)
-	result.Selected = err == nil
+	err = a.CompleteProfileImport(ctx, saved)
+	if err != nil && !saved.AutoActivate {
+		return result, diagnostic.New("diagnostic.profile.savedNotValidated", "subscription %s was saved; validation did not complete: %w", saved.Name, err)
+	}
+	result.Selected = saved.AutoActivate && err == nil
 	return result, err
 }
 
@@ -128,46 +130,48 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 			return err
 		}
 		result = ProfileSaveResult{ProfileInfo: info, AutoActivate: selectFirst}
-		if selectFirst {
-			result.guard = firstActivationGuard(m.ID, target, id, lib.Profiles[id])
-		}
+		result.guard = result.importGuard(m.ID, target, lib.Profiles[id])
 		return nil
 	})
 	return result, err
 }
 
-// Bind activation to the generation and this entry only. Saving another profile
-// may proceed in between without superseding the first import.
-func firstActivationGuard(installation, target, id string, entry configuration.ProfileRecord) string {
-	raw, _ := json.Marshal([]any{installation, target, id, entry})
+// Auto-selection requires the original entry and generation. An inactive
+// import can finish after a rename or a change of the active subscription.
+func (saved ProfileSaveResult) importGuard(installation, target string, entry configuration.ProfileRecord) string {
+	state := []any{installation, saved.ID, entry.Spec, entry.UpdatedAt}
+	if saved.AutoActivate {
+		state = []any{installation, saved.ID, entry, target}
+	}
+	raw, _ := json.Marshal(state)
 	return digest(raw)
 }
 
-// ActivateFirstProfile applies the already-saved snapshot using the current
-// service state. A superseded selection never changes the running generation.
-func (a *App) ActivateFirstProfile(ctx context.Context, saved ProfileSaveResult) error {
-	if !saved.AutoActivate {
-		return nil
-	}
+// CompleteProfileImport validates the committed snapshot. Automatic selection
+// publishes its own validated candidate in a single pass.
+func (a *App) CompleteProfileImport(ctx context.Context, saved ProfileSaveResult) error {
 	err := a.locked(ctx, func() error {
 		m, target, err := a.profileImportTarget()
 		if err != nil {
 			return err
 		}
-		lib, _, err := a.library().Load()
+		lib, old, err := a.library().Load()
 		if err != nil {
 			return err
 		}
 		entry, ok := lib.Profiles[saved.ID]
-		if !ok || m.Applied != "default" || saved.guard != firstActivationGuard(m.ID, target, saved.ID, entry) {
+		if !ok || (saved.AutoActivate && m.Applied != "default") || saved.guard != saved.importGuard(m.ID, target, entry) {
 			return diagnostic.New("diagnostic.profile.activationChanged", "the selected configuration or saved subscription has changed")
 		}
-		return a.applyProfileLocked(ctx, lib, saved.ID, m, target)
+		if !saved.AutoActivate {
+			return a.checkSavedProfile(ctx, lib, old, saved.ID, m)
+		}
+		return a.applyProfileLocked(ctx, lib, old, saved.ID, m, target)
 	})
-	if err != nil {
-		return diagnostic.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed. If it is not selected, choose Use to retry: %w", saved.Name, err)
+	if err != nil && saved.AutoActivate {
+		return diagnostic.New("diagnostic.profile.firstImportNotApplied", "subscription %s was saved, but automatic selection could not be confirmed: %w", saved.Name, err)
 	}
-	return nil
+	return err
 }
 
 func (a *App) AddSubscription(ctx context.Context, name, address string) error {
@@ -178,7 +182,7 @@ func (a *App) AddSubscription(ctx context.Context, name, address string) error {
 func (a *App) profileImportTarget() (manifest, string, error) {
 	m, target, err := a.load()
 	if a.installationAbsent(err) {
-		return manifest{}, "", diagnostic.New("diagnostic.profile.installForImport", "Install Mihomo before importing or refreshing a subscription.")
+		return manifest{}, "", diagnostic.New("diagnostic.profile.installForImport", "Mihomo is not installed")
 	}
 	return m, target, err
 }
@@ -191,7 +195,7 @@ func (a *App) fetchProfileSource(ctx context.Context, address, userAgent string)
 		return downloadedSource{}, err
 	}
 	if configuration.IsRemoteSource(address) {
-		download.Raw, err = mihomo.NormalizeSubscription(download.Raw)
+		download.Raw, err = mihomo.NormalizeSubscription(download.Raw, download.Headers.Get("Content-Type"))
 	} else {
 		err = mihomo.ValidateSource(download.Raw)
 	}
@@ -202,7 +206,7 @@ func (a *App) fetchProfileSource(ctx context.Context, address, userAgent string)
 }
 
 func profileDownloadChanged() error {
-	return diagnostic.New("diagnostic.profile.downloadChanged", "the installation or subscription source changed. Retry with the current subscription.")
+	return diagnostic.New("diagnostic.profile.downloadChanged", "the installation or subscription source changed")
 }
 
 // Bind a download to the source it read. A refresh advances UpdatedAt even
@@ -359,6 +363,7 @@ func (a *App) prepareSelectedRefresh(ctx context.Context, lib *configuration.Lib
 	}
 	entry := lib.Profiles[id]
 	entry.Validated = true
+	entry.ValidationFailure = configuration.ValidationFailure{}
 	lib.Profiles[id] = entry
 	if entry.Spec == *m.Build.Recipe {
 		return nil, nil, nil
@@ -427,27 +432,7 @@ func (a *App) validateProfile(ctx context.Context, lib *configuration.Library, i
 	}
 	entry := lib.Profiles[id]
 	entry.Validated = true
+	entry.ValidationFailure = configuration.ValidationFailure{}
 	lib.Profiles[id] = entry
 	return nil
-}
-
-// markProfileValidated records a successful core check without changing its inputs.
-func (a *App) markProfileValidated(name string) error {
-	if name == "default" {
-		return nil
-	}
-	lib, old, err := a.library().Load()
-	if err != nil {
-		return err
-	}
-	entry, ok := lib.Profiles[name]
-	if !ok {
-		return os.ErrNotExist
-	}
-	if entry.Validated {
-		return nil
-	}
-	entry.Validated = true
-	lib.Profiles[name] = entry
-	return a.library().Save(lib, old)
 }

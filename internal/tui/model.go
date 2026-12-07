@@ -59,8 +59,10 @@ type Backend interface {
 	PrepareInstall(context.Context, mihomo.Release, string, bool) (app.InstallPlan, error)
 	InstallCore(context.Context, app.InstallPlan, downloadnet.Config, func(mihomo.Progress)) (app.InstallResult, error)
 	SaveProfile(context.Context, app.ProfileDraft) (app.ProfileSaveResult, error)
-	ActivateFirstProfile(context.Context, app.ProfileSaveResult) error
+	CompleteProfileImport(context.Context, app.ProfileSaveResult) error
+	ValidateSavedProfile(context.Context, string) error
 	GetProfileDocument(context.Context, string, app.ProfileDocumentKind) (app.ProfileDocument, error)
+	ReadRuntimeConfig(context.Context) ([]byte, error)
 	SaveProfileDocument(context.Context, app.ProfileDocument, []byte) error
 	GetProfileSettings(context.Context, string) (app.ProfileSettings, error)
 	SaveProfileSettings(context.Context, app.ProfileSettings) error
@@ -69,7 +71,6 @@ type Backend interface {
 	RefreshAllProfiles(context.Context) (app.ProfileRefreshSummary, error)
 	DeleteProfileWithReplacement(context.Context, string, string) error
 	DeactivateProfile(context.Context, string) error
-	SetProfileOverrides(context.Context, string, []byte) error
 	Apply(context.Context, string) error
 	Control(context.Context, string) error
 	StartWithPort(context.Context, *app.StartPortConflict, int) error
@@ -107,7 +108,7 @@ type resultMsg struct {
 	// A refresh failure must not leave a committed creation ready to submit again.
 	actionSucceeded   bool
 	savedProfile      *app.ProfileSaveResult
-	firstActivation   bool
+	completedImport   *app.ProfileSaveResult
 	keepAliveReview   *keepAliveReview
 	previousProfile   string
 	err               error
@@ -366,6 +367,11 @@ func (m *Model) newJob(kind string, operations ...notificationOperation) context
 	// An automatic wizard phase gets its own cancellable request but keeps
 	// the foreground notification of the user action that started the chain.
 	if op.ID == 0 || op.ID != m.notification.operation.ID {
+		animation := spinner.Dot
+		if op.profileImport {
+			animation = spinner.MiniDot
+		}
+		m.spinner = spinner.New(spinner.WithSpinner(animation))
 		m.startNotification(op)
 	}
 	m.failure = ""
@@ -508,7 +514,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	var cmd tea.Cmd
-	previousPage, initialFocus := m.page, m.focus
+	previousPage, initialFocus := m.page, m.tooltipFocus()
 	wasLatencyVisible := m.latencyTestsVisible()
 	switch v := msg.(type) {
 	case tooltipDelayMsg:
@@ -533,6 +539,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case profileEditorOpenedMsg:
 		cmd = m.acceptProfileEditor(v)
+	case runtimeConfigLoadedMsg:
+		cmd = m.acceptRuntimeConfig(v)
 	case profileEditorExitedMsg:
 		cmd = m.finishProfileEditor(v)
 	case profileSettingsLoadedMsg:
@@ -638,11 +646,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if v.err == nil {
 				m.adoptSnapshot(v.snapshot)
 			} else if !errors.Is(v.err, context.Canceled) {
-				if v.savedProfile != "" {
-					m.reportSavedProfileObservationError(v.savedProfile, v.err)
-				} else {
-					m.snapshot.ServiceError = "Service status unavailable; refresh or check doctor"
-				}
+				m.snapshot.ServiceError = "Service status unavailable; refresh or check doctor"
 			}
 		}
 	case tea.ColorProfileMsg:
@@ -736,12 +740,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.revealContentFocus()
 	case resultMsg:
 		m.connections.finishCloseRequest(v)
-		if v.id != m.id || v.savedProfile != nil && !m.busy {
+		if v.id != m.id || !m.busy && (v.savedProfile != nil || m.notification.operation.profileImport) {
 			return m, nil
 		}
-		if v.firstActivation {
-			// A background observation started during activation may still
-			// describe the previous selected profile.
+		if v.completedImport != nil || strings.HasPrefix(m.notification.operation.Key, "profile.validate:") {
+			// Discard a background observation made before the validation
+			// result or selection was saved.
 			m.stopCoreStatus()
 		}
 		if v.id == 1 {
@@ -779,10 +783,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.closeProfileEditor()
 			m.notification.operation.Dialog = false
 		}
-		if m.form == "profile-overrides" && v.actionSucceeded {
-			m.closeProfileForm()
-			m.notification.operation.Dialog = false
-		}
 		if m.profileFieldsForm() && m.profileCreate.submitting {
 			m.profileCreate.submitting = false
 			if v.actionSucceeded {
@@ -790,6 +790,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.notification.operation.Dialog = false
 				}
 				m.closeProfileCreate()
+			} else if m.form == "profile-create" {
+				m.profileCreate.resultOperation = m.notification.operation.ID
 			}
 		}
 		m.messageInformational = false
@@ -833,6 +835,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reviewKeepAliveChange(v.keepAliveReview, startCancelled)
 		}
 		m.finishProfileSelection(v)
+		m.finishImportFailure(v)
 		if !m.handleStartPortResult(v, startCancelled) {
 			m.finishInstallStart(v)
 		}
@@ -962,7 +965,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.updateInlineInput(v)
 		} else if m.form == "website-editor" {
 			cmd = m.updateWebsiteEditorInput(v)
-		} else if m.form == "website-list" || m.form == "tun-confirm" || m.form == "profile-delete" || m.form == "profile-document" || m.form == "profile-overrides" && m.busy {
+		} else if m.form == "runtime-config" {
+			cmd = m.profilesUI.runtimeConfig.updateInput(v)
+		} else if m.form == "website-list" || m.form == "tun-confirm" || m.form == "profile-delete" || m.form == "profile-document" {
 			break
 		} else if m.form != "" {
 			if m.profileFieldsForm() {
@@ -1025,6 +1030,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			break
 		}
+		if key == "esc" || key == "?" || key == "？" || key == "f1" {
+			_, _, editing := m.activeInputField()
+			if m.tooltip.key(v, m.tooltipFocus(), editing || m.ports.open && m.ports.editingText()) {
+				if m.tooltip.open != "" && m.tooltip.open == m.tooltip.offscreen.ID {
+					if m.ports.open {
+						m.ports.reveal = true
+					} else {
+						m.revealBodyTarget(m.tooltip.offscreen)
+					}
+				}
+				break
+			}
+		} else if key == "enter" || key == "space" || key == " " {
+			m.tooltip.dismiss()
+		}
 		if m.coreNumber.id != "" {
 			cmd = m.updateCoreNumber(v)
 			break
@@ -1050,12 +1070,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.wizardKey(v)
 			break
 		}
-		if m.form != "" {
-			cmd = m.formKey(v)
-			break
-		}
 		if m.notification.panel.open {
 			m.notificationAction(m.notification.panel.key(v))
+			break
+		}
+		if m.form != "" {
+			cmd = m.formKey(v)
 			break
 		}
 		if handled, next := m.inlineInstallKey(v); handled {
@@ -1092,12 +1112,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			break
 		}
-		if m.tooltip.key(v, m.focus, false) {
-			if m.tooltip.open != "" && m.tooltip.open == m.tooltip.offscreen.ID {
-				m.revealBodyTarget(m.tooltip.offscreen)
-			}
-			break
-		}
 		// Editors and overlays above own their keys. Only page navigation or
 		// activation makes a mouse-focused settings control visibly focused.
 		switch key {
@@ -1109,6 +1123,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.settingsTabNavigation(key) || m.settingsDirectionKey(key) || m.segmentNavigation(key) {
 			m.settingsPointerFocus = false
+			break
+		}
+		if key == "esc" && m.page == "profiles" && m.importingProfile() && !m.sidebarOpen &&
+			!strings.HasPrefix(m.focus, "notification.") && !strings.HasPrefix(m.focus, "nav.") && m.focus != "menu" {
+			m.cancelTask(false)
 			break
 		}
 		if (key == "left" || key == "h") && (m.page != "proxies" || m.sidebarOpen || m.focus == "menu" || strings.HasPrefix(m.focus, "nav.")) {
@@ -1212,7 +1231,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmd = m.manageGeo()
 				break
 			}
-			if (key == "enter" || key == "space" || key == " ") && (m.focus == "key-hints.toggle" || m.focus == "profiles.install") {
+			if (key == "enter" || key == "space" || key == " ") && (m.focus == "key-hints.toggle" || m.focus == "profiles.install" || m.focus == profileCancelImportID) {
 				cmd = m.activateControl(m.focus, &v)
 				break
 			}
@@ -1365,7 +1384,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.updateInlineInput(msg)
 		} else if m.form == "website-editor" {
 			cmd = m.updateWebsiteEditorInput(msg)
-		} else if m.form == "website-list" || m.form == "tun-confirm" || m.form == "profile-delete" || m.form == "profile-document" || m.form == "profile-overrides" && m.busy {
+		} else if m.form == "runtime-config" {
+			cmd = m.profilesUI.runtimeConfig.updateInput(msg)
+		} else if m.form == "website-list" || m.form == "tun-confirm" || m.form == "profile-delete" || m.form == "profile-document" {
 			break
 		} else if m.form != "" {
 			if m.profileFieldsForm() {
@@ -1425,8 +1446,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.profilesUI.drag.active() && !m.profileDragAvailable() {
 		m.cancelProfileDrag()
 	}
-	if _, keyboard := msg.(tea.KeyPressMsg); keyboard && m.focus != initialFocus {
-		m.tooltip.focusRequest = m.focus
+	if key, ok := msg.(tea.KeyPressMsg); ok && m.tooltipFocus() != initialFocus {
+		switch key.String() {
+		case "tab", "shift+tab", "left", "right", "up", "down", "h", "j", "k", "l", "home", "end", "pgup", "pgdown":
+			m.tooltip.dismiss()
+			m.tooltip.focusRequest = m.tooltipFocus()
+		}
 	}
 	if !wasLatencyVisible && m.latencyTestsVisible() {
 		// A fresh spinner ignores ticks left over from an earlier run.
@@ -1501,6 +1526,8 @@ func (m *Model) openForm() tea.Cmd {
 
 func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 	switch m.form {
+	case "runtime-config":
+		return m.runtimeConfigKey(k)
 	case "website-list":
 		return m.websiteListKey(k.String())
 	case "website-editor":
@@ -1511,7 +1538,7 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.profileDeleteKey(k)
 	case "tun-confirm":
 		return m.tunConfirmationKey(k)
-	case "editor-preference", "source", "profile-overrides":
+	case "editor-preference", "source":
 		return m.singleInputKey(k)
 	}
 	_, cmd := m.profileCreateKey(k)
@@ -1832,11 +1859,14 @@ func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
 	if m.page != "proxies" && len(m.tooltip.anchors) == 0 {
 		return false, nil
 	}
-	if m.menu.open || (m.feedbackDialogOpen() && !m.ports.hasFieldTooltips()) || m.notification.panel.open {
+	if m.menu.open {
 		return false, nil
 	}
 	previous, previousTip, previousNotice := m.hover, m.tooltip.open, m.notification.pointerID
 	m.mouse(event)
+	if m.notification.panel.open {
+		m.hover = m.notification.panel.actionAtPointer()
+	}
 	cmd := m.tooltip.motion(m.hover, image.Pt(event.X, event.Y))
 	if m.hover != previous || m.tooltip.open != previousTip || m.notification.pointerID != previousNotice {
 		m.renderLayout()
@@ -1917,6 +1947,9 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	if _, wheel := event.(tea.MouseWheelMsg); wheel && m.notification.covers(k.X, k.Y) {
 		return nil
 	}
+	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == "runtime-config" {
+		return m.profilesUI.runtimeConfig.scroll(wheel)
+	}
 	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == "website-list" {
 		m.websiteListWheel(wheel)
 		return nil
@@ -1965,7 +1998,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	for _, r := range m.targets {
 		if k.X >= r.X && k.X < r.X+r.W && k.Y >= r.Y && k.Y < r.Y+r.H {
 			m.hover = r.ID
-			if r.tip.text != "" && r.tip.owner != r.ID {
+			if r.tooltipOnly() {
 				return nil
 			}
 			if pressed && k.Button == tea.MouseLeft {
@@ -1977,6 +2010,15 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					return m.wizardActivate(r.ID)
 				}
 				if m.form != "" {
+					if m.form == "runtime-config" {
+						if r.ID == runtimeSearchID {
+							return m.profilesUI.runtimeConfig.input.Focus()
+						}
+						if r.ID == runtimeCloseID {
+							m.closeRuntimeConfig()
+						}
+						return nil
+					}
 					if m.form == "website-list" {
 						return m.websiteListAction(r.ID)
 					}
@@ -2016,7 +2058,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					m.focus = r.ID
 					return m.inlineInstallActivate(r.ID)
 				}
-				if !m.busy || r.ID == "key-hints.toggle" || r.ID == "profiles.install" || strings.HasPrefix(r.ID, "settings.tab.") {
+				if !m.busy || r.ID == "key-hints.toggle" || r.ID == "profiles.install" || r.ID == profileCancelImportID || strings.HasPrefix(r.ID, "settings.tab.") {
 					if r.ID == "logo" {
 						return m.startLogoPulse()
 					}
@@ -2173,10 +2215,11 @@ func (m *Model) renderLayout() {
 		o.BodyTop = m.connectionsToolbar(g.width, o.BodyTopRows)
 	}
 	hoveredIcon := m.tooltip.pointer.ID
-	modalTips := m.ports.hasFieldTooltips()
+	modalTips := o.OverlayOwnsKeys
 	if modalTips {
 		// The active dialog owns the anchors. Paint its backdrop independently.
 		o.tooltips = nil
+		m.tooltip.anchors, m.tooltip.offscreen = m.tooltip.anchors[:0], hitRegion{}
 	}
 	base, hits, total, notifications := drawDashboard(o)
 	m.notification.layoutWidth, m.notification.layoutHeight, m.notification.layoutPage = m.width, m.height, m.page
@@ -2202,9 +2245,6 @@ func (m *Model) renderLayout() {
 		}
 	}
 	if m.ports.open {
-		if modalTips {
-			m.tooltip.anchors, m.tooltip.offscreen = m.tooltip.anchors[:0], hitRegion{}
-		}
 		m.screen, m.targets = m.renderPorts(base)
 		notifications = m.renderDialogCopyNotification(o)
 		if strings.HasPrefix(m.ports.focus, "notification.close.") && !m.hasNotificationControl(m.ports.focus) && len(m.ports.controls) > 0 {
@@ -2215,11 +2255,11 @@ func (m *Model) renderLayout() {
 			m.renderLayout()
 			return
 		}
-		if modalTips {
-			m.tooltip.sync(m.targets, m.ports.focus, m.hover)
-		}
 	} else if m.wizard.open || m.wizard.networkOpen {
 		m.screen, m.targets = m.renderWizard(base)
+	} else if p.open {
+		m.screen = overlay(m.screen, expanded, p.bounds.X, p.bounds.Y, m.width, m.height)
+		m.targets = p.targets
 	} else if m.form == "website-list" {
 		m.screen, m.targets = m.renderWebsiteList(base)
 		if m.menu.open {
@@ -2235,9 +2275,6 @@ func (m *Model) renderLayout() {
 		if m.form == "profile-delete" && m.menu.open {
 			m.renderReplacementMenu()
 		}
-	} else if p.open {
-		m.screen = overlay(m.screen, expanded, p.bounds.X, p.bounds.Y, m.width, m.height)
-		m.targets = p.targets
 	} else if m.providers.open {
 		m.screen, m.targets = m.renderProviders(base)
 	} else if m.page == "connections" && m.connections.detail != nil {
@@ -2249,6 +2286,13 @@ func (m *Model) renderLayout() {
 		m.screen = m.renderMenu(base, dashboardContentBottom(o))
 	}
 	m.notification.overlays = notifications
+	if modalTips {
+		targets := m.targets
+		if m.menu.open {
+			targets = nil
+		}
+		m.tooltip.sync(targets, m.tooltipFocus(), m.hover, m.locale)
+	}
 	if o.Dim && m.modalHeight() < m.height {
 		// Modal layout can change focus or the available actions on this frame.
 		o.Help, o.Dim, o.tooltips = m.contextHelp(), false, nil
@@ -2259,7 +2303,8 @@ func (m *Model) renderLayout() {
 			}
 		}
 		if modalTips {
-			o.tooltips, o.Focus, o.EditingInput = &m.tooltip, m.ports.focus, m.ports.editingText()
+			o.tooltips, o.Focus = &m.tooltip, m.tooltipFocus()
+			o.EditingInput = o.EditingInput || m.ports.open && m.ports.editingText()
 		}
 		footer, _ := dashboardKeyHints(o)
 		line := themed(cellPad("  "+footer, o.Width), text, shellBackground, false)
@@ -2273,8 +2318,10 @@ func (m *Model) renderLayout() {
 	}
 	if hit := tooltipAnchor(m.tooltip.anchors, m.tooltip.open); hit.ID != "" {
 		area := hitRegion{X: g.x, Y: g.y, W: g.width, H: g.height}
-		if modalTips {
+		if m.ports.hasFieldTooltips() && hit.tooltipOnly() {
 			area = m.ports.bodyBounds
+		} else if modalTips || hit.Y < g.y || strings.HasPrefix(hit.ID, "notification.") {
+			area = hitRegion{W: m.width, H: dashboardContentBottom(o)}
 		} else if !hit.tip.textAnchor.Empty() {
 			// Full node names align to their first cell up to the terminal edge.
 			pinned := len(o.BodyPinned.lines)

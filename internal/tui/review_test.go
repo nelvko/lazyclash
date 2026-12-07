@@ -238,7 +238,7 @@ func TestWrappedPageBodyTargetsMatchTheirPaintedRows(t *testing.T) {
 		ProfileDetails: []app.ProfileInfo{{ID: "default", Name: "default", Validated: true}, {ID: "work", Name: "work"}}}})
 	m.page = "profiles"
 	body, _ := m.pageBody(100)
-	if !strings.Contains(ansi.Strip(body), "work") || !strings.Contains(ansi.Strip(body), "Engine validation pending") {
+	if !strings.Contains(ansi.Strip(body), "work") || !strings.Contains(ansi.Strip(body), m.tr("profiles.validation_pending")) {
 		t.Fatal("preimported profile lost its validation status after installation")
 	}
 }

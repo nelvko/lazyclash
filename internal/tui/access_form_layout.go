@@ -35,7 +35,7 @@ func (m *Model) accessInputBlock(id string, width int, compact bool) dashboardBl
 		trailingWidth = ansi.StringWidth(trigger)
 		options.Trailing = dashboardBlock{
 			lines:   []string{trigger},
-			targets: []hitRegion{{ID: bindMenuID, W: trailingWidth, H: 1}},
+			targets: []hitRegion{hitRegion{ID: bindMenuID, W: trailingWidth, H: 1}.iconHelp("access.bindChoose")},
 		}
 	}
 	*input = prepareInputField(*input, inputFieldTextWidth(width, trailingWidth, true), modalBackground, input.Err != nil)

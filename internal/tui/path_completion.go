@@ -152,7 +152,7 @@ func resolveLocalPath(value string) (string, error) {
 		}
 		value = filepath.Join(home, strings.TrimPrefix(value, "~"))
 	} else if strings.HasPrefix(value, "~") {
-		return "", diagnostic.New("diagnostic.home_syntax", "use ~/ for your home directory")
+		return "", diagnostic.New("diagnostic.home_syntax", "unsupported home directory path syntax")
 	}
 	return filepath.Abs(value)
 }
@@ -172,7 +172,7 @@ func readPathMatches(value string) pathMatchesMsg {
 		return result
 	}
 	if strings.HasPrefix(value, "~") && !strings.HasPrefix(value, "~/") {
-		result.problem = "Use ~/ for your home directory"
+		result.problem = "Unsupported home directory path syntax"
 		return result
 	}
 	file, err := os.Open(dir)

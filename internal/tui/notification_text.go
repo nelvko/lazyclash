@@ -11,7 +11,7 @@ import (
 // All notification surfaces use the same result text. Errors keep the operation
 // next to its cause so independent failures are readable even without color.
 func notificationBody(item notificationItem, locale i18n.Localizer, spinner string) string {
-	message := strings.TrimSpace(notificationText(item.Message))
+	message := strings.TrimSpace(cleanMultiline(item.Message))
 	switch item.Kind {
 	case "error":
 		if item.standaloneFailure {
@@ -32,15 +32,15 @@ func notificationBody(item notificationItem, locale i18n.Localizer, spinner stri
 }
 
 func notificationExtra(item notificationItem) string {
-	extra := strings.TrimSpace(notificationText(item.Details))
-	if strings.Contains(notificationText(item.Message), extra) {
+	extra := strings.TrimSpace(cleanMultiline(item.Details))
+	if strings.Contains(cleanMultiline(item.Message), extra) {
 		return ""
 	}
 	return extra
 }
 
-// Preserve diagnostic paragraphs while excluding terminal control sequences.
-func notificationText(value string) string {
+// Preserve line breaks and indentation in text displayed in the terminal.
+func cleanMultiline(value string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '\n' {
 			return r

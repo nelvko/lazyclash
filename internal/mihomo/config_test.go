@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"gopkg.in/yaml.v3"
 )
 
@@ -201,5 +202,29 @@ func TestBinaryAndValidationWithholdOutput(t *testing.T) {
 	defer cancel()
 	if _, err := BinaryVersion(ctx, script(t, "exec sleep 10\n")); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("deadline lost: %v", err)
+	}
+}
+
+func TestEngineValidationErrorReportsOnlyTheCategoryAndEntry(t *testing.T) {
+	const private = "https://private.example.invalid/config?token=private-token"
+	for _, tc := range []struct {
+		line  string
+		code  string
+		entry int
+	}{
+		{`level=error msg="proxy 2: unsupport proxy type: ` + private, "validationProxy", 3},
+		{`level=error msg="rules[0] [INVALID,` + private + `,DIRECT] error: unsupported rule type"`, "validationRule", 1},
+		{`level=error msg="rules[0] ` + private + ` error: load GeoSite data error: invalid protobuf"`, "validationGeoSite", 0},
+		{`level=fatal msg="can't download MMDB from ` + private, "validationGeoIP", 0},
+		{`level=info msg="proxy 3: ` + private + "\"\n" + `level=error msg="unrecognized ` + private, "validation", 0},
+	} {
+		err := engineValidationError(tc.line)
+		var d *diagnostic.Error
+		if !errors.As(err, &d) || d.Code != "diagnostic.config."+tc.code || strings.Contains(err.Error(), "private") {
+			t.Fatalf("unexpected diagnostic for %s: %v", tc.code, err)
+		}
+		if tc.entry == 0 && len(d.Args) != 0 || tc.entry > 0 && (len(d.Args) != 1 || d.Args[0] != tc.entry) {
+			t.Errorf("%s has unexpected message arguments: %v", tc.code, d.Args)
+		}
 	}
 }

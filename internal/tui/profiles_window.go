@@ -19,6 +19,8 @@ type profileGridLayout struct {
 	intro, empty                          dashboardBlock
 	width, columns, cardWidth, cardHeight int
 	emptyY, total                         int
+	failures                              map[string][]string
+	extraRows                             []int // Cumulative error-detail rows before each grid row.
 }
 
 func (m *Model) profileCardTopPadding() int {
@@ -48,7 +50,25 @@ func (m *Model) layoutProfiles(width int) profileGridLayout {
 	}
 	l.intro = m.profilesIntro(width)
 	if rows := l.rowCount(); rows > 0 {
-		l.total = l.rowY(rows-1) + l.cardHeight
+		for _, info := range m.snapshot.ProfileDetails {
+			if lines := m.profileFailureLines(info, l.cardWidth); len(lines) > 0 {
+				if l.failures == nil {
+					l.failures = make(map[string][]string)
+				}
+				l.failures[info.ID] = lines
+			}
+		}
+		if len(l.failures) > 0 {
+			l.extraRows = make([]int, rows+1)
+			for i, name := range l.names {
+				row := i/l.columns + 1
+				l.extraRows[row] = max(l.extraRows[row], len(l.failures[name]))
+			}
+			for row := 1; row <= rows; row++ {
+				l.extraRows[row] += l.extraRows[row-1]
+			}
+		}
+		l.total = l.rowY(rows) - 1
 		return l
 	}
 	l.emptyY = len(l.intro.lines)
@@ -63,12 +83,18 @@ func (l profileGridLayout) rowCount() int {
 }
 
 func (l profileGridLayout) rowY(row int) int {
-	return len(l.intro.lines) + row*(l.cardHeight+1)
+	y := len(l.intro.lines) + row*(l.cardHeight+1)
+	if l.extraRows != nil {
+		y += l.extraRows[row]
+	}
+	return y
 }
 
 func (l profileGridLayout) card(index int) hitRegion {
+	row := index / l.columns
+	y := l.rowY(row)
 	return hitRegion{ID: "profile." + strconv.Itoa(index), X: (index % l.columns) * (l.cardWidth + profileColumnGap),
-		Y: l.rowY(index / l.columns), W: l.cardWidth, H: l.cardHeight}
+		Y: y, W: l.cardWidth, H: l.rowY(row+1) - y - 1}
 }
 
 func (m *Model) paintProfiles(l profileGridLayout, start, end int) dashboardBlock {
@@ -79,10 +105,9 @@ func (m *Model) paintProfiles(l profileGridLayout, start, end int) dashboardBloc
 		if y >= end {
 			break
 		}
-		if y+l.cardHeight > start {
+		if l.rowY(row+1)-1 > start {
 			out.copyVisibleBlock(m.paintProfileRow(l, row*l.columns), y, start)
 		}
-
 	}
 	out.copyVisibleBlock(l.empty, l.emptyY, start)
 	m.paintProfileDropArrow(&out, l, start)
@@ -98,12 +123,17 @@ func (m *Model) profilesTargets(width int) []hitRegion {
 	for _, button := range m.profileCardControls("profiles.refresh.", "profiles.menu.", l.cardWidth) {
 		widths[button.label] = ansi.StringWidth(m.profileButtonView(button, panel))
 	}
-	for i := range l.names {
+	retry := profileButton{id: "profiles.validate.", label: m.tr("profiles.retry")}
+	widths[retry.label] = ansi.StringWidth(m.profileButtonView(retry, panel))
+	for i, name := range l.names {
 		card := l.card(i)
 		index := strconv.Itoa(i)
-		controls := m.profileCardControls("profiles.refresh."+index, "profiles.menu."+index, card.W)
+		prefix := "profiles.refresh."
+		if _, failed := l.failures[name]; failed {
+			prefix = "profiles.validate."
+		}
+		controls := m.profileCardControls(prefix+index, "profiles.menu."+index, card.W)
 		targets = append(targets, m.profileCardTargets(card, controls, widths)...)
-
 	}
 	for _, target := range l.empty.targets {
 		target.Y += l.emptyY

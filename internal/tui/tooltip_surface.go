@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -36,6 +37,11 @@ func (m *Model) renderTooltip(content string, anchor, area hitRegion, notificati
 	anchorBottom := anchor.Y + anchor.H
 	for _, card := range notifications {
 		r := card.Bounds
+		if slices.ContainsFunc(card.Targets, func(hit hitRegion) bool { return hit.ID == anchor.ID }) {
+			// Place help for a notification control outside its own card.
+			anchor.Y, anchorBottom = r.Y, r.Y+r.H
+			continue
+		}
 		if regionsOverlap(anchor, r) {
 			return m.screen, hitRegion{}
 		}

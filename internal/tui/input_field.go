@@ -24,6 +24,7 @@ type inputFieldOptions struct {
 	Width                      int
 	Focused, Hovered, Invalid  bool
 	Disabled                   bool
+	TrailingActiveWhenDisabled bool // A read-only editor can still offer cancellation.
 	Compact                    bool
 	FieldFace, Plain           bool // Single filled row for the overview installation form.
 	ClearFocused, ClearHovered bool
@@ -126,7 +127,10 @@ func renderInputField(input textinput.Model, o inputFieldOptions) dashboardBlock
 				color = text
 			}
 			clear = themed(label, color, surface, false)
-			targets = append(targets, hitRegion{ID: o.ClearID, X: 2 + ansi.StringWidth(content), Y: 1, W: clearWidth, H: 1})
+			hit := hitRegion{ID: o.ClearID, X: 2 + ansi.StringWidth(content), Y: 1, W: clearWidth, H: 1}
+			hit = hit.iconHelp("navigation.controls.clear")
+			hit.tip.owner = o.ID
+			targets = append(targets, hit)
 		}
 		content += clear
 	}
@@ -140,7 +144,7 @@ func renderInputField(input textinput.Model, o inputFieldOptions) dashboardBlock
 		}
 		x := 2 + ansi.StringWidth(content)
 		content += trailing
-		if !o.Disabled {
+		if !o.Disabled || o.TrailingActiveWhenDisabled {
 			for _, target := range o.Trailing.targets {
 				target.X += x
 				target.Y++
@@ -196,7 +200,7 @@ func renderInputField(input textinput.Model, o inputFieldOptions) dashboardBlock
 	if trailingWidth > 0 && !inline {
 		x := max(0, width-trailingWidth)
 		b.lines = append(b.lines, themed(cellPad(strings.Repeat(" ", x)+trailing, width), text, surface, false))
-		if !o.Disabled {
+		if !o.Disabled || o.TrailingActiveWhenDisabled {
 			for _, target := range o.Trailing.targets {
 				target.X += x
 				target.Y += rows

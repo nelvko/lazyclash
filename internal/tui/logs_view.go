@@ -385,7 +385,11 @@ func (m *Model) logsFooter(width int, status, color string) dashboardBlock {
 	}
 	b := dashboardBlock{lines: []string{line + button}}
 	if !o.Disabled {
-		b.targets = []hitRegion{{ID: "logs.latest", X: x, W: buttonWidth, H: 1}}
+		hit := hitRegion{ID: "logs.latest", X: x, W: buttonWidth, H: 1}
+		if width < 60 {
+			hit = hit.iconHelp("tooltip.latestLogs")
+		}
+		b.targets = []hitRegion{hit}
 	}
 	return b
 }

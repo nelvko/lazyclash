@@ -25,8 +25,10 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 		tail = o.Locale.T("dashboard.footer.hideHintsAfterClose")
 		if hasTip {
 			tail = info
-		} else if o.Help != "" && ansi.StringWidth(o.Help)+minGap+ansi.StringWidth(tail) > width {
-			// A shortcut available after closing yields to the current dialog.
+		}
+		if (!hasTip || o.EditingInput && !o.tooltips.focused(o.Focus).tooltipOnly()) &&
+			o.Help != "" && ansi.StringWidth(o.Help)+minGap+ansi.StringWidth(tail) > width {
+			// Keep the dialog's primary editing and exit keys on a short footer.
 			tail, minGap = "", 0
 		}
 	} else if o.EditingInput {
@@ -66,7 +68,7 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 		if tooltipAnchor(o.tooltips.anchors, o.tooltips.open).tip.onFocus {
 			// The focused action still accepts its usual activation keys.
 			hints := slices.DeleteFunc(strings.Split(context, " · "), func(hint string) bool {
-				return hint == "" || strings.HasPrefix(hint, "Esc ")
+				return hint == "" || strings.HasPrefix(hint, "Esc ") || strings.Contains(hint, " / Esc ")
 			})
 			context = strings.Join(append(hints, dismiss), " · ")
 		} else {
@@ -76,7 +78,7 @@ func dashboardKeyHints(o dashboardOptions) (string, hitRegion) {
 	if context == "" {
 		context = o.Locale.T("dashboard.footer.default")
 	}
-	if hasTip && !o.OverlayOwnsKeys {
+	if hasTip && !o.OverlayOwnsKeys && o.tooltips.open == "" {
 		context += " · " + info
 	}
 	var bindings []bubbleskey.Binding

@@ -72,7 +72,7 @@ func TestRememberedSubscriptionRefreshLoadsNewSourceWithAppliedOverrides(t *test
 		t.Fatal(err)
 	}
 	custom := []byte("prepend-rules: ['DOMAIN,custom.example,REJECT']\n")
-	if err := a.SetProfileOverrides(t.Context(), "remote", custom); err != nil {
+	if err := editProfileOverrides(t, a, "remote", custom); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "remote"); err != nil {
@@ -148,7 +148,7 @@ func TestRefreshFailureNeverCommitsCandidateIndexOrControlsService(t *testing.T)
 			case "cancel-validation":
 				a.Validate = func(context.Context, string, string, string) error { cancel(); return context.Canceled }
 			case "override-reference":
-				if err := a.SetProfileOverrides(t.Context(), "saved", []byte("prepend-rules: ['DOMAIN,custom.example,ROUTE']")); err != nil {
+				if err := editProfileOverrides(t, a, "saved", []byte("prepend-rules: ['DOMAIN,custom.example,ROUTE']")); err != nil {
 					t.Fatal(err)
 				}
 				before = read(t, index)
@@ -350,7 +350,7 @@ func TestProfileRefreshValidatesItsOverridesWithoutChangingOtherProfiles(t *test
 			t.Fatal(err)
 		}
 	}
-	if err := a.SetProfileOverrides(t.Context(), "custom", []byte("prepend-rules: ['DOMAIN,custom.example,NODE']")); err != nil {
+	if err := editProfileOverrides(t, a, "custom", []byte("prepend-rules: ['DOMAIN,custom.example,NODE']")); err != nil {
 		t.Fatal(err)
 	}
 	index := filepath.Join(a.Home, "configuration", "library.json")
@@ -420,7 +420,7 @@ func TestSelectedRefreshRejectsLossOfTargetUsedBySavedOverrides(t *testing.T) {
 	if err := a.Apply(t.Context(), "active"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetProfileOverrides(t.Context(), "active", []byte("prepend-rules: ['DOMAIN,office.invalid,ROUTE']")); err != nil {
+	if err := editProfileOverrides(t, a, "active", []byte("prepend-rules: ['DOMAIN,office.invalid,ROUTE']")); err != nil {
 		t.Fatal(err)
 	}
 	reloads := observeActiveRefresh(t, a, svc, nil)
@@ -457,7 +457,7 @@ func TestRetrySelectedRefreshUsesSavedSourceAndPinnedOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	const draft = "prepend-rules: ['DOMAIN,manual.invalid,DIRECT']"
-	if err := a.SetProfileOverrides(t.Context(), "active", []byte(draft)); err != nil {
+	if err := editProfileOverrides(t, a, "active", []byte(draft)); err != nil {
 		t.Fatal(err)
 	}
 	old, generation, err := a.load()

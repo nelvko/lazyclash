@@ -23,6 +23,9 @@ func (m *Model) profileMenuItems(id string) []menuItem {
 		}
 		items = append(items, apply)
 	}
+	if !info.Validated && !m.profilesNeedCore() {
+		items = append(items, menuItem{ID: "validate", Label: m.tr("profiles.retry_validation")})
+	}
 	items = append(items,
 		menuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config")},
 		menuItem{ID: "edit-overrides", Label: m.tr("profile_menu.edit_overrides")},
@@ -105,7 +108,7 @@ func (m *Model) profileMenuKey(k tea.KeyPressMsg) bool {
 	}
 	switch k.String() {
 	case "m", "shift+f10", "menu":
-		for _, prefix := range []string{"profile.", "profiles.menu.", "profiles.refresh."} {
+		for _, prefix := range []string{"profile.", "profiles.menu.", "profiles.refresh.", "profiles.validate."} {
 			if index, ok := profileActionIndex(m.focus, prefix, len(m.profiles())); ok {
 				m.openProfileMenuForCard(index)
 				return true
@@ -175,7 +178,7 @@ func (m *Model) profileMenuResult(result menuResult) tea.Cmd {
 				return m.openProfileEditor(id, app.ProfileOverrides)
 			}
 			prefix := map[string]string{
-				"apply": "profiles.apply.", "refresh": "profiles.update.",
+				"validate": "profiles.validate.", "apply": "profiles.apply.", "refresh": "profiles.update.",
 				"settings": "profile.", "delete": "profiles.delete.",
 			}[result.Action]
 			_, cmd := m.profileAction(fmt.Sprintf("%s%d", prefix, index))

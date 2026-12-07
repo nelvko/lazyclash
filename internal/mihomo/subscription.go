@@ -3,14 +3,19 @@ package mihomo
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
+	"mime"
+	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"gopkg.in/yaml.v3"
 )
 
 // NormalizeSubscription returns the original Mihomo YAML, unwrapping at most
 // one Base64 layer from a remote subscription. It does not rewrite the source.
-func NormalizeSubscription(raw []byte) ([]byte, error) {
+func NormalizeSubscription(raw []byte, contentType string) ([]byte, error) {
 	if len(raw) > MaxConfigSize {
 		return nil, ValidateSource(raw)
 	}
@@ -27,15 +32,79 @@ func NormalizeSubscription(raw []byte) ([]byte, error) {
 		}
 		if decoded, err := encoding.AppendDecode(nil, body); err == nil {
 			raw = decoded
+			body = bytes.TrimSpace(raw)
 		}
 	}
+	if len(body) == 0 || bytes.Equal(body, []byte("\ufeff")) {
+		return nil, diagnostic.New("diagnostic.source.emptyResponse", "The subscription link returned empty content.")
+	}
 	if isNodeLinkList(raw) {
-		return nil, diagnostic.New("diagnostic.config.nodeLinks", "subscription contains node sharing links; request a Clash/Mihomo YAML subscription from the provider")
+		return nil, diagnostic.New("diagnostic.config.nodeLinks", "The subscription returned node sharing links.")
 	}
 	if err := ValidateSource(raw); err != nil {
+		// Some providers serve valid subscriptions as text/html. Only diagnose
+		// a web page after checking the subscription itself.
+		if isWebPage(raw, contentType) {
+			return nil, diagnostic.New("diagnostic.source.webPage", "This link returned a web page.")
+		}
+		if unrecognizedSubscription(raw, err) {
+			return nil, diagnostic.New("diagnostic.source.unrecognized", "The response could not be recognized as a subscription.")
+		}
 		return nil, err
 	}
 	return raw, nil
+}
+
+func unrecognizedSubscription(raw []byte, err error) bool {
+	issue, ok := errors.AsType[*diagnostic.Error](err)
+	if !ok {
+		return false
+	}
+	switch issue.Code {
+	case "diagnostic.config.noFields":
+		return true
+	case "diagnostic.config.yamlMapping":
+		if bytes.IndexByte(raw, ':') < 0 {
+			return true
+		}
+		isSourceField := func(field string) bool {
+			return slices.Contains(sourceRoutingFields, field) || slices.Contains(sourceSettingsFields, field)
+		}
+		// A YAML node preserves duplicate keys even when decoding into a Go
+		// map failed. Check every root key, including JSON written on one line.
+		var doc yaml.Node
+		if yaml.Unmarshal(raw, &doc) == nil {
+			if len(doc.Content) == 1 && doc.Content[0].Kind == yaml.MappingNode {
+				fields := doc.Content[0].Content
+				for i := 0; i < len(fields); i += 2 {
+					if isSourceField(fields[i].Value) {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		// When a syntax error prevents parsing, a recognizable field still
+		// distinguishes a broken configuration from plain error text.
+		for line := range bytes.Lines(raw) {
+			key, _, found := bytes.Cut(line, []byte(":"))
+			if found && isSourceField(string(bytes.Trim(key, "\ufeff \t{\"'"))) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func isWebPage(raw []byte, contentType string) bool {
+	body := bytes.TrimLeft(raw, "\ufeff \t\r\n\f")
+	if len(body) == 0 || body[0] != '<' {
+		return false
+	}
+	mediaType, _, _ := mime.ParseMediaType(contentType)
+	return mediaType == "text/html" || mediaType == "application/xhtml+xml" ||
+		strings.HasPrefix(http.DetectContentType(body), "text/html")
 }
 
 func isNodeLinkList(raw []byte) bool {

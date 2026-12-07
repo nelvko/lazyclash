@@ -50,14 +50,14 @@ func TestProfileDeleteDefaultsToCancelAndRequiresExplicitConfirmation(t *testing
 	m := ready(&fakeBackend{snapshot: app.Snapshot{Profiles: []string{"work"}, ProfileDetails: profileFixtures("default", "work")},
 		deleteProfile: func(context.Context, string) error { calls++; return nil }})
 	m.page = "profiles"
-	m.openProfileEdit("profile-delete", "work")
+	m.openProfileDelete("work")
 	if m.profilesUI.deleteFocus != "profile-delete.cancel" || m.input.Focused() {
 		t.Fatal("delete confirmation did not default to Cancel")
 	}
 	if cmd := m.formKey(special(tea.KeyEnter)); cmd != nil || m.form != "" || calls != 0 {
 		t.Fatal("default Enter did not cancel deletion")
 	}
-	m.openProfileEdit("profile-delete", "work")
+	m.openProfileDelete("work")
 	m.formKey(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if m.profilesUI.deleteFocus != "profile-delete.confirm" || m.input.Focused() {
 		t.Fatal("Shift+Tab did not reach the confirmation button")
@@ -77,7 +77,7 @@ func TestProfileDeleteButtonsStayVisibleAndMouseConfirmsWithoutName(t *testing.T
 					deleteProfile: func(context.Context, string) error { calls++; return nil }})
 				m.page, m.width, m.height = "profiles", size[0], size[1]
 				m.locale = i18n.New(language)
-				m.openProfileEdit("profile-delete", "work")
+				m.openProfileDelete("work")
 				m.layout()
 				assertCanvas(t, m.screen, size[0], size[1])
 				assertRegions(t, m.targets, size[0], size[1])
@@ -107,7 +107,7 @@ func TestProfileDeleteOwnsInputAndCancellation(t *testing.T) {
 	for _, key := range []tea.KeyPressMsg{special(tea.KeyTab), {Code: tea.KeyTab, Mod: tea.ModShift}, special(tea.KeyLeft), special(tea.KeyRight)} {
 		m := ready(&fakeBackend{snapshot: app.Snapshot{Profiles: []string{"work"}}})
 		m.page = "profiles"
-		m.openProfileEdit("profile-delete", "work")
+		m.openProfileDelete("work")
 		m, _ = update(m, key)
 		if m.profilesUI.deleteFocus != "profile-delete.confirm" {
 			t.Fatal("confirmation button is not keyboard accessible")
@@ -130,7 +130,7 @@ func TestProfileDeleteCannotConfirmWhileBusyQuittingOrTooSmall(t *testing.T) {
 	for _, state := range []string{"busy", "quitting", "small"} {
 		t.Run(state, func(t *testing.T) {
 			m := ready(&fakeBackend{})
-			m.openProfileEdit("profile-delete", "work")
+			m.openProfileDelete("work")
 			m.profileDeleteSetFocus("profile-delete.confirm")
 			m.busy, m.quitting = state == "busy", state == "quitting"
 			if state == "small" {

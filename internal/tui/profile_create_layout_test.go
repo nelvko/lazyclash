@@ -52,13 +52,11 @@ func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
 				}
 				previous = cancel
 				if form == "profile-settings" {
-					for _, id := range []string{"profile-settings.overrides", "profile-settings.deactivate"} {
-						action := findTarget(t, m, id)
-						if action.Y != cancel.Y || previous.X+previous.W > action.X {
-							t.Fatalf("misplaced settings action: %+v after %+v", action, previous)
-						}
-						previous = action
+					action := findTarget(t, m, "profile-settings.deactivate")
+					if action.Y != cancel.Y || previous.X+previous.W > action.X {
+						t.Fatalf("misplaced settings action: %+v after %+v", action, previous)
 					}
+					previous = action
 				}
 				if previous.X+previous.W != save.X {
 					t.Fatalf("unexpected button before submit: %+v / %+v", previous, save)

@@ -10,7 +10,6 @@
   "profile_settings.loading": "正在读取配置设置…",
   "profile_settings.saving": "正在保存配置设置…",
   "profile_settings.saved": "配置设置已保存",
-  "profile_settings.import": "导入覆写…",
   "profile_settings.deactivate": "停用",
   "profile_settings.save_first": "请先保存更改",
   "profile_menu.edit_config": "编辑配置…",

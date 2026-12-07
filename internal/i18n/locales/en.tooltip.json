@@ -1,4 +1,17 @@
 {
+  "tooltip.updateProfiles": "Update all subscriptions",
+  "tooltip.refreshProfile": "Refresh this subscription from its source",
+  "tooltip.pasteProfile": "Paste a subscription URL or file path",
+  "tooltip.profileMenu": "Open subscription actions",
+  "tooltip.testSite": "Test website latency",
+  "tooltip.testNode": "Test node latency",
+  "tooltip.openGroup": "Open the referenced proxy group",
+  "tooltip.refreshIP": "Refresh public IP information",
+  "tooltip.closeDetail": "Close details",
+  "tooltip.dismissNotice": "Dismiss this notification",
+  "tooltip.noticeDetails": "Show notification details",
+  "tooltip.cancelTask": "Cancel the current task",
+  "tooltip.latestLogs": "Jump to the latest log entry",
   "tooltip.shortcut": "? Info",
   "tooltip.editShortcut": "F1 Info",
   "tooltip.dismiss": "Esc Close info"

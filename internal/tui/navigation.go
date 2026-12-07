@@ -38,7 +38,7 @@ func (m *Model) focusTargets() []hitRegion {
 		controls = append(controls, hitRegion{ID: "menu"})
 	}
 	for _, target := range m.targets {
-		if target.tip.text == "" && target.ID != "menu" && target.ID != "logo" && !strings.HasPrefix(target.ID, "nav.") && (target.Y < g.y || strings.HasPrefix(target.ID, "notification.")) {
+		if !target.tooltipOnly() && target.ID != "menu" && target.ID != "logo" && !strings.HasPrefix(target.ID, "nav.") && (target.Y < g.y || strings.HasPrefix(target.ID, "notification.")) {
 			controls = append(controls, target)
 		}
 	}
@@ -219,6 +219,12 @@ func (m *Model) contextHelp() string {
 		return m.tr("notification.hints.detail")
 	}
 	if m.profileFieldsForm() {
+		if m.importingProfile() {
+			return m.tr("profiles.import_cancel_keys")
+		}
+		if strings.HasPrefix(m.focus, "notification.") {
+			return m.notificationContextHelp()
+		}
 		if m.busy || m.quitting {
 			return m.tr("navigation.hints.busy")
 		}
@@ -255,8 +261,13 @@ func (m *Model) contextHelp() string {
 		return m.tr("navigation.actionMenu")
 	}
 	switch m.form {
-	case "editor-preference", "source", "profile-overrides":
+	case "editor-preference", "source":
 		return m.singleInputHelp()
+	case "runtime-config":
+		if m.profilesUI.runtimeConfig.input.Focused() {
+			return m.tr("profiles.runtime_search_keys")
+		}
+		return m.tr("profiles.runtime_keys")
 	case "profile-delete":
 		return m.profileDeleteContextHelp()
 	case "profile-document":
@@ -328,6 +339,9 @@ func (m *Model) contextHelp() string {
 			hint += " · " + m.tr("navigation.proxies.searchKey")
 		}
 		return hint
+	}
+	if m.importingProfile() && m.page == "profiles" {
+		return m.tr("profiles.import_cancel_keys")
 	}
 	if m.busy {
 		return m.tr("navigation.hints.busy")

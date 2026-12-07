@@ -371,13 +371,17 @@ func notificationInputs(o dashboardOptions, g dashboardLayout) []hitRegion {
 	}
 	for _, target := range o.BodyTargets {
 		switch target.ID {
-		case "profiles.url", "profiles.url.paste", "profiles.url.clear", "profiles.add", "profiles.create",
+		case "profiles.url", "profiles.url.paste", "profiles.url.clear", "profiles.add", "profiles.create", profileCancelImportID,
 			"proxies.search", "conn.search", "rules.search", "providers.search", "logs.search":
-			target.X += g.x
-			target.Y += g.y - scroll
-			if target, ok := clipRegion(target, g.x, g.y, g.width, g.height); ok {
-				targets = append(targets, target)
+		default:
+			if !strings.HasPrefix(target.ID, "profiles.validate.") {
+				continue
 			}
+		}
+		target.X += g.x
+		target.Y += g.y - scroll
+		if target, ok := clipRegion(target, g.x, g.y, g.width, g.height); ok {
+			targets = append(targets, target)
 		}
 	}
 	return targets
@@ -530,16 +534,24 @@ func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHe
 	}
 	row := strings.Repeat(" ", leading) + prefix + cellPad(preview[0], firstWidth)
 	if details != "" {
-		targets = append(targets, hitRegion{ID: detailsID, X: beforeBody + firstWidth, Y: len(lines), W: ansi.StringWidth(details), H: 1})
+		hit := hitRegion{ID: detailsID, X: beforeBody + firstWidth, Y: len(lines), W: ansi.StringWidth(details), H: 1}
+		if strings.Contains(details, "⋯") {
+			hit = hit.iconHelp("tooltip.noticeDetails")
+		}
+		targets = append(targets, hit)
 		row += details
 	}
 	if inlineCancel {
-		targets = append(targets, hitRegion{ID: cancelID, X: width - trailing - closeWidth, Y: len(lines), W: ansi.StringWidth(cancel), H: 1})
+		hit := hitRegion{ID: cancelID, X: width - trailing - closeWidth, Y: len(lines), W: ansi.StringWidth(cancel), H: 1}
+		if strings.Contains(cancel, "■") {
+			hit = hit.iconHelp("tooltip.cancelTask")
+		}
+		targets = append(targets, hit)
 		row += cancel
 		closeWidth -= ansi.StringWidth(cancel)
 		cancel = ""
 	}
-	targets = append(targets, hitRegion{ID: closeID, X: width - trailing - closeWidth, Y: len(lines), W: closeWidth, H: 1})
+	targets = append(targets, hitRegion{ID: closeID, X: width - trailing - closeWidth, Y: len(lines), W: closeWidth, H: 1}.iconHelp("tooltip.dismissNotice"))
 	lines = append(lines, fill(row+close))
 	for _, line := range preview[1:] {
 		lines = append(lines, fill(strings.Repeat(" ", beforeBody)+line))

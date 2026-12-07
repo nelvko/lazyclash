@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -9,40 +10,37 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/configuration"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
 const savedProfileObservationKey = "profile.save-observation"
-
-func (m *Model) reportSavedProfileObservationError(name string, err error) {
-	m.markOperationStateUnknown()
-	n := &m.notification
-	n.nextOperation++
-	n.publish(notificationItem{
-		Operation: n.nextOperation, Key: savedProfileObservationKey, Page: "profiles", Kind: "error", Critical: true,
-		Message: m.tr("feedback.refresh_failed", m.tr("feedback.profile_created", name)), Details: m.localizeError(err),
-	}, n.itemIndex(0, savedProfileObservationKey))
-}
 
 func (m *Model) profileFeedbackName(id string) string {
 	return configuration.DisplayName(snapshotProfileName(m.snapshot, id, m.locale), id)
 }
 
-func (m *Model) beginProfileImport(draft app.ProfileDraft, operation, label string) tea.Cmd {
+func (m *Model) importingProfile() bool {
+	return m.busy && m.notification.operation.profileImport
+}
+
+func (m *Model) beginProfileImport(draft app.ProfileDraft, operation string) tea.Cmd {
 	locale, backend := m.locale, m.backend
 	title := m.tr("profiles.import_title")
 	if operation == "profile.create" {
 		title = m.tr("profiles.create_title")
 	}
-	return m.beginAction(label, func(ctx context.Context) resultMsg {
+	key := notificationKey(operation, draft.Address)
+	m.resolveNotificationIssue(key)
+	return m.beginAction(m.tr("profiles.importing"), func(ctx context.Context) resultMsg {
 		saved, err := backend.SaveProfile(ctx, draft)
 		if err != nil {
 			return resultMsg{err: err}
 		}
 		return resultMsg{savedProfile: &saved, success: locale.T("feedback.profile_created", saved.Name)}
-	}, notificationOperation{Key: notificationKey(operation, draft.Address), Context: title})
+	}, notificationOperation{Key: key, Context: title, profileImport: true})
 }
 
-// Show the committed card while the first selection is still being validated.
+// Show the committed card as soon as the snapshot is available for validation.
 // A later full snapshot reconciles library order and changes from other sessions.
 func (m *Model) finishProfileSave(saved app.ProfileSaveResult, canceled bool) tea.Cmd {
 	if !slices.Contains(m.snapshot.Profiles, saved.ID) {
@@ -65,21 +63,82 @@ func (m *Model) finishProfileSave(saved app.ProfileSaveResult, canceled bool) te
 	if m.quitting {
 		return nil
 	}
-	if saved.AutoActivate && canceled {
-		m.message += "\n" + m.tr("profiles.activation_canceled")
-	}
-	if !saved.AutoActivate || canceled {
-		return m.readBackgroundSnapshot(saved.Name)
-	}
-	m.syncNotification()
-	backend := m.backend
-	success := m.tr("feedback.selected", saved.Name)
-	return m.beginAction(m.tr("profiles.activating", saved.Name), func(ctx context.Context) resultMsg {
-		if err := backend.ActivateFirstProfile(ctx, saved); err != nil {
-			return resultMsg{firstActivation: true, err: err}
+	if canceled {
+		if saved.AutoActivate {
+			m.message += "\n" + m.tr("profiles.activation_canceled")
+		} else {
+			m.message += "\n" + m.tr("profiles.validation_canceled")
 		}
-		return resultMsg{firstActivation: true, success: success}
-	}, m.profileNotification("apply", m.tr("profiles.use"), saved.ID))
+		// Reconcile the committed receipt before publishing the cancellation result.
+		summary := m.message
+		m.notification.operation.Key = savedProfileObservationKey
+		return m.beginAction(m.tr("model.canceling"), func(context.Context) resultMsg {
+			return resultMsg{success: summary}
+		}, m.notification.operation)
+	}
+	// Keep the import's notification and associate retries with the saved
+	// profile now that it has an ID. Each phase still has its own cancellable job.
+	action, success := "profile.validate", "profiles.imported"
+	if saved.AutoActivate {
+		action, success = "profile.apply", "profiles.imported_selected"
+	}
+	m.notification.operation.Key = notificationKey(action, saved.ID)
+	backend := m.backend
+	done := m.tr(success, saved.Name)
+	return m.beginAction(m.tr("profiles.validation_running"), func(ctx context.Context) resultMsg {
+		result := resultMsg{completedImport: &saved, err: backend.CompleteProfileImport(ctx, saved)}
+		if result.err == nil {
+			result.success = done
+		}
+		return result
+	}, m.notification.operation)
+}
+
+func (m *Model) beginProfileValidation(id string) tea.Cmd {
+	name := m.profileFeedbackName(id)
+	backend := m.backend
+	return m.begin(m.tr("profiles.validating", name), m.tr("profiles.validated", name), func(ctx context.Context) error {
+		return backend.ValidateSavedProfile(ctx, id)
+	}, m.profileNotification("validate", m.tr("profiles.validation"), id))
+}
+
+func (m *Model) checkingProfile(id string) bool {
+	op := m.notification.operation.Key
+	return m.busy && (op == notificationKey("profile.validate", id) || op == notificationKey("profile.apply", id))
+}
+
+// Keep the saved outcome visible when the second phase fails. The card and
+// the notice use the same safe, localized cause from the checked snapshot.
+func (m *Model) finishImportFailure(result resultMsg) {
+	saved := result.completedImport
+	if saved == nil || result.err == nil {
+		return
+	}
+	savedMessage := m.tr("feedback.profile_created", saved.Name)
+	if result.actionSucceeded {
+		m.failure = m.tr("feedback.refresh_failed", savedMessage)
+		m.notification.operation.standaloneFailure = true
+		return
+	}
+	if m.messageInformational {
+		m.message = savedMessage + "\n" + m.message
+		return
+	}
+	if info := snapshotProfileDetails(&result.snapshot, saved.ID); info != nil && info.ValidationFailure.Code != "" {
+		// A stale receipt or a separate recovery error can coincide with an old
+		// card failure. Only replace wrappers for this check's own diagnostic.
+		for cause := result.err; cause != nil; cause = errors.Unwrap(cause) {
+			if d, ok := cause.(*diagnostic.Error); ok && (d.Code == "diagnostic.profile.build" || d.Code == "diagnostic.profile.validate") {
+				m.failure = m.tr("profiles.import_validation_failed", saved.Name) + "\n" + m.profileFailureReason(info.ValidationFailure)
+				m.notification.details = ""
+				m.notification.operation.standaloneFailure = true
+				return
+			}
+		}
+	}
+	if !saved.AutoActivate {
+		m.failure = savedMessage + "\n" + m.failure
+	}
 }
 
 // The saved selection and a running core are distinct observations. A
@@ -133,8 +192,11 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 	}
 	if switching {
 		m.message = m.tr("feedback.selected", name)
-		if result.firstActivation && stopped {
-			m.message += "\n" + m.tr("feedback.next_start")
+		if result.completedImport != nil {
+			m.message = m.tr("profiles.imported_selected", name)
+			if stopped {
+				m.message += "\n" + m.tr("feedback.next_start")
+			}
 		}
 		return
 	}

@@ -126,7 +126,7 @@ func TestPathCompletionReportsMissingDirectoryAndNoMatches(t *testing.T) {
 		{dir + "/missing/private-token/config", "Directory not found"},
 		{dir + "/config.yaml/not-a-directory/", "Cannot read this directory"},
 		{dir + "/nothing-matches", "No matching files or folders"},
-		{"~other-user/config", "use ~/"},
+		{"~other-user/config", "unsupported home directory path syntax"},
 	} {
 		var completion pathCompletion
 		cmd := completion.request(tc.query)

@@ -11,10 +11,9 @@ import (
 )
 
 type coreStatusMsg struct {
-	generation   uint64
-	snapshot     app.Snapshot
-	err          error
-	savedProfile string
+	generation uint64
+	snapshot   app.Snapshot
+	err        error
 }
 
 func (m *Model) stopCoreStatus() {
@@ -28,12 +27,6 @@ func (m *Model) stopCoreStatus() {
 // A failed log stream does not establish whether the process stopped. Read the
 // shared snapshot without turning a background check into a blocking UI job.
 func (m *Model) refreshCoreStatus() tea.Cmd {
-	return m.readBackgroundSnapshot("")
-}
-
-// After a profile save, a failed observation needs its own notice while the
-// foreground already shows the committed card and accepts new input.
-func (m *Model) readBackgroundSnapshot(savedProfile string) tea.Cmd {
 	m.stopCoreStatus()
 	ctx, cancel := context.WithTimeout(m.ctx, 8*time.Second)
 	m.statusCancel = cancel
@@ -41,7 +34,7 @@ func (m *Model) readBackgroundSnapshot(savedProfile string) tea.Cmd {
 	return func() tea.Msg {
 		defer cancel()
 		s, err := backend.Snapshot(ctx)
-		return coreStatusMsg{generation: id, snapshot: s, err: err, savedProfile: savedProfile}
+		return coreStatusMsg{generation: id, snapshot: s, err: err}
 	}
 }
 

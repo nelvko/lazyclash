@@ -76,7 +76,7 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	overrides := "prepend-rules: ['DOMAIN,custom.invalid,REJECT']\n"
-	if err := a.SetProfileOverrides(t.Context(), "saved", []byte(overrides)); err != nil {
+	if err := editProfileOverrides(t, a, "saved", []byte(overrides)); err != nil {
 		t.Fatal(err)
 	}
 	info, err := a.ProfileDetails(t.Context(), "saved")
@@ -128,7 +128,7 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 		t.Fatal("a changed endpoint with the same group and node names should change the snapshot's routing inputs", err)
 	}
 	changed := []byte("prepend-rules: ['DOMAIN,new-rule.invalid,DIRECT']")
-	if err := a.SetProfileOverrides(t.Context(), "saved", changed); err != nil {
+	if err := editProfileOverrides(t, a, "saved", changed); err != nil {
 		t.Fatal(err)
 	}
 	next, updated, err := a.load()
@@ -147,7 +147,7 @@ func TestFirstProfileSavesDanglingRoutingButRejectsActivation(t *testing.T) {
 		t.Fatalf("expected a saved profile with a failed selection: %+v, %v", result, err)
 	}
 	info, err := a.ProfileDetails(t.Context(), result.ID)
-	if err != nil || info.Validated {
+	if err != nil || info.Validated || info.ValidationFailure.Code != "diagnostic.config.unknownOutbound" {
 		t.Fatalf("partially checked source not retained: %+v, %v", info, err)
 	}
 	m, _, err := a.load()
@@ -166,7 +166,7 @@ func TestProfileOverrideEditsValidateBeforeChangingTheNextStart(t *testing.T) {
 	_, appliedPath, _ := a.paths()
 	before := read(t, appliedPath)
 	override := []byte("prepend-rules: ['DOMAIN,user.invalid,REJECT']\nset: {log-level: info}\n")
-	if err := a.SetProfileOverrides(t.Context(), "custom", override); err != nil {
+	if err := editProfileOverrides(t, a, "custom", override); err != nil {
 		t.Fatal(err)
 	}
 	info, err := a.ProfileDetails(t.Context(), "custom")
@@ -176,7 +176,7 @@ func TestProfileOverrideEditsValidateBeforeChangingTheNextStart(t *testing.T) {
 	libraryPath := filepath.Join(a.Home, "configuration", "library.json")
 	beforeLibrary := read(t, libraryPath)
 	for _, invalid := range [][]byte{[]byte("set: {rules: ['MATCH,DIRECT']}\nappend-rules: ['DOMAIN,hidden.invalid,DIRECT']"), []byte("set: {mixed-port: 20000}"), []byte("set: {proxy-groups: []}")} {
-		if err := a.SetProfileOverrides(t.Context(), "custom", invalid); err == nil {
+		if err := editProfileOverrides(t, a, "custom", invalid); err == nil {
 			t.Fatal("invalid override was saved")
 		}
 		if !bytes.Equal(beforeLibrary, read(t, libraryPath)) {
@@ -184,7 +184,7 @@ func TestProfileOverrideEditsValidateBeforeChangingTheNextStart(t *testing.T) {
 		}
 	}
 	a.Validate = func(context.Context, string, string, string) error { return errors.New("core validation failed") }
-	if err := a.SetProfileOverrides(t.Context(), "custom", []byte("set: {log-level: debug}")); err == nil || !bytes.Equal(beforeLibrary, read(t, libraryPath)) {
+	if err := editProfileOverrides(t, a, "custom", []byte("set: {log-level: debug}")); err == nil || !bytes.Equal(beforeLibrary, read(t, libraryPath)) {
 		t.Fatal("engine-rejected override changed the library", err)
 	}
 	_, current, _ := a.load()
@@ -247,7 +247,7 @@ func TestDeleteSelectedProfileUsesReviewedTargetAndReplacement(t *testing.T) {
 			t.Fatalf("accepted stale or incomplete delete %q", pair)
 		}
 	}
-	if err := a.SetProfileOverrides(t.Context(), "next", []byte("prepend-rules: ['DOMAIN,next.example,DIRECT']\n")); err != nil {
+	if err := editProfileOverrides(t, a, "next", []byte("prepend-rules: ['DOMAIN,next.example,DIRECT']\n")); err != nil {
 		t.Fatal(err)
 	}
 	svc.active = true

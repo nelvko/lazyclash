@@ -71,7 +71,7 @@ func TestCustomRulesSaveLoadsOrderedRulesOnceWithoutRestart(t *testing.T) {
 func TestCustomRulesPreserveOtherOverridesAndRefreshWithoutLosingEdits(t *testing.T) {
 	a, _, path := customRulesApp(t, true)
 	raw := []byte("set: {log-level: info, native-extension: {nested: [{name: kept, values: [1, true, text]}]}}\nappend-rules: ['DOMAIN,tail.invalid,REJECT']\n")
-	if err := a.SetProfileOverrides(t.Context(), "saved", raw); err != nil {
+	if err := editProfileOverrides(t, a, "saved", raw); err != nil {
 		t.Fatal(err)
 	}
 	draft, err := a.GetCustomRules(t.Context(), "saved")
@@ -140,7 +140,7 @@ func TestCustomRulesRejectConflictingProfileEditsAndDeletedProfiles(t *testing.T
 			code := "diagnostic.customRules.conflict"
 			switch mutation {
 			case "overrides":
-				err = a.SetProfileOverrides(t.Context(), "saved", []byte("set: {log-level: debug}"))
+				err = editProfileOverrides(t, a, "saved", []byte("set: {log-level: debug}"))
 			case "profile-id":
 				addFixtureProfile(t, a, "other")
 				draft.ProfileID = "other"

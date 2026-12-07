@@ -35,6 +35,14 @@ type Profile struct {
 	Overrides string `json:"overrides,omitempty"`
 }
 
+// ValidationFailure stores a catalog reason and its optional field and entry
+// number. The library never needs a copy of the engine's diagnostic output.
+type ValidationFailure struct {
+	Code  string `json:"code"`
+	Field string `json:"field,omitempty"`
+	Entry int    `json:"entry,omitempty"`
+}
+
 type ProfileRecord struct {
 	Spec        Profile   `json:"spec"`
 	Validated   bool      `json:"validated"` // engine validation, not network readiness
@@ -46,7 +54,8 @@ type ProfileRecord struct {
 	UserAgent   string    `json:"user_agent,omitempty"`
 	UpdatedAt   time.Time `json:"updated_at"`
 
-	Quota SubscriptionQuota `json:"quota,omitzero"`
+	ValidationFailure ValidationFailure `json:"validation_failure,omitzero"`
+	Quota             SubscriptionQuota `json:"quota,omitzero"`
 }
 
 // One atomic index commits each profile's metadata, source and revision together.

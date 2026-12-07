@@ -44,6 +44,8 @@ func (m *Model) profilesContextHelp() string {
 		action = m.tr("profiles.add")
 	case "profiles.create":
 		action = m.tr("profiles.create")
+	case "profiles.runtime":
+		action = m.tr("profiles.view_runtime")
 	case "profiles.update-all":
 		if len(m.profiles()) > 0 {
 			return m.tr("navigation.updateProfiles")
@@ -55,7 +57,7 @@ func (m *Model) profilesContextHelp() string {
 		return m.tr("navigation.profiles")
 	}
 	for _, item := range []struct{ prefix, label string }{
-		{"profiles.menu.", "navigation.controls.menu"}, {"profiles.refresh.", "profiles.update"},
+		{"profiles.validate.", "profiles.retry_validation"}, {"profiles.menu.", "navigation.controls.menu"}, {"profiles.refresh.", "profiles.update"},
 	} {
 		if _, ok := profileActionIndex(m.focus, item.prefix, len(profiles)); ok {
 			action = m.tr(item.label)

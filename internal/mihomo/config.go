@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -258,7 +259,36 @@ func Validate(ctx context.Context, bin, config, data string) error {
 		return ctx.Err()
 	}
 	if err != nil {
-		return diagnostic.New("diagnostic.config.validation", "Mihomo configuration validation failed (engine output withheld to protect credentials)")
+		return engineValidationError(out.String())
 	}
 	return nil
+}
+
+var validationEntry = regexp.MustCompile(`level=(?:error|fatal) msg="(?:proxy ([0-9]{1,7}):|rules\[([0-9]{1,7})\])`)
+
+// Only recognized categories and numeric positions may leave the validator.
+// A single Mihomo parser error can quote an entire rule or a private URL.
+func engineValidationError(output string) error {
+	for line := range strings.SplitSeq(strings.ToLower(output), "\n") {
+		if !strings.Contains(line, "level=error ") && !strings.Contains(line, "level=fatal ") {
+			continue
+		}
+		switch {
+		case strings.Contains(line, "can't download geosite.dat"), strings.Contains(line, "can't initial geosite"), strings.Contains(line, "load geosite data error"):
+			return diagnostic.New("diagnostic.config.validationGeoSite", "Mihomo could not load the GeoSite database")
+		case strings.Contains(line, "can't download geoip.dat"), strings.Contains(line, "can't initial geoip"), strings.Contains(line, "can't download mmdb"), strings.Contains(line, "load geoip data error"):
+			return diagnostic.New("diagnostic.config.validationGeoIP", "Mihomo could not load the GeoIP database")
+		}
+		match := validationEntry.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		if match[1] != "" {
+			index, _ := strconv.Atoi(match[1])
+			return diagnostic.New("diagnostic.config.validationProxy", "proxy %d has invalid or unsupported settings", index+1)
+		}
+		index, _ := strconv.Atoi(match[2])
+		return diagnostic.New("diagnostic.config.validationRule", "Mihomo could not parse rule %d", index+1)
+	}
+	return diagnostic.New("diagnostic.config.validation", "Mihomo configuration validation failed (engine output withheld to protect credentials)")
 }

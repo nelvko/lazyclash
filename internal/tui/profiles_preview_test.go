@@ -65,7 +65,7 @@ func TestProfilesCanvasAcrossSizesAndColors(t *testing.T) {
 }
 
 func TestProfileFormsShowOnlyResizeNoticeWhenTooShort(t *testing.T) {
-	for _, form := range []string{"profile-create", "profile-settings", "profile-delete", "profile-document", "profile-overrides", "editor-preference", "source"} {
+	for _, form := range []string{"profile-create", "profile-settings", "profile-delete", "profile-document", "editor-preference", "source"} {
 		t.Run(form, func(t *testing.T) {
 			m := profilesPreview(false)
 			m.form, m.width, m.height = form, 40, 4
