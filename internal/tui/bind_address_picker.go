@@ -9,6 +9,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 const (
@@ -19,11 +21,32 @@ const (
 	bindChoiceGutter = 7
 )
 
+// The address picker fits wrapped options into the dialog document and shares its viewport.
+type bindMenuState struct {
+	items            []components.MenuItem
+	open             bool
+	selected, offset int
+	bounds           layout.Region
+}
+
+func (m *bindMenuState) move(delta int) {
+	index := m.selected
+	if index < 0 && delta < 0 {
+		index = 0
+	}
+	m.selected = (index + delta + len(m.items)) % len(m.items)
+}
+
+func (m *bindMenuState) dismiss() {
+	m.open = false
+	m.bounds = layout.Region{}
+}
+
 func (p *portsState) bindDialogWidth() int {
 	// Leave room for a bracketed IPv6 address in the editor beside its controls.
 	width := 60
 	for _, item := range p.access.bindMenu.items {
-		width = max(width, ansi.StringWidth(item.label())+bindChoiceGutter+2*modalBodyInset)
+		width = max(width, ansi.StringWidth(item.Text())+bindChoiceGutter+2*modalBodyInset)
 	}
 	return width
 }
@@ -33,9 +56,9 @@ func (m *Model) initBindMenu(addresses []app.BindAddressOption) {
 		return
 	}
 	menu := &m.ports.access.bindMenu
-	menu.items = []menuItem{{ID: "*", Label: m.tr("access.allInterfaces")}}
+	menu.items = []components.MenuItem{{ID: "*", Label: m.tr("access.allInterfaces")}}
 	for _, addr := range addresses {
-		menu.items = append(menu.items, menuItem{ID: addr.Address, Label: addr.Address + "  " + addr.Interface})
+		menu.items = append(menu.items, components.MenuItem{ID: addr.Address, Label: addr.Address + "  " + addr.Interface})
 	}
 }
 
@@ -123,31 +146,31 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 	}
 	labels := make([][]string, len(menu.items))
 	for i, item := range menu.items {
-		labels[i] = strings.Split(ansi.Wrap(item.label(), d.width-bindChoiceGutter, ":"), "\n")
+		labels[i] = strings.Split(ansi.Wrap(item.Text(), d.width-bindChoiceGutter, ":"), "\n")
 	}
 	end := menu.fitBindChoices(labels, max(2, min(5, m.height-14)))
 	top := len(d.lines)
-	frame := dropdownFrameColor(m.markDropdownFocus())
-	d.lines = append(d.lines, menuEdge(d.width, true, menu.offset > 0, frame))
+	frame := components.DropdownFrameColor(m.markDropdownFocus())
+	d.lines = append(d.lines, components.MenuEdge(d.width, true, menu.offset > 0, frame))
 	edge := theme.Render("│", frame, theme.Raised, false)
 	for i := menu.offset; i < end; i++ {
 		item := menu.items[i]
 		d.targets = append(d.targets, layout.Region{ID: bindOptionPrefix + item.ID, Y: len(d.lines), W: d.width, H: len(labels[i])})
 		for line, label := range labels[i] {
 			item.Label = label
-			row := (dropdown{ShowCursor: true}).row(item, d.width-2, i == menu.selected, d.plain, line)
+			row := (components.Dropdown{ShowCursor: true}).OptionRow(item, d.width-2, i == menu.selected, d.plain, line)
 			d.lines = append(d.lines, edge+row+edge)
 		}
 		if i == menu.selected {
 			d.focusedRowEnd = len(d.lines)
 		}
 	}
-	d.lines = append(d.lines, menuEdge(d.width, false, end < len(menu.items), frame))
+	d.lines = append(d.lines, components.MenuEdge(d.width, false, end < len(menu.items), frame))
 	d.optionList = layout.Region{Y: top, W: d.width, H: len(d.lines) - top}
 }
 
 // Scroll by whole options, counting wrapped lines against the available height.
-func (menu *actionMenu) fitBindChoices(labels [][]string, height int) int {
+func (menu *bindMenuState) fitBindChoices(labels [][]string, height int) int {
 	first := max(0, min(menu.offset, menu.selected))
 	end, used := first, 0
 	for end < len(labels) {

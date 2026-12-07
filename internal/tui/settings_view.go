@@ -42,46 +42,46 @@ type settingsRow struct {
 	rightAlign         bool // Keep the current value at the trailing edge when the label wraps.
 }
 
-func themeMenuItems(locale i18n.Localizer) []menuItem {
-	return []menuItem{
+func themeMenuItems(locale i18n.Localizer) []components.MenuItem {
+	return []components.MenuItem{
 		{ID: app.ThemeAuto, Label: locale.T("settings.theme.auto")},
 		{ID: app.ThemeLight, Label: locale.T("settings.theme.light")},
 		{ID: app.ThemeDark, Label: locale.T("settings.theme.dark")},
 	}
 }
 
-func (o dashboardOptions) settingsDropdown(id string) dropdown {
+func (o dashboardOptions) settingsDropdown(id string) components.Dropdown {
 	switch id {
 	case "settings.language":
-		return dropdown{Value: cmp.Or(o.LanguagePreference, i18n.Auto), Items: []menuItem{
+		return components.Dropdown{Value: cmp.Or(o.LanguagePreference, i18n.Auto), Items: []components.MenuItem{
 			{ID: i18n.Auto, Label: o.Locale.T("language.auto")},
 			{ID: i18n.English, Label: "English"},
 			{ID: i18n.Chinese, Label: "简体中文"},
 		}}
 	case "settings.startPage":
 		pages := navPages()
-		items := make([]menuItem, len(pages))
+		items := make([]components.MenuItem, len(pages))
 		for i, page := range pages {
-			items[i] = menuItem{ID: page, Label: pageTitle(page, o.Locale)}
+			items[i] = components.MenuItem{ID: page, Label: pageTitle(page, o.Locale)}
 		}
-		return dropdown{Items: items, Value: cmp.Or(o.StartPage, app.StartPageOverview)}
+		return components.Dropdown{Items: items, Value: cmp.Or(o.StartPage, app.StartPageOverview)}
 	case "settings.theme":
-		return dropdown{Items: themeMenuItems(o.Locale), Value: cmp.Or(o.Theme, app.ThemeDark)}
+		return components.Dropdown{Items: themeMenuItems(o.Locale), Value: cmp.Or(o.Theme, app.ThemeDark)}
 	case "settings.logLevel":
-		return dropdown{Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
+		return components.Dropdown{Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
 	case "settings.geodataLoader":
-		return dropdown{Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []menuItem{
+		return components.Dropdown{Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []components.MenuItem{
 			{ID: "memconservative", Label: o.Locale.T("settings.loaderMemory")},
 			{ID: "standard", Label: o.Locale.T("settings.loaderStandard")},
 		}}
 	case "settings.findProcessMode":
-		return dropdown{Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []menuItem{
+		return components.Dropdown{Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []components.MenuItem{
 			{ID: "strict", Label: o.Locale.T("settings.processAsNeeded")},
 			{ID: "always", Label: o.Locale.T("settings.processAlways")},
 			{ID: "off", Label: o.Locale.T("settings.processOff")},
 		}}
 	}
-	return dropdown{}
+	return components.Dropdown{}
 }
 
 func settingsSelectRow(o dashboardOptions, id, label string) settingsRow {
@@ -174,8 +174,8 @@ func settingsInterface(o dashboardOptions, width int) cardBlock {
 func settingsThemeRow(o dashboardOptions) settingsRow {
 	row := settingsSelectRow(o, "settings.theme", o.Locale.T("settings.theme"))
 	if o.Theme == app.ThemeAuto {
-		effective := dropdown{Items: themeMenuItems(o.Locale), Value: o.EffectiveTheme}
-		row.note = o.Locale.T("settings.themeAuto", effective.label())
+		effective := components.Dropdown{Items: themeMenuItems(o.Locale), Value: o.EffectiveTheme}
+		row.note = o.Locale.T("settings.themeAuto", effective.Label())
 	}
 	return row
 }
@@ -345,7 +345,7 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 			var face string
 			switch row.control {
 			case settingsSelect:
-				face, _ = o.settingsDropdown(action.id).render(action.id, options, o.OpenDropdown == action.id, inner)
+				face, _ = o.settingsDropdown(action.id).Render(action.id, options, o.OpenDropdown == action.id, inner)
 			case settingsLink:
 				ink := theme.Foreground
 				if !action.enabled {

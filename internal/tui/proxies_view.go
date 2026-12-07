@@ -184,7 +184,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) layout.
 	locateID := fmt.Sprintf("%s%d", proxyLocatePrefix, gi)
 	testID, sortID := fmt.Sprintf("proxies.test.%d", gi), fmt.Sprintf("proxies.sort.%d", gi)
 	expanded := m.proxyGroupExpanded(g.Name)
-	marker := proxyFocusMarker(m.focus == id && !m.menu.dropdownOpen(id)) + " "
+	marker := proxyFocusMarker(m.focus == id && !m.menu.DropdownOpen(id)) + " "
 	arrow := disclosureIcon(expanded)
 	color := theme.Foreground
 	if expanded {

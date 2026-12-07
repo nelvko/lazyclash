@@ -7,8 +7,11 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func TestSettingsStartPageMenu(t *testing.T) {
@@ -25,12 +28,12 @@ func TestSettingsStartPageMenu(t *testing.T) {
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	pages := app.StartPages()
-	if !m.menu.open || len(m.menu.items) != len(pages) {
-		t.Fatalf("wrong number of start pages: %+v", m.menu.items)
+	if !m.menu.IsOpen() || len(m.menu.Items()) != len(pages) {
+		t.Fatalf("wrong number of start pages: %+v", m.menu.Items())
 	}
 	for i, page := range pages {
-		want := menuItem{ID: page, Label: pageTitle(page, m.locale), Checked: page == app.StartPageOverview}
-		if got := m.menu.items[i]; got != want {
+		want := components.MenuItem{ID: page, Label: pageTitle(page, m.locale), Checked: page == app.StartPageOverview}
+		if got := m.menu.Items()[i]; got != want {
 			t.Fatalf("option %d = %+v, want %+v", i, got, want)
 		}
 	}
@@ -39,7 +42,7 @@ func TestSettingsStartPageMenu(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.menu.open || m.busy || m.id != id || m.focus != trigger {
+	if m.menu.IsOpen() || m.busy || m.id != id || m.focus != trigger {
 		t.Fatal("cancelling and reselecting the default should leave the preference alone")
 	}
 
@@ -47,12 +50,12 @@ func TestSettingsStartPageMenu(t *testing.T) {
 	b.saveStartPage = func(context.Context, string) error { return errors.New("disk full") }
 	for attempt := range 2 {
 		m, _ = click(m, findTarget(t, m, trigger))
-		if !m.menu.items[0].Checked {
+		if !m.menu.Items()[0].Checked {
 			t.Fatalf("default page no longer checked on attempt %d", attempt+1)
 		}
 		var cmd tea.Cmd
 		m, cmd = update(m, menuMouse(m.menu, 1, tea.MouseLeft))
-		if !m.busy || m.menu.open || m.navigationOptions().settingsDropdown(trigger).Value != app.StartPageOverview {
+		if !m.busy || m.menu.IsOpen() || m.navigationOptions().settingsDropdown(trigger).Value != app.StartPageOverview {
 			t.Fatal("start page changed before the save finished")
 		}
 		var result tea.Msg = cmd()
@@ -69,7 +72,7 @@ func TestSettingsStartPageMenu(t *testing.T) {
 	}
 	m, _ = update(m, startPageSavedMsg{id: id, page: "rules"})
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.page != "settings" || m.startPage != "proxies" || b.prefs.StartPage != m.startPage || !m.menu.items[1].Checked {
+	if m.page != "settings" || m.startPage != "proxies" || b.prefs.StartPage != m.startPage || !m.menu.Items()[1].Checked {
 		t.Fatal("saved start page should be checked without navigating away")
 	}
 }

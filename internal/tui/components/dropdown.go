@@ -1,19 +1,18 @@
-package tui
+package components
 
 import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 // A dropdown describes a single-choice field. Its trigger and popup use the
 // same options, value and cell widths. actionMenu owns transient navigation.
-type dropdown struct {
-	Items       []menuItem
+type Dropdown struct {
+	Items       []MenuItem
 	Value       string
 	Placeholder string
 	CenterPopup bool
@@ -21,18 +20,18 @@ type dropdown struct {
 	FieldFace   bool // Paint the entire field column and anchor its menu to the painted edge.
 }
 
-const dropdownGutter = 2
+const DropdownGutter = 2
 
 // Marked dropdowns use a visible boundary around the option list. Internal
 // separators stay subtle so they don't compete with the pending choice.
-func dropdownFrameColor(markFocus bool) string {
+func DropdownFrameColor(markFocus bool) string {
 	if markFocus {
 		return theme.Border
 	}
 	return theme.Divider
 }
 
-func (d dropdown) label() string {
+func (d Dropdown) Label() string {
 	for _, item := range d.Items {
 		if item.ID == d.Value {
 			return layout.Clean(item.Label)
@@ -46,22 +45,22 @@ func (d dropdown) label() string {
 
 // Both faces reserve two columns on each side, a gap, and the chevron/check.
 // The trigger's external keyboard-focus gutter is separate.
-func (d dropdown) width() int {
+func (d Dropdown) Width() int {
 	return min(48, d.naturalWidth(d.longestLabelWidth()))
 }
 
-func (d dropdown) naturalWidth(w int) int {
+func (d Dropdown) naturalWidth(w int) int {
 	if d.ShowCursor {
 		w++ // A space separates the visible cursor from the option label.
 	}
 	return w + 6
 }
 
-func (d dropdown) longestLabelWidth() int {
+func (d Dropdown) longestLabelWidth() int {
 	w := ansi.StringWidth(layout.Clean(d.Placeholder))
 	found := false
 	for _, item := range d.Items {
-		w = max(w, ansi.StringWidth(item.label()))
+		w = max(w, ansi.StringWidth(item.Text()))
 		found = found || item.ID == d.Value
 	}
 	if !found && d.Placeholder == "" {
@@ -70,8 +69,8 @@ func (d dropdown) longestLabelWidth() int {
 	return w
 }
 
-func (d dropdown) render(id string, o components.ButtonOptions, expanded bool, width int) (string, layout.Region) {
-	ideal := d.width()
+func (d Dropdown) Render(id string, o ButtonOptions, expanded bool, width int) (string, layout.Region) {
+	ideal := d.Width()
 	arrow := "▾"
 	if expanded {
 		arrow = "▴"
@@ -87,23 +86,23 @@ func (d dropdown) render(id string, o components.ButtonOptions, expanded bool, w
 		}
 		return face, layout.Region{ID: id, W: width, H: 1}
 	}
-	total := ideal + dropdownGutter
+	total := ideal + DropdownGutter
 	if width > 0 {
 		total = min(width, total)
 	}
-	o.Kind, o.Compact, o.Width = components.ButtonSecondary, false, 0
-	faceWidth := total - dropdownGutter
+	o.Kind, o.Compact, o.Width = ButtonSecondary, false, 0
+	faceWidth := total - DropdownGutter
 	var value string
 	if faceWidth < 3 {
 		// Even a single visible cell should still advertise the selector.
 		value = theme.Render(layout.Pad(arrow, total), theme.Foreground, o.Surface, o.Dim)
 	} else if faceWidth == 3 {
-		value = components.Button(arrow, o)
+		value = Button(arrow, o)
 	} else {
 		// Reclaim decorative padding before truncating a value on a narrow row.
 		pad := min(2, max(0, 2-(ideal-faceWidth)))
-		label := strings.Repeat(" ", pad/2) + layout.Pad(d.label(), faceWidth-4-pad) + " " + arrow + strings.Repeat(" ", pad-pad/2)
-		value = components.Button(label, o)
+		label := strings.Repeat(" ", pad/2) + layout.Pad(d.Label(), faceWidth-4-pad) + " " + arrow + strings.Repeat(" ", pad-pad/2)
+		value = Button(label, o)
 	}
 	hit := layout.Region{}
 	if !o.Disabled && !o.Busy {
@@ -112,7 +111,7 @@ func (d dropdown) render(id string, o components.ButtonOptions, expanded bool, w
 	return value, hit
 }
 
-func (d dropdown) renderField(o components.ButtonOptions, arrow string, width int) string {
+func (d Dropdown) renderField(o ButtonOptions, arrow string, width int) string {
 	inactive := o.Disabled || o.Busy
 	surface := theme.FilledFieldSurface(o.Hovered, inactive)
 	ink := theme.Foreground
@@ -127,7 +126,7 @@ func (d dropdown) renderField(o components.ButtonOptions, arrow string, width in
 	}
 	line := arrow
 	if width >= 4 {
-		line = left + layout.Pad(d.label(), width-4) + " " + arrow + right
+		line = left + layout.Pad(d.Label(), width-4) + " " + arrow + right
 	} else if width == 3 {
 		line = left + arrow + right
 	} else if width == 2 {
@@ -136,10 +135,10 @@ func (d dropdown) renderField(o components.ButtonOptions, arrow string, width in
 	return theme.Render(line, ink, surface, o.Dim)
 }
 
-func (d dropdown) show(menu *actionMenu, anchor layout.Region) {
-	*menu = actionMenu{open: len(d.Items) > 0, selected: -1}
-	d.sync(menu)
-	menu.setAnchor(anchor)
+func (d Dropdown) Show(menu *Menu, anchor layout.Region) {
+	*menu = Menu{open: len(d.Items) > 0, selected: -1}
+	d.Sync(menu)
+	menu.SetAnchor(anchor)
 	for i, item := range menu.items {
 		if item.Checked && item.DisabledReason == "" {
 			menu.selected = i
@@ -149,26 +148,26 @@ func (d dropdown) show(menu *actionMenu, anchor layout.Region) {
 }
 
 // Refresh the checked value without moving a user browsing another option.
-func (d dropdown) sync(menu *actionMenu) {
-	menu.setItems(d.Items)
+func (d Dropdown) Sync(menu *Menu) {
+	menu.SetItems(d.Items)
 	menu.dropdown = &d
 	for i := range menu.items {
 		menu.items[i].Checked = menu.items[i].ID == d.Value
 	}
 }
 
-func (m actionMenu) dropdownOpen(id string) bool {
+func (m Menu) DropdownOpen(id string) bool {
 	return m.open && m.dropdown != nil && m.anchor.ID == id
 }
 
-func (d dropdown) popupGeometry(anchor layout.Region, screenWidth int) (x, width, longest int) {
+func (d Dropdown) popupGeometry(anchor layout.Region, screenWidth int) (x, width, longest int) {
 	longest = d.longestLabelWidth()
 	width = min(screenWidth, d.naturalWidth(longest))
 	// Regular trigger hits include a two-cell gutter. For a cropped trigger
 	// leave at least one visible cell as the point of attachment.
 	x = anchor.X
 	if !d.FieldFace {
-		x += min(dropdownGutter, max(0, anchor.W-1))
+		x += min(DropdownGutter, max(0, anchor.W-1))
 	}
 	if d.CenterPopup {
 		x = (2*anchor.X + anchor.W - width) / 2
@@ -196,7 +195,7 @@ func (p *dropdownDetail) contains(y int) bool {
 	return y >= p.y && y < p.y+len(p.lines)
 }
 
-func (d dropdown) labelColumns(inner int) int {
+func (d Dropdown) labelColumns(inner int) int {
 	padding := 2
 	if inner >= 8 {
 		padding = 4
@@ -209,7 +208,7 @@ func (d dropdown) labelColumns(inner int) int {
 
 // Cap the reserved reading area to about half the menu when there are many
 // choices. A short option needs no reading area, but keeps its list position.
-func (m *actionMenu) layoutDetail(inner, height, longest int) int {
+func (m *Menu) layoutDetail(inner, height, longest int) int {
 	listRows := min(len(m.items), height)
 	if m.dropdown == nil || longest <= m.dropdown.labelColumns(inner) || m.selected < 0 {
 		m.detail = dropdownDetail{}
@@ -219,7 +218,7 @@ func (m *actionMenu) layoutDetail(inner, height, longest int) int {
 	longestLines := (longest + width - 1) / width
 	listRows = min(listRows, max(1, height/2, height-longestLines-1))
 	item := m.items[m.selected]
-	label := item.label()
+	label := item.Text()
 	if ansi.StringWidth(label) <= m.dropdown.labelColumns(inner) {
 		m.detail = dropdownDetail{}
 		return listRows
@@ -274,7 +273,7 @@ func (p dropdownDetail) block(inner int, above bool) []string {
 }
 
 // Wrapped options share one highlight, with cursor and checkmark on their first line.
-func (d dropdown) row(item menuItem, width int, active, showCursor bool, line int) string {
+func (d Dropdown) OptionRow(item MenuItem, width int, active, showCursor bool, line int) string {
 	foreground, background := theme.Foreground, theme.Raised
 	cursor := " "
 	if item.DisabledReason != "" {
@@ -297,15 +296,15 @@ func (d dropdown) row(item menuItem, width int, active, showCursor bool, line in
 	var row string
 	switch {
 	case width >= 8:
-		row = cursor + gap + layout.Pad(item.label(), d.labelColumns(width)) + " " + check + " "
+		row = cursor + gap + layout.Pad(item.Text(), d.labelColumns(width)) + " " + check + " "
 	case width >= 2:
-		row = cursor + gap + layout.Pad(item.label(), d.labelColumns(width)) + check
+		row = cursor + gap + layout.Pad(item.Text(), d.labelColumns(width)) + check
 	case active && (d.ShowCursor || showCursor):
 		row = cursor
 	case item.Checked:
 		row = check
 	default:
-		row = layout.Pad(item.label(), width)
+		row = layout.Pad(item.Text(), width)
 	}
 	return theme.Render(row, foreground, background, false)
 }

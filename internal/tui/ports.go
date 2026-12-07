@@ -758,7 +758,11 @@ func (m *Model) portsMouse(event tea.MouseMsg) tea.Cmd {
 		pointer := layout.Region{X: k.X, Y: k.Y, W: 1, H: 1}
 		vertical := k.Button == tea.MouseWheelUp || k.Button == tea.MouseWheelDown
 		if menu := &m.ports.access.bindMenu; menu.open && vertical && layout.Overlap(pointer, menu.bounds) {
-			menu.mouse(event)
+			step := 1
+			if k.Button == tea.MouseWheelUp {
+				step = -1
+			}
+			menu.move(step)
 			m.ports.reveal = true
 			return nil
 		}

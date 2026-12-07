@@ -4,6 +4,7 @@ import (
 	"context"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 )
 
@@ -53,7 +54,7 @@ func (m *Model) reviewKeepAliveChange(review *keepAliveReview, cancelled bool) {
 	if i := m.notification.itemIndex(op.ID, op.Key); i >= 0 && m.notification.items[i].Kind == "working" {
 		m.dismissNotificationID(m.notification.items[i].ID)
 	}
-	if cancelled || !m.pageSelectionMenuAvailable("settings") || m.menu.open || !m.snapshot.Installed {
+	if cancelled || !m.pageSelectionMenuAvailable("settings") || m.menu.IsOpen() || !m.snapshot.Installed {
 		return
 	}
 	p := newPortsState()

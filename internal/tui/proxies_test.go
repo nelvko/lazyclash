@@ -969,7 +969,7 @@ func TestProxiesExpandedGroupKeepsSortingInHeader(t *testing.T) {
 			}
 			m.layout()
 			m, _ = click(m, findTarget(t, m, "proxies.sort.0"))
-			if m.menu.open || m.proxySort("PROXY") != "default" || m.proxies.activeGroup != "PROXY" {
+			if m.menu.IsOpen() || m.proxySort("PROXY") != "default" || m.proxies.activeGroup != "PROXY" {
 				t.Fatal("header sorting control did not cycle directly to default order in the expanded group")
 			}
 		})
@@ -1174,7 +1174,7 @@ func TestProxiesSortShortcutCyclesAndKeepsFocusedMember(t *testing.T) {
 	for _, order := range []string{"name", "delay", "default"} {
 		m, _ = update(m, key("s"))
 		_, _, node, ok := m.proxyAtFocus()
-		if m.menu.open || m.proxySort("PROXY") != order || !ok || node != "HK 01" || !hasAction(m.targets, m.focus) {
+		if m.menu.IsOpen() || m.proxySort("PROXY") != order || !ok || node != "HK 01" || !hasAction(m.targets, m.focus) {
 			t.Fatalf("shortcut did not apply %s and keep HK 01 focused: sort=%s focus=%s node=%s", order, m.proxySort("PROXY"), m.focus, node)
 		}
 	}
@@ -1188,7 +1188,7 @@ func TestProxiesSortShortcutKeepsFoldedGroupAcrossResize(t *testing.T) {
 	m, _ = update(m, key("s"))
 	for _, width := range []int{160, 80, 40, 160} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 32})
-		if m.menu.open || m.proxySort("AUTO") != "name" || m.proxySort("PROXY") != "default" ||
+		if m.menu.IsOpen() || m.proxySort("AUTO") != "name" || m.proxySort("PROXY") != "default" ||
 			m.focus != "group.1" || m.proxyGroupExpanded("AUTO") || !hasAction(m.targets, m.focus) {
 			t.Fatalf("sorting a folded group at %d changed its context: sorts=%+v focus=%s", width, m.proxies.sorts, m.focus)
 		}
@@ -1222,11 +1222,11 @@ func TestProxiesCyclingSortKeepsItsButtonAndScroll(t *testing.T) {
 				t.Fatal("fixture did not retain a scrolled group heading")
 			}
 			m, _ = click(m, findTarget(t, m, "proxies.sort.1"))
-			if m.menu.open || m.proxySort("AUTO") != "default" || m.proxies.activeGroup != "AUTO" || m.focus != "proxies.sort.1" || m.scroll != before {
+			if m.menu.IsOpen() || m.proxySort("AUTO") != "default" || m.proxies.activeGroup != "AUTO" || m.focus != "proxies.sort.1" || m.scroll != before {
 				t.Fatalf("default sorting lost its group control: sort=%s expanded=%s focus=%s scroll=%d want=%d", m.proxySort("AUTO"), m.proxies.activeGroup, m.focus, m.scroll, before)
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.menu.open || m.proxySort("AUTO") != "name" || m.focus != "proxies.sort.1" || m.scroll != before ||
+			if m.menu.IsOpen() || m.proxySort("AUTO") != "name" || m.focus != "proxies.sort.1" || m.scroll != before ||
 				!hasAction(m.targets, m.focus) || !hasAction(m.targets, "group.1") {
 				t.Fatalf("Enter did not keep the sorting control in place: sort=%s focus=%s scroll=%d want=%d", m.proxySort("AUTO"), m.focus, m.scroll, before)
 			}

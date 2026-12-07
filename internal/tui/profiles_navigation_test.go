@@ -135,7 +135,7 @@ func TestWideProfileGridNavigationAfterResize(t *testing.T) {
 	profileNavigationPress(t, &m, "down", 4)
 	card, empty := findTarget(t, m, "profile.4"), findTarget(t, m, "profile.2")
 	m, _ = update(m, tea.MouseClickMsg{X: empty.X + 3, Y: card.Y + 2, Button: tea.MouseRight})
-	if m.menu.open {
+	if m.menu.IsOpen() {
 		t.Fatal("empty third slot in the last row opened a card menu")
 	}
 	m = profileMenuRightClick(t, m, card.ID)

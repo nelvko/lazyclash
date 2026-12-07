@@ -4,16 +4,18 @@ import (
 	"strconv"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 var logLevelKeys = [...]string{"logs.level_all", "logs.level_info", "logs.level_warn", "logs.level_error"}
 
-func (m *Model) logLevelDropdown() dropdown {
-	items := make([]menuItem, len(logLevelKeys))
+func (m *Model) logLevelDropdown() components.Dropdown {
+	items := make([]components.MenuItem, len(logLevelKeys))
 	for level, key := range logLevelKeys {
-		items[level] = menuItem{ID: strconv.Itoa(level), Label: m.tr(key)}
+		items[level] = components.MenuItem{ID: strconv.Itoa(level), Label: m.tr(key)}
 	}
-	return dropdown{Items: items, Value: strconv.Itoa(m.logs.level)}
+	return components.Dropdown{Items: items, Value: strconv.Itoa(m.logs.level)}
 }
 
 func (m *Model) openLogLevelMenu() {
@@ -25,19 +27,19 @@ func (m *Model) openLogLevelMenu() {
 }
 
 func (m *Model) reconcileLogsLevelMenu() {
-	if !m.menu.open || !m.pageSelectionMenuAvailable("logs") {
-		m.logsLevelMenuResult(menuResult{Closed: true})
+	if !m.menu.IsOpen() || !m.pageSelectionMenuAvailable("logs") {
+		m.logsLevelMenuResult(components.MenuResult{Closed: true})
 		return
 	}
-	m.logLevelDropdown().sync(&m.menu)
+	m.logLevelDropdown().Sync(&m.menu)
 }
 
-func (m *Model) logsLevelMenuResult(result menuResult) tea.Cmd {
+func (m *Model) logsLevelMenuResult(result components.MenuResult) tea.Cmd {
 	if !result.Closed || !m.logs.levelMenu {
 		return nil
 	}
 	available := m.pageSelectionMenuAvailable("logs")
-	m.menu.dismiss()
+	m.menu.Dismiss()
 	m.logs.levelMenu, m.hover = false, ""
 	if m.page == "logs" {
 		m.focus = "logs.level"

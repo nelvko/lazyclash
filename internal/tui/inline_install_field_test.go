@@ -15,8 +15,8 @@ import (
 
 func TestInstallFieldsPaintOneRowThroughPaddingAndClearAction(t *testing.T) {
 	const width = 27
-	source := dropdown{Items: []menuItem{{ID: "stable", Label: "Stable · v1.19.34"}}, Value: "stable", FieldFace: true}
-	field, hit := source.render("setup.version", components.ButtonOptions{}, false, width)
+	source := components.Dropdown{Items: []components.MenuItem{{ID: "stable", Label: "Stable · v1.19.34"}}, Value: "stable", FieldFace: true}
+	field, hit := source.Render("setup.version", components.ButtonOptions{}, false, width)
 	if hit.W != width || hit.H != 1 || !strings.HasSuffix(ansi.Strip(field), "▾ ") {
 		t.Fatalf("source field does not fill its column: %q %+v", field, hit)
 	}
@@ -27,7 +27,7 @@ func TestInstallFieldsPaintOneRowThroughPaddingAndClearAction(t *testing.T) {
 		t.Fatalf("single-line input lost its clear action or editing geometry: %+v", editor.Targets)
 	}
 	invalid := components.InputField(input, components.InputFieldOptions{ID: "setup.local", FieldFace: true, Width: width, Focused: true, Invalid: true})
-	focused, _ := source.render("setup.version", components.ButtonOptions{Focused: true}, false, width)
+	focused, _ := source.Render("setup.version", components.ButtonOptions{Focused: true}, false, width)
 	for _, tc := range []struct{ line, edge, leading string }{{field, "", " "}, {focused, "", "›"}, {editor.Lines[0], "", "›"}, {invalid.Lines[0], theme.Error, "›"}} {
 		screen := uv.NewScreenBuffer(width, 1)
 		uv.NewStyledString(tc.line).Draw(screen, screen.Bounds())
@@ -49,11 +49,11 @@ func TestInstallFieldsPaintOneRowThroughPaddingAndClearAction(t *testing.T) {
 			expectThemeColor(t, "lower edge", style.UnderlineColor, tc.edge)
 		}
 	}
-	uncolored, _ := source.render("setup.version", components.ButtonOptions{Plain: true, Focused: true}, true, width)
+	uncolored, _ := source.Render("setup.version", components.ButtonOptions{Plain: true, Focused: true}, true, width)
 	if s := ansi.Strip(uncolored); s[0] != '[' || !strings.HasSuffix(s, "▴]") {
 		t.Fatalf("expanded plain selector lost its boundaries or chevron: %q", ansi.Strip(uncolored))
 	}
-	_, hit = source.render("setup.version", components.ButtonOptions{Disabled: true}, false, width)
+	_, hit = source.Render("setup.version", components.ButtonOptions{Disabled: true}, false, width)
 	if hit.ID != "" {
 		t.Fatal("disabled selector accepts input")
 	}
@@ -69,8 +69,8 @@ func TestInstallDropdownOpensFromEitherEdgeAndAlignsWithField(t *testing.T) {
 			x += field.W - 1
 		}
 		m, _ = update(m, tea.MouseClickMsg{X: x, Y: field.Y, Button: tea.MouseLeft})
-		if !m.menu.dropdownOpen(field.ID) || m.menu.bounds.X != field.X {
-			t.Fatalf("%s edge of %+v did not open a flush popup: %+v", edge, field, m.menu.bounds)
+		if !m.menu.DropdownOpen(field.ID) || m.menu.Bounds().X != field.X {
+			t.Fatalf("%s edge of %+v did not open a flush popup: %+v", edge, field, m.menu.Bounds())
 		}
 	}
 }

@@ -54,8 +54,8 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 		_, cmd = m.providersKey(v)
 		return cmd, false
 	}
-	if m.menu.open {
-		return m.applyMenuResult(m.menu.key(v)), false
+	if m.menu.IsOpen() {
+		return m.applyMenuResult(m.menu.Key(v)), false
 	}
 	if m.ports.open {
 		return m.portsKey(v), false

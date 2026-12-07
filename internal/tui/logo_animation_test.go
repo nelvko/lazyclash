@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func TestSidebarLogoIsClickableWithoutBecomingATabStop(t *testing.T) {
@@ -187,7 +189,7 @@ func TestSidebarLogoPulseStopsWhenHiddenOrBlocked(t *testing.T) {
 			case "notifications":
 				m.notification.panel.open = true
 			case "menu":
-				m.menu.open = true
+				m.menu.Show([]components.MenuItem{{ID: "fixture", Label: "Fixture"}}, 0, 0)
 			case "canceled":
 				ctx, cancel := context.WithCancel(context.Background())
 				cancel()

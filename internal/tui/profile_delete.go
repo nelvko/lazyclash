@@ -35,26 +35,26 @@ func (m *Model) openProfileDelete(name string) {
 	}
 }
 
-func (m *Model) profileReplacementDropdown() dropdown {
-	var items []menuItem
+func (m *Model) profileReplacementDropdown() components.Dropdown {
+	var items []components.MenuItem
 	for _, id := range m.profiles() {
 		if id != m.name {
-			items = append(items, menuItem{ID: id, Label: layout.Clean(m.profileInfo(id).Name)})
+			items = append(items, components.MenuItem{ID: id, Label: layout.Clean(m.profileInfo(id).Name)})
 		}
 	}
-	items = append(items, menuItem{ID: "default", Label: m.tr("profiles.direct")})
-	return dropdown{Items: items, Value: m.profilesUI.deleteReplacement, Placeholder: m.tr("profiles.choose_replacement")}
+	items = append(items, components.MenuItem{ID: "default", Label: m.tr("profiles.direct")})
+	return components.Dropdown{Items: items, Value: m.profilesUI.deleteReplacement, Placeholder: m.tr("profiles.choose_replacement")}
 }
 
 func (m *Model) renderReplacementMenu() {
 	for _, hit := range m.targets {
 		if hit.ID == deleteChoice {
-			m.menu.setAnchor(hit)
+			m.menu.SetAnchor(hit)
 			m.screen = m.renderMenu(m.screen, m.modalHeight())
 			return
 		}
 	}
-	m.menu.dismiss()
+	m.menu.Dismiss()
 }
 
 func (m *Model) profileDeleteMouse(id string) tea.Cmd {
@@ -94,7 +94,7 @@ func (m *Model) profileDeleteKey(k tea.KeyPressMsg) tea.Cmd {
 		case deleteCancel:
 			m.closeProfileForm()
 		case deleteChoice:
-			m.profileReplacementDropdown().show(&m.menu, targets[idx])
+			m.profileReplacementDropdown().Show(&m.menu, targets[idx])
 		case deleteConfirm:
 			name, replacement := m.name, m.profilesUI.deleteReplacement
 			m.closeProfileForm()
@@ -123,12 +123,12 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 	active := m.profilesUI.deleteCurrent
 	valid := slices.Contains(m.profiles(), m.name) && active == m.canUseDefaultFrom(m.name)
 	hint, confirm := m.tr("profiles.delete_hint"), m.tr("profiles.delete_confirm")
-	var choice dropdown
+	var choice components.Dropdown
 	if !valid {
 		hint = m.tr("profiles.delete_stale")
 	} else if active {
 		replacements := m.profileReplacementDropdown()
-		selected := slices.IndexFunc(replacements.Items, func(item menuItem) bool { return item.ID == replacements.Value })
+		selected := slices.IndexFunc(replacements.Items, func(item components.MenuItem) bool { return item.ID == replacements.Value })
 		if selected < 0 {
 			valid = false
 			hint = replacements.Placeholder
@@ -181,7 +181,7 @@ func (m *Model) renderProfileDeleteForm(base string) (string, []layout.Region) {
 	if len(choice.Items) > 0 {
 		row := buttonRow - 1
 		o := components.ButtonOptions{Surface: modalBackground, Focused: m.profilesUI.deleteFocus == deleteChoice, Hovered: m.hover == deleteChoice, Disabled: m.busy || m.quitting, Plain: m.buttonPlain()}
-		value, hit := choice.render(deleteChoice, o, m.menu.dropdownOpen(deleteChoice), inner)
+		value, hit := choice.Render(deleteChoice, o, m.menu.DropdownOpen(deleteChoice), inner)
 		put(row, value)
 		if !o.Disabled {
 			hit.X += modalPaddingX

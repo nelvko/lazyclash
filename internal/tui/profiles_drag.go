@@ -29,7 +29,7 @@ type profileDragState struct {
 func (d profileDragState) active() bool { return len(d.order) > 0 }
 
 func (m *Model) profileDragAvailable() bool {
-	return m.profileMenuAvailable() && !m.menu.open && !m.notification.panel.open && !m.providers.open
+	return m.profileMenuAvailable() && !m.menu.IsOpen() && !m.notification.panel.open && !m.providers.open
 }
 
 func (m *Model) cancelProfileDrag() {

@@ -11,6 +11,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
@@ -46,28 +48,28 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				field := findTarget(t, m, "settings.language")
 				screen := themeViewCells(m)
 				gap := screen.CellAt(field.X-1, field.Y).Style.Bg
-				face := screen.CellAt(field.X+dropdownGutter, field.Y).Style.Bg
+				face := screen.CellAt(field.X+components.DropdownGutter, field.Y).Style.Bg
 				expectThemeColor(t, "space between setting name and trigger", gap, theme.MistCard)
 				if face == nil || rgba(face) == rgba(gap) {
 					t.Fatal("keyboard focus merged the dropdown face into its settings card")
 				}
 			}
 			m, _ = update(m, special(tea.KeyEnter))
-			if !m.menu.open || tc.wantCursor && ownerMarker() {
+			if !m.menu.IsOpen() || tc.wantCursor && ownerMarker() {
 				t.Fatal("opening the menu did not transfer visible focus to the popup")
 			}
 			m, _ = update(m, special(tea.KeyHome))
 			popupRow := func(index int) string {
-				b := m.menu.bounds
+				b := m.menu.Bounds()
 				row := strings.Split(m.View().Content, "\n")[b.Y+1+index]
 				return ansi.Cut(row, b.X, b.X+b.W)
 			}
 			before := popupRow(1)
-			bounds := m.menu.bounds
+			bounds := m.menu.Bounds()
 			m, _ = update(m, special(tea.KeyDown))
 			after := popupRow(1)
 			saved := ansi.Strip(popupRow(0))
-			if m.menu.bounds != bounds || m.menu.selected != 1 || before == after || strings.Contains(ansi.Strip(after), "›") != tc.wantCursor ||
+			if m.menu.Bounds() != bounds || m.menu.SelectedIndex() != 1 || before == after || strings.Contains(ansi.Strip(after), "›") != tc.wantCursor ||
 				strings.Contains(saved, "›") || !strings.Contains(saved, "✓") || strings.Contains(ansi.Strip(after), "✓") {
 				t.Fatalf("arrow navigation did not indicate the pending option: before %q, after %q", before, after)
 			}
@@ -80,7 +82,7 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				}
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.menu.open || m.focus != "settings.language" || tc.wantCursor && !ownerMarker() {
+			if m.menu.IsOpen() || m.focus != "settings.language" || tc.wantCursor && !ownerMarker() {
 				t.Fatal("closing the menu did not restore focus to its field")
 			}
 		})

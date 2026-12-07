@@ -14,26 +14,15 @@ func profileMenuRightClick(t *testing.T, m Model, target string) Model {
 	t.Helper()
 	r := findTarget(t, m, target)
 	m, _ = update(m, tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseRight})
-	if !m.menu.open {
+	if !m.menu.IsOpen() {
 		t.Fatal("right click did not open the profile menu")
 	}
 	return m
 }
 
-func profileMenuItemIndex(t *testing.T, m Model, id string) int {
-	t.Helper()
-	for i, item := range m.menu.items {
-		if item.ID == id {
-			return i
-		}
-	}
-	t.Fatalf("menu action %q missing: %+v", id, m.menu.items)
-	return -1
-}
-
 func chooseProfileMenuItem(t *testing.T, m Model, id string) (Model, tea.Cmd) {
 	t.Helper()
-	m.menu.selected = profileMenuItemIndex(t, m, id)
+	selectProfileMenuItem(t, &m, id)
 	return update(m, special(tea.KeyEnter))
 }
 
@@ -55,7 +44,7 @@ func TestProfileMenuMouseAndKeyboardEntrypointsDoNotApply(t *testing.T) {
 				m.focus = "profile.0"
 				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyF10, Mod: tea.ModShift})
 			}
-			if !m.menu.open || m.profilesUI.menuProfile != "p-stable-profile-id" || m.busy || len(b.calls) != 0 || m.snapshot.Applied != "default" {
+			if !m.menu.IsOpen() || m.profilesUI.menuProfile != "p-stable-profile-id" || m.busy || len(b.calls) != 0 || m.snapshot.Applied != "default" {
 				t.Fatalf("menu entry %q applied a profile or lost its identity", entry)
 			}
 		})
@@ -76,7 +65,7 @@ func TestProfileMenuOutsideClickAndEscapeDoNotReachCards(t *testing.T) {
 			} else {
 				m, _ = click(m, outside)
 			}
-			if m.menu.open || m.busy || len(b.calls) != 0 || m.snapshot.Applied != "default" || m.focus != "profile.0" {
+			if m.menu.IsOpen() || m.busy || len(b.calls) != 0 || m.snapshot.Applied != "default" || m.focus != "profile.0" {
 				t.Fatal("closing the menu applied the underlying card or lost its originating focus")
 			}
 		})
@@ -108,7 +97,7 @@ func TestProfileMenuOnlyOffersSupportedActions(t *testing.T) {
 			m.layout()
 			m = profileMenuRightClick(t, m, "profile.0")
 			present := map[string]bool{}
-			for index, item := range m.menu.items {
+			for index, item := range m.menu.Items() {
 				present[item.ID] = true
 				if item.ID == "refresh" && (item.DisabledReason != "") == tc.installed {
 					t.Fatalf("unexpected refresh availability for installed=%t", tc.installed)
@@ -117,8 +106,8 @@ func TestProfileMenuOnlyOffersSupportedActions(t *testing.T) {
 					if item.DisabledReason == "" {
 						t.Fatal("Use must explain that installation is required")
 					}
-					m.menu.selected = index
-					m, _ = update(m, special(tea.KeyEnter))
+					m.layout()
+					m, _ = update(m, menuMouse(m.menu, index, tea.MouseLeft))
 					if m.busy || len(b.calls) != 0 {
 						t.Fatal("Use ran without an installed core")
 					}
@@ -139,7 +128,7 @@ func TestProfileMenuDispatchesSharedActionsByStableID(t *testing.T) {
 			b.refresh = func(_ context.Context, id string) error { refreshed = id; return nil }
 			m = profileMenuRightClick(t, m, "profile.0")
 			m, cmd := chooseProfileMenuItem(t, m, action)
-			if m.menu.open {
+			if m.menu.IsOpen() {
 				t.Fatal("selected action left its context menu open")
 			}
 			switch action {
@@ -184,12 +173,12 @@ func TestProfileMenuSurvivesReorderAndClosesWhenTargetDisappears(t *testing.T) {
 			b.snapshot = next
 			m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: next})
 			if removed {
-				if m.menu.open || m.profilesUI.menuProfile != "" || len(b.calls) != 0 {
+				if m.menu.IsOpen() || m.profilesUI.menuProfile != "" || len(b.calls) != 0 {
 					t.Fatal("menu retained a deleted profile or applied its replacement")
 				}
 				return
 			}
-			if !m.menu.open || m.profilesUI.menuProfile != "p-stable-profile-id" {
+			if !m.menu.IsOpen() || m.profilesUI.menuProfile != "p-stable-profile-id" {
 				t.Fatal("reordering changed the menu's stable target")
 			}
 			m, cmd := chooseProfileMenuItem(t, m, "refresh")
@@ -221,7 +210,7 @@ func TestProfileMenuCannotOpenBehindDialogsOrWhileBusy(t *testing.T) {
 				m.sidebarOpen = true
 			}
 			m, _ = update(m, tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseRight})
-			if m.menu.open || len(b.calls) != 0 || m.snapshot.Applied != "default" {
+			if m.menu.IsOpen() || len(b.calls) != 0 || m.snapshot.Applied != "default" {
 				t.Fatal("right click escaped the active task or overlay")
 			}
 		})
@@ -245,12 +234,12 @@ func TestProfileMenuUsesUncoveredCardCellsWithoutClickingThroughToast(t *testing
 		t.Fatal("header toast moved down into the profile card")
 	}
 	m, _ = update(m, tea.MouseClickMsg{X: card.X, Y: card.Y, Button: tea.MouseRight})
-	if !m.menu.open || m.profilesUI.menuProfile != "p-stable-profile-id" || len(b.calls) != 0 {
+	if !m.menu.IsOpen() || m.profilesUI.menuProfile != "p-stable-profile-id" || len(b.calls) != 0 {
 		t.Fatal("toast blocked a visible card's context menu")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, tea.MouseClickMsg{X: toast.X, Y: toast.Y, Button: tea.MouseRight})
-	if m.menu.open || len(b.calls) != 0 {
+	if m.menu.IsOpen() || len(b.calls) != 0 {
 		t.Fatal("context click passed through the toast")
 	}
 }
@@ -264,7 +253,7 @@ func TestProfileMenuDoesNotOpenForURLInputOrBlankSpace(t *testing.T) {
 			x, y = r.X+r.W/2, r.Y+r.H/2
 		}
 		m, _ = update(m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
-		if m.menu.open || m.busy || len(b.calls) != 0 {
+		if m.menu.IsOpen() || m.busy || len(b.calls) != 0 {
 			t.Fatal("non-card context opened a profile menu or applied a profile")
 		}
 	}

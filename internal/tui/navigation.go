@@ -196,7 +196,7 @@ func (m *Model) revealBodyTarget(hit layout.Region) {
 }
 
 func (m *Model) contextHelp() string {
-	if m.form == "website-list" && !m.menu.open {
+	if m.form == "website-list" && !m.menu.IsOpen() {
 		if m.overview.websiteDrag.active() || m.overviewWebsiteIndex(m.hover) >= 0 || m.hover == "" && m.overviewWebsiteIndex(m.focus) >= 0 {
 			return m.overviewWebsiteHelp()
 		}
@@ -253,11 +253,11 @@ func (m *Model) contextHelp() string {
 	if m.providers.open {
 		return m.providersContextHelp()
 	}
-	if m.menu.open {
-		if m.profilesUI.menuProfile != "" && m.menu.selected >= 0 && m.menu.items[m.menu.selected].ID == "edit-config" && m.profileInfo(m.profilesUI.menuProfile).Kind == "remote" {
+	if m.menu.IsOpen() {
+		if m.profilesUI.menuProfile != "" && m.menu.SelectedIndex() >= 0 && m.menu.SelectedItem().ID == "edit-config" && m.profileInfo(m.profilesUI.menuProfile).Kind == "remote" {
 			return m.tr("profile_editor.replaced")
 		}
-		if m.menu.selected < 0 {
+		if m.menu.SelectedIndex() < 0 {
 			return m.tr("navigation.hints.menuClose")
 		}
 		return m.tr("navigation.actionMenu")

@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -290,7 +291,7 @@ func TestLogsToolbarKeepsKeyboardOrderAndMouseTargetsWhileBrowsing(t *testing.T)
 				}
 			}
 			m, _ = click(m, findTarget(t, m, "logs.level"))
-			if !m.menu.open || m.logs.level != 0 {
+			if !m.menu.IsOpen() || m.logs.level != 0 {
 				t.Fatal("level click did not open a selector without changing the filter")
 			}
 			m, _ = update(m, special(tea.KeyDown))

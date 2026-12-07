@@ -163,7 +163,7 @@ func (m *Model) renderLayout() {
 		o.Help = m.contextHelp()
 	}
 	_, _, o.EditingInput = m.activeInputField()
-	o.OverlayOwnsKeys = o.Dim || p.open || m.menu.open || m.connections.detail != nil
+	o.OverlayOwnsKeys = o.Dim || p.open || m.menu.IsOpen() || m.connections.detail != nil
 	g := dashboardGeometry(o)
 	o.Header = m.pageHeader()
 	components.ResizeInput(&m.connections.search, m.connectionSearchWidth(g.width))
@@ -189,7 +189,7 @@ func (m *Model) renderLayout() {
 	m.total = total
 	m.scroll = min(m.scroll, max(0, total-g.height))
 	m.screen, m.targets = base, hits
-	if !o.Dim && !m.sidebarOpen && !m.menu.open {
+	if !o.Dim && !m.sidebarOpen && !m.menu.IsOpen() {
 		m.decorateContentFocus(g, notifications)
 		m.rememberPageView()
 	}
@@ -222,7 +222,7 @@ func (m *Model) renderLayout() {
 		m.targets = p.targets
 	} else if m.form == "website-list" {
 		m.screen, m.targets = m.renderWebsiteList(base)
-		if m.menu.open {
+		if m.menu.IsOpen() {
 			m.anchorPageSelectionMenu(m.targets)
 			m.screen = m.renderMenu(m.screen, m.modalHeight())
 		}
@@ -232,7 +232,7 @@ func (m *Model) renderLayout() {
 		m.screen, m.targets = m.renderTUNConfirmation(base)
 	} else if m.form != "" {
 		m.screen, m.targets = m.renderProfileForm(base)
-		if m.form == "profile-delete" && m.menu.open {
+		if m.form == "profile-delete" && m.menu.IsOpen() {
 			m.renderReplacementMenu()
 		}
 	} else if m.providers.open {
@@ -241,14 +241,14 @@ func (m *Model) renderLayout() {
 		m.screen, m.targets = m.renderConnectionDetail(base)
 	} else if m.page == "connections" && m.connections.confirming {
 		m.screen, m.targets = m.renderConnectionsCloseAll(base)
-	} else if m.menu.open {
+	} else if m.menu.IsOpen() {
 		m.anchorPageSelectionMenu(hits)
 		m.screen = m.renderMenu(base, dashboardContentBottom(o))
 	}
 	m.notification.overlays = notifications
 	if modalTips {
 		targets := m.targets
-		if m.menu.open {
+		if m.menu.IsOpen() {
 			targets = nil
 		}
 		m.tooltip.sync(targets, m.tooltipFocus(), m.hover, m.locale)

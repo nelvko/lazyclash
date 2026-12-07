@@ -489,7 +489,7 @@ func (m *Model) sortProxies(order string) {
 	m.revealContentFocus()
 }
 func (m *Model) cycleProxySort() {
-	if !m.proxiesReady() || m.menu.open || m.busy || m.quitting {
+	if !m.proxiesReady() || m.menu.IsOpen() || m.busy || m.quitting {
 		return
 	}
 	_, g, _, ok := m.proxyAtFocus()
@@ -1002,8 +1002,8 @@ func (m *Model) syncProxies() tea.Cmd {
 	sameScope := m.proxies.source != "" && scope == previousScope
 	if !sameScope {
 		m.overview.group = ""
-		if m.menu.dropdownOpen(overviewRouteGroupTarget) {
-			m.menu.dismiss()
+		if m.menu.DropdownOpen(overviewRouteGroupTarget) {
+			m.menu.Dismiss()
 		}
 	} else if m.overview.group != "" && m.snapshot.Mode.Actual == "rule" && m.proxiesReady() && m.snapshot.Mode.Error == "" {
 		if _, _, present := m.proxyGroup(m.overview.group); !present {

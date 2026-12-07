@@ -313,7 +313,7 @@ func TestProxiesDirectModeRejectsStaleBrowsingActionsAndTests(t *testing.T) {
 		"proxies.sort.0", "proxies.test.0", "proxies.collapse_all",
 		"proxies.back", "proxies.directory",
 	} {
-		if cmd := m.activate(id); cmd != nil || m.busy || m.menu.open {
+		if cmd := m.activate(id); cmd != nil || m.busy || m.menu.IsOpen() {
 			t.Fatalf("stale %s started a browsing action in Direct mode", id)
 		}
 		if !reflect.DeepEqual(m.proxyLocation(), location) || !reflect.DeepEqual(m.proxies.history, history) {
@@ -359,7 +359,7 @@ func TestProxiesDirectReturnRestoresLocationAfterSortCycle(t *testing.T) {
 	m.layout()
 	m, _ = update(m, key("s"))
 	location := m.proxyLocation()
-	if m.proxySort("PROXY") != "name" || m.menu.open || m.focus != "node.0.2" {
+	if m.proxySort("PROXY") != "name" || m.menu.IsOpen() || m.focus != "node.0.2" {
 		t.Fatal("fixture did not cycle sorting from a node")
 	}
 	m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "direct", "direct"

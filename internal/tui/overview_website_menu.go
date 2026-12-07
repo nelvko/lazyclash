@@ -8,6 +8,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func (m *Model) activateWebsite(id string) tea.Cmd {
@@ -51,24 +53,24 @@ func (m *Model) websiteMenuKey(key string) bool {
 
 func (m *Model) openWebsiteMenu(anchor layout.Region) {
 	i := m.overviewWebsiteIndex(anchor.ID)
-	if i < 0 || m.menu.open || !m.websiteInteractionsAvailable() {
+	if i < 0 || m.menu.IsOpen() || !m.websiteInteractionsAvailable() {
 		return
 	}
 	m.overview.websiteMenu = m.overview.websites[i]
 	m.focus, m.hover = websiteActionID(m.overview.websiteMenu), ""
-	options := dropdown{ShowCursor: true, Items: []menuItem{
+	options := components.Dropdown{ShowCursor: true, Items: []components.MenuItem{
 		{ID: "edit", Label: m.tr("dashboard.website.edit")},
 		{ID: "remove", Label: m.tr("dashboard.website.remove"), Danger: true},
 	}}
-	options.show(&m.menu, anchor)
+	options.Show(&m.menu, anchor)
 }
 
 func (m *Model) dismissWebsiteMenu() {
-	m.menu.dismiss()
+	m.menu.Dismiss()
 	m.overview.websiteMenu, m.hover = app.Website{}, ""
 }
 
-func (m *Model) websiteMenuResult(result menuResult) tea.Cmd {
+func (m *Model) websiteMenuResult(result components.MenuResult) tea.Cmd {
 	if !result.Closed {
 		return nil
 	}

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func TestProxiesSourceAndModeChangesResetCycleSort(t *testing.T) {
@@ -34,14 +36,14 @@ func TestProxiesContextResetPreservesOtherActionMenus(t *testing.T) {
 	for _, change := range []string{"source", "mode"} {
 		t.Run(change, func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 70)
-			m.menu.show([]menuItem{{ID: "ordinary", Label: "Ordinary action"}}, 0, 0)
+			m.menu.Show([]components.MenuItem{{ID: "ordinary", Label: "Ordinary action"}}, 0, 0)
 			if change == "source" {
 				m.snapshot.Service.PID++
 			} else {
 				m.snapshot.Mode.Actual = "global"
 			}
 			m.syncProxies()
-			if !m.menu.open {
+			if !m.menu.IsOpen() {
 				t.Fatal("proxy state cleanup dismissed an unrelated action menu")
 			}
 		})

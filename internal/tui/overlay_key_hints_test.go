@@ -6,8 +6,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func TestExclusiveKeyHintsExplainToggleRequiresEscape(t *testing.T) {
@@ -28,7 +31,7 @@ func TestExclusiveKeyHintsExplainToggleRequiresEscape(t *testing.T) {
 			}
 			m, _ = update(m, ctrlT())
 			m, _ = update(m, key("q"))
-			if m.keyHints.hidden || m.quitting || kind == "menu" && !m.menu.open || kind == "confirmation" && !m.connections.confirming {
+			if m.keyHints.hidden || m.quitting || kind == "menu" && !m.menu.IsOpen() || kind == "confirmation" && !m.connections.confirming {
 				t.Fatal("exclusive input did not retain Ctrl+T and q")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
@@ -43,8 +46,8 @@ func TestExclusiveKeyHintsExplainToggleRequiresEscape(t *testing.T) {
 
 func TestMenusWithoutEnabledActionsDoNotAdvertiseEnter(t *testing.T) {
 	m := ready(&fakeBackend{})
-	m.menu.show([]menuItem{{ID: "disabled", DisabledReason: "unavailable"}}, 0, 0)
-	if strings.Contains(m.contextHelp(), "Enter") || m.menu.key(special(tea.KeyEnter)).Action != "" {
+	m.menu.Show([]components.MenuItem{{ID: "disabled", DisabledReason: "unavailable"}}, 0, 0)
+	if strings.Contains(m.contextHelp(), "Enter") || m.menu.Key(special(tea.KeyEnter)).Action != "" {
 		t.Fatal("disabled menu advertised or activated an unavailable action")
 	}
 }

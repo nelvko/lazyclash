@@ -20,8 +20,8 @@ func TestSettingsColumnNavigation(t *testing.T) {
 	move := func(t *testing.T, m Model, key tea.KeyPressMsg, want string) Model {
 		t.Helper()
 		next, _ := update(m, key)
-		if next.focus != want || next.page != "settings" || next.form != "" || next.menu.open || next.busy {
-			t.Fatalf("%s from %q: focus=%q page=%q form=%q menu=%t busy=%t, want %q", key, m.focus, next.focus, next.page, next.form, next.menu.open, next.busy, want)
+		if next.focus != want || next.page != "settings" || next.form != "" || next.menu.IsOpen() || next.busy {
+			t.Fatalf("%s from %q: focus=%q page=%q form=%q menu=%t busy=%t, want %q", key, m.focus, next.focus, next.page, next.form, next.menu.IsOpen(), next.busy, want)
 		}
 		return next
 	}
@@ -75,9 +75,9 @@ func TestSettingsColumnNavigation(t *testing.T) {
 	t.Run("open controls own their keys", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.language")
 		m, _ = update(m, special(tea.KeyEnter))
-		before := m.menu.selected
+		before := m.menu.SelectedIndex()
 		m, _ = update(m, special(tea.KeyUp))
-		if !m.menu.open || m.menu.selected == before || m.focus != "settings.language" {
+		if !m.menu.IsOpen() || m.menu.SelectedIndex() == before || m.focus != "settings.language" {
 			t.Fatal("Up should move the dropdown cursor and keep focus on the trigger")
 		}
 		m, _ = update(m, special(tea.KeyEscape))

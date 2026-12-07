@@ -126,7 +126,7 @@ func TestSearchCursorHidesBehindOverlaysAndClippedFields(t *testing.T) {
 		set  func(*Model)
 	}{
 		{"busy", func(m *Model) { m.busy = true }},
-		{"menu", func(m *Model) { m.menu.open = true }},
+		{"menu", func(m *Model) { m.menu.Show([]components.MenuItem{{ID: "fixture", Label: "Fixture"}}, 0, 0) }},
 		{"sidebar", func(m *Model) { m.sidebarOpen = true }},
 		{"ports", func(m *Model) { m.ports.open = true }},
 		{"wizard", func(m *Model) { m.wizard.open = true }},

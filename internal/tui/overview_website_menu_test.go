@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
@@ -33,7 +34,7 @@ func TestWebsiteListOfflineManagementWithoutTestResults(t *testing.T) {
 			}
 			m, _ = update(m, special(tea.KeyEnd))
 			m, _ = update(m, special(tea.KeyEnter))
-			if !m.menu.open || m.overview.websiteMenu != m.overview.websites[len(m.overview.websites)-1] || len(m.overview.websiteTests.running) > 0 {
+			if !m.menu.IsOpen() || m.overview.websiteMenu != m.overview.websites[len(m.overview.websites)-1] || len(m.overview.websiteTests.running) > 0 {
 				t.Fatal("keyboard management failed after scrolling to the last offline website")
 			}
 		})
@@ -46,7 +47,7 @@ func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	right := websitePointer(t, m, websiteActionID(site))
 	right.Button = tea.MouseRight
 	m, _ = update(m, tea.MouseClickMsg(right))
-	if m.menu.open {
+	if m.menu.IsOpen() {
 		t.Fatal("a right-click on the result opened the name menu")
 	}
 	m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
@@ -54,11 +55,11 @@ func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	right = websitePointer(t, m, overviewWebsiteDragID(site))
 	right.Button = tea.MouseRight
 	m, _ = update(m, tea.MouseClickMsg(right))
-	if !m.menu.open || m.overview.websiteMenu != site || m.focus != websiteActionID(site) {
+	if !m.menu.IsOpen() || m.overview.websiteMenu != site || m.focus != websiteActionID(site) {
 		t.Fatal("right-clicking the name should focus the site and open its menu")
 	}
 	var actions []string
-	for _, item := range m.menu.items {
+	for _, item := range m.menu.Items() {
 		actions = append(actions, item.ID)
 	}
 	if !slices.Equal(actions, []string{"edit", "remove"}) {
@@ -78,21 +79,21 @@ func TestOverviewWebsiteMenuDismissesOnStaleSelection(t *testing.T) {
 	m.focus = websiteActionID(site)
 	m, _ = update(m, key("m"))
 	m, _ = update(m, special(tea.KeyDown))
-	if !m.menu.open || m.menu.items[m.menu.selected].ID != "remove" {
+	if !m.menu.IsOpen() || m.menu.Items()[m.menu.SelectedIndex()].ID != "remove" {
 		t.Fatal("Remove should follow Edit in the site menu")
 	}
 	sites := slices.Clone(m.overview.websites)
 	sites[0], sites[1] = sites[1], sites[0]
 	m.setWebsites(sites)
 	m.reconcileMenu()
-	if !m.menu.open || m.overview.websiteMenu != site || m.menu.items[m.menu.selected].ID != "remove" {
+	if !m.menu.IsOpen() || m.overview.websiteMenu != site || m.menu.Items()[m.menu.SelectedIndex()].ID != "remove" {
 		t.Fatal("reordering sites should preserve the selected menu action for the same site")
 	}
 	sites = slices.Clone(sites)
 	sites[0].Name = "New name"
 	m.setWebsites(sites)
 	m.reconcileMenu()
-	if m.menu.open || m.overview.websiteMenu.URL != "" || m.form != "" {
+	if m.menu.IsOpen() || m.overview.websiteMenu.URL != "" || m.form != "" {
 		t.Fatal("an externally replaced site should not keep an actionable menu")
 	}
 }
@@ -128,7 +129,7 @@ func TestOverviewWebsiteMenuRemovesSelectedSiteImmediately(t *testing.T) {
 			m, _ = update(m, key("m"))
 			m, _ = update(m, special(tea.KeyDown))
 			m, cmd := update(m, special(tea.KeyEnter))
-			if m.form != "" || m.menu.open || !m.busy || !slices.Equal(m.overview.websites, tc.initial) {
+			if m.form != "" || m.menu.IsOpen() || !m.busy || !slices.Equal(m.overview.websites, tc.initial) {
 				t.Fatal("choosing Remove should close the menu and submit the selected site without a dialog")
 			}
 			m = finishWebsiteAction(t, m, cmd)

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -19,7 +20,7 @@ func TestProfilesHintsFollowInputAndDetailActions(t *testing.T) {
 			t.Fatal("profile input retained card shortcuts")
 		}
 		m, _ = update(m, key("m"))
-		if m.profilesUI.url.Value() != "m" || m.menu.open {
+		if m.profilesUI.url.Value() != "m" || m.menu.IsOpen() {
 			t.Fatal("menu hint does not match text input ownership")
 		}
 		m, _ = update(m, special(tea.KeyEscape))

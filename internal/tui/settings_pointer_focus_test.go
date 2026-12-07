@@ -66,12 +66,12 @@ func TestSettingsPointerFocus(t *testing.T) {
 		m := newSettings(t)
 		const id = "settings.theme"
 		m, _ = click(m, findTarget(t, m, id))
-		if !m.menu.open {
+		if !m.menu.IsOpen() {
 			t.Fatal("theme menu did not open")
 		}
 		m, _ = update(m, special(tea.KeyUp))
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.menu.open {
+		if m.menu.IsOpen() {
 			t.Fatal("Esc did not close the menu")
 		}
 		checkRow(t, m, id, false)

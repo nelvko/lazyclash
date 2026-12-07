@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -57,19 +58,19 @@ func TestProfileMenuLanguageUpdatesPreserveIdentityAndCanvas(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}, {30, 10}, {8, 4}, {1, 1}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m, _ := profileClickModel(t, true, true, false, false)
-			m.menu.show(m.profileMenuItems("p-stable-profile-id"), size[0]-1, size[1]-1)
-			m.menu.selected = profileMenuItemIndex(t, m, "settings")
+			m.menu.Show(m.profileMenuItems("p-stable-profile-id"), size[0]-1, size[1]-1)
+			selectProfileMenuItem(t, &m, "settings")
 			m.locale = i18n.New(i18n.Chinese)
-			m.menu.setItems(m.profileMenuItems("p-stable-profile-id"))
-			if m.menu.items[m.menu.selected].ID != "settings" {
+			m.menu.SetItems(m.profileMenuItems("p-stable-profile-id"))
+			if m.menu.Items()[m.menu.SelectedIndex()].ID != "settings" {
 				t.Fatal("language changed the selected action identity")
 			}
-			view := m.menu.render("", size[0], size[1], size[1], false)
+			view := m.menu.View("", size[0], size[1], size[1], false)
 			assertCanvas(t, view, size[0], size[1])
 			if size[0] >= 30 && !strings.Contains(ansi.Strip(view), "设置") {
 				t.Fatalf("Chinese menu action missing: %s", view)
 			}
-			if m.menu.items[m.menu.selected].Label != "设置…" {
+			if m.menu.Items()[m.menu.SelectedIndex()].Label != "设置…" {
 				t.Fatal("menu still holds an English label")
 			}
 		})

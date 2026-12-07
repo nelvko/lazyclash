@@ -43,7 +43,7 @@ func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
 					m.revealContentFocus()
 					m.layout()
 					m, _ = update(m, special(tea.KeyEnter))
-					if !m.menu.open {
+					if !m.menu.IsOpen() {
 						t.Fatal("general settings did not open after the snapshot failed")
 					}
 					m, _ = update(m, special(tea.KeyEscape))

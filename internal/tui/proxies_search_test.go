@@ -58,7 +58,7 @@ func TestProxiesSearchOwnsTypingAndShowsNoMatches(t *testing.T) {
 	for _, value := range []string{"q", "1", "s", "t", "T", "i"} {
 		m, _ = update(m, key(value))
 	}
-	if m.page != "proxies" || m.quitting || m.menu.open || m.wizard.open || m.proxyTestsRunning() || backend.selections != 0 {
+	if m.page != "proxies" || m.quitting || m.menu.IsOpen() || m.wizard.open || m.proxyTestsRunning() || backend.selections != 0 {
 		t.Fatal("search input leaked through to page or service shortcuts")
 	}
 	if m.proxies.search.Value() != "?q1stTi" || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_members_match")) {
@@ -217,7 +217,7 @@ func TestProxiesStickyGroupActionsUsePinnedPosition(t *testing.T) {
 	offset := m.scroll
 	m, _ = click(m, sort)
 	current := findTarget(t, m, sort.ID)
-	if m.menu.open || m.proxySort("PROXY") != "name" || m.focus != sort.ID || m.scroll != offset ||
+	if m.menu.IsOpen() || m.proxySort("PROXY") != "name" || m.focus != sort.ID || m.scroll != offset ||
 		current.X != sort.X || current.Y != sort.Y || current.W != sort.W {
 		t.Fatalf("sorting changed the pinned position: button=%+v want=%+v offset=%d want=%d", current, sort, m.scroll, offset)
 	}

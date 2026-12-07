@@ -674,7 +674,7 @@ func TestWebsiteNamesAndResultsShowTheirOwnFooterActions(t *testing.T) {
 		m.snapshot.Service.Active = false
 		m.layout()
 		check("Enter " + m.tr("navigation.controls.menu"))
-		if strings.Contains(m.contextHelp(), m.tr("dashboard.website.testSite", site.Name)) || m.activate(websiteActionID(site)) != nil || !m.menu.open {
+		if strings.Contains(m.contextHelp(), m.tr("dashboard.website.testSite", site.Name)) || m.activate(websiteActionID(site)) != nil || !m.menu.IsOpen() {
 			t.Fatal("inactive proxy offered a website test")
 		}
 		m.dismissWebsiteMenu()

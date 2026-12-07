@@ -189,7 +189,7 @@ func TestProxiesSortButtonOnlyChangesItsOwnGroup(t *testing.T) {
 	m.layout()
 	before := cloneProxyExpansion(m.proxies.expanded)
 	m, _ = click(m, findTarget(t, m, "proxies.sort.1"))
-	if m.menu.open || m.proxySort("AUTO") != "delay" || m.proxySort("PROXY") != "default" || !reflect.DeepEqual(m.proxies.expanded, before) {
+	if m.menu.IsOpen() || m.proxySort("AUTO") != "delay" || m.proxySort("PROXY") != "default" || !reflect.DeepEqual(m.proxies.expanded, before) {
 		t.Fatalf("sorting changed another group's order or expansion: sorts=%+v expanded=%+v", m.proxies.sorts, m.proxies.expanded)
 	}
 	if m.focus != "proxies.sort.1" || !hasAction(m.targets, m.focus) {
@@ -301,7 +301,7 @@ func TestProxiesFoldedSortButtonCyclesInPlace(t *testing.T) {
 			} {
 				hit := findTarget(t, m, id)
 				row := strings.Split(m.screen, "\n")[hit.Y]
-				if m.menu.open || m.proxySort("PROXY") != state.order || m.proxyGroupExpanded("PROXY") || m.focus != id ||
+				if m.menu.IsOpen() || m.proxySort("PROXY") != state.order || m.proxyGroupExpanded("PROXY") || m.focus != id ||
 					hit.X != before.X || hit.Y != before.Y || hit.W != before.W ||
 					!strings.Contains(ansi.Strip(ansi.Cut(row, hit.X, hit.X+hit.W)), state.icon) {
 					t.Fatalf("folded group did not apply %s in its sort slot: sort=%s focus=%s hit=%+v row=%q", state.order, m.proxySort("PROXY"), m.focus, hit, ansi.Strip(row))
@@ -628,7 +628,7 @@ func TestProxiesGroupHidesInapplicableTools(t *testing.T) {
 		t.Fatal("a single search match did not keep the inactive sort symbol")
 	}
 	m, _ = update(m, key("s"))
-	if m.menu.open || m.proxySort("PROXY") != "default" {
+	if m.menu.IsOpen() || m.proxySort("PROXY") != "default" {
 		t.Fatal("keyboard shortcut applied sorting for a single match")
 	}
 }

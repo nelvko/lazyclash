@@ -138,7 +138,7 @@ func TestSearchFieldLogsShortWindowRetainsVisibleTargets(t *testing.T) {
 			}
 			m, _ = update(m, special(tea.KeyEscape))
 			m, _ = click(m, findTarget(t, m, "logs.level"))
-			if !m.menu.open {
+			if !m.menu.IsOpen() {
 				t.Fatal("visible short-window level control did not open its menu")
 			}
 			m, _ = update(m, special(tea.KeyDown))

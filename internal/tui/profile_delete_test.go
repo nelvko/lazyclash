@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
@@ -66,14 +67,14 @@ func TestReplacementSelectorKeepsIdentityAndMakesChoiceExplicit(t *testing.T) {
 		t.Fatal("multiple saved alternatives must not pick arbitrary routing")
 	}
 	m, _ = click(m, findTarget(t, m, deleteChoice))
-	if !m.menu.open {
+	if !m.menu.IsOpen() {
 		t.Fatal("chooser did not open")
 	}
 	m, _ = update(m, special(tea.KeyDown))
 	m.snapshot.Profiles = []string{"alt-c", "p-stable-profile-id", "alt-b"}
 	m.reconcileMenu()
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.profilesUI.deleteReplacement != "alt-c" || m.menu.open || m.busy {
+	if m.profilesUI.deleteReplacement != "alt-c" || m.menu.IsOpen() || m.busy {
 		t.Fatal("choosing a replacement should retain its ID through reordering and only update the dialog")
 	}
 	if !strings.Contains(ansi.Strip(m.screen), m.tr("profiles.delete_switch", "Gamma")) {
@@ -106,18 +107,18 @@ func TestReplacementDropdownClosesWhenPendingOptionDisappears(t *testing.T) {
 	m.layout()
 	m, _ = click(m, findTarget(t, m, deleteChoice))
 	m, _ = update(m, special(tea.KeyUp))
-	if !m.menu.open || m.menu.items[m.menu.selected].ID != "beta" {
+	if !m.menu.IsOpen() || m.menu.Items()[m.menu.SelectedIndex()].ID != "beta" {
 		t.Fatal("expected to be browsing beta with gamma still chosen")
 	}
 
 	refreshed := m.snapshot
 	refreshed.Profiles = []string{"p-stable-profile-id", "alpha", "gamma"}
 	m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: refreshed})
-	if m.menu.open || m.profilesUI.deleteReplacement != "gamma" || m.profilesUI.deleteFocus != deleteChoice {
+	if m.menu.IsOpen() || m.profilesUI.deleteReplacement != "gamma" || m.profilesUI.deleteFocus != deleteChoice {
 		t.Fatal("refresh must close the chooser and preserve the previous choice and trigger focus")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.menu.open || m.menu.items[m.menu.selected].ID != "gamma" || m.profilesUI.deleteReplacement != "gamma" || m.busy {
+	if !m.menu.IsOpen() || m.menu.Items()[m.menu.SelectedIndex()].ID != "gamma" || m.profilesUI.deleteReplacement != "gamma" || m.busy {
 		t.Fatal("Enter after refresh must reopen on the previously confirmed choice")
 	}
 }
@@ -155,16 +156,16 @@ func TestReplacementPickerSupportsMouseAndEscapeAcrossResize(t *testing.T) {
 	m.layout()
 	m, _ = click(m, findTarget(t, m, deleteChoice))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 20})
-	if !m.menu.open {
+	if !m.menu.IsOpen() {
 		t.Fatal("resize unexpectedly closed replacement picker")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.form != "profile-delete" || m.profilesUI.deleteReplacement != "office" || m.menu.open {
+	if m.form != "profile-delete" || m.profilesUI.deleteReplacement != "office" || m.menu.IsOpen() {
 		t.Fatal("canceling picker changed deletion or replacement")
 	}
 	m, _ = click(m, findTarget(t, m, deleteChoice))
 	m, _ = update(m, menuMouse(m.menu, 1, tea.MouseLeft))
-	if m.menu.open || m.busy || m.profilesUI.deleteReplacement != "default" || !strings.Contains(profileDeleteDialogText(m), m.tr("profiles.delete_direct")) {
+	if m.menu.IsOpen() || m.busy || m.profilesUI.deleteReplacement != "default" || !strings.Contains(profileDeleteDialogText(m), m.tr("profiles.delete_direct")) {
 		t.Fatal("choosing direct routing must show its consequence and await confirmation")
 	}
 }

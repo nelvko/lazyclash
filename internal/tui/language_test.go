@@ -9,8 +9,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func languageModel(t *testing.T, b *fakeBackend) Model {
@@ -50,7 +53,7 @@ func TestSettingsLanguageSwitchPersistsBeforeChangingVisibleLanguage(t *testing.
 	b := &fakeBackend{}
 	m := languageModel(t, b)
 	m, cmd := chooseChineseLanguage(m)
-	if !m.busy || m.menu.open || m.locale.Language() != i18n.English {
+	if !m.busy || m.menu.IsOpen() || m.locale.Language() != i18n.English {
 		t.Fatal("language changed before persistence completed")
 	}
 	m, _ = update(m, languageSaveResult(t, cmd))
@@ -65,7 +68,7 @@ func TestSettingsLanguageSwitchPersistsBeforeChangingVisibleLanguage(t *testing.
 		t.Fatal("input placeholders did not follow locale")
 	}
 	m, _ = click(m, findTarget(t, m, "settings.language"))
-	if !m.menu.open || m.menu.selected != 2 || !m.menu.items[2].Checked {
+	if !m.menu.IsOpen() || m.menu.SelectedIndex() != 2 || !m.menu.Items()[2].Checked {
 		t.Fatal("reopening the language menu did not select the saved Chinese preference")
 	}
 	m, cmd = update(m, menuMouse(m.menu, 1, tea.MouseLeft))
@@ -80,21 +83,21 @@ func TestLanguageMenuCancelAndReselectSavedLanguage(t *testing.T) {
 	m := languageModel(t, b)
 	id := m.id
 	m, _ = update(m, special(tea.KeyEnter))
-	want := []menuItem{{ID: i18n.Auto, Label: "Auto"}, {ID: i18n.English, Label: "English", Checked: true}, {ID: i18n.Chinese, Label: "简体中文"}}
-	if !m.menu.open || !slices.Equal(m.menu.items, want) {
-		t.Fatalf("unexpected options for English locale: %+v", m.menu.items)
+	want := []components.MenuItem{{ID: i18n.Auto, Label: "Auto"}, {ID: i18n.English, Label: "English", Checked: true}, {ID: i18n.Chinese, Label: "简体中文"}}
+	if !m.menu.IsOpen() || !slices.Equal(m.menu.Items(), want) {
+		t.Fatalf("unexpected options for English locale: %+v", m.menu.Items())
 	}
 	m, _ = update(m, special(tea.KeyDown))
-	if m.menu.selected != 2 || !m.menu.items[1].Checked || m.locale.Language() != i18n.English {
+	if m.menu.SelectedIndex() != 2 || !m.menu.Items()[1].Checked || m.locale.Language() != i18n.English {
 		t.Fatal("moving the menu cursor altered the current language")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.menu.open || m.busy || m.id != id || m.focus != "settings.language" {
+	if m.menu.IsOpen() || m.busy || m.id != id || m.focus != "settings.language" {
 		t.Fatal("cancelling the language dropdown started a save or lost focus")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.menu.open || m.busy || m.id != id || m.locale.Language() != i18n.English {
+	if m.menu.IsOpen() || m.busy || m.id != id || m.locale.Language() != i18n.English {
 		t.Fatal("reselecting the saved language started a redundant save")
 	}
 }
@@ -119,7 +122,7 @@ func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 	b := &fakeBackend{}
 	m := New(t.Context(), b)
 	d := m.dashboardOptions().settingsDropdown("settings.language")
-	if m.locale.Language() != i18n.Chinese || d.Value != i18n.Auto || d.label() != "自动" {
+	if m.locale.Language() != i18n.Chinese || d.Value != i18n.Auto || d.Label() != "自动" {
 		t.Fatalf("unexpected default: locale=%s dropdown=%+v", m.locale.Language(), d)
 	}
 	b.prefs.Language = i18n.English
@@ -136,7 +139,7 @@ func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	m = New(t.Context(), b)
 	d = m.dashboardOptions().settingsDropdown("settings.language")
-	if m.locale.Language() != i18n.English || d.Value != i18n.Auto || d.label() != "Auto" {
+	if m.locale.Language() != i18n.English || d.Value != i18n.Auto || d.Label() != "Auto" {
 		t.Fatalf("unexpected preference after restart: locale=%s dropdown=%+v", m.locale.Language(), d)
 	}
 }

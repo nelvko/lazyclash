@@ -15,6 +15,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func rulesMouseModel(t testing.TB, count, width, height int) Model {
@@ -238,15 +240,15 @@ func TestRulesMousePreservesOverlayOwnership(t *testing.T) {
 	})
 	t.Run("menu", func(t *testing.T) {
 		m := rulesMouseModel(t, 670, 160, 45)
-		m.menu.show([]menuItem{{ID: "first", Label: "First"}, {ID: "second", Label: "Second"}}, 30, 10)
+		m.menu.Show([]components.MenuItem{{ID: "first", Label: "First"}, {ID: "second", Label: "Second"}}, 30, 10)
 		m.renderLayout()
-		bounds := m.menu.bounds
+		bounds := m.menu.Bounds()
 		event := tea.MouseWheelMsg{X: bounds.X + 1, Y: bounds.Y + 1, Button: tea.MouseWheelDown}
 		if m.updateRulesMouse(event) {
 			t.Fatal("rules fast path intercepted menu wheel")
 		}
 		m.mouse(event)
-		if !m.menu.open || m.menu.selected != 1 || m.scroll != 0 {
+		if !m.menu.IsOpen() || m.menu.SelectedIndex() != 1 || m.scroll != 0 {
 			t.Fatal("menu did not retain wheel ownership")
 		}
 	})

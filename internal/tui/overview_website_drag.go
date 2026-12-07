@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 )
 
@@ -32,7 +33,7 @@ func (m *Model) overviewWebsiteDragMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 	if p.Button != tea.MouseLeft || !press && !d.active() {
 		return false, nil
 	}
-	if !m.websiteInteractionsAvailable() || m.menu.open {
+	if !m.websiteInteractionsAvailable() || m.menu.IsOpen() {
 		m.cancelOverviewWebsiteDrag()
 		return false, nil
 	}

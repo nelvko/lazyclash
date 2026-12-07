@@ -17,6 +17,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func settingsTestSnapshot() app.Snapshot {
@@ -386,7 +388,7 @@ func TestSettingsMihomoSwitchWaitsForSavedValueAndAllowsRetry(t *testing.T) {
 			hit := findTarget(t, m, "settings.ipv6")
 			m, cmd = update(m, tea.MouseClickMsg{X: hit.X + hit.W - 1, Y: hit.Y, Button: tea.MouseLeft})
 		}
-		if m.menu.open || !m.busy || m.snapshot.CoreSettings.IPv6 != "off" {
+		if m.menu.IsOpen() || !m.busy || m.snapshot.CoreSettings.IPv6 != "off" {
 			t.Fatal("activating the switch should save immediately and display the last confirmed setting")
 		}
 		m = finishProfileJob(t, m, cmd)
@@ -418,24 +420,24 @@ func TestSettingsMihomoLogMenuOffersOnlyFixedLevels(t *testing.T) {
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
 	want := []string{"debug", "info", "warning", "error", "silent"}
-	if !m.menu.open || len(m.menu.items) != len(want) || m.menu.selected != 1 {
+	if !m.menu.IsOpen() || len(m.menu.Items()) != len(want) || m.menu.SelectedIndex() != 1 {
 		t.Fatalf("unexpected log-level menu: %+v", m.menu)
 	}
 	for i, level := range want {
-		if item := m.menu.items[i]; item.ID != level || item.Label != level || item.Checked != (level == "info") {
+		if item := m.menu.Items()[i]; item.ID != level || item.Label != level || item.Checked != (level == "info") {
 			t.Fatalf("unexpected log level at %d: %+v", i, item)
 		}
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.menu.open || m.busy {
+	if m.menu.IsOpen() || m.busy {
 		t.Fatal("selecting the current log level started a save")
 	}
 	m, _ = click(m, findTarget(t, m, m.focus))
-	bounds := m.menu.bounds
+	bounds := m.menu.Bounds()
 	last := tea.Mouse{X: bounds.X + 2, Y: bounds.Y + bounds.H - 2, Button: tea.MouseLeft}
 	before := strings.Split(m.screen, "\n")[last.Y]
 	m, _ = update(m, tea.MouseMotionMsg{X: last.X, Y: last.Y})
-	if m.menu.selected != 1 || strings.Split(m.screen, "\n")[last.Y] != before {
+	if m.menu.SelectedIndex() != 1 || strings.Split(m.screen, "\n")[last.Y] != before {
 		t.Fatal("moving over silent changed the dropdown highlight or keyboard choice")
 	}
 	var cmd tea.Cmd
@@ -520,17 +522,17 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 			m.page, m.focus, m.width, m.height = "settings", "settings.findProcessMode", 160, 45
 			m.layout()
 			m, _ = click(m, findTarget(t, m, m.focus))
-			want := []menuItem{
+			want := []components.MenuItem{
 				{ID: "strict", Label: m.tr("settings.processAsNeeded"), Checked: true},
 				{ID: "always", Label: m.tr("settings.processAlways")},
 				{ID: "off", Label: m.tr("settings.processOff")},
 			}
-			if !m.menu.open || len(m.menu.items) != len(want) || m.menu.selected != 0 {
+			if !m.menu.IsOpen() || len(m.menu.Items()) != len(want) || m.menu.SelectedIndex() != 0 {
 				t.Fatalf("unexpected process menu: %+v", m.menu)
 			}
 			for i, item := range want {
-				if m.menu.items[i] != item {
-					t.Fatalf("process menu item %d = %+v, want %+v", i, m.menu.items[i], item)
+				if m.menu.Items()[i] != item {
+					t.Fatalf("process menu item %d = %+v, want %+v", i, m.menu.Items()[i], item)
 				}
 			}
 			m, _ = update(m, special(tea.KeyDown))
@@ -603,27 +605,27 @@ func TestSettingsThemeMenuTracksTriggerAndKeepsChoicePending(t *testing.T) {
 			checkTrigger("▾")
 			m, _ = update(m, special(tea.KeyEnter))
 			checkTrigger("▴")
-			options := []menuItem{
+			options := []components.MenuItem{
 				{ID: app.ThemeAuto, Label: tc.auto},
 				{ID: app.ThemeLight, Label: tc.light},
 				{ID: app.ThemeDark, Label: tc.dark, Checked: true},
 			}
-			if !m.menu.open || len(m.menu.items) != len(options) {
+			if !m.menu.IsOpen() || len(m.menu.Items()) != len(options) {
 				t.Fatalf("expected three theme options, got %+v", m.menu)
 			}
 			for i, want := range options {
-				if got := m.menu.items[i]; got != want {
+				if got := m.menu.Items()[i]; got != want {
 					t.Fatalf("theme option %d = %+v, want %+v", i, got, want)
 				}
 			}
 			m, _ = update(m, special(tea.KeyUp))
 			m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 			trigger := findTarget(t, m, id)
-			if !m.menu.open || m.menu.anchor != trigger || m.menu.selected != 1 || !m.menu.items[2].Checked {
+			if !m.menu.IsOpen() || m.menu.Anchor() != trigger || m.menu.SelectedIndex() != 1 || !m.menu.Items()[2].Checked {
 				t.Fatal("resizing lost the trigger, pending light choice, or saved dark check")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.menu.open || m.busy || m.theme != app.ThemeDark || m.focus != id {
+			if m.menu.IsOpen() || m.busy || m.theme != app.ThemeDark || m.focus != id {
 				t.Fatalf("cancelling changed the theme or focus: %s, %s", m.theme, m.focus)
 			}
 			checkTrigger("▾")

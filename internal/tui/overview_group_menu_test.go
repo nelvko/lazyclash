@@ -27,24 +27,24 @@ func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
-			if !m.menu.dropdownOpen(overviewRouteGroupTarget) || m.menu.items[m.menu.selected].ID != "PROXY" {
+			if !m.menu.DropdownOpen(overviewRouteGroupTarget) || m.menu.Items()[m.menu.SelectedIndex()].ID != "PROXY" {
 				t.Fatal("the group menu did not open on the displayed group")
 			}
-			for _, item := range m.menu.items {
+			for _, item := range m.menu.Items() {
 				if item.ID == "GLOBAL" {
 					t.Fatal("the rule group menu included GLOBAL")
 				}
 			}
 			m, _ = update(m, special(tea.KeyDown))
-			if m.menu.items[m.menu.selected].ID != "AUTO" || m.overview.group != "" {
+			if m.menu.Items()[m.menu.SelectedIndex()].ID != "AUTO" || m.overview.group != "" {
 				t.Fatal("browsing the menu committed a group prematurely")
 			}
 			if entry == "mouse" {
-				m, _ = update(m, menuMouse(m.menu, m.menu.selected-m.menu.offset, tea.MouseLeft))
+				m, _ = update(m, menuMouse(m.menu, m.menu.SelectedIndex(), tea.MouseLeft))
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
-			if m.menu.open || m.focus != overviewRouteGroupTarget || m.overview.group != "AUTO" ||
+			if m.menu.IsOpen() || m.focus != overviewRouteGroupTarget || m.overview.group != "AUTO" ||
 				m.navigationOptions().SelectedGroup != "AUTO" || !strings.Contains(m.screen, "HK 02") {
 				t.Fatal("choosing a group did not update the overview and restore focus")
 			}
@@ -54,7 +54,7 @@ func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
 			m, _ = update(m, special(tea.KeyEnter))
 			m, _ = update(m, special(tea.KeyDown))
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.menu.open || m.focus != overviewRouteGroupTarget || m.overview.group != "AUTO" {
+			if m.menu.IsOpen() || m.focus != overviewRouteGroupTarget || m.overview.group != "AUTO" {
 				t.Fatal("cancelling the menu changed the displayed group or lost focus")
 			}
 		})
@@ -70,7 +70,7 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyDown))
-	if !m.menu.open || m.menu.items[m.menu.selected].ID != "ChatGPT" {
+	if !m.menu.IsOpen() || m.menu.Items()[m.menu.SelectedIndex()].ID != "ChatGPT" {
 		t.Fatal("missing pending group")
 	}
 	refresh := func() {
@@ -80,12 +80,12 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 	m.snapshot.Groups = slices.Clone(m.snapshot.Groups)
 	slices.Reverse(m.snapshot.Groups)
 	refresh()
-	if !m.menu.open || m.menu.items[m.menu.selected].ID != "ChatGPT" || m.overview.group != "AUTO" {
+	if !m.menu.IsOpen() || m.menu.Items()[m.menu.SelectedIndex()].ID != "ChatGPT" || m.overview.group != "AUTO" {
 		t.Fatal("refresh moved or committed the pending choice")
 	}
 	m.snapshot.Mode.Actual = "global"
 	refresh()
-	if m.menu.open || m.focus != "overview.card.dashboard.control.routingMode" || hasAction(m.contentTargets(), overviewRouteGroupTarget) {
+	if m.menu.IsOpen() || m.focus != "overview.card.dashboard.control.routingMode" || hasAction(m.contentTargets(), overviewRouteGroupTarget) {
 		t.Fatal("a mode change retained the rule group's control")
 	}
 	m.snapshot.Mode.Actual = "rule"
@@ -99,7 +99,7 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	m.snapshot.Applied = "other-profile"
 	refresh()
-	if m.menu.open || m.overview.group != "" || m.navigationOptions().overviewRuleGroupDropdown().Value != "CHAIN" {
+	if m.menu.IsOpen() || m.overview.group != "" || m.navigationOptions().overviewRuleGroupDropdown().Value != "CHAIN" {
 		t.Fatal("switching profile retained the previous profile's group or open menu")
 	}
 	m.overview.group = "AUTO"
@@ -127,7 +127,7 @@ func TestOverviewRuleGroupMenuRevealsTheEndOfTheRoute(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyDown))
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.menu.open || m.focus != overviewRouteGroupTarget || m.scroll <= start || !strings.Contains(m.screen, "Hong Kong main endpoint") {
+	if m.menu.IsOpen() || m.focus != overviewRouteGroupTarget || m.scroll <= start || !strings.Contains(m.screen, "Hong Kong main endpoint") {
 		t.Fatalf("the selected route did not scroll into view: %s", m.screen)
 	}
 	findTarget(t, m, overviewRouteGroupTarget)
@@ -160,12 +160,12 @@ func TestOverviewRuleGroupMenuReopensAboveAVeryLongRoute(t *testing.T) {
 		t.Fatal("fixture did not expose the end of a longer-than-screen route with its trigger scrolled out")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.menu.dropdownOpen(overviewRouteGroupTarget) || m.menu.items[m.menu.selected].ID != name(0) {
+	if !m.menu.DropdownOpen(overviewRouteGroupTarget) || m.menu.Items()[m.menu.SelectedIndex()].ID != name(0) {
 		t.Fatal("Enter failed to reveal and reopen the offscreen group selector")
 	}
 	m, _ = update(m, special(tea.KeyDown))
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.menu.open || m.overview.group != name(0) || !strings.Contains(m.screen, "Last endpoint") {
+	if m.menu.IsOpen() || m.overview.group != name(0) || !strings.Contains(m.screen, "Last endpoint") {
 		t.Fatal("Escape did not restore the complete previously chosen route")
 	}
 }
@@ -183,15 +183,15 @@ func TestOverviewRuleGroupPopupCentersOnItsExpandedTrigger(t *testing.T) {
 				m, _ = update(m, special(arrow))
 				for _, size := range [][2]int{{width, 24}, {40, 16}, {width, 24}} {
 					m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-					if !m.menu.dropdownOpen(overviewRouteGroupTarget) || strings.Contains(m.screen, "HK 02") {
+					if !m.menu.DropdownOpen(overviewRouteGroupTarget) || strings.Contains(m.screen, "HK 02") {
 						t.Fatal("expanded picker should keep showing group names and hide the selected route")
 					}
-					anchor, popup := findTarget(t, m, overviewRouteGroupTarget), m.menu.bounds
+					anchor, popup := findTarget(t, m, overviewRouteGroupTarget), m.menu.Bounds()
 					if diff := 2*(popup.X-anchor.X) + popup.W - anchor.W; diff < -1 || diff > 1 ||
 						popup.X < 0 || popup.X+popup.W > m.width || popup.Y < 0 || popup.Y+popup.H > dashboardContentBottom(m.dashboardOptions()) {
 						t.Fatalf("misplaced popup %+v for trigger %+v after resize to %v", popup, anchor, size)
 					}
-					rowY := popup.Y + 1 + m.menu.selected - m.menu.offset
+					rowY := m.menu.OptionRegion(m.menu.SelectedIndex()).Y
 					row := ansi.Cut(strings.Split(m.screen, "\n")[rowY], popup.X, popup.X+popup.W)
 					if visible := ansi.Strip(row); !strings.Contains(visible, "› PROXY") || !strings.Contains(visible, "✓") {
 						t.Fatalf("selected group is missing its cursor or check: %q", visible)
@@ -201,7 +201,7 @@ func TestOverviewRuleGroupPopupCentersOnItsExpandedTrigger(t *testing.T) {
 					}
 				}
 				m, _ = update(m, special(tea.KeyEscape))
-				if m.menu.open || m.focus != overviewRouteGroupTarget || !strings.Contains(m.screen, "HK 02") || backend.selections != 0 {
+				if m.menu.IsOpen() || m.focus != overviewRouteGroupTarget || !strings.Contains(m.screen, "HK 02") || backend.selections != 0 {
 					t.Fatal("Escape should restore the route without changing its selection")
 				}
 			}

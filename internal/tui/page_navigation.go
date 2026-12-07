@@ -349,7 +349,7 @@ func (m *Model) revealContentFocus() {
 	if m.providers.open || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.sidebarOpen {
 		return
 	}
-	if m.menu.open && !m.menu.dropdownOpen(overviewRouteGroupTarget) {
+	if m.menu.IsOpen() && !m.menu.DropdownOpen(overviewRouteGroupTarget) {
 		return
 	}
 	for _, target := range m.contentTargets() {
@@ -653,7 +653,7 @@ func (m *Model) requestQuit() tea.Cmd {
 }
 
 func (m *Model) repairPageFocus() {
-	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) || m.providers.open || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.menu.open {
+	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) || m.providers.open || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.menu.IsOpen() {
 		return
 	}
 	if m.page == "connections" && !m.canSortConnections() {

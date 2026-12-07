@@ -18,15 +18,15 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (m *Model) installDropdown(id string) dropdown {
+func (m *Model) installDropdown(id string) components.Dropdown {
 	w := &m.wizard
 	if id == "setup.method" {
-		items := make([]menuItem, 0, 5)
+		items := make([]components.MenuItem, 0, 5)
 		for _, method := range m.downloadMethods() {
-			items = append(items, menuItem{ID: method, Label: m.tr("wizard.method." + method)})
+			items = append(items, components.MenuItem{ID: method, Label: m.tr("wizard.method." + method)})
 		}
-		items = append(items, menuItem{ID: "configure", Label: m.tr("dashboard.setup.configureMethod")})
-		return dropdown{Value: m.inlineDownloadRoute().Method, Items: items, FieldFace: true}
+		items = append(items, components.MenuItem{ID: "configure", Label: m.tr("dashboard.setup.configureMethod")})
+		return components.Dropdown{Value: m.inlineDownloadRoute().Method, Items: items, FieldFace: true}
 	}
 	value := "stable"
 	if w.localMode {
@@ -38,7 +38,7 @@ func (m *Model) installDropdown(id string) dropdown {
 	if w.updateCheck.LatestVersion != "" {
 		stable = m.tr("dashboard.setup.stableRelease", layout.Clean(w.updateCheck.LatestVersion))
 	}
-	return dropdown{Value: value, FieldFace: true, Items: []menuItem{
+	return components.Dropdown{Value: value, FieldFace: true, Items: []components.MenuItem{
 		{ID: "stable", Label: stable},
 		{ID: "specific", Label: m.tr("dashboard.setup.pinned")},
 		{ID: "local", Label: m.tr("dashboard.setup.file")},
@@ -211,8 +211,8 @@ func (d *inlineInstallDocument) installFields(o dashboardOptions) {
 		sourceWidth = max(minSource, min(space*4/7, space-minRoute))
 		routeWidth = space - sourceWidth
 	}
-	selector := func(id string, choice dropdown, width int) layout.Block {
-		face, hit := choice.render(id, dashboardButtonOptions(id, o, false, theme.Panel), m.menu.dropdownOpen(id), width)
+	selector := func(id string, choice components.Dropdown, width int) layout.Block {
+		face, hit := choice.Render(id, dashboardButtonOptions(id, o, false, theme.Panel), m.menu.DropdownOpen(id), width)
 		return layout.Block{Lines: []string{face}, Targets: []layout.Region{hit}}
 	}
 	labeled := func(label string, width int, control layout.Block) layout.Block {

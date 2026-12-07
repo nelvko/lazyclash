@@ -238,7 +238,7 @@ func TestOverviewWebsiteDragCancellationKeepsMeasurementIdle(t *testing.T) {
 			case "open menu":
 				name.Button = tea.MouseRight
 				m, _ = update(m, tea.MouseClickMsg(name))
-				if !m.menu.open {
+				if !m.menu.IsOpen() {
 					t.Fatal("right clicking a site should open its menu")
 				}
 				m, _ = update(m, special(tea.KeyEscape))

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -145,12 +146,12 @@ func TestLogsHintsFollowEditingPauseAndFocusedControls(t *testing.T) {
 			t.Fatal("level control did not advertise its selector")
 		}
 		m, _ = update(m, special(tea.KeyEnter))
-		if !m.menu.open || m.logs.level != 0 {
+		if !m.menu.IsOpen() || m.logs.level != 0 {
 			t.Fatal("Enter did not open the advertised level selector")
 		}
 		m, _ = update(m, special(tea.KeyDown))
 		m, _ = update(m, special(tea.KeyEnter))
-		if m.menu.open || m.logs.level != 1 {
+		if m.menu.IsOpen() || m.logs.level != 1 {
 			t.Fatal("Enter did not commit the chosen filter")
 		}
 	}

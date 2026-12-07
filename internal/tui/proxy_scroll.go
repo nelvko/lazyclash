@@ -5,7 +5,7 @@ import tea "charm.land/bubbletea/v2"
 // A plain wheel event changes the viewport, not the data or keyboard focus.
 // Popups and notifications keep their normal event and visibility handling.
 func (m *Model) updateProxyWheel(event tea.MouseWheelMsg) bool {
-	if m.page != "proxies" || m.menu.open || m.ports.open || m.wizard.open || m.wizard.networkOpen || m.form != "" || m.notification.needsMouseUpdate() {
+	if m.page != "proxies" || m.menu.IsOpen() || m.ports.open || m.wizard.open || m.wizard.networkOpen || m.form != "" || m.notification.needsMouseUpdate() {
 		return false
 	}
 	scroll, hover, sidebarOffset := m.scroll, m.hover, m.sidebar.viewport.YOffset()

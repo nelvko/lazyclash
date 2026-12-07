@@ -47,7 +47,7 @@ func TestInlineVersionFailureRecoveryActions(t *testing.T) {
 			m := startFailedInlineLookup(t, b, tc.width)
 			if tc.name == "offline" {
 				m, _ = click(m, findTarget(t, m, "setup.change-route"))
-				if m.focus != "setup.method" || m.menu.open {
+				if m.focus != "setup.method" || m.menu.IsOpen() {
 					t.Fatal("Change download method did not focus its selector")
 				}
 				m, _ = update(m, special(tea.KeyEnter))
@@ -120,7 +120,7 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	openRoute := func() {
 		t.Helper()
 		m, _ = click(m, findTarget(t, m, "setup.method"))
-		if !m.menu.dropdownOpen("setup.method") {
+		if !m.menu.DropdownOpen("setup.method") {
 			t.Fatal("Change download method did not focus its selector")
 		}
 		m, _ = update(m, special(tea.KeyEnd))
@@ -211,8 +211,8 @@ func TestPendingInstallLookupShowsStatusAndKeepsLocalOptionAvailable(t *testing.
 	}
 
 	m, _ = click(m, findTarget(t, m, "setup.version"))
-	if !m.menu.open || len(m.menu.items) == 0 || m.menu.items[0].Label != m.tr("dashboard.setup.stable") || !m.menu.items[0].Checked {
-		t.Fatalf("pending lookup lost the stable version choice: %+v", m.menu.items)
+	if !m.menu.IsOpen() || len(m.menu.Items()) == 0 || m.menu.Items()[0].Label != m.tr("dashboard.setup.stable") || !m.menu.Items()[0].Checked {
+		t.Fatalf("pending lookup lost the stable version choice: %+v", m.menu.Items())
 	}
 	m, _ = update(m, special(tea.KeyEnd))
 	m, _ = update(m, special(tea.KeyEnter))

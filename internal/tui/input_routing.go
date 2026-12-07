@@ -9,7 +9,7 @@ func (m *Model) forwardTextInput(msg tea.Msg) tea.Cmd {
 	switch {
 	case m.settings.number.id != "":
 		return m.updateCoreNumber(msg)
-	case pasted && (m.notification.panel.open || m.menu.open):
+	case pasted && (m.notification.panel.open || m.menu.IsOpen()):
 		return nil
 	case m.providers.open:
 		if !m.providers.editing {

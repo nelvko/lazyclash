@@ -174,7 +174,7 @@ func (m *Model) logLevelControl(width int) layout.Block {
 	const id = "logs.level"
 	o := m.searchControlOptions(id)
 	o.Disabled = m.busy || m.quitting
-	value, hit := m.logLevelDropdown().render(id, o, m.menu.dropdownOpen(id), width)
+	value, hit := m.logLevelDropdown().Render(id, o, m.menu.DropdownOpen(id), width)
 	b := layout.Block{Lines: []string{value}}
 	if !o.Disabled {
 		b.Targets = []layout.Region{hit}

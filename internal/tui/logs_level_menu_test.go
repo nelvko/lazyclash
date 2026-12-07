@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
@@ -31,19 +32,19 @@ func TestLogsLevelMenuSelectsCurrentValueAndCommitsLocally(t *testing.T) {
 					} else {
 						m, _ = update(m, key("l"))
 					}
-					if !m.menu.open || !m.logs.levelMenu || len(m.menu.items) != 4 || m.menu.selected != 2 || m.logs.level != 2 {
+					if !m.menu.IsOpen() || !m.logs.levelMenu || len(m.menu.Items()) != 4 || m.menu.SelectedIndex() != 2 || m.logs.level != 2 {
 						t.Fatal("opening the level selector changed its value or failed to focus the current option")
 					}
 					m, _ = update(m, special(tea.KeyDown))
-					if m.menu.selected != 3 || m.logs.level != 2 {
+					if m.menu.SelectedIndex() != 3 || m.logs.level != 2 {
 						t.Fatal("browsing the level menu applied an unconfirmed value")
 					}
 					if entry == "mouse" {
-						m, _ = update(m, menuMouse(m.menu, m.menu.selected-m.menu.offset, tea.MouseLeft))
+						m, _ = update(m, menuMouse(m.menu, m.menu.SelectedIndex(), tea.MouseLeft))
 					} else {
 						m, _ = update(m, special(tea.KeyEnter))
 					}
-					if m.menu.open || m.logs.levelMenu || m.logs.level != 3 || m.focus != "logs.level" {
+					if m.menu.IsOpen() || m.logs.levelMenu || m.logs.level != 3 || m.focus != "logs.level" {
 						t.Fatal("choosing a level failed to close the menu or restore the trigger focus")
 					}
 					if !m.logs.paused || m.logs.holding || m.logs.unread != 0 || !reflect.DeepEqual(m.logs.frozen, frozen) || m.logs.search.Value() != "event" || m.runtime.generation != generation || ctx.Err() != nil || len(m.logs.entries) != 12 {
@@ -74,7 +75,7 @@ func TestLogsLevelMenuOwnsInputAndCancelsWithoutClickThrough(t *testing.T) {
 			m, _ = update(m, special(tea.KeyDown))
 			for _, msg := range []tea.Msg{key("q"), key("2"), tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}, tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt}, tea.PasteMsg{Content: "q123"}} {
 				m, _ = update(m, msg)
-				if !m.menu.open || !m.logs.levelMenu || m.page != "logs" || m.quitting || m.logs.search.Value() != "event" || m.logs.regex || m.logs.level != 2 || m.runtime.generation != generation || ctx.Err() != nil {
+				if !m.menu.IsOpen() || !m.logs.levelMenu || m.page != "logs" || m.quitting || m.logs.search.Value() != "event" || m.logs.regex || m.logs.level != 2 || m.runtime.generation != generation || ctx.Err() != nil {
 					t.Fatalf("menu input %T leaked into search, navigation or reconnect", msg)
 				}
 			}
@@ -86,7 +87,7 @@ func TestLogsLevelMenuOwnsInputAndCancelsWithoutClickThrough(t *testing.T) {
 			case "outside click":
 				m, _ = click(m, clear)
 			}
-			if m.menu.open || m.logs.levelMenu || m.logs.level != 2 || m.focus != "logs.level" || !m.logs.paused || !m.logs.holding || m.logs.unread != 5 || len(m.logs.entries) != 12 || !reflect.DeepEqual(m.logs.frozen, frozen) {
+			if m.menu.IsOpen() || m.logs.levelMenu || m.logs.level != 2 || m.focus != "logs.level" || !m.logs.paused || !m.logs.holding || m.logs.unread != 5 || len(m.logs.entries) != 12 || !reflect.DeepEqual(m.logs.frozen, frozen) {
 				t.Fatal("cancel applied the pending value, cleared logs through the backdrop or lost the original focus")
 			}
 		})
@@ -107,11 +108,11 @@ func TestLogsLevelMenuSurvivesCaptureAndTracksResizedTrigger(t *testing.T) {
 		event.Instance = m.runtime.instance
 		before := len(m.logs.entries)
 		m, _ = update(m, runtimeResultMsg{generation: generation, events: []app.RuntimeEvent{event}})
-		if !m.menu.open || !m.logs.levelMenu || m.menu.selected != 1 || m.logs.level != 2 || len(m.logs.entries) != before+1 || m.runtime.generation != generation || ctx.Err() != nil {
+		if !m.menu.IsOpen() || !m.logs.levelMenu || m.menu.SelectedIndex() != 1 || m.logs.level != 2 || len(m.logs.entries) != before+1 || m.runtime.generation != generation || ctx.Err() != nil {
 			t.Fatalf("resize or background capture at %v closed the menu, changed its pending choice or replaced capture", size)
 		}
 		trigger := findTarget(t, m, "logs.level")
-		bounds := m.menu.bounds
+		bounds := m.menu.Bounds()
 		bottom := dashboardContentBottom(m.dashboardOptions())
 		if bounds.W < 1 || bounds.H < 1 || bounds.X < 0 || bounds.Y < 0 || bounds.X+bounds.W > m.width || bounds.Y+bounds.H > bottom {
 			t.Fatalf("level menu escaped the content canvas at %v: %+v", size, bounds)
@@ -126,7 +127,7 @@ func TestLogsLevelMenuSurvivesCaptureAndTracksResizedTrigger(t *testing.T) {
 		assertRegions(t, m.targets, size[0], size[1])
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.menu.open || m.logs.levelMenu || m.logs.level != 2 || m.focus != "logs.level" {
+	if m.menu.IsOpen() || m.logs.levelMenu || m.logs.level != 2 || m.focus != "logs.level" {
 		t.Fatal("closing after resize committed the pending cursor value or lost trigger focus")
 	}
 }
@@ -150,7 +151,7 @@ func TestLogsLevelMenuClosesWithoutCommitWhenContextChanges(t *testing.T) {
 			case "quit":
 				m, _ = update(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 			}
-			if m.menu.open || m.logs.levelMenu || m.logs.level != 2 {
+			if m.menu.IsOpen() || m.logs.levelMenu || m.logs.level != 2 {
 				t.Fatal("a context change left a stale selection menu open or committed its cursor value")
 			}
 		})

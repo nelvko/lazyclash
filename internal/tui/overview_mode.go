@@ -139,7 +139,7 @@ func overviewGroupSelection(o dashboardOptions, group controller.Group, canChoos
 	trailing := ""
 	if canChoose {
 		// Balance the popup's keyboard-focus gutter on the right of this row.
-		gutter := min(dropdownGutter, max(0, width-1))
+		gutter := min(components.DropdownGutter, max(0, width-1))
 		marker := strings.Repeat(" ", gutter)
 		trailing = strings.Repeat(" ", min(gutter, max(0, width-gutter-3)))
 		expanded := o.OpenDropdown == overviewRouteGroupTarget

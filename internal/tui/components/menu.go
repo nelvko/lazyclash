@@ -1,40 +1,68 @@
-package tui
+package components
 
 import (
+	"slices"
 	"strings"
 
 	bubbleskey "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-type menuItem struct {
+type MenuItem struct {
 	ID, Label, DisabledReason string
 	Danger, Checked           bool
 }
 
-type menuResult struct {
+type MenuResult struct {
 	Action string
 	Closed bool
 }
 
 // actionMenu owns presentation and input only. Its caller resolves action IDs
 // against the current application state before performing an operation.
-type actionMenu struct {
+type Menu struct {
 	open                 bool
-	items                []menuItem
+	items                []MenuItem
 	selected, offset     int
 	x, y                 int
 	bounds               layout.Region
 	framed               bool
 	anchor               layout.Region
-	dropdown             *dropdown
+	dropdown             *Dropdown
 	detail               dropdownDetail
 	optionY, optionCount int
+}
+
+func (m Menu) IsOpen() bool          { return m.open }
+func (m Menu) HasDropdown() bool     { return m.dropdown != nil }
+func (m Menu) Origin() (int, int)    { return m.x, m.y }
+func (m Menu) Anchor() layout.Region { return m.anchor }
+func (m Menu) Bounds() layout.Region { return m.bounds }
+func (m Menu) Items() []MenuItem     { return slices.Clone(m.items) }
+func (m Menu) SelectedItem() MenuItem {
+	if m.selected < 0 || m.selected >= len(m.items) {
+		return MenuItem{}
+	}
+	return m.items[m.selected]
+}
+
+func (m Menu) SelectedIndex() int { return m.selected }
+
+// OptionRegion returns the visible row for a menu item.
+func (m Menu) OptionRegion(index int) layout.Region {
+	row := index - m.offset
+	if !m.open || row < 0 || row >= m.optionCount {
+		return layout.Region{}
+	}
+	padding := 0
+	if m.framed {
+		padding = 1
+	}
+	return layout.Region{X: m.bounds.X + padding, Y: m.optionY + row, W: m.bounds.W - 2*padding, H: 1}
 }
 
 var menuKeys = struct{ up, down, first, last, activate, close bubbleskey.Binding }{
@@ -46,31 +74,31 @@ var menuKeys = struct{ up, down, first, last, activate, close bubbleskey.Binding
 	close:    bubbleskey.NewBinding(bubbleskey.WithKeys("esc", "tab", "shift+tab")),
 }
 
-func (m *actionMenu) show(items []menuItem, x, y int) {
-	*m = actionMenu{open: len(items) > 0, items: append([]menuItem(nil), items...), selected: -1, x: x, y: y}
+func (m *Menu) Show(items []MenuItem, x, y int) {
+	*m = Menu{open: len(items) > 0, items: append([]MenuItem(nil), items...), selected: -1, x: x, y: y}
 	m.move(1)
 }
 
 // setAnchor keeps a popup attached to its trigger after layout or resize.
-func (m *actionMenu) setAnchor(anchor layout.Region) {
+func (m *Menu) SetAnchor(anchor layout.Region) {
 	m.anchor = anchor
 	m.x, m.y = anchor.X, anchor.Y+max(1, anchor.H)
 }
 
-func (m *actionMenu) dismiss() {
+func (m *Menu) Dismiss() {
 	m.open = false
 	m.bounds = layout.Region{}
 }
 
-func (m *actionMenu) setItems(items []menuItem) {
+func (m *Menu) SetItems(items []MenuItem) {
 	id := ""
 	if m.selected >= 0 && m.selected < len(m.items) {
 		id = m.items[m.selected].ID
 	}
-	m.items = append([]menuItem(nil), items...)
+	m.items = append([]MenuItem(nil), items...)
 	m.selected = -1
 	if len(items) == 0 {
-		m.dismiss()
+		m.Dismiss()
 		return
 	}
 	for i, item := range m.items {
@@ -83,14 +111,14 @@ func (m *actionMenu) setItems(items []menuItem) {
 		if m.dropdown != nil && id != "" {
 			// Enter after a refresh must never confirm a different option.
 			m.selected = -1
-			m.dismiss()
+			m.Dismiss()
 			return
 		}
 		m.move(1)
 	}
 }
 
-func (m *actionMenu) move(delta int) {
+func (m *Menu) move(delta int) {
 	count := len(m.items)
 	if count == 0 {
 		return
@@ -109,23 +137,23 @@ func (m *actionMenu) move(delta int) {
 	m.selected = -1
 }
 
-func (m *actionMenu) choose() menuResult {
+func (m *Menu) choose() MenuResult {
 	if m.selected < 0 || m.selected >= len(m.items) || m.items[m.selected].DisabledReason != "" {
-		return menuResult{}
+		return MenuResult{}
 	}
 	id := m.items[m.selected].ID
-	m.dismiss()
-	return menuResult{Action: id, Closed: true}
+	m.Dismiss()
+	return MenuResult{Action: id, Closed: true}
 }
 
-func (m *actionMenu) key(msg tea.KeyPressMsg) menuResult {
+func (m *Menu) Key(msg tea.KeyPressMsg) MenuResult {
 	if !m.open {
-		return menuResult{}
+		return MenuResult{}
 	}
 	switch {
 	case bubbleskey.Matches(msg, menuKeys.close):
-		m.dismiss()
-		return menuResult{Closed: true}
+		m.Dismiss()
+		return MenuResult{Closed: true}
 	case bubbleskey.Matches(msg, menuKeys.up):
 		m.move(-1)
 	case bubbleskey.Matches(msg, menuKeys.down):
@@ -143,24 +171,24 @@ func (m *actionMenu) key(msg tea.KeyPressMsg) menuResult {
 	case msg.String() == "pgup":
 		m.detail.scroll(-len(m.detail.lines))
 	}
-	return menuResult{}
+	return MenuResult{}
 }
 
-func (m *actionMenu) mouse(msg tea.MouseMsg) menuResult {
+func (m *Menu) Mouse(msg tea.MouseMsg) MenuResult {
 	if !m.open {
-		return menuResult{}
+		return MenuResult{}
 	}
 	mouse := msg.Mouse()
 	b := m.bounds
 	inside := mouse.X >= b.X && mouse.X < b.X+b.W && mouse.Y >= b.Y && mouse.Y < b.Y+b.H
 	if _, click := msg.(tea.MouseClickMsg); click {
 		if mouse.Button == tea.MouseRight || (!inside && mouse.Button == tea.MouseLeft) {
-			m.dismiss()
-			return menuResult{Closed: true}
+			m.Dismiss()
+			return MenuResult{Closed: true}
 		}
 	}
 	if !inside {
-		return menuResult{}
+		return MenuResult{}
 	}
 	if _, wheel := msg.(tea.MouseWheelMsg); wheel {
 		if m.detail.contains(mouse.Y) && m.detail.maxOffset > 0 {
@@ -172,7 +200,7 @@ func (m *actionMenu) mouse(msg tea.MouseMsg) menuResult {
 				m.detail.scroll(1)
 			}
 			if !m.detail.inline || m.detail.offset != before {
-				return menuResult{}
+				return MenuResult{}
 			}
 		}
 		switch mouse.Button {
@@ -181,7 +209,7 @@ func (m *actionMenu) mouse(msg tea.MouseMsg) menuResult {
 		case tea.MouseWheelDown:
 			m.move(1)
 		}
-		return menuResult{}
+		return MenuResult{}
 	}
 	padding := 0
 	if m.framed {
@@ -191,15 +219,16 @@ func (m *actionMenu) mouse(msg tea.MouseMsg) menuResult {
 		if _, click := msg.(tea.MouseClickMsg); click && mouse.Button == tea.MouseLeft && mouse.X >= b.X+padding && mouse.X < b.X+b.W-padding {
 			return m.choose()
 		}
-		return menuResult{}
+		return MenuResult{}
 	}
 	row := mouse.Y - m.optionY
 	index := m.offset + row
-	if mouse.X < b.X+padding || mouse.X >= b.X+b.W-padding || row < 0 || row >= m.optionCount || index >= len(m.items) {
-		return menuResult{}
+	option := m.OptionRegion(index)
+	if option.H == 0 || mouse.X < option.X || mouse.X >= option.X+option.W || index >= len(m.items) {
+		return MenuResult{}
 	}
 	if m.items[index].DisabledReason != "" {
-		return menuResult{}
+		return MenuResult{}
 	}
 	switch msg.(type) {
 	case tea.MouseMotionMsg:
@@ -210,10 +239,10 @@ func (m *actionMenu) mouse(msg tea.MouseMsg) menuResult {
 			return m.choose()
 		}
 	}
-	return menuResult{}
+	return MenuResult{}
 }
 
-func (item menuItem) label() string {
+func (item MenuItem) Text() string {
 	label := layout.Clean(item.Label)
 	if item.DisabledReason != "" {
 		label += " · " + layout.Clean(item.DisabledReason)
@@ -221,15 +250,7 @@ func (item menuItem) label() string {
 	return label
 }
 
-func (m *Model) markDropdownFocus() bool {
-	return m.monochrome() || m.effectiveTheme() == app.ThemeLight
-}
-
-func (m *Model) renderMenu(base string, contentBottom int) string {
-	return m.menu.render(base, m.width, m.height, contentBottom, m.markDropdownFocus())
-}
-
-func (m *actionMenu) render(base string, width, height, contentBottom int, showCursor bool) string {
+func (m *Menu) View(base string, width, height, contentBottom int, showCursor bool) string {
 	if !m.open {
 		return base
 	}
@@ -247,7 +268,7 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 		x, menuWidth, longest = m.dropdown.popupGeometry(m.anchor, width)
 	} else {
 		for _, item := range m.items {
-			menuWidth = max(menuWidth, ansi.StringWidth(item.label())+4)
+			menuWidth = max(menuWidth, ansi.StringWidth(item.Text())+4)
 		}
 		menuWidth = min(width, max(18, min(48, menuWidth)))
 	}
@@ -331,7 +352,7 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 					continue
 				}
 			}
-			line = m.dropdown.row(item, inner, i == m.selected, showCursor, 0)
+			line = m.dropdown.OptionRow(item, inner, i == m.selected, showCursor, 0)
 		} else {
 			line = actionMenuRow(item, inner, i == m.selected)
 		}
@@ -343,10 +364,10 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 	lines := make([]string, 0, menuHeight)
 	edge := theme.Border
 	if m.dropdown != nil {
-		edge = dropdownFrameColor(showCursor)
+		edge = DropdownFrameColor(showCursor)
 	}
 	if m.framed {
-		lines = append(lines, menuEdge(menuWidth, true, m.offset > 0, edge))
+		lines = append(lines, MenuEdge(menuWidth, true, m.offset > 0, edge))
 	}
 	for _, line := range body {
 		if m.framed {
@@ -355,12 +376,12 @@ func (m *actionMenu) render(base string, width, height, contentBottom int, showC
 		lines = append(lines, line)
 	}
 	if m.framed {
-		lines = append(lines, menuEdge(menuWidth, false, m.offset+visible < len(m.items), edge))
+		lines = append(lines, MenuEdge(menuWidth, false, m.offset+visible < len(m.items), edge))
 	}
 	return layout.Overlay(base, strings.Join(lines, "\n"), m.bounds.X, m.bounds.Y, width, height)
 }
 
-func actionMenuRow(item menuItem, width int, active bool) string {
+func actionMenuRow(item MenuItem, width int, active bool) string {
 	prefix, foreground, background := "  ", theme.Foreground, theme.Raised
 	if item.Danger {
 		foreground = theme.Error
@@ -370,12 +391,12 @@ func actionMenuRow(item menuItem, width int, active bool) string {
 	} else if active {
 		prefix, background = "› ", theme.SelectionBackground
 	}
-	content := layout.Pad(prefix+item.label(), width)
+	content := layout.Pad(prefix+item.Text(), width)
 	markerWidth := min(2, ansi.StringWidth(content))
 	return theme.Render(ansi.Cut(content, 0, markerWidth), theme.Focus, background, false) + theme.Render(ansi.Cut(content, markerWidth, ansi.StringWidth(content)), foreground, background, false)
 }
 
-func menuEdge(width int, top, more bool, edge string) string {
+func MenuEdge(width int, top, more bool, edge string) string {
 	left, right, marker := "╰", "╯", "↓"
 	if top {
 		left, right, marker = "╭", "╮", "↑"

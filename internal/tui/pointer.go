@@ -20,7 +20,7 @@ func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
 	if m.page != "proxies" && len(m.tooltip.anchors) == 0 {
 		return false, nil
 	}
-	if m.menu.open {
+	if m.menu.IsOpen() {
 		return false, nil
 	}
 	previous, previousTip, previousNotice := m.hover, m.tooltip.open, m.notification.pointerID
@@ -93,11 +93,11 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		m.notificationAction(m.notification.panel.mouse(event))
 		return nil
 	}
-	if m.menu.open {
-		if _, motion := event.(tea.MouseMotionMsg); motion && m.page == "settings" && m.menu.dropdown != nil {
+	if m.menu.IsOpen() {
+		if _, motion := event.(tea.MouseMotionMsg); motion && m.page == "settings" && m.menu.HasDropdown() {
 			return nil
 		}
-		return m.applyMenuResult(m.menu.mouse(event))
+		return m.applyMenuResult(m.menu.Mouse(event))
 	}
 	if m.ports.open {
 		return m.portsMouse(event)

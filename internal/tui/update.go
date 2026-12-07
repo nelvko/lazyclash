@@ -276,7 +276,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stopLogoIntro()
 		m.tooltip.dismiss()
 	}
-	if m.overview.websiteDrag.active() && (!m.websiteInteractionsAvailable() || m.menu.open) {
+	if m.overview.websiteDrag.active() && (!m.websiteInteractionsAvailable() || m.menu.IsOpen()) {
 		m.cancelOverviewWebsiteDrag()
 	}
 	if m.profilesUI.drag.active() && !m.profileDragAvailable() {

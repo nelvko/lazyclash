@@ -20,8 +20,8 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 	move := func(t *testing.T, m Model, msg tea.KeyPressMsg, want string) Model {
 		t.Helper()
 		next, _ := update(m, msg)
-		if next.focus != want || next.page != "settings" || next.menu.open || next.form != "" || next.ports.open || next.busy {
-			t.Fatalf("%s from %q: focus=%q page=%q menu=%t form=%q ports=%t busy=%t, want %q", msg, m.focus, next.focus, next.page, next.menu.open, next.form, next.ports.open, next.busy, want)
+		if next.focus != want || next.page != "settings" || next.menu.IsOpen() || next.form != "" || next.ports.open || next.busy {
+			t.Fatalf("%s from %q: focus=%q page=%q menu=%t form=%q ports=%t busy=%t, want %q", msg, m.focus, next.focus, next.page, next.menu.IsOpen(), next.form, next.ports.open, next.busy, want)
 		}
 		return next
 	}
@@ -103,18 +103,18 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 	t.Run("theme dropdown owns keys until dismissed", func(t *testing.T) {
 		m := model(t, 148, 22, "settings.theme")
 		m, _ = update(m, special(tea.KeyEnter))
-		if !m.menu.open {
+		if !m.menu.IsOpen() {
 			t.Fatal("Enter did not open the theme dropdown")
 		}
-		saved, initial := m.theme, m.menu.selected
+		saved, initial := m.theme, m.menu.SelectedIndex()
 		m, _ = update(m, key("j"))
-		selected := m.menu.selected
+		selected := m.menu.SelectedIndex()
 		if selected == initial {
 			t.Fatal("j did not move the menu cursor")
 		}
 		for _, msg := range []tea.KeyPressMsg{special(tea.KeyRight), key("h"), special(tea.KeyLeft), key("l")} {
 			m, _ = update(m, msg)
-			if !m.menu.open || m.menu.selected != selected || m.focus != "settings.theme" || m.theme != saved || m.busy {
+			if !m.menu.IsOpen() || m.menu.SelectedIndex() != selected || m.focus != "settings.theme" || m.theme != saved || m.busy {
 				t.Fatalf("%s moved focus or changed the theme while the dropdown was open", msg)
 			}
 		}

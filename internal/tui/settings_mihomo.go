@@ -14,7 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-var coreLogLevelItems = []menuItem{
+var coreLogLevelItems = []components.MenuItem{
 	{ID: "debug", Label: "debug"},
 	{ID: "info", Label: "info"},
 	{ID: "warning", Label: "warning"},

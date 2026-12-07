@@ -389,7 +389,7 @@ func (m *Model) notificationAction(action string) bool {
 }
 
 func (m *Model) notificationsObscured() bool {
-	return m.notification.panel.open || m.dashboardDimmed() || m.sidebarOpen || m.menu.open || (m.page == "connections" && m.connections.detail != nil)
+	return m.notification.panel.open || m.dashboardDimmed() || m.sidebarOpen || m.menu.IsOpen() || (m.page == "connections" && m.connections.detail != nil)
 }
 
 func (m *Model) monochrome() bool {
@@ -458,8 +458,8 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	}
 	o.websiteDrag = m.overview.websiteDrag
 	o.Monochrome = m.monochrome()
-	if m.menu.open && m.menu.dropdown != nil {
-		o.OpenDropdown = m.menu.anchor.ID
+	if m.menu.IsOpen() && m.menu.HasDropdown() {
+		o.OpenDropdown = m.menu.Anchor().ID
 	}
 	if strings.HasPrefix(o.PendingOperation, "service.") {
 		o.CoreAction = strings.TrimPrefix(o.PendingOperation, "service.")

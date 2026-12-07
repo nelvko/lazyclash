@@ -231,11 +231,11 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 			}
 			x := first.X + first.W/2
 			m, _ = update(m, tea.MouseClickMsg{X: x, Y: bottom + 1, Button: tea.MouseRight})
-			if m.menu.open {
+			if m.menu.IsOpen() {
 				t.Fatal("right-click in the row gap opened a card menu")
 			}
 			m, _ = update(m, tea.MouseClickMsg{X: x, Y: bottom, Button: tea.MouseRight})
-			if !m.menu.open || m.profilesUI.menuProfile != info.ID {
+			if !m.menu.IsOpen() || m.profilesUI.menuProfile != info.ID {
 				t.Fatal("right-click on the progress bar did not open its card menu")
 			}
 		})

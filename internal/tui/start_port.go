@@ -25,7 +25,7 @@ func (m *Model) handleStartPortResult(v resultMsg, cancelled bool) bool {
 	}
 	var conflict *app.StartPortConflict
 	if cancelled || m.quitting || !errors.As(v.err, &conflict) || !v.hasSnapshot || !m.canChooseStartPort() ||
-		op.Page != m.page || m.feedbackDialogOpen() || m.menu.open || m.notification.panel.open {
+		op.Page != m.page || m.feedbackDialogOpen() || m.menu.IsOpen() || m.notification.panel.open {
 		return false
 	}
 	p := newPortsState()

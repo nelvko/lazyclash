@@ -7,6 +7,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 func (m *Model) profileMenuAvailable() bool {
@@ -14,36 +16,36 @@ func (m *Model) profileMenuAvailable() bool {
 		!m.sidebarOpen && !m.ports.open && !m.wizard.open && !m.wizard.networkOpen && m.form == ""
 }
 
-func (m *Model) profileMenuItems(id string) []menuItem {
+func (m *Model) profileMenuItems(id string) []components.MenuItem {
 	info := m.profileInfo(id)
-	var items []menuItem
+	var items []components.MenuItem
 	current := id == m.snapshot.Applied
 	if !current {
-		apply := menuItem{ID: "apply", Label: m.tr("profile_menu.use")}
+		apply := components.MenuItem{ID: "apply", Label: m.tr("profile_menu.use")}
 		if !m.snapshot.Installed {
 			apply.DisabledReason = m.tr("profile_menu.install_first")
 		}
 		items = append(items, apply)
 	}
 	if !info.Validated && !m.profilesNeedCore() {
-		items = append(items, menuItem{ID: "validate", Label: m.tr("profiles.retry_validation")})
+		items = append(items, components.MenuItem{ID: "validate", Label: m.tr("profiles.retry_validation")})
 	}
 	items = append(items,
-		menuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config")},
-		menuItem{ID: "edit-overrides", Label: m.tr("profile_menu.edit_overrides")},
+		components.MenuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config")},
+		components.MenuItem{ID: "edit-overrides", Label: m.tr("profile_menu.edit_overrides")},
 	)
 	label := m.tr("profile_menu.update")
 	if info.Kind == "local" {
 		label = m.tr("profile_menu.reload_file")
 	}
-	refresh := menuItem{ID: "refresh", Label: label}
+	refresh := components.MenuItem{ID: "refresh", Label: label}
 	if m.profilesNeedCore() {
 		refresh.DisabledReason = m.tr("profiles.install_required")
 	}
 	items = append(items, refresh)
 	return append(items,
-		menuItem{ID: "settings", Label: m.tr("profile_menu.settings")},
-		menuItem{ID: "delete", Label: m.tr("profile_menu.delete"), Danger: true},
+		components.MenuItem{ID: "settings", Label: m.tr("profile_menu.settings")},
+		components.MenuItem{ID: "delete", Label: m.tr("profile_menu.delete"), Danger: true},
 	)
 }
 
@@ -56,7 +58,7 @@ func (m *Model) openProfileMenu(index, x, y int) {
 	m.profilesUI.url.Blur()
 	m.profilesUI.menuProfile = id
 	m.focus, m.hover = fmt.Sprintf("profile.%d", index), ""
-	m.menu.show(m.profileMenuItems(id), x, y)
+	m.menu.Show(m.profileMenuItems(id), x, y)
 }
 
 func (m *Model) openProfileMenuAt(x, y int) {
@@ -122,7 +124,7 @@ func (m *Model) profileMenuKey(k tea.KeyPressMsg) bool {
 
 func (m *Model) dismissProfileMenu() {
 	id := m.profilesUI.menuProfile
-	m.menu.dismiss()
+	m.menu.Dismiss()
 	m.profilesUI.menuProfile, m.hover = "", ""
 	if id == "" || m.page != "profiles" {
 		return
@@ -137,7 +139,7 @@ func (m *Model) dismissProfileMenu() {
 }
 
 func (m *Model) reconcileProfileMenu() {
-	if !m.menu.open {
+	if !m.menu.IsOpen() {
 		return
 	}
 	if !m.profileMenuAvailable() {
@@ -150,13 +152,13 @@ func (m *Model) reconcileProfileMenu() {
 		}
 		m.focus = fmt.Sprintf("profile.%d", index)
 		// Keep actions current without changing the identity under an open menu.
-		m.menu.setItems(m.profileMenuItems(id))
+		m.menu.SetItems(m.profileMenuItems(id))
 		return
 	}
 	m.dismissProfileMenu()
 }
 
-func (m *Model) profileMenuResult(result menuResult) tea.Cmd {
+func (m *Model) profileMenuResult(result components.MenuResult) tea.Cmd {
 	if !result.Closed {
 		return nil
 	}

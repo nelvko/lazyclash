@@ -352,7 +352,7 @@ func TestInlineInstallControlsFollowVisualTabOrder(t *testing.T) {
 				m.width, m.height = width, 45
 				m.layout()
 				m, _ = click(m, findTarget(t, m, "setup.version"))
-				if !m.menu.dropdownOpen("setup.version") {
+				if !m.menu.DropdownOpen("setup.version") {
 					t.Fatal("initial source selector is not clickable")
 				}
 				m, _ = update(m, special(tea.KeyEscape))
@@ -390,7 +390,7 @@ func TestInstallOptionSelectionPreservesDraftAndCurrentChoice(t *testing.T) {
 	m.layout()
 	m, _ = click(m, findTarget(t, m, "setup.version"))
 	m, _ = update(m, special(tea.KeyDown))
-	if !m.menu.dropdownOpen("setup.version") || m.wizard.specific || m.busy {
+	if !m.menu.DropdownOpen("setup.version") || m.wizard.specific || m.busy {
 		t.Fatal("browsing versions changed the selection")
 	}
 	m, _ = update(m, special(tea.KeyEnter))

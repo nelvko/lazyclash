@@ -6,6 +6,7 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -267,7 +268,7 @@ func TestDirectionalNavigationOverlaysOwnTheirKeys(t *testing.T) {
 			}
 			directionCleanup(t, &m)
 			m.layout()
-			page, focus, selection := m.page, m.focus, m.menu.selected
+			page, focus, selection := m.page, m.focus, m.menu.SelectedIndex()
 			for _, button := range []string{"left", "right", "h", "l"} {
 				m, _ = update(m, directionKey(button))
 				if m.page != page || m.focus != focus || m.sidebarOpen || m.busy {
@@ -279,7 +280,7 @@ func TestDirectionalNavigationOverlaysOwnTheirKeys(t *testing.T) {
 						t.Fatal("direction key closed notifications")
 					}
 				case "profile menu":
-					if !m.menu.open || m.menu.selected != selection {
+					if !m.menu.IsOpen() || m.menu.SelectedIndex() != selection {
 						t.Fatal("direction key escaped or selected the profile menu")
 					}
 				case "connection confirmation":

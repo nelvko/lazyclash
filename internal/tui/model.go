@@ -66,7 +66,7 @@ type Model struct {
 	settings              settingsState
 	profilesUI            profilesState
 	proxies               proxiesState
-	menu                  actionMenu
+	menu                  components.Menu
 	input                 textinput.Model
 	paths                 pathCompletion
 	spinner               spinner.Model

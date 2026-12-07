@@ -8,6 +8,7 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -29,7 +30,7 @@ type accessDraft struct {
 	private                  bool
 	allowLAN, controlEnabled bool
 	auth                     proxyAuthDraft
-	bindMenu                 actionMenu
+	bindMenu                 bindMenuState
 	bindField, bindMessage   string // Last socket probe failure, cleared when its field changes.
 }
 

@@ -6,11 +6,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+
+	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
 // Each menu shares presentation and input; its owner validates the result
 // against current page state before applying an action or selection.
-func (m *Model) applyMenuResult(result menuResult) tea.Cmd {
+func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 	switch {
 	case m.overview.websiteMenu.URL != "":
 		return m.websiteMenuResult(result)
@@ -21,20 +23,20 @@ func (m *Model) applyMenuResult(result menuResult) tea.Cmd {
 		return nil
 	case m.logs.levelMenu:
 		return m.logsLevelMenuResult(result)
-	case m.menu.anchor.ID == "setup.version" || m.menu.anchor.ID == "setup.method":
+	case m.menu.Anchor().ID == "setup.version" || m.menu.Anchor().ID == "setup.method":
 		if result.Closed {
 			m.hover = ""
-			return m.applyInstallChoice(m.menu.anchor.ID, result.Action)
+			return m.applyInstallChoice(m.menu.Anchor().ID, result.Action)
 		}
 		return nil
-	case m.menu.anchor.ID == overviewRouteGroupTarget:
+	case m.menu.Anchor().ID == overviewRouteGroupTarget:
 		m.applyOverviewGroupChoice(result)
 		return nil
 	case m.page == "settings":
 		if result.Closed {
 			m.hover = ""
 			if result.Action != "" && m.pageSelectionMenuAvailable("settings") {
-				switch m.menu.anchor.ID {
+				switch m.menu.Anchor().ID {
 				case "settings.language":
 					return m.changeLanguage(result.Action)
 				case "settings.startPage":
@@ -42,11 +44,11 @@ func (m *Model) applyMenuResult(result menuResult) tea.Cmd {
 				case "settings.theme":
 					return m.changeTheme(result.Action)
 				case "settings.logLevel":
-					return m.saveCoreSetting(m.menu.anchor.ID, "log-level", m.snapshot.CoreSettings.LogLevel, result.Action)
+					return m.saveCoreSetting(m.menu.Anchor().ID, "log-level", m.snapshot.CoreSettings.LogLevel, result.Action)
 				case "settings.geodataLoader":
-					return m.saveCoreSetting(m.menu.anchor.ID, "geodata-loader", m.snapshot.CoreSettings.GeodataLoader, result.Action)
+					return m.saveCoreSetting(m.menu.Anchor().ID, "geodata-loader", m.snapshot.CoreSettings.GeodataLoader, result.Action)
 				case "settings.findProcessMode":
-					return m.saveCoreSetting(m.menu.anchor.ID, "find-process-mode", m.snapshot.CoreSettings.FindProcessMode, result.Action)
+					return m.saveCoreSetting(m.menu.Anchor().ID, "find-process-mode", m.snapshot.CoreSettings.FindProcessMode, result.Action)
 				}
 			}
 		}
@@ -59,29 +61,29 @@ func (m *Model) applyMenuResult(result menuResult) tea.Cmd {
 func (m *Model) reconcileMenu() {
 	switch {
 	case m.overview.websiteMenu.URL != "":
-		if !m.menu.open || !slices.Contains(m.overview.websites, m.overview.websiteMenu) || !m.websiteInteractionsAvailable() {
+		if !m.menu.IsOpen() || !slices.Contains(m.overview.websites, m.overview.websiteMenu) || !m.websiteInteractionsAvailable() {
 			m.dismissWebsiteMenu()
 		}
 	case m.form == "profile-delete":
-		if m.menu.open {
-			m.profileReplacementDropdown().sync(&m.menu)
+		if m.menu.IsOpen() {
+			m.profileReplacementDropdown().Sync(&m.menu)
 		}
 	case m.logs.levelMenu:
 		m.reconcileLogsLevelMenu()
-	case m.menu.dropdownOpen("setup.version") || m.menu.dropdownOpen("setup.method"):
+	case m.menu.DropdownOpen("setup.version") || m.menu.DropdownOpen("setup.method"):
 		if !m.wizard.inline || m.wizard.step != stepVersion || !m.pageSelectionMenuAvailable("overview") {
-			m.menu.dismiss()
+			m.menu.Dismiss()
 		} else {
-			m.installDropdown(m.menu.anchor.ID).sync(&m.menu)
+			m.installDropdown(m.menu.Anchor().ID).Sync(&m.menu)
 		}
-	case m.menu.dropdownOpen(overviewRouteGroupTarget):
+	case m.menu.DropdownOpen(overviewRouteGroupTarget):
 		m.reconcileOverviewGroupMenu()
 	case m.page == "settings":
-		if m.menu.open {
+		if m.menu.IsOpen() {
 			if !m.pageSelectionMenuAvailable("settings") {
-				m.menu.dismiss()
+				m.menu.Dismiss()
 			} else {
-				m.navigationOptions().settingsDropdown(m.menu.anchor.ID).sync(&m.menu)
+				m.navigationOptions().settingsDropdown(m.menu.Anchor().ID).Sync(&m.menu)
 			}
 		}
 	default:
@@ -94,12 +96,12 @@ func (m *Model) dismissMenu() {
 		m.dismissWebsiteMenu()
 		return
 	}
-	if m.form == "profile-delete" || m.page == "settings" || m.menu.dropdownOpen(overviewRouteGroupTarget) {
-		m.menu.dismiss()
+	if m.form == "profile-delete" || m.page == "settings" || m.menu.DropdownOpen(overviewRouteGroupTarget) {
+		m.menu.Dismiss()
 		return
 	}
 	if m.logs.levelMenu {
-		m.applyMenuResult(menuResult{Closed: true})
+		m.applyMenuResult(components.MenuResult{Closed: true})
 		return
 	}
 	m.dismissProfileMenu()
@@ -112,8 +114,8 @@ func (m *Model) pageSelectionMenuAvailable(page string) bool {
 		!m.wizard.networkOpen && m.form == "" && !m.notification.panel.open
 }
 
-func (m *Model) openPageSelectionMenu(page, trigger string, control dropdown) bool {
-	if m.menu.open || !m.pageSelectionMenuAvailable(page) {
+func (m *Model) openPageSelectionMenu(page, trigger string, control components.Dropdown) bool {
+	if m.menu.IsOpen() || !m.pageSelectionMenuAvailable(page) {
 		return false
 	}
 	m.focus, m.hover = trigger, ""
@@ -121,20 +123,20 @@ func (m *Model) openPageSelectionMenu(page, trigger string, control dropdown) bo
 	m.layout()
 	for _, target := range m.targets {
 		if target.ID == trigger {
-			control.show(&m.menu, target)
-			return m.menu.open
+			control.Show(&m.menu, target)
+			return m.menu.IsOpen()
 		}
 	}
 	return false
 }
 
 func (m *Model) anchorPageSelectionMenu(targets []layout.Region) {
-	if m.menu.dropdown == nil {
+	if !m.menu.HasDropdown() {
 		return
 	}
 	for _, target := range targets {
-		if target.ID == m.menu.anchor.ID {
-			m.menu.setAnchor(target)
+		if target.ID == m.menu.Anchor().ID {
+			m.menu.SetAnchor(target)
 			return
 		}
 	}
