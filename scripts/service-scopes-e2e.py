@@ -168,9 +168,10 @@ class Instance:
         self.root = root
         self.name = name
         self.home = Path(home) if home else Path("/var/lib/lazyclash") / name
-        prefix = ["sudo", "-n"] if root else ["env", f"LAZYCLASH_HOME={self.home}", f"LAZYCLASH_SERVICE={name}"]
-        self.command = prefix + [str(work / binary), "--lang", "en"]
+        prefix = ["sudo", "-n"] if root else []
         self.fixture = prefix + [str(work / "lazyclash-fixture"), "--home", str(self.home), "--service-name", name]
+        product_env = prefix if root else ["env", f"XDG_DATA_HOME={self.home.parent}"]
+        self.command = product_env + [str(work / binary), "--lang", "en"]
         self.owned = False
         self.account = "lc-" + hashlib.sha256(name.encode()).hexdigest()[:12] if root else None
         self.unit = (Path("/etc/systemd/system") if root else Path.home() / ".config/systemd/user") / (name + ".service")
@@ -354,7 +355,7 @@ def main():
     assert os.geteuid() != 0 and work.is_absolute() and re.fullmatch(r"lazyclash-scopes\.[A-Za-z0-9]+", work.name)
     run(["sudo", "-n", "true"])
     token = uuid.uuid4().hex[:12]
-    user = Instance(work, "lazyclash-scopes-" + token + "-user", home=work / "user-home")
+    user = Instance(work, "lazyclash-mihomo", home=work / "user-data/lazyclash")
     assert re.fullmatch(r"lazyclash-scopes-[0-9a-f]{12}", args.other_name)
     root = Instance(work, "lazyclash-mihomo", root=True)
     other = Instance(work, args.other_name, root=True, binary="lazyclash-other")
@@ -389,6 +390,14 @@ def main():
         root_mixed = root.ports()
         other.ports()
         user.cli("start")
+        original_pid = user.process()[0]
+        alternate_xdg = work / "alternate-data"
+        changed = run(["env", f"XDG_DATA_HOME={alternate_xdg}", work / "lazyclash",
+                       "install", "--bin", work / "mihomo"], success=False)
+        assert b"restore the XDG_DATA_HOME" in changed.stderr and not alternate_xdg.exists()
+        run(["env", f"XDG_DATA_HOME={user.home.parent}", f"XDG_CONFIG_HOME={work / 'alternate-config'}",
+             work / "lazyclash", "stop"], success=False)
+        assert user.process()[0] == original_pid
         assert user.status()["Capabilities"]["scope"] == "user"
         assert root.status()["Capabilities"]["scope"] == "system"
         assert not user.status()["Capabilities"]["tun"]["supported"]
@@ -412,12 +421,11 @@ def main():
         print("Concurrent proxy instances, occupied-port refusal and non-root core identities verified", flush=True)
         # A root invocation with an inherited user environment must use
         # root's default data tree, not the invoking user's installation.
-        env = dict(os.environ, LAZYCLASH_HOME=str(user.home), LAZYCLASH_SERVICE=user.name,
-                   XDG_DATA_HOME=str(work / "inherited-xdg"))
-        result = run(["sudo", "-n", "env", "LAZYCLASH_HOME=" + str(user.home),
-                      "LAZYCLASH_SERVICE=" + user.name, "XDG_DATA_HOME=" + str(work / "inherited-xdg"),
-                      work / "lazyclash", "status", "--json"], env=env)
-        assert json.loads(result.stdout)["ControlSocket"] == root.status()["ControlSocket"]
+        result = run(["sudo", "-n", "env", "HOME=" + str(Path.home()),
+                      "XDG_DATA_HOME=" + str(work / "inherited-xdg"),
+                      work / "lazyclash", "status", "--json"])
+        direct = run(["sudo", "-n", "env", "-i", "HOME=/root", work / "lazyclash", "status", "--json"])
+        assert json.loads(result.stdout)["ControlSocket"] == json.loads(direct.stdout)["ControlSocket"] == root.status()["ControlSocket"]
         print("sudo selects the root system instance without copying or adopting user state", flush=True)
         # Root TUI must be reachable with the same packaged executable.
         import pty_driver as module

@@ -286,5 +286,8 @@ func (a *App) recoverInstall(ctx context.Context) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.Remove(path)
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	return a.releaseUserInstance()
 }

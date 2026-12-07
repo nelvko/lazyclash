@@ -6,7 +6,6 @@ import (
 )
 
 func TestSystemHomeIgnoresUserEnvironmentAndSeparatesServices(t *testing.T) {
-	t.Setenv("LAZYCLASH_HOME", "/user/private-data")
 	t.Setenv("XDG_DATA_HOME", "/user/xdg-data")
 	for _, name := range []string{"lazyclash-mihomo", "lazyclash-isolated"} {
 		got, err := homeForService("", name, "linux", 0)
@@ -23,13 +22,19 @@ func TestSystemHomeIgnoresUserEnvironmentAndSeparatesServices(t *testing.T) {
 	}
 }
 
-func TestUserHomeKeepsEnvironmentAndExplicitOverride(t *testing.T) {
-	t.Setenv("LAZYCLASH_HOME", "/user/private-data")
-	got, err := homeForService("", "lazyclash-mihomo", "linux", 1000)
-	if err != nil || got != "/user/private-data" {
-		t.Fatalf("user environment home = %q, %v", got, err)
+func TestUserHomeUsesXDGAndExplicitOverride(t *testing.T) {
+	t.Setenv("HOME", "/account")
+	for dataHome, want := range map[string]string{
+		"": "/account/.local/share/lazyclash", "relative": "/account/.local/share/lazyclash",
+		"/custom": "/custom/lazyclash",
+	} {
+		t.Setenv("XDG_DATA_HOME", dataHome)
+		got, err := homeForService("", "lazyclash-mihomo", "linux", 1000)
+		if err != nil || got != want {
+			t.Fatalf("XDG_DATA_HOME=%q: home = %q, %v", dataHome, got, err)
+		}
 	}
-	got, err = homeForService("/explicit/user-data", "lazyclash-mihomo", "linux", 1000)
+	got, err := homeForService("/explicit/user-data", "lazyclash-mihomo", "linux", 1000)
 	if err != nil || got != "/explicit/user-data" {
 		t.Fatalf("explicit user home = %q, %v", got, err)
 	}

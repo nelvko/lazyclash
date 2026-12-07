@@ -18,12 +18,16 @@ func interactive(cmd *cobra.Command) bool {
 }
 
 func New(args ...string) *cobra.Command {
+	return newCommand("", "", args)
+}
+
+func newCommand(home, name string, args []string) *cobra.Command {
 	var language string
 	var backend *app.App
 	current := func() *app.App { return backend }
 	initialize := func(_ *cobra.Command, _ []string) error {
 		var err error
-		backend, err = app.New("", "")
+		backend, err = app.New(home, name)
 		return err
 	}
 	root := &cobra.Command{Use: "lazyclash", Short: "Manage Mihomo from a terminal UI", SilenceUsage: true, Args: noArgs}
@@ -58,7 +62,7 @@ func New(args ...string) *cobra.Command {
 	add("service", newStatusCommand(current), newDoctorCommand(current))
 	add("core", newInstallCommand(current), newUpgradeCommand(current), newUninstallCommand(current))
 	root.AddCommand(newShellCommand(), newLifecycleCommand())
-	configurePresentation(root, args)
+	configurePresentation(root, args, home, name)
 	if len(args) > 0 {
 		root.SetArgs(args)
 	}

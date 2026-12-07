@@ -21,7 +21,7 @@ sudo /usr/local/bin/lazyclash status
 
 首次安装发布内核、默认配置和托管定义，内核保持停止。systemd 用户服务启动、重启和启用自启前需明确配置 linger。root 的系统服务通过系统 manager 操作，内置托管从停止状态手动启动。systemd 设置页的开机自启开关只改变当前 unit 的自启设置。
 
-手动 Stop 保持当前服务停止，直到显式 Start 或已启用的服务在下次 manager/机器启动时运行；希望开机后也停止时同时 Disable。用户实例使用 `$XDG_DATA_HOME/lazyclash` 或 `~/.local/share/lazyclash`，root 默认 `/var/lib/lazyclash/<service-name>`。自定义实例需同时隔离数据、unit 与端口，不能通过同名或 sudo 推断其他实例归属。[loginctl](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
+手动 Stop 保持当前服务停止，直到显式 Start 或已启用的服务在下次 manager/机器启动时运行；希望开机后也停止时同时 Disable。用户实例使用 `$XDG_DATA_HOME/lazyclash` 或 `~/.local/share/lazyclash`，root 固定使用 `/var/lib/lazyclash/lazyclash-mihomo`。测试夹具显式隔离数据、unit 与端口。[loginctl](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
 
 systemd unit 使用 `Restart=on-failure`、两秒重试、60 秒内最多五次启动、15 秒停止超时和私有 umask。明确 Stop 不触发自动重启；达到限速后显示 failed，修复后可对所属 manager 的 unit 执行 reset-failed 再 Start。归属检查拒绝路径、精确内容或 drop-in 与受管定义不符的 unit，不接管外部服务。[systemd.service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
 

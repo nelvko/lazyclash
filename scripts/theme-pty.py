@@ -381,7 +381,8 @@ def exercise(binary, output, profile, notifications_only, colors_only, mihomo_bi
             prefs.write_text(initial_prefs)
         service = "lazyclash-theme-" + uuid.uuid4().hex[:12]
         instance = UserInstance(binary, home, service)
-        product = instance.product()
+        product = (["/usr/bin/env", f"XDG_DATA_HOME={temporary}", str(binary)]
+                   if colors_only else instance.product())
         command = [sys.executable, "-c", WRAPPER, profile, *product]
         try:
             terminal = SMOKE.Terminal(command)

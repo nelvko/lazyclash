@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -16,7 +15,12 @@ import (
 
 func localizedCLI(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	root := New(args...)
+	return localizedInstanceCLI(t, "", args...)
+}
+
+func localizedInstanceCLI(t *testing.T, home string, args ...string) (string, string, error) {
+	t.Helper()
+	root := newCommand(home, "", args)
 	var out, stderr bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&stderr)
@@ -28,7 +32,6 @@ func localizedCLI(t *testing.T, args ...string) (string, string, error) {
 }
 
 func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
-	t.Setenv("LAZYCLASH_LANG", "")
 	t.Setenv("LC_ALL", "C")
 	for _, test := range []struct{ language, usage, description string }{
 		{"en", "Usage:", "Manage Mihomo from a terminal UI"},
@@ -36,9 +39,7 @@ func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
 	} {
 		t.Run(test.language, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "not-created")
-			t.Setenv("LAZYCLASH_HOME", home)
-			t.Setenv("LAZYCLASH_SERVICE", "invalid/service")
-			out, stderr, err := localizedCLI(t, "--lang", test.language, "--help")
+			out, stderr, err := localizedInstanceCLI(t, home, "--lang", test.language, "--help")
 			if err != nil || stderr != "" || !strings.Contains(out, test.usage) || !strings.Contains(out, test.description) || !strings.Contains(out, "--lang") {
 				t.Fatalf("out=%s stderr=%s err=%v", out, stderr, err)
 			}
@@ -50,32 +51,26 @@ func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
 }
 
 func TestCLIHelpRestoresSavedLanguageAndSupportsExplicitOverride(t *testing.T) {
-	t.Setenv("LAZYCLASH_LANG", "")
 	t.Setenv("LC_ALL", "C")
-	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
-		t.Skip("the root system instance deliberately ignores the user data environment")
-	}
 	home := t.TempDir()
-	t.Setenv("LAZYCLASH_HOME", home)
 	if err := os.WriteFile(filepath.Join(home, "preferences.json"), []byte(`{"Language":"zh-Hans"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := localizedCLI(t, "help", "install")
+	out, _, err := localizedInstanceCLI(t, home, "help", "install")
 	if err != nil || !strings.Contains(out, "用法：") || !strings.Contains(out, "下载方式") {
 		t.Fatalf("out=%s err=%v", out, err)
 	}
-	out, _, err = localizedCLI(t, "upgrade", "--help")
+	out, _, err = localizedInstanceCLI(t, home, "upgrade", "--help")
 	if err != nil || !strings.Contains(out, "下载方式") || !strings.Contains(out, "加速模式") {
 		t.Fatalf("upgrade help lost shared network translations: out=%s err=%v", out, err)
 	}
-	out, _, err = localizedCLI(t, "--lang", "en", "install", "--help")
+	out, _, err = localizedInstanceCLI(t, home, "--lang", "en", "install", "--help")
 	if err != nil || !strings.Contains(out, "Usage:") || strings.Contains(out, "用法：") {
 		t.Fatalf("out=%s err=%v", out, err)
 	}
 }
 
 func TestCLIParseFailuresAreLocalizedAndDoNotWriteStdout(t *testing.T) {
-	t.Setenv("LAZYCLASH_LANG", "")
 	t.Setenv("LC_ALL", "C")
 	for _, test := range []struct {
 		args []string
@@ -131,7 +126,7 @@ func TestCLIBootstrapHonorsTerminatorAndValues(t *testing.T) {
 }
 
 func TestCLIVersionCompletionAndManEntryRemainAvailable(t *testing.T) {
-	t.Setenv("LAZYCLASH_LANG", "en")
+	t.Setenv("LC_ALL", "C")
 	out, _, err := localizedCLI(t, "--version")
 	if err != nil || strings.TrimSpace(out) != buildinfo.Version {
 		t.Fatalf("version=%q err=%v", out, err)
@@ -140,12 +135,12 @@ func TestCLIVersionCompletionAndManEntryRemainAvailable(t *testing.T) {
 	if err != nil || !strings.Contains(out, "__start_lazyclash") {
 		t.Fatalf("completion missing: err=%v", err)
 	}
-	root := New()
+	root := newCommand(t.TempDir(), "", nil)
 	man, _, err := root.Find([]string{"man"})
 	if err != nil || man.Name() != "man" || !man.Hidden {
 		t.Fatal("hidden man command lost")
 	}
 	if commandLocale(root).Language() != i18n.English {
-		t.Fatal("explicit environment language lost")
+		t.Fatal("system locale lost")
 	}
 }

@@ -186,9 +186,9 @@ print("Port and unit conflict preflight passed")
 PY
 trap cleanup_linux EXIT
 touch "$work/.resources-started"
-export LAZYCLASH_HOME="$e2e_home" LAZYCLASH_SERVICE="$service_name"
-lp() { "$app" "$@"; }
 fixture() { "$work/lazyclash-fixture" --home "$e2e_home" --service-name "$service_name" "$@"; }
+lp() { fixture cli "$@"; }
+local_cli() { "$work/lazyclash-fixture" --home "$local_home" --service-name "$local_name" cli "$@"; }
 
 non_tty_exit=0
 lp </dev/null > "$work/non-tty.out" 2>"$work/non-tty.err" || non_tty_exit=$?
@@ -239,7 +239,7 @@ audit_phase tui-connection-test
 
 # The separate read-only check must not create storage. Dry-run may create its
 # normal lock directory, but must never stage a binary or register a service.
-LAZYCLASH_HOME="$work/remote-check-home" LAZYCLASH_SERVICE="$service_name-check" "$app" upgrade --check --download-method "$download_method" > "$work/uninstalled-core-check.json"
+"$work/lazyclash-fixture" --home "$work/remote-check-home" --service-name "$service_name-check" cli upgrade --check --download-method "$download_method" > "$work/uninstalled-core-check.json"
 [[ ! -e "$work/remote-check-home" ]]
 python3 - "$work/uninstalled-core-check.json" <<'PY'
 import json, re, sys
@@ -331,19 +331,19 @@ done
 [[ -f "$work/default-ports-blocked" ]]
 python3 "$work/pty-smoke.py" --binary "$app" --home "$local_home" --service-name "$local_name" --mode install-local-start --conflict-port 7897 --mihomo-bin "$e2e_home/installation/mihomo" --output "$work/pty-install-local.txt"
 for file in "${geo_files[@]}"; do test ! -e "$local_home/installation/runtime/$file"; done
-LAZYCLASH_HOME="$local_home" LAZYCLASH_SERVICE="$local_name" "$app" stop
+local_cli stop
 kill -0 "$port_blocker_pid"
 kill "$port_blocker_pid"
 wait "$port_blocker_pid" 2>/dev/null || true
 port_blocker_pid=
 printf 'First installation kept the configured port; explicit start accepted the suggested replacement\n'
-LAZYCLASH_HOME="$local_home" LAZYCLASH_SERVICE="$local_name" "$app" install --bin "$e2e_home/installation/mihomo" > "$work/local-result.json"
+local_cli install --bin "$e2e_home/installation/mihomo" > "$work/local-result.json"
 python3 - "$work/local-result.json" <<'PY'
 import json, sys
 assert json.load(open(sys.argv[1]))["Operation"] == "use existing"
 print("TUI local installation and CLI same-version reuse passed")
 PY
-LAZYCLASH_HOME="$local_home" LAZYCLASH_SERVICE="$local_name" "$app" uninstall
+local_cli uninstall
 [[ ! -d "$local_home/installation" ]]
 local_owned=no
 [[ $(systemctl --user show "$local_name.service" --property=LoadState --value) == not-found ]]

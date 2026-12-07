@@ -177,7 +177,7 @@ def check_new_terminal_default(shell, env, command, run, argv, port, instance):
             term.command('test "$HTTPS_PROXY" = corporate && test "${all_proxy+x}" != x')
         # Two command round trips include the intervening prompt hook. A busy
         # manager used to hold that prompt for the entire one-second deadline.
-        with (Path(env['LAZYCLASH_HOME']) / '.lock').open('rb') as manager_lock:
+        with (instance.home / '.lock').open('rb') as manager_lock:
             fcntl.flock(manager_lock, fcntl.LOCK_EX)
             time.sleep(1.05)  # The first waiting prompt is eligible to probe again.
             start = time.monotonic()
@@ -243,14 +243,16 @@ def run_suite(args, parser):
         # systemd reads the actual user unit search path. Shell startup files
         # remain in temporary HOME; only our own new integration subdir is used.
         env['XDG_CONFIG_HOME'] = str(actual_config)
-        env.update(LAZYCLASH_LANG='en', LANG='C.UTF-8', LC_ALL='C.UTF-8', TERM='xterm-256color')
-        name = 'lazyclash-shell-'+os.urandom(5).hex()
-        home = str(root/'data')
+        env.update(LANG='C.UTF-8', LC_ALL='C.UTF-8', TERM='xterm-256color',
+                   XDG_DATA_HOME=str(root/'data'))
+        name = 'lazyclash-mihomo'
+        home = root/'data'/'lazyclash'
         instance = UserInstance(binary, home, name)
-        argv = instance.product('--lang', 'en')
+        argv = [str(binary), '--lang', 'en']
         unit = Path(env['XDG_CONFIG_HOME'])/'systemd/user'/(name+'.service')
         actual_config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home()/'.config')))
         link = actual_config/'systemd/user'/(name+'.service')
+        assert not unit.exists() and not unit.is_symlink(), 'use a VM without an existing lazyclash unit'
         shell = None
         def run(parts, **kw):
             completed = subprocess.run(parts, env=env, capture_output=True, text=True, timeout=60, **kw)
@@ -264,7 +266,7 @@ def run_suite(args, parser):
             run(instance.fixture('settings', 'ports', '--mixed-port', str(mixed)))
             run(argv+['start'])
             if args.new_terminal_default:
-                env.update(LAZYCLASH_HOME=home, LAZYCLASH_SERVICE=name, HTTPS_PROXY='corporate')
+                env['HTTPS_PROXY'] = 'corporate'
                 shell = Terminal('bash', env, output)
                 check_new_terminal_default(shell, env, shlex.join(argv), run, argv, mixed, instance)
                 print('PASS new terminal default, delayed endpoint, session override, restoration and independent sessions')

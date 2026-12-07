@@ -15,7 +15,6 @@ import tempfile
 import time
 import uuid
 
-from e2e_instance import UserInstance
 import pty_driver as SMOKE
 
 from pty_checks import check_color_profile
@@ -29,7 +28,7 @@ LOGO = DEMO.LOGO
 WRAPPER = """import fcntl, os, struct, sys, termios
 for key in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE'):
     os.environ.pop(key, None)
-os.environ.update(LAZYCLASH_LANG='en', TERM='xterm-256color')
+os.environ.update(LC_ALL='C', TERM='xterm-256color')
 if sys.argv[3] == 'truecolor': os.environ['COLORTERM'] = 'truecolor'
 if sys.argv[3] == 'ansi256': os.environ['COLORTERM'] = '256color'
 if sys.argv[3] == 'no-color': os.environ['NO_COLOR'] = '1'
@@ -121,10 +120,10 @@ class ColorScreen(SMOKE.Screen):
 
 
 def spawn(binary, size, home, profile):
-    DEMO.prepare_home(home)
+    DEMO.prepare_home(home / "lazyclash")
     columns, rows = size
     command = [sys.executable, "-c", WRAPPER, str(columns), str(rows), profile,
-               *UserInstance(binary, home, "lazyclash-logo-intro-" + uuid.uuid4().hex[:12]).product()]
+               "/usr/bin/env", f"XDG_DATA_HOME={home}", str(binary)]
     terminal = SMOKE.Terminal(command)
     # The wrapper sets the actual window before exec, so startup is never
     # accidentally observed at Terminal's usual 120x40 default.

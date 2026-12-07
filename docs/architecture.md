@@ -90,7 +90,7 @@ systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `Exec
 
 在 systemd 主机上，每个 Mihomo 由独立 user/system unit 直接启动，systemd 负责 cgroup、异常重启、停止超时与自启动。system unit 另调用安装时复制到受保护路径的同一个 lazyclash 程序，以有限内部命令执行启动检查、TUN 就绪和退出清理；不另发 helper，不在钩子中启动后台进程。普通系统代理不授予额外 capabilities，明确开启 TUN 后才加入 `CAP_NET_ADMIN CAP_NET_RAW`；网络归属记录按 namespace、实例及 invocation 绑定，冲突与外部变更拒绝自动接管。具体边界见 [内核托管与管理事务](service-scopes.md#内核托管与管理事务)。
 
-安装、更新、配置与 TUN 事务仍由调用进程执行，持久 journal 支持即时回滚及下一次调用恢复。托管后端独立监督已启动的内核并调用退出钩子。管理事务的恢复由下一次应用调用执行。安装不自动 Start/Enable，用户实例不自动修改 linger，普通用户界面不请求提权。root 数据默认 `/var/lib/lazyclash/<service-name>`，用户使用 XDG 数据目录，两者不共享安装记录。
+安装、更新、配置与 TUN 事务仍由调用进程执行，持久 journal 支持即时回滚及下一次调用恢复。托管后端独立监督已启动的内核并调用退出钩子。管理事务的恢复由下一次应用调用执行。安装不自动 Start/Enable，用户实例不自动修改 linger，普通用户界面不请求提权。root 数据固定为 `/var/lib/lazyclash/lazyclash-mihomo`，用户使用 XDG 数据目录，两者不共享安装记录。
 
 无 systemd 的 Linux 使用同一发行程序的内部命令运行每实例监护进程。稳定的 `installation/instance.json` 保存安装 ID 和托管方式，当前配置损坏时仍可核对归属。监护进程运行状态、进程身份和本次启动标识保存在 `builtin-service` 目录。系统实例的该目录由 root 管理。
 

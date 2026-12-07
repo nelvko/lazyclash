@@ -56,7 +56,7 @@ python3 scripts/theme-pty.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO
 
 ### systemd 和真实 Mihomo
 
-使用用户 manager 可用、已启用 linger 的 systemd VM。用户服务验收会使用随机服务名、临时数据目录和本机端口，检查安装、升级、配置应用、控制 API、终端交互及退出清理。默认直连下载官方内核。需要沿用 VM 的 HTTP(S) 代理环境时，使用第二条命令。
+使用用户 manager 可用、已启用 linger 的 systemd VM。用户服务验收通过独立的测试夹具注入随机服务名、临时数据目录和本机端口，检查安装、升级、配置应用、控制 API、终端交互及退出清理。默认直连下载官方内核。需要沿用 VM 的 HTTP(S) 代理环境时，使用第二条命令。
 
 ```sh
 ./scripts/e2e.sh "$VM"

@@ -34,6 +34,7 @@ type Services interface {
 
 type App struct {
 	Home, Name    string
+	userBinding   string
 	Service       Services
 	PlatformError error
 	// Replacements are narrow seams for deterministic business/HTTP tests.
@@ -55,9 +56,7 @@ type App struct {
 }
 
 func New(home, name string) (*App, error) {
-	if name == "" && !(runtime.GOOS == "linux" && os.Geteuid() == 0) {
-		name = os.Getenv("LAZYCLASH_SERVICE")
-	}
+	defaultUser := home == "" && name == "" && runtime.GOOS == "linux" && os.Geteuid() != 0
 	if name == "" {
 		name = DefaultService
 	}
@@ -73,6 +72,11 @@ func New(home, name string) (*App, error) {
 		return nil, platformErr
 	}
 	a := &App{Home: root, Name: name, Service: svc, PlatformError: platformErr, Download: mihomo.Download, Version: mihomo.BinaryVersion, Validate: mihomo.Validate}
+	if defaultUser {
+		if err := a.resolveUserBinding(); err != nil {
+			return nil, err
+		}
+	}
 	return a, nil
 }
 
@@ -163,6 +167,19 @@ func (a *App) backendName() string {
 }
 
 func (a *App) locked(ctx context.Context, fn func() error) error {
+	var needsBinding bool
+	if a.userBinding != "" {
+		unlock, err := store.Lock(ctx, a.userBinding)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		registered, err := a.registeredUserHome()
+		if err != nil {
+			return err
+		}
+		needsBinding = registered == ""
+	}
 	if a.systemService() != nil {
 		if err := trustedRootAncestors(a.Home); err != nil {
 			return err
@@ -183,6 +200,15 @@ func (a *App) locked(ctx context.Context, fn func() error) error {
 	}
 	if err := a.recover(ctx); err != nil {
 		return err
+	}
+	if needsBinding {
+		// An existing installation can claim the binding only when its
+		// manifest identifies this service as its owner.
+		if _, _, err := a.load(); err == nil {
+			if err := a.bindUserInstance(); err != nil {
+				return err
+			}
+		}
 	}
 	return fn()
 }

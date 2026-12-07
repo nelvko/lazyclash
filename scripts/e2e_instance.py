@@ -64,8 +64,7 @@ class UserInstance:
             raise ValueError("run the ordinary-user harness without sudo")
 
     def product(self, *arguments):
-        return ["/usr/bin/env", "LAZYCLASH_HOME=" + str(self.home),
-                "LAZYCLASH_SERVICE=" + self.name, str(self.binary), *arguments]
+        return self.fixture("cli", *arguments)
 
     @contextmanager
     def paused_core(self, pid):

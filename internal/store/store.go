@@ -32,11 +32,8 @@ func homeForService(override, name, goos string, euid int) (string, error) {
 		override = filepath.Join("/var/lib/lazyclash", name)
 	}
 	if override == "" {
-		override = os.Getenv("LAZYCLASH_HOME")
-	}
-	if override == "" {
 		base := os.Getenv("XDG_DATA_HOME")
-		if base == "" {
+		if !filepath.IsAbs(base) {
 			h, err := os.UserHomeDir()
 			if err != nil {
 				return "", err

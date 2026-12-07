@@ -86,7 +86,7 @@ func (a *App) installFreshLocked(ctx context.Context, local string, progress fun
 		return err
 	}
 	defer os.RemoveAll(stage.path)
-	if err := a.publishFreshInstallationLocked(ctx, stage); err != nil {
+	if err := a.bindUserInstance(); err != nil {
 		return err
 	}
 	installed := false
@@ -96,9 +96,14 @@ func (a *App) installFreshLocked(ctx context.Context, local string, progress fun
 			defer cancel()
 			if err := a.recoverInstall(c); err != nil {
 				result = errors.Join(result, diagnostic.New("diagnostic.install.recoveryPending", "installation recovery remains pending: %w", err))
+			} else if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
+				result = errors.Join(result, a.releaseUserInstance())
 			}
 		}
 	}()
+	if err := a.publishFreshInstallationLocked(ctx, stage); err != nil {
+		return err
+	}
 	if err := store.SyncDir(a.Home); err != nil {
 		return err
 	}

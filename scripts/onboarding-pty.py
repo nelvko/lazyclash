@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify first-run installation guidance through a real controlling PTY.
 
-Uses disposable empty homes and random service names. The production binary
+Uses disposable XDG data directories. The production binary
 shows inline guidance and its read-only version check, without installing
 a core or starting a service. --test-binary selects an explicit in-memory Go
 fixture that also exercises one-click installation and cancellation, with no
@@ -20,7 +20,6 @@ import tempfile
 import time
 import uuid
 
-from e2e_instance import UserInstance
 
 from tui_layout import sidebar_visible
 
@@ -503,7 +502,7 @@ def exercise_first_install(terminal, output, name, labels, args, report, scenari
 def run(binary, output, language, profile, sizes, args, scenario):
     labels = words(language)
     with tempfile.TemporaryDirectory(prefix="lazyclash-onboarding-pty-") as temporary:
-        home = Path(temporary) / "home"
+        home = Path(temporary) / "lazyclash"
         for columns, rows in sizes:
             name = "%s-%s-%sx%s-%s" % (language, profile, columns, rows, scenario)
             report = Path(temporary) / (name + "-calls.json")
@@ -515,9 +514,8 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     binary, "TestInstallFlowPTYFixture", environment=environment, language=language,
                     profile=profile, screen_type=StyledScreen, columns=columns, rows=rows)
             else:
-                instance = UserInstance(binary, home, "lazyclash-onboarding-" + uuid.uuid4().hex[:12])
-                arguments = instance.product("--lang", language)
-                command = [sys.executable, "-c", WRAPPER, str(columns), str(rows), profile, language, *arguments]
+                command = [sys.executable, "-c", WRAPPER, str(columns), str(rows), profile, language,
+                           "/usr/bin/env", f"XDG_DATA_HOME={temporary}", str(binary), "--lang", language]
                 terminal = SMOKE.Terminal(command)
                 terminal.screen = StyledScreen(columns, rows)
             expected = {"checks": 1, "resolves": 0, "prepares": 0, "installs": 0, "starts": 0, "imports": 0}

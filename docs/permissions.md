@@ -10,7 +10,7 @@ TUI、CLI 和 Mihomo 使用当前用户权限，数据保存在 XDG 用户目录
 
 ## 系统实例
 
-root 默认数据目录为 `/var/lib/lazyclash/<service-name>`，忽略用户的 `LAZYCLASH_HOME`、`LAZYCLASH_SERVICE` 和 XDG 数据目录。系统数据目录须通过 root 所有权、真实目录、可写权限和服务账号遍历检查，祖先目录也属于校验范围。系统数据禁止位于 `/tmp`、`/var/tmp`、`/home`、`/root`、`/run/user` 及其子目录，因为内核运行时的文件系统沙箱会隐藏这些位置；隔离测试也应使用 `/var/lib/lazyclash` 下受保护的专用目录。
+root 的产品数据目录固定为 `/var/lib/lazyclash/lazyclash-mihomo`，实例定位独立于调用者的 HOME、XDG 和 sudo 环境。系统数据目录须通过 root 所有权、真实目录、可写权限和服务账号遍历检查，祖先目录也属于校验范围。系统数据禁止位于 `/tmp`、`/var/tmp`、`/home`、`/root`、`/run/user` 及其子目录，因为内核运行时的文件系统沙箱会隐藏这些位置；隔离测试也应使用 `/var/lib/lazyclash` 下受保护的专用目录。
 
 每个系统服务有专用的非登录、非 root 账号。root 持有二进制、配置代际、manifest、journal 和受保护的 `installation/lazyclash` 生命周期副本；服务账号只能读取配置、执行内核并写入独立 runtime 缓存。root 管理命令的版本探测和配置校验同样降至该账号，清空附加组并使用最小环境，不以 root 执行候选 Mihomo。
 

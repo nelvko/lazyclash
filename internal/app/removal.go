@@ -101,7 +101,7 @@ func (a *App) removeCore(ctx context.Context, observedID *string) error {
 		if err := store.SyncDir(a.Home); err != nil {
 			return diagnostic.New("diagnostic.removal.sync", "core removed, but syncing the data directory failed: %w", err)
 		}
-		return nil
+		return a.releaseUserInstance()
 	})
 }
 

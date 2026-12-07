@@ -9,7 +9,7 @@ lazyclash 在 Linux 上提供两个独立作用域：普通用户管理自己的
 | 项目 | 普通用户 `user` | root `system` |
 | --- | --- | --- |
 | systemd 托管 | 当前用户的 `systemctl --user` | 系统 `systemctl` |
-| 默认数据目录 | `$XDG_DATA_HOME/lazyclash`，否则 `~/.local/share/lazyclash` | `/var/lib/lazyclash/<service-name>` |
+| 默认数据目录 | `$XDG_DATA_HOME/lazyclash`，否则 `~/.local/share/lazyclash` | `/var/lib/lazyclash/lazyclash-mihomo` |
 | systemd unit 目录 | 用户配置目录的 `systemd/user/` | `/etc/systemd/system/` |
 | Mihomo 运行身份 | 当前普通用户 | 每个服务专用的非登录、非 root 账号 |
 | 普通代理权限 | 当前用户权限，无额外 capabilities | 空的 capability bounding/ambient 集合 |
@@ -21,7 +21,11 @@ lazyclash 在 Linux 上提供两个独立作用域：普通用户管理自己的
 
 systemd 后端确认当前作用域的管理器可访问，并读取具名属性。`SystemState=degraded` 仍可安装，只有服务名明确返回 `LoadState=not-found` 时才视为空闲。
 
-普通用户可用 `LAZYCLASH_HOME` 和 `LAZYCLASH_SERVICE` 隔离实例。root 忽略这两个用户环境变量，也不根据 `SUDO_USER` 选择数据。发行程序的系统实例使用 `/var/lib/lazyclash/lazyclash-mihomo`。自定义系统路径必须位于受保护、服务账号可遍历的目录下，祖先须 root 所有且不可由其他账号改写。`/tmp`、`/var/tmp`、`/home`、`/root`、`/run/user` 及其子目录会被 unit 文件系统沙箱隐藏，因此明确禁止；请使用 `/var/lib/lazyclash` 下的独立目录。符号链接或不安全的现存文件也会被拒绝。
+每位普通用户使用自己的 `lazyclash-mihomo.service`。数据保存在 `$XDG_DATA_HOME/lazyclash`，未设置绝对 XDG 数据目录时使用 `$HOME/.local/share/lazyclash`。注册后，两个托管后端都通过 Linux 账号家目录里的 `~/.local/state/lazyclash/registry/instance-home` 核对数据路径。更改 XDG 前，应在原环境中停止并卸载内核，再切换目录。systemd 仍核对已加载 unit 和磁盘定义。更改 `XDG_CONFIG_HOME` 后如无法管理原服务，恢复安装时的值。
+
+root 使用系统 manager 和 `/var/lib/lazyclash/lazyclash-mihomo`，实例定位独立于调用者的 HOME、XDG 和 sudo 环境。系统路径及其祖先须受 root 保护，安装目录须可由服务账号遍历。内核运行时会隐藏 `/tmp`、`/var/tmp`、`/home`、`/root`、`/run/user`。隔离系统测试使用 `/var/lib/lazyclash` 下单独的受保护目录。
+
+升级前，如曾使用自定义服务名或将数据放在另一处，请先用原版本和原环境停止并卸载该实例。位于当前 XDG 路径、使用固定服务名的现有安装会在新版本首次管理时建立路径绑定。
 
 ## 日常操作
 

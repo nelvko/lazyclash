@@ -90,7 +90,7 @@ def run_suite(args, parser):
         root=Path(directory)
         env={key:value for key,value in os.environ.items() if key.lower() not in {'http_proxy','https_proxy','all_proxy','no_proxy'} and not key.startswith('LAZYCLASH_SHELL_')}
         config=Path(env.get('XDG_CONFIG_HOME',str(Path.home()/'.config')))
-        env.update(HOME=str(root),XDG_CONFIG_HOME=str(config),XDG_CACHE_HOME=str(root/'cache'),XDG_DATA_HOME=str(root/'data'),LAZYCLASH_LANG='en',LC_ALL='C.UTF-8')
+        env.update(HOME=str(root),XDG_CONFIG_HOME=str(config),XDG_CACHE_HOME=str(root/'cache'),XDG_DATA_HOME=str(root/'data'),LC_ALL='C.UTF-8')
         name='lazyclash-toggle-'+os.urandom(5).hex()
         home=root/'managed'
         instance = UserInstance(binary, home, name)

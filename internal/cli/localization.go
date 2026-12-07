@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -22,10 +21,15 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// Execute owns presentation so language also applies to help and parse failures.
-// JSON, shell code and completion scripts continue to use their original writers.
+// Execute runs the default product command with an existing context.
 func Execute(ctx context.Context, args []string) error {
-	root := New(args...)
+	return executeInstance(ctx, "", "", args)
+}
+
+// executeInstance selects presentation before help and parse failures.
+// JSON, shell code and completion scripts continue to use their original writers.
+func executeInstance(ctx context.Context, home, name string, args []string) error {
+	root := newCommand(home, name, args)
 	root.SetArgs(args)
 	if language := root.Annotations["i18n.explicit"]; language != "" {
 		if _, valid := i18n.Normalize(language); !valid {
@@ -84,15 +88,11 @@ func bootstrapLanguage(root *cobra.Command, args []string) string {
 
 // Reading a language preference never creates directories, locks or services.
 // A missing/damaged preference must not prevent help from working.
-func preferredLanguage() string {
-	var name string
-	if !(runtime.GOOS == "linux" && os.Geteuid() == 0) {
-		name = os.Getenv("LAZYCLASH_SERVICE")
-	}
+func preferredLanguage(home, name string) string {
 	if name == "" {
 		name = app.DefaultService
 	}
-	path, err := store.HomeForService("", name)
+	path, err := store.HomeForService(home, name)
 	if err != nil {
 		return ""
 	}
@@ -113,7 +113,7 @@ func commandLocale(cmd *cobra.Command) i18n.Localizer {
 	if language == "" {
 		language = root.Annotations["i18n.explicit"]
 	}
-	return i18n.New(i18n.Resolve(language, preferredLanguage(), os.Getenv))
+	return i18n.New(i18n.Resolve(language, preferredLanguage(root.Annotations["instance.home"], root.Annotations["instance.name"]), os.Getenv))
 }
 
 func invocationError(locale i18n.Localizer, err error) string {
@@ -157,7 +157,7 @@ func invocationError(locale i18n.Localizer, err error) string {
 	return locale.Error(err)
 }
 
-func configurePresentation(root *cobra.Command, args []string) {
+func configurePresentation(root *cobra.Command, args []string, home, name string) {
 	root.Version = buildinfo.Version
 	root.SilenceErrors = true
 	root.SetVersionTemplate("{{.Version}}\n")
@@ -225,7 +225,7 @@ func configurePresentation(root *cobra.Command, args []string) {
 			return err
 		},
 	})
-	root.Annotations = map[string]string{"i18n.explicit": bootstrapLanguage(root, args)}
+	root.Annotations = map[string]string{"i18n.explicit": bootstrapLanguage(root, args), "instance.home": home, "instance.name": name}
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) { renderHelp(cmd, commandLocale(cmd)) })
 	root.SetUsageFunc(func(cmd *cobra.Command) error { renderHelp(cmd, commandLocale(cmd)); return nil })
 	localizeCommandTree(root, commandLocale(root))

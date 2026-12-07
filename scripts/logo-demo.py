@@ -12,9 +12,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
-import uuid
 
-from e2e_instance import UserInstance
 
 from tui_layout import SIDEBAR_MIN_HEIGHT, SIDEBAR_MIN_WIDTH, sidebar_visible
 
@@ -22,7 +20,7 @@ import pty_driver as SMOKE
 
 
 # Locale and terminal capability changes belong only to the disposable child.
-WRAPPER = "import os, sys; os.environ['LAZYCLASH_LANG'] = 'en'; os.execv(sys.argv[1], sys.argv[1:])"
+WRAPPER = "import os, sys; os.environ['LC_ALL'] = 'C'; os.execv(sys.argv[1], sys.argv[1:])"
 LOGO = "lazyClash"
 SIDEBAR_WIDTH = 20
 # (phase, central two cells, character above the center, column offset).
@@ -97,10 +95,10 @@ def capture(binary, output, size, frames=None):
     columns, rows = size
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="lazyclash-logo-demo-") as temporary:
-        home = Path(temporary) / "home"
+        home = Path(temporary) / "lazyclash"
         prepare_home(home)
-        service = "lazyclash-logo-demo-" + uuid.uuid4().hex[:12]
-        command = [sys.executable, "-c", WRAPPER, *UserInstance(binary, home, service).product()]
+        command = [sys.executable, "-c", WRAPPER, "/usr/bin/env",
+                   f"XDG_DATA_HOME={temporary}", str(binary)]
         terminal = SMOKE.Terminal(command)
         try:
             terminal.wait("Profiles")

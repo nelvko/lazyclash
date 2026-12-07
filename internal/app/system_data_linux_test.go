@@ -18,8 +18,6 @@ func TestRootAppSelectsIndependentSystemDefaults(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires root to select system defaults")
 	}
-	t.Setenv("LAZYCLASH_HOME", "/tmp/inherited-user-home")
-	t.Setenv("LAZYCLASH_SERVICE", "lazyclash-inherited-user-service")
 	t.Setenv("XDG_DATA_HOME", "/tmp/inherited-user-data")
 	for _, name := range []string{"", "lazyclash-explicit-scope"} {
 		a, err := New("", name)

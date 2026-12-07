@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/cli"
 	"github.com/nelvko/lazyclash/internal/configuration"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -49,6 +50,9 @@ func main() {
 			fmt.Fprintln(os.Stderr, "expected the system scope harness's dedicated instance")
 			os.Exit(2)
 		}
+	}
+	if flag.Arg(0) == "cli" {
+		os.Exit(cli.Run(*home, *name, flag.Args()[1:]))
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()

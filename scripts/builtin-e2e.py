@@ -114,8 +114,6 @@ class Instance:
             argv = [self.fixture, "--home", self.home, "--service-name", self.name, *args]
         else:
             argv = [self.product, "--lang", "en", *args]
-            if self.ssh:
-                argv = ["env", "LAZYCLASH_SERVICE="+self.name, "LAZYCLASH_HOME="+str(self.home), *argv]
         return self.ssh.command(argv, tty) if self.ssh else list(map(str, argv))
 
     def cli(self, *args, success=True):
@@ -377,7 +375,7 @@ def exercise(args, temp, stack):
         (binpath / binary).chmod(0o755)
     token = uuid.uuid4().hex[:10]
     ssh = SSH(temp, stack)
-    user = Instance(binpath, "lazyclash-user-"+token, ssh.home / "proxy", ssh)
+    user = Instance(binpath, "lazyclash-mihomo", ssh.home / ".local/share/lazyclash", ssh)
     root = Instance(binpath, "lazyclash-mihomo", Path("/var/lib/lazyclash/lazyclash-mihomo"))
     assert not root.home.exists(), "Dedicated system instance path is already in use"
     root_identity = "lc-" + hashlib.sha256(root.name.encode()).hexdigest()[:12]
@@ -428,6 +426,11 @@ def exercise(args, temp, stack):
     root.cli("start")
     user_pids = user.assert_identity()
     root.assert_identity()
+    alternate_xdg = ssh.home / "another-xdg"
+    changed = run(ssh.command(["env", f"XDG_DATA_HOME={alternate_xdg}", user.product,
+                               "install", "--bin", binpath / "mihomo"]), success=False)
+    assert b"restore the XDG_DATA_HOME" in changed.stderr and not alternate_xdg.exists()
+    assert user.assert_identity() == user_pids
     user.use("tun", "on", "--scope", "host", "--confirm-host", success=False)
     for value in ("enable", "disable"):
         user.use("autostart", value, success=False)

@@ -105,7 +105,19 @@ func (s *Systemd) command(ctx context.Context, command string, args ...string) (
 	}
 	// Never include arbitrary subprocess output in returned errors. A service's
 	// output can contain subscription credentials or controller secrets.
-	out, err := exec.CommandContext(ctx, command, args...).Output()
+	path := command
+	if s.Scope == System {
+		var err error
+		path, err = systemProgram(command)
+		if err != nil {
+			return nil, err
+		}
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
+	if s.Scope == System {
+		cmd.Env = []string{"PATH=/usr/sbin:/sbin:/usr/bin:/bin", "HOME=/", "LANG=C"}
+	}
+	out, err := cmd.Output()
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
