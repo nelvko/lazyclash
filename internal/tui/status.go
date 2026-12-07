@@ -84,9 +84,9 @@ func retainRunningVersion(runtime *app.RuntimeSnapshot, observed *app.Snapshot) 
 func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	m.resolveNotificationIssue(savedProfileObservationKey)
 	var searchFocus pageViewState
-	if m.page == "proxies" && m.proxies.searchReturn != nil {
+	if m.page == "proxies" && m.proxies.SearchReturn != nil {
 		// The temporary result list does not update the remembered page focus.
-		searchFocus = m.proxyFocusIdentity()
+		searchFocus = proxyPageView(m.proxyFrame().FocusIdentity())
 	}
 	latest := m.runtime.observed[app.RuntimeStatus]
 	configurationObsolete := false
@@ -113,7 +113,7 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 		}
 	}
 	m.overview.ObserveRoute(snapshot)
-	view := m.observeProxyDirectory(&snapshot)
+	view := m.proxyFrame().ObserveDirectory(&snapshot)
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
 	if m.settings.Number.ID != "" {
 		if _, _, editable := settingspage.NumberSetting(m.settings.Number.ID, snapshot.CoreSettings); !editable || !snapshot.Installed {
@@ -124,16 +124,15 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 		if m.pageViews == nil {
 			m.pageViews = make(map[string]pageViewState)
 		}
-		m.pageViews["proxies"] = *view
+		m.pageViews["proxies"] = proxyPageView(*view)
 		if m.page == "proxies" {
-			m.scroll = view.scroll
+			m.scroll = view.Scroll
 			if m.focus == "content" || m.focus == "proxies.retry" {
-				m.focus = cmp.Or(m.restoredContentFocus(*view), "content")
+				m.focus = cmp.Or(m.proxyFrame().RestoreFocus(*view), "content")
 			}
 		}
 	}
-	m.proxies.latency.directory = nil
-	m.proxies.latency.obsolete = configurationObsolete
+	m.proxies.InvalidateDirectory(configurationObsolete)
 	m.snapshotReadError = nil
 	if d := m.profilesUI.Drag; d.Active() && !slices.Equal(d.Order, profileview.IDs(m.snapshot.Profiles)) {
 		m.cancelProfileDrag()

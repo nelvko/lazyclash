@@ -13,6 +13,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func proxyHoverModel(t testing.TB, count int) Model {
@@ -33,7 +34,7 @@ func proxyHoverModel(t testing.TB, count int) Model {
 	m.message = ""
 	m.width, m.height, m.page = 200, 45, "proxies"
 	m.syncProxies()
-	m.expandProxyGroup("PROXY")
+	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup("PROXY") })
 	m.focus = "group.0"
 	m.layout()
 	return m
@@ -132,7 +133,7 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 				t.Fatalf("ordinary keyboard focus opened the name tooltip: focus=%q tooltip=%q", m.focus, m.tooltip.open)
 			}
 			card := findTarget(t, m, "node.0.1")
-			nameAt := tea.MouseMotionMsg{X: card.X + 2, Y: card.Y + m.proxyCardPadding()}
+			nameAt := tea.MouseMotionMsg{X: card.X + 2, Y: card.Y + m.proxyFrame().CardPadding()}
 			row := ansi.Strip(strings.Split(m.screen, "\n")[nameAt.Y])
 			if shown := ansi.Cut(row, nameAt.X, card.X+card.W); !strings.Contains(shown, "…") || strings.Contains(shown, name) {
 				t.Fatalf("fixture name did not truncate in the card: %q", shown)
@@ -158,7 +159,7 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 				t.Fatalf("the long name did not open a wrapped tooltip: %+v", bounds)
 			}
 			wantY := nameAt.Y + 1
-			if !m.proxiesNarrow() {
+			if !m.proxyFrame().Narrow() {
 				wantY = nameAt.Y - bounds.H
 			}
 			if bounds.X != min(nameAt.X-1, m.width-bounds.W) || bounds.Y != wantY {
@@ -194,7 +195,7 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 				t.Fatal("hovering the delay icon should schedule its action description")
 			}
 			short := findTarget(t, m, "node.0.2")
-			shortAt := tea.MouseMotionMsg{X: short.X + 2, Y: short.Y + m.proxyCardPadding()}
+			shortAt := tea.MouseMotionMsg{X: short.X + 2, Y: short.Y + m.proxyFrame().CardPadding()}
 			if row := ansi.Strip(strings.Split(m.screen, "\n")[shortAt.Y]); !strings.Contains(row, fits) {
 				t.Fatalf("fixture name should fit without truncation: %q", row)
 			}
@@ -225,7 +226,7 @@ func TestProxyNameTooltipUsesSpaceBetweenCardTextRows(t *testing.T) {
 			m.colorProfile, m.noColor = tc.profile, false
 			index, previousID := 1, "group.0"
 			if !tc.firstRow {
-				index += m.proxyGrid(dashboardBodyWidth(m.dashboardOptions())).columns
+				index += m.proxyFrame().Grid(dashboardBodyWidth(m.dashboardOptions())).Columns
 				previousID = "node.0.1"
 			}
 			name := strings.Repeat("香港Ab", tc.repeats) + "尾"
@@ -235,13 +236,13 @@ func TestProxyNameTooltipUsesSpaceBetweenCardTextRows(t *testing.T) {
 			m.layout()
 
 			previous := findTarget(t, m, previousID)
-			previousTextY := previous.Y + m.proxyHeaderPadding()
+			previousTextY := previous.Y + m.proxyFrame().HeaderPadding()
 			if !tc.firstRow {
-				previousTextY = previous.Y + m.proxyCardPadding() + 1
+				previousTextY = previous.Y + m.proxyFrame().CardPadding() + 1
 			}
 			previousText := strings.Split(m.screen, "\n")[previousTextY]
 			card := findTarget(t, m, m.focus)
-			nameY := card.Y + m.proxyCardPadding()
+			nameY := card.Y + m.proxyFrame().CardPadding()
 			m, _ = update(m, special(tea.KeyF1))
 			bounds := m.tooltip.bounds
 			wantY := nameY + 1
@@ -267,9 +268,9 @@ func TestProxyNameTooltipRevealsNameClippedByPinnedHeader(t *testing.T) {
 	m.focus = "node.0.13"
 
 	g := dashboardGeometry(m.dashboardOptions())
-	card := listSearchTarget(t, m.proxyTargets(g.width, true), m.focus)
-	headerHeight := 1 + 2*m.proxyHeaderPadding()
-	m.scroll = card.Y + m.proxyCardPadding() + 1 - headerHeight
+	card := listSearchTarget(t, m.proxyFrame().Targets(g.width, true), m.focus)
+	headerHeight := 1 + 2*m.proxyFrame().HeaderPadding()
+	m.scroll = card.Y + m.proxyFrame().CardPadding() + 1 - headerHeight
 	m.renderLayout()
 
 	visibleCard := findTarget(t, m, m.focus)
@@ -283,25 +284,25 @@ func TestProxyNameTooltipRevealsNameClippedByPinnedHeader(t *testing.T) {
 	m, _ = update(m, special(tea.KeyF1))
 	revealed := findTarget(t, m, m.focus)
 	tooltip := m.tooltip.bounds
-	if !m.tooltip.keyboard || revealed.Tooltip.Text != name || tooltip.W == 0 || tooltip.Y != revealed.Y+m.proxyCardPadding()+1 {
+	if !m.tooltip.keyboard || revealed.Tooltip.Text != name || tooltip.W == 0 || tooltip.Y != revealed.Y+m.proxyFrame().CardPadding()+1 {
 		t.Fatalf("F1 should reveal the name and put the tooltip below it, clear of the pinned header: card=%+v, tip=%+v", revealed, tooltip)
 	}
 }
 
 func TestProxyResizeKeepsFocusedExpandedGroup(t *testing.T) {
 	m, _ := proxiesModel(t, 200, 40)
-	m.expandProxyGroup("AUTO")
-	m.expandProxyGroup("PROXY")
+	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup("AUTO") })
+	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup("PROXY") })
 	// Tab can reach another expanded group's action without changing the last
 	// active group. Narrow browsing must follow the actual keyboard location.
 	m.focus = "proxies.test.1"
 	m.layout()
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	if m.proxies.activeGroup != "AUTO" || m.focus != "proxies.test.1" || !hasAction(m.targets, "node.1.0") {
+	if m.proxies.ActiveGroup != "AUTO" || m.focus != "proxies.test.1" || !hasAction(m.targets, "node.1.0") {
 		t.Fatal("narrow resize lost the focused expanded group")
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 200, Height: 40})
-	if !m.proxyGroupExpanded("PROXY") || !m.proxyGroupExpanded("AUTO") {
+	if !m.proxyFrame().ExpandedGroup("PROXY") || !m.proxyFrame().ExpandedGroup("AUTO") {
 		t.Fatal("returning to wide layout lost the original expansion state")
 	}
 }

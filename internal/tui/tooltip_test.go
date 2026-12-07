@@ -107,8 +107,8 @@ func TestFocusedGroupTestTooltipDismissalAndActivation(t *testing.T) {
 		t.Fatal("the focused action's tooltip did not reopen on F1")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	defer m.stopProxyTests()
-	if !m.proxyGroupTesting("PROXY") || m.tooltip.open != "" || m.tooltip.bounds.W != 0 {
+	defer m.proxies.StopTests()
+	if !m.proxyFrame().GroupTesting("PROXY") || m.tooltip.open != "" || m.tooltip.bounds.W != 0 {
 		t.Fatal("Enter must start the group test and hide its tooltip")
 	}
 }

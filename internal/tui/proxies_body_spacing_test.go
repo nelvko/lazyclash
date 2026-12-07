@@ -18,8 +18,8 @@ func TestProxiesBodyOmitsEmptyToolbarRows(t *testing.T) {
 			m, _ := proxiesModel(t, size[0], size[1])
 			setProxyTestGroup(&m, "")
 			width := dashboardBodyWidth(m.dashboardOptions())
-			toolbar := m.proxiesToolbar(width)
-			body, hits := m.proxiesBody(width)
+			toolbar := m.proxyFrame().ModeToolbar(width)
+			body, hits := m.proxyFrame().Body(width)
 			if size[0] >= 50 {
 				if len(toolbar.Lines) != 0 || len(toolbar.Targets) != 0 {
 					t.Fatalf("empty toolbar occupied rows: %+v", toolbar)
@@ -37,7 +37,7 @@ func TestProxiesBodyOmitsEmptyToolbarRows(t *testing.T) {
 				if len(toolbar.Targets) == 0 || toolbar.Targets[0].Y != 0 {
 					t.Fatalf("narrow mode choices retained a leading blank row: %+v", toolbar.Targets)
 				}
-				fixed := m.proxiesFixedToolbar(m.dashboardOptions())
+				fixed := m.proxyFrameFor(m.dashboardOptions()).FixedToolbar()
 				if !strings.HasPrefix(strings.Join(fixed.Lines, "\n"), strings.Join(toolbar.Lines, "\n")) || hasAction(hits, "mode.rule") {
 					t.Fatal("narrow modes must lead the fixed toolbar and stay outside the scrolling body")
 				}
@@ -96,7 +96,7 @@ func TestProxiesCollapseAllUsesExistingTitleRow(t *testing.T) {
 					t.Fatal("Tab could not reach Collapse all")
 				}
 				m, _ = update(m, special(tea.KeyEnter))
-				if m.hasExpandedProxyGroups() || hasAction(m.targets, action) || m.focus == action {
+				if m.proxyFrame().HasExpandedGroups() || hasAction(m.targets, action) || m.focus == action {
 					t.Fatal("keyboard activation retained open groups or focus on the removed control")
 				}
 				if got := findTarget(t, m, first.ID); got.Y != first.Y {
@@ -113,7 +113,7 @@ func TestProxiesDirectModeOmitsRedundantModeNotice(t *testing.T) {
 		m.locale = i18n.New(language)
 		m.snapshot.Mode.Desired, m.snapshot.Mode.Actual = "direct", "direct"
 		setProxyTestGroup(&m, "")
-		body, _ := m.proxiesBody(120)
+		body, _ := m.proxyFrame().Body(120)
 		if strings.Contains(ansi.Strip(body), "Direct mode:") || strings.Contains(ansi.Strip(body), "Direct 模式：") {
 			t.Fatal("Direct mode retained its legacy explanatory paragraph")
 		}
@@ -121,7 +121,7 @@ func TestProxiesDirectModeOmitsRedundantModeNotice(t *testing.T) {
 			t.Fatal("matching Direct mode added an unnecessary observed-mode notice")
 		}
 		m.snapshot.Mode.Desired = "rule"
-		body, _ = m.proxiesBody(120)
+		body, _ = m.proxyFrame().Body(120)
 		if !strings.Contains(ansi.Strip(body), m.tr("dashboard.control.runningMode", m.tr("dashboard.mode.direct"))) {
 			t.Fatal("different running Direct mode lost its diagnostic")
 		}

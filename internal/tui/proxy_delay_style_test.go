@@ -28,7 +28,7 @@ func TestProxiesLatencyResultColors(t *testing.T) {
 		{"timeout", 0, theme.Error}, {"failed", 0, theme.Error},
 	} {
 		setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: tc.state, Delay: tc.delay})
-		if _, color, _ := m.proxyDelayLabel("PROXY", "HK 01"); color != tc.color {
+		if _, color, _ := m.proxyFrame().DelayLabel("PROXY", "HK 01"); color != tc.color {
 			t.Errorf("state=%s delay=%d color=%s, want %s", tc.state, tc.delay, color, tc.color)
 		}
 	}
@@ -69,8 +69,8 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 					case state.name == "queued":
 						setProxyTestPending(t, &m, "PROXY", "HK 01", app.ProxyDelayQueued)
 					}
-					defer m.stopProxyTests()
-					label, foreground, _ := m.proxyDelayLabel("PROXY", "HK 01")
+					defer m.proxies.StopTests()
+					label, foreground, _ := m.proxyFrame().DelayLabel("PROXY", "HK 01")
 					if state.icon {
 						wantForeground := theme.Muted
 						if state.name == "testing" {
@@ -99,7 +99,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 							case "delay-focus":
 								current.focus = "proxies.delay.0.1"
 							}
-							card := current.proxyNode(0, 1, width)
+							card := current.proxyFrame().Node(0, 1, width)
 							var slot layout.Region
 							for _, target := range card.Targets {
 								if target.ID == "proxies.delay.0.1" {

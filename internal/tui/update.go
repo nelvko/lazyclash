@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
@@ -72,10 +73,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.finishProfileEditor(v)
 	case profileSettingsLoadedMsg:
 		cmd = m.acceptProfileSettings(v)
-	case proxyDelayWakeMsg:
-		cmd = m.acceptProxyDelayWake(v)
-	case proxyTestCanceledExpiredMsg:
-		m.expireProxyTestCanceled(v)
+	case proxies.DelayWake:
+		frame := m.proxyFrame()
+		cmd = frame.AcceptDelay(v)
+		cmd = tea.Batch(m.applyProxyFrame(frame), cmd)
+	case proxies.TestCanceledExpired:
+		m.proxies.ExpireCanceledTest(v)
 	case keyHintsSavedMsg:
 		cmd = m.acceptKeyHintsSaved(v)
 	case startPageSavedMsg:
@@ -161,7 +164,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case parentCanceledMsg:
 		m.overview.Stop()
-		m.closeProxyTests()
+		m.proxies.CloseTests()
 		m.stopRuntime()
 		m.rules.Stop()
 		m.stopProviders()

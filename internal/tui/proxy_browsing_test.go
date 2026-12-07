@@ -9,8 +9,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func TestProxiesRootEnterTogglesAndOOnlyOpens(t *testing.T) {
@@ -25,41 +27,41 @@ func TestProxiesRootEnterTogglesAndOOnlyOpens(t *testing.T) {
 			setProxyTestGroup(&m, "")
 			m.layout()
 			m, _ = update(m, special(tea.KeyEnd))
-			_, group, _, ok := m.proxyAtFocus()
+			_, group, _, ok := m.proxyFrame().AtFocus()
 			if !ok || len(group.All) == 0 || m.scroll == 0 {
 				t.Fatalf("fixture did not reach a nonempty, scrolled directory heading: focus=%s group=%s scroll=%d", m.focus, group.Name, m.scroll)
 			}
 			heading, scroll := m.focus, m.scroll
 			m, cmd := update(m, special(tea.KeyRight))
-			if cmd != nil || m.focus != heading || m.scroll != scroll || m.proxyGroupExpanded(group.Name) {
+			if cmd != nil || m.focus != heading || m.scroll != scroll || m.proxyFrame().ExpandedGroup(group.Name) {
 				t.Fatal("Right on a root heading changed its disclosure")
 			}
 			m, cmd = update(m, special(tea.KeyEnter))
-			if cmd != nil || !m.proxyGroupExpanded(group.Name) || len(m.proxies.history) != 0 {
+			if cmd != nil || !m.proxyFrame().ExpandedGroup(group.Name) || len(m.proxies.History) != 0 {
 				t.Fatal("Enter did not open the root group")
 			}
-			if m.proxiesNarrow() {
+			if m.proxyFrame().Narrow() {
 				m, _ = update(m, special(tea.KeyHome))
 			}
 			if m.focus != heading {
 				t.Fatalf("could not reach the expanded heading: focus=%s want=%s", m.focus, heading)
 			}
-			opened := m.proxyLocation()
+			opened := m.proxyFrame().Location()
 			m, cmd = update(m, key("o"))
-			if cmd != nil || !reflect.DeepEqual(m.proxyLocation(), opened) {
+			if cmd != nil || !reflect.DeepEqual(m.proxyFrame().Location(), opened) {
 				t.Fatal("o on an open root heading changed its disclosure or position")
 			}
 			m, cmd = update(m, special(tea.KeyEnter))
-			if cmd != nil || m.proxyGroupExpanded(group.Name) || m.focus != heading {
+			if cmd != nil || m.proxyFrame().ExpandedGroup(group.Name) || m.focus != heading {
 				t.Fatal("Enter did not close the root group and focus its heading")
 			}
 			scroll = m.scroll
 			m, cmd = update(m, key("o"))
-			if cmd != nil || !m.proxyGroupExpanded(group.Name) || len(m.proxies.history) != 0 {
+			if cmd != nil || !m.proxyFrame().ExpandedGroup(group.Name) || len(m.proxies.History) != 0 {
 				t.Fatal("o did not open the root group")
 			}
 			m, cmd = update(m, special(tea.KeyEscape))
-			if cmd != nil || m.proxyGroupExpanded(group.Name) || m.focus != heading || m.scroll != scroll || backend.selections != 0 {
+			if cmd != nil || m.proxyFrame().ExpandedGroup(group.Name) || m.focus != heading || m.scroll != scroll || backend.selections != 0 {
 				t.Fatalf("Escape did not restore the opening heading and scroll: focus=%s scroll=%d want=%s/%d selections=%d", m.focus, m.scroll, heading, scroll, backend.selections)
 			}
 			m, _ = update(m, special(tea.KeyLeft))
@@ -87,8 +89,8 @@ func TestProxiesEnterSelectsTheFocusedMemberAndOBrowsesTheReference(t *testing.T
 			m.revealContentFocus()
 			m.layout()
 			m, cmd := update(m, special(tea.KeyEnter))
-			if cmd == nil || !m.busy || m.proxies.pendingGroup != "ChatGPT" || m.proxies.pendingNode != "Japan" ||
-				m.snapshot.Groups[parent].Now != "PROXY" || len(m.proxies.history) != 0 {
+			if cmd == nil || !m.busy || m.proxies.PendingGroup != "ChatGPT" || m.proxies.PendingNode != "Japan" ||
+				m.snapshot.Groups[parent].Now != "PROXY" || len(m.proxies.History) != 0 {
 				t.Fatal("Enter on the reference did not submit the parent group's selection")
 			}
 			m, _ = update(m, actionCmd(t, cmd)())
@@ -96,23 +98,23 @@ func TestProxiesEnterSelectsTheFocusedMemberAndOBrowsesTheReference(t *testing.T
 				t.Fatal("confirmation did not update exactly the parent Selector")
 			}
 			m, cmd = update(m, key("o"))
-			if cmd != nil || m.busy || !reflect.DeepEqual(m.visibleProxyGroups(), []int{child}) ||
+			if cmd != nil || m.busy || !reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{child}) ||
 				m.focus != "node.5.0" || backend.selections != 1 {
-				t.Fatalf("o did not open only the referenced group at its current member: focus=%s groups=%v", m.focus, m.visibleProxyGroups())
+				t.Fatalf("o did not open only the referenced group at its current member: focus=%s groups=%v", m.focus, m.proxyFrame().VisibleGroups())
 			}
 			m, _ = update(m, special(tea.KeyHome))
 			m, cmd = update(m, special(tea.KeyEnter))
-			if cmd != nil || m.focus != "group.5" || !reflect.DeepEqual(m.visibleProxyGroups(), []int{child}) {
+			if cmd != nil || m.focus != "group.5" || !reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{child}) {
 				t.Fatal("Enter on the nested heading changed the nested view")
 			}
 			m.focus = "node.5.1"
 			m.rememberPageView()
 			m, cmd = update(m, key("o"))
-			if cmd != nil || m.focus != "node.5.1" || len(m.proxies.history) != 1 || backend.selections != 1 {
+			if cmd != nil || m.focus != "node.5.1" || len(m.proxies.History) != 1 || backend.selections != 1 {
 				t.Fatal("o on a leaf was treated as selection or navigation")
 			}
 			m, cmd = update(m, special(tea.KeyEnter))
-			if cmd == nil || m.proxies.pendingGroup != "Japan" || m.proxies.pendingNode != "JP 02" || m.snapshot.Groups[child].Now != "JP 01" {
+			if cmd == nil || m.proxies.PendingGroup != "Japan" || m.proxies.PendingNode != "JP 02" || m.snapshot.Groups[child].Now != "JP 01" {
 				t.Fatal("Enter did not submit the nested Selector member without optimistic selection")
 			}
 			m, _ = update(m, actionCmd(t, cmd)())
@@ -120,8 +122,8 @@ func TestProxiesEnterSelectsTheFocusedMemberAndOBrowsesTheReference(t *testing.T
 				t.Fatal("confirmation did not update exactly the nested Selector")
 			}
 			m, cmd = update(m, special(tea.KeyEscape))
-			if cmd != nil || m.focus != "node.2.1" || len(m.proxies.history) != 0 || backend.selections != 2 {
-				t.Fatalf("Escape did not return to the source reference: focus=%s history=%d", m.focus, len(m.proxies.history))
+			if cmd != nil || m.focus != "node.2.1" || len(m.proxies.History) != 0 || backend.selections != 2 {
+				t.Fatalf("Escape did not return to the source reference: focus=%s history=%d", m.focus, len(m.proxies.History))
 			}
 		})
 	}
@@ -147,28 +149,28 @@ func TestProxiesAutomaticReferencesBrowseWithoutSelectingAndRestoreScroll(t *tes
 				m.rememberPageView()
 				m.revealContentFocus()
 				m.layout()
-				parent := m.proxyLocation()
+				parent := m.proxyFrame().Location()
 				m, cmd := update(m, key("o"))
-				if cmd != nil || !reflect.DeepEqual(m.visibleProxyGroups(), []int{1}) || parent.scroll == 0 {
-					t.Fatalf("fixture did not enter from a scrolled parent: scroll=%d groups=%v", parent.scroll, m.visibleProxyGroups())
+				if cmd != nil || !reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{1}) || parent.Scroll == 0 {
+					t.Fatalf("fixture did not enter from a scrolled parent: scroll=%d groups=%v", parent.Scroll, m.proxyFrame().VisibleGroups())
 				}
 				m, _ = update(m, special(tea.KeyEnd))
-				middle := m.proxyLocation()
-				if middle.focus != "node.1.24" || middle.scroll == 0 {
-					t.Fatalf("fixture did not reach the scrolled nested reference: focus=%s scroll=%d", middle.focus, middle.scroll)
+				middle := m.proxyFrame().Location()
+				if middle.Focus != "node.1.24" || middle.Scroll == 0 {
+					t.Fatalf("fixture did not reach the scrolled nested reference: focus=%s scroll=%d", middle.Focus, middle.Scroll)
 				}
 				m, cmd = update(m, special(tea.KeyEnter))
-				if cmd != nil || m.busy || !reflect.DeepEqual(m.proxyLocation(), middle) || len(m.proxies.history) != 1 {
+				if cmd != nil || m.busy || !reflect.DeepEqual(m.proxyFrame().Location(), middle) || len(m.proxies.History) != 1 {
 					t.Fatal("Enter on an automatic group's reference changed selection or entered the reference")
 				}
 				m, cmd = update(m, key("o"))
-				if cmd != nil || !reflect.DeepEqual(m.visibleProxyGroups(), []int{5}) || len(m.proxies.history) != 2 {
-					t.Fatalf("o did not browse only the second reference: groups=%v history=%d", m.visibleProxyGroups(), len(m.proxies.history))
+				if cmd != nil || !reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{5}) || len(m.proxies.History) != 2 {
+					t.Fatalf("o did not browse only the second reference: groups=%v history=%d", m.proxyFrame().VisibleGroups(), len(m.proxies.History))
 				}
-				for _, want := range []proxyLocation{middle, parent} {
+				for _, want := range []proxies.Location{middle, parent} {
 					m, cmd = update(m, special(tea.KeyEscape))
-					if cmd != nil || !reflect.DeepEqual(m.proxyLocation(), want) || backend.selections != 0 {
-						t.Fatalf("Escape did not restore focus and exact scroll without selecting: got=%+v want=%+v", m.proxyLocation(), want)
+					if cmd != nil || !reflect.DeepEqual(m.proxyFrame().Location(), want) || backend.selections != 0 {
+						t.Fatalf("Escape did not restore focus and exact scroll without selecting: got=%+v want=%+v", m.proxyFrame().Location(), want)
 					}
 				}
 			})
@@ -198,7 +200,7 @@ func TestProxiesEscapeRevealsFocusAfterLayoutChanges(t *testing.T) {
 		m.revealContentFocus()
 		m.layout()
 		m, _ = update(m, key("o"))
-		if m.proxies.activeGroup != "AUTO" || len(m.proxies.history) != 1 {
+		if m.proxies.ActiveGroup != "AUTO" || len(m.proxies.History) != 1 {
 			t.Fatal("fixture did not enter the referenced group")
 		}
 		m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 15})
@@ -216,7 +218,7 @@ func TestProxiesEscapeRevealsFocusAfterLayoutChanges(t *testing.T) {
 		m, _ = update(m, key("o"))
 		m, _ = update(m, special(tea.KeyUp))
 		m, _ = update(m, key("o"))
-		if !m.proxyGroupExpanded("PROXY") || !m.proxyGroupExpanded("AUTO") {
+		if !m.proxyFrame().ExpandedGroup("PROXY") || !m.proxyFrame().ExpandedGroup("AUTO") {
 			t.Fatal("fixture did not open both root groups")
 		}
 		const heading = "group.1"
@@ -227,7 +229,7 @@ func TestProxiesEscapeRevealsFocusAfterLayoutChanges(t *testing.T) {
 			t.Fatalf("fixture did not reach the shifted heading: focus=%s scroll=%d", m.focus, m.scroll)
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.focus != heading || !hasAction(m.targets, heading) || m.proxyGroupExpanded("AUTO") {
+		if m.focus != heading || !hasAction(m.targets, heading) || m.proxyFrame().ExpandedGroup("AUTO") {
 			t.Fatalf("closing the group did not leave its heading visible: focus=%s scroll=%d", m.focus, m.scroll)
 		}
 	})
@@ -235,36 +237,36 @@ func TestProxiesEscapeRevealsFocusAfterLayoutChanges(t *testing.T) {
 
 func TestProxiesEscapeRestoresSearchResultBeforeEndingSearch(t *testing.T) {
 	m, backend := proxiesModel(t, 160, 28)
-	directory := m.proxyLocation()
+	directory := m.proxyFrame().Location()
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "AUTO"})
 	m, _ = update(m, special(tea.KeyEnter))
-	result := m.proxyLocation()
-	if result.focus != "node.0.0" || m.proxies.searchReturn == nil {
-		t.Fatalf("fixture did not focus the matching reference: focus=%s", result.focus)
+	result := m.proxyFrame().Location()
+	if result.Focus != "node.0.0" || m.proxies.SearchReturn == nil {
+		t.Fatalf("fixture did not focus the matching reference: focus=%s", result.Focus)
 	}
 	m, _ = update(m, key("o"))
-	if !reflect.DeepEqual(m.visibleProxyGroups(), []int{1}) || len(m.proxies.history) != 1 || m.proxies.searchReturn != nil {
+	if !reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{1}) || len(m.proxies.History) != 1 || m.proxies.SearchReturn != nil {
 		t.Fatal("search result did not open the referenced group")
 	}
-	child := m.proxyLocation()
+	child := m.proxyFrame().Location()
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "HK 02"})
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.proxies.search.Value() != "HK 02" || m.proxies.searchReturn == nil {
+	if m.proxies.Search.Value() != "HK 02" || m.proxies.SearchReturn == nil {
 		t.Fatal("the child did not start its own search")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.proxies.searchReturn != nil || !reflect.DeepEqual(m.proxyLocation(), child) || len(m.proxies.history) != 1 {
-		t.Fatalf("closing the child search changed the reference location: location=%+v history=%+v", m.proxyLocation(), m.proxies.history)
+	if m.proxies.SearchReturn != nil || !reflect.DeepEqual(m.proxyFrame().Location(), child) || len(m.proxies.History) != 1 {
+		t.Fatalf("closing the child search changed the reference location: location=%+v history=%+v", m.proxyFrame().Location(), m.proxies.History)
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.proxies.search.Value() != "AUTO" || !reflect.DeepEqual(m.proxyLocation(), result) || len(m.proxies.history) != 0 {
-		t.Fatalf("Escape skipped the search result: location=%+v query=%q", m.proxyLocation(), m.proxySearchQuery())
+	if m.proxies.Search.Value() != "AUTO" || !reflect.DeepEqual(m.proxyFrame().Location(), result) || len(m.proxies.History) != 0 {
+		t.Fatalf("Escape skipped the search result: location=%+v query=%q", m.proxyFrame().Location(), m.proxyFrame().Query())
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.proxies.searchReturn != nil || !reflect.DeepEqual(m.proxyLocation(), directory) || backend.selections != 0 {
-		t.Fatalf("second Escape did not restore the original directory: location=%+v", m.proxyLocation())
+	if m.proxies.SearchReturn != nil || !reflect.DeepEqual(m.proxyFrame().Location(), directory) || backend.selections != 0 {
+		t.Fatalf("second Escape did not restore the original directory: location=%+v", m.proxyFrame().Location())
 	}
 }
 
@@ -313,7 +315,7 @@ func TestProxiesRemovedNestedGroupReturnsToAnAvailableAncestor(t *testing.T) {
 			m.focus = "node.1.4"
 			m.rememberPageView()
 			m, _ = update(m, key("o"))
-			if m.proxies.activeGroup != "Japan" || len(m.proxies.history) != 2 {
+			if m.proxies.ActiveGroup != "Japan" || len(m.proxies.History) != 2 {
 				t.Fatal("fixture did not enter the second reference")
 			}
 			backend.snapshot.Groups = slices.DeleteFunc(backend.snapshot.Groups, func(group controller.Group) bool {
@@ -323,8 +325,8 @@ func TestProxiesRemovedNestedGroupReturnsToAnAvailableAncestor(t *testing.T) {
 				delete(backend.snapshot.Proxies, group)
 			}
 			m, _ = update(m, m.snapshotCmd(m.id, t.Context(), false)())
-			if m.proxies.activeGroup != test.group || m.focus != test.focus || len(m.proxies.history) != test.nestedViewDepth || backend.selections != 0 {
-				t.Fatalf("inventory refresh failed to return to the available source: group=%s focus=%s history=%d", m.proxies.activeGroup, m.focus, len(m.proxies.history))
+			if m.proxies.ActiveGroup != test.group || m.focus != test.focus || len(m.proxies.History) != test.nestedViewDepth || backend.selections != 0 {
+				t.Fatalf("inventory refresh failed to return to the available source: group=%s focus=%s history=%d", m.proxies.ActiveGroup, m.focus, len(m.proxies.History))
 			}
 		})
 	}
@@ -363,7 +365,7 @@ func TestProxiesNestedSelectionNeedsBackendConfirmation(t *testing.T) {
 			m.revealContentFocus()
 			m.layout()
 			m, _ = update(m, key("o"))
-			if m.focus != "node.5.0" || len(m.proxies.history) != 1 {
+			if m.focus != "node.5.0" || len(m.proxies.History) != 1 {
 				t.Fatal("fixture did not open the nested Selector")
 			}
 			if test.stale {
@@ -378,11 +380,11 @@ func TestProxiesNestedSelectionNeedsBackendConfirmation(t *testing.T) {
 			m.focus = "node.5.1"
 			m.rememberPageView()
 			m, cmd := update(m, special(tea.KeyEnter))
-			if cmd == nil || m.proxies.pendingGroup != "Japan" || m.proxies.pendingNode != "JP 02" || m.snapshot.Groups[5].Now != "JP 01" {
+			if cmd == nil || m.proxies.PendingGroup != "Japan" || m.proxies.PendingNode != "JP 02" || m.snapshot.Groups[5].Now != "JP 01" {
 				t.Fatal("fixture did not submit a pending selection through the normal command")
 			}
 			m, _ = update(m, actionCmd(t, cmd)())
-			if m.busy || m.proxies.pendingNode != "" || m.message == m.tr("model.node_selected") ||
+			if m.busy || m.proxies.PendingNode != "" || m.message == m.tr("model.node_selected") ||
 				m.failure == "" && !m.notification.warning || backend.selections != 0 {
 				t.Fatalf("unconfirmed selection reported success: message=%q failure=%q warning=%t", m.message, m.failure, m.notification.warning)
 			}
@@ -390,8 +392,8 @@ func TestProxiesNestedSelectionNeedsBackendConfirmation(t *testing.T) {
 				if len(m.snapshot.Groups) != 0 {
 					t.Fatal("unreadable selection still presented proxy inventory as known")
 				}
-			} else if _, child, ok := m.proxyGroup("Japan"); !ok || child.Now != backend.snapshot.Groups[5].Now || len(m.proxies.history) != 1 {
-				t.Fatalf("refresh lost the nested context or synthesized a selection: got=%q want=%q history=%d", child.Now, backend.snapshot.Groups[5].Now, len(m.proxies.history))
+			} else if _, child, ok := m.proxyFrame().Group("Japan"); !ok || child.Now != backend.snapshot.Groups[5].Now || len(m.proxies.History) != 1 {
+				t.Fatalf("refresh lost the nested context or synthesized a selection: got=%q want=%q history=%d", child.Now, backend.snapshot.Groups[5].Now, len(m.proxies.History))
 			}
 		})
 	}

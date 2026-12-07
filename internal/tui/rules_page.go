@@ -106,10 +106,10 @@ func (m *Model) selectRule(id string) (controller.Rule, bool) {
 	return rule, ok
 }
 func (m *Model) ruleProxyGroup(name string) (int, bool) {
-	if name == "" || m.busy || m.quitting || m.proxiesDirect() || !m.proxiesReady() {
+	if name == "" || m.busy || m.quitting || m.proxyFrame().Direct() || !m.proxyFrame().Ready() {
 		return 0, false
 	}
-	index, _, found := m.proxyGroup(name)
+	index, _, found := m.proxyFrame().Group(name)
 	return index, found
 }
 
@@ -122,21 +122,5 @@ func (m *Model) openRuleProxy(ruleID string) {
 	if !found {
 		return
 	}
-	m.browsePage("proxies")
-	m.closeAllProxySearches()
-	if !m.proxyGroupInMode(rule.Proxy) {
-		// A rule link starts its own reference path. Esc returns to the
-		// directory in this mode, even if a different child was open before.
-		directory := m.proxyLocation()
-		if len(m.proxies.history) > 0 {
-			directory = m.proxies.history[0]
-		} else if state := m.pageViews["proxies"]; state.focus != "" {
-			directory.focus, directory.identity, directory.scroll = state.focus, state, state.scroll
-		}
-		directory.ruleLinkReturn = true
-		m.proxies.history = []proxyLocation{directory}
-	} else {
-		m.proxies.history = nil
-	}
-	m.locateProxyGroup(index)
+	m.openProxyLink(index, true)
 }

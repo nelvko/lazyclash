@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
@@ -21,8 +22,8 @@ func TestProxiesRecoverNestedViewAfterDirectoryReadFails(t *testing.T) {
 			m.rememberPageView()
 			m, _ = update(m, key("o"))
 			m, _ = update(m, special(tea.KeyEnd))
-			location := m.proxyLocation()
-			if location.group != "AUTO" || location.identity.node != "Extra 29" || location.scroll == 0 || len(m.proxies.history) != 1 {
+			location := m.proxyFrame().Location()
+			if location.Group != "AUTO" || location.Identity.Node != "Extra 29" || location.Scroll == 0 || len(m.proxies.History) != 1 {
 				t.Fatalf("invalid scrolled nested fixture: %+v", location)
 			}
 			healthy := m.snapshot
@@ -33,13 +34,13 @@ func TestProxiesRecoverNestedViewAfterDirectoryReadFails(t *testing.T) {
 			unavailable.Mode.Actual, unavailable.RunningVersion = "", ""
 			for range 2 {
 				m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: unavailable})
-				if !hasAction(m.targets, "proxies.retry") || m.proxiesReady() || hasAction(m.targets, location.focus) {
+				if !hasAction(m.targets, "proxies.retry") || m.proxyFrame().Ready() || hasAction(m.targets, location.Focus) {
 					t.Fatal("unreadable inventory did not show retry and hide the member")
 				}
 				for _, input := range []string{"o", "s", "t", "T"} {
 					var cmd tea.Cmd
 					m, cmd = update(m, key(input))
-					if cmd != nil || m.busy || len(m.proxies.latency.runs) != 0 {
+					if cmd != nil || m.busy || len(m.proxies.Latency.Runs) != 0 {
 						t.Fatalf("%s on unreadable inventory started a service or latency operation", input)
 					}
 				}
@@ -58,25 +59,25 @@ func TestProxiesRecoverNestedViewAfterDirectoryReadFails(t *testing.T) {
 				healthy.Service.PID++
 			}
 			m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: healthy})
-			if !m.proxiesReady() || backend.selections != 0 {
+			if !m.proxyFrame().Ready() || backend.selections != 0 {
 				t.Fatal("recovering the directory must only resume browsing")
 			}
 			switch result {
 			case "same directory", "reordered members":
-				got := m.proxyLocation()
-				if got.identity.node != location.identity.node || got.group != location.group || got.scroll != location.scroll || len(m.proxies.history) != 1 || !reflect.DeepEqual(got.expanded, location.expanded) {
+				got := m.proxyFrame().Location()
+				if got.Identity.Node != location.Identity.Node || got.Group != location.Group || got.Scroll != location.Scroll || len(m.proxies.History) != 1 || !reflect.DeepEqual(got.Expanded, location.Expanded) {
 					t.Fatalf("lost nested location after recovery: got %+v, want %+v", got, location)
 				}
 				m, _ = update(m, special(tea.KeyEscape))
-				if m.focus != "node.0.0" || len(m.proxies.history) != 0 {
+				if m.focus != "node.0.0" || len(m.proxies.History) != 0 {
 					t.Fatal("recovery lost the return path")
 				}
 			case "group removed":
-				if m.proxies.activeGroup != "PROXY" || m.focus != "node.0.0" || len(m.proxies.history) != 0 {
-					t.Fatalf("removed group did not return to its parent: %s %s", m.proxies.activeGroup, m.focus)
+				if m.proxies.ActiveGroup != "PROXY" || m.focus != "node.0.0" || len(m.proxies.History) != 0 {
+					t.Fatalf("removed group did not return to its parent: %s %s", m.proxies.ActiveGroup, m.focus)
 				}
 			default:
-				if m.proxies.activeGroup != "" || len(m.proxies.history) != 0 || len(m.proxies.expanded) != 0 {
+				if m.proxies.ActiveGroup != "" || len(m.proxies.History) != 0 || len(m.proxies.Expanded) != 0 {
 					t.Fatal("carried the old directory into an empty or replaced instance")
 				}
 			}
@@ -91,7 +92,7 @@ func TestProxiesRecoverLocationAfterLeavingSearchDuringDirectoryFailure(t *testi
 	m, _ = update(m, key("o"))
 	m.focus = "node.1.2"
 	m.layout()
-	original := m.proxyLocation()
+	original := m.proxyFrame().Location()
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "HK"})
 	m, _ = update(m, special(tea.KeyEnter))
@@ -111,8 +112,8 @@ func TestProxiesRecoverLocationAfterLeavingSearchDuringDirectoryFailure(t *testi
 	}
 	m.navigate("proxies")
 	m.layout()
-	if m.proxies.searchReturn != nil || !reflect.DeepEqual(m.proxyLocation(), original) || len(m.proxies.history) != 1 {
-		t.Fatalf("return from Rules lost the pre-search location: got %+v, want %+v", m.proxyLocation(), original)
+	if m.proxies.SearchReturn != nil || !reflect.DeepEqual(m.proxyFrame().Location(), original) || len(m.proxies.History) != 1 {
+		t.Fatalf("return from Rules lost the pre-search location: got %+v, want %+v", m.proxyFrame().Location(), original)
 	}
 }
 
@@ -143,7 +144,7 @@ func TestProxiesDirectoryRecoveryPreservesProviderPanel(t *testing.T) {
 		t.Fatal("recovering the background directory interrupted the provider panel")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.providers.open || m.focus != "proxies.providers" || m.proxies.activeGroup != "AUTO" || len(m.proxies.history) != 1 {
+	if m.providers.open || m.focus != "proxies.providers" || m.proxies.ActiveGroup != "AUTO" || len(m.proxies.History) != 1 {
 		t.Fatal("closing the restored provider panel lost its opener or nested group")
 	}
 }

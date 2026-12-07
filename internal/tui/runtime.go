@@ -290,9 +290,8 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		instanceChanged := changed && m.runtime.instance != 0
 		configurationChanged := current.Generation != "" && current.Generation != m.snapshot.Generation
 		if instanceChanged || configurationChanged {
-			m.stopProxyTests()
-			m.proxies.latency.directory = nil
-			m.proxies.latency.obsolete = true
+			m.proxies.StopTests()
+			m.proxies.InvalidateDirectory(true)
 		}
 		idle := current.State == "stopped" || current.State == "uninstalled"
 		if changed || current.State != "ready" {

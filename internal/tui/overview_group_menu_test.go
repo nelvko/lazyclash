@@ -49,7 +49,7 @@ func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
 				m.navigationOptions().SelectedGroup != "AUTO" || !strings.Contains(m.screen, "HK 02") {
 				t.Fatal("choosing a group did not update the overview and restore focus")
 			}
-			if m.busy || m.proxies.activeGroup != "PROXY" || backend.selections != 0 || backend.modes != 0 {
+			if m.busy || m.proxies.ActiveGroup != "PROXY" || backend.selections != 0 || backend.modes != 0 {
 				t.Fatal("inspecting a group changed proxy browsing or wrote to the core")
 			}
 			m, _ = update(m, special(tea.KeyEnter))
@@ -237,8 +237,8 @@ func TestOverviewProxyLinkOpensTheDisplayedSourceGroup(t *testing.T) {
 				} else {
 					m, _ = update(m, special(tea.KeyEnter))
 				}
-				_, group, member, ok := m.proxyAtFocus()
-				if m.page != "proxies" || !ok || group.Name != tc.group || member != tc.member || !m.proxyGroupExpanded(tc.group) {
+				_, group, member, ok := m.proxyFrame().AtFocus()
+				if m.page != "proxies" || !ok || group.Name != tc.group || member != tc.member || !m.proxyFrame().ExpandedGroup(tc.group) {
 					t.Fatalf("link opened %q/%q at %q, want %q/%q", group.Name, member, m.focus, tc.group, tc.member)
 				}
 				findTarget(t, m, m.focus)
@@ -274,7 +274,7 @@ func TestOverviewGroupContextOnlyAppliesToItsLinkWithAnObservedGroup(t *testing.
 				m.layout()
 				m, _ = update(m, special(tea.KeyEnter))
 			}
-			_, group, member, ok := m.proxyAtFocus()
+			_, group, member, ok := m.proxyFrame().AtFocus()
 			if m.page != "proxies" || !ok || group.Name != "PROXY" || member != "HK 01" || m.busy || backend.selections != 0 || backend.modes != 0 {
 				t.Fatalf("ordinary navigation lost the remembered member: group %q, member %q, focus %q", group.Name, member, m.focus)
 			}

@@ -7,16 +7,17 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func TestProxiesSourceAndModeChangesResetCycleSort(t *testing.T) {
 	for _, change := range []string{"source", "mode"} {
 		t.Run(change, func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 70)
-			m.expandProxyGroup("AUTO")
+			moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup("AUTO") })
 			m.focus = "group.1"
 			m, _ = update(m, key("s"))
-			if m.proxySort("AUTO") != "name" || len(m.proxies.expanded) != 2 {
+			if m.proxyFrame().SortOrder("AUTO") != "name" || len(m.proxies.Expanded) != 2 {
 				t.Fatal("fixture did not cycle the second expanded group to name order")
 			}
 			if change == "source" {
@@ -25,8 +26,8 @@ func TestProxiesSourceAndModeChangesResetCycleSort(t *testing.T) {
 				m.snapshot.Mode.Actual = "global"
 			}
 			m.syncProxies()
-			if m.hasExpandedProxyGroups() || m.proxies.activeGroup != "" || m.proxySort("AUTO") != "default" {
-				t.Fatalf("proxy context change retained the previous context: expanded=%v active=%s sorts=%v", m.proxies.expanded, m.proxies.activeGroup, m.proxies.sorts)
+			if m.proxyFrame().HasExpandedGroups() || m.proxies.ActiveGroup != "" || m.proxyFrame().SortOrder("AUTO") != "default" {
+				t.Fatalf("proxy context change retained the previous context: expanded=%v active=%s sorts=%v", m.proxies.Expanded, m.proxies.ActiveGroup, m.proxies.Sorts)
 			}
 		})
 	}
@@ -55,17 +56,17 @@ func TestProxiesScopedHeaderActionsNavigateFromTheirOwnGroup(t *testing.T) {
 		for _, direction := range []string{"up", "down"} {
 			t.Run(kind+"/"+direction, func(t *testing.T) {
 				m, _ := proxiesModel(t, 160, 70)
-				m.expandProxyGroup("AUTO")
+				moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup("AUTO") })
 				m.focus = "group.1"
 				if kind == "sort" {
-					m.sortProxies("name")
+					moveProxyFrame(&m, func(frame *proxies.Frame) { frame.Sort("name") })
 				}
 				m.focus = fmt.Sprintf("proxies.%s.1", kind)
 				m.layout()
 				want := "node.1.0"
 				key := tea.KeyDown
 				if direction == "up" {
-					columns := m.proxyGrid(dashboardBodyWidth(m.dashboardOptions())).columns
+					columns := m.proxyFrame().Grid(dashboardBodyWidth(m.dashboardOptions())).Columns
 					lastRow := (len(m.snapshot.Groups[0].All) - 1) / columns * columns
 					want = fmt.Sprintf("node.0.%d", lastRow)
 					key = tea.KeyUp

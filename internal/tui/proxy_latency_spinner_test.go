@@ -5,9 +5,11 @@ import (
 	"testing"
 
 	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -20,7 +22,7 @@ func visibleLatencyLabel(t *testing.T, m Model, id string) string {
 
 func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	defer func() { m.stopProxyTests() }()
+	defer func() { m.proxies.StopTests() }()
 	const delay = "proxies.delay.0.1"
 	proxy := m.snapshot.Proxies["HK 01"]
 	proxy.History = nil
@@ -28,7 +30,7 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 
 	idleID := m.latencySpinner.ID()
 	m, cmd := click(m, findTarget(t, m, delay))
-	if cmd == nil || m.latencySpinner.ID() == idleID || !m.proxyTestsRunning() {
+	if cmd == nil || m.latencySpinner.ID() == idleID || !m.latencyTestsVisible() {
 		t.Fatal("clicking a node delay did not start a new spinner run")
 	}
 	initial := visibleLatencyLabel(t, m, delay)
@@ -43,9 +45,11 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 	}
 
 	spinnerHit := findTarget(t, m, delay)
-	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{proxyNodeTestResult(t, &m, "PROXY", "HK 01", 57)})
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
+		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{proxyNodeTestResult(t, &m, "PROXY", "HK 01", 57)})
+	})
 	m.layout()
-	if m.proxyTestsRunning() || visibleLatencyLabel(t, m, delay) != "57" {
+	if m.latencyTestsVisible() || visibleLatencyLabel(t, m, delay) != "57" {
 		t.Fatal("completion did not replace the spinner with the measured delay")
 	}
 	firstResultHit := findTarget(t, m, delay)
@@ -58,7 +62,7 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 	}
 
 	m, cmd = click(m, findTarget(t, m, delay))
-	if cmd == nil || m.latencySpinner.ID() == stale.ID || !m.proxyTestsRunning() {
+	if cmd == nil || m.latencySpinner.ID() == stale.ID || !m.latencyTestsVisible() {
 		t.Fatal("retest did not start an independent spinner run")
 	}
 	initial = visibleLatencyLabel(t, m, delay)
@@ -66,7 +70,9 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 	if got := visibleLatencyLabel(t, m, delay); got != initial || got != m.latencySpinner.View()+" 57" {
 		t.Fatalf("tick from the previous run advanced the new spinner: %q -> %q", initial, got)
 	}
-	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{proxyNodeTestResult(t, &m, "PROXY", "HK 01", 427)})
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
+		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{proxyNodeTestResult(t, &m, "PROXY", "HK 01", 427)})
+	})
 	m.layout()
 	secondResultHit := findTarget(t, m, delay)
 	if visibleLatencyLabel(t, m, delay) != "427" || m.focus != delay || secondResultHit.X != firstResultHit.X-1 ||
@@ -77,21 +83,25 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 
 func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	defer func() { m.stopProxyTests() }()
+	defer func() { m.proxies.StopTests() }()
 
 	proxy := m.snapshot.Proxies["HK 01"]
 	proxy.History = nil
 	m.snapshot.Proxies["HK 01"] = proxy
 	m, cmd := update(m, key("T"))
-	if cmd == nil || !m.proxyGroupTesting("PROXY") || !m.proxyTestsRunning() {
+	if cmd == nil || !m.proxyFrame().GroupTesting("PROXY") || !m.latencyTestsVisible() {
 		t.Fatal("group test did not start")
 	}
-	id := m.proxies.latency.groups["PROXY"].id
+	id := m.proxies.Latency.Groups["PROXY"].ID
 	const queuedID = "proxies.delay.0.6" // DIRECT has no history in the fixture.
 	queued := proxyTestTarget(t, &m, "PROXY", "DIRECT")
-	m.applyProxyDelayTarget(id, app.ProxyDelayTargetUpdate{Target: queued, State: app.ProxyDelayQueued})
-	m.applyProxyDelayTarget(id, app.ProxyDelayTargetUpdate{
-		Target: proxyTestTarget(t, &m, "PROXY", "AUTO"), State: app.ProxyDelayRunning,
+	moveProxyFrame(&m, func(frame *proxies.Frame) {
+		frame.ApplyDelayTarget(id, app.ProxyDelayTargetUpdate{Target: queued, State: app.ProxyDelayQueued})
+	})
+	moveProxyFrame(&m, func(frame *proxies.Frame) {
+		frame.ApplyDelayTarget(id, app.ProxyDelayTargetUpdate{
+			Target: proxyTestTarget(t, &m, "PROXY", "AUTO"), State: app.ProxyDelayRunning,
+		})
 	})
 	m.layout()
 	initial := visibleLatencyLabel(t, m, "proxies.delay.0.0")
@@ -99,7 +109,7 @@ func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 	first := visibleLatencyLabel(t, m, "proxies.delay.0.0")
 	second := visibleLatencyLabel(t, m, "proxies.delay.0.1")
 	queuedFrame := visibleLatencyLabel(t, m, queuedID)
-	if cmd == nil || first == initial || first != second || queuedFrame != iconProxyDelayQueued || first != m.latencySpinner.View() {
+	if cmd == nil || first == initial || first != second || queuedFrame != proxies.IconDelayQueued || first != m.latencySpinner.View() {
 		t.Fatalf("testing or queued nodes showed the wrong marker: initial=%q first=%q second=%q queued=%q", initial, first, second, queuedFrame)
 	}
 	queuedHit := findTarget(t, m, queuedID)
@@ -107,7 +117,9 @@ func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 	before := themeViewCells(m)
 	expectThemeColor(t, "queued spinner", before.CellAt(queuedHit.X, queuedHit.Y).Style.Fg, theme.Muted)
 	expectThemeColor(t, "active spinner", before.CellAt(activeHit.X, activeHit.Y).Style.Fg, theme.ProxyNodeEmphasizedBlue)
-	m.applyProxyDelayTarget(id, app.ProxyDelayTargetUpdate{Target: queued, State: app.ProxyDelayRunning})
+	moveProxyFrame(&m, func(frame *proxies.Frame) {
+		frame.ApplyDelayTarget(id, app.ProxyDelayTargetUpdate{Target: queued, State: app.ProxyDelayRunning})
+	})
 	m.layout()
 	if visibleLatencyLabel(t, m, queuedID) != first || findTarget(t, m, queuedID) != queuedHit {
 		t.Fatal("queued node did not start animating in the same cell")
@@ -117,7 +129,7 @@ func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 
 	oldTick := m.latencySpinner.Tick()
 	m, _ = update(m, key("T"))
-	if m.proxyGroupTesting("PROXY") || m.proxyTestsRunning() {
+	if m.proxyFrame().GroupTesting("PROXY") || m.latencyTestsVisible() {
 		t.Fatal("cancel did not stop group measurements")
 	}
 	m, cmd = update(m, oldTick)

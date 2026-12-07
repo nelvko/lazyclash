@@ -28,3 +28,14 @@ func (r Region) TooltipOnly() bool { return strings.HasPrefix(r.ID, TooltipPrefi
 func (r Region) TooltipTextRect() image.Rectangle {
 	return r.Tooltip.TextAnchor.Add(image.Pt(r.X, r.Y))
 }
+
+// RevealScroll returns the body offset needed to keep the target visible.
+func RevealScroll(scroll, height, inset int, hit Region) int {
+	if hit.Y-inset < scroll {
+		scroll = max(0, hit.Y-inset)
+	}
+	if hit.Y+hit.H > scroll+height {
+		scroll = max(0, hit.Y+hit.H-height)
+	}
+	return scroll
+}

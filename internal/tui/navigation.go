@@ -68,7 +68,7 @@ func (m *Model) focusTargets() []layout.Region {
 	// actionable controls. Skip the synthetic list stop when no rows remain.
 	controlsOnly := m.page == "overview" && m.inlineInstallVisible() && m.inlineInstallState().step != stepInstalling ||
 		m.page == "profiles" && m.snapshotReady ||
-		m.page == "proxies" && m.proxySearchVisible()
+		m.page == "proxies" && m.proxyFrame().SearchVisible()
 	if len(list) == 0 && !controlsOnly || m.focus == "content" {
 		list = append([]layout.Region{{ID: "content", X: g.x, Y: g.y, W: g.width, H: 1}}, list...)
 	}
@@ -164,36 +164,24 @@ func (m *Model) bodyListKey(k tea.KeyPressMsg) bool {
 	}
 	switch k.String() {
 	case "up", "k", "down", "j":
-		return m.proxyListKey(k)
+		frame := m.proxyFrame()
+		handled := frame.ListKey(k)
+		m.applyProxyFrame(frame)
+		return handled
 	default:
 		return false
 	}
 }
 
 func (m *Model) revealBodyTarget(hit layout.Region) {
+	if m.page == "proxies" {
+		frame := m.proxyFrame()
+		frame.Reveal(hit)
+		m.scroll = frame.Scroll
+		return
+	}
 	g := dashboardGeometry(m.dashboardOptions())
-	height := max(1, g.height)
-	inset := 0
-	if m.page == "proxies" && !m.proxiesNarrow() && m.scroll > 0 {
-		if strings.HasPrefix(proxyCardFocus(hit.ID), "node.") {
-			// Leave room for the group heading when moving up through its grid.
-			inset = min(1+2*m.proxyHeaderPadding(), max(0, height-hit.H))
-		} else if hit.Y < m.scroll {
-			layout := m.layoutProxiesBody(g.width)
-			start := min(m.scroll, max(0, layout.total-height))
-			for _, action := range layout.pinnedHeader(start, height).Targets {
-				if action.ID == hit.ID && action.H == hit.H {
-					return
-				}
-			}
-		}
-	}
-	if hit.Y-inset < m.scroll {
-		m.scroll = max(0, hit.Y-inset)
-	}
-	if hit.Y+hit.H > m.scroll+height {
-		m.scroll = max(0, hit.Y+hit.H-height)
-	}
+	m.scroll = layout.RevealScroll(m.scroll, max(1, g.height), 0, hit)
 }
 
 func (m *Model) contextHelp() string {
@@ -317,8 +305,8 @@ func (m *Model) contextHelp() string {
 		return m.profilesContextHelp()
 	case m.page == "connections" && m.connections.editing:
 		return m.connectionsContextHelp()
-	case m.page == "proxies" && m.proxies.editing:
-		return m.proxiesContextHelp()
+	case m.page == "proxies" && m.proxies.Editing:
+		return m.proxyFrame().Help()
 	case m.page == "rules" && m.rules.Editing:
 		return m.rulesView().Help()
 	case m.page == "logs" && m.logs.Editing():
@@ -338,7 +326,7 @@ func (m *Model) contextHelp() string {
 		if m.focus == "menu" {
 			hint = m.tr("navigation.menu")
 		}
-		if m.page == "proxies" && m.canFocusProxySearch() {
+		if m.page == "proxies" && m.proxyFrame().CanFocusSearch() {
 			hint += " · " + m.tr("navigation.proxies.searchKey")
 		}
 		return hint
@@ -375,7 +363,7 @@ func (m *Model) contextHelp() string {
 	case "profiles":
 		return m.profilesContextHelp()
 	case "proxies":
-		return m.proxiesContextHelp()
+		return m.proxyFrame().Help()
 	case "overview":
 		return m.overviewContextHelp()
 	case "settings":

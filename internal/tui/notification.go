@@ -430,7 +430,7 @@ func (m *Model) dashboardOptions() dashboardOptions {
 			}
 		}
 	}
-	o := dashboardOptions{settingsTab: m.settings.Tab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible(), BodyRange: m.page == "proxies" && m.proxiesReady() && !m.proxiesDirect() && m.hasExpandedProxyGroups()}
+	o := dashboardOptions{settingsTab: m.settings.Tab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible()}
 	o.heldNotice = m.heldNotification()
 	o.Snapshot = m.snapshot
 	if m.page == "profiles" {
@@ -445,7 +445,7 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	if m.settings.Number.ID != "" {
 		o.coreNumber = &m.settings.Number
 	}
-	o.SelectedGroup = cmp.Or(m.overview.Group, m.proxies.activeGroup)
+	o.SelectedGroup = cmp.Or(m.overview.Group, m.proxies.ActiveGroup)
 	o.LanguagePreference = m.savedLanguage
 	o.Theme, o.EffectiveTheme = m.theme, m.effectiveTheme()
 	o.StartPage = m.startPage
@@ -480,7 +480,8 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		}
 	}
 	if m.page == "proxies" {
-		o.BodyTopRows = m.proxyFixedRows(o)
+		frame := m.proxyFrameFor(o)
+		o.BodyRange, o.BodyTopRows = frame.ShowRange(), frame.FixedRows()
 	}
 	if m.page == "connections" {
 		g := dashboardGeometry(o)

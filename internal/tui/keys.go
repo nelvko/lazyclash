@@ -88,7 +88,7 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.page == "connections" && m.connections.editing {
 		return m.connectionSearchKey(v), false
 	}
-	if m.page == "proxies" && m.proxies.editing {
+	if m.page == "proxies" && m.proxies.Editing {
 		return m.proxySearchKey(v), false
 	}
 	if m.page == "rules" && m.rules.Editing {

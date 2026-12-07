@@ -14,7 +14,7 @@ func TestCompactProxyGridShowsMoreMembersWithoutLosingActions(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {60, 18}, {160, 24}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m, _ := proxiesModel(t, size[0], size[1])
-			card := m.proxyNode(0, 0, 50)
+			card := m.proxyFrame().Node(0, 0, 50)
 			if len(card.Lines) != 2 || !strings.Contains(ansi.Strip(card.Lines[0]), "AUTO") || !strings.Contains(ansi.Strip(card.Lines[1]), "URLTest · HK 02") {
 				t.Fatalf("compact node lost its two content rows: %q", ansi.Strip(strings.Join(card.Lines, "\n")))
 			}
@@ -24,7 +24,7 @@ func TestCompactProxyGridShowsMoreMembersWithoutLosingActions(t *testing.T) {
 				}
 			}
 			assertRegions(t, card.Targets, 50, 2)
-			body := m.proxyGroupBody(0, dashboardBodyWidth(m.dashboardOptions()))
+			body := m.proxyFrame().GroupBody(0, dashboardBodyWidth(m.dashboardOptions()))
 			for _, line := range body.Lines {
 				if strings.TrimSpace(ansi.Strip(line)) == "" {
 					t.Fatal("compact grid retained an empty padding or separator row")
@@ -61,7 +61,7 @@ func TestProxyDirectorySeparatesGroupsWhenHeightAllows(t *testing.T) {
 			m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: fmt.Sprintf("Group %02d", i), Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}})
 		}
 		width := dashboardBodyWidth(m.dashboardOptions())
-		body, hits := m.proxiesBody(width)
+		body, hits := m.proxyFrame().Body(width)
 		lines := strings.Split(body, "\n")
 		n := len(m.snapshot.Groups)
 		want := n*test.rows + (n-1)*test.gap
@@ -80,7 +80,7 @@ func TestNarrowProxyHeaderKeepsTypeAndNodeVisuallySeparate(t *testing.T) {
 	m.snapshot.Groups = []controller.Group{{Name: "Direct", Type: "Selector", Now: "DIRECT"}}
 	setProxyTestGroup(&m, "Direct")
 	for _, width := range []int{18, 19} {
-		header := m.proxyGroupHeader(0, width, m.proxyHeaderColumns())
+		header := m.proxyFrame().GroupHeader(0, width, m.proxyFrame().HeaderColumns())
 		if got := strings.TrimSpace(ansi.Strip(header.Lines[1])); !strings.HasPrefix(got, "Selector") || !strings.Contains(ansi.Strip(header.Lines[0]), "DIR") {
 			t.Errorf("%d columns: expected node above type, got %q", width, header.Lines)
 		}

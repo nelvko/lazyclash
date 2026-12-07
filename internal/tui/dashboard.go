@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -356,7 +357,7 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 	if o.BodyRange && g.y+g.height < dashboardContentBottom(o) {
 		label := o.ProxyRangeLabel
 		if o.BodyTotal == 0 {
-			label = proxyVisibleRange(o.Locale, bodyTargets, scroll+pinned, g.height-pinned, g.width)
+			label = proxies.VisibleRange(o.Locale, bodyTargets, scroll+pinned, g.height-pinned, g.width)
 		}
 		put(g.x+max(0, g.width-ansi.StringWidth(label)), g.y+g.height, theme.Render(layout.Crop(label, g.width), theme.Muted, theme.Background, o.Dim))
 	}

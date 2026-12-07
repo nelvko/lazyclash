@@ -7,6 +7,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -63,10 +64,10 @@ func (m *Model) controlCompletion(result resultMsg) (string, bool) {
 		if s.Mode.Desired != requested || s.ServiceError != "" || (s.Service.Active && (s.Mode.Error != "" || s.APIError != "" || s.Mode.Actual != s.Mode.Desired)) {
 			return m.tr("notification.modeUnconfirmed"), true
 		}
-	case strings.HasPrefix(key, "node.select:") && m.proxies.pendingGroup != "":
+	case strings.HasPrefix(key, "node.select:") && m.proxies.PendingGroup != "":
 		if s.Service.Active && s.APIError == "" && s.ServiceError == "" {
 			for _, group := range s.Groups {
-				if group.Name == m.proxies.pendingGroup && proxyGroupSelectable(group) && group.Now == m.proxies.pendingNode && slices.Contains(group.All, group.Now) {
+				if group.Name == m.proxies.PendingGroup && proxies.Selectable(group) && group.Now == m.proxies.PendingNode && slices.Contains(group.All, group.Now) {
 					return message, false
 				}
 			}

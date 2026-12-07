@@ -208,7 +208,7 @@ func TestAccelerationPreviewExpandsTheActualFullURL(t *testing.T) {
 		t.Fatal("full URL preview should be collapsed initially")
 	}
 	m.wizardActivate("url-preview")
-	if m.proxies.activeGroup != "PROXY" {
+	if m.proxies.ActiveGroup != "PROXY" {
 		t.Fatal("opening a download preview changed the selected proxy group")
 	}
 	doc, _, _ = m.wizardDocument(300)

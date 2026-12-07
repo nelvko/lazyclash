@@ -112,7 +112,7 @@ func TestProxiesIdleSearchLeavesDirectoryAndMembersUnobstructed(t *testing.T) {
 		if expanded {
 			m, _ = click(m, findTarget(t, m, "group.0"))
 		}
-		if m.proxyGroupExpanded("PROXY") != expanded {
+		if m.proxyFrame().ExpandedGroup("PROXY") != expanded {
 			t.Fatal("directory did not reach the expected expansion state")
 		}
 		if m.dashboardOptions().BodyTopRows != 0 || hasAction(m.targets, "proxies.search") ||
@@ -124,7 +124,7 @@ func TestProxiesIdleSearchLeavesDirectoryAndMembersUnobstructed(t *testing.T) {
 	m.snapshotReady = false
 	m.layout()
 	m, _ = update(m, key("/"))
-	if hasAction(m.targets, "proxies.search-hint") || hasAction(m.targets, "proxies.search") || m.proxies.editing {
+	if hasAction(m.targets, "proxies.search-hint") || hasAction(m.targets, "proxies.search") || m.proxies.Editing {
 		t.Fatal("an unavailable proxy directory exposed search")
 	}
 }
@@ -194,7 +194,7 @@ func TestProxyModeAndProviderPositionsSurviveViewChanges(t *testing.T) {
 							t.Fatalf("%s lost keyboard access", want.ID)
 						}
 					}
-					if m.proxiesDirect() && (hasAction(m.targets, "proxies.search-hint") || hasAction(m.targets, "proxies.search") || hasAction(m.focusTargets(), "proxies.search")) {
+					if m.proxyFrame().Direct() && (hasAction(m.targets, "proxies.search-hint") || hasAction(m.targets, "proxies.search") || hasAction(m.focusTargets(), "proxies.search")) {
 						t.Fatal("Direct mode retained a search input or mouse shortcut")
 					}
 				}

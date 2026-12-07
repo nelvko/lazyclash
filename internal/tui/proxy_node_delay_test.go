@@ -3,8 +3,10 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -46,11 +49,11 @@ func completeProxyNodeFixture(t *testing.T, m *Model, backend *proxyNodeDelayFix
 	close(backend.release)
 	timer := time.NewTimer(2 * time.Second)
 	defer timer.Stop()
-	session := m.proxies.latency.session
-	for len(m.proxies.latency.runs) > 0 {
+	session := m.proxies.Latency.Session
+	for len(m.proxies.Latency.Runs) > 0 {
 		select {
 		case <-session.Wake():
-			next, _ := update(*m, proxyDelayWakeMsg{session, m.proxies.latency.wait})
+			next, _ := update(*m, proxies.DelayWake{Session: session, Wait: m.proxies.Latency.Wait})
 			*m = next
 		case <-timer.C:
 			t.Fatal("node measurement did not publish its completion")
@@ -61,7 +64,7 @@ func completeProxyNodeFixture(t *testing.T, m *Model, backend *proxyNodeDelayFix
 func proxyNodeTestResult(t *testing.T, m *Model, group, node string, delay int) app.ProxyDelayRunUpdate {
 	t.Helper()
 	target := proxyTestTarget(t, m, group, node)
-	id := m.proxies.latency.interactive[target.Key()]
+	id := m.proxies.Latency.Interactive[target.Key()]
 	if id == 0 {
 		t.Fatalf("no pending single-node test for %s/%s", group, node)
 	}
@@ -83,8 +86,8 @@ func TestProxiesNodeTestShortcutUsesFocusedCard(t *testing.T) {
 			m.focus = tc.focus
 			selected := m.snapshot.Groups[0].Now
 			m, cmd := update(m, key("t"))
-			defer m.stopProxyTests()
-			if cmd == nil || m.proxyGroupTesting("PROXY") || len(m.proxies.latency.interactive) != 1 || m.proxyNodeTestState("PROXY", tc.node) == "" {
+			defer m.proxies.StopTests()
+			if cmd == nil || m.proxyFrame().GroupTesting("PROXY") || len(m.proxies.Latency.Interactive) != 1 || m.proxyFrame().NodeTestState("PROXY", tc.node) == "" {
 				t.Fatal("t did not start exactly one measurement for the focused node")
 			}
 			completeProxyNodeFixture(t, &m, backend)
@@ -98,11 +101,11 @@ func TestProxiesNodeTestShortcutUsesFocusedCard(t *testing.T) {
 
 func TestProxiesNodeTestShortcutWithoutTestableFocusDoesNothing(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 50)
-	for _, focus := range []string{"group.0", fmt.Sprintf("node.0.%d", indexOf(m.snapshot.Groups[0].All, "REJECT"))} {
+	for _, focus := range []string{"group.0", fmt.Sprintf("node.0.%d", slices.Index(m.snapshot.Groups[0].All, "REJECT"))} {
 		m.focus = focus
 		var cmd tea.Cmd
 		m, cmd = update(m, key("t"))
-		if cmd != nil || len(m.proxies.latency.runs) != 0 {
+		if cmd != nil || len(m.proxies.Latency.Runs) != 0 {
 			t.Fatalf("t started a test at focus %s", focus)
 		}
 	}
@@ -116,34 +119,34 @@ func TestProxiesNodeDelayClickTestsOnlyItsNodeWithoutSelecting(t *testing.T) {
 			backend := &proxyNodeDelayFixture{proxiesPTYBackend: original}
 			m.backend = backend
 			setProxyTestGroup(&m, group)
-			gi, selected, _ := m.proxyGroup(group)
-			ni := indexOf(selected.All, node)
+			gi, selected, _ := m.proxyFrame().Group(group)
+			ni := slices.Index(selected.All, node)
 			m.focus = fmt.Sprintf("group.%d", gi)
-			m.sortProxies("delay")
-			beforeOrder := m.proxyMembers(selected)
+			moveProxyFrame(&m, func(frame *proxies.Frame) { frame.Sort("delay") })
+			beforeOrder := m.proxyFrame().Members(selected)
 			m.layout()
-			beforeExpansion := cloneProxyExpansion(m.proxies.expanded)
+			beforeExpansion := maps.Clone(m.proxies.Expanded)
 			id := fmt.Sprintf("proxies.delay.%d.%d", gi, ni)
 			if !hasAction(m.contentTargets(), id) {
 				t.Fatalf("keyboard navigation omits delay action %s for %s", id, node)
 			}
 			m, cmd := click(m, findTarget(t, m, id))
-			if cmd == nil || m.busy || m.proxyGroupTesting(group) || m.proxies.pendingNode != "" || backend.selections != 0 || m.focus != id || !reflect.DeepEqual(m.proxies.expanded, beforeExpansion) {
-				t.Fatalf("delay click selected a node or changed the group: focus=%s pending=%s expanded=%+v", m.focus, m.proxies.pendingNode, m.proxies.expanded)
+			if cmd == nil || m.busy || m.proxyFrame().GroupTesting(group) || m.proxies.PendingNode != "" || backend.selections != 0 || m.focus != id || !reflect.DeepEqual(m.proxies.Expanded, beforeExpansion) {
+				t.Fatalf("delay click selected a node or changed the group: focus=%s pending=%s expanded=%+v", m.focus, m.proxies.PendingNode, m.proxies.Expanded)
 			}
-			defer m.stopProxyTests()
-			if len(m.proxies.latency.interactive) != 1 || m.proxyNodeTestState(group, node) == "" {
+			defer m.proxies.StopTests()
+			if len(m.proxies.Latency.Interactive) != 1 || m.proxyFrame().NodeTestState(group, node) == "" {
 				t.Fatal("delay click did not start exactly one node measurement")
 			}
 			completeProxyNodeFixture(t, &m, backend)
 			if len(backend.calls) != 1 || backend.calls[0].group != group || backend.calls[0].node != node || backend.selections != 0 {
 				t.Fatalf("delay click called another backend operation: calls=%+v selections=%d", backend.calls, backend.selections)
 			}
-			if result := m.proxyDelay(group, node).result; result.State != "success" || result.Delay != 57 || m.proxyNodeTestState(group, node) != "" {
+			if result := m.proxyFrame().Delay(group, node).Result; result.State != "success" || result.Delay != 57 || m.proxyFrame().NodeTestState(group, node) != "" {
 				t.Fatalf("single-node completion did not update its result: %+v", result)
 			}
-			_, observed, _ := m.proxyGroup(group)
-			if observed.Now != selected.Now || m.focus != id || !reflect.DeepEqual(m.proxyMembers(observed), beforeOrder) || !reflect.DeepEqual(m.proxies.expanded, beforeExpansion) {
+			_, observed, _ := m.proxyFrame().Group(group)
+			if observed.Now != selected.Now || m.focus != id || !reflect.DeepEqual(m.proxyFrame().Members(observed), beforeOrder) || !reflect.DeepEqual(m.proxies.Expanded, beforeExpansion) {
 				t.Fatalf("single-node completion moved the selection, order or location: group=%+v focus=%s", observed, m.focus)
 			}
 		})
@@ -175,11 +178,11 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					expected = m.latencySpinner.View()
 				case "queued":
 					setProxyTestPending(t, &m, "PROXY", "HK 01", app.ProxyDelayQueued)
-					expected = iconProxyDelayQueued
+					expected = proxies.IconDelayQueued
 				}
-				defer m.stopProxyTests()
+				defer m.proxies.StopTests()
 				for _, width := range []int{14, 29, 50, 72} {
-					card := m.proxyNode(0, 1, width)
+					card := m.proxyFrame().Node(0, 1, width)
 					var action layout.Region
 					for _, hit := range card.Targets {
 						if hit.ID == "proxies.delay.0.1" {
@@ -230,13 +233,13 @@ func TestProxiesNodeDelayTimeoutDoesNotUnderlineOnHoverOrFocus(t *testing.T) {
 						m.focus = "proxies.delay.0.1"
 					}
 					for _, width := range []int{18, 36, 50} {
-						card := m.proxyNode(0, 1, width)
+						card := m.proxyFrame().Node(0, 1, width)
 						wantUnderline := false
 						if got := underline.MatchString(card.Lines[1]); got != wantUnderline {
 							t.Fatalf("delay underline changed incorrectly: width=%d state=%s interaction=%s underline=%t line=%q", width, state, interaction, got, card.Lines[1])
 						}
 					}
-					label, color, _ := m.proxyDelayLabel("PROXY", "HK 01")
+					label, color, _ := m.proxyFrame().DelayLabel("PROXY", "HK 01")
 					if state == "timeout" && (label != m.tr("proxies.timeout") || color != theme.Error) {
 						t.Fatalf("timeout text or color changed: label=%q color=%s", label, color)
 					}
@@ -253,7 +256,7 @@ func TestProxiesNodeDelayDisabledTextIsInertAndItsSurroundingsSelectTheCard(t *t
 			ni := 1
 			switch state {
 			case "reject":
-				ni = indexOf(m.snapshot.Groups[0].All, "REJECT")
+				ni = slices.Index(m.snapshot.Groups[0].All, "REJECT")
 			case "unsupported":
 				m.backend = backend.fakeBackend
 			case "busy":
@@ -264,8 +267,8 @@ func TestProxiesNodeDelayDisabledTextIsInertAndItsSurroundingsSelectTheCard(t *t
 				m.snapshot.Service.Active = false
 			}
 			const width = 50
-			card := m.proxyNode(0, ni, width)
-			label, _, _ := m.proxyDelayLabel("PROXY", m.snapshot.Groups[0].All[ni])
+			card := m.proxyFrame().Node(0, ni, width)
+			label, _, _ := m.proxyFrame().DelayLabel("PROXY", m.snapshot.Groups[0].All[ni])
 			labelEnd := width - 3
 			if state == "reject" {
 				label = "—"
@@ -287,7 +290,7 @@ func TestProxiesNodeDelayDisabledTextIsInertAndItsSurroundingsSelectTheCard(t *t
 					t.Fatalf("disabled delay cell %d routed to %q, want %q", x, hitID, want)
 				}
 			}
-			if cmd := m.testProxyNode("PROXY", m.snapshot.Groups[0].All[ni]); cmd != nil || len(m.proxies.latency.runs) != 0 {
+			if cmd := commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", m.snapshot.Groups[0].All[ni]) }); cmd != nil || len(m.proxies.Latency.Runs) != 0 {
 				t.Fatal("disabled delay slot started a measurement")
 			}
 		})
@@ -298,64 +301,66 @@ func TestProxiesNodeDelayRepeatedClicksReusePendingRequest(t *testing.T) {
 	m, original := proxiesModel(t, 160, 40)
 	backend := &proxyNodeDelayFixture{proxiesPTYBackend: original}
 	m.backend = backend
-	m.testProxyNode("PROXY", "HK 01")
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "HK 01") })
 	first := proxyNodeTestResult(t, &m, "PROXY", "HK 01", 57)
-	m.testProxyNode("PROXY", "HK 01")
-	m.testProxyNode("AUTO", "HK 01")
-	if len(m.proxies.latency.interactive) != 1 || proxyNodeTestResult(t, &m, "PROXY", "HK 01", 57).ID != first.ID {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "HK 01") })
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("AUTO", "HK 01") })
+	if len(m.proxies.Latency.Interactive) != 1 || proxyNodeTestResult(t, &m, "PROXY", "HK 01", 57).ID != first.ID {
 		t.Fatal("repeated clicks duplicated or replaced the pending request")
 	}
 	completeProxyNodeFixture(t, &m, backend)
-	if len(backend.calls) != 1 || m.proxyDelay("AUTO", "HK 01").result.Delay != 57 {
+	if len(backend.calls) != 1 || m.proxyFrame().Delay("AUTO", "HK 01").Result.Delay != 57 {
 		t.Fatal("the measured leaf did not update both groups")
 	}
 	backend.release = make(chan struct{})
-	m.testProxyNode("PROXY", "HK 01")
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "HK 01") })
 	second := proxyNodeTestResult(t, &m, "PROXY", "HK 01", 89)
 	if second.ID <= first.ID {
 		t.Fatal("a completed node could not start a new measurement")
 	}
-	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{first})
-	if m.proxyNodeTestState("PROXY", "HK 01") == "" || m.proxyDelay("PROXY", "HK 01").result.Delay != 57 {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{first}) })
+	if m.proxyFrame().NodeTestState("PROXY", "HK 01") == "" || m.proxyFrame().Delay("PROXY", "HK 01").Result.Delay != 57 {
 		t.Fatal("the previous request completed or overwrote the newer one")
 	}
-	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{second})
-	if m.proxyNodeTestState("PROXY", "HK 01") != "" || m.proxyDelay("PROXY", "HK 01").result.Delay != 89 {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{second}) })
+	if m.proxyFrame().NodeTestState("PROXY", "HK 01") != "" || m.proxyFrame().Delay("PROXY", "HK 01").Result.Delay != 89 {
 		t.Fatal("the newest request did not publish its measurement")
 	}
 }
 
 func TestProxiesNodeDelayGroupCancelPreservesIndependentInterest(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	m.testProxyNode("AUTO", "HK 02")
-	defer m.stopProxyTests()
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("AUTO", "HK 02") })
+	defer m.proxies.StopTests()
 	m.focus = "group.0"
-	m.testProxyGroup()
-	if m.proxyNodeTestState("PROXY", "HK 02") == "" || !m.proxyGroupTesting("PROXY") {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() })
+	if m.proxyFrame().NodeTestState("PROXY", "HK 02") == "" || !m.proxyFrame().GroupTesting("PROXY") {
 		t.Fatal("the groups did not display their shared node's request")
 	}
-	m.testProxyGroup()
-	if m.proxyGroupTesting("PROXY") || m.proxyNodeTestState("AUTO", "HK 02") == "" {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() })
+	if m.proxyFrame().GroupTesting("PROXY") || m.proxyFrame().NodeTestState("AUTO", "HK 02") == "" {
 		t.Fatal("canceling the group also canceled an independent node test")
 	}
 	other := proxyNodeTestResult(t, &m, "AUTO", "HK 02", 57)
-	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{other})
-	if m.proxyDelay("PROXY", "HK 02").result.Delay != 57 {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{other}) })
+	if m.proxyFrame().Delay("PROXY", "HK 02").Result.Delay != 57 {
 		t.Fatal("the independent request did not update the shared node")
 	}
 }
 
 func TestProxiesNodeDelayChangedGroupPathStartsFreshSingleRequest(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	m.testProxyGroup()
-	defer m.stopProxyTests()
-	obsolete := proxyTestResult(t, &m, "PROXY", "AUTO", m.proxies.latency.groups["PROXY"].id, 777)
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() })
+	defer m.proxies.StopTests()
+	obsolete := proxyTestResult(t, &m, "PROXY", "AUTO", m.proxies.Latency.Groups["PROXY"].ID, 777)
 	m.snapshot.Groups[1].Now = "HK 01"
 	prepareProxyTestDirectory(&m)
-	m.testProxyNode("PROXY", "AUTO")
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "AUTO") })
 	current := proxyNodeTestResult(t, &m, "PROXY", "AUTO", 57)
-	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{current, obsolete})
-	if label, _, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != "57" {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
+		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{current, obsolete})
+	})
+	if label, _, _ := m.proxyFrame().DelayLabel("PROXY", "AUTO"); label != "57" {
 		t.Fatalf("an old group result replaced the new path's measurement: %q", label)
 	}
 }
@@ -364,7 +369,7 @@ func TestProxiesNodeDelayLateResultsCannotSurviveInvalidation(t *testing.T) {
 	for _, change := range []string{"source", "mode", "path", "member", "page", "quit"} {
 		t.Run(change, func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
-			m.testProxyNode("PROXY", "AUTO")
+			commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "AUTO") })
 			late := proxyNodeTestResult(t, &m, "PROXY", "AUTO", 777)
 			switch change {
 			case "source":
@@ -381,8 +386,8 @@ func TestProxiesNodeDelayLateResultsCannotSurviveInvalidation(t *testing.T) {
 				m.quitting = true
 			}
 			prepareProxyTestDirectory(&m)
-			m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{late})
-			if m.proxyDelay("PROXY", "AUTO").result.Delay == 777 || m.proxyNodeTestState("PROXY", "AUTO") != "" {
+			commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{late}) })
+			if m.proxyFrame().Delay("PROXY", "AUTO").Result.Delay == 777 || m.proxyFrame().NodeTestState("PROXY", "AUTO") != "" {
 				t.Fatalf("%s change accepted an obsolete node measurement", change)
 			}
 		})
@@ -392,10 +397,10 @@ func TestProxiesNodeDelayLateResultsCannotSurviveInvalidation(t *testing.T) {
 func TestProxiesDelaySurvivesNodeSelectionUntilObservedRouteChanges(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.focus = "group.2"
-	m.testProxyGroup()
-	defer m.stopProxyTests()
-	direct := m.proxyNodeTestState("ChatGPT", "JP 01")
-	if direct == "" || !m.proxyGroupTesting("ChatGPT") {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() })
+	defer m.proxies.StopTests()
+	direct := m.proxyFrame().NodeTestState("ChatGPT", "JP 01")
+	if direct == "" || !m.proxyFrame().GroupTesting("ChatGPT") {
 		t.Fatal("fixture did not start a group test")
 	}
 	proxy := m.snapshot.Groups[0]
@@ -403,12 +408,12 @@ func TestProxiesDelaySurvivesNodeSelectionUntilObservedRouteChanges(t *testing.T
 		t.Fatal("node selection was blocked by latency work")
 	}
 	m.syncProxies()
-	if m.proxyNodeTestState("ChatGPT", "JP 01") == "" || !m.proxyGroupTesting("ChatGPT") {
+	if m.proxyFrame().NodeTestState("ChatGPT", "JP 01") == "" || !m.proxyFrame().GroupTesting("ChatGPT") {
 		t.Fatal("selection canceled unrelated measurements")
 	}
 	m.snapshot.Groups[0].Now = "HK 01"
 	prepareProxyTestDirectory(&m)
-	if m.proxyNodeTestState("ChatGPT", "PROXY") != "" || m.proxyNodeTestState("ChatGPT", "JP 01") == "" {
+	if m.proxyFrame().NodeTestState("ChatGPT", "PROXY") != "" || m.proxyFrame().NodeTestState("ChatGPT", "JP 01") == "" {
 		t.Fatal("new selection did not invalidate exactly the old reference path")
 	}
 }
@@ -417,12 +422,12 @@ func TestProxiesDelayReleasesWakeWaiterAfterLeavingPage(t *testing.T) {
 	m, original := proxiesModel(t, 160, 40)
 	backend := &proxyNodeDelayFixture{proxiesPTYBackend: original}
 	m.backend = backend
-	cmd := m.testProxyNode("PROXY", "HK 01")
+	cmd := commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "HK 01") })
 	if cmd == nil {
 		t.Fatal("starting a probe did not schedule its waiter")
 	}
-	defer m.closeProxyTests()
-	oldWait := m.proxies.latency.wait
+	defer m.proxies.CloseTests()
+	oldWait := m.proxies.Latency.Wait
 
 	done := make(chan tea.Msg, 1)
 	go func() { done <- cmd() }()
@@ -433,12 +438,14 @@ func TestProxiesDelayReleasesWakeWaiterAfterLeavingPage(t *testing.T) {
 		t.Fatal("the waiter stayed blocked after leaving the page")
 	}
 	m.navigate("proxies")
-	if m.testProxyNode("PROXY", "HK 02") == nil {
+	if commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "HK 02") }) == nil {
 		t.Fatal("returning to the page did not start a new waiter")
 	}
-	current := m.proxies.latency.wait
-	m.acceptProxyDelayWake(proxyDelayWakeMsg{m.proxies.latency.session, oldWait})
-	if m.proxies.latency.wait != current {
+	current := m.proxies.Latency.Wait
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
+		return frame.AcceptDelay(proxies.DelayWake{Session: m.proxies.Latency.Session, Wait: oldWait})
+	})
+	if m.proxies.Latency.Wait != current {
 		t.Fatal("an earlier wake replaced the new waiter")
 	}
 }
@@ -447,19 +454,21 @@ func TestProxiesDelayReportsCompletedResultsCoalescedWithCancel(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.snapshot.Groups[0].All = []string{"HK 01", "HK 02"}
 	prepareProxyTestDirectory(&m)
-	m.testProxyGroup()
-	defer m.stopProxyTests()
-	group := m.proxies.latency.groups["PROXY"]
-	completed := proxyTestResult(t, &m, "PROXY", "HK 01", group.id, 57)
-	retired := proxyTestResult(t, &m, "PROXY", "HK 02", group.id, 0)
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() })
+	defer m.proxies.StopTests()
+	group := m.proxies.Latency.Groups["PROXY"]
+	completed := proxyTestResult(t, &m, "PROXY", "HK 01", group.ID, 57)
+	retired := proxyTestResult(t, &m, "PROXY", "HK 02", group.ID, 0)
 	retired.Targets[0].State = app.ProxyDelayCancelled
 	completed.Total, completed.Completed = 2, 2
 	completed.Done, completed.Cancelled = true, true
 	completed.Targets = append(completed.Targets, retired.Targets...)
-	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{completed})
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
+		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{completed})
+	})
 
-	group = m.proxies.latency.groups["PROXY"]
-	if !group.canceled || group.completed != 1 || m.proxyDelay("PROXY", "HK 01").result.Delay != 57 {
+	group = m.proxies.Latency.Groups["PROXY"]
+	if !group.Canceled || group.Completed != 1 || m.proxyFrame().Delay("PROXY", "HK 01").Result.Delay != 57 {
 		t.Fatalf("cancellation lost the coalesced completion: group=%+v", group)
 	}
 }
@@ -468,15 +477,17 @@ func TestProxiesDelayRefreshesDirectoryWhenWorkerRejectsObsoleteTarget(t *testin
 	for _, busy := range []bool{false, true} {
 		t.Run(fmt.Sprintf("foreground=%t", busy), func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
-			m.testProxyNode("PROXY", "AUTO")
-			defer m.stopProxyTests()
+			commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "AUTO") })
+			defer m.proxies.StopTests()
 			m.busy = busy
 
 			rejected := proxyNodeTestResult(t, &m, "PROXY", "AUTO", 0)
 			rejected.Targets[0].State = app.ProxyDelayCancelled
 			rejected.Targets[0].Err = fmt.Errorf("the prepared proxy target is obsolete")
 
-			cmd := m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{rejected})
+			cmd := commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
+				return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{rejected})
+			})
 			if busy {
 				if cmd != nil || m.statusCancel != nil || !m.runtime.refreshNeeded {
 					t.Fatal("foreground work did not defer the directory refresh")
@@ -484,7 +495,7 @@ func TestProxiesDelayRefreshesDirectoryWhenWorkerRejectsObsoleteTarget(t *testin
 				m.busy = false
 				cmd = m.syncRuntime()
 			}
-			if cmd == nil || m.statusCancel == nil || m.proxyNodeTestState("PROXY", "AUTO") != "" {
+			if cmd == nil || m.statusCancel == nil || m.proxyFrame().NodeTestState("PROXY", "AUTO") != "" {
 				t.Fatal("obsolete route was not cleared and scheduled for refresh")
 			}
 			defer m.stopCoreStatus()
@@ -500,12 +511,14 @@ func TestProxiesDelayRequestErrorHasLocalizedLabel(t *testing.T) {
 		t.Run(language, func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
 			m.locale = i18n.New(language)
-			m.testProxyNode("PROXY", "HK 01")
-			defer m.stopProxyTests()
+			commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "HK 01") })
+			defer m.proxies.StopTests()
 			rejected := proxyNodeTestResult(t, &m, "PROXY", "HK 01", 0)
 			rejected.Targets[0].State = app.ProxyDelayError
-			m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{rejected})
-			label, _, _ := m.proxyDelayLabel("PROXY", "HK 01")
+			commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
+				return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{rejected})
+			})
+			label, _, _ := m.proxyFrame().DelayLabel("PROXY", "HK 01")
 			if label != want {
 				t.Fatalf("expected %q, got %q", want, label)
 			}
@@ -517,8 +530,8 @@ func TestObservedHotReloadSuspendsProxyDelayUntilDirectoryRefresh(t *testing.T) 
 	m, _ := proxiesModel(t, 160, 40)
 	m.snapshot.Generation = "observed-one"
 	prepareProxyTestDirectory(&m)
-	m.testProxyGroup()
-	defer m.stopProxyTests()
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() })
+	defer m.proxies.StopTests()
 	at := time.Now()
 	event := app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: at,
 		Snapshot: app.RuntimeSnapshot{State: "ready", Service: m.snapshot.Service,
@@ -527,7 +540,7 @@ func TestObservedHotReloadSuspendsProxyDelayUntilDirectoryRefresh(t *testing.T) 
 		t.Fatal("same-process hot reload did not request a new directory")
 	}
 	m.syncProxies()
-	if m.proxyGroupTesting("PROXY") || m.proxyTestable("PROXY", "HK 01") || m.testProxyGroup() != nil {
+	if m.proxyFrame().GroupTesting("PROXY") || m.proxyFrame().Testable("PROXY", "HK 01") || commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() }) != nil {
 		t.Fatal("hot reload reused a directory from the previous generation")
 	}
 	next := m.snapshot
@@ -535,7 +548,7 @@ func TestObservedHotReloadSuspendsProxyDelayUntilDirectoryRefresh(t *testing.T) 
 	next.ServiceObservedAt = at
 	m.adoptSnapshot(next)
 	m.syncProxies()
-	if !m.proxyTestable("PROXY", "HK 01") {
+	if !m.proxyFrame().Testable("PROXY", "HK 01") {
 		t.Fatal("fresh directory did not restore latency actions")
 	}
 }
@@ -546,7 +559,7 @@ func TestProxiesPartialDelayDirectoryRetriesInPlace(t *testing.T) {
 			m, backend := proxiesModel(t, 40, 16)
 			m.locale = i18n.New(i18n.Chinese)
 			setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: "success", Delay: 57})
-			if m.testProxyNode("PROXY", "HK 02") == nil {
+			if commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "HK 02") }) == nil {
 				t.Fatal("fixture did not start a probe under the complete directory")
 			}
 			partial := m.snapshot
@@ -561,8 +574,8 @@ func TestProxiesPartialDelayDirectoryRetriesInPlace(t *testing.T) {
 			screen := ansi.Strip(m.screen)
 			if !strings.Contains(screen, m.tr("proxies.delay_members_unavailable")) ||
 				!strings.Contains(screen, "fixture provider") || !hasAction(m.contentTargets(), "node.0.1") ||
-				hasAction(m.contentTargets(), "proxies.test.0") || m.proxyDelay("PROXY", "HK 01").result.State != "" ||
-				len(m.proxies.latency.samples) != 1 || len(m.proxies.latency.runs) != 0 {
+				hasAction(m.contentTargets(), "proxies.test.0") || m.proxyFrame().Delay("PROXY", "HK 01").Result.State != "" ||
+				len(m.proxies.Latency.Samples) != 1 || len(m.proxies.Latency.Runs) != 0 {
 				t.Fatalf("partial directory did not preserve browsing and hide unverified data: %s", screen)
 			}
 			var cmd tea.Cmd
@@ -575,7 +588,7 @@ func TestProxiesPartialDelayDirectoryRetriesInPlace(t *testing.T) {
 						break
 					}
 				}
-				if m.focus != hit.ID || !strings.Contains(m.proxiesContextHelp(), m.tr("empty.retry")) {
+				if m.focus != hit.ID || !strings.Contains(m.proxyFrame().Help(), m.tr("empty.retry")) {
 					t.Fatal("failed to focus the directory retry")
 				}
 				m, cmd = update(m, special(tea.KeyEnter))
@@ -585,8 +598,8 @@ func TestProxiesPartialDelayDirectoryRetriesInPlace(t *testing.T) {
 			}
 			m, _ = update(m, actionCmd(t, cmd)())
 			if m.page != "proxies" || m.busy || hasAction(m.contentTargets(), hit.ID) ||
-				!hasAction(m.contentTargets(), "proxies.test.0") || m.proxyDelay("PROXY", "HK 01").result.Delay != 57 ||
-				!m.proxyGroupExpanded("PROXY") || backend.selections != 0 {
+				!hasAction(m.contentTargets(), "proxies.test.0") || m.proxyFrame().Delay("PROXY", "HK 01").Result.Delay != 57 ||
+				!m.proxyFrame().ExpandedGroup("PROXY") || backend.selections != 0 {
 				t.Fatal("same-target recovery did not restore the last result and browsing state")
 			}
 		})
@@ -599,7 +612,7 @@ func TestProxiesPartialDelayDirectoryStillAllowsNodeSelection(t *testing.T) {
 	prepareProxyTestDirectory(&m)
 	m.layout()
 	m, cmd := click(m, findTarget(t, m, "node.0.1"))
-	if !m.busy || m.proxies.pendingNode != "HK 01" {
+	if !m.busy || m.proxies.PendingNode != "HK 01" {
 		t.Fatal("a latency directory error blocked selector activation")
 	}
 	m, _ = update(m, actionCmd(t, cmd)())
@@ -626,7 +639,7 @@ func TestProxiesPartialDelayDirectoryDoesNotRetainReplacedTargetsOnRecovery(t *t
 			partial.ProxyMembers = nil
 			m.adoptSnapshot(partial)
 			m.syncProxies()
-			if len(m.proxies.latency.samples) != 1 || m.proxyTestable(group, node) {
+			if len(m.proxies.Latency.Samples) != 1 || m.proxyFrame().Testable(group, node) {
 				t.Fatal("incomplete snapshot pruned the sample or enabled an unverified target")
 			}
 			switch change {
@@ -640,8 +653,8 @@ func TestProxiesPartialDelayDirectoryDoesNotRetainReplacedTargetsOnRecovery(t *t
 			}
 			m.adoptSnapshot(next)
 			m.syncProxies()
-			if !m.proxies.latency.directory.Complete() || len(m.proxies.latency.samples) != 0 ||
-				m.proxyDelay(group, node).result.Delay == 57 || m.proxyTestable(group, node) != (change == "replacement") {
+			if !m.proxies.Latency.Directory.Complete() || len(m.proxies.Latency.Samples) != 0 ||
+				m.proxyFrame().Delay(group, node).Result.Delay == 57 || m.proxyFrame().Testable(group, node) != (change == "replacement") {
 				t.Fatal("authoritative directory reused an absent or replaced adapter's measurement")
 			}
 		})
@@ -667,7 +680,7 @@ func TestProxiesPartialDelayRetryOnlyAppearsWithBrowsableGroups(t *testing.T) {
 				m.snapshot.Groups = nil
 			}
 			prepareProxyTestDirectory(&m)
-			_, hits := m.proxiesBody(95)
+			_, hits := m.proxyFrame().Body(95)
 			if hasAction(hits, "proxies.retry") != tc.wantRetry {
 				t.Fatalf("unexpected retry availability: %v", tc.wantRetry)
 			}
@@ -679,7 +692,7 @@ func TestProxiesNodeDelayFocusFollowsNodeIdentityAndOwnsItsCard(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 50)
 	m.focus = "proxies.delay.0.1"
 	m.layout()
-	card := m.proxyNode(0, 1, 50)
+	card := m.proxyFrame().Node(0, 1, 50)
 	if !strings.HasPrefix(ansi.Strip(card.Lines[1]), " ›HK 01") || m.snapshot.Groups[0].Now != "AUTO" {
 		t.Fatal("focusing the delay lost its card focus or changed selection")
 	}
@@ -716,8 +729,8 @@ func TestProxiesNodeDelaySharesItsCardsTabStopAndEnterAction(t *testing.T) {
 		t.Fatalf("delay added per-node Tab stops: before=%d after=%d delayStops=%d", before, len(stops), delayStops)
 	}
 	m, cmd := update(m, special(tea.KeyEnter))
-	defer m.stopProxyTests()
-	if cmd == nil || m.proxyNodeTestState("PROXY", "HK 01") == "" || m.busy || backend.selections != 0 || m.snapshot.Groups[0].Now != "AUTO" {
+	defer m.proxies.StopTests()
+	if cmd == nil || m.proxyFrame().NodeTestState("PROXY", "HK 01") == "" || m.busy || backend.selections != 0 || m.snapshot.Groups[0].Now != "AUTO" {
 		t.Fatal("Enter on a focused delay selected its node or failed to test it")
 	}
 }

@@ -95,7 +95,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 				return nil
 			}
 		case "proxies":
-			if !m.proxyModeControl().Enabled(id) {
+			if !m.proxyFrame().ModeControl().Enabled(id) {
 				return nil
 			}
 		default:

@@ -20,10 +20,8 @@ func (m *Model) resize(v tea.WindowSizeMsg) {
 	if m.page == "settings" || m.tooltip.pointer.ID != "" || strings.HasPrefix(m.hover, overview.WebsiteDragPrefix) {
 		m.hover = ""
 	}
-	if m.page == "proxies" && !m.proxiesNarrow() && max(1, v.Width) < sidebarMinWidth {
-		if _, group, _, ok := m.proxyAtFocus(); ok && m.proxyGroupExpanded(group.Name) {
-			m.proxies.activeGroup = group.Name
-		}
+	if m.page == "proxies" {
+		m.proxyFrame().PrepareResize(max(1, v.Width))
 	}
 	if m.logoIntro.sized && (m.width != max(1, v.Width) || m.height != max(1, v.Height)) {
 		m.stopLogoIntro()
@@ -70,7 +68,7 @@ func (m *Model) pageBody(width int) (string, []layout.Region) {
 		return m.profileView().Body(width)
 	}
 	if m.page == "proxies" {
-		return m.proxiesBody(width)
+		return m.proxyFrame().Body(width)
 	}
 	return "", nil
 }
@@ -110,18 +108,14 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 		return
 	}
 	if m.page == "proxies" {
+		frame := m.proxyFrameFor(*o)
 		if o.BodyTopRows > 0 {
-			o.BodyTop = m.proxiesFixedToolbar(*o)
+			o.BodyTop = frame.FixedToolbar()
 		}
-		layout := m.layoutProxiesBody(g.width)
-		start := min(m.scroll, max(0, layout.total-g.height))
-		end := min(layout.total, start+g.height)
-		o.BodyPinned = layout.pinnedHeader(start, g.height)
-		bodyStart := start + len(o.BodyPinned.Lines)
-		body := m.paintProxiesBody(layout, bodyStart, end)
-		o.Body, o.BodyTargets = strings.Join(body.Lines, "\n"), body.Targets
-		o.BodyStart, o.BodyTotal = bodyStart, layout.total
-		o.ProxyRangeLabel = m.proxyBodyRange(layout, bodyStart, end)
+		window := frame.Window()
+		o.Body, o.BodyTargets = strings.Join(window.Lines, "\n"), window.Targets
+		o.BodyPinned, o.BodyStart, o.BodyTotal = window.Pinned, window.Start, window.Total
+		o.ProxyRangeLabel = window.RangeLabel
 		return
 	}
 	o.Body, o.BodyTargets = m.pageBody(g.width)
@@ -168,7 +162,7 @@ func (m *Model) renderLayout() {
 	g := dashboardGeometry(o)
 	o.Header = m.pageHeader()
 	components.ResizeInput(&m.connections.search, m.connectionSearchWidth(g.width))
-	components.ResizeInput(&m.proxies.search, components.SearchInputWidth(g.width))
+	components.ResizeInput(&m.proxies.Search, components.SearchInputWidth(g.width))
 	components.ResizeInput(&m.rules.Search, m.rulesView().SearchWidth(g.width))
 	m.logs.ResizeInput(g.width, m.logControls())
 	m.populatePageBody(&o)

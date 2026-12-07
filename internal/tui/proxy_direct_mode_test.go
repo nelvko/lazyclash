@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 type proxyDirectBackend struct{ *proxiesPTYBackend }
@@ -64,10 +65,10 @@ func TestProxiesDirectModeHidesBrowsingAndKeepsModeAndProviderControls(t *testin
 				m, _ := proxyDirectModel(t, width)
 				m.locale = i18n.New(language)
 				m.focus = "node.0.0"
-				m.browseProxyReference("AUTO")
-				m.proxies.sorts["AUTO"] = "delay"
+				moveProxyFrame(&m, func(frame *proxies.Frame) { frame.BrowseReference("AUTO") })
+				m.proxies.Sorts["AUTO"] = "delay"
 				m = proxyDirectSetMode(t, m, "direct")
-				body, _ := m.proxiesBody(dashboardBodyWidth(m.dashboardOptions()))
+				body, _ := m.proxyFrame().Body(dashboardBodyWidth(m.dashboardOptions()))
 				plain := ansi.Strip(body)
 				if strings.TrimSpace(plain) == "" || strings.Contains(plain, m.tr("proxies.no_groups")) {
 					t.Fatalf("Direct mode did not display its own empty state: %q", plain)
@@ -80,7 +81,7 @@ func TestProxiesDirectModeHidesBrowsingAndKeepsModeAndProviderControls(t *testin
 						t.Fatalf("Direct mode leaked browsing content %s: %q", name, plain)
 					}
 				}
-				if groups := m.visibleProxyGroups(); len(groups) != 0 {
+				if groups := m.proxyFrame().VisibleGroups(); len(groups) != 0 {
 					t.Fatalf("Direct mode retained visible groups: %v", groups)
 				}
 				if m.dashboardOptions().BodyRange {
@@ -111,10 +112,10 @@ func TestProxiesDirectModeEmptyStateDoesNotDependOnReturnedGroups(t *testing.T) 
 		t.Fatal("suspended expanded groups reserved the node-range footer in Direct mode")
 	}
 	width := dashboardBodyWidth(m.dashboardOptions())
-	withGroups, _ := m.proxiesBody(width)
+	withGroups, _ := m.proxyFrame().Body(width)
 	m.snapshot.Groups, m.snapshot.Proxies = nil, nil
 	m.syncProxies()
-	withoutGroups, hits := m.proxiesBody(width)
+	withoutGroups, hits := m.proxyFrame().Body(width)
 	if strings.TrimSpace(ansi.Strip(withoutGroups)) == "" || withGroups != withoutGroups || len(hits) != 0 {
 		t.Fatalf("missing core groups changed the Direct empty state: with=%q without=%q hits=%+v", ansi.Strip(withGroups), ansi.Strip(withoutGroups), hits)
 	}
@@ -136,7 +137,7 @@ func TestProxiesDirectModePreservesObservedModeDiagnostics(t *testing.T) {
 				m.locale = i18n.New(language)
 				m.snapshot.Mode = app.ModeStatus{Desired: state.desired, Actual: state.actual, Error: state.err}
 				m.syncProxies()
-				body, _ := m.proxiesBody(120)
+				body, _ := m.proxyFrame().Body(120)
 				actual := m.tr("dashboard.status.unknown")
 				if state.actual != "" && state.err == "" {
 					actual = routemode.Label(state.actual, m.locale)
@@ -147,7 +148,7 @@ func TestProxiesDirectModePreservesObservedModeDiagnostics(t *testing.T) {
 				if state.err != "" && !strings.Contains(ansi.Strip(body), state.err) {
 					t.Fatal("Direct mode hid the mode observation failure")
 				}
-				if state.actual == "rule" && len(m.visibleProxyGroups()) == 0 {
+				if state.actual == "rule" && len(m.proxyFrame().VisibleGroups()) == 0 {
 					t.Fatal("saved Direct preference hid groups while the running mode remained Rule")
 				}
 			})
@@ -171,21 +172,21 @@ func TestProxiesDirectRoundTripRestoresBrowsingAcrossGenerationChanges(t *testin
 					setProxyTestGroup(&m, "")
 					m.focus = fmt.Sprintf("group.%d", gi)
 					if view != "directory" {
-						m.expandProxyGroup(group)
+						moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup(group) })
 						m.focus = fmt.Sprintf("node.%d.0", gi)
-						m.proxies.sorts[group] = "name"
+						m.proxies.Sorts[group] = "name"
 					}
 					if view == "members" && width >= sidebarMinWidth {
-						m.expandProxyGroup("AUTO")
+						moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup("AUTO") })
 					}
 					if view == "reference" {
-						m.browseProxyReference("AUTO")
+						moveProxyFrame(&m, func(frame *proxies.Frame) { frame.BrowseReference("AUTO") })
 					}
 					m.layout()
-					location := m.proxyLocation()
-					history := append([]proxyLocation(nil), m.proxies.history...)
+					location := m.proxyFrame().Location()
+					history := append([]proxies.Location(nil), m.proxies.History...)
 					sorts := make(map[string]string)
-					for group, order := range m.proxies.sorts {
+					for group, order := range m.proxies.Sorts {
 						sorts[group] = order
 					}
 					generation := m.snapshot.Generation
@@ -195,9 +196,9 @@ func TestProxiesDirectRoundTripRestoresBrowsingAcrossGenerationChanges(t *testin
 					if m.snapshot.Generation == generation {
 						t.Fatal("fixture did not change the configuration generation")
 					}
-					if !reflect.DeepEqual(m.proxyLocation(), location) || !reflect.DeepEqual(m.proxies.history, history) ||
-						!reflect.DeepEqual(m.proxies.sorts, sorts) {
-						t.Fatalf("Direct round trip changed browsing context: location=%+v want=%+v history=%+v sorts=%v", m.proxyLocation(), location, m.proxies.history, m.proxies.sorts)
+					if !reflect.DeepEqual(m.proxyFrame().Location(), location) || !reflect.DeepEqual(m.proxies.History, history) ||
+						!reflect.DeepEqual(m.proxies.Sorts, sorts) {
+						t.Fatalf("Direct round trip changed browsing context: location=%+v want=%+v history=%+v sorts=%v", m.proxyFrame().Location(), location, m.proxies.History, m.proxies.Sorts)
 					}
 					if !reflect.DeepEqual(b.selectedLocked(), selected) || b.selections != 0 {
 						t.Fatal("Direct round trip changed selected nodes")
@@ -241,8 +242,8 @@ func TestProxiesExplicitModeSwitchKeepsActivatedControlFocused(t *testing.T) {
 					if m.focus != id || m.snapshot.Mode.Actual != mode {
 						t.Fatalf("activated %s, got focus %q and mode %q", id, m.focus, m.snapshot.Mode.Actual)
 					}
-					if mode == "rule" && (m.scroll != scroll || !m.proxyGroupExpanded("PROXY")) {
-						t.Fatalf("return to Rule lost the original list: scroll=%d (want %d), expanded=%v", m.scroll, scroll, m.proxies.expanded)
+					if mode == "rule" && (m.scroll != scroll || !m.proxyFrame().ExpandedGroup("PROXY")) {
+						t.Fatalf("return to Rule lost the original list: scroll=%d (want %d), expanded=%v", m.scroll, scroll, m.proxies.Expanded)
 					}
 					m, cmd = update(m, special(tea.KeyEnter))
 					m, _ = update(m, actionCmd(t, cmd)())
@@ -270,8 +271,8 @@ func TestProxiesBackgroundModeObservationRestoresBrowsingFocus(t *testing.T) {
 	m.focus = "mode.rule"
 	m.layout()
 	changeMode("rule")
-	if m.focus != "node.0.2" || !m.proxyGroupExpanded("PROXY") {
-		t.Fatalf("focus on an unactivated control displaced browsing: focus=%s expanded=%v", m.focus, m.proxies.expanded)
+	if m.focus != "node.0.2" || !m.proxyFrame().ExpandedGroup("PROXY") {
+		t.Fatalf("focus on an unactivated control displaced browsing: focus=%s expanded=%v", m.focus, m.proxies.Expanded)
 	}
 }
 
@@ -280,8 +281,8 @@ func TestProxiesDirectReturnDoesNotRestoreAnotherSource(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			m, b := proxyDirectModel(t, 160)
 			m.focus = "node.0.0"
-			m.browseProxyReference("AUTO")
-			m.proxies.sorts["AUTO"] = "name"
+			moveProxyFrame(&m, func(frame *proxies.Frame) { frame.BrowseReference("AUTO") })
+			m.proxies.Sorts["AUTO"] = "name"
 			m = proxyDirectSetMode(t, m, "direct")
 			b.mu.Lock()
 			switch source {
@@ -294,8 +295,8 @@ func TestProxiesDirectReturnDoesNotRestoreAnotherSource(t *testing.T) {
 			}
 			b.mu.Unlock()
 			m = proxyDirectSetMode(t, m, "rule")
-			if m.hasExpandedProxyGroups() || m.proxies.activeGroup != "" || len(m.proxies.history) != 0 ||
-				m.proxySort("AUTO") != "default" {
+			if m.proxyFrame().HasExpandedGroups() || m.proxies.ActiveGroup != "" || len(m.proxies.History) != 0 ||
+				m.proxyFrame().SortOrder("AUTO") != "default" {
 				t.Fatalf("%s change restored an obsolete browsing context: %+v", source, m.proxies)
 			}
 		})
@@ -305,10 +306,10 @@ func TestProxiesDirectReturnDoesNotRestoreAnotherSource(t *testing.T) {
 func TestProxiesDirectModeRejectsStaleBrowsingActionsAndTests(t *testing.T) {
 	m, b := proxyDirectModel(t, 160)
 	m.focus = "node.0.0"
-	m.browseProxyReference("AUTO")
+	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.BrowseReference("AUTO") })
 	m = proxyDirectSetMode(t, m, "direct")
-	location := m.proxyLocation()
-	history := append([]proxyLocation(nil), m.proxies.history...)
+	location := m.proxyFrame().Location()
+	history := append([]proxies.Location(nil), m.proxies.History...)
 	for _, id := range []string{
 		"group.0", "node.0.1", "proxies.reference.0.0", "proxies.delay.0.1",
 		"proxies.sort.0", "proxies.test.0", "proxies.collapse_all",
@@ -317,11 +318,11 @@ func TestProxiesDirectModeRejectsStaleBrowsingActionsAndTests(t *testing.T) {
 		if cmd := m.activate(id); cmd != nil || m.busy || m.menu.IsOpen() {
 			t.Fatalf("stale %s started a browsing action in Direct mode", id)
 		}
-		if !reflect.DeepEqual(m.proxyLocation(), location) || !reflect.DeepEqual(m.proxies.history, history) {
+		if !reflect.DeepEqual(m.proxyFrame().Location(), location) || !reflect.DeepEqual(m.proxies.History, history) {
 			t.Fatalf("stale %s changed the suspended browsing context", id)
 		}
 	}
-	if m.testProxyGroup() != nil || m.testProxyNode("PROXY", "HK 01") != nil || len(m.proxies.latency.runs) != 0 || b.selections != 0 || b.tests != 0 {
+	if commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() }) != nil || commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("PROXY", "HK 01") }) != nil || len(m.proxies.Latency.Runs) != 0 || b.selections != 0 || b.tests != 0 {
 		t.Fatal("Direct mode allowed node selection or a latency test")
 	}
 }
@@ -329,15 +330,15 @@ func TestProxiesDirectModeRejectsStaleBrowsingActionsAndTests(t *testing.T) {
 func TestProxiesDirectModeCancelsPendingTestsAndRejectsTheirResults(t *testing.T) {
 	m, _ := proxyDirectModel(t, 160)
 	m.focus = "group.0"
-	m.testProxyGroup()
-	group := m.proxies.latency.groups["PROXY"]
-	if !group.testing {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() })
+	group := m.proxies.Latency.Groups["PROXY"]
+	if !group.Testing {
 		t.Fatal("fixture did not start the group test")
 	}
-	groupResult := proxyTestResult(t, &m, "PROXY", "HK 01", group.id, 777)
-	m.testProxyNode("AUTO", "HK 01")
+	groupResult := proxyTestResult(t, &m, "PROXY", "HK 01", group.ID, 777)
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestNode("AUTO", "HK 01") })
 	target := proxyTestTarget(t, &m, "AUTO", "HK 01")
-	nodeID := m.proxies.latency.interactive[target.Key()]
+	nodeID := m.proxies.Latency.Interactive[target.Key()]
 	if nodeID == 0 {
 		t.Fatal("fixture did not join the in-flight target")
 	}
@@ -345,11 +346,13 @@ func TestProxiesDirectModeCancelsPendingTestsAndRejectsTheirResults(t *testing.T
 	// A mode change observed from another client must cancel work too.
 	m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "direct", "direct"
 	m.syncProxies()
-	if len(m.proxies.latency.runs) != 0 || len(m.proxies.latency.pending) != 0 {
+	if len(m.proxies.Latency.Runs) != 0 || len(m.proxies.Latency.Pending) != 0 {
 		t.Fatal("observed Direct mode retained pending latency tests")
 	}
-	m.applyProxyDelayUpdates([]app.ProxyDelayRunUpdate{groupResult, nodeResult})
-	if len(m.proxies.latency.samples) > 0 {
+	commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd {
+		return frame.ApplyDelayUpdates([]app.ProxyDelayRunUpdate{groupResult, nodeResult})
+	})
+	if len(m.proxies.Latency.Samples) > 0 {
 		t.Fatal("Direct mode accepted canceled latency results")
 	}
 }
@@ -359,8 +362,8 @@ func TestProxiesDirectReturnRestoresLocationAfterSortCycle(t *testing.T) {
 	m.focus = "node.0.2"
 	m.layout()
 	m, _ = update(m, key("s"))
-	location := m.proxyLocation()
-	if m.proxySort("PROXY") != "name" || m.menu.IsOpen() || m.focus != "node.0.2" {
+	location := m.proxyFrame().Location()
+	if m.proxyFrame().SortOrder("PROXY") != "name" || m.menu.IsOpen() || m.focus != "node.0.2" {
 		t.Fatal("fixture did not cycle sorting from a node")
 	}
 	m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "direct", "direct"
@@ -369,8 +372,8 @@ func TestProxiesDirectReturnRestoresLocationAfterSortCycle(t *testing.T) {
 	m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "rule", "rule"
 	m.syncProxies()
 	m.layout()
-	if m.proxySort("PROXY") != "name" || !reflect.DeepEqual(m.proxyLocation(), location) {
-		t.Fatalf("Direct return did not restore the sorted group and node: sort=%s got=%+v want=%+v", m.proxySort("PROXY"), m.proxyLocation(), location)
+	if m.proxyFrame().SortOrder("PROXY") != "name" || !reflect.DeepEqual(m.proxyFrame().Location(), location) {
+		t.Fatalf("Direct return did not restore the sorted group and node: sort=%s got=%+v want=%+v", m.proxyFrame().SortOrder("PROXY"), m.proxyFrame().Location(), location)
 	}
 }
 
@@ -421,7 +424,7 @@ func TestProxiesDirectMessageCentersInRemainingBody(t *testing.T) {
 							}
 							m.layout()
 							g := dashboardGeometry(m.dashboardOptions())
-							body, _ := m.proxiesBody(g.width)
+							body, _ := m.proxyFrame().Body(g.width)
 							plain := ansi.Strip(body)
 							description := m.tr("proxies.direct.description")
 							if strings.Count(plain, description) != 1 {

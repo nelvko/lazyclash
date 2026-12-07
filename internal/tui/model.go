@@ -22,6 +22,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -76,7 +77,7 @@ type Model struct {
 	settings              settingspage.Model
 	profilesUI            profilepage.Model
 	profileDialogs        profileDialogs
-	proxies               proxiesState
+	proxies               proxies.Model
 	menu                  components.Menu
 	input                 textinput.Model
 	paths                 pathCompletion
@@ -109,7 +110,7 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	spin := spinner.New()
 	spin.Spinner = spinner.Dot
 	opCtx, cancel := context.WithCancel(ctx)
-	m := Model{ctx: ctx, backend: backend, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: newWizard(), proxies: newProxiesState()}
+	m := Model{ctx: ctx, backend: backend, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: newWizard(), proxies: proxies.New()}
 	m.latencySpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 	if len(languages) > 0 {
 		m.languageOverride = languages[0]
@@ -158,10 +159,7 @@ func Run(ctx context.Context, backend Backend, languages ...string) error {
 		tea.WithEnvironment(theme.ColorEnvironment(os.Environ())), tea.WithoutSignalHandler()).Run()
 	cancel()
 	if m, ok := last.(Model); ok {
-		if session := m.proxies.latency.session; session != nil {
-			session.Close()
-			session.Wait()
-		}
+		m.proxies.WaitForTests()
 		if m.profileDialogs.editor.tempDir != "" {
 			fmt.Fprintln(os.Stderr, m.tr("profile_editor.recovery_file", layout.Clean(m.profileDialogs.editor.path)))
 		}
@@ -201,6 +199,6 @@ func querySSHSynchronizedOutput(env tea.EnvMsg) tea.Cmd {
 }
 
 func (m *Model) latencyTestsVisible() bool {
-	return m.proxyTestsRunning() || m.page == "overview" && !m.quitting &&
+	return m.page == "proxies" && !m.quitting && m.proxies.TestsRunning() || m.page == "overview" && !m.quitting &&
 		m.snapshotReady && !m.snapshotStale && overview.ProxyAvailable(m.snapshot) && m.overview.WebsiteTestsPending()
 }

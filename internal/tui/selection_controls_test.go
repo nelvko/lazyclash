@@ -115,7 +115,7 @@ func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 				s.Mode.Desired, s.Mode.Actual, s.Service.Active = "rule", tc.actual, tc.active
 				s.Mode.Error, s.APIError, s.ServiceError = tc.modeError, tc.apiError, tc.serviceError
 				overview := overviewFrame(m.navigationOptions()).Card("overview.card.dashboard.control.routingMode", 80)
-				proxy := m.proxyModeControl().Layout(80)
+				proxy := m.proxyFrame().ModeControl().Layout(80)
 				want := "*" + m.tr("dashboard.mode."+tc.selected)
 				for _, block := range []layout.Block{overview, proxy} {
 					if !strings.Contains(ansi.Strip(strings.Join(block.Lines, "\n")), want) {
@@ -129,7 +129,7 @@ func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 					}
 				}
 				if tc.name == "running" {
-					body, _ := m.proxiesBody(120)
+					body, _ := m.proxyFrame().Body(120)
 					for _, want := range []string{m.tr("dashboard.control.savedMode", m.tr("dashboard.mode.rule")), m.tr("dashboard.control.runningMode", m.tr("dashboard.mode.global"))} {
 						if !strings.Contains(ansi.Strip(body), want) {
 							t.Fatalf("mode mismatch omitted %q", want)
@@ -182,7 +182,7 @@ func TestBusyModeControlsKeepSelectionWithoutHitRegions(t *testing.T) {
 	}
 	m, _ := proxiesModel(t, 160, 40)
 	m.noColor, m.busy = true, true
-	block := m.proxyModeControl().Layout(80)
+	block := m.proxyFrame().ModeControl().Layout(80)
 	if len(block.Targets) != 0 || strings.Count(ansi.Strip(strings.Join(block.Lines, "\n")), "*") != 1 {
 		t.Fatal("busy proxy mode controls lost their saved selection or retained actionable targets")
 	}

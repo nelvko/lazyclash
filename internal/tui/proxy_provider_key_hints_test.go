@@ -6,7 +6,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func proxyProviderHintHasKey(hint, key string) bool {
@@ -22,40 +24,40 @@ func TestProxyHintsTrackSelectedNodesAndRunningGroup(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m, b := proxiesModel(t, 160, 40)
 		m.locale = i18n.New(language)
-		t.Cleanup(m.stopProxyTests)
+		t.Cleanup(m.proxies.StopTests)
 		m.focus = "node.0.0"
-		if strings.Contains(m.proxiesContextHelp(), "Enter") {
+		if strings.Contains(m.proxyFrame().Help(), "Enter") {
 			t.Fatal("already selected node advertised an activation")
 		}
 		if cmd := m.proxyActivate(m.focus); cmd != nil || b.selections != 0 {
 			t.Fatal("selected node should have no selection command")
 		}
 		m.focus = "node.0.1"
-		if !strings.Contains(m.proxiesContextHelp(), m.tr("navigation.proxies.action.selectNode")) {
+		if !strings.Contains(m.proxyFrame().Help(), m.tr("navigation.proxies.action.selectNode")) {
 			t.Fatal("unselected selector member lost its selection hint")
 		}
 		m.focus = "proxies.test.0"
-		if m.testProxyGroup() == nil || !m.proxyGroupTesting("PROXY") {
+		if commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() }) == nil || !m.proxyFrame().GroupTesting("PROXY") {
 			t.Fatal("group test did not start")
 		}
-		if !strings.Contains(m.proxiesContextHelp(), m.tr("navigation.proxies.action.cancelTest")) {
+		if !strings.Contains(m.proxyFrame().Help(), m.tr("navigation.proxies.action.cancelTest")) {
 			t.Fatal("same group did not advertise cancellation")
 		}
 		m.focus = "proxies.test.1"
-		if hint := m.proxiesContextHelp(); !strings.Contains(hint, m.tr("navigation.proxies.action.testGroup")) || strings.Contains(hint, m.tr("navigation.proxies.action.cancelTest")) {
+		if hint := m.proxyFrame().Help(); !strings.Contains(hint, m.tr("navigation.proxies.action.testGroup")) || strings.Contains(hint, m.tr("navigation.proxies.action.cancelTest")) {
 			t.Fatalf("different group advertised cancellation instead of testing: %s", hint)
 		}
-		m.testProxyGroup()
-		if !m.proxyGroupTesting("AUTO") || !m.proxyGroupTesting("PROXY") {
+		commandProxyFrame(&m, func(frame *proxies.Frame) tea.Cmd { return frame.TestGroup() })
+		if !m.proxyFrame().GroupTesting("AUTO") || !m.proxyFrame().GroupTesting("PROXY") {
 			t.Fatal("different group's test did not preserve both runs")
 		}
 		m.focus = "node.1.0"
-		if hint := m.proxiesContextHelp(); !strings.Contains(hint, m.tr("navigation.proxies.cancelTestKey")) ||
+		if hint := m.proxyFrame().Help(); !strings.Contains(hint, m.tr("navigation.proxies.cancelTestKey")) ||
 			proxyProviderHintHasKey(hint, "Enter") || proxyProviderHintHasKey(hint, "t") || proxyProviderHintHasKey(hint, "i") {
 			t.Fatalf("automatic node advertised an unavailable action or lost cancellation: %s", hint)
 		}
 		m.focus = "proxies.delay.1.0"
-		if strings.Contains(m.proxiesContextHelp(), "Enter") || m.proxyActivate(m.focus) != nil {
+		if strings.Contains(m.proxyFrame().Help(), "Enter") || m.proxyActivate(m.focus) != nil {
 			t.Fatal("in-flight node advertised or started a duplicate test")
 		}
 	}
@@ -63,24 +65,24 @@ func TestProxyHintsTrackSelectedNodesAndRunningGroup(t *testing.T) {
 
 func TestProxyHintsOmitUnavailableListActions(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	m.proxies.history = []proxyLocation{{group: "AUTO"}}
+	m.proxies.History = []proxies.Location{{Group: "AUTO"}}
 	m.focus = "node.0.0"
-	if hint := m.proxiesContextHelp(); strings.Contains(hint, "Enter") || proxyProviderHintHasKey(hint, "o") {
+	if hint := m.proxyFrame().Help(); strings.Contains(hint, "Enter") || proxyProviderHintHasKey(hint, "o") {
 		t.Fatal("cyclic group reference advertised an activation that is rejected")
 	}
-	m.proxies.history = nil
+	m.proxies.History = nil
 	m.focus = "group.7" // The empty group has nothing to test.
-	if hint := m.proxiesContextHelp(); proxyProviderHintHasKey(hint, "t") || proxyProviderHintHasKey(hint, "T") {
+	if hint := m.proxyFrame().Help(); proxyProviderHintHasKey(hint, "t") || proxyProviderHintHasKey(hint, "T") {
 		t.Fatal("empty group advertised a test")
 	}
-	m.proxies.search.SetValue("no-such-node")
+	m.proxies.Search.SetValue("no-such-node")
 	m.focus = "content"
-	if hint := m.proxiesContextHelp(); strings.Contains(hint, "Enter") || strings.Contains(hint, "↑↓") ||
+	if hint := m.proxyFrame().Help(); strings.Contains(hint, "Enter") || strings.Contains(hint, "↑↓") ||
 		proxyProviderHintHasKey(hint, "t") || proxyProviderHintHasKey(hint, "T") || proxyProviderHintHasKey(hint, "s") {
 		t.Fatalf("empty search advertised list actions: %s", hint)
 	}
 	m.snapshot.Mode.Actual = "direct"
-	if hint := m.proxiesContextHelp(); strings.Contains(hint, "Enter") || strings.Contains(hint, "/ ") {
+	if hint := m.proxyFrame().Help(); strings.Contains(hint, "Enter") || strings.Contains(hint, "/ ") {
 		t.Fatalf("Direct content advertised an unavailable action: %s", hint)
 	}
 }
@@ -106,11 +108,11 @@ func TestProxyHintsFollowGroupContextAndMemberType(t *testing.T) {
 			t.Run(language+"/"+tc.name, func(t *testing.T) {
 				setProxyTestGroup(&m, tc.group)
 				m.focus = tc.focus
-				m.proxies.history = nil
+				m.proxies.History = nil
 				if tc.parent != "" {
-					m.proxies.history = []proxyLocation{{group: tc.parent}}
+					m.proxies.History = []proxies.Location{{Group: tc.parent}}
 				}
-				hint := m.proxiesContextHelp()
+				hint := m.proxyFrame().Help()
 				if action := tc.action; action == "" {
 					if proxyProviderHintHasKey(hint, "Enter") {
 						t.Fatalf("unavailable Enter action in %q", hint)

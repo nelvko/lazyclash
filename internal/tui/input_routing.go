@@ -85,11 +85,10 @@ func (m *Model) forwardFormInput(msg tea.Msg, pasted bool) tea.Cmd {
 func (m *Model) forwardPageSearch(msg tea.Msg, pasted bool) tea.Cmd {
 	var cmd tea.Cmd
 	switch {
-	case m.proxies.editing:
-		m.proxies.search, cmd = m.proxies.search.Update(msg)
-		if pasted {
-			m.proxySearchChanged()
-		}
+	case m.proxies.Editing:
+		frame := m.proxyFrame()
+		cmd = frame.UpdateSearchInput(msg, pasted)
+		return tea.Batch(m.applyProxyFrame(frame), cmd)
 	case m.connections.editing:
 		m.connections.search, cmd = m.connections.search.Update(msg)
 		if pasted {

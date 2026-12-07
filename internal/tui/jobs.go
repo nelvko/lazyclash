@@ -9,6 +9,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
@@ -46,7 +47,7 @@ func (m *Model) snapshotCmd(id uint64, ctx context.Context, initial bool) tea.Cm
 func (m *Model) newJob(kind string, operations ...notificationOperation) context.Context {
 	if kind == "install" || kind == "ports-apply" || len(operations) > 0 &&
 		(strings.HasPrefix(operations[0].Key, "service.") || strings.HasPrefix(operations[0].Key, "mode.")) {
-		m.stopProxyTests()
+		m.proxies.StopTests()
 	}
 	m.rules.Stop()
 	m.stopProviders()
@@ -155,7 +156,7 @@ func (m *Model) cancelTask(quit bool) {
 	m.stopProviders()
 	m.rules.Stop()
 	if quit {
-		m.closeProxyTests()
+		m.proxies.CloseTests()
 		m.stopRuntime()
 	}
 	m.stopCoreStatus()
@@ -199,13 +200,13 @@ func (m *Model) acceptActionResult(v resultMsg) (tea.Cmd, bool) {
 	}
 	m.busy = false
 	m.job = ""
-	if m.proxies.pendingGroup != "" && !v.hasSnapshot {
+	if m.proxies.PendingGroup != "" && !v.hasSnapshot {
 		v.success = ""
 	}
 	if v.actionSucceeded && v.err == nil && v.hasSnapshot {
 		v.success, m.notification.warning = m.controlCompletion(v)
 	}
-	m.proxies.pendingGroup, m.proxies.pendingNode = "", ""
+	m.proxies.PendingGroup, m.proxies.PendingNode = "", ""
 	if v.hasSnapshot {
 		m.adoptSnapshot(v.snapshot)
 	}

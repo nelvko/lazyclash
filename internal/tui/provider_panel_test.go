@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
@@ -281,7 +282,7 @@ func TestProxyProviderSearchKeepsInputWhenUnderlyingGroupDisappears(t *testing.T
 	m.focus = "node.0.0"
 	m.layout()
 	m, _ = update(m, key("o"))
-	if m.proxies.activeGroup != "AUTO" || len(m.proxies.history) != 1 {
+	if m.proxies.ActiveGroup != "AUTO" || len(m.proxies.History) != 1 {
 		t.Fatal("fixture did not enter the nested group")
 	}
 	request := m.openProviders(providerProxies)
@@ -297,7 +298,7 @@ func TestProxyProviderSearchKeepsInputWhenUnderlyingGroupDisappears(t *testing.T
 	if !m.providers.open || !m.providers.editing || m.focus != "providers.search" || m.providers.search.Value() != "pr" {
 		t.Fatalf("background refresh interrupted the editor: focus=%s editing=%t query=%q", m.focus, m.providers.editing, m.providers.search.Value())
 	}
-	if m.proxies.activeGroup != "PROXY" || len(m.proxies.history) != 0 {
+	if m.proxies.ActiveGroup != "PROXY" || len(m.proxies.History) != 0 {
 		t.Fatal("the underlying proxy page did not return to the available parent")
 	}
 	m, _ = update(m, special(tea.KeyEscape))

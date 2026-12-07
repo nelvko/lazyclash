@@ -93,15 +93,11 @@ func (m *Model) overviewAction(id string) (bool, tea.Cmd) {
 
 func (m *Model) openOverviewProxies() {
 	index, _ := m.overviewFrame().RouteGroup()
-	if index < 0 || !m.proxiesReady() {
+	if index < 0 || !m.proxyFrame().Ready() {
 		m.navigate("proxies")
 		return
 	}
-	m.browsePage("proxies")
-	m.closeAllProxySearches()
-	// A link from Overview starts a fresh visit to this group.
-	m.proxies.history = nil
-	m.locateProxyGroup(index)
+	m.openProxyLink(index, false)
 }
 
 // If a fresh observation removes the focused action, keep focus in its card.

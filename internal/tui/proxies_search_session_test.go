@@ -2,13 +2,16 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func proxySearchScrolledReferenceModel(t *testing.T, width int) Model {
@@ -18,11 +21,11 @@ func proxySearchScrolledReferenceModel(t *testing.T, width int) Model {
 	m.snapshot.Groups[1].All = append([]string(nil), m.snapshot.Groups[0].All[:60]...)
 	m.snapshot.Groups[1].Now = m.snapshot.Groups[1].All[52]
 	m.focus = "node.0.0"
-	m.browseProxyReference("AUTO")
+	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.BrowseReference("AUTO") })
 	m.revealContentFocus()
 	m.layout()
-	if m.scroll <= 0 || len(m.proxies.history) == 0 || m.proxies.activeGroup != "AUTO" {
-		t.Fatalf("fixture did not enter a scrolled referenced group: scroll=%d active=%s history=%+v", m.scroll, m.proxies.activeGroup, m.proxies.history)
+	if m.scroll <= 0 || len(m.proxies.History) == 0 || m.proxies.ActiveGroup != "AUTO" {
+		t.Fatalf("fixture did not enter a scrolled referenced group: scroll=%d active=%s history=%+v", m.scroll, m.proxies.ActiveGroup, m.proxies.History)
 	}
 	return m
 }
@@ -33,38 +36,38 @@ func TestProxiesSearchEscapeRestoresOriginalBrowsingSession(t *testing.T) {
 			for _, exit := range []string{"editor", "results"} {
 				t.Run(fmt.Sprintf("%d/%s/%s", width, entry, exit), func(t *testing.T) {
 					m := proxySearchScrolledReferenceModel(t, width)
-					location := m.proxyLocation()
-					activeGroup := m.proxies.activeGroup
-					history := append([]proxyLocation(nil), m.proxies.history...)
+					location := m.proxyFrame().Location()
+					activeGroup := m.proxies.ActiveGroup
+					history := append([]proxies.Location(nil), m.proxies.History...)
 					for i := range history {
-						history[i].expanded = cloneProxyExpansion(history[i].expanded)
+						history[i].Expanded = maps.Clone(history[i].Expanded)
 					}
 					if entry == "click" {
 						m, _ = click(m, findTarget(t, m, "proxies.search-hint"))
 					} else {
 						m, _ = update(m, key("/"))
 					}
-					if !m.proxies.editing || m.focus != "proxies.search" {
+					if !m.proxies.Editing || m.focus != "proxies.search" {
 						t.Fatal("explicit search entry did not open its editor")
 					}
 					m, _ = update(m, tea.PasteMsg{Content: "节点 059"})
-					if m.proxies.activeGroup != activeGroup || !reflect.DeepEqual(m.proxies.history, history) ||
-						!reflect.DeepEqual(m.visibleProxyGroups(), []int{1}) || !hasAction(m.contentTargets(), "node.1.59") {
-						t.Fatalf("reference search left its group or omitted the matching member: active=%q groups=%v", m.proxies.activeGroup, m.visibleProxyGroups())
+					if m.proxies.ActiveGroup != activeGroup || !reflect.DeepEqual(m.proxies.History, history) ||
+						!reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{1}) || !hasAction(m.contentTargets(), "node.1.59") {
+						t.Fatalf("reference search left its group or omitted the matching member: active=%q groups=%v", m.proxies.ActiveGroup, m.proxyFrame().VisibleGroups())
 					}
 					if exit == "results" {
 						m, _ = update(m, special(tea.KeyEnter))
-						if m.proxies.editing || m.proxySearchQuery() == "" || m.focus != "node.1.59" {
+						if m.proxies.Editing || m.proxyFrame().Query() == "" || m.focus != "node.1.59" {
 							t.Fatal("Enter did not leave the filtered search results active")
 						}
 					}
 					m, _ = update(m, special(tea.KeyEscape))
-					if m.proxies.editing || m.proxies.searchReturn != nil || m.proxySearchQuery() != "" || hasAction(m.targets, "proxies.search") {
-						t.Fatalf("Escape did not end the complete search session: editing=%t query=%q", m.proxies.editing, m.proxySearchQuery())
+					if m.proxies.Editing || m.proxies.SearchReturn != nil || m.proxyFrame().Query() != "" || hasAction(m.targets, "proxies.search") {
+						t.Fatalf("Escape did not end the complete search session: editing=%t query=%q", m.proxies.Editing, m.proxyFrame().Query())
 					}
-					if !reflect.DeepEqual(m.proxyLocation(), location) || m.proxies.activeGroup != activeGroup ||
-						!reflect.DeepEqual(m.proxies.history, history) {
-						t.Fatalf("Escape changed the original browsing location: got=%+v active=%s history=%+v want=%+v active=%s history=%+v", m.proxyLocation(), m.proxies.activeGroup, m.proxies.history, location, activeGroup, history)
+					if !reflect.DeepEqual(m.proxyFrame().Location(), location) || m.proxies.ActiveGroup != activeGroup ||
+						!reflect.DeepEqual(m.proxies.History, history) {
+						t.Fatalf("Escape changed the original browsing location: got=%+v active=%s history=%+v want=%+v active=%s history=%+v", m.proxyFrame().Location(), m.proxies.ActiveGroup, m.proxies.History, location, activeGroup, history)
 					}
 				})
 			}
@@ -89,8 +92,8 @@ func TestProxiesSearchEnterFocusesFirstMatchingResult(t *testing.T) {
 			m, _ = update(m, key("/"))
 			m, _ = update(m, tea.PasteMsg{Content: test.query})
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.proxies.editing || m.focus != test.focus || backend.selections != 0 || m.busy {
-				t.Fatalf("Enter did not focus the first matching result without selecting: focus=%s want=%s editing=%t selections=%d", m.focus, test.focus, m.proxies.editing, backend.selections)
+			if m.proxies.Editing || m.focus != test.focus || backend.selections != 0 || m.busy {
+				t.Fatalf("Enter did not focus the first matching result without selecting: focus=%s want=%s editing=%t selections=%d", m.focus, test.focus, m.proxies.Editing, backend.selections)
 			}
 		})
 	}
@@ -98,7 +101,7 @@ func TestProxiesSearchEnterFocusesFirstMatchingResult(t *testing.T) {
 
 func TestProxiesSearchFromNarrowMembersKeepsScopeAcrossResize(t *testing.T) {
 	m, backend := proxiesModel(t, 80, 24)
-	if m.proxies.activeGroup != "PROXY" || m.proxyGroupExpanded("Japan") {
+	if m.proxies.ActiveGroup != "PROXY" || m.proxyFrame().ExpandedGroup("Japan") {
 		t.Fatal("fixture did not start inside another group's members")
 	}
 	m, _ = update(m, key("/"))
@@ -109,22 +112,22 @@ func TestProxiesSearchFromNarrowMembersKeepsScopeAcrossResize(t *testing.T) {
 		m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 		m, _ = update(m, tea.PasteMsg{Content: query})
 		if !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_members_match")) || hasAction(m.contentTargets(), "group.5") ||
-			len(m.proxyMembers(m.snapshot.Groups[0])) != 0 || m.proxies.activeGroup != "PROXY" {
-			t.Fatalf("group query %q searched outside its members: active=%q visible=%v", query, m.proxies.activeGroup, m.visibleProxyGroups())
+			len(m.proxyFrame().Members(m.snapshot.Groups[0])) != 0 || m.proxies.ActiveGroup != "PROXY" {
+			t.Fatalf("group query %q searched outside its members: active=%q visible=%v", query, m.proxies.ActiveGroup, m.proxyFrame().VisibleGroups())
 		}
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.PasteMsg{Content: "HK 02"})
 	for _, size := range []tea.WindowSizeMsg{{Width: 160, Height: 40}, {Width: 40, Height: 16}} {
 		m, _ = update(m, size)
-		if !m.proxies.editing || m.proxySearchQuery() != "hk 02" || m.proxies.activeGroup != "PROXY" ||
-			!reflect.DeepEqual(m.visibleProxyGroups(), []int{0}) || !hasAction(m.contentTargets(), "node.0.2") || hasAction(m.contentTargets(), "node.0.1") {
-			t.Fatalf("%dx%d widened group search or lost the matching member: active=%q visible=%v", size.Width, size.Height, m.proxies.activeGroup, m.visibleProxyGroups())
+		if !m.proxies.Editing || m.proxyFrame().Query() != "hk 02" || m.proxies.ActiveGroup != "PROXY" ||
+			!reflect.DeepEqual(m.proxyFrame().VisibleGroups(), []int{0}) || !hasAction(m.contentTargets(), "node.0.2") || hasAction(m.contentTargets(), "node.0.1") {
+			t.Fatalf("%dx%d widened group search or lost the matching member: active=%q visible=%v", size.Width, size.Height, m.proxies.ActiveGroup, m.proxyFrame().VisibleGroups())
 		}
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.focus != "node.0.2" || m.proxies.editing || backend.selections != 0 {
-		t.Fatalf("Enter should focus the matching member without selecting it: focus=%s editing=%t selections=%d", m.focus, m.proxies.editing, backend.selections)
+	if m.focus != "node.0.2" || m.proxies.Editing || backend.selections != 0 {
+		t.Fatalf("Enter should focus the matching member without selecting it: focus=%s editing=%t selections=%d", m.focus, m.proxies.Editing, backend.selections)
 	}
 }
 
@@ -132,17 +135,17 @@ func TestProxiesGroupSearchRestoresPriorDirectoryQuery(t *testing.T) {
 	m, backend := proxiesModel(t, 80, 24)
 	setProxyTestGroup(&m, "")
 	m.layout()
-	root := m.proxyLocation()
+	root := m.proxyFrame().Location()
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "HK 01"})
 	m, _ = update(m, special(tea.KeyEnter))
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.proxies.activeGroup != "PROXY" || m.proxySearchQuery() != "hk 01" || m.focus != "node.0.1" {
-		t.Fatalf("entering the search result lost the directory query: active=%q query=%q focus=%q", m.proxies.activeGroup, m.proxySearchQuery(), m.focus)
+	if m.proxies.ActiveGroup != "PROXY" || m.proxyFrame().Query() != "hk 01" || m.focus != "node.0.1" {
+		t.Fatalf("entering the search result lost the directory query: active=%q query=%q focus=%q", m.proxies.ActiveGroup, m.proxyFrame().Query(), m.focus)
 	}
-	filtered := m.proxyLocation()
+	filtered := m.proxyFrame().Location()
 	m, _ = update(m, key("/"))
-	if !m.proxies.editing || m.proxySearchQuery() != "" || m.proxies.activeGroup != "PROXY" {
+	if !m.proxies.Editing || m.proxyFrame().Query() != "" || m.proxies.ActiveGroup != "PROXY" {
 		t.Fatal("opening group search should start a fresh query in the current group")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "US 01"})
@@ -151,13 +154,13 @@ func TestProxiesGroupSearchRestoresPriorDirectoryQuery(t *testing.T) {
 		t.Fatalf("fresh group query was not applied to the current members: focus=%q", m.focus)
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.proxies.editing || m.proxySearchQuery() != "hk 01" || !reflect.DeepEqual(m.proxyLocation(), filtered) ||
+	if m.proxies.Editing || m.proxyFrame().Query() != "hk 01" || !reflect.DeepEqual(m.proxyFrame().Location(), filtered) ||
 		!hasAction(m.contentTargets(), "node.0.1") || hasAction(m.contentTargets(), "node.0.5") {
-		t.Fatalf("first Escape did not restore the prior filtered group: query=%q location=%+v", m.proxySearchQuery(), m.proxyLocation())
+		t.Fatalf("first Escape did not restore the prior filtered group: query=%q location=%+v", m.proxyFrame().Query(), m.proxyFrame().Location())
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.proxySearchVisible() || !reflect.DeepEqual(m.proxyLocation(), root) || backend.selections != 0 {
-		t.Fatalf("second Escape did not restore the directory: location=%+v want=%+v", m.proxyLocation(), root)
+	if m.proxyFrame().SearchVisible() || !reflect.DeepEqual(m.proxyFrame().Location(), root) || backend.selections != 0 {
+		t.Fatalf("second Escape did not restore the directory: location=%+v want=%+v", m.proxyFrame().Location(), root)
 	}
 }
 
@@ -169,7 +172,7 @@ func TestProxiesSearchWhileWideGroupIsExpandedStillSearchesDirectory(t *testing.
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "JP 02"})
 	if !hasAction(m.contentTargets(), "node.5.1") || hasAction(m.contentTargets(), "group.0") {
-		t.Fatalf("wide directory search did not find the match in another group: visible=%v", m.visibleProxyGroups())
+		t.Fatalf("wide directory search did not find the match in another group: visible=%v", m.proxyFrame().VisibleGroups())
 	}
 }
 
@@ -183,12 +186,12 @@ func TestProxiesSearchShortcutWorksWhileClosedSidebarOwnsFocus(t *testing.T) {
 		t.Fatal("fixture did not retain navigation ownership over a scrolled proxy view")
 	}
 	m, _ = update(m, key("/"))
-	if !m.proxies.editing || m.focus != "proxies.search" {
+	if !m.proxies.Editing || m.focus != "proxies.search" {
 		t.Fatal("slash did not open proxy search from the visible sidebar")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "unmatched search"})
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.focus != "nav.proxies" || m.scroll != scroll || m.proxies.editing {
+	if m.focus != "nav.proxies" || m.scroll != scroll || m.proxies.Editing {
 		t.Fatalf("Escape lost sidebar ownership or its original scroll: focus=%s scroll=%d want=%d", m.focus, m.scroll, scroll)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
@@ -202,7 +205,7 @@ func TestProxiesSearchShortcutDoesNotEscapeAnOpenNavigationDrawer(t *testing.T) 
 	m.sidebarOpen, m.focus = true, "menu"
 	m.layout()
 	m, _ = update(m, key("/"))
-	if m.proxies.editing || !m.sidebarOpen || m.focus != "menu" || hasAction(m.targets, "proxies.search-hint") {
+	if m.proxies.Editing || !m.sidebarOpen || m.focus != "menu" || hasAction(m.targets, "proxies.search-hint") {
 		t.Fatal("slash opened proxy search through the navigation drawer")
 	}
 }
@@ -234,7 +237,7 @@ func TestProxiesSearchClickMatchesPaintedFooterHint(t *testing.T) {
 						t.Fatalf("focus %s: click region does not match %q: %+v in %q", focus, label, hit, ansi.Strip(line))
 					}
 					editing, _ := click(m, hit)
-					if !editing.proxies.editing || editing.focus != "proxies.search" || !hasAction(editing.targets, "proxies.search") || hasAction(editing.targets, hit.ID) {
+					if !editing.proxies.Editing || editing.focus != "proxies.search" || !hasAction(editing.targets, "proxies.search") || hasAction(editing.targets, hit.ID) {
 						t.Fatal("clicking the footer did not replace its shortcut with a focused search")
 					}
 					editing, _ = update(editing, special(tea.KeyEscape))
@@ -256,11 +259,11 @@ func TestProxiesSearchShortcutWorksWithHiddenHints(t *testing.T) {
 		t.Fatal("hiding the footer retained its mouse shortcut")
 	}
 	m, _ = update(m, key("/"))
-	if !m.proxies.editing || !hasAction(m.targets, "proxies.search") {
+	if !m.proxies.Editing || !hasAction(m.targets, "proxies.search") {
 		t.Fatal("hiding hints disabled the slash shortcut")
 	}
 	m, _ = update(m, special(tea.KeyTab))
-	if m.proxies.editing || !hasAction(m.targets, "proxies.search") {
+	if m.proxies.Editing || !hasAction(m.targets, "proxies.search") {
 		t.Fatal("tabbing away from an empty editor unexpectedly closed the search session")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
@@ -306,13 +309,13 @@ func TestProxiesSearchShortcutRevealsFieldInShortScrollingBody(t *testing.T) {
 	if m.scroll == 0 || hasAction(m.contentTargets(), "proxies.search") {
 		t.Fatal("short-window fixture should be browsing scrolled members without a search field")
 	}
-	location := m.proxyLocation()
+	location := m.proxyFrame().Location()
 	m, _ = update(m, key("/"))
 	if !hasAction(m.targets, "proxies.search") || !hasAction(m.contentTargets(), "proxies.search") || m.View().Cursor == nil {
 		t.Fatal("slash did not reveal the editable field")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if !reflect.DeepEqual(m.proxyLocation(), location) || hasAction(m.targets, "proxies.search") {
+	if !reflect.DeepEqual(m.proxyFrame().Location(), location) || hasAction(m.targets, "proxies.search") {
 		t.Fatal("Escape did not restore the scrolled member list")
 	}
 }

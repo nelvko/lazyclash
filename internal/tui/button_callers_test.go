@@ -40,7 +40,10 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 				}},
 				{"profile-actions", "profiles.rename.1", "profiles.delete.1", func(m *Model) (string, []layout.Region) {
 					m.focus = "profiles.delete.1"
-					b := m.profileView().Buttons([]profilepage.Button{{"profiles.rename.1", m.tr("profiles.rename"), false}, {"profiles.delete.1", m.tr("profiles.delete"), false}}, 120, theme.Background)
+					b := m.profileView().Buttons([]profilepage.Button{
+						{ID: "profiles.rename.1", Label: m.tr("profiles.rename")},
+						{ID: "profiles.delete.1", Label: m.tr("profiles.delete")},
+					}, 120, theme.Background)
 					return strings.Join(b.Lines, "\n"), b.Targets
 				}},
 				{"profile-create", "profile-create.cancel", "profile-create.save", func(m *Model) (string, []layout.Region) {

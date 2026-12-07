@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,39 +12,40 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func TestProxiesSearchFiltersNamesAndTypesWithoutChangingExpansion(t *testing.T) {
 	m, backend := proxiesModel(t, 160, 40)
 	setProxyTestGroup(&m, "")
-	before := cloneProxyExpansion(m.proxies.expanded)
+	before := maps.Clone(m.proxies.Expanded)
 	m, _ = update(m, key("/"))
-	if !m.proxies.editing || m.focus != "proxies.search" || !hasAction(m.targets, "proxies.search") {
+	if !m.proxies.Editing || m.focus != "proxies.search" || !hasAction(m.targets, "proxies.search") {
 		t.Fatal("search shortcut did not focus the shared input")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "hk 02"})
-	if m.proxies.search.Value() != "hk 02" || !hasAction(m.contentTargets(), "node.0.2") ||
+	if m.proxies.Search.Value() != "hk 02" || !hasAction(m.contentTargets(), "node.0.2") ||
 		hasAction(m.contentTargets(), "node.0.1") || hasAction(m.contentTargets(), "node.0.0") {
-		t.Fatalf("case-insensitive search did not filter members: query=%q targets=%+v", m.proxies.search.Value(), m.contentTargets())
+		t.Fatalf("case-insensitive search did not filter members: query=%q targets=%+v", m.proxies.Search.Value(), m.contentTargets())
 	}
-	if !reflect.DeepEqual(before, m.proxies.expanded) || backend.selections != 0 {
+	if !reflect.DeepEqual(before, m.proxies.Expanded) || backend.selections != 0 {
 		t.Fatal("filtering changed saved expansion or selected a node")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.proxies.editing || !hasAction(m.targets, "proxies.search") {
+	if m.proxies.Editing || !hasAction(m.targets, "proxies.search") {
 		t.Fatal("nonempty search should remain visible after leaving editing")
 	}
 	m.proxyActivate("proxies.clear")
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.proxies.editing || m.proxySearchQuery() != "" || !reflect.DeepEqual(before, m.proxies.expanded) {
+	if m.proxies.Editing || m.proxyFrame().Query() != "" || !reflect.DeepEqual(before, m.proxies.Expanded) {
 		t.Fatal("clearing search did not restore the collapsed directory")
 	}
-	m.proxies.search.SetValue("selector")
-	if got := m.proxyMembers(m.snapshot.Groups[0]); len(got) != len(m.snapshot.Groups[0].All) {
+	m.proxies.Search.SetValue("selector")
+	if got := m.proxyFrame().Members(m.snapshot.Groups[0]); len(got) != len(m.snapshot.Groups[0].All) {
 		t.Fatalf("matching group type did not retain its members: %v", got)
 	}
-	m.proxies.search.SetValue("vless")
-	if got := m.proxyMembers(m.snapshot.Groups[0]); !reflect.DeepEqual(got, []int{3}) {
+	m.proxies.Search.SetValue("vless")
+	if got := m.proxyFrame().Members(m.snapshot.Groups[0]); !reflect.DeepEqual(got, []int{3}) {
 		t.Fatalf("protocol type filter returned unrelated members: %v", got)
 	}
 }
@@ -52,23 +54,23 @@ func TestProxiesSearchOwnsTypingAndShowsNoMatches(t *testing.T) {
 	m, backend := proxiesModel(t, 80, 24)
 	m, _ = update(m, key("/"))
 	m, _ = update(m, key("?"))
-	if m.proxySearchQuery() != "?" || m.tooltip.open != "" {
+	if m.proxyFrame().Query() != "?" || m.tooltip.open != "" {
 		t.Fatal("the search editor must own the typed question mark")
 	}
 	for _, value := range []string{"q", "1", "s", "t", "T", "i"} {
 		m, _ = update(m, key(value))
 	}
-	if m.page != "proxies" || m.quitting || m.menu.IsOpen() || m.wizard.open || m.proxyTestsRunning() || backend.selections != 0 {
+	if m.page != "proxies" || m.quitting || m.menu.IsOpen() || m.wizard.open || m.latencyTestsVisible() || backend.selections != 0 {
 		t.Fatal("search input leaked through to page or service shortcuts")
 	}
-	if m.proxies.search.Value() != "?q1stTi" || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_members_match")) {
-		t.Fatalf("search text or no-match state missing: query=%q screen=%s", m.proxies.search.Value(), ansi.Strip(m.screen))
+	if m.proxies.Search.Value() != "?q1stTi" || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_members_match")) {
+		t.Fatalf("search text or no-match state missing: query=%q screen=%s", m.proxies.Search.Value(), ansi.Strip(m.screen))
 	}
 	if cursor := m.inputCursor(); cursor == nil {
 		t.Fatal("visible search input lost its terminal cursor")
 	}
 	m.browsePage("rules")
-	if m.proxies.editing || m.proxies.search.Focused() {
+	if m.proxies.Editing || m.proxies.Search.Focused() {
 		t.Fatal("switching pages left the proxy search editor active")
 	}
 }
@@ -77,16 +79,16 @@ func TestProxiesSearchPreservesOriginalMemberIDsAndUnicode(t *testing.T) {
 	m, _ := proxiesModel(t, 80, 24)
 	m.snapshot.Groups[0].All = []string{"东京 01", "香港 02", "香港 03"}
 	m.snapshot.Groups[0].Now = "香港 03"
-	m.proxies.search.SetValue("香港")
-	if got := m.proxyMembers(m.snapshot.Groups[0]); !reflect.DeepEqual(got, []int{1, 2}) {
+	m.proxies.Search.SetValue("香港")
+	if got := m.proxyFrame().Members(m.snapshot.Groups[0]); !reflect.DeepEqual(got, []int{1, 2}) {
 		t.Fatalf("filtered member IDs were renumbered: %v", got)
 	}
-	m.focusProxyGroupMember(0)
+	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.FocusGroupMember(0) })
 	if m.focus != "node.0.2" {
 		t.Fatalf("entering filtered group did not find observed selection: %s", m.focus)
 	}
-	m.proxies.search.SetValue("东京")
-	m.focusProxyGroupMember(0)
+	m.proxies.Search.SetValue("东京")
+	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.FocusGroupMember(0) })
 	if m.focus != "node.0.0" {
 		t.Fatalf("hidden current selection did not fall back to a matching member: %s", m.focus)
 	}
@@ -113,7 +115,7 @@ func TestProxiesEnteringGroupRevealsCurrentNodeWithoutSelecting(t *testing.T) {
 				case "open":
 					m, _ = update(m, key("o"))
 				case "reference":
-					m.browseProxyReference(group.Name)
+					moveProxyFrame(&m, func(frame *proxies.Frame) { frame.BrowseReference(group.Name) })
 				}
 				m.layout()
 				if width == 160 && entry != "reference" {
@@ -140,7 +142,7 @@ func TestProxiesStickyGroupKeepsHeadingAndControlsWhileScrolling(t *testing.T) {
 				for i := range 80 {
 					group.All = append(group.All, fmt.Sprintf("member-%d-%02d", gi, i))
 				}
-				m.expandProxyGroup(group.Name)
+				moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup(group.Name) })
 			}
 			m.focus = "node.0.1"
 			setProxyTestProgress(&m, "PROXY", 3, 6, true, false)
@@ -217,12 +219,12 @@ func TestProxiesStickyGroupActionsUsePinnedPosition(t *testing.T) {
 	offset := m.scroll
 	m, _ = click(m, sort)
 	current := findTarget(t, m, sort.ID)
-	if m.menu.IsOpen() || m.proxySort("PROXY") != "name" || m.focus != sort.ID || m.scroll != offset ||
+	if m.menu.IsOpen() || m.proxyFrame().SortOrder("PROXY") != "name" || m.focus != sort.ID || m.scroll != offset ||
 		current.X != sort.X || current.Y != sort.Y || current.W != sort.W {
 		t.Fatalf("sorting changed the pinned position: button=%+v want=%+v offset=%d want=%d", current, sort, m.scroll, offset)
 	}
 	m, _ = click(m, findTarget(t, m, "group.0"))
-	if m.proxyGroupExpanded("PROXY") || hasAction(m.targets, "node.0.0") || !hasAction(m.targets, "group.0") {
+	if m.proxyFrame().ExpandedGroup("PROXY") || hasAction(m.targets, "node.0.0") || !hasAction(m.targets, "group.0") {
 		t.Fatal("clicking the pinned heading did not fold the group and restore its inline heading")
 	}
 }
@@ -247,7 +249,7 @@ func TestProxiesStickyGroupClampsAfterContentShrinks(t *testing.T) {
 		{Name: "second", Type: "Selector", All: []string{"two"}, Now: "two"},
 	}
 	setProxyTestGroup(&m, "first")
-	m.expandProxyGroup("second")
+	moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup("second") })
 	m.scroll = 100000
 	o := m.dashboardOptions()
 	m.populatePageBody(&o)
@@ -279,7 +281,7 @@ func TestProxiesNarrowMemberViewKeepsItsGroupTitle(t *testing.T) {
 			break
 		}
 	}
-	if groupTitleRow < 0 || m.proxies.activeGroup != "PROXY" || hasAction(m.targets, "group.1") {
+	if groupTitleRow < 0 || m.proxies.ActiveGroup != "PROXY" || hasAction(m.targets, "group.1") {
 		t.Fatal("narrow group page did not show its own title")
 	}
 	g := dashboardGeometry(m.dashboardOptions())
@@ -297,7 +299,7 @@ func TestProxiesFixedTargetsMatchSearchControls(t *testing.T) {
 		for _, query := range []string{"", "HK"} {
 			m, _ := proxiesModel(t, width, 24)
 			m.focusProxySearch()
-			m.proxies.search.SetValue(query)
+			m.proxies.Search.SetValue(query)
 			o := m.dashboardOptions()
 			m.populatePageBody(&o)
 			g := dashboardGeometry(o)

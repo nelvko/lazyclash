@@ -10,7 +10,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
@@ -76,8 +75,8 @@ func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
 
 			scroll, expanded := m.scroll, m.rules.Expanded
 			m, _ = click(m, link)
-			if m.page != "proxies" || m.proxies.activeGroup != name || m.focus != "node.1.1" || !hasAction(m.targets, "node.1.1") {
-				t.Fatalf("click did not reveal the exact group's observed member: page=%s group=%q focus=%s", m.page, m.proxies.activeGroup, m.focus)
+			if m.page != "proxies" || m.proxies.ActiveGroup != name || m.focus != "node.1.1" || !hasAction(m.targets, "node.1.1") {
+				t.Fatalf("click did not reveal the exact group's observed member: page=%s group=%q focus=%s", m.page, m.proxies.ActiveGroup, m.focus)
 			}
 			m, _ = update(m, key("5"))
 			if m.page != "rules" || m.focus != "rule.23" || m.scroll != scroll ||
@@ -85,7 +84,7 @@ func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
 				t.Fatalf("return lost the rule browsing position: page=%s focus=%s scroll=%d want=%d", m.page, m.focus, m.scroll, scroll)
 			}
 			m, _ = update(m, special(tea.KeyRight))
-			if m.page != "proxies" || m.proxies.activeGroup != name || m.focus != "node.1.1" || m.snapshot.Mode.Actual != test.mode {
+			if m.page != "proxies" || m.proxies.ActiveGroup != name || m.focus != "node.1.1" || m.snapshot.Mode.Actual != test.mode {
 				t.Fatalf("Right did not reopen the same group in %s mode", test.mode)
 			}
 		})
@@ -139,7 +138,7 @@ func TestRulesProxyLinkStartsANewReferencePath(t *testing.T) {
 		m.focus = "node.8.0" // GLOBAL -> PROXY
 		m.layout()
 		m, _ = update(m, key("o"))
-		if m.proxies.activeGroup != "PROXY" {
+		if m.proxies.ActiveGroup != "PROXY" {
 			t.Fatal("fixture did not enter the previous proxy group")
 		}
 
@@ -149,20 +148,20 @@ func TestRulesProxyLinkStartsANewReferencePath(t *testing.T) {
 		m.rules.Snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{{Index: 0, Type: "Match", Proxy: "YouTube"}}}
 		m.focus = "rule.0"
 		m, _ = update(m, special(tea.KeyRight))
-		if m.proxies.activeGroup != "YouTube" || m.focus != "node.3.0" || !hasAction(m.targets, "proxies.reference.3.0") {
+		if m.proxies.ActiveGroup != "YouTube" || m.focus != "node.3.0" || !hasAction(m.targets, "proxies.reference.3.0") {
 			t.Fatalf("width %d: rule link hid the valid YouTube -> PROXY reference (focus %s)", width, m.focus)
 		}
 		m, _ = update(m, key("o"))
-		if m.proxies.activeGroup != "PROXY" {
+		if m.proxies.ActiveGroup != "PROXY" {
 			t.Fatal("could not enter the referenced group")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if m.proxies.activeGroup != "YouTube" || m.focus != "node.3.0" {
+		if m.proxies.ActiveGroup != "YouTube" || m.focus != "node.3.0" {
 			t.Fatal("Escape did not restore the linked group")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		if len(m.proxies.history) != 0 || m.proxies.activeGroup != "GLOBAL" || m.focus != "node.8.0" || backend.selections != 0 {
-			t.Fatalf("width %d: did not restore the Global directory: group=%s focus=%s", width, m.proxies.activeGroup, m.focus)
+		if len(m.proxies.History) != 0 || m.proxies.ActiveGroup != "GLOBAL" || m.focus != "node.8.0" || backend.selections != 0 {
+			t.Fatalf("width %d: did not restore the Global directory: group=%s focus=%s", width, m.proxies.ActiveGroup, m.focus)
 		}
 	}
 }
@@ -176,10 +175,10 @@ func TestRulesProxyLinkReturnGroupDoesNotCountAsAnAncestor(t *testing.T) {
 	m.focus = "rule.0"
 	m, _ = update(m, special(tea.KeyRight))
 	m, _ = update(m, key("o")) // GLOBAL -> PROXY
-	if m.proxies.activeGroup != "PROXY" || len(m.proxies.history) != 2 {
+	if m.proxies.ActiveGroup != "PROXY" || len(m.proxies.History) != 2 {
 		t.Fatal("the saved directory blocked a valid reference")
 	}
-	if !m.proxyReferenceInPath("PROXY", "GLOBAL") {
+	if !m.proxyFrame().ReferenceInPath("PROXY", "GLOBAL") {
 		t.Fatal("the actual parent must still count as an ancestor")
 	}
 }

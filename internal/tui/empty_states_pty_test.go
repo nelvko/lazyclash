@@ -164,7 +164,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 	}
 	if c.page == "proxies" && c.state == "filtered" {
 		m.focusProxySearch()
-		m.proxies.search.SetValue("missing")
+		m.proxies.Search.SetValue("missing")
 		m.proxySearchKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	}
 	m.layout()

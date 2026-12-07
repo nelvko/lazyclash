@@ -1,4 +1,4 @@
-package tui
+package proxies
 
 import (
 	"strings"
@@ -6,34 +6,34 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
-func (m *Model) proxiesContextHelp() string {
+func (m *Frame) Help() string {
 	tr := m.tr
-	if m.focus == "proxies.profiles" {
-		return m.controlActionHelp(tr("proxies.open_profiles"))
+	if m.Focus == "proxies.profiles" {
+		return m.actionHelp(tr("proxies.open_profiles"))
 	}
-	if m.focus == "proxies.retry" && (!m.proxiesReady() || m.proxyMembersNeedRetry()) {
-		return m.controlActionHelp(tr("empty.retry"))
+	if m.Focus == "proxies.retry" && (!m.Ready() || m.MembersNeedRetry()) {
+		return m.actionHelp(tr("empty.retry"))
 	}
-	if m.coreListIdle() {
+	if m.CoreIdle {
 		return tr("navigation.hints.back")
 	}
-	if strings.HasPrefix(m.focus, "mode.") && m.proxyModeControl().Enabled(m.focus) {
+	if strings.HasPrefix(m.Focus, "mode.") && m.ModeControl().Enabled(m.Focus) {
 		return tr("navigation.overview.modeChoice")
 	}
-	if m.proxiesDirect() || !m.proxiesReady() {
+	if m.Direct() || !m.Ready() {
 		return tr("navigation.proxies.directBrowse")
 	}
-	if m.proxies.editing {
+	if m.Model.Editing {
 		return tr("navigation.proxies.searching")
 	}
 	backHint := tr("navigation.proxies.backKey")
-	if m.proxySearchVisible() {
+	if m.SearchVisible() {
 		backHint = tr("navigation.proxies.endSearchKey")
-	} else if len(m.proxies.history) == 0 && m.proxyEscapeClosesGroup() {
+	} else if len(m.Model.History) == 0 && m.escapeClosesGroup() {
 		backHint = tr("navigation.proxies.collapseKey")
 	}
 	control := ""
-	switch m.focus {
+	switch m.Focus {
 	case "proxies.back":
 		control = "back"
 	case "proxies.directory":
@@ -45,27 +45,27 @@ func (m *Model) proxiesContextHelp() string {
 	case "proxies.clear":
 		control = "clear"
 	}
-	_, group, node, ok := m.proxyAtFocus()
+	_, group, node, ok := m.AtFocus()
 	for prefix, action := range map[string]string{
-		"proxies.delay.": "testNode", "proxies.sort.": "sort", "proxies.test.": "testGroup", proxyLocatePrefix: "locate",
+		"proxies.delay.": "testNode", "proxies.sort.": "sort", "proxies.test.": "testGroup", LocatePrefix: "locate",
 	} {
-		if strings.HasPrefix(m.focus, prefix) {
+		if strings.HasPrefix(m.Focus, prefix) {
 			control = action
 		}
 	}
 	var testHints []string
-	nodeTest := ok && node != "" && m.proxyNodeHasTestAction(group.Name, node)
+	nodeTest := ok && node != "" && m.NodeHasTestAction(group.Name, node)
 	if nodeTest {
 		testHints = append(testHints, tr("navigation.proxies.testNodeKey"))
 	}
-	if ok && isProxyGroupFocus(m.focus) {
+	if ok && IsGroupFocus(m.Focus) {
 		switch {
-		case m.proxyGroupTesting(group.Name):
+		case m.GroupTesting(group.Name):
 			testHints = append(testHints, tr("navigation.proxies.cancelTestKey"))
 			if control == "testGroup" {
 				control = "cancelTest"
 			}
-		case m.proxyGroupHasTestAction(group):
+		case m.groupHasTestAction(group):
 			testHints = append(testHints, tr("navigation.proxies.testKey"))
 		case control == "testGroup":
 			control = ""
@@ -79,58 +79,58 @@ func (m *Model) proxiesContextHelp() string {
 		return strings.Join(append([]string{hint}, testHints...), " · ")
 	}
 	var hints []string
-	if ok && strings.HasPrefix(m.focus, "group.") && len(m.proxies.history) == 0 {
+	if ok && strings.HasPrefix(m.Focus, "group.") && len(m.Model.History) == 0 {
 		action := "expand"
-		if m.proxyGroupExpanded(group.Name) {
+		if m.ExpandedGroup(group.Name) {
 			action = "collapse"
-			if m.proxiesNarrow() {
+			if m.Narrow() {
 				action = "directory"
 			}
 		}
 		hints = append(hints, tr("navigation.proxies.action."+action))
-	} else if ok && node != "" && strings.HasPrefix(m.focus, "node.") {
-		_, reference := m.proxyReference(group.Name, node)
-		if proxyGroupSelectable(group) && group.Now != node {
+	} else if ok && node != "" && strings.HasPrefix(m.Focus, "node.") {
+		_, reference := m.Reference(group.Name, node)
+		if Selectable(group) && group.Now != node {
 			action := "selectNode"
 			if reference {
 				action = "select"
 			}
 			hints = append(hints, tr("navigation.proxies.action."+action))
 		}
-		if reference && m.canBrowseProxyReference(group.Name, node) {
+		if reference && m.canBrowseReference(group.Name, node) {
 			hints = append(hints, tr("navigation.proxies.openKey"))
 		}
 	}
-	if len(m.visibleProxyGroups()) == 0 {
+	if len(m.VisibleGroups()) == 0 {
 		return tr("navigation.proxies.emptyBrowse", backHint)
 	}
 	hints = append(hints, tr("navigation.proxies.listBrowse"))
-	if ok && isProxyGroupFocus(m.focus) && m.visibleCurrentProxyMember(group) >= 0 {
+	if ok && IsGroupFocus(m.Focus) && m.visibleCurrentMember(group) >= 0 {
 		hints = append(hints, tr("navigation.proxies.locateKey"))
 	}
-	if ok && node != "" && m.proxyGrid(dashboardBodyWidth(m.dashboardOptions())).columns > 1 && len(m.proxyMembers(group)) > 1 {
+	if ok && node != "" && m.Grid(m.BodyWidth).Columns > 1 && len(m.Members(group)) > 1 {
 		hints = append(hints, tr("navigation.proxies.columnsKey"))
 	}
 	hints = append(hints, testHints...)
-	if ok && m.proxySortable(group) {
+	if ok && m.Sortable(group) {
 		hints = append(hints, tr("navigation.proxies.sortKey"))
 	}
 	hints = append(hints, backHint)
 	return strings.Join(hints, " · ")
 }
 
-func (m *Model) proxyGroupHasTestAction(group controller.Group) bool {
-	if _, supported := m.backend.(proxyDelayBackend); !supported {
+func (m *Frame) groupHasTestAction(group controller.Group) bool {
+	if m.DelayBackend == nil {
 		return false
 	}
-	directory := m.proxies.latency.directory
+	directory := m.Model.Latency.Directory
 	return directory != nil && len(directory.Group(group.Name)) > 0
 }
 
-func (m *Model) proxyNodeHasTestAction(group, node string) bool {
-	if _, supported := m.backend.(proxyDelayBackend); !supported {
+func (m *Frame) NodeHasTestAction(group, node string) bool {
+	if m.DelayBackend == nil {
 		return false
 	}
-	target, ok := m.proxyDelayTarget(group, node)
-	return ok && m.proxies.latency.interactive[target.Key()] == 0 && m.proxyNodeTestState(group, node) != "testing"
+	target, ok := m.DelayTarget(group, node)
+	return ok && m.Model.Latency.Interactive[target.Key()] == 0 && m.NodeTestState(group, node) != "testing"
 }

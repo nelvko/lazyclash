@@ -85,15 +85,15 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%v/%s", language, size, state), func(t *testing.T) {
 					m, backend := proxiesModel(t, size[0], size[1])
 					m.locale = i18n.New(language)
-					m.proxies.activeGroup, m.proxies.history = "", nil
-					m.proxies.expanded = map[string]bool{}
+					m.proxies.ActiveGroup, m.proxies.History = "", nil
+					m.proxies.Expanded = map[string]bool{}
 					m.snapshot.Applied, m.snapshot.Profiles = "", nil
 					want := "proxies.no_groups"
 					switch state {
 					case "empty":
 						m.snapshot.Applied = "work"
 						m.snapshot.Groups = nil
-						m.proxies.search.SetValue("unmatched query")
+						m.proxies.Search.SetValue("unmatched query")
 					case "no profiles", "unselected":
 						m.snapshot.Profiles = []string{"default"}
 						m.snapshot.Groups = []controller.Group{{Name: "GLOBAL", Type: "Selector"}}
@@ -107,30 +107,30 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "global", "global"
 						want = "proxies.no_groups_for_mode"
 					case "no matches":
-						m.proxies.search.SetValue("unmatched query")
+						m.proxies.Search.SetValue("unmatched query")
 						want = "proxies.search_no_match"
 					case "uninstalled", "stopped":
 						m.snapshot.Installed = state == "stopped"
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
-						m.proxies.search.SetValue("unmatched query")
+						m.proxies.Search.SetValue("unmatched query")
 						want = "proxies.core_idle"
 					case "failed service":
 						m.snapshot.Service.Active, m.snapshot.Service.State = false, "failed"
 						want = "proxies.core_idle"
 					case "failed":
 						m.snapshot.APIError = "proxy read diagnostic"
-						m.proxies.search.SetValue("unmatched query")
+						m.proxies.Search.SetValue("unmatched query")
 						want = "empty.proxies.failed"
 					case "direct":
 						m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "direct", "direct"
 						want = "proxies.direct.description"
 					case "empty group":
 						m.snapshot.Groups = []controller.Group{{Name: "Empty", Type: "Selector"}}
-						m.proxies.activeGroup = "Empty"
+						m.proxies.ActiveGroup = "Empty"
 						want = "proxies.empty_group"
 					}
 					g := dashboardGeometry(m.dashboardOptions())
-					body, hits := m.proxiesBody(g.width)
+					body, hits := m.proxyFrame().Body(g.width)
 					plain := ansi.Strip(body)
 					if !strings.Contains(plain, m.tr(want)) {
 						t.Fatalf("wrong empty-state category: %s", plain)
@@ -148,7 +148,7 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 					if state != "empty group" {
 						assertRulesProxyEmptyCentered(t, strings.Split(body, "\n"), hits, g.width, g.height)
 					}
-					if state == "no matches" && m.proxies.search.Value() != "unmatched query" {
+					if state == "no matches" && m.proxies.Search.Value() != "unmatched query" {
 						t.Fatal("counting the unfiltered directory mutated the live search")
 					}
 					if backend.selections != 0 {
@@ -234,7 +234,7 @@ func TestProxyReadFailureRetryRecoversTheDirectory(t *testing.T) {
 				t.Fatal("retry remained available while reading")
 			}
 			m, _ = update(m, actionCmd(t, cmd)())
-			if m.page != "proxies" || !m.proxiesReady() || !hasAction(m.targets, "group.0") || backend.selections != 0 {
+			if m.page != "proxies" || !m.proxyFrame().Ready() || !hasAction(m.targets, "group.0") || backend.selections != 0 {
 				t.Fatal("retry did not restore the proxy directory in place")
 			}
 		})
@@ -291,7 +291,7 @@ func TestProxiesNoMatchesUsesInlineClearInNarrowDirectoryAndGroup(t *testing.T) 
 				m, _ = update(m, key("/"))
 				m, _ = update(m, tea.PasteMsg{Content: "unmatched query"})
 				g := dashboardGeometry(m.dashboardOptions())
-				body, hits := m.proxiesBody(g.width)
+				body, hits := m.proxyFrame().Body(g.width)
 				if hasAction(hits, "proxies.empty.clear") {
 					t.Fatalf("no-match %s presented a second clear action: %+v", view, hits)
 				}
@@ -310,12 +310,12 @@ func TestProxiesNoMatchesUsesInlineClearInNarrowDirectoryAndGroup(t *testing.T) 
 				m.layout()
 				assertSearchTabStop(t, m, "proxies.clear")
 				m, _ = update(m, special(tea.KeyTab))
-				if m.focus != "proxies.clear" || m.proxies.editing {
-					t.Fatalf("Tab from search should focus inline clear: focus=%q editing=%t", m.focus, m.proxies.editing)
+				if m.focus != "proxies.clear" || m.proxies.Editing {
+					t.Fatalf("Tab from search should focus inline clear: focus=%q editing=%t", m.focus, m.proxies.Editing)
 				}
-				group := m.proxies.activeGroup
+				group := m.proxies.ActiveGroup
 				m, _ = update(m, special(tea.KeyEnter))
-				if m.page != "proxies" || m.proxies.activeGroup != group || m.scroll != 0 || m.proxies.search.Value() != "" || m.focus != "proxies.search" || !m.proxies.editing || backend.selections != 0 {
+				if m.page != "proxies" || m.proxies.ActiveGroup != group || m.scroll != 0 || m.proxies.Search.Value() != "" || m.focus != "proxies.search" || !m.proxies.Editing || backend.selections != 0 {
 					t.Fatal("inline clear did not restore the editable search in place")
 				}
 				result := "group.0"

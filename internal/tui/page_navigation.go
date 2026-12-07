@@ -30,7 +30,7 @@ func (m *Model) rememberPageView() {
 	}
 	// Search results are temporary. Keep the underlying navigation position
 	// available when search is closed while the sidebar owns focus.
-	if m.page == "proxies" && m.proxies.searchReturn != nil {
+	if m.page == "proxies" && m.proxies.SearchReturn != nil {
 		return
 	}
 	if m.pageViews == nil {
@@ -44,9 +44,9 @@ func (m *Model) rememberPageView() {
 		if index, ok := profilepage.ActionIndex(m.focus, "profile.", len(profileview.IDs(m.snapshot.Profiles))); ok {
 			state.profile = profileview.IDs(m.snapshot.Profiles)[index]
 		}
-		if m.page == "proxies" && !m.proxiesDirect() {
-			identity := m.proxyFocusIdentity()
-			state.group, state.node = identity.group, identity.node
+		if m.page == "proxies" && !m.proxyFrame().Direct() {
+			identity := m.proxyFrame().FocusIdentity()
+			state.group, state.node = identity.Group, identity.Node
 		}
 	}
 	m.pageViews[m.page] = state
@@ -62,9 +62,9 @@ func (m *Model) browsePage(page string) {
 	m.providers.search.Blur()
 	m.sidebar.reveal = true
 	if page != m.page {
-		m.stopProxyTests()
+		m.proxies.StopTests()
 		if m.page == "proxies" {
-			m.closeAllProxySearches()
+			m.closeProxySearches()
 		}
 		m.rememberPageView()
 		m.blurInlineInput()
@@ -131,7 +131,7 @@ func (m *Model) contentTargets() []layout.Region {
 	case "profiles":
 		return m.profileView().Targets(width)
 	case "proxies":
-		return m.proxyTargets(width, false)
+		return m.proxyFrame().Targets(width, false)
 	default:
 		_, targets := m.pageBody(width)
 		return targets
@@ -147,7 +147,7 @@ func (m *Model) fixedContentTargets() []layout.Region {
 	var b layout.Block
 	switch m.page {
 	case "proxies":
-		b = m.proxiesFixedToolbar(o)
+		b = m.proxyFrameFor(o).FixedToolbar()
 	case "rules":
 		b = m.ruleFrame(g.width, g.height, o.BodyTopRows).Toolbar(g.width, o.BodyTopRows)
 	case "connections":
@@ -172,32 +172,7 @@ func (m *Model) restoredContentFocus(state pageViewState) string {
 		return ""
 	}
 	if state.group != "" {
-		if m.proxiesDirect() {
-			return ""
-		}
-		for gi, group := range m.snapshot.Groups {
-			if group.Name != state.group {
-				continue
-			}
-			if state.node == "" {
-				if prefix := proxyGroupActionPrefix(state.focus); prefix != "" {
-					return prefix + strconv.Itoa(gi)
-				}
-				return fmt.Sprintf("group.%d", gi)
-			}
-			for ni, node := range group.All {
-				if node == state.node {
-					if strings.HasPrefix(state.focus, "proxies.delay.") {
-						if _, supported := m.backend.(proxyDelayBackend); supported && m.proxyTestable(group.Name, node) && m.proxiesReady() && !m.busy && !m.quitting {
-							return fmt.Sprintf("proxies.delay.%d.%d", gi, ni)
-						}
-					}
-					return fmt.Sprintf("node.%d.%d", gi, ni)
-				}
-			}
-			return fmt.Sprintf("group.%d", gi)
-		}
-		return ""
+		return m.proxyFrame().RestoreFocus(state.proxyBookmark())
 	}
 	return state.focus
 }
@@ -376,7 +351,7 @@ func (m *Model) segmentNavigation(key string) bool {
 	case m.page == "overview" && (strings.HasPrefix(m.focus, "mode.") || m.focus == overview.ReapplyModeID):
 		control, _ = m.overviewFrame().ModeControl()
 	case m.page == "proxies" && strings.HasPrefix(m.focus, "mode."):
-		control = m.proxyModeControl()
+		control = m.proxyFrame().ModeControl()
 	case m.page == "connections" && (m.focus == "conn.active" || m.focus == "conn.closed"):
 		control = m.connectionViewControl()
 	default:
@@ -555,7 +530,7 @@ func (m *Model) requestQuit() tea.Cmd {
 	m.dismissMenu()
 	m.overview.Stop()
 	m.stopProviders()
-	m.closeProxyTests()
+	m.proxies.CloseTests()
 	m.stopRuntime()
 	m.rules.Stop()
 	m.stopCoreStatus()
@@ -586,7 +561,7 @@ func (m *Model) repairPageFocus() {
 		}
 		switch {
 		case m.page == "proxies" && listTarget(m.focus):
-			valid = m.proxyListFocusValid()
+			valid = m.proxyFrame().ListFocusValid()
 		case m.page == "rules":
 			valid = valid || m.rulesView().FocusValid()
 		default:
@@ -701,8 +676,7 @@ func (m *Model) blurPageEditors() {
 	m.profilesUI.Blur()
 	m.connections.editing = false
 	m.connections.search.Blur()
-	m.proxies.editing = false
-	m.proxies.search.Blur()
+	m.proxies.BlurSearch()
 	m.rules.Blur()
 	m.logs.Blur()
 }

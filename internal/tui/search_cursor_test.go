@@ -205,7 +205,7 @@ func TestProxySearchCursorAndClearAcrossResize(t *testing.T) {
 			}
 			field := findTarget(t, m, "proxies.search")
 			m, _ = click(m, findTarget(t, m, "proxies.clear"))
-			if m.proxies.search.Value() != "" || !m.proxies.search.Focused() || !m.proxies.editing || m.focus != "proxies.search" || hasAction(m.targets, "proxies.clear") || m.View().Cursor == nil {
+			if m.proxies.Search.Value() != "" || !m.proxies.Search.Focused() || !m.proxies.Editing || m.focus != "proxies.search" || hasAction(m.targets, "proxies.clear") || m.View().Cursor == nil {
 				t.Fatal("clear action lost the editable input or retained its query")
 			}
 			if got := findTarget(t, m, "proxies.search"); got != field {

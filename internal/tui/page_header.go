@@ -8,6 +8,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -73,10 +74,11 @@ func (m *Model) pageHeader() pageHeader {
 			h.actions = []headerAction{{"network.returnOverview", tr("dashboard.website.back"), "‹", !m.quitting}}
 		}
 	case "proxies":
-		if m.width >= proxyModeHeaderMinWidth {
-			h.modes = m.proxyModeControl()
+		frame := m.proxyFrame()
+		if m.width >= proxies.ModeHeaderMinWidth {
+			h.modes = frame.ModeControl()
 		}
-		if m.proxiesReady() && !m.proxiesDirect() && !m.proxiesNarrow() && m.proxyMemberGroup() == "" && m.hasExpandedProxyGroups() {
+		if frame.CanCollapseAll() {
 			h.titleAction = headerAction{id: "proxies.collapse_all", label: tr("proxies.collapse_all"), enabled: !m.quitting}
 		}
 		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providerProxies)})

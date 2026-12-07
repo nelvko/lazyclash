@@ -82,7 +82,7 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 	}
 	switch m.page {
 	case "proxies":
-		return m.proxies.search, "proxies.search", m.proxies.editing && m.focus == "proxies.search"
+		return m.proxies.Search, "proxies.search", m.proxies.Editing && m.focus == "proxies.search"
 	case "profiles":
 		return m.profilesUI.URL, "profiles.url", m.profilesUI.Editing && m.focus == "profiles.url"
 	case "connections":

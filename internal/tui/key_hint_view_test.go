@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	proxies "github.com/nelvko/lazyclash/internal/tui/pages/proxies"
 )
 
 func TestKeyHintsKeepToggleVisibleOnEveryPage(t *testing.T) {
@@ -155,7 +156,7 @@ func TestProxiesHintsDescribeFocusedAction(t *testing.T) {
 		if !strings.HasPrefix(m.contextHelp(), m.tr("navigation.proxies.action.cancelTest")) {
 			t.Fatal("running group test did not advertise cancellation")
 		}
-		m.proxies.editing = true
+		m.proxies.Editing = true
 		if m.contextHelp() != m.tr("navigation.proxies.searching") {
 			t.Fatal("search editing retained node selection hints")
 		}
@@ -171,9 +172,9 @@ func TestProxiesFooterShowsAvailableTestShortcuts(t *testing.T) {
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
-			defer func() { m.stopProxyTests() }()
+			defer func() { m.proxies.StopTests() }()
 			m.locale = i18n.New(tc.language)
-			m.expandProxyGroup("AUTO")
+			moveProxyFrame(&m, func(frame *proxies.Frame) { frame.ExpandGroup("AUTO") })
 			check := func(node, group, cancel bool) {
 				t.Helper()
 				m.layout()

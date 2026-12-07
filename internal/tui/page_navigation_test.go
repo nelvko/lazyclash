@@ -452,8 +452,8 @@ func TestPageNavigationRestoresProfilesAndNodesByIdentity(t *testing.T) {
 		m.browsePage("overview")
 		m.snapshot.Groups = []controller.Group{{Name: "B", Type: "Selector", All: []string{"b2", "b1"}}, {Name: "A", Type: "Selector", All: []string{"a1"}}}
 		m.navigate("proxies")
-		if m.focus != "node.0.0" || m.proxies.activeGroup != "B" {
-			t.Fatalf("restored a different proxy after reordering: focus=%s group=%s", m.focus, m.proxies.activeGroup)
+		if m.focus != "node.0.0" || m.proxies.ActiveGroup != "B" {
+			t.Fatalf("restored a different proxy after reordering: focus=%s group=%s", m.focus, m.proxies.ActiveGroup)
 		}
 	})
 }

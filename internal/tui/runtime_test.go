@@ -53,8 +53,8 @@ func TestFirstRuntimeHeartbeatPreservesObservedVersionAndProxyFocus(t *testing.T
 		}
 		event := app.RuntimeEvent{Source: source, Instance: 1, Snapshot: sample}
 		m, _ = update(m, runtimeResultMsg{generation: m.runtime.generation, events: []app.RuntimeEvent{event}})
-		if !m.proxyGroupExpanded("PROXY") || m.focus != wantFocus || !m.proxyListFocusValid() {
-			t.Fatalf("%s disrupted browsing: expanded=%v focus=%q, want %q", source, m.proxyGroupExpanded("PROXY"), m.focus, wantFocus)
+		if !m.proxyFrame().ExpandedGroup("PROXY") || m.focus != wantFocus || !m.proxyFrame().ListFocusValid() {
+			t.Fatalf("%s disrupted browsing: expanded=%v focus=%q, want %q", source, m.proxyFrame().ExpandedGroup("PROXY"), m.focus, wantFocus)
 		}
 		if m.snapshot.RunningVersion != wantVersion || m.runtime.snapshot.RunningVersion != wantVersion {
 			t.Fatalf("%s lost version %q: snapshot=%q stream=%q", source, wantVersion, m.snapshot.RunningVersion, m.runtime.snapshot.RunningVersion)
@@ -95,7 +95,7 @@ func TestRuntimeBatchDiscardsProxyExpansionWhenPIDIsReused(t *testing.T) {
 	m.snapshot.Service.StartTimestampMonotonic = 12345
 	m.syncProxies()
 	m, _ = update(m, key("o"))
-	if !m.proxyGroupExpanded("PROXY") {
+	if !m.proxyFrame().ExpandedGroup("PROXY") {
 		t.Fatal("expected expanded members before the restart")
 	}
 	next := app.RuntimeSnapshot{State: "ready", Service: m.snapshot.Service}
@@ -104,7 +104,7 @@ func TestRuntimeBatchDiscardsProxyExpansionWhenPIDIsReused(t *testing.T) {
 	next.RunningVersion = m.snapshot.RunningVersion
 	events = append(events, app.RuntimeEvent{Source: app.RuntimeVersion, Instance: 1, Snapshot: next})
 	m, _ = update(m, runtimeResultMsg{generation: m.runtime.generation, events: events})
-	if m.proxyGroupExpanded("PROXY") {
+	if m.proxyFrame().ExpandedGroup("PROXY") {
 		t.Fatal("new process with the same PID and version inherited an expanded group")
 	}
 }
