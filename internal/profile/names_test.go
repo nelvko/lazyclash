@@ -57,7 +57,7 @@ func TestResolveNameUsesProviderPrecedenceAndURLFallbacks(t *testing.T) {
 }
 
 func TestProviderNameWithoutValidHeaderDoesNotResetToURL(t *testing.T) {
-	for _, headers := range []http.Header{nil, {"Spec-Title": {"base64:invalid!"}}, {"Content-Disposition": {`attachment; filename*=UTF-8''bad%ZZ`}}, {"Spec-Title": {"\x00\u202e"}}} {
+	for _, headers := range []http.Header{nil, {"Profile-Title": {"base64:invalid!"}}, {"Content-Disposition": {`attachment; filename*=UTF-8''bad%ZZ`}}, {"Profile-Title": {"\x00\u202e"}}} {
 		if got := ProviderName(headers); got != "" {
 			t.Fatalf("optional invalid header became a name: %q", got)
 		}
@@ -81,7 +81,7 @@ func TestResolveNameUsesLiteralLocalBasename(t *testing.T) {
 		})
 	}
 	address := filepath.Join(t.TempDir(), "配置#1?.yaml")
-	headers := http.Header{"Spec-Title": {"Provider name"}}
+	headers := http.Header{"Profile-Title": {"Provider name"}}
 	for _, tc := range []struct{ explicit, want, source string }{
 		{explicit: "", want: "Provider name", source: NameProvider},
 		{explicit: "Custom name", want: "Custom name", source: NameCustom},
