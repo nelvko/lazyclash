@@ -109,10 +109,21 @@ func (t Lifecycle) recordReady(ctx context.Context, invocation string) (bool, er
 	if err != nil || !t.owns(c, invocation) {
 		return false, errors.Join(err, fmt.Errorf("TUN ownership changed while starting"))
 	}
+	c.Rules4, err = t.rules(ctx, "-4", c.Resources)
+	if err != nil {
+		return false, err
+	}
+	c.Routes4, err = t.routes(ctx, "-4", c.Resources)
+	if err != nil {
+		return false, err
+	}
+	// Read the addresses after observing IPv4 routing. Mihomo configures
+	// the interface addresses before installing its routes and rules.
 	links, err := t.links(ctx)
 	if err != nil {
 		return false, err
 	}
+	var present, hasIPv6 bool
 	for _, link := range links {
 		if link.Name == c.Resources.Device {
 			if link.Info.Kind != "tun" {
@@ -126,26 +137,21 @@ func (t Lifecycle) recordReady(ctx context.Context, invocation string) (bool, er
 				return false, err
 			}
 			c.IfIndex, c.Alias = link.Index, alias
+			present, hasIPv6 = true, link.hasGlobalIPv6()
+			break
 		}
-	}
-	c.Rules4, err = t.rules(ctx, "-4", c.Resources)
-	if err != nil {
-		return false, err
 	}
 	c.Rules6, err = t.rules(ctx, "-6", c.Resources)
 	if err != nil {
 		return false, err
 	}
-	routes4, err := t.routes(ctx, "-4", c.Resources)
+	c.Routes6, err = t.routes(ctx, "-6", c.Resources)
 	if err != nil {
 		return false, err
 	}
-	routes6, err := t.routes(ctx, "-6", c.Resources)
-	if err != nil {
-		return false, err
-	}
-	c.Routes4, c.Routes6 = routes4, routes6
-	c.Ready = c.IfIndex != 0 && len(c.Rules4) > 0 && len(c.Rules6) > 0 && len(routes4) > 0 && len(routes6) > 0
+	ipv4Ready := len(c.Rules4) > 0 && len(c.Routes4) > 0
+	ipv6Ready := len(c.Rules6) > 0 && len(c.Routes6) > 0
+	c.Ready = present && ipv4Ready && (!hasIPv6 || ipv6Ready)
 	return c.Ready, t.save(c, old)
 }
 

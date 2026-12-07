@@ -371,6 +371,8 @@ def main():
     for server in (fixture, dns):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     address = json.loads(run(["/usr/sbin/ip", "-j", "-4", "addr", "show", "dev", "eth0"]).stdout)[0]["addr_info"][0]["local"]
+    ipv6_links = json.loads(run(["/usr/sbin/ip", "-j", "-6", "addr", "show", "scope", "global"]).stdout)
+    has_ipv6 = any(link.get("addr_info") for link in ipv6_links)
     failure = None
     try:
         environment.suspend()
@@ -472,11 +474,18 @@ def main():
         assert uid != 0 and caps == (1 << 12) | (1 << 13), (uid, caps)
         conflict = other.use_case("tun", "on", "--scope", "host", "--confirm-host", success=False)
         assert root.name.encode() in conflict.stderr
-        connection = http.client.HTTPConnection("203.0.113.77", 80, timeout=10)
-        connection.request("GET", "/through-tun")
-        assert connection.getresponse().read() == b"lazyclash-scope-fixture\n"
-        connection.close()
-        assert "203.0.113.77:80" in fixture.connects
+        destinations = [("203.0.113.77", "203.0.113.77:80")]
+        if has_ipv6:
+            destinations.append(("2001:db8::77", "[2001:db8::77]:80"))
+        for host, authority in destinations:
+            connection = http.client.HTTPConnection(host, 80, timeout=10)
+            try:
+                connection.request("GET", "/through-tun")
+                assert connection.getresponse().read() == b"lazyclash-scope-fixture\n"
+                assert authority in fixture.connects
+            finally:
+                connection.close()
+        print("Host TUN HTTP traffic verified over " + ("IPv4 and IPv6" if has_ipv6 else "IPv4"), flush=True)
         question = b"\x09scope-tun\x07invalid\x00\x00\x01\x00\x01"
         packet = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00" + question
         with socket.socket(type=socket.SOCK_DGRAM) as client:
@@ -485,7 +494,7 @@ def main():
             response, _ = client.recvfrom(4096)
         assert response[:2] == packet[:2] and socket.inet_aton("203.0.113.77") in response
         assert dns.queries > 0
-        print("Host TUN HTTP traffic and DNS hijack traverse controlled local fixtures; competing root instance refused", flush=True)
+        print("Host TUN DNS hijack reached the local fixture; competing root instance refused", flush=True)
         # A changed profile must retain TUN and its owned capabilities.
         root.use_case("profile", "apply", profile_id)
         reapplied = root.status()

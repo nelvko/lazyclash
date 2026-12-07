@@ -22,7 +22,7 @@ type tunNetwork struct {
 }
 
 func (n *tunNetwork) run(_ context.Context, args ...string) ([]byte, error) {
-	if slices.Equal(args, []string{"-j", "-d", "link", "show"}) {
+	if slices.Equal(args, []string{"-j", "-d", "address", "show"}) {
 		return json.Marshal(n.links)
 	}
 	if len(args) >= 4 && args[0] == "-j" && args[2] == "rule" {
@@ -73,12 +73,60 @@ func tunFixture(t *testing.T) (Lifecycle, *tunNetwork, mihomo.TUNResources) {
 }
 
 func populateTUN(n *tunNetwork, r mihomo.TUNResources) {
-	link := tunLink{Index: 12, Name: r.Device}
+	link := tunLink{
+		Index: 12, Name: r.Device,
+		Addresses: []linkAddress{{Family: "inet6", Scope: "global"}},
+	}
 	link.Info.Kind = "tun"
 	n.links = []tunLink{link}
 	for _, family := range []string{"-4", "-6"} {
 		n.rules[family] = []map[string]any{{"priority": r.Rule, "table": r.Table}}
 		n.routes[family] = []map[string]any{{"dst": "default", "dev": r.Device, "table": r.Table}}
+	}
+}
+
+func TestIPv4OnlyTUNBecomesReadyAndCleansUp(t *testing.T) {
+	l, n, r := tunFixture(t)
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	populateTUN(n, r)
+	n.links[0].Addresses = []linkAddress{{Family: "inet6", Scope: "link"}}
+	n.rules["-6"] = []map[string]any{{"priority": r.Rule, "src": "all", "action": "unreachable"}}
+	delete(n.routes, "-6")
+	if ready, err := l.recordReady(t.Context(), l.invocation); err != nil || !ready {
+		t.Fatalf("IPv4-only TUN ready = %v, err = %v", ready, err)
+	}
+	if err := l.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.links)+len(n.rules["-4"])+len(n.rules["-6"])+len(n.routes["-4"]) != 0 {
+		t.Fatal("IPv4-only TUN left network resources")
+	}
+	if _, _, err := l.claim(); !os.IsNotExist(err) {
+		t.Fatalf("claim remains: %v", err)
+	}
+}
+
+func TestDualStackTUNWaitsForIPv6Policy(t *testing.T) {
+	l, n, r := tunFixture(t)
+	if err := l.Prepare(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	populateTUN(n, r)
+	routes, rules := n.routes["-6"], n.rules["-6"]
+	delete(n.routes, "-6")
+	if ready, err := l.recordReady(t.Context(), l.invocation); err != nil || ready {
+		t.Fatalf("TUN without IPv6 routes ready = %v, err = %v", ready, err)
+	}
+	n.routes["-6"] = routes
+	delete(n.rules, "-6")
+	if ready, err := l.recordReady(t.Context(), l.invocation); err != nil || ready {
+		t.Fatalf("TUN without IPv6 rules ready = %v, err = %v", ready, err)
+	}
+	n.rules["-6"] = rules
+	if err := l.Ready(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -192,10 +240,11 @@ func TestTUNFailedStartupAndDisabledPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.rules["-4"] = []map[string]any{{"priority": r.Rule, "src": "all", "dst": "198.18.0.0", "dstlen": 30, "table": r.Table}}
+	n.rules["-6"] = []map[string]any{{"priority": r.Rule, "src": "all", "action": "unreachable"}}
 	if err := l.Cleanup(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(n.rules["-4"]) != 0 {
+	if len(n.rules["-4"])+len(n.rules["-6"]) != 0 {
 		t.Fatal("partial startup rules remain")
 	}
 	l.Enabled = false

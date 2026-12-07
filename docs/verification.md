@@ -74,6 +74,8 @@ python3 scripts/theme-pty.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO
 
 用户与 root 实例并存、主机 TUN 及故障恢复使用发行包验收。在宿主执行 `make package VERSION=dev`，解压与 VM 架构匹配的归档。传入宿主上解压出的 lazyclash 和 VM 内已有的 Mihomo，两者均使用绝对路径。此场景需要 VM 内的免密码 sudo 和空闲的测试资源。
 
+主机 TUN 用例检查 IPv4 HTTP 转发、DNS 劫持和停止后的资源清理。VM 有全局 IPv6 地址时，也验证 IPv6 HTTP 流量经过 TUN。验证 IPv4-only 启动时，使用没有全局 IPv6 地址的专用 VM。
+
 ```sh
 ./scripts/service-scopes-e2e.sh "$VM" /absolute/packaged/lazyclash /absolute/vm/mihomo
 ```

@@ -20,6 +20,18 @@ type tunLink struct {
 	Info  struct {
 		Kind string `json:"info_kind"`
 	} `json:"linkinfo"`
+	Addresses []linkAddress `json:"addr_info"`
+}
+
+type linkAddress struct {
+	Family string `json:"family"`
+	Scope  string `json:"scope"`
+}
+
+func (l tunLink) hasGlobalIPv6() bool {
+	return slices.ContainsFunc(l.Addresses, func(address linkAddress) bool {
+		return address.Family == "inet6" && address.Scope == "global"
+	})
 }
 
 func (t Lifecycle) command(ctx context.Context, args ...string) ([]byte, error) {
@@ -40,7 +52,7 @@ func (t Lifecycle) command(ctx context.Context, args ...string) ([]byte, error) 
 }
 
 func (t Lifecycle) links(ctx context.Context) ([]tunLink, error) {
-	raw, err := t.command(ctx, "-j", "-d", "link", "show")
+	raw, err := t.command(ctx, "-j", "-d", "address", "show")
 	if err != nil {
 		return nil, err
 	}
@@ -103,6 +115,8 @@ func startupRulesOwned(rules []json.RawMessage, family string, r mihomo.TUNResou
 		add(2, map[string]any{"iif": "lo", "src": "0.0.0.0", "table": r.Table})
 		add(2, map[string]any{"iif": "lo", "src": "198.18.0.0", "srclen": 30, "table": r.Table})
 	} else {
+		// With IPv4 only, strict-route blocks IPv6 at the first priority.
+		add(0, map[string]any{"action": "unreachable"})
 		add(0, map[string]any{"not": true, "dport": 53, "table": 254, "suppress_prefixlen": 0})
 		add(0, map[string]any{"iif": r.Device, "goto": r.Rule + 10})
 		add(0, map[string]any{"iif": "lo", "src": "::", "srclen": 1, "goto": r.Rule + 10})

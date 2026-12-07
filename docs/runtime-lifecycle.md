@@ -43,6 +43,8 @@ systemd unit 使用 `Restart=on-failure`、两秒重试、60 秒内最多五次�
 
 system unit 的 `ExecStartPre`、`ExecStartPost`、`ExecStopPost` 调用受保护 `installation/lazyclash` 的有限内部命令，分别检查/登记 TUN 管理权、等待并记录就绪、清理本次资源。直接 systemctl、自动重启和开机启动也经过这些钩子。同一 namespace 的其他管理者、已有 TUN 设备或保留路由区间阻止启动；不会自动抢占。明确停止原实例并确认清理后，再为目标实例开启；自启动也须相应明确调整。
 
+TUN 就绪始终要求 IPv4 策略规则和路由。Mihomo 为 TUN 网卡分配全局 IPv6 地址时，IPv6 策略规则和路由也须就绪。
+
 退出钩子覆盖正常 Stop、异常退出和部分启动失败，只清理归属一致的设备、IPv4/IPv6 规则及路由。外部改动、无法确认的归属或清理失败保留记录供管理员处理。DNS 劫持发生在 TUN 内，不修改系统 resolver 或 `/etc/resolv.conf`；不承诺关闭 TUN 能撤销用户或其他 VPN 的网络变更。
 
 ## 模式、Profile 与缓存
