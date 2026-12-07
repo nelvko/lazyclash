@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
@@ -143,7 +143,7 @@ func (a *App) downloadProfileUpdate(ctx context.Context, request profileSourceUp
 			return err
 		}
 		if cfg != nil {
-			if err := a.publishProfileRefreshCandidate(ctx, target, m, cfg, candidate, mihomo.Client.Reload); err != nil {
+			if err := a.publishProfileRefreshCandidate(ctx, target, m, cfg, candidate, controller.Client.Reload); err != nil {
 				return diagnostic.New("diagnostic.profile.refreshNotApplied", "subscription saved; refresh again to retry the runtime update: %w", err)
 			}
 		}

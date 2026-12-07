@@ -7,21 +7,21 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
-func historySnapshot(at time.Time, rows ...mihomo.Connection) app.RuntimeSnapshot {
+func historySnapshot(at time.Time, rows ...controller.Connection) app.RuntimeSnapshot {
 	return app.RuntimeSnapshot{
 		State: "ready", ObservedAt: at, Service: service.Status{PID: 123}, RunningVersion: "v1.19.33",
-		Connections: &mihomo.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000, Connections: rows},
+		Connections: &controller.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000, Connections: rows},
 	}
 }
 
 func TestConnectionHistoryRetainsLatestObservedValuesAndClosureTime(t *testing.T) {
 	at := time.Unix(1000, 0)
-	one := mihomo.Connection{ID: "one", Start: at.Add(-time.Minute), Upload: 10, Download: 20, Chains: []string{"DIRECT"}}
-	two := mihomo.Connection{ID: "two", Start: at.Add(-time.Minute)}
+	one := controller.Connection{ID: "one", Start: at.Add(-time.Minute), Upload: 10, Download: 20, Chains: []string{"DIRECT"}}
+	two := controller.Connection{ID: "two", Start: at.Add(-time.Minute)}
 	var history connectionHistoryState
 	history.observe(historySnapshot(at, two, one), at.Add(time.Hour), 1, "installation")
 	if len(history.entries()) != 0 {
@@ -49,7 +49,7 @@ func TestConnectionHistoryRetainsLatestObservedValuesAndClosureTime(t *testing.T
 
 func TestConnectionHistoryDoesNotAliasSnapshotsOrReturnedEntries(t *testing.T) {
 	at := time.Unix(1000, 0)
-	row := mihomo.Connection{ID: "one", Start: at, Download: 20, Chains: []string{"PROXY", "node"}}
+	row := controller.Connection{ID: "one", Start: at, Download: 20, Chains: []string{"PROXY", "node"}}
 	initial := historySnapshot(at, row)
 	var history connectionHistoryState
 	history.observe(initial, at, 1, "installation")
@@ -71,7 +71,7 @@ func TestConnectionHistoryDoesNotAliasSnapshotsOrReturnedEntries(t *testing.T) {
 
 func TestConnectionHistoryIgnoresDuplicateAndOutOfOrderSuccessfulSamples(t *testing.T) {
 	at := time.Unix(1000, 0)
-	one := mihomo.Connection{ID: "one", Start: at}
+	one := controller.Connection{ID: "one", Start: at}
 	var history connectionHistoryState
 	history.observe(historySnapshot(at, one), at, 1, "installation")
 	history.observe(historySnapshot(at), at, 1, "installation")
@@ -95,8 +95,8 @@ func TestConnectionHistoryIgnoresDuplicateAndOutOfOrderSuccessfulSamples(t *test
 
 func TestConnectionHistoryInterruptionsPreserveHistoryWithoutInferringClosures(t *testing.T) {
 	at := time.Unix(1000, 0)
-	one := mihomo.Connection{ID: "one", Start: at}
-	two := mihomo.Connection{ID: "two", Start: at}
+	one := controller.Connection{ID: "one", Start: at}
+	two := controller.Connection{ID: "two", Start: at}
 	for _, state := range []string{"stopped", "uninstalled", "unsupported", "unavailable", "missing-connections"} {
 		t.Run(state, func(t *testing.T) {
 			var history connectionHistoryState
@@ -125,8 +125,8 @@ func TestConnectionHistoryInterruptionsPreserveHistoryWithoutInferringClosures(t
 
 func TestConnectionHistoryClearsForNewCoreIdentity(t *testing.T) {
 	at := time.Unix(1000, 0)
-	one := mihomo.Connection{ID: "one", Start: at}
-	two := mihomo.Connection{ID: "two", Start: at}
+	one := controller.Connection{ID: "one", Start: at}
+	two := controller.Connection{ID: "two", Start: at}
 	for _, changed := range []string{"pid", "version", "instance", "installation", "upload-reset", "download-reset"} {
 		t.Run(changed, func(t *testing.T) {
 			var history connectionHistoryState
@@ -158,8 +158,8 @@ func TestConnectionHistoryClearsForNewCoreIdentity(t *testing.T) {
 
 func TestConnectionHistoryFindMatchesIDAndStartAndClearInvalidatesGeneration(t *testing.T) {
 	at := time.Unix(1000, 0)
-	one := mihomo.Connection{ID: "same", Start: at.Add(-time.Minute), Download: 100}
-	two := mihomo.Connection{ID: "same", Start: at, Download: 20}
+	one := controller.Connection{ID: "same", Start: at.Add(-time.Minute), Download: 100}
+	two := controller.Connection{ID: "same", Start: at, Download: 20}
 	var history connectionHistoryState
 	history.observe(historySnapshot(at, one), at, 1, "installation")
 	history.observe(historySnapshot(at.Add(time.Second), two), at, 1, "installation")
@@ -170,7 +170,7 @@ func TestConnectionHistoryFindMatchesIDAndStartAndClearInvalidatesGeneration(t *
 	if found, ok := history.find(two); !ok || found.Connection.Download != 20 {
 		t.Fatal("find did not retrieve the later lifetime")
 	}
-	if _, ok := history.find(mihomo.Connection{ID: "same", Start: at.Add(time.Hour)}); ok {
+	if _, ok := history.find(controller.Connection{ID: "same", Start: at.Add(time.Hour)}); ok {
 		t.Fatal("find ignored the connection start time")
 	}
 	if history.generation != 0 {
@@ -184,10 +184,10 @@ func TestConnectionHistoryFindMatchesIDAndStartAndClearInvalidatesGeneration(t *
 
 func TestConnectionHistoryArchivesReusedIDAsSeparateLifetimes(t *testing.T) {
 	at := time.Unix(1000, 0)
-	one := mihomo.Connection{ID: "same", Start: at.Add(-time.Minute), Download: 100}
+	one := controller.Connection{ID: "same", Start: at.Add(-time.Minute), Download: 100}
 	var history connectionHistoryState
 	history.observe(historySnapshot(at, one), at, 1, "installation")
-	two := mihomo.Connection{ID: "same", Start: at.Add(time.Second), Download: 20}
+	two := controller.Connection{ID: "same", Start: at.Add(time.Second), Download: 20}
 	history.observe(historySnapshot(at.Add(time.Second), two), at, 1, "installation")
 	if entries := history.entries(); len(entries) != 1 || !entries[0].Connection.Start.Equal(one.Start) || entries[0].Connection.Download != 100 {
 		t.Fatal("replacement lifetime overwrote the original connection")
@@ -198,7 +198,7 @@ func TestConnectionHistoryArchivesReusedIDAsSeparateLifetimes(t *testing.T) {
 		t.Fatal("reused ID did not produce its own closed entry")
 	}
 	// A previously absent identifier may be observed again and close later.
-	three := mihomo.Connection{ID: "same", Start: at.Add(3 * time.Second), Download: 30}
+	three := controller.Connection{ID: "same", Start: at.Add(3 * time.Second), Download: 30}
 	history.observe(historySnapshot(at.Add(3*time.Second), three), at, 1, "installation")
 	history.observe(historySnapshot(at.Add(4*time.Second)), at, 1, "installation")
 	if entries := history.entries(); len(entries) != 3 || !entries[0].Connection.Start.Equal(three.Start) {
@@ -208,8 +208,8 @@ func TestConnectionHistoryArchivesReusedIDAsSeparateLifetimes(t *testing.T) {
 
 func TestConnectionHistoryReappearingLifetimeUpdatesItsExistingEntry(t *testing.T) {
 	at := time.Unix(1000, 0)
-	one := mihomo.Connection{ID: "same", Start: at.Add(-time.Minute), Download: 100, Chains: []string{"old-node"}}
-	other := mihomo.Connection{ID: "other", Start: at}
+	one := controller.Connection{ID: "same", Start: at.Add(-time.Minute), Download: 100, Chains: []string{"old-node"}}
+	other := controller.Connection{ID: "other", Start: at}
 	var history connectionHistoryState
 	history.observe(historySnapshot(at, one, other), at, 1, "installation")
 	history.observe(historySnapshot(at.Add(time.Second), other), at, 1, "installation")
@@ -226,7 +226,7 @@ func TestConnectionHistoryReappearingLifetimeUpdatesItsExistingEntry(t *testing.
 		t.Fatal("find returned the replaced observation of the same lifetime")
 	}
 	// A distinct lifetime with the same identifier still gets a separate row.
-	two := mihomo.Connection{ID: "same", Start: at.Add(5 * time.Second)}
+	two := controller.Connection{ID: "same", Start: at.Add(5 * time.Second)}
 	history.observe(historySnapshot(at.Add(5*time.Second), two), at, 1, "installation")
 	history.observe(historySnapshot(at.Add(6*time.Second)), at, 1, "installation")
 	if entries := history.entries(); len(entries) != 3 || !entries[0].Connection.Start.Equal(two.Start) || !entries[1].Connection.Start.Equal(one.Start) {
@@ -239,7 +239,7 @@ func TestConnectionHistoryRetainsOnlyNewestFiveHundred(t *testing.T) {
 	var history connectionHistoryState
 	for i := 0; i < connectionHistoryLimit+3; i++ {
 		current := at.Add(time.Duration(2*i) * time.Second)
-		row := mihomo.Connection{ID: fmt.Sprintf("row-%03d", i), Start: current}
+		row := controller.Connection{ID: fmt.Sprintf("row-%03d", i), Start: current}
 		history.observe(historySnapshot(current, row), current, 1, "installation")
 		history.observe(historySnapshot(current.Add(time.Second)), current, 1, "installation")
 	}
@@ -248,9 +248,9 @@ func TestConnectionHistoryRetainsOnlyNewestFiveHundred(t *testing.T) {
 		t.Fatalf("incorrect retained history boundaries: count=%d first=%s last=%s", len(entries), entries[0].Connection.ID, entries[len(entries)-1].Connection.ID)
 	}
 	// A single large batch also releases entries beyond the retained limit.
-	var rows []mihomo.Connection
+	var rows []controller.Connection
 	for i := 0; i < 2*connectionHistoryLimit; i++ {
-		rows = append(rows, mihomo.Connection{ID: fmt.Sprintf("batch-%04d", i), Start: at})
+		rows = append(rows, controller.Connection{ID: fmt.Sprintf("batch-%04d", i), Start: at})
 	}
 	history = connectionHistoryState{}
 	history.observe(historySnapshot(at, rows...), at, 1, "installation")
@@ -263,7 +263,7 @@ func TestConnectionHistoryRetainsOnlyNewestFiveHundred(t *testing.T) {
 func TestConnectionHistoryDeterministicBatchOrderAndReceiptTimestampFallback(t *testing.T) {
 	at := time.Unix(1000, 0)
 	var history connectionHistoryState
-	history.observe(historySnapshot(time.Time{}, mihomo.Connection{ID: "z"}, mihomo.Connection{ID: "a"}), at, 1, "installation")
+	history.observe(historySnapshot(time.Time{}, controller.Connection{ID: "z"}, controller.Connection{ID: "a"}), at, 1, "installation")
 	closedAt := at.Add(time.Second)
 	history.observe(historySnapshot(time.Time{}), closedAt, 1, "installation")
 	entries := history.entries()

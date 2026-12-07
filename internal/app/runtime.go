@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -39,11 +39,11 @@ func (a *App) registerService(ctx context.Context) error {
 	return a.Service.Install(ctx, bin, config, data)
 }
 
-func (a *App) client(m manifest, pid int) mihomo.Client {
+func (a *App) client(m manifest, pid int) controller.Client {
 	if a.controlClient != nil {
 		return a.controlClient(m)
 	}
-	return mihomo.Client{
+	return controller.Client{
 		UnixSocket: a.controlSocket(),
 		Secret:     m.Secret,
 		VerifyUnixPeer: func(ctx context.Context, conn *net.UnixConn) error {

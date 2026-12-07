@@ -9,12 +9,13 @@ import (
 	"strconv"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // runtimeProxyClient connects exclusively through the verified Mihomo listener.
 // Callers close idle connections after their request.
 func (a *App) runtimeProxyClient(ctx context.Context) (*http.Client, error) {
-	var client mihomo.Client
+	var client controller.Client
 	var m manifest
 	err := a.locked(ctx, func() error {
 		var state RuntimeSnapshot
@@ -45,7 +46,7 @@ func (a *App) runtimeProxyClient(ctx context.Context) (*http.Client, error) {
 	}}, nil
 }
 
-func runtimeProxyURL(ctx context.Context, m manifest, client mihomo.Client) (*url.URL, error) {
+func runtimeProxyURL(ctx context.Context, m manifest, client controller.Client) (*url.URL, error) {
 	scheme, key, port := "http", "mixed-port", m.Port
 	if port == 0 {
 		key, port = "port", m.Listeners.HTTPPort

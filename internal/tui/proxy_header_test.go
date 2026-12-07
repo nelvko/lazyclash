@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type proxyPageBackend struct {
@@ -30,8 +30,8 @@ func (b *proxyPageBackend) Control(context.Context, string) error {
 
 func (b *proxyPageBackend) Apply(_ context.Context, id string) error {
 	b.snapshot.Applied, b.snapshot.Generation = id, "next-generation"
-	b.snapshot.Groups = []mihomo.Group{{Name: "NEW", Type: "Selector", Now: "new-node", All: []string{"new-node"}}}
-	b.snapshot.Proxies = map[string]mihomo.Proxy{"new-node": {Name: "new-node", Type: "Shadowsocks"}}
+	b.snapshot.Groups = []controller.Group{{Name: "NEW", Type: "Selector", Now: "new-node", All: []string{"new-node"}}}
+	b.snapshot.Proxies = map[string]controller.Proxy{"new-node": {Name: "new-node", Type: "Shadowsocks"}}
 	return nil
 }
 

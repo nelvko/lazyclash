@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -69,13 +70,9 @@ func (a *App) setCoreSetting(ctx context.Context, key, value string, review *kee
 			if !m.GeoScheduleAtStart.pending(status, next) {
 				m.GeoScheduleAtStart = nil
 			}
-			return a.publishProfileGeneration(ctx, target, m, cfg, status, generationUpdate{apply: mihomo.Client.Reload}, candidate)
+			return a.publishProfileGeneration(ctx, target, m, cfg, status, generationUpdate{apply: controller.Client.Reload}, candidate)
 		}
-		update, err := mihomo.ConfigUpdateForSetting(key, cfg)
-		if err != nil {
-			return err
-		}
-		change := generationUpdate{apply: update}
+		change := generationUpdate{apply: controller.ConfigUpdateForSetting(key, next)}
 		if review != nil {
 			change.authorize = func(status service.Status, restart bool) (bool, error) {
 				if !restart {

@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -32,12 +33,12 @@ func themeSample(name string) Model {
 			m.hover = "nav.proxies"
 		}
 	case "overview-running", "sidebar-connected":
-		m.snapshot = app.Snapshot{Installed: true, ConfigReady: true, HasRun: true, Version: "v1.19.33", RunningVersion: "v1.19.33", Applied: "example", Profiles: []string{"default", "example"}, Groups: []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "Example node"}}, Service: service.Status{Active: true, State: "active"}, Mode: app.ModeStatus{Desired: "rule", Actual: "rule", Running: true}}
+		m.snapshot = app.Snapshot{Installed: true, ConfigReady: true, HasRun: true, Version: "v1.19.33", RunningVersion: "v1.19.33", Applied: "example", Profiles: []string{"default", "example"}, Groups: []controller.Group{{Name: "PROXY", Type: "Selector", Now: "Example node"}}, Service: service.Status{Active: true, State: "active"}, Mode: app.ModeStatus{Desired: "rule", Actual: "rule", Running: true}}
 		m.snapshot.Capabilities = app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}}
 		m.snapshot.Service.EnableState = "enabled"
 		memory := uint64(48 << 20)
 		m.runtime.received = true
-		m.runtime.snapshot = app.RuntimeSnapshot{State: "ready", Traffic: &mihomo.Traffic{Up: 4096, Down: 128 << 10}, Memory: &memory, Connections: &mihomo.ConnectionSnapshot{UploadTotal: 16 << 20, DownloadTotal: 256 << 20}}
+		m.runtime.snapshot = app.RuntimeSnapshot{State: "ready", Traffic: &controller.Traffic{Up: 4096, Down: 128 << 10}, Memory: &memory, Connections: &controller.ConnectionSnapshot{UploadTotal: 16 << 20, DownloadTotal: 256 << 20}}
 		if name == "sidebar-connected" {
 			m.page, m.focus = "proxies", "nav.proxies"
 		}
@@ -84,7 +85,7 @@ func themeSample(name string) Model {
 	case "logs":
 		m.snapshot = app.Snapshot{Installed: true, ConfigReady: true, Version: "v1.19.33", Service: service.Status{Active: true, State: "active"}}
 		m.page, m.focus = "logs", "logs.follow"
-		m.logs.entries = []mihomo.LogEntry{
+		m.logs.entries = []controller.LogEntry{
 			{Level: "info", Message: "[TCP] example.invalid:443 uses PROXY[Example node]"},
 			{Level: "warning", Message: "Download unavailable: [URL redacted]"},
 			{Level: "error", Message: "[DNS] upstream lookup failed"},

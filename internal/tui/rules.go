@@ -9,7 +9,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // rulesSource identifies the applied configuration and the running process.
@@ -127,10 +127,10 @@ func (m *Model) retryRules() tea.Cmd {
 
 // Identity excludes counters, so refreshing a rule's observations keeps focus.
 // Its index alone is insufficient: applying another profile can reuse indexes.
-func ruleIdentity(r mihomo.Rule) string {
+func ruleIdentity(r controller.Rule) string {
 	return fmt.Sprintf("%d\x00%s\x00%s\x00%s", r.Index, r.Type, r.Payload, r.Proxy)
 }
-func (m *Model) filteredRules() []mihomo.Rule {
+func (m *Model) filteredRules() []controller.Rule {
 	return m.rulesList().rows
 }
 
@@ -336,7 +336,7 @@ func (m *Model) ruleActivate(id string) tea.Cmd {
 
 // A click positions keyboard focus without interrupting list browsing. Enter
 // expands full values and optional observations in place.
-func (m *Model) selectRule(id string) (mihomo.Rule, bool) {
+func (m *Model) selectRule(id string) (controller.Rule, bool) {
 	list := m.rulesList()
 	if index, found := list.positions[id]; found {
 		m.rules.editing = false
@@ -344,7 +344,7 @@ func (m *Model) selectRule(id string) (mihomo.Rule, bool) {
 		m.focusRule(list, index)
 		return list.rows[index], true
 	}
-	return mihomo.Rule{}, false
+	return controller.Rule{}, false
 }
 
 func (m *Model) focusRule(list *rulesList, index int) {

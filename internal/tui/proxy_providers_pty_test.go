@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // TestProxyProvidersPTYFixture runs only when explicitly requested. All source,
@@ -41,7 +41,7 @@ type proxyProvidersPTYBackend struct {
 	*fakeBackend
 	mu        sync.Mutex
 	report    string
-	providers []mihomo.ProxyProvider
+	providers []controller.ProxyProvider
 	calls     proxyProvidersPTYReport
 	fileFails bool
 	active    int
@@ -67,10 +67,10 @@ func newProxyProvidersPTYBackend(report string) *proxyProvidersPTYBackend {
 		{"remote_third", "HTTP"}, {"remote_slow", "HTTP"},
 		{"inline_nodes", "Inline"}, {"compatible_nodes", "Compatible"},
 	} {
-		b.providers = append(b.providers, mihomo.ProxyProvider{Name: p.name, Type: "Proxy", VehicleType: p.vehicle, ProxyCount: 5})
+		b.providers = append(b.providers, controller.ProxyProvider{Name: p.name, Type: "Proxy", VehicleType: p.vehicle, ProxyCount: 5})
 	}
 	for index := range 15 {
-		b.providers = append(b.providers, mihomo.ProxyProvider{Name: fmt.Sprintf("inline-extra-%02d", index), Type: "Proxy", VehicleType: "Inline", ProxyCount: index + 1})
+		b.providers = append(b.providers, controller.ProxyProvider{Name: fmt.Sprintf("inline-extra-%02d", index), Type: "Proxy", VehicleType: "Inline", ProxyCount: index + 1})
 	}
 	return b
 }
@@ -96,7 +96,7 @@ func (b *proxyProvidersPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, 
 	for i := range result.Groups {
 		result.Groups[i].All = slices.Clone(result.Groups[i].All)
 	}
-	result.Proxies = make(map[string]mihomo.Proxy, len(b.snapshot.Proxies))
+	result.Proxies = make(map[string]controller.Proxy, len(b.snapshot.Proxies))
 	for name, proxy := range b.snapshot.Proxies {
 		proxy.All = slices.Clone(proxy.All)
 		proxy.History = slices.Clone(proxy.History)
@@ -105,7 +105,7 @@ func (b *proxyProvidersPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, 
 	if members := b.snapshot.ProxyMembers["PROXY"]; members != nil {
 		member := members["Updated node"]
 		member.Proxy.History = slices.Clone(member.Proxy.History)
-		result.ProxyMembers = mihomo.ProxyMembers{"PROXY": {"Updated node": member}}
+		result.ProxyMembers = controller.ProxyMembers{"PROXY": {"Updated node": member}}
 	}
 	if err := b.writeProviderReport(); err != nil {
 		return result, err
@@ -175,12 +175,12 @@ func (b *proxyProvidersPTYBackend) UpdateProxyProvider(ctx context.Context, name
 			if !slices.Contains(group.All, "Updated node") {
 				group.All = append([]string{"Updated node"}, group.All...)
 			}
-			b.snapshot.ProxyMembers = mihomo.ProxyMembers{
+			b.snapshot.ProxyMembers = controller.ProxyMembers{
 				"PROXY": {"Updated node": {
 					Provider: name,
-					Proxy: mihomo.Proxy{
+					Proxy: controller.Proxy{
 						Name: "Updated node", Type: "Shadowsocks", UDP: true,
-						History: []mihomo.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: 67}},
+						History: []controller.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: 67}},
 					},
 				}},
 			}
@@ -191,20 +191,20 @@ func (b *proxyProvidersPTYBackend) UpdateProxyProvider(ctx context.Context, name
 }
 
 func (b *proxyProvidersPTYBackend) NewProxyDelaySession(ctx context.Context) *app.ProxyDelayScheduler {
-	return app.NewProxyDelayScheduler(ctx, func(ctx context.Context, target app.ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+	return app.NewProxyDelayScheduler(ctx, func(ctx context.Context, target app.ProxyDelayTarget) (controller.ProxyDelay, error) {
 		return b.TestProxyDelay(ctx, target.Group, target.Name)
 	})
 }
 
-func (b *proxyProvidersPTYBackend) TestProxyDelay(ctx context.Context, group, node string) (mihomo.ProxyDelay, error) {
+func (b *proxyProvidersPTYBackend) TestProxyDelay(ctx context.Context, group, node string) (controller.ProxyDelay, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.snapshot.ProxyMembers[group][node].Provider != "remote_nodes" {
-		return mihomo.ProxyDelay{}, fmt.Errorf("unknown fixture provider node %q in %q", node, group)
+		return controller.ProxyDelay{}, fmt.Errorf("unknown fixture provider node %q in %q", node, group)
 	}
 	b.calls.Delays = append(b.calls.Delays, group+"/"+node)
 	err := b.writeProviderReport()
-	return mihomo.ProxyDelay{State: "success", Delay: 73, Time: time.Now()}, errors.Join(err, ctx.Err())
+	return controller.ProxyDelay{State: "success", Delay: 73, Time: time.Now()}, errors.Join(err, ctx.Err())
 }
 
 func (b *proxyProvidersPTYBackend) Control(ctx context.Context, _ string) error {

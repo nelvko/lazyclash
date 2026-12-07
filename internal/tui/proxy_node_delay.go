@@ -9,7 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type proxyDelayBackend interface {
@@ -47,8 +47,8 @@ type proxyLatencyGroup struct {
 }
 
 type proxyMeasurement struct {
-	result mihomo.ProxyDelay
-	last   mihomo.ProxyDelay
+	result controller.ProxyDelay
+	last   controller.ProxyDelay
 	run    app.ProxyDelayRunID
 }
 
@@ -171,13 +171,13 @@ func (m *Model) proxyDelayHistory(group, node string) proxyMeasurement {
 		return proxyMeasurement{}
 	}
 	latest := history[len(history)-1]
-	sample := proxyMeasurement{result: mihomo.ProxyDelay{State: "failed", Delay: latest.Delay, Time: latest.Time}}
+	sample := proxyMeasurement{result: controller.ProxyDelay{State: "failed", Delay: latest.Delay, Time: latest.Time}}
 	if latest.Delay > 0 {
 		sample.result.State = "success"
 	}
 	for i := len(history) - 1; i >= 0; i-- {
 		if observed := history[i]; observed.Delay > 0 {
-			sample.last = mihomo.ProxyDelay{State: "success", Delay: observed.Delay, Time: observed.Time}
+			sample.last = controller.ProxyDelay{State: "success", Delay: observed.Delay, Time: observed.Time}
 			break
 		}
 	}

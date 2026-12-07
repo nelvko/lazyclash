@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -42,7 +42,7 @@ func TestLogFailureDoesNotInferStoppedServiceOrStartAnotherStatusWatcher(t *test
 	m := sessionLogsModel(t, &fakeBackend{})
 	m.syncRuntime()
 	primeLogRuntime(m)
-	m.runtime.snapshot.Traffic = &mihomo.Traffic{Up: 12, Down: 34}
+	m.runtime.snapshot.Traffic = &controller.Traffic{Up: 12, Down: 34}
 	generation := m.runtime.generation
 	transition := m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("log stream interrupted")})
 	if transition || m.statusCancel != nil || m.busy || !m.logs.reconnecting || !m.logs.active || !m.snapshot.Service.Active || m.runtime.snapshot.Traffic.Down != 34 {

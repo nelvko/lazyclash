@@ -10,14 +10,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func redesignedLogsModel(width, height, count int) Model {
 	m := logsModel()
 	m.width, m.height = width, height
 	for n := 0; n < count; n++ {
-		m.appendLogs([]mihomo.LogEntry{{Time: time.Unix(int64(n), 0), Level: "info", Message: fmt.Sprintf("event-%03d 中文🚀", n)}})
+		m.appendLogs([]controller.LogEntry{{Time: time.Unix(int64(n), 0), Level: "info", Message: fmt.Sprintf("event-%03d 中文🚀", n)}})
 	}
 	m.syncRuntime()
 	primeLogRuntime(&m)
@@ -38,7 +38,7 @@ func TestLogsReuseDocumentWhileReadingFrozenEntries(t *testing.T) {
 	m.pauseLogs()
 	frozen := m.logDocument(width)
 	m.logsScroll(-5)
-	m.appendLogs([]mihomo.LogEntry{{Level: "warning", Message: "newest event"}})
+	m.appendLogs([]controller.LogEntry{{Level: "warning", Message: "newest event"}})
 	if m.logDocument(width) != frozen {
 		t.Fatal("browsing or live ring eviction rebuilt the paused log document")
 	}
@@ -61,7 +61,7 @@ func TestLogsBrowsingPinsVisibleRowsWhileCaptureContinuesAndEntriesExpire(t *tes
 	before := logReadingView(m)
 	anchor := m.logs.anchor
 	for n := retainedLogLimit; n < retainedLogLimit+12; n++ {
-		acceptLogFixture(&m, generation, mihomo.LogEntry{Level: "info", Message: fmt.Sprintf("event-%03d", n)})
+		acceptLogFixture(&m, generation, controller.LogEntry{Level: "info", Message: fmt.Sprintf("event-%03d", n)})
 	}
 	if got := logReadingView(m); got != before || m.logs.anchor != anchor {
 		t.Fatalf("incoming entries moved the pinned reading view:\nbefore:\n%s\nafter:\n%s", before, got)
@@ -76,12 +76,12 @@ func TestLogsBrowsingPinsVisibleRowsWhileCaptureContinuesAndEntriesExpire(t *tes
 		t.Fatal("returning to latest did not reveal the newest event")
 	}
 	m.logsKey(special(tea.KeyHome))
-	m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "event-212"}, {Level: "info", Message: "event-213"}})
+	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "event-212"}, {Level: "info", Message: "event-213"}})
 	got := logReadingView(m)
 	if !strings.Contains(got, "event-014") || strings.Contains(got, "event-212") {
 		t.Fatalf("expired anchor did not fall back to the oldest retained event:\n%s", got)
 	}
-	m.appendLogs(make([]mihomo.LogEntry, retainedLogLimit+20))
+	m.appendLogs(make([]controller.LogEntry, retainedLogLimit+20))
 	if m.logs.unread != retainedLogLimit || len(m.logs.entries) != retainedLogLimit {
 		t.Fatal("unread count or retained storage grew beyond the visible retention bound")
 	}
@@ -91,7 +91,7 @@ func TestLogsPinnedEntrySurvivesResizeAndWrapToggle(t *testing.T) {
 	m := redesignedLogsModel(80, 24, 0)
 	defer m.stopRuntime()
 	for n := 0; n < 40; n++ {
-		m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: fmt.Sprintf("event-%03d ", n) + strings.Repeat("中文🚀 segment ", 16)}})
+		m.appendLogs([]controller.LogEntry{{Level: "info", Message: fmt.Sprintf("event-%03d ", n) + strings.Repeat("中文🚀 segment ", 16)}})
 	}
 	m.logs.holding, m.logs.anchor = true, logPosition{entry: 8, row: 4}
 	ctx, generation := m.runtime.ctx, m.runtime.generation
@@ -123,12 +123,12 @@ func TestLogsPinnedEntrySurvivesResizeAndWrapToggle(t *testing.T) {
 
 func TestLogsLevelAndTextFiltersKeepOnlyMatchingCoreEvents(t *testing.T) {
 	m := logsModel()
-	for _, entry := range []mihomo.LogEntry{
+	for _, entry := range []controller.LogEntry{
 		{Level: "info", Message: "Alpha message"}, {Level: "warning", Message: "Alpha warning"},
 		{Level: "warn", Message: "Alpha alias"}, {Level: "error", Message: "Alpha error"},
 		{Level: "fatal", Message: "Alpha fatal"}, {Level: "debug", Message: "Alpha debug"},
 	} {
-		m.appendLogs([]mihomo.LogEntry{entry})
+		m.appendLogs([]controller.LogEntry{entry})
 	}
 	for _, tc := range []struct {
 		level int
@@ -172,8 +172,8 @@ func TestLogsClearOnlyRemovesRetainedEntriesAndPreservesStreamAndFilters(t *test
 	if ctx.Err() != nil || !m.logs.active || m.logs.paused || m.runtime.generation != generation || m.logs.first != 20 {
 		t.Fatal("clear interrupted capture or reused expired entry identities")
 	}
-	acceptLogFixture(&m, generation-1, mihomo.LogEntry{Level: "error", Message: "Needle stale"})
-	acceptLogFixture(&m, generation, mihomo.LogEntry{Level: "error", Message: "Needle current"})
+	acceptLogFixture(&m, generation-1, controller.LogEntry{Level: "error", Message: "Needle stale"})
+	acceptLogFixture(&m, generation, controller.LogEntry{Level: "error", Message: "Needle current"})
 	if len(m.logs.entries) != 1 || m.logs.entries[0].Message != "Needle current" || !strings.Contains(logReadingView(m), "Needle current") {
 		t.Fatal("clear accepted an old stream result or failed to continue the existing stream")
 	}
@@ -198,7 +198,7 @@ func TestLogsIdleFilteringAndFailureHaveDistinctStates(t *testing.T) {
 	if got := strings.TrimSpace(ansi.Strip(body)); got != m.tr("logs.waiting") {
 		t.Fatalf("unexpected idle log body: %q", got)
 	}
-	m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "first event"}})
+	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "first event"}})
 	m.layout()
 	m, _ = update(m, special(tea.KeyUp))
 	if m.logs.holding || hasAction(m.targets, "logs.latest") || !strings.Contains(ansi.Strip(m.screen), m.tr("logs.capturing")) {
@@ -243,7 +243,7 @@ func TestLogsLatestActionWhileBrowsingOrPaused(t *testing.T) {
 			list := findTarget(t, m, "logs.list")
 			m, _ = update(m, tea.MouseWheelMsg{X: list.X, Y: list.Y, Button: tea.MouseWheelUp})
 			assertFooter(m.tr("logs.browsing"), label)
-			m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "incoming"}})
+			m.appendLogs([]controller.LogEntry{{Level: "info", Message: "incoming"}})
 			m.layout()
 			assertFooter(m.tr("logs.browsing"), label+" +1")
 			m, _ = update(m, special(tea.KeyPgDown))

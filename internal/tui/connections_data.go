@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type connectionRate struct {
@@ -136,14 +136,14 @@ func (s connectionSort) descending(reversed bool) bool {
 // chains should not rebuild the route or shorten it to the current cell width
 // during each comparison.
 type connectionSortRow struct {
-	connection *mihomo.Connection
+	connection *controller.Connection
 	text       string
 	number     int64
 	recent     time.Time
 	missing    bool
 }
 
-func (s connectionSort) row(c *mihomo.Connection, now, closedAt time.Time, rates connectionRatesState) connectionSortRow {
+func (s connectionSort) row(c *controller.Connection, now, closedAt time.Time, rates connectionRatesState) connectionSortRow {
 	row := connectionSortRow{connection: c, recent: closedAt}
 	switch s {
 	case connectionSortDestination:
@@ -185,7 +185,7 @@ func (s connectionSort) row(c *mihomo.Connection, now, closedAt time.Time, rates
 	return row
 }
 
-func (s connectionSort) sorted(rows []connectionSortRow, reversed bool) []mihomo.Connection {
+func (s connectionSort) sorted(rows []connectionSortRow, reversed bool) []controller.Connection {
 	descending := s.descending(reversed)
 	slices.SortFunc(rows, func(a, b connectionSortRow) int {
 		if a.missing != b.missing {
@@ -211,7 +211,7 @@ func (s connectionSort) sorted(rows []connectionSortRow, reversed bool) []mihomo
 		return cmp.Or(b.recent.Compare(a.recent), strings.Compare(a.connection.ID, b.connection.ID),
 			a.connection.Start.Compare(b.connection.Start))
 	})
-	list := make([]mihomo.Connection, len(rows))
+	list := make([]controller.Connection, len(rows))
 	for i := range rows {
 		list[i] = *rows[i].connection
 	}

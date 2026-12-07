@@ -10,7 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestProxiesRootEnterTogglesAndOOnlyOpens(t *testing.T) {
@@ -18,7 +18,7 @@ func TestProxiesRootEnterTogglesAndOOnlyOpens(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m, backend := proxiesModel(t, width, 13)
 			for row := range 12 {
-				m.snapshot.Groups = append(m.snapshot.Groups, mihomo.Group{
+				m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{
 					Name: fmt.Sprintf("Extra group %02d", row), Type: "Selector", Now: "HK 01", All: []string{"HK 01"},
 				})
 			}
@@ -316,7 +316,7 @@ func TestProxiesRemovedNestedGroupReturnsToAnAvailableAncestor(t *testing.T) {
 			if m.proxies.activeGroup != "Japan" || len(m.proxies.history) != 2 {
 				t.Fatal("fixture did not enter the second reference")
 			}
-			backend.snapshot.Groups = slices.DeleteFunc(backend.snapshot.Groups, func(group mihomo.Group) bool {
+			backend.snapshot.Groups = slices.DeleteFunc(backend.snapshot.Groups, func(group controller.Group) bool {
 				return slices.Contains(test.removed, group.Name)
 			})
 			for _, group := range test.removed {

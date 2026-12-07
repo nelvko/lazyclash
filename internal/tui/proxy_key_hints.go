@@ -3,7 +3,7 @@ package tui
 import (
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func (m *Model) proxiesContextHelp() string {
@@ -119,7 +119,7 @@ func (m *Model) proxiesContextHelp() string {
 	return strings.Join(hints, " · ")
 }
 
-func (m *Model) proxyGroupHasTestAction(group mihomo.Group) bool {
+func (m *Model) proxyGroupHasTestAction(group controller.Group) bool {
 	if _, supported := m.backend.(proxyDelayBackend); !supported {
 		return false
 	}

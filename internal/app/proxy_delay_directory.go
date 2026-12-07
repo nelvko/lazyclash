@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // ProxyDelaySource ties a proxy directory to the process and configuration that
@@ -106,7 +106,7 @@ func NewProxyDelayDirectory(snapshot Snapshot) *ProxyDelayDirectory {
 	d.groups = make(map[string][]ProxyDelayTarget, len(snapshot.Groups))
 	d.rows = make(map[string]map[string]ProxyDelayTarget, len(snapshot.Groups))
 	d.keys = make(map[ProxyDelayKey]bool)
-	groups := make(map[string]mihomo.Group, len(snapshot.Groups))
+	groups := make(map[string]controller.Group, len(snapshot.Groups))
 	members := make(map[string]map[string]bool, len(snapshot.Groups))
 	for _, group := range snapshot.Groups {
 		groups[group.Name] = group
@@ -127,7 +127,7 @@ func NewProxyDelayDirectory(snapshot Snapshot) *ProxyDelayDirectory {
 			}
 			encoded, _ := json.Marshal(path)
 			key := ProxyDelayKey{Source: source, Name: name, Provider: path[0].Provider, Route: string(encoded),
-				URL: mihomo.DefaultProxyDelayURL, Timeout: mihomo.ProxyDelayTimeout}
+				URL: controller.DefaultProxyDelayURL, Timeout: controller.ProxyDelayTimeout}
 			target := ProxyDelayTarget{Group: group.Name, Name: name, key: key, path: path}
 			rows[name], d.keys[key] = target, true
 			d.groups[group.Name] = append(d.groups[group.Name], target)
@@ -137,14 +137,14 @@ func NewProxyDelayDirectory(snapshot Snapshot) *ProxyDelayDirectory {
 	return d
 }
 
-func proxyDelayPath(snapshot Snapshot, groups map[string]mihomo.Group, members map[string]map[string]bool, group, name string) ([]proxyDelayHop, bool) {
+func proxyDelayPath(snapshot Snapshot, groups map[string]controller.Group, members map[string]map[string]bool, group, name string) ([]proxyDelayHop, bool) {
 	var path []proxyDelayHop
 	for name != "" {
 		member, exists := snapshot.ProxyMembers.Lookup(snapshot.Proxies, group, name)
 		reference, isGroup := groups[name]
 		isGroup = isGroup && member.Provider == ""
 		// The directory carries group records even if display metadata is absent.
-		if !exists || (!mihomo.ProxyTypeSupportsDelay(member.Proxy.Type) && (len(path) == 0 || !isGroup)) {
+		if !exists || (!controller.ProxyTypeSupportsDelay(member.Proxy.Type) && (len(path) == 0 || !isGroup)) {
 			return nil, false
 		}
 		for _, hop := range path {
@@ -168,7 +168,7 @@ func proxyDelayPath(snapshot Snapshot, groups map[string]mihomo.Group, members m
 		}
 		path = append(path, hop)
 		if isGroup {
-			if !mihomo.ProxyTypeSupportsDelay(member.Proxy.Type) {
+			if !controller.ProxyTypeSupportsDelay(member.Proxy.Type) {
 				// A named dialer can itself distribute traffic. The outer adapter
 				// remains testable, but the core does not report a selected hop.
 				return path, path[len(path)-2].Dialer == name

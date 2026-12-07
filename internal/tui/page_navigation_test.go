@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
@@ -443,12 +443,12 @@ func TestPageNavigationRestoresProfilesAndNodesByIdentity(t *testing.T) {
 	t.Run("node", func(t *testing.T) {
 		m := pageNavigationModel()
 		m.snapshot.Installed, m.snapshot.Service.Active = true, true
-		m.snapshot.Groups = []mihomo.Group{{Name: "A", Type: "Selector", All: []string{"a1"}}, {Name: "B", Type: "Selector", All: []string{"b1", "b2"}}}
+		m.snapshot.Groups = []controller.Group{{Name: "A", Type: "Selector", All: []string{"a1"}}, {Name: "B", Type: "Selector", All: []string{"b1", "b2"}}}
 		setProxyTestGroup(&m, "B")
 		m.navigate("proxies")
 		m.focus = "node.1.1"
 		m.browsePage("overview")
-		m.snapshot.Groups = []mihomo.Group{{Name: "B", Type: "Selector", All: []string{"b2", "b1"}}, {Name: "A", Type: "Selector", All: []string{"a1"}}}
+		m.snapshot.Groups = []controller.Group{{Name: "B", Type: "Selector", All: []string{"b2", "b1"}}, {Name: "A", Type: "Selector", All: []string{"a1"}}}
 		m.navigate("proxies")
 		if m.focus != "node.0.0" || m.proxies.activeGroup != "B" {
 			t.Fatalf("restored a different proxy after reordering: focus=%s group=%s", m.focus, m.proxies.activeGroup)
@@ -544,12 +544,12 @@ func TestPageNavigationActiveFocusSurvivesSnapshotReordering(t *testing.T) {
 	t.Run("node", func(t *testing.T) {
 		m := pageNavigationModel()
 		m.snapshot.Installed, m.snapshot.Service.Active = true, true
-		m.snapshot.Groups = []mihomo.Group{{Name: "A", Type: "Selector", All: []string{"a1"}}, {Name: "B", Type: "Selector", All: []string{"b1", "b2"}}}
+		m.snapshot.Groups = []controller.Group{{Name: "A", Type: "Selector", All: []string{"a1"}}, {Name: "B", Type: "Selector", All: []string{"b1", "b2"}}}
 		setProxyTestGroup(&m, "B")
 		m.navigate("proxies")
 		m.focus = "node.1.1"
 		m.layout()
-		m.snapshot.Groups = []mihomo.Group{{Name: "B", Type: "Selector", All: []string{"b2", "b1"}}, {Name: "A", Type: "Selector", All: []string{"a1"}}}
+		m.snapshot.Groups = []controller.Group{{Name: "B", Type: "Selector", All: []string{"b2", "b1"}}, {Name: "A", Type: "Selector", All: []string{"a1"}}}
 		m.layout()
 		if m.focus != "node.0.0" || m.pageViews["proxies"].node != "b2" {
 			t.Fatalf("refresh reassigned active proxy focus: focus=%s identity=%s", m.focus, m.pageViews["proxies"].node)

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 const ProxyDelayConcurrency = 10
@@ -37,7 +37,7 @@ const (
 type ProxyDelayTargetUpdate struct {
 	Target ProxyDelayTarget
 	State  ProxyDelayState
-	Result mihomo.ProxyDelay
+	Result controller.ProxyDelay
 	Err    error
 }
 
@@ -77,7 +77,7 @@ type ProxyDelayScheduler struct {
 	mu      sync.Mutex
 	ctx     context.Context
 	cancel  context.CancelFunc
-	execute func(context.Context, ProxyDelayTarget) (mihomo.ProxyDelay, error)
+	execute func(context.Context, ProxyDelayTarget) (controller.ProxyDelay, error)
 	done    chan struct{}
 	wake    chan struct{}
 	limit   int
@@ -94,11 +94,11 @@ type ProxyDelayScheduler struct {
 	highStreak int
 }
 
-func NewProxyDelayScheduler(ctx context.Context, execute func(context.Context, ProxyDelayTarget) (mihomo.ProxyDelay, error)) *ProxyDelayScheduler {
+func NewProxyDelayScheduler(ctx context.Context, execute func(context.Context, ProxyDelayTarget) (controller.ProxyDelay, error)) *ProxyDelayScheduler {
 	return newProxyDelayScheduler(ctx, ProxyDelayConcurrency, execute)
 }
 
-func newProxyDelayScheduler(ctx context.Context, limit int, execute func(context.Context, ProxyDelayTarget) (mihomo.ProxyDelay, error)) *ProxyDelayScheduler {
+func newProxyDelayScheduler(ctx context.Context, limit int, execute func(context.Context, ProxyDelayTarget) (controller.ProxyDelay, error)) *ProxyDelayScheduler {
 	ctx, cancel := context.WithCancel(ctx)
 	s := &ProxyDelayScheduler{
 		ctx: ctx, cancel: cancel, execute: execute, limit: limit,
@@ -174,7 +174,7 @@ func (s *ProxyDelayScheduler) Start(targets []ProxyDelayTarget, interactive bool
 		if s.running[key] == job {
 			state = ProxyDelayRunning
 		}
-		s.record(run, key, state, mihomo.ProxyDelay{}, nil)
+		s.record(run, key, state, controller.ProxyDelay{}, nil)
 	}
 	s.dispatch()
 	return id, nil
@@ -224,7 +224,7 @@ func (s *ProxyDelayScheduler) Cancel(id ProxyDelayRunID) {
 		if len(job.waiters) == 0 {
 			s.remove(job)
 		}
-		s.record(run, key, ProxyDelayCancelled, mihomo.ProxyDelay{}, nil)
+		s.record(run, key, ProxyDelayCancelled, controller.ProxyDelay{}, nil)
 	}
 }
 
@@ -280,7 +280,7 @@ func (s *ProxyDelayScheduler) abort(err error, source *ProxyDelaySource) {
 func (s *ProxyDelayScheduler) invalidate(job *proxyDelayJob) {
 	s.remove(job)
 	for id := range job.waiters {
-		s.record(s.runs[id], job.key, ProxyDelayCancelled, mihomo.ProxyDelay{}, nil)
+		s.record(s.runs[id], job.key, ProxyDelayCancelled, controller.ProxyDelay{}, nil)
 	}
 	job.waiters = nil
 }
@@ -305,14 +305,14 @@ func (s *ProxyDelayScheduler) dispatch() {
 		job.position = nil
 		s.running[job.key] = job
 		for id := range job.waiters {
-			s.record(s.runs[id], job.key, ProxyDelayRunning, mihomo.ProxyDelay{}, nil)
+			s.record(s.runs[id], job.key, ProxyDelayRunning, controller.ProxyDelay{}, nil)
 		}
 		go s.run(job)
 	}
 }
 
 func (s *ProxyDelayScheduler) run(job *proxyDelayJob) {
-	var result mihomo.ProxyDelay
+	var result controller.ProxyDelay
 	err := context.Canceled
 	s.mu.Lock()
 	current := s.jobs[job.key] == job && s.ctx.Err() == nil
@@ -375,7 +375,7 @@ func proxyDelayRequestAllowed(ctx context.Context) error {
 	return nil
 }
 
-func (s *ProxyDelayScheduler) record(run *proxyDelayRun, key ProxyDelayKey, state ProxyDelayState, result mihomo.ProxyDelay, err error) {
+func (s *ProxyDelayScheduler) record(run *proxyDelayRun, key ProxyDelayKey, state ProxyDelayState, result controller.ProxyDelay, err error) {
 	target := run.pending[key]
 	if run.positions == nil {
 		run.positions = make(map[ProxyDelayKey]int)

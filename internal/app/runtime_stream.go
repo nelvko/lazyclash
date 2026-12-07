@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type RuntimeSource string
@@ -32,16 +32,16 @@ type RuntimeEvent struct {
 	Connected    bool
 	ObservedAt   time.Time
 	Snapshot     RuntimeSnapshot
-	Traffic      *mihomo.Traffic
+	Traffic      *controller.Traffic
 	Memory       *uint64
-	Connections  *mihomo.ConnectionSnapshot
-	Log          *mihomo.LogEntry
+	Connections  *controller.ConnectionSnapshot
+	Log          *controller.LogEntry
 	Err          error
 }
 
 type runtimeInspection struct {
 	snapshot RuntimeSnapshot
-	client   mihomo.Client
+	client   controller.Client
 	identity runtimeIdentity
 }
 
@@ -150,9 +150,9 @@ func (a *App) StreamRuntime(ctx context.Context, emit func(RuntimeEvent)) error 
 
 // inspectRuntimeSession is the only periodic service inspection for all four
 // readers. No controller response or WebSocket read happens under the lock.
-func (a *App) inspectRuntimeSession(ctx context.Context) (RuntimeSnapshot, mihomo.Client, runtimeIdentity) {
+func (a *App) inspectRuntimeSession(ctx context.Context) (RuntimeSnapshot, controller.Client, runtimeIdentity) {
 	var snapshot RuntimeSnapshot
-	var client mihomo.Client
+	var client controller.Client
 	var identity runtimeIdentity
 	err := a.locked(ctx, func() error {
 		// A foreground operation can legitimately hold the application lock
@@ -170,7 +170,7 @@ func (a *App) inspectRuntimeSession(ctx context.Context) (RuntimeSnapshot, mihom
 			Error: "Managed service ownership is unavailable; retrying runtime monitoring", Diagnostic: err}
 	}
 	if snapshot.State != "ready" {
-		return snapshot, mihomo.Client{}, runtimeIdentity{}
+		return snapshot, controller.Client{}, runtimeIdentity{}
 	}
 	return snapshot, client, identity
 }
@@ -191,7 +191,7 @@ func (a *App) rememberRuntimeStarted(ctx context.Context, expected runtimeIdenti
 	})
 }
 
-func (a *App) startRuntimeStreams(ctx context.Context, client mihomo.Client, snapshot RuntimeSnapshot, identity runtimeIdentity, instance uint64, updates chan<- RuntimeEvent) *runtimeStreams {
+func (a *App) startRuntimeStreams(ctx context.Context, client controller.Client, snapshot RuntimeSnapshot, identity runtimeIdentity, instance uint64, updates chan<- RuntimeEvent) *runtimeStreams {
 	streamCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	var wg sync.WaitGroup
@@ -204,7 +204,7 @@ func (a *App) startRuntimeStreams(ctx context.Context, client mihomo.Client, sna
 		case <-streamCtx.Done():
 		}
 	}
-	start := func(source RuntimeSource, read func(context.Context, mihomo.Client, func(RuntimeEvent)) error) {
+	start := func(source RuntimeSource, read func(context.Context, controller.Client, func(RuntimeEvent)) error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -243,19 +243,19 @@ func (a *App) startRuntimeStreams(ctx context.Context, client mihomo.Client, sna
 			}
 		}()
 	}
-	start(RuntimeTraffic, func(ctx context.Context, client mihomo.Client, emit func(RuntimeEvent)) error {
-		return client.StreamTraffic(ctx, func(value mihomo.Traffic) { emit(RuntimeEvent{Source: RuntimeTraffic, Traffic: &value}) })
+	start(RuntimeTraffic, func(ctx context.Context, client controller.Client, emit func(RuntimeEvent)) error {
+		return client.StreamTraffic(ctx, func(value controller.Traffic) { emit(RuntimeEvent{Source: RuntimeTraffic, Traffic: &value}) })
 	})
-	start(RuntimeMemory, func(ctx context.Context, client mihomo.Client, emit func(RuntimeEvent)) error {
+	start(RuntimeMemory, func(ctx context.Context, client controller.Client, emit func(RuntimeEvent)) error {
 		return client.StreamMemory(ctx, func(value uint64) { emit(RuntimeEvent{Source: RuntimeMemory, Memory: &value}) })
 	})
-	start(RuntimeConnections, func(ctx context.Context, client mihomo.Client, emit func(RuntimeEvent)) error {
-		return client.StreamConnections(ctx, func(value mihomo.ConnectionSnapshot) {
+	start(RuntimeConnections, func(ctx context.Context, client controller.Client, emit func(RuntimeEvent)) error {
+		return client.StreamConnections(ctx, func(value controller.ConnectionSnapshot) {
 			emit(RuntimeEvent{Source: RuntimeConnections, Connections: &value})
 		})
 	})
-	start(RuntimeLogs, func(ctx context.Context, client mihomo.Client, emit func(RuntimeEvent)) error {
-		return client.StreamLogs(ctx, func(value mihomo.LogEntry) { emit(RuntimeEvent{Source: RuntimeLogs, Log: &value}) })
+	start(RuntimeLogs, func(ctx context.Context, client controller.Client, emit func(RuntimeEvent)) error {
+		return client.StreamLogs(ctx, func(value controller.LogEntry) { emit(RuntimeEvent{Source: RuntimeLogs, Log: &value}) })
 	})
 	// This worker retries failed version handshakes, then stays finished for the
 	// lifetime of the core instance. It never gates the metric readers.

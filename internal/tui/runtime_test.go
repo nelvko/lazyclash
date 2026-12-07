@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -31,7 +31,7 @@ func runtimeModel(t *testing.T, b *fakeBackend) Model {
 
 func liveRuntime() app.RuntimeSnapshot {
 	memory := uint64(16 << 20)
-	return app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active"}, RunningVersion: "v1.19.33", ObservedAt: time.Now(), Traffic: &mihomo.Traffic{Up: 2048, Down: 4096, UpTotal: 1 << 20, DownTotal: 2 << 20}, Connections: &mihomo.ConnectionSnapshot{UploadTotal: 1 << 20, DownloadTotal: 2 << 20, Connections: []mihomo.Connection{}}, Memory: &memory}
+	return app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active"}, RunningVersion: "v1.19.33", ObservedAt: time.Now(), Traffic: &controller.Traffic{Up: 2048, Down: 4096, UpTotal: 1 << 20, DownTotal: 2 << 20}, Connections: &controller.ConnectionSnapshot{UploadTotal: 1 << 20, DownloadTotal: 2 << 20, Connections: []controller.Connection{}}, Memory: &memory}
 }
 
 func TestFirstRuntimeHeartbeatPreservesObservedVersionAndProxyFocus(t *testing.T) {
@@ -142,15 +142,15 @@ func TestRuntimeSourcesUpdateIndependentlyAndConnectionRatesUseTheirOwnClock(t *
 	m = acceptRuntimeFixture(m, sample)
 	// Traffic can advance without waiting for memory, connections or version.
 	for i := 1; i <= 3; i++ {
-		traffic := &mihomo.Traffic{Up: int64(i) * 100, Down: 200, UpTotal: 1 << 20, DownTotal: 2 << 20}
+		traffic := &controller.Traffic{Up: int64(i) * 100, Down: 200, UpTotal: 1 << 20, DownTotal: 2 << 20}
 		m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: base.Add(time.Duration(i) * time.Second), Traffic: traffic})
 	}
 	if len(m.runtime.history.points) != 4 || m.runtime.snapshot.Traffic.Up != 300 || *m.runtime.snapshot.Memory != 16<<20 {
 		t.Fatal("source updates were coupled or frames were discarded")
 	}
-	connections := &mihomo.ConnectionSnapshot{Connections: []mihomo.Connection{{ID: "one", Download: 100}}, UploadTotal: 1 << 20, DownloadTotal: 2 << 20}
+	connections := &controller.ConnectionSnapshot{Connections: []controller.Connection{{ID: "one", Download: 100}}, UploadTotal: 1 << 20, DownloadTotal: 2 << 20}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: 1, ObservedAt: base.Add(time.Second), Connections: connections})
-	connections = &mihomo.ConnectionSnapshot{Connections: []mihomo.Connection{{ID: "one", Download: 500}}, UploadTotal: 1 << 20, DownloadTotal: 2 << 20}
+	connections = &controller.ConnectionSnapshot{Connections: []controller.Connection{{ID: "one", Download: 500}}, UploadTotal: 1 << 20, DownloadTotal: 2 << 20}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: 1, ObservedAt: base.Add(3 * time.Second), Connections: connections})
 	if got := m.connections.rates.get("one"); !got.Valid || got.Download != 200 {
 		t.Fatalf("connection source used another source clock: %+v", got)
@@ -184,7 +184,7 @@ func TestRuntimeRejectsOldInstancesGenerationsAndPerSourceTimestamps(t *testing.
 	m = acceptRuntimeFixture(m, sample)
 	before := len(m.runtime.history.points)
 	for _, at := range []time.Time{sample.ObservedAt, sample.ObservedAt.Add(-time.Second), time.Now().Add(time.Hour)} {
-		m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at, Traffic: &mihomo.Traffic{Up: 999}})
+		m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at, Traffic: &controller.Traffic{Up: 999}})
 	}
 	if len(m.runtime.history.points) != before || m.runtime.snapshot.Traffic.Up != 2048 {
 		t.Fatal("old/duplicate/future source data changed history")
@@ -194,7 +194,7 @@ func TestRuntimeRejectsOldInstancesGenerationsAndPerSourceTimestamps(t *testing.
 	if m.runtime.snapshot.State != "ready" {
 		t.Fatal("old instance stopped current core")
 	}
-	if m.acceptRuntime(runtimeResultMsg{generation: 4, events: []app.RuntimeEvent{{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: time.Now(), Traffic: &mihomo.Traffic{Up: 999}}}}) != nil || m.runtime.snapshot.Traffic.Up != 2048 {
+	if m.acceptRuntime(runtimeResultMsg{generation: 4, events: []app.RuntimeEvent{{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: time.Now(), Traffic: &controller.Traffic{Up: 999}}}}) != nil || m.runtime.snapshot.Traffic.Up != 2048 {
 		t.Fatal("old session message changed shared cache")
 	}
 }
@@ -205,7 +205,7 @@ func TestRuntimeBatchPreservesEveryTrafficFrame(t *testing.T) {
 	updates := make(chan app.RuntimeEvent, 64)
 	base := time.Now().Add(-60 * time.Second)
 	for i := range 60 {
-		updates <- app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: base.Add(time.Duration(i+1) * time.Second), Traffic: &mihomo.Traffic{Up: int64(i)}}
+		updates <- app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: base.Add(time.Duration(i+1) * time.Second), Traffic: &controller.Traffic{Up: int64(i)}}
 	}
 	m := runtimeModel(t, &fakeBackend{})
 	m.runtime.active, m.runtime.instance, m.runtime.ctx, m.runtime.updates = true, 1, ctx, updates
@@ -225,7 +225,7 @@ func TestRuntimeProcessTransitionClearsMetricsAndHistoryButKeepsLogHistory(t *te
 	s.Service.PID = 42
 	s.ObservedAt = time.Now().Add(-time.Second)
 	m = acceptRuntimeFixture(m, s)
-	m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "retained"}})
+	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained"}})
 	changed := app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active", PID: 43}}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 2, ObservedAt: time.Now(), Snapshot: changed})
 	if len(m.runtime.history.points) != 0 || m.runtime.snapshot.Traffic != nil || m.runtime.snapshot.Memory != nil || m.runtime.snapshot.Connections != nil || len(m.logs.entries) != 1 {

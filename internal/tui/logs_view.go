@@ -9,7 +9,7 @@ import (
 
 	"charm.land/bubbles/v2/viewport"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type logPosition struct {
@@ -19,7 +19,7 @@ type logPosition struct {
 
 type logDocumentKey struct {
 	first                           uint64
-	firstEntry                      *mihomo.LogEntry
+	firstEntry                      *controller.LogEntry
 	count, width, level             int
 	query                           string
 	singleLine                      bool
@@ -47,18 +47,18 @@ func logLevel(level string) (string, string) {
 	}
 }
 
-func (m *Model) logMatches(entry mihomo.LogEntry) bool {
+func (m *Model) logMatches(entry controller.LogEntry) bool {
 	match, err := m.logMatcher()
 	return err == nil && match(entry)
 }
 
-func (m *Model) logMatcher() (func(mihomo.LogEntry) bool, error) {
+func (m *Model) logMatcher() (func(controller.LogEntry) bool, error) {
 	match, err := compileSearchMatcher(m.logs.search.Value(), m.logs.caseSensitive, m.logs.wholeWord, m.logs.regex)
 	if err != nil {
 		return nil, err
 	}
 	filterLevel := m.logs.level
-	return func(entry mihomo.LogEntry) bool {
+	return func(entry controller.LogEntry) bool {
 		level, _ := logLevel(entry.Level)
 		if filterLevel != 0 && level != []string{"", "INFO", "WARN", "ERROR"}[filterLevel] {
 			// Fatal events belong to the error filter as well.
@@ -96,7 +96,7 @@ func (m *Model) logDocument(width int) *logDocument {
 	return doc
 }
 
-func (m *Model) renderLogDocument(doc *logDocument, entries []mihomo.LogEntry, first uint64, width int, match func(mihomo.LogEntry) bool) {
+func (m *Model) renderLogDocument(doc *logDocument, entries []controller.LogEntry, first uint64, width int, match func(controller.LogEntry) bool) {
 	for index, entry := range entries {
 		if !match(entry) {
 			continue

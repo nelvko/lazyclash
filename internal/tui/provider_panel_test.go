@@ -13,13 +13,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type panelProvidersBackend struct {
 	*fakeBackend
-	proxies       []mihomo.ProxyProvider
-	rules         []mihomo.RuleProvider
+	proxies       []controller.ProxyProvider
+	rules         []controller.RuleProvider
 	updates       map[string]int
 	snapshotReads int
 	update        func(context.Context, string) error
@@ -79,9 +79,9 @@ func proxyProviderPanelModel(t *testing.T) (Model, *panelProvidersBackend) {
 	t.Helper()
 	m, original := proxiesModel(t, 160, 45)
 	b := &panelProvidersBackend{fakeBackend: original.fakeBackend, updates: make(map[string]int),
-		rules: []mihomo.RuleProvider{{Name: "rule-source", Type: "Rule", VehicleType: "HTTP", Behavior: "Domain", Format: "yaml", RuleCount: 99}}}
+		rules: []controller.RuleProvider{{Name: "rule-source", Type: "Rule", VehicleType: "HTTP", Behavior: "Domain", Format: "yaml", RuleCount: 99}}}
 	for index, vehicle := range []string{"HTTP", "HTTP", "HTTP", "HTTP", "File", "Inline", "Compatible", "Future"} {
-		b.proxies = append(b.proxies, mihomo.ProxyProvider{Name: fmt.Sprintf("proxy-%d-中文", index), Type: "Proxy", VehicleType: vehicle, ProxyCount: index + 1})
+		b.proxies = append(b.proxies, controller.ProxyProvider{Name: fmt.Sprintf("proxy-%d-中文", index), Type: "Proxy", VehicleType: vehicle, ProxyCount: index + 1})
 	}
 	m.backend = b
 	request := m.openProviders(providerProxies)
@@ -160,8 +160,8 @@ func TestProxyProviderPanelUpdatesOnlyExternalSourcesAndSynchronizesMainList(t *
 		if name == failed {
 			return errors.New("fixture download failed")
 		}
-		b.snapshot.Groups = []mihomo.Group{{Name: "UPDATED", Type: "Selector", Now: "fresh-node", All: []string{"fresh-node"}}}
-		b.snapshot.Proxies = map[string]mihomo.Proxy{"fresh-node": {Name: "fresh-node", Type: "Shadowsocks"}}
+		b.snapshot.Groups = []controller.Group{{Name: "UPDATED", Type: "Selector", Now: "fresh-node", All: []string{"fresh-node"}}}
+		b.snapshot.Proxies = map[string]controller.Proxy{"fresh-node": {Name: "fresh-node", Type: "Shadowsocks"}}
 		for index := range b.proxies {
 			if b.proxies[index].Name == name {
 				b.proxies[index].ProxyCount++
@@ -290,7 +290,7 @@ func TestProxyProviderSearchKeepsInputWhenUnderlyingGroupDisappears(t *testing.T
 	m, _ = update(m, key("p"))
 
 	snapshot := m.snapshot
-	snapshot.Groups = slices.DeleteFunc(slices.Clone(snapshot.Groups), func(g mihomo.Group) bool { return g.Name == "AUTO" })
+	snapshot.Groups = slices.DeleteFunc(slices.Clone(snapshot.Groups), func(g controller.Group) bool { return g.Name == "AUTO" })
 	delete(snapshot.Proxies, "AUTO")
 	m, _ = update(m, coreStatusMsg{generation: m.statusGeneration, snapshot: snapshot})
 	m, _ = update(m, key("r"))
@@ -314,7 +314,7 @@ func TestProxyProviderCompletionObservesCoreAfterPanelCloses(t *testing.T) {
 			b.update = func(ctx context.Context, _ string) error {
 				// A network failure or cancellation does not prove PUT was rolled
 				// back. Model an accepted mutation with an uncertain response.
-				b.snapshot.Groups = []mihomo.Group{{Name: "AFTER-CLOSE", Type: "Selector", All: []string{"DIRECT"}, Now: "DIRECT"}}
+				b.snapshot.Groups = []controller.Group{{Name: "AFTER-CLOSE", Type: "Selector", All: []string{"DIRECT"}, Now: "DIRECT"}}
 				switch outcome {
 				case "cancelled after write":
 					return context.Canceled
@@ -341,7 +341,7 @@ func TestProxyProviderCompletionObservesCoreAfterPanelCloses(t *testing.T) {
 func TestProxyProviderPartialBatchObservesSuccessBeforeDeparture(t *testing.T) {
 	m, b := proxyProviderPanelModel(t)
 	b.update = func(context.Context, string) error {
-		b.snapshot.Groups = []mihomo.Group{{Name: "PARTIAL", Type: "Selector", All: []string{"DIRECT"}, Now: "DIRECT"}}
+		b.snapshot.Groups = []controller.Group{{Name: "PARTIAL", Type: "Selector", All: []string{"DIRECT"}, Now: "DIRECT"}}
 		return nil
 	}
 	messages := providerMessages(m.startProviderUpdates([]string{b.proxies[0].Name, b.proxies[1].Name}))

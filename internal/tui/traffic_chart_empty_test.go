@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -48,7 +48,7 @@ func TestTrafficChartEmptyLabelFollowsTrafficObservations(t *testing.T) {
 				Runtime:  app.RuntimeSnapshot{State: "ready", ObservedAt: now}, RuntimeReceived: true,
 			}
 			if len(tc.history) != 0 {
-				o.Runtime.Traffic = &mihomo.Traffic{}
+				o.Runtime.Traffic = &controller.Traffic{}
 			}
 			if tc.adjust != nil {
 				tc.adjust(&o)

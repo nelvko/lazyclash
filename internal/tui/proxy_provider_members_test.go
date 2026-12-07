@@ -8,7 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
@@ -19,10 +19,10 @@ func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
 			m.backend = backend
 			const group, node = "PROXY", "台湾 / 01"
 			m.snapshot.Groups[0].All[1] = node
-			m.snapshot.ProxyMembers = mihomo.ProxyMembers{group: {
-				node: {Provider: "remote", Proxy: mihomo.Proxy{
+			m.snapshot.ProxyMembers = controller.ProxyMembers{group: {
+				node: {Provider: "remote", Proxy: controller.Proxy{
 					Name: node, Type: "WireGuard", UDP: true,
-					History: []mihomo.ProxyHistory{{Time: time.Now(), Delay: 42}},
+					History: []controller.ProxyHistory{{Time: time.Now(), Delay: 42}},
 				}},
 			}}
 			prepareProxyTestDirectory(&m)
@@ -62,8 +62,8 @@ func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
 func TestProxyProviderMemberDoesNotInheritSameNameGroupOrItsMeasurements(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	const group, node = "PROXY", "AUTO"
-	member := mihomo.ProxyMember{Provider: "first", Proxy: mihomo.Proxy{Name: node, Type: "Trojan"}}
-	m.snapshot.ProxyMembers = mihomo.ProxyMembers{group: {node: member}}
+	member := controller.ProxyMember{Provider: "first", Proxy: controller.Proxy{Name: node, Type: "Trojan"}}
+	m.snapshot.ProxyMembers = controller.ProxyMembers{group: {node: member}}
 	if _, found := m.proxyReference(group, node); found {
 		t.Fatal("provider member inherited the top-level group's reference")
 	}
@@ -76,7 +76,7 @@ func TestProxyProviderMemberDoesNotInheritSameNameGroupOrItsMeasurements(t *test
 	prepareProxyTestDirectory(&m)
 	path := m.proxyPathKey(group, node)
 	nestedPath := m.proxyPathKey("ChatGPT", group)
-	setProxyTestMeasurement(t, &m, group, node, mihomo.ProxyDelay{State: "success", Delay: 30})
+	setProxyTestMeasurement(t, &m, group, node, controller.ProxyDelay{State: "success", Delay: 30})
 	if m.testProxyNode(group, node) == nil {
 		t.Fatal("provider member was not independently testable")
 	}
@@ -100,8 +100,8 @@ func TestProxyProviderGroupTestsEachResolvedNameOnce(t *testing.T) {
 	m.backend = backend
 	const group, node = "PROXY", "Provider node"
 	m.snapshot.Groups[0].All = []string{node, node, "HK 01"}
-	m.snapshot.ProxyMembers = mihomo.ProxyMembers{group: {
-		node:    {Provider: "remote", Proxy: mihomo.Proxy{Name: node, Type: "Trojan"}},
+	m.snapshot.ProxyMembers = controller.ProxyMembers{group: {
+		node:    {Provider: "remote", Proxy: controller.Proxy{Name: node, Type: "Trojan"}},
 		"HK 01": {},
 	}}
 	prepareProxyTestDirectory(&m)

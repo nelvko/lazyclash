@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func proxyHoverModel(t testing.TB, count int) Model {
@@ -21,7 +21,7 @@ func proxyHoverModel(t testing.TB, count int) Model {
 	for i := 0; i < count; i++ {
 		name := fmt.Sprintf("节点 %03d", i)
 		group.All = append(group.All, name)
-		backend.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks", UDP: true}
+		backend.snapshot.Proxies[name] = controller.Proxy{Name: name, Type: "Shadowsocks", UDP: true}
 	}
 	group.Now = group.All[0]
 	m := New(context.Background(), backend, "zh-Hans")
@@ -118,8 +118,8 @@ func TestProxyHoverShowsFullNameOnlyForTruncatedCard(t *testing.T) {
 			fits := strings.Repeat("e\u0301", 16)
 			m.snapshot.Groups[0].All[1] = name
 			m.snapshot.Groups[0].All[2] = fits
-			m.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks"}
-			m.snapshot.Proxies[fits] = mihomo.Proxy{Name: fits, Type: "Shadowsocks"}
+			m.snapshot.Proxies[name] = controller.Proxy{Name: name, Type: "Shadowsocks"}
+			m.snapshot.Proxies[fits] = controller.Proxy{Name: fits, Type: "Shadowsocks"}
 			prepareProxyTestDirectory(&m)
 			m.focus = "node.0.0"
 			m.colorProfile, m.noColor = colorprofile.TrueColor, false
@@ -228,7 +228,7 @@ func TestProxyNameTooltipUsesSpaceBetweenCardTextRows(t *testing.T) {
 			}
 			name := strings.Repeat("香港Ab", tc.repeats) + "尾"
 			m.snapshot.Groups[0].All[index] = name
-			m.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks"}
+			m.snapshot.Proxies[name] = controller.Proxy{Name: name, Type: "Shadowsocks"}
 			m.focus = fmt.Sprintf("node.0.%d", index)
 			m.layout()
 
@@ -261,7 +261,7 @@ func TestProxyNameTooltipRevealsNameClippedByPinnedHeader(t *testing.T) {
 	m.colorProfile, m.noColor = colorprofile.TrueColor, false
 	name := strings.Repeat("香港Ab", 11) + "尾"
 	m.snapshot.Groups[0].All[13] = name
-	m.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks"}
+	m.snapshot.Proxies[name] = controller.Proxy{Name: name, Type: "Shadowsocks"}
 	m.focus = "node.0.13"
 
 	g := dashboardGeometry(m.dashboardOptions())

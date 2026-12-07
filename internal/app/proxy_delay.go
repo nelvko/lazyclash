@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -18,7 +18,7 @@ const proxyDelayPreparationTimeout = 9 * time.Second
 type proxyDelayPreparation struct {
 	source    ProxyDelaySource
 	observed  time.Time
-	client    mihomo.Client
+	client    controller.Client
 	directory *ProxyDelayDirectory
 	err       error
 }
@@ -33,10 +33,10 @@ type proxyDelaySession struct {
 func (a *App) NewProxyDelaySession(ctx context.Context) *ProxyDelayScheduler {
 	session := &proxyDelaySession{app: a}
 	var scheduler *ProxyDelayScheduler
-	scheduler = NewProxyDelayScheduler(ctx, func(ctx context.Context, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+	scheduler = NewProxyDelayScheduler(ctx, func(ctx context.Context, target ProxyDelayTarget) (controller.ProxyDelay, error) {
 		result, err := session.execute(ctx, target)
 		var runtimeFailure proxyDelayRuntimeError
-		if mihomo.ProxyDelayControllerUnavailable(err) || errors.As(err, &runtimeFailure) {
+		if controller.ProxyDelayControllerUnavailable(err) || errors.As(err, &runtimeFailure) {
 			scheduler.abortCurrent(ctx, err)
 		}
 		return result, err
@@ -130,7 +130,7 @@ func (a *App) prepareProxyDelay(ctx context.Context, source ProxyDelaySource) pr
 	if prepared.err != nil {
 		return prepared
 	}
-	snapshot.Groups = mihomo.ProxyGroups(snapshot.Proxies)
+	snapshot.Groups = controller.ProxyGroups(snapshot.Proxies)
 	if len(snapshot.Groups) > 0 {
 		snapshot.ProxyMembers, prepared.err = readProxyMembers(ctx, client, snapshot.Proxies)
 		if prepared.err != nil {
@@ -141,35 +141,35 @@ func (a *App) prepareProxyDelay(ctx context.Context, source ProxyDelaySource) pr
 	return prepared
 }
 
-func (s *proxyDelaySession) execute(ctx context.Context, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+func (s *proxyDelaySession) execute(ctx context.Context, target ProxyDelayTarget) (controller.ProxyDelay, error) {
 	if err := s.app.checkProxyDelayTarget(target); err != nil {
-		return mihomo.ProxyDelay{}, err
+		return controller.ProxyDelay{}, err
 	}
 	prepared := s.prepare(ctx, target)
 	if prepared.err != nil {
 		// Discovery is shared by this configuration. No node was probed.
-		return mihomo.ProxyDelay{}, proxyDelayRuntimeError{prepared.err}
+		return controller.ProxyDelay{}, proxyDelayRuntimeError{prepared.err}
 	}
 	if !prepared.directory.Contains(target.key) {
-		return mihomo.ProxyDelay{}, proxyDelayTargetChanged()
+		return controller.ProxyDelay{}, proxyDelayTargetChanged()
 	}
 	return s.app.executeProxyDelay(ctx, prepared.client, target)
 }
 
-func (a *App) executeProxyDelay(ctx context.Context, client mihomo.Client, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+func (a *App) executeProxyDelay(ctx context.Context, client controller.Client, target ProxyDelayTarget) (controller.ProxyDelay, error) {
 	if err := proxyDelayRequestAllowed(ctx); err != nil {
-		return mihomo.ProxyDelay{}, err
+		return controller.ProxyDelay{}, err
 	}
 	if err := checkProxyDelayObjects(ctx, client, target); err != nil {
-		return mihomo.ProxyDelay{}, err
+		return controller.ProxyDelay{}, err
 	}
 	if err := a.checkProxyDelayProcess(ctx, target); err != nil {
-		return mihomo.ProxyDelay{}, err
+		return controller.ProxyDelay{}, err
 	}
 	if err := proxyDelayRequestAllowed(ctx); err != nil {
-		return mihomo.ProxyDelay{}, err
+		return controller.ProxyDelay{}, err
 	}
-	var result mihomo.ProxyDelay
+	var result controller.ProxyDelay
 	var err error
 	if provider := target.key.Provider; provider != "" {
 		result, err = client.TestProviderProxyDelay(ctx, provider, target.Name)
@@ -177,21 +177,21 @@ func (a *App) executeProxyDelay(ctx context.Context, client mihomo.Client, targe
 		result, err = client.TestProxyDelay(ctx, target.Name)
 	}
 	if ctx.Err() != nil {
-		return mihomo.ProxyDelay{}, ctx.Err()
+		return controller.ProxyDelay{}, ctx.Err()
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if checkErr := a.checkProxyDelayProcess(checkCtx, target); checkErr != nil {
-		return mihomo.ProxyDelay{}, checkErr
+		return controller.ProxyDelay{}, checkErr
 	}
 	if err != nil {
-		return mihomo.ProxyDelay{}, err
+		return controller.ProxyDelay{}, err
 	}
 	if err := checkProxyDelayObjects(checkCtx, client, target); err != nil {
-		return mihomo.ProxyDelay{}, err
+		return controller.ProxyDelay{}, err
 	}
 	if err := a.checkProxyDelayTarget(target); err != nil {
-		return mihomo.ProxyDelay{}, err
+		return controller.ProxyDelay{}, err
 	}
 	return result, nil
 }
@@ -247,7 +247,7 @@ func (a *App) checkProxyDelayTarget(target ProxyDelayTarget) error {
 	return nil
 }
 
-func checkProxyDelayObjects(ctx context.Context, client mihomo.Client, target ProxyDelayTarget) error {
+func checkProxyDelayObjects(ctx context.Context, client controller.Client, target ProxyDelayTarget) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	reads, closeReads := client.ReadSession()

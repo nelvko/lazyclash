@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -55,15 +55,15 @@ func TestRulesPTYFixture(t *testing.T) {
 
 type rulesPTYBackend struct {
 	*fakeBackend
-	entries                              []mihomo.Rule
+	entries                              []controller.Rule
 	queryReport                          string
 	queries, controls, modes, selections atomic.Int64
 }
 
 func newRulesPTYBackend(count int) *rulesPTYBackend {
-	var entries []mihomo.Rule
+	var entries []controller.Rule
 	add := func(kind, payload, proxy string, size int) {
-		entries = append(entries, mihomo.Rule{Index: len(entries), Type: kind, Payload: payload, Proxy: proxy, Size: size})
+		entries = append(entries, controller.Rule{Index: len(entries), Type: kind, Payload: payload, Proxy: proxy, Size: size})
 	}
 	add("RuleSet", "private_ip", "全球直连", 578)
 	add("RuleSet", "private_domain", "全球直连", 152)
@@ -81,20 +81,20 @@ func newRulesPTYBackend(count int) *rulesPTYBackend {
 	add("Domain", "CaseSensitive.example.invalid", "PROXY", -1)
 	add("Domain", "casesensitive.example.invalid", "PROXY", -1)
 	add("DomainSuffix", strings.Repeat("long-中文/", 18)+"example.invalid", "Long target 中文策略组", -1)
-	entries[len(entries)-1].Extra = &mihomo.RuleExtra{Disabled: true, HitCount: 4, MissCount: 9}
+	entries[len(entries)-1].Extra = &controller.RuleExtra{Disabled: true, HitCount: 4, MissCount: 9}
 	padding := count - len(entries) - 1
 	for i := 0; i < padding; i++ {
 		add("DomainSuffix", fmt.Sprintf("rule-%02d.example.invalid", i), "默认代理", -1)
 	}
 	add("Match", "", "DIRECT", -1)
-	proxies := map[string]mihomo.Proxy{"DIRECT": {Name: "DIRECT", Type: "Direct"}}
+	proxies := map[string]controller.Proxy{"DIRECT": {Name: "DIRECT", Type: "Direct"}}
 	for name, node := range map[string]string{
 		"GitHub":       "GH-PTY",
 		"jump desktop": "JD-PTY", // A differently cased rule target must stay plain text.
 		"默认代理":         "Rule-PTY",
 	} {
-		proxies[name] = mihomo.Proxy{Name: name, Type: "Selector", Now: node, All: []string{"DIRECT", node}}
-		proxies[node] = mihomo.Proxy{Name: node, Type: "Shadowsocks"}
+		proxies[name] = controller.Proxy{Name: name, Type: "Selector", Now: node, All: []string{"DIRECT", node}}
+		proxies[node] = controller.Proxy{Name: node, Type: "Shadowsocks"}
 	}
 	return &rulesPTYBackend{
 		fakeBackend: &fakeBackend{snapshot: app.Snapshot{
@@ -102,7 +102,7 @@ func newRulesPTYBackend(count int) *rulesPTYBackend {
 			Applied: "rules-pty", AppliedName: "Rules preview", Generation: "rules-pty-generation",
 			Service:      service.Status{Active: true, State: "active", PID: 4242},
 			Mode:         app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
-			Groups:       mihomo.ProxyGroups(proxies),
+			Groups:       controller.ProxyGroups(proxies),
 			Proxies:      proxies,
 			Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}},
 		}},
@@ -117,7 +117,7 @@ func (b *rulesPTYBackend) Rules(ctx context.Context) (app.RuleSnapshot, error) {
 			return app.RuleSnapshot{}, err
 		}
 	}
-	return app.RuleSnapshot{State: "ready", Rules: append([]mihomo.Rule(nil), b.entries...), ObservedAt: time.Now()}, ctx.Err()
+	return app.RuleSnapshot{State: "ready", Rules: append([]controller.Rule(nil), b.entries...), ObservedAt: time.Now()}, ctx.Err()
 }
 
 func (b *rulesPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, error) {

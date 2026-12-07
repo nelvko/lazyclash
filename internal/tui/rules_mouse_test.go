@@ -11,7 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -28,9 +28,9 @@ func rulesMouseModel(t testing.TB, count, width, height int) Model {
 	m.colorProfile, m.noColor = colorprofile.TrueColor, false
 	m.rules.active, m.rules.received = true, true
 	m.rules.source = m.currentRulesSource()
-	rules := make([]mihomo.Rule, count)
+	rules := make([]controller.Rule, count)
 	for i := range rules {
-		rules[i] = mihomo.Rule{Index: i, Type: "RuleSet", Payload: fmt.Sprintf("%04d.中文规则.example.invalid", i), Proxy: "默认代理", Size: 100}
+		rules[i] = controller.Rule{Index: i, Type: "RuleSet", Payload: fmt.Sprintf("%04d.中文规则.example.invalid", i), Proxy: "默认代理", Size: 100}
 	}
 	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: rules}
 	m.message, m.failure = "", ""
@@ -48,10 +48,10 @@ func TestRulesWindowMatchesCompleteBody(t *testing.T) {
 				m := rulesMouseModel(t, 30, size[0], size[1])
 				switch state {
 				case "filtered sparse":
-					m.rules.snapshot.Rules = []mihomo.Rule{
+					m.rules.snapshot.Rules = []controller.Rule{
 						{Index: 95, Type: "DomainSuffix", Payload: "needle.中文.example", Proxy: "DIRECT", Size: -1},
 						{Index: 1, Type: "Domain", Payload: "other.example", Proxy: "PROXY", Size: -1},
-						{Index: 3, Type: "Domain", Payload: "needle.example", Proxy: "REJECT", Size: -1, Extra: &mihomo.RuleExtra{Disabled: true}},
+						{Index: 3, Type: "Domain", Payload: "needle.example", Proxy: "REJECT", Size: -1, Extra: &controller.RuleExtra{Disabled: true}},
 					}
 					m.rules.search.SetValue("needle")
 					m.rules.selected = ruleIdentity(m.rules.snapshot.Rules[2])
@@ -69,7 +69,7 @@ func TestRulesWindowMatchesCompleteBody(t *testing.T) {
 				case "expanded":
 					r := m.rules.snapshot.Rules[0]
 					r.Payload = strings.Repeat("中文🚀.example.invalid/", 12)
-					r.Extra = &mihomo.RuleExtra{Disabled: true, HitCount: 4, MissCount: 8}
+					r.Extra = &controller.RuleExtra{Disabled: true, HitCount: 4, MissCount: 8}
 					m.rules.snapshot.Rules[0] = r
 					m.rules.expanded, m.rules.selected, m.focus = ruleIdentity(r), ruleIdentity(r), "rule.0"
 				}

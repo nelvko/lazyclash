@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -56,7 +56,7 @@ func TestRulesUseCurrentAPIOrderAndDoNotPersistOrModifyConfiguration(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []mihomo.Rule{{Index: 3, Type: "DomainSuffix", Payload: "example.invalid", Proxy: "PROXY", Size: -1}, {Index: 8, Type: "Match", Payload: "", Proxy: "DIRECT", Size: -1}}
+	want := []controller.Rule{{Index: 3, Type: "DomainSuffix", Payload: "example.invalid", Proxy: "PROXY", Size: -1}, {Index: 8, Type: "Match", Payload: "", Proxy: "DIRECT", Size: -1}}
 	var phase atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/rules" || r.Header.Get("Authorization") == "" {

@@ -3,7 +3,7 @@ package tui
 import (
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func (m *Model) connectionClosedEntries() []closedConnection {
@@ -13,7 +13,7 @@ func (m *Model) connectionClosedEntries() []closedConnection {
 	return m.connections.history.closed
 }
 
-func (m *Model) closedEntry(c mihomo.Connection) (closedConnection, bool) {
+func (m *Model) closedEntry(c controller.Connection) (closedConnection, bool) {
 	for _, entry := range m.connectionClosedEntries() {
 		if entry.Connection.ID == c.ID && entry.Connection.Start.Equal(c.Start) {
 			return entry, true
@@ -22,14 +22,14 @@ func (m *Model) closedEntry(c mihomo.Connection) (closedConnection, bool) {
 	return closedConnection{}, false
 }
 
-func (m *Model) connectionRowKey(c mihomo.Connection) string {
+func (m *Model) connectionRowKey(c controller.Connection) string {
 	if m.connections.closedView {
 		return "closed." + c.ID + "." + c.Start.UTC().Format(time.RFC3339Nano)
 	}
 	return c.ID
 }
 
-func (m *Model) connectionRowTime(c mihomo.Connection) time.Time {
+func (m *Model) connectionRowTime(c controller.Connection) time.Time {
 	if m.connections.closedView {
 		if entry, ok := m.closedEntry(c); ok {
 			return entry.ClosedAt
@@ -38,14 +38,14 @@ func (m *Model) connectionRowTime(c mihomo.Connection) time.Time {
 	return m.connectionNow()
 }
 
-func (m *Model) connectionRowRate(c mihomo.Connection) connectionRate {
+func (m *Model) connectionRowRate(c controller.Connection) connectionRate {
 	if m.connections.closedView {
 		return connectionRate{Upload: -1, Download: -1}
 	}
 	return m.displayedConnectionRates().get(c.ID)
 }
 
-func (m *Model) filteredConnections() []mihomo.Connection {
+func (m *Model) filteredConnections() []controller.Connection {
 	match, err := m.connectionMatcher()
 	if err != nil {
 		return nil
@@ -54,7 +54,7 @@ func (m *Model) filteredConnections() []mihomo.Connection {
 	rates := m.displayedConnectionRates()
 	order := m.connections.sort
 	var rows []connectionSortRow
-	add := func(c *mihomo.Connection, closedAt time.Time) {
+	add := func(c *controller.Connection, closedAt time.Time) {
 		if match(*c) {
 			rows = append(rows, order.row(c, now, closedAt, rates))
 		}

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -33,7 +33,7 @@ func TestLogsUnavailableStatesDoNotOpenAPIOrChangeService(t *testing.T) {
 			}
 			var calls atomic.Int32
 			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(500) })
-			err := a.StreamLogs(t.Context(), func(mihomo.LogEntry) { t.Error("unavailable core emitted logs") })
+			err := a.StreamLogs(t.Context(), func(controller.LogEntry) { t.Error("unavailable core emitted logs") })
 			if !errors.Is(err, ErrLogsNotReady) || calls.Load() != 0 || len(svc.actions) != 0 || strings.Contains(err.Error(), "private-") {
 				t.Fatalf("bad unavailable outcome: %v", err)
 			}
@@ -73,8 +73,8 @@ func TestLogsAreReadOnlyAndParentCancellationClosesLiveConnection(t *testing.T) 
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	var entries []mihomo.LogEntry
-	err = a.StreamLogs(ctx, func(entry mihomo.LogEntry) { entries = append(entries, entry); cancel() })
+	var entries []controller.LogEntry
+	err = a.StreamLogs(ctx, func(entry controller.LogEntry) { entries = append(entries, entry); cancel() })
 	<-started
 	if !errors.Is(err, context.Canceled) || len(entries) != 1 || strings.Contains(entries[0].Message, manifest.Secret) {
 		t.Fatalf("bad live observation: %+v %v", entries, err)
@@ -116,7 +116,7 @@ func TestLogsDetectChangedCoreEvenWhileStreamIsQuiet(t *testing.T) {
 	})
 	done := make(chan error, 1)
 	go func() {
-		done <- a.StreamLogs(t.Context(), func(mihomo.LogEntry) { t.Error("quiet stream emitted a record") })
+		done <- a.StreamLogs(t.Context(), func(controller.LogEntry) { t.Error("quiet stream emitted a record") })
 	}()
 	<-started
 	changed.Store(true)
@@ -150,7 +150,7 @@ func TestQuietLogsDoNotHoldServiceActionLock(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- a.StreamLogs(ctx, func(mihomo.LogEntry) {}) }()
+	go func() { done <- a.StreamLogs(ctx, func(controller.LogEntry) {}) }()
 	<-started
 	stopCtx, stop := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer stop()

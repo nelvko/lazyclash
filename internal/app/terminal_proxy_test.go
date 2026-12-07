@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/store"
 	"golang.org/x/sys/unix"
@@ -95,7 +96,7 @@ func TestTerminalProxyObservationPublishesBeforeReleasingApplicationLock(t *test
 		case "/proxies":
 			fmt.Fprint(w, `{"proxies":{}}`)
 		default:
-			monitorResponse(w, r, mihomo.ConnectionSnapshot{})
+			monitorResponse(w, r, controller.ConnectionSnapshot{})
 		}
 	})
 	done := make(chan error, 1)

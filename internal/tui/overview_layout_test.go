@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -23,7 +23,7 @@ func TestOverviewPairedLayoutAlignsBothEdgesAndKeepsActionOwnership(t *testing.T
 		Version: "v1.19.33", RunningVersion: "v1.19.33",
 		Service:      service.Status{Active: true, State: "active", PID: 456},
 		Mode:         app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
-		Groups:       []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}},
+		Groups:       []controller.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}},
 		Capabilities: app.Capabilities{Scope: "system", Runtime: app.Capability{Supported: true}, TUN: app.Capability{Supported: true}},
 	}
 	commonOwners := map[string]string{
@@ -192,7 +192,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 			o.Locale = i18n.New(lang)
 			trafficY := checkRows(t, o, 90).cards[6].Y
 			for i := range 8 {
-				o.Snapshot.Groups = append(o.Snapshot.Groups, mihomo.Group{
+				o.Snapshot.Groups = append(o.Snapshot.Groups, controller.Group{
 					Name: fmt.Sprintf("Selected group %02d", i), Now: fmt.Sprintf("Selected group %02d", i+1), Type: "Selector",
 				})
 			}
@@ -586,7 +586,7 @@ func TestOverviewModeUsesActualModeAndDoesNotExposeStaleNodeSelection(t *testing
 					Installed: true, Service: service.Status{Active: !state.stopped},
 					Mode:         app.ModeStatus{Desired: state.desired, Actual: state.actual, Running: true, Error: state.modeError},
 					ServiceError: state.serviceError, APIError: state.apiError,
-					Groups:       []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "proxy-node"}, {Name: "GLOBAL", Type: "Selector", Now: "global-node"}},
+					Groups:       []controller.Group{{Name: "PROXY", Type: "Selector", Now: "proxy-node"}, {Name: "GLOBAL", Type: "Selector", Now: "global-node"}},
 					Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: !state.unsupported}},
 				}}
 				if state.missingGlobal {

@@ -8,11 +8,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestRulesFilterModesPreserveOrderAndUnicodeWords(t *testing.T) {
-	rules := []mihomo.Rule{
+	rules := []controller.Rule{
 		{Index: 8, Type: "DomainSuffix", Payload: "Alpha.example", Proxy: "PROXY", Size: -1},
 		{Index: 2, Type: "Domain", Payload: "alpha.example", Proxy: "DIRECT", Size: -1},
 		{Index: 6, Type: "Domain", Payload: "alphabet.example", Proxy: "REJECT", Size: -1},
@@ -126,7 +126,7 @@ func longRedesignedRules(t *testing.T, width, height int) Model {
 	m := rulesModel(t, &fakeBackend{})
 	m.rules.snapshot.Rules = nil
 	for i := 0; i < 60; i++ {
-		m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, mihomo.Rule{Index: i, Type: "DomainSuffix", Payload: fmt.Sprintf("%02d.中文🚀.example.invalid", i), Proxy: "中文代理", Size: -1})
+		m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, controller.Rule{Index: i, Type: "DomainSuffix", Payload: fmt.Sprintf("%02d.中文🚀.example.invalid", i), Proxy: "中文代理", Size: -1})
 	}
 	m.reconcileRules()
 	m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: height})
@@ -194,7 +194,7 @@ func TestRulesBothRowLinesSelectWithoutExpanding(t *testing.T) {
 
 func TestRulesDisabledAndMatchRowsRetainMeaning(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
-	m.rules.snapshot.Rules[0].Extra = &mihomo.RuleExtra{Disabled: true}
+	m.rules.snapshot.Rules[0].Extra = &controller.RuleExtra{Disabled: true}
 	m.layout()
 	plain := ansi.Strip(m.screen)
 	if !strings.Contains(plain, m.tr("rules.disabled_suffix")) || !strings.Contains(plain, m.tr("rules.match_all")) || !strings.Contains(plain, "DIRECT") {

@@ -9,11 +9,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestLogsSearchModesCombineWithLevelAndUnicodeWords(t *testing.T) {
-	entries := []mihomo.LogEntry{
+	entries := []controller.LogEntry{
 		{Level: "info", Message: "Alpha.example"},
 		{Level: "info", Message: "alpha.example"},
 		{Level: "info", Message: "alphabet.example"},
@@ -78,7 +78,7 @@ func TestLogsInvalidRegexRecoversWithoutReplacingCapture(t *testing.T) {
 			m := redesignedLogsModel(120, 32, 0)
 			defer m.stopRuntime()
 			m.locale = i18n.New(language)
-			m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "Needle.example"}, {Level: "error", Message: "other"}})
+			m.appendLogs([]controller.LogEntry{{Level: "info", Message: "Needle.example"}, {Level: "error", Message: "other"}})
 			ctx, generation := m.runtime.ctx, m.runtime.generation
 			m, _ = update(m, key("/"))
 			m = activateSearchOption(t, m, "logs.regex", special(tea.KeyEnter))
@@ -103,7 +103,7 @@ func TestLogsSearchButtonsKeepPausedSnapshotAndInputOwnership(t *testing.T) {
 	m := redesignedLogsModel(120, 32, 12)
 	defer m.stopRuntime()
 	m.pauseLogs()
-	frozen := append([]mihomo.LogEntry(nil), m.logs.frozen...)
+	frozen := append([]controller.LogEntry(nil), m.logs.frozen...)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "event"})

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -42,14 +42,14 @@ func proxyObservationResponse(r *http.Request, directory string) *http.Response 
 	return proxyTestResponse(r, string(raw.Proxies[name]))
 }
 
-func testProxyDelay(ctx context.Context, a *App, group, node string) (mihomo.ProxyDelay, error) {
+func testProxyDelay(ctx context.Context, a *App, group, node string) (controller.ProxyDelay, error) {
 	prepared := a.prepareProxyDelay(ctx, ProxyDelaySource{})
 	if prepared.err != nil {
-		return mihomo.ProxyDelay{}, prepared.err
+		return controller.ProxyDelay{}, prepared.err
 	}
 	target, ok := prepared.directory.Target(group, node)
 	if !ok {
-		return mihomo.ProxyDelay{}, proxyNodeUnavailable()
+		return controller.ProxyDelay{}, proxyNodeUnavailable()
 	}
 	return a.executeProxyDelay(ctx, prepared.client, target)
 }
@@ -315,7 +315,7 @@ func TestSnapshotGroupsAndMetadataShareOneObservation(t *testing.T) {
 	if len(snapshot.Groups) != 5 || len(snapshot.Proxies) != 10 || snapshot.Proxies["HK"].Type != "Shadowsocks" || !snapshot.Proxies["HK"].UDP {
 		t.Fatalf("groups=%+v proxies=%+v", snapshot.Groups, snapshot.Proxies)
 	}
-	if groups := mihomo.ProxyGroups(snapshot.Proxies); len(groups) != len(snapshot.Groups) {
+	if groups := controller.ProxyGroups(snapshot.Proxies); len(groups) != len(snapshot.Groups) {
 		t.Fatal("metadata and group observations differ")
 	}
 }

@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func assertRuleExpansionHint(t *testing.T, m Model, action string) {
@@ -30,20 +30,20 @@ func TestRulesExpansionHintsFollowVisibleContent(t *testing.T) {
 		for _, width := range []int{80, 160} {
 			for _, test := range []struct {
 				name       string
-				rule       mihomo.Rule
+				rule       controller.Rule
 				expandable bool
 			}{
-				{"short", mihomo.Rule{Type: "Domain", Payload: "example.com", Proxy: "DIRECT", Size: -1}, false},
-				{"match", mihomo.Rule{Type: "Match", Proxy: "DIRECT", Size: -1}, false},
-				{"payload", mihomo.Rule{Type: "Domain", Payload: strings.Repeat("中文条件", 30), Proxy: "DIRECT", Size: -1}, true},
-				{"type", mihomo.Rule{Type: strings.Repeat("LongType", 20), Payload: "example.com", Proxy: "DIRECT", Size: -1}, true},
-				{"target", mihomo.Rule{Type: "Domain", Payload: "example.com", Proxy: strings.Repeat("目标", 60), Size: -1}, true},
-				{"empty-set", mihomo.Rule{Type: "RuleSet", Payload: "test", Proxy: "DIRECT", Size: 0}, true},
+				{"short", controller.Rule{Type: "Domain", Payload: "example.com", Proxy: "DIRECT", Size: -1}, false},
+				{"match", controller.Rule{Type: "Match", Proxy: "DIRECT", Size: -1}, false},
+				{"payload", controller.Rule{Type: "Domain", Payload: strings.Repeat("中文条件", 30), Proxy: "DIRECT", Size: -1}, true},
+				{"type", controller.Rule{Type: strings.Repeat("LongType", 20), Payload: "example.com", Proxy: "DIRECT", Size: -1}, true},
+				{"target", controller.Rule{Type: "Domain", Payload: "example.com", Proxy: strings.Repeat("目标", 60), Size: -1}, true},
+				{"empty-set", controller.Rule{Type: "RuleSet", Payload: "test", Proxy: "DIRECT", Size: 0}, true},
 			} {
 				t.Run(fmt.Sprintf("%s/%d/%s", language, width, test.name), func(t *testing.T) {
 					m := rulesModel(t, &fakeBackend{})
 					m.locale, m.width, m.height = i18n.New(language), width, 24
-					m.rules.snapshot.Rules = []mihomo.Rule{test.rule}
+					m.rules.snapshot.Rules = []controller.Rule{test.rule}
 					m.reconcileRules()
 					m.layout()
 					if !test.expandable {

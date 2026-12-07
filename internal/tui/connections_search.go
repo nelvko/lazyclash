@@ -1,15 +1,15 @@
 package tui
 
-import "github.com/nelvko/lazyclash/internal/mihomo"
+import "github.com/nelvko/lazyclash/internal/mihomo/controller"
 
 // Match fields independently, just like rules, so anchors describe a field
 // and an expression cannot accidentally span unrelated connection metadata.
-func (m *Model) connectionMatcher() (func(mihomo.Connection) bool, error) {
+func (m *Model) connectionMatcher() (func(controller.Connection) bool, error) {
 	match, err := compileSearchMatcher(m.connections.search.Value(), m.connections.caseSensitive, m.connections.wholeWord, m.connections.regex)
 	if err != nil {
 		return nil, err
 	}
-	return func(c mihomo.Connection) bool {
+	return func(c controller.Connection) bool {
 		md := c.Metadata
 		for _, value := range []string{c.ID, md.Host, md.SourceIP, md.SourcePort, md.DestinationIP, md.DestinationPort,
 			md.Network, md.Type, md.Process, md.ProcessPath, c.Rule, c.RulePayload} {

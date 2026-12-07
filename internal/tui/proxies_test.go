@@ -13,7 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func setProxyTestGroup(m *Model, name string) {
@@ -49,7 +49,7 @@ func proxyTestTarget(t *testing.T, m *Model, group, node string) app.ProxyDelayT
 	return target
 }
 
-func setProxyTestMeasurement(t *testing.T, m *Model, group, node string, result mihomo.ProxyDelay) {
+func setProxyTestMeasurement(t *testing.T, m *Model, group, node string, result controller.ProxyDelay) {
 	t.Helper()
 	target := proxyTestTarget(t, m, group, node)
 	if m.proxies.latency.samples == nil {
@@ -88,7 +88,7 @@ func proxyTestResult(t *testing.T, m *Model, group, node string, id app.ProxyDel
 	return app.ProxyDelayRunUpdate{
 		ID: id, Targets: []app.ProxyDelayTargetUpdate{{
 			Target: target, State: app.ProxyDelaySuccess,
-			Result: mihomo.ProxyDelay{State: "success", Delay: delay, Time: time.Now(), URL: mihomo.DefaultProxyDelayURL},
+			Result: controller.ProxyDelay{State: "success", Delay: delay, Time: time.Now(), URL: controller.DefaultProxyDelayURL},
 		}},
 	}
 }
@@ -483,7 +483,7 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 	const summary = "Hong Kong 02 · Dedicated route"
 	m.snapshot.Groups[1].Now = summary
 	m.snapshot.Groups[1].All = []string{summary}
-	m.snapshot.Proxies[summary] = mihomo.Proxy{Name: summary, Type: "Trojan"}
+	m.snapshot.Proxies[summary] = controller.Proxy{Name: summary, Type: "Trojan"}
 	const width, inset = 50, 2
 	card := m.proxyNode(0, 0, width)
 	if len(card.lines) != 4 {
@@ -571,7 +571,7 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 						t.Cleanup(m.stopProxyTests)
 						expected = m.latencySpinner.View()
 					case "result":
-						setProxyTestMeasurement(t, &m, "PROXY", "AUTO", mihomo.ProxyDelay{State: "success", Delay: 127})
+						setProxyTestMeasurement(t, &m, "PROXY", "AUTO", controller.ProxyDelay{State: "success", Delay: 127})
 						expected = "7"
 					}
 					card := m.proxyNode(0, 0, width)
@@ -670,12 +670,12 @@ func TestProxiesDistantReferenceRevealsMembersAndRestoresParent(t *testing.T) {
 			}
 			parent.All = append(parent.All, "REMOTE")
 			parent.Now = "HK 01"
-			m.snapshot.Groups = []mihomo.Group{parent}
+			m.snapshot.Groups = []controller.Group{parent}
 			for i := 0; i < 24; i++ {
-				m.snapshot.Groups = append(m.snapshot.Groups, mihomo.Group{Name: fmt.Sprintf("spacer-%02d", i), Type: "Selector", Now: "HK 01", All: []string{"HK 01"}})
+				m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: fmt.Sprintf("spacer-%02d", i), Type: "Selector", Now: "HK 01", All: []string{"HK 01"}})
 			}
 			target := len(m.snapshot.Groups)
-			m.snapshot.Groups = append(m.snapshot.Groups, mihomo.Group{Name: "REMOTE", Type: "Selector", Now: "JP 01", All: []string{"HK 01", "HK 02", "JP 01", "SG 01", "US 01"}})
+			m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: "REMOTE", Type: "Selector", Now: "JP 01", All: []string{"HK 01", "HK 02", "JP 01", "SG 01", "US 01"}})
 			reference := fmt.Sprintf("proxies.reference.0.%d", len(parent.All)-1)
 			m.focus, m.scroll = proxyCardFocus(reference), 4
 			m.rememberPageView()
@@ -844,7 +844,7 @@ func TestProxiesExpandedNarrowGroupHeaderKeepsTypeBelowName(t *testing.T) {
 			t.Run(fmt.Sprint(language, "/", terminalWidth), func(t *testing.T) {
 				m, _ := proxiesModel(t, terminalWidth, 24)
 				m.locale = i18n.New(language)
-				m.snapshot.Groups = append(m.snapshot.Groups, mihomo.Group{Name: "New", Type: strings.Repeat("X", 100)})
+				m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: "New", Type: strings.Repeat("X", 100)})
 				columns := m.proxyHeaderColumns()
 				width := dashboardBodyWidth(m.dashboardOptions())
 				for gi, g := range m.snapshot.Groups {
@@ -1112,7 +1112,7 @@ func TestProxiesVisibleRangeFooterStaysAboveKeyHints(t *testing.T) {
 
 func TestProxiesDelaySortSeparatesManualSamplesFromCoreHistory(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	setProxyTestMeasurement(t, &m, "PROXY", "US 01", mihomo.ProxyDelay{State: "success", Delay: 4000})
+	setProxyTestMeasurement(t, &m, "PROXY", "US 01", controller.ProxyDelay{State: "success", Delay: 4000})
 	m.sortProxies("delay")
 	if names := m.proxies.order["PROXY"]; len(names) == 0 || names[0] != "US 01" {
 		t.Fatalf("manual sample mixed with unlike history: %v", names)
@@ -1123,7 +1123,7 @@ func TestProxiesDelaySortFreezesUntilExplicitResort(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.sortProxies("delay")
 	before := m.proxyMembers(m.snapshot.Groups[0])
-	setProxyTestMeasurement(t, &m, "PROXY", "US 01", mihomo.ProxyDelay{State: "success", Delay: 1})
+	setProxyTestMeasurement(t, &m, "PROXY", "US 01", controller.ProxyDelay{State: "success", Delay: 1})
 	if after := m.proxyMembers(m.snapshot.Groups[0]); !reflect.DeepEqual(after, before) {
 		t.Fatal("incoming delay sample reordered the focused list")
 	}
@@ -1138,9 +1138,9 @@ func TestProxiesReferencedGroupHistoryDoesNotSurviveRouteChanges(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	observed := time.Now().Add(-time.Minute)
 	auto := m.snapshot.Proxies["AUTO"]
-	auto.History = []mihomo.ProxyHistory{{Time: observed, Delay: 40}}
+	auto.History = []controller.ProxyHistory{{Time: observed, Delay: 40}}
 	m.snapshot.Proxies["AUTO"] = auto
-	setProxyTestMeasurement(t, &m, "PROXY", "AUTO", mihomo.ProxyDelay{State: "success", Delay: 40, Time: observed, URL: mihomo.DefaultProxyDelayURL})
+	setProxyTestMeasurement(t, &m, "PROXY", "AUTO", controller.ProxyDelay{State: "success", Delay: 40, Time: observed, URL: controller.DefaultProxyDelayURL})
 	if result := m.proxyDelay("PROXY", "AUTO").result; result.State != "success" || result.Delay != 40 {
 		t.Fatal("current path-bound group observation was unavailable")
 	}
@@ -1309,7 +1309,7 @@ func TestProxiesUntestableRoutesAndHistoricalFailuresStayHonest(t *testing.T) {
 		t.Fatal("a selector's nonmember current route was testable")
 	}
 	p := m.snapshot.Proxies["HK 01"]
-	p.History = []mihomo.ProxyHistory{{Time: time.Now(), Delay: 0}}
+	p.History = []controller.ProxyHistory{{Time: time.Now(), Delay: 0}}
 	m.snapshot.Proxies["HK 01"] = p
 	if state := m.proxyDelay("PROXY", "HK 01").result.State; state != "failed" {
 		t.Fatalf("history without failure cause was classified as %s", state)

@@ -10,7 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // This opt-in fixture renders explicit, isolated observations in the real Tea
@@ -115,13 +115,13 @@ func (f *emptyStatesPTYModel) selectCase() {
 		m.snapshot.Groups = nil
 	}
 	if c.state == "filtered" {
-		m.rules.snapshot.Rules = []mihomo.Rule{{Index: 0, Type: "Domain", Payload: "fixture.example.invalid", Proxy: "DIRECT", Size: -1}}
+		m.rules.snapshot.Rules = []controller.Rule{{Index: 0, Type: "Domain", Payload: "fixture.example.invalid", Proxy: "DIRECT", Size: -1}}
 		m.rules.search.SetValue("missing")
-		m.runtime.snapshot.Connections.Connections = []mihomo.Connection{fixtureConnection("fixture", "fixture.example.invalid", 1)}
+		m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("fixture", "fixture.example.invalid", 1)}
 		m.connections.search.SetValue("missing")
-		m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "fixture retained event"}})
+		m.appendLogs([]controller.LogEntry{{Level: "info", Message: "fixture retained event"}})
 		m.logs.search.SetValue("missing")
-		m.snapshot.Groups = []mihomo.Group{{Name: "Fixture group", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}}}
+		m.snapshot.Groups = []controller.Group{{Name: "Fixture group", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}}}
 	}
 	if c.state == "stopped" {
 		m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false

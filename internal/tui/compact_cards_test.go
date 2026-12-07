@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestCompactProxyGridShowsMoreMembersWithoutLosingActions(t *testing.T) {
@@ -57,7 +57,7 @@ func TestProxyDirectorySeparatesGroupsWhenHeightAllows(t *testing.T) {
 		setProxyTestGroup(&m, "")
 		m.snapshot.Groups = nil
 		for i := range 12 {
-			m.snapshot.Groups = append(m.snapshot.Groups, mihomo.Group{Name: fmt.Sprintf("Group %02d", i), Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}})
+			m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: fmt.Sprintf("Group %02d", i), Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}})
 		}
 		width := dashboardBodyWidth(m.dashboardOptions())
 		body, hits := m.proxiesBody(width)
@@ -76,7 +76,7 @@ func TestProxyDirectorySeparatesGroupsWhenHeightAllows(t *testing.T) {
 
 func TestNarrowProxyHeaderKeepsTypeAndNodeVisuallySeparate(t *testing.T) {
 	m, _ := proxiesModel(t, 22, 24)
-	m.snapshot.Groups = []mihomo.Group{{Name: "Direct", Type: "Selector", Now: "DIRECT"}}
+	m.snapshot.Groups = []controller.Group{{Name: "Direct", Type: "Selector", Now: "DIRECT"}}
 	setProxyTestGroup(&m, "Direct")
 	for _, width := range []int{18, 19} {
 		header := m.proxyGroupHeader(0, width, m.proxyHeaderColumns())

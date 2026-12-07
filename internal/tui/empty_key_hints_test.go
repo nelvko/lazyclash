@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestFirstInstallPageHintsFollowAvailableActions(t *testing.T) {
@@ -44,7 +44,7 @@ func TestFirstInstallPageHintsFollowAvailableActions(t *testing.T) {
 
 func TestLogWrapHintFollowsVisibleEntries(t *testing.T) {
 	m := logsModel()
-	m.appendLogs([]mihomo.LogEntry{{Message: "visible entry"}})
+	m.appendLogs([]controller.LogEntry{{Message: "visible entry"}})
 	for _, query := range []string{"", "missing", "entry"} {
 		m.logs.search.SetValue(query)
 		want := strings.Contains("visible entry", query)

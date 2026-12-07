@@ -8,20 +8,20 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
-func connectionRateSnapshot(at time.Time, rows ...mihomo.Connection) app.RuntimeSnapshot {
+func connectionRateSnapshot(at time.Time, rows ...controller.Connection) app.RuntimeSnapshot {
 	return app.RuntimeSnapshot{
 		State: "ready", ObservedAt: at, RunningVersion: "v1.19.33", Service: service.Status{PID: 123},
-		Connections: &mihomo.ConnectionSnapshot{UploadTotal: 10000, DownloadTotal: 20000, Connections: rows},
+		Connections: &controller.ConnectionSnapshot{UploadTotal: 10000, DownloadTotal: 20000, Connections: rows},
 	}
 }
 
 func TestConnectionRatesUseConsecutiveSourceObservations(t *testing.T) {
 	at := time.Unix(1000, 0)
-	c := mihomo.Connection{ID: "one", Upload: 100, Download: 200, Start: at.Add(-time.Minute)}
+	c := controller.Connection{ID: "one", Upload: 100, Download: 200, Start: at.Add(-time.Minute)}
 	var rates connectionRatesState
 	rates.observe(connectionRateSnapshot(at, c), at.Add(time.Hour))
 	if got := rates.get(c.ID); got.Valid || got.Upload != -1 || got.Download != -1 {
@@ -48,7 +48,7 @@ func TestConnectionRatesUseConsecutiveSourceObservations(t *testing.T) {
 
 func TestConnectionRatesResetDiscontinuousObservations(t *testing.T) {
 	at := time.Unix(1000, 0)
-	base := mihomo.Connection{ID: "one", Upload: 100, Download: 200, Start: at.Add(-time.Minute)}
+	base := controller.Connection{ID: "one", Upload: 100, Download: 200, Start: at.Add(-time.Minute)}
 	tests := []struct {
 		name   string
 		change func(*app.RuntimeSnapshot)
@@ -92,8 +92,8 @@ func TestConnectionRatesResetDiscontinuousObservations(t *testing.T) {
 
 func TestConnectionRatesRecoverAfterGapAndPruneRemovedRows(t *testing.T) {
 	at := time.Unix(1000, 0)
-	one := mihomo.Connection{ID: "one", Upload: 100, Download: 200, Start: at}
-	two := mihomo.Connection{ID: "two", Upload: 100, Download: 200, Start: at}
+	one := controller.Connection{ID: "one", Upload: 100, Download: 200, Start: at}
+	two := controller.Connection{ID: "two", Upload: 100, Download: 200, Start: at}
 	var rates connectionRatesState
 	rates.observe(connectionRateSnapshot(at, one, two), at)
 	rates.observe(app.RuntimeSnapshot{State: "unavailable"}, at.Add(time.Second))
@@ -120,20 +120,20 @@ func TestConnectionRatesRecoverAfterGapAndPruneRemovedRows(t *testing.T) {
 
 func TestConnectionSortModesHaveStableIdentityTies(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
-	rows := []mihomo.Connection{
+	rows := []controller.Connection{
 		{
 			ID: "c", Start: time.Unix(30, 0), Upload: 30, Download: 10,
-			Metadata: mihomo.ConnectionMetadata{Host: "Zulu", Network: "TCP", Process: " zeta "},
+			Metadata: controller.ConnectionMetadata{Host: "Zulu", Network: "TCP", Process: " zeta "},
 			Chains:   []string{"alpha", "Zulu"}, Rule: "RuleSet", RulePayload: "beta",
 		},
 		{
 			ID: "b", Start: time.Unix(20, 0), Upload: 40, Download: 30,
-			Metadata: mihomo.ConnectionMetadata{Host: "alpha", Network: "udp", Process: "Zeta"},
+			Metadata: controller.ConnectionMetadata{Host: "alpha", Network: "udp", Process: "Zeta"},
 			Chains:   []string{"zulu", "alpha"}, Rule: "RuleSet", RulePayload: "zulu",
 		},
 		{
 			ID: "a", Start: time.Unix(20, 0), Upload: 40, Download: 20,
-			Metadata: mihomo.ConnectionMetadata{DestinationIP: "Alpha", Network: "tcp", Process: "alpha"},
+			Metadata: controller.ConnectionMetadata{DestinationIP: "Alpha", Network: "tcp", Process: "alpha"},
 			Chains:   []string{"DIRECT", "BETA"}, Rule: "RuleSet", RulePayload: "alpha",
 		},
 		{ID: "d", Download: -1, Upload: -1},
@@ -184,10 +184,10 @@ func TestConnectionSortArchiveUsesObservedEndForDurationAndNewest(t *testing.T) 
 	m := connectionsModel(t, &fakeBackend{})
 	m.connections.closedView = true
 	m.connections.history.closed = []closedConnection{
-		{Connection: mihomo.Connection{ID: "reused", Start: time.Unix(60, 0)}, ClosedAt: time.Unix(62, 0)},
-		{Connection: mihomo.Connection{ID: "reused", Start: time.Unix(20, 0)}, ClosedAt: time.Unix(28, 0)},
-		{Connection: mihomo.Connection{ID: "long", Start: time.Unix(1, 0)}, ClosedAt: time.Unix(70, 0)},
-		{Connection: mihomo.Connection{ID: "invalid", Start: time.Unix(90, 0)}, ClosedAt: time.Unix(80, 0)},
+		{Connection: controller.Connection{ID: "reused", Start: time.Unix(60, 0)}, ClosedAt: time.Unix(62, 0)},
+		{Connection: controller.Connection{ID: "reused", Start: time.Unix(20, 0)}, ClosedAt: time.Unix(28, 0)},
+		{Connection: controller.Connection{ID: "long", Start: time.Unix(1, 0)}, ClosedAt: time.Unix(70, 0)},
+		{Connection: controller.Connection{ID: "invalid", Start: time.Unix(90, 0)}, ClosedAt: time.Unix(80, 0)},
 	}
 	for _, test := range []struct {
 		order    connectionSort

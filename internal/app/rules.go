@@ -4,14 +4,14 @@ import (
 	"context"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // RuleSnapshot describes the rules returned by the running core. It never
 // substitutes a saved profile or a previous successful response for live data.
 type RuleSnapshot struct {
 	State      string
-	Rules      []mihomo.Rule
+	Rules      []controller.Rule
 	ObservedAt time.Time
 	Error      string
 	Diagnostic error `json:"-"`
@@ -21,7 +21,7 @@ func (a *App) Rules(ctx context.Context) (RuleSnapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var before RuntimeSnapshot
-	var client mihomo.Client
+	var client controller.Client
 	var identity runtimeIdentity
 	err := a.locked(ctx, func() error {
 		var err error

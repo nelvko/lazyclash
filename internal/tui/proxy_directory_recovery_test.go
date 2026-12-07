@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestProxiesRecoverNestedViewAfterDirectoryReadFails(t *testing.T) {
@@ -50,10 +50,10 @@ func TestProxiesRecoverNestedViewAfterDirectoryReadFails(t *testing.T) {
 				n := len(members)
 				members[n-1], members[n-2] = members[n-2], members[n-1]
 			case "group removed":
-				healthy.Groups = slices.DeleteFunc(healthy.Groups, func(g mihomo.Group) bool { return g.Name == "AUTO" })
+				healthy.Groups = slices.DeleteFunc(healthy.Groups, func(g controller.Group) bool { return g.Name == "AUTO" })
 				delete(healthy.Proxies, "AUTO")
 			case "empty directory":
-				healthy.Groups, healthy.Proxies = nil, map[string]mihomo.Proxy{}
+				healthy.Groups, healthy.Proxies = nil, map[string]controller.Proxy{}
 			case "new process":
 				healthy.Service.PID++
 			}

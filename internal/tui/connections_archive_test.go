@@ -10,10 +10,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
-func archiveFixture(t *testing.T, b *fakeBackend) (Model, mihomo.Connection) {
+func archiveFixture(t *testing.T, b *fakeBackend) (Model, controller.Connection) {
 	t.Helper()
 	m := connectionsModel(t, b)
 	m.notification.items = nil
@@ -21,22 +21,22 @@ func archiveFixture(t *testing.T, b *fakeBackend) (Model, mihomo.Connection) {
 	base.ObservedAt = time.Now().Add(-3 * time.Second)
 	base.Service.PID = 101
 	first, second := fixtureConnection("first", "one.example.invalid", 1), fixtureConnection("second", "two.example.invalid", 0)
-	base.Connections.Connections = []mihomo.Connection{first, second}
+	base.Connections.Connections = []controller.Connection{first, second}
 	m.runtime.snapshot = base
 	m.observeConnections(base.ObservedAt)
 	next := base
 	next.ObservedAt = base.ObservedAt.Add(time.Second)
-	next.Connections = &mihomo.ConnectionSnapshot{UploadTotal: base.Connections.UploadTotal, DownloadTotal: base.Connections.DownloadTotal, Connections: []mihomo.Connection{second}}
+	next.Connections = &controller.ConnectionSnapshot{UploadTotal: base.Connections.UploadTotal, DownloadTotal: base.Connections.DownloadTotal, Connections: []controller.Connection{second}}
 	m.runtime.snapshot = next
 	m.observeConnections(next.ObservedAt)
 	m.layout()
 	return m, first
 }
 
-func archiveObserve(m *Model, connections []mihomo.Connection, at time.Time) {
+func archiveObserve(m *Model, connections []controller.Connection, at time.Time) {
 	snapshot := m.runtime.snapshot
 	snapshot.ObservedAt = at
-	snapshot.Connections = &mihomo.ConnectionSnapshot{UploadTotal: snapshot.Connections.UploadTotal, DownloadTotal: snapshot.Connections.DownloadTotal, Connections: connections}
+	snapshot.Connections = &controller.ConnectionSnapshot{UploadTotal: snapshot.Connections.UploadTotal, DownloadTotal: snapshot.Connections.DownloadTotal, Connections: connections}
 	m.runtime.snapshot = snapshot
 	m.observeConnections(at)
 	m.layout()
@@ -163,7 +163,7 @@ func TestConnectionsArchiveDetailAlwaysReadonlyWhenIDReappears(t *testing.T) {
 	replacement := first
 	replacement.Start = first.Start.Add(time.Hour)
 	replacement.Metadata.Host = "replacement.example.invalid"
-	archiveObserve(&m, []mihomo.Connection{replacement}, time.Now().Add(-time.Second))
+	archiveObserve(&m, []controller.Connection{replacement}, time.Now().Add(-time.Second))
 	if !m.connections.detailHistorical || !m.connections.detail.Start.Equal(first.Start) || m.connections.detail.Metadata.Host != first.Metadata.Host || !m.connections.detailClosedAt.Equal(closedAt) || m.detailActive() {
 		t.Fatal("a reused live ID replaced the historical detail or re-enabled its close action")
 	}
@@ -182,7 +182,7 @@ func TestConnectionsArchiveEndedActiveDetailStaysReadonly(t *testing.T) {
 	at := time.Now().Add(-3 * time.Second)
 	m.runtime.snapshot.ObservedAt = at
 	m.observeConnections(at)
-	rows := append([]mihomo.Connection(nil), m.runtime.snapshot.Connections.Connections...)
+	rows := append([]controller.Connection(nil), m.runtime.snapshot.Connections.Connections...)
 	m.connectionActivate("connection.first")
 	archiveObserve(&m, rows[1:], at.Add(time.Second))
 	if !m.connections.detailHistorical || m.detailActive() {
@@ -337,7 +337,7 @@ func TestConnectionsClearHistoryIgnoresFilterAndClearsPausedCopy(t *testing.T) {
 	m.connectionActivate("conn.pause")
 	at := m.runtime.snapshot.ObservedAt.Add(time.Second)
 	next := fixtureConnection("next", "next.invalid", 3)
-	archiveObserve(&m, []mihomo.Connection{next}, at)
+	archiveObserve(&m, []controller.Connection{next}, at)
 	m.connections.search.SetValue("no-match")
 	m.reconcileConnections()
 	m.layout()

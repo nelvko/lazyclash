@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestLogsLevelMenuSelectsCurrentValueAndCommitsLocally(t *testing.T) {
@@ -23,7 +23,7 @@ func TestLogsLevelMenuSelectsCurrentValueAndCommitsLocally(t *testing.T) {
 					m.logs.search.SetValue("event")
 					m.pauseLogs()
 					m.logs.unread = 5
-					frozen := append([]mihomo.LogEntry(nil), m.logs.frozen...)
+					frozen := append([]controller.LogEntry(nil), m.logs.frozen...)
 					ctx, generation := m.runtime.ctx, m.runtime.generation
 					m.layout()
 					if entry == "mouse" {
@@ -69,7 +69,7 @@ func TestLogsLevelMenuOwnsInputAndCancelsWithoutClickThrough(t *testing.T) {
 			m.layout()
 			clear := findTarget(t, m, "logs.clear")
 			ctx, generation := m.runtime.ctx, m.runtime.generation
-			frozen := append([]mihomo.LogEntry(nil), m.logs.frozen...)
+			frozen := append([]controller.LogEntry(nil), m.logs.frozen...)
 			m, _ = update(m, key("l"))
 			m, _ = update(m, special(tea.KeyDown))
 			for _, msg := range []tea.Msg{key("q"), key("2"), tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}, tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt}, tea.PasteMsg{Content: "q123"}} {

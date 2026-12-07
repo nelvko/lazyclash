@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -51,7 +51,7 @@ func hasAction(regions []hitRegion, id string) bool {
 func TestDashboardResponsiveCanvas(t *testing.T) {
 	sizes := [][2]int{{160, 45}, {120, 32}, {100, 28}, {80, 24}, {60, 20}, {120, 18}, {20, 7}, {10, 4}, {1, 1}}
 	long := strings.Repeat("中文路径长字符串/", 20)
-	snapshot := app.Snapshot{Installed: true, ConfigReady: true, Version: long, Controller: "http://127.0.0.1:9090/" + long, Applied: long, Profiles: []string{"default", long}, Groups: []mihomo.Group{{Name: long, Type: "Selector", Now: long}}, Service: service.Status{Active: true, State: "active"}}
+	snapshot := app.Snapshot{Installed: true, ConfigReady: true, Version: long, Controller: "http://127.0.0.1:9090/" + long, Applied: long, Profiles: []string{"default", long}, Groups: []controller.Group{{Name: long, Type: "Selector", Now: long}}, Service: service.Status{Active: true, State: "active"}}
 	for _, size := range sizes {
 		for _, page := range []string{"overview", "proxies", "profiles", "settings"} {
 			for _, scroll := range []int{0, 3, 10000} {
@@ -287,7 +287,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 		Installed: true, ConfigReady: true, HasRun: true, Applied: "work-profile",
 		Version: "v1.20.0", RunningVersion: "v1.19.33",
 		Service: service.Status{Active: true, State: "active"},
-		Groups:  []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}},
+		Groups:  []controller.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}},
 		Desired: app.DesiredState{Known: true, Running: false}, Drift: drift,
 	}
 	snapshot.TerminalProxy.State = "off"

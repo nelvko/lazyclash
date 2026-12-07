@@ -18,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -134,9 +135,9 @@ func testApp(t *testing.T) (*App, *fakeService) {
 	return a, s
 }
 
-func fixtureControlClient(a *App) func(manifest) mihomo.Client {
-	return func(m manifest) mihomo.Client {
-		return mihomo.Client{BaseURL: "http://" + fixtureControllerAddress(m), Secret: m.Secret, HTTP: a.HTTP}
+func fixtureControlClient(a *App) func(manifest) controller.Client {
+	return func(m manifest) controller.Client {
+		return controller.Client{BaseURL: "http://" + fixtureControllerAddress(m), Secret: m.Secret, HTTP: a.HTTP}
 	}
 }
 

@@ -93,8 +93,8 @@ func mergedSourcePrefixes(networks string) []netip.Prefix {
 	return covered
 }
 
-// apply writes the instance's complete access policy, including intentionally empty lists.
-func (r AccessRules) apply(cfg map[string]any) {
+// SetPrefixes writes the instance's complete access policy, including intentionally empty lists.
+func (r AccessRules) SetPrefixes(cfg map[string]any) {
 	cfg["lan-allowed-ips"] = prefixLines(r.LANAllowedIPs)
 	cfg["lan-disallowed-ips"] = prefixLines(r.LANDisallowedIPs)
 	cfg["skip-auth-prefixes"] = prefixLines(r.SkipAuthPrefixes)

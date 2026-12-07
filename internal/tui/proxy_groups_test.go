@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestProxiesWideGroupsExpandAndCollapseIndependently(t *testing.T) {
@@ -143,7 +143,7 @@ func TestProxiesWideGroupClickAtViewportBottomKeepsHeadingVisible(t *testing.T) 
 			m, backend := proxiesModel(t, 160, height)
 			setProxyTestGroup(&m, "")
 			for i := range height {
-				m.snapshot.Groups = append(m.snapshot.Groups, mihomo.Group{
+				m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{
 					Name: fmt.Sprintf("Extra strategy %02d", i),
 					Type: "Selector",
 					All:  []string{"DIRECT"},

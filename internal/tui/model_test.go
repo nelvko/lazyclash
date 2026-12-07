@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -65,7 +66,7 @@ type fakeBackend struct {
 	runtime             func(context.Context) (app.RuntimeSnapshot, error)
 	streamRuntime       func(context.Context, func(app.RuntimeEvent)) error
 	rules               func(context.Context) (app.RuleSnapshot, error)
-	streamLogs          func(context.Context, func(mihomo.LogEntry)) error
+	streamLogs          func(context.Context, func(controller.LogEntry)) error
 	closeConnection     func(context.Context, string, time.Time) error
 	closeAllConnections func(context.Context) error
 	getSettings         func(context.Context) (app.RuntimeSettings, error)
@@ -195,7 +196,7 @@ func (f *fakeBackend) ApplyRuntimeSettings(ctx context.Context, plan app.Runtime
 	return app.RuntimeSettingsResult{Settings: plan.Proposed, Controller: accessControllerAddress(plan.Proposed), Changed: plan.Changed, Restarted: plan.RestartRequired, HotApplied: plan.Active && plan.Changed && !plan.RestartRequired}, ctx.Err()
 }
 
-func (f *fakeBackend) StreamLogs(ctx context.Context, emit func(mihomo.LogEntry)) error {
+func (f *fakeBackend) StreamLogs(ctx context.Context, emit func(controller.LogEntry)) error {
 	if f.streamLogs != nil {
 		return f.streamLogs(ctx, emit)
 	}
@@ -449,7 +450,7 @@ func (f *fakeBackend) StreamRuntime(ctx context.Context, emit func(app.RuntimeEv
 
 type runtimeFixtureBackend interface {
 	Runtime(context.Context) (app.RuntimeSnapshot, error)
-	StreamLogs(context.Context, func(mihomo.LogEntry)) error
+	StreamLogs(context.Context, func(controller.LogEntry)) error
 }
 
 func streamRuntimeFixture(ctx context.Context, backend runtimeFixtureBackend, emit func(app.RuntimeEvent)) error {
@@ -460,7 +461,7 @@ func streamRuntimeFixture(ctx context.Context, backend runtimeFixtureBackend, em
 		go func() {
 			defer close(logDone)
 			for ctx.Err() == nil {
-				err := backend.StreamLogs(ctx, func(entry mihomo.LogEntry) {
+				err := backend.StreamLogs(ctx, func(entry controller.LogEntry) {
 					send(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Log: &entry})
 				})
 				if ctx.Err() != nil {

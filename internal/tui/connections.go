@@ -12,7 +12,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type connectionCloseRequest struct {
@@ -30,7 +30,7 @@ type connectionsState struct {
 	selectedIndex    int
 	detailViewport   *viewport.Model
 	detailBounds     hitRegion
-	detail           *mihomo.Connection
+	detail           *controller.Connection
 	confirming       bool
 	closeRequests    map[string]connectionCloseRequest
 	closedView       bool
@@ -43,7 +43,7 @@ type connectionsState struct {
 	sortReversed     bool
 	rates            connectionRatesState
 	paused           bool
-	frozen           *mihomo.ConnectionSnapshot
+	frozen           *controller.ConnectionSnapshot
 	frozenRates      connectionRatesState
 	frozenAt         time.Time
 	frozenPID        int
@@ -91,7 +91,7 @@ func (s *connectionsState) finishCloseRequest(result resultMsg) {
 
 // A foreground service read can observe a stop or replacement before the stream
 // receives the corresponding status event and clears its previous sample.
-func (m *Model) liveConnectionSnapshot() *mihomo.ConnectionSnapshot {
+func (m *Model) liveConnectionSnapshot() *controller.ConnectionSnapshot {
 	sample := &m.runtime.snapshot
 	if !m.runtime.received || sample.State != "ready" || sample.Connections == nil {
 		return nil
@@ -112,7 +112,7 @@ func (m *Model) liveConnectionSnapshot() *mihomo.ConnectionSnapshot {
 }
 
 // Pause freezes the displayed sample. Close actions still use the live one.
-func (m *Model) connectionSnapshot() *mihomo.ConnectionSnapshot {
+func (m *Model) connectionSnapshot() *controller.ConnectionSnapshot {
 	snapshot := m.liveConnectionSnapshot()
 	if snapshot == nil {
 		return nil
@@ -187,7 +187,7 @@ func (m *Model) canCloseDetail() bool {
 	return !requested || !r.start.Equal(c.Start)
 }
 
-func (m *Model) connectionActive(connection mihomo.Connection) bool {
+func (m *Model) connectionActive(connection controller.Connection) bool {
 	snapshot := m.liveConnectionSnapshot()
 	if snapshot == nil {
 		return false
@@ -433,7 +433,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 			m.connections.frozenRates = connectionRatesState{}
 		} else if snapshot := m.connectionSnapshot(); snapshot != nil {
 			copy := *snapshot
-			copy.Connections = append([]mihomo.Connection(nil), snapshot.Connections...)
+			copy.Connections = append([]controller.Connection(nil), snapshot.Connections...)
 			for i := range copy.Connections {
 				copy.Connections[i].Chains = append([]string(nil), copy.Connections[i].Chains...)
 			}
@@ -510,7 +510,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 	}
 	return nil
 }
-func connectionDestination(c mihomo.Connection) string {
+func connectionDestination(c controller.Connection) string {
 	host := c.Metadata.Host
 	if host == "" {
 		host = c.Metadata.DestinationIP

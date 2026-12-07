@@ -4,12 +4,12 @@ import (
 	"context"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type providerCore struct {
 	RuntimeSnapshot
-	client     mihomo.Client
+	client     controller.Client
 	identity   runtimeIdentity
 	generation string
 }
@@ -30,7 +30,7 @@ func (before providerCore) sameCore(current providerCore) bool {
 
 // readProviders rechecks ownership, installation generation and process identity after HTTP.
 // No controller request holds the application lock.
-func readProviders[T any](a *App, ctx context.Context, query func(mihomo.Client, context.Context) ([]T, error), changed error) (RuntimeSnapshot, []T, error) {
+func readProviders[T any](a *App, ctx context.Context, query func(controller.Client, context.Context) ([]T, error), changed error) (RuntimeSnapshot, []T, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var before providerCore
@@ -72,7 +72,7 @@ func readProviders[T any](a *App, ctx context.Context, query func(mihomo.Client,
 
 // updateProvider keeps discovery and PUT outside the application lock. A core
 // change after discovery prevents PUT; a change during PUT rejects completion.
-func updateProvider(a *App, ctx context.Context, discover func(mihomo.Client, context.Context) error, update func(mihomo.Client, context.Context) error, runtimeFailure func(RuntimeSnapshot) error, changed error) error {
+func updateProvider(a *App, ctx context.Context, discover func(controller.Client, context.Context) error, update func(controller.Client, context.Context) error, runtimeFailure func(RuntimeSnapshot) error, changed error) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var before providerCore

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
@@ -47,10 +48,10 @@ type Snapshot struct {
 	AppliedName         string
 	Profiles            []string
 	ProfileDetails      []ProfileInfo
-	Groups              []mihomo.Group
-	Proxies             map[string]mihomo.Proxy
-	ProxyMembers        mihomo.ProxyMembers `json:"-"`
-	ProxyDelaySource    ProxyDelaySource    `json:"-"`
+	Groups              []controller.Group
+	Proxies             map[string]controller.Proxy
+	ProxyMembers        controller.ProxyMembers `json:"-"`
+	ProxyDelaySource    ProxyDelaySource        `json:"-"`
 	proxyDelayRevisions map[proxyDelayScope]proxyDelayRevision
 	proxyDelayPartial   bool
 	APIError            string
@@ -68,7 +69,7 @@ type Snapshot struct {
 
 func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 	var out Snapshot
-	var observed mihomo.Configuration
+	var observed controller.Configuration
 	var terminalPublicationError error
 	err := a.locked(ctx, func() error {
 		out.Capabilities = a.serviceCapabilities()
@@ -187,7 +188,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 				out.APIError = err.Error()
 				out.APIDiagnostic = err
 			} else {
-				out.Groups = mihomo.ProxyGroups(out.Proxies)
+				out.Groups = controller.ProxyGroups(out.Proxies)
 				if len(out.Groups) > 0 {
 					// The group directory remains usable if supplemental metadata is unavailable.
 					out.ProxyMembers, err = readProxyMembers(ctx, client, out.Proxies)

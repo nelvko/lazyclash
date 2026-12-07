@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -21,8 +21,8 @@ type RuntimeSnapshot struct {
 	RunningVersion        string
 	Generation            string `json:"-"`
 	ObservedAt            time.Time
-	Traffic               *mihomo.Traffic
-	Connections           *mihomo.ConnectionSnapshot
+	Traffic               *controller.Traffic
+	Connections           *controller.ConnectionSnapshot
 	Memory                *uint64
 	Error                 string
 	TrafficError          string
@@ -44,35 +44,35 @@ type runtimeIdentity struct {
 
 // inspectRuntimeLocked checks ownership before exposing the local controller.
 // The caller holds the application lock; no metric stream is opened here.
-func (a *App) inspectRuntimeLocked(ctx context.Context) (RuntimeSnapshot, mihomo.Client, runtimeIdentity, error) {
+func (a *App) inspectRuntimeLocked(ctx context.Context) (RuntimeSnapshot, controller.Client, runtimeIdentity, error) {
 	s := RuntimeSnapshot{State: "uninstalled", ObservedAt: time.Now()}
 	m, generation, err := a.load()
 	if errors.Is(err, os.ErrNotExist) {
-		return s, mihomo.Client{}, runtimeIdentity{}, nil
+		return s, controller.Client{}, runtimeIdentity{}, nil
 	}
 	if err != nil {
-		return s, mihomo.Client{}, runtimeIdentity{}, err
+		return s, controller.Client{}, runtimeIdentity{}, err
 	}
 	if err := a.requireService(); err != nil {
 		s.State, s.Error = "unsupported", err.Error()
 		s.Diagnostic = err
-		return s, mihomo.Client{}, runtimeIdentity{}, nil
+		return s, controller.Client{}, runtimeIdentity{}, nil
 	}
 	bin, config, data := a.paths()
 	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
 		s.State, s.Error = "unavailable", err.Error()
 		s.Diagnostic = err
-		return s, mihomo.Client{}, runtimeIdentity{}, nil
+		return s, controller.Client{}, runtimeIdentity{}, nil
 	}
 	s.Service, err = a.Service.Inspect(ctx)
 	if err != nil {
 		s.State, s.Error = "unavailable", err.Error()
 		s.Diagnostic = err
-		return s, mihomo.Client{}, runtimeIdentity{}, nil
+		return s, controller.Client{}, runtimeIdentity{}, nil
 	}
 	s.State = "stopped"
 	if !s.Service.Active {
-		return s, mihomo.Client{}, runtimeIdentity{}, nil
+		return s, controller.Client{}, runtimeIdentity{}, nil
 	}
 	s.State = "ready"
 	s.Generation = generation
@@ -84,7 +84,7 @@ func (a *App) Runtime(ctx context.Context) (RuntimeSnapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var s RuntimeSnapshot
-	var client mihomo.Client
+	var client controller.Client
 	var identity runtimeIdentity
 	err := a.locked(ctx, func() error {
 		var err error
@@ -182,21 +182,21 @@ func runtimeError(s RuntimeSnapshot) error {
 	return diagnostic.New("diagnostic.runtime.notRunning", "Mihomo is not running; start it before viewing connections")
 }
 
-func (a *App) Connections(ctx context.Context) (mihomo.ConnectionSnapshot, error) {
+func (a *App) Connections(ctx context.Context) (controller.ConnectionSnapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var s RuntimeSnapshot
-	var client mihomo.Client
+	var client controller.Client
 	err := a.locked(ctx, func() error {
 		var err error
 		s, client, _, err = a.inspectRuntimeLocked(ctx)
 		return err
 	})
 	if err != nil {
-		return mihomo.ConnectionSnapshot{}, err
+		return controller.ConnectionSnapshot{}, err
 	}
 	if s.State != "ready" {
-		return mihomo.ConnectionSnapshot{}, runtimeError(s)
+		return controller.ConnectionSnapshot{}, runtimeError(s)
 	}
 	return client.Connections(ctx)
 }
@@ -215,7 +215,7 @@ func (a *App) CloseObservedConnection(ctx context.Context, id string, start time
 }
 
 func (a *App) closeConnection(ctx context.Context, id string, start *time.Time) error {
-	if !mihomo.ValidConnectionID(id) {
+	if !controller.ValidConnectionID(id) {
 		return diagnostic.New("diagnostic.runtime.connectionID", "invalid connection ID")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)

@@ -16,17 +16,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
-func fixtureRuleProvider() mihomo.RuleProvider {
-	return mihomo.RuleProvider{Name: "fixture", Type: "Rule", VehicleType: "HTTP", Behavior: "Domain", Format: "YamlRule", RuleCount: 42, UpdatedAt: time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)}
+func fixtureRuleProvider() controller.RuleProvider {
+	return controller.RuleProvider{Name: "fixture", Type: "Rule", VehicleType: "HTTP", Behavior: "Domain", Format: "YamlRule", RuleCount: 42, UpdatedAt: time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)}
 }
 
-func writeRuleProviders(w http.ResponseWriter, provider mihomo.RuleProvider) {
-	_ = json.NewEncoder(w).Encode(map[string]any{"providers": map[string]mihomo.RuleProvider{provider.Name: provider}})
+func writeRuleProviders(w http.ResponseWriter, provider controller.RuleProvider) {
+	_ = json.NewEncoder(w).Encode(map[string]any{"providers": map[string]controller.RuleProvider{provider.Name: provider}})
 }
 
 func TestRuleProvidersUnavailableStatesNeverQueryOrStartService(t *testing.T) {

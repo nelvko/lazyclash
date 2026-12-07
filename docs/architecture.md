@@ -13,7 +13,8 @@ internal/
   diagnostic/           稳定消息标识、安全参数与原始错误链
   app/                  CLI/TUI 共享用例、安装事务和失败恢复
   profile/              Profile 元数据、私有快照与原子索引
-  mihomo/               发布解析、下载校验、配置及控制 API
+  mihomo/               Mihomo 配置、内核校验、发行下载与 GeoData
+    controller/         REST、WebSocket、代理与运行状态协议
   service/              systemd 服务、Linux 内置托管、TUN 协调与生命周期钩子
   downloadnet/          互斥下载方式、统一 URL 改写及脱敏
   store/                作用域数据路径、私有目录、原子写入与可取消进程锁
@@ -46,7 +47,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `system_data.go`：系统部署的 root 路径/文件权限、专用服务身份和 Mihomo 降权执行上下文。
 - `recovery.go`：首次安装和配置应用的恢复日志与回滚。
 - `profiles.go`、`profile_generation.go` 负责显式选用、发布配置代际、热加载及失败恢复。
-- `profile_config.go`：完整 Profile 的构建、用户覆写与资料库查询。
+- `profile_config.go`：固定构建配方、组合订阅源与覆写、调用内核校验。资料库查询和选用位于 `profiles.go`。
 - `source.go`：有界订阅下载和与实际 core home 一致的内核校验上下文。
 - `runtime.go`：端口检查、启动/停止/重启、API 就绪及节点选择。
 - `monitor.go`：有超时的运行采样、活动连接列表与按 ID 关闭；网络采样期间不持有应用锁。
@@ -70,7 +71,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 
 服务适配层负责服务管理器的操作与定义验证。端口冲突、Mihomo 配置验证、API 就绪、引导历史及跨步骤回滚保留在应用层。服务处于 active 状态不能代替控制 API 就绪。
 
-CLI 和 TUI 通过私有 Unix socket 访问官方 Mihomo 控制器。状态快照在一次操作内复用 HTTP 连接，依次读取版本、代理、按需读取的 provider 信息以及运行配置。每次新建连接都核对 socket 对端的 PID，快照结束时关闭空闲连接。写操作和实时订阅单独拨号。Mihomo 的 Unix 监听使用 HTTP 服务处理 REST 和 WebSocket 两种调用。[Mihomo v1.19.33 控制器实现](https://github.com/MetaCubeX/mihomo/blob/v1.19.33/hub/route/server.go#L251-L295)
+CLI 和 TUI 通过应用用例访问 `mihomo/controller`。应用层确定可信实例与 socket 对端身份，控制器封装 REST 和 WebSocket 协议并使用 `mihomo` 的监听和访问规则类型。状态快照在一次操作内复用 HTTP 连接，依次读取版本、代理、按需读取的 provider 信息以及运行配置。每次新建连接都核对 socket 对端的 PID，快照结束时关闭空闲连接。写操作和实时订阅单独拨号。Mihomo 的 Unix 监听使用 HTTP 服务处理 REST 和 WebSocket 两种调用。[Mihomo v1.19.33 控制器实现](https://github.com/MetaCubeX/mihomo/blob/v1.19.33/hub/route/server.go#L251-L295)
 
 实时监控由 `app.StreamRuntime` 提供一个共享会话，分别保持 `/traffic`、`/memory`、`/connections`、`/logs` 四条独立 WebSocket；每个接口在应用内只有一个读取者，概览、连接页和日志页读取各自所需的最新数据。四类数据独立接收、记录时间并发布，不等待其他来源返回。每次内存连接只跳过一次 Mihomo 的人工首帧零；累计值直接取流量帧中的内核计数，不积分速率。流量、内存及连接源超过八秒无帧视为不可用，日志可无限静默；每个失败来源独立退避重连，成功握手单独通知，不伪造数据。版本在独立任务中按内核实例缓存；配置、代理和规则仍按需或必要低频刷新。
 

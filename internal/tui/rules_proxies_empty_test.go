@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestRulesEmptyStateDistinguishesSourceAndSearch(t *testing.T) {
@@ -94,14 +94,14 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						m.proxies.search.SetValue("unmatched query")
 					case "no profiles", "unselected":
 						m.snapshot.Profiles = []string{"default"}
-						m.snapshot.Groups = []mihomo.Group{{Name: "GLOBAL", Type: "Selector"}}
+						m.snapshot.Groups = []controller.Group{{Name: "GLOBAL", Type: "Selector"}}
 						want = "proxies.no_profiles"
 						if state == "unselected" {
 							m.snapshot.Profiles = append(m.snapshot.Profiles, "work")
 							want = "dashboard.profile.unselected"
 						}
 					case "other mode":
-						m.snapshot.Groups = []mihomo.Group{{Name: "PROXY", Type: "Selector"}}
+						m.snapshot.Groups = []controller.Group{{Name: "PROXY", Type: "Selector"}}
 						m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "global", "global"
 						want = "proxies.no_groups_for_mode"
 					case "no matches":
@@ -123,7 +123,7 @@ func TestProxiesEmptyStateDistinguishesDirectorySearchAndFailure(t *testing.T) {
 						m.snapshot.Mode.Actual, m.snapshot.Mode.Desired = "direct", "direct"
 						want = "proxies.direct.description"
 					case "empty group":
-						m.snapshot.Groups = []mihomo.Group{{Name: "Empty", Type: "Selector"}}
+						m.snapshot.Groups = []controller.Group{{Name: "Empty", Type: "Selector"}}
 						m.proxies.activeGroup = "Empty"
 						want = "proxies.empty_group"
 					}

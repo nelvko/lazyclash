@@ -5,14 +5,14 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // overviewRoutePath follows the selected members reported in one snapshot.
 // The caller renders the initial group separately. The last item is either
 // a reported outbound (hasEndpoint) or a localized explanation.
-func overviewRoutePath(groups []mihomo.Group, group mihomo.Group, locale i18n.Localizer) (members []string, hasEndpoint bool) {
-	byName := make(map[string]*mihomo.Group, len(groups))
+func overviewRoutePath(groups []controller.Group, group controller.Group, locale i18n.Localizer) (members []string, hasEndpoint bool) {
+	byName := make(map[string]*controller.Group, len(groups))
 	for i := range groups {
 		byName[groups[i].Name] = &groups[i]
 	}

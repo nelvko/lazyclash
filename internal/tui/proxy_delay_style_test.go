@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestProxiesLatencyResultColors(t *testing.T) {
@@ -23,7 +23,7 @@ func TestProxiesLatencyResultColors(t *testing.T) {
 		{"success", 42, success}, {"success", 149, success}, {"success", 150, warning},
 		{"timeout", 0, errorColor}, {"failed", 0, errorColor},
 	} {
-		setProxyTestMeasurement(t, &m, "PROXY", "HK 01", mihomo.ProxyDelay{State: tc.state, Delay: tc.delay})
+		setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: tc.state, Delay: tc.delay})
 		if _, color, _ := m.proxyDelayLabel("PROXY", "HK 01"); color != tc.color {
 			t.Errorf("state=%s delay=%d color=%s, want %s", tc.state, tc.delay, color, tc.color)
 		}
@@ -59,7 +59,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 					}
 					switch {
 					case state.result != "":
-						setProxyTestMeasurement(t, &m, "PROXY", "HK 01", mihomo.ProxyDelay{State: state.result, Delay: state.delay})
+						setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: state.result, Delay: state.delay})
 					case state.name == "testing":
 						setProxyTestPending(t, &m, "PROXY", "HK 01", app.ProxyDelayRunning)
 					case state.name == "queued":

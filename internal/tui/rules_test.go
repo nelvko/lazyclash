@@ -12,11 +12,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
-func sampleRules() []mihomo.Rule {
-	return []mihomo.Rule{{Index: 0, Type: "DomainSuffix", Payload: "one.example.invalid", Proxy: "PROXY", Size: -1}, {Index: 1, Type: "Domain", Payload: "needle.example.invalid", Proxy: "REJECT", Size: -1}, {Index: 2, Type: "Match", Proxy: "DIRECT", Size: -1}}
+func sampleRules() []controller.Rule {
+	return []controller.Rule{{Index: 0, Type: "DomainSuffix", Payload: "one.example.invalid", Proxy: "PROXY", Size: -1}, {Index: 1, Type: "Domain", Payload: "needle.example.invalid", Proxy: "REJECT", Size: -1}, {Index: 2, Type: "Match", Proxy: "DIRECT", Size: -1}}
 }
 func rulesModel(t *testing.T, b *fakeBackend) Model {
 	t.Helper()
@@ -38,7 +38,7 @@ func TestRulesPreserveOrderAndSearchInputExpandsInPlace(t *testing.T) {
 	rule := sampleRules()[1]
 	rule.Proxy = "REJECT-" + strings.Repeat("long-target-", 10)
 	// API sequence is authoritative, even if a response uses sparse indexes.
-	m.rules.snapshot.Rules = []mihomo.Rule{sampleRules()[2], sampleRules()[0], rule}
+	m.rules.snapshot.Rules = []controller.Rule{sampleRules()[2], sampleRules()[0], rule}
 	list := m.filteredRules()
 	if len(list) != 3 || list[0].Index != 2 || list[1].Index != 0 || list[2].Index != 1 {
 		t.Fatal("rules were reordered")
@@ -89,7 +89,7 @@ func TestRulesRefreshCollapsesExpansionWhenIndexIsReused(t *testing.T) {
 		t.Fatal("index reuse retargeted an expansion or retained a stale rule")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	fresh[0].Extra = &mihomo.RuleExtra{HitCount: 7}
+	fresh[0].Extra = &controller.RuleExtra{HitCount: 7}
 	m.rules.pending = true
 	m, _ = update(m, rulesResultMsg{generation: m.rules.generation, snapshot: app.RuleSnapshot{State: "ready", Rules: fresh}})
 	if m.rules.expanded != ruleIdentity(fresh[0]) || !strings.Contains(ansi.Strip(m.screen), fresh[0].Payload) {
@@ -100,7 +100,7 @@ func TestRulesRefreshCollapsesExpansionWhenIndexIsReused(t *testing.T) {
 func TestRulesExpandedCountOmitsDiagnosticStatistics(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
 	r := sampleRules()[0]
-	r.Size, r.Extra = 0, &mihomo.RuleExtra{Disabled: true, HitCount: 4, MissCount: 9}
+	r.Size, r.Extra = 0, &controller.RuleExtra{Disabled: true, HitCount: 4, MissCount: 9}
 	m.rules.snapshot.Rules[0] = r
 	m, _ = update(m, special(tea.KeyEnter))
 	plain := ansi.Strip(m.screen)
@@ -201,7 +201,7 @@ func TestRulesEmptyFailuresAndRecoveryDoNotShowOldRows(t *testing.T) {
 			m.rules.pending = true
 			result := rulesResultMsg{generation: m.rules.generation, snapshot: app.RuleSnapshot{State: state, Error: "diagnostic fixture"}}
 			if state == "empty" {
-				result.snapshot = app.RuleSnapshot{State: "ready", Rules: []mihomo.Rule{}}
+				result.snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{}}
 			}
 			if state == "error" {
 				result.err = errors.New("query interrupted")
@@ -231,7 +231,7 @@ func TestRulesKeyboardMouseAndResponsiveFocus(t *testing.T) {
 			m := rulesModel(t, &fakeBackend{})
 			m.rules.snapshot.Rules = nil
 			for i := 0; i < 50; i++ {
-				m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, mihomo.Rule{Index: i, Type: "DomainSuffix", Payload: strings.Repeat("中文长规则/", 30), Proxy: "PROXY", Size: -1})
+				m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, controller.Rule{Index: i, Type: "DomainSuffix", Payload: strings.Repeat("中文长规则/", 30), Proxy: "PROXY", Size: -1})
 			}
 			m.reconcileRules()
 			m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})

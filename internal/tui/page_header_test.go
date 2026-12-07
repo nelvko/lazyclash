@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -35,16 +35,16 @@ func headerModel(page string, width, height int) Model {
 		Installed: true, Applied: "default", Profiles: []string{"alpha", "beta", "gamma", "delta", "epsilon"},
 		ProfileDetails: profiles,
 		Service:        service.Status{Active: true, State: "active"},
-		Groups:         []mihomo.Group{{Name: "PROXY", Type: "Selector"}, {Name: "AUTO", Type: "URLTest"}},
+		Groups:         []controller.Group{{Name: "PROXY", Type: "Selector"}, {Name: "AUTO", Type: "URLTest"}},
 	}})
 	m.page, m.width, m.height = page, width, height
 	m.backend = &headerProviderBackend{fakeBackend: m.backend.(*fakeBackend)}
 	m.runtime.received = true
-	m.runtime.snapshot = app.RuntimeSnapshot{State: "ready", Connections: &mihomo.ConnectionSnapshot{Connections: []mihomo.Connection{{ID: "one"}, {ID: "two"}}}}
+	m.runtime.snapshot = app.RuntimeSnapshot{State: "ready", Connections: &controller.ConnectionSnapshot{Connections: []controller.Connection{{ID: "one"}, {ID: "two"}}}}
 	m.rules.received = true
 	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: sampleRules()}
 	m.logs.live = true
-	m.appendLogs([]mihomo.LogEntry{{Message: "Header fixture"}})
+	m.appendLogs([]controller.LogEntry{{Message: "Header fixture"}})
 	m.pauseLogs()
 	m.layout()
 	return m

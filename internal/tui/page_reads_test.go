@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestPageRuntimeStoppedSessionKeepsCacheAndRejectsCanceledResult(t *testing.T) {
@@ -106,9 +106,9 @@ func TestPageRuleRefreshKeepsStableFocusAndScroll(t *testing.T) {
 func TestPageRuleReorderingKeepsKeyboardFocusVisible(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
 	m.width, m.height = 80, 24
-	var fresh []mihomo.Rule
+	var fresh []controller.Rule
 	for index := 0; index < 35; index++ {
-		fresh = append(fresh, mihomo.Rule{Index: 100 + index, Type: "Domain", Payload: fmt.Sprintf("new-%d.example.invalid", index), Proxy: "DIRECT"})
+		fresh = append(fresh, controller.Rule{Index: 100 + index, Type: "Domain", Payload: fmt.Sprintf("new-%d.example.invalid", index), Proxy: "DIRECT"})
 	}
 	fresh = append(fresh, sampleRules()[0])
 	m.rules.pending = true
@@ -147,7 +147,7 @@ func TestPageDetailsReturnToRememberedListScroll(t *testing.T) {
 	t.Run("rules", func(t *testing.T) {
 		m := rulesModel(t, &fakeBackend{})
 		for index := 3; index < 35; index++ {
-			m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, mihomo.Rule{Index: index, Type: "Domain", Payload: "example.invalid", Proxy: "DIRECT", Size: -1})
+			m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, controller.Rule{Index: index, Type: "Domain", Payload: "example.invalid", Proxy: "DIRECT", Size: -1})
 		}
 		m.rules.snapshot.Rules[8].Type, m.rules.snapshot.Rules[8].Size = "RuleSet", 12
 		m.selectRule("rule.8")
@@ -180,7 +180,7 @@ func TestPageEmptyListsRecoverToSafeContentFocus(t *testing.T) {
 
 func TestPageLogsDepartureKeepsPauseQueryAndHistory(t *testing.T) {
 	m := logsModel()
-	m.logs.entries = []mihomo.LogEntry{{Level: "info", Message: "retained"}}
+	m.logs.entries = []controller.LogEntry{{Level: "info", Message: "retained"}}
 	m.logs.search.SetValue("retained")
 	m.syncRuntime()
 	primeLogRuntime(&m)
@@ -192,7 +192,7 @@ func TestPageLogsDepartureKeepsPauseQueryAndHistory(t *testing.T) {
 	if m.syncRuntime() != nil || ctx.Err() != nil {
 		t.Fatal("leaving logs interrupted the session")
 	}
-	acceptLogFixture(&m, generation, mihomo.LogEntry{Message: "received while away"})
+	acceptLogFixture(&m, generation, controller.LogEntry{Message: "received while away"})
 	m.browsePage("logs")
 	if m.syncRuntime() != nil || !m.logs.paused || m.logs.anchor.row != 12 || m.logs.search.Value() != "retained" || len(m.logs.entries) != 2 || len(m.logs.frozen) != 1 {
 		t.Fatal("returning to logs replaced the session, resumed display or lost history")

@@ -6,7 +6,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 const (
@@ -18,7 +18,7 @@ const (
 type logRecoveryExpiredMsg struct{ until time.Time }
 
 type logsState struct {
-	entries                         []mihomo.LogEntry
+	entries                         []controller.LogEntry
 	document                        *logDocument
 	search                          textinput.Model
 	editing, paused                 bool
@@ -27,7 +27,7 @@ type logsState struct {
 	err                             error
 	started, reconnecting           bool
 	recoveryUntil                   time.Time
-	frozen                          []mihomo.LogEntry
+	frozen                          []controller.LogEntry
 	frozenFirst                     uint64
 	caseSensitive, wholeWord, regex bool
 	levelMenu                       bool
@@ -51,7 +51,7 @@ func newLogsState(locales ...i18n.Localizer) logsState {
 	return logsState{search: search}
 }
 
-func (m *Model) appendLogs(entries []mihomo.LogEntry) {
+func (m *Model) appendLogs(entries []controller.LogEntry) {
 	if m.logs.canJumpToLatest() {
 		m.logs.unread = min(retainedLogLimit, m.logs.unread+len(entries))
 	}
@@ -79,7 +79,7 @@ func (m *Model) pauseLogs() {
 	if m.logs.paused {
 		return
 	}
-	m.logs.frozen = append([]mihomo.LogEntry(nil), m.logs.entries...)
+	m.logs.frozen = append([]controller.LogEntry(nil), m.logs.entries...)
 	m.logs.frozenFirst = m.logs.first
 	m.logs.paused = true
 	m.logsScroll(0)
@@ -132,7 +132,7 @@ func (s *logsState) connected(now time.Time) {
 	s.live, s.reconnecting, s.err = true, false, nil
 }
 
-func (m *Model) logsDisplayEntries() ([]mihomo.LogEntry, uint64) {
+func (m *Model) logsDisplayEntries() ([]controller.LogEntry, uint64) {
 	if m.logs.paused {
 		return m.logs.frozen, m.logs.frozenFirst
 	}

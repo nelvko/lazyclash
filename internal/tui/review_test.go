@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestCachedReleaseRemainsAvailableForIndependentFileTest(t *testing.T) {
@@ -202,7 +203,7 @@ func TestNetworkSaveLocksDraftAgainstKeyboardPasteAndMouse(t *testing.T) {
 
 func TestWrappedPageBodyTargetsMatchTheirPaintedRows(t *testing.T) {
 	for _, width := range []int{18, 25, 40} {
-		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, Groups: []mihomo.Group{{Name: "alpha", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}}}}})
+		m := ready(&fakeBackend{snapshot: app.Snapshot{Installed: true, Groups: []controller.Group{{Name: "alpha", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}}}}})
 		m.snapshot.Service.Active = true
 		m.page = "proxies"
 		body, hits := m.pageBody(width)
@@ -367,7 +368,7 @@ func TestNewWizardClearsPreviousFailureAndNetworkPreviewIsActual(t *testing.T) {
 }
 
 func TestOverviewFollowsGroupOrderAndSelection(t *testing.T) {
-	snapshot := app.Snapshot{Installed: true, Mode: app.ModeStatus{Desired: "rule", Actual: "rule", Running: true}, Groups: []mihomo.Group{
+	snapshot := app.Snapshot{Installed: true, Mode: app.ModeStatus{Desired: "rule", Actual: "rule", Running: true}, Groups: []controller.Group{
 		{Name: "GLOBAL", Type: "Selector", Now: "global-node"},
 		{Name: "Media", Type: "Selector", Now: "media-node"},
 		{Name: "PROXY", Type: "Selector", Now: "proxy-node"},

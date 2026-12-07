@@ -9,7 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func emptyStreamModel(t *testing.T, language, page string) Model {
@@ -30,7 +30,7 @@ func TestConnectionsEmptyStatesDistinguishSourceFailuresFromFilters(t *testing.T
 		}{
 			{"empty", "connections.empty", "", func(*Model) {}},
 			{"filter", "connections.no_matches", "conn.reset-filter", func(m *Model) {
-				m.runtime.snapshot.Connections.Connections = []mihomo.Connection{fixtureConnection("first", "one.example.invalid", 0)}
+				m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("first", "one.example.invalid", 0)}
 				m.connections.search.SetValue("missing")
 			}},
 			{"filtered-empty", "connections.empty", "", func(m *Model) { m.connections.search.SetValue("missing") }},
@@ -112,7 +112,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 			{"filtered-empty", "logs.waiting", "", func(m *Model) { m.logs.level = 2 }},
 			{"filter", "logs.no_matches", "logs.reset-filters", func(m *Model) {
 				m.logs.level = 2
-				m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "retained entry"}})
+				m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained entry"}})
 			}},
 			{"reconnecting", "logs.reconnecting", "", func(m *Model) { m.logs.startReconnect(nil) }},
 			{"stopped", "logs.core_idle", "", func(m *Model) {
@@ -127,7 +127,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 			{"opening", "logs.opening", "", func(m *Model) { m.logs.live = false }},
 			{"paused-empty", "logs.display_paused", "", func(m *Model) {
 				m.pauseLogs()
-				m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "arrived while paused"}})
+				m.appendLogs([]controller.LogEntry{{Level: "info", Message: "arrived while paused"}})
 			}},
 		} {
 			t.Run(language+"/"+test.name, func(t *testing.T) {
@@ -253,7 +253,7 @@ func assertStreamEmptyCentered(t *testing.T, body string, width, suffix int) {
 
 func TestEmptyStreamRecoveryControlsPerformTheirAdvertisedActions(t *testing.T) {
 	m := emptyStreamModel(t, i18n.English, "logs")
-	m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "retained"}})
+	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained"}})
 	m.logs.search.SetValue("missing")
 	m.logs.level = 3
 	m.logsActivate("logs.reset-filters")
@@ -329,8 +329,8 @@ func TestEmptyStreamControlsRemainUniqueAndResetScrollWhenDataReturns(t *testing
 		if m.scroll != 0 {
 			t.Fatal("empty viewport retained an old list scroll offset")
 		}
-		m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "new log record"}})
-		m.runtime.snapshot.Connections.Connections = []mihomo.Connection{fixtureConnection("new", "new.example.invalid", 0)}
+		m.appendLogs([]controller.LogEntry{{Level: "info", Message: "new log record"}})
+		m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("new", "new.example.invalid", 0)}
 		m.reconcileConnections()
 		m.layout()
 		want := "new log record"
@@ -352,7 +352,7 @@ func TestTinyConnectionsCanPageFromCompleteToolbarToEmptyReasonAndAction(t *test
 					m.width, m.height, m.focus = size[0], size[1], "content"
 					switch condition {
 					case "filter":
-						m.runtime.snapshot.Connections.Connections = []mihomo.Connection{fixtureConnection("first", "one.example.invalid", 0)}
+						m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("first", "one.example.invalid", 0)}
 						m.connections.search.SetValue("missing")
 					case "failure":
 						m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "source unreadable"

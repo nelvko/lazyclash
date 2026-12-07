@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -79,7 +79,7 @@ func (b *logsPTYBackend) writeReport() {
 	}
 }
 
-func (b *logsPTYBackend) StreamLogs(ctx context.Context, emit func(mihomo.LogEntry)) error {
+func (b *logsPTYBackend) StreamLogs(ctx context.Context, emit func(controller.LogEntry)) error {
 	b.streamTasks.Add(1)
 	defer b.streamTasks.Done()
 	stream := b.streams.Add(1)
@@ -100,7 +100,7 @@ func (b *logsPTYBackend) StreamLogs(ctx context.Context, emit func(mihomo.LogEnt
 		if index == 57 {
 			message += " " + strings.Repeat("中文长日志/", 24) + " LONG-MESSAGE-END"
 		}
-		emit(mihomo.LogEntry{Time: time.Now(), Level: level, Message: message})
+		emit(controller.LogEntry{Time: time.Now(), Level: level, Message: message})
 		b.writeReport()
 	}
 	if stream == 1 {

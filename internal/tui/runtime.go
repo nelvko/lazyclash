@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // One application session owns all four live sources. Pages only read this
@@ -413,7 +413,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		if event.Err != nil {
 			m.logs.startReconnect(event.Err)
 		} else if event.Log != nil {
-			m.appendLogs([]mihomo.LogEntry{*event.Log})
+			m.appendLogs([]controller.LogEntry{*event.Log})
 			m.logs.connected(now)
 		}
 	}

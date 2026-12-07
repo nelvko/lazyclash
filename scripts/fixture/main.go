@@ -20,7 +20,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/cli"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/testfixture"
 	"github.com/spf13/pflag"
@@ -280,8 +280,8 @@ func logs(ctx context.Context, a *app.App, args []string) error {
 	}
 	stream, cancel := context.WithTimeout(ctx, *duration)
 	defer cancel()
-	var entries []mihomo.LogEntry
-	err := a.StreamLogs(stream, func(entry mihomo.LogEntry) {
+	var entries []controller.LogEntry
+	err := a.StreamLogs(stream, func(entry controller.LogEntry) {
 		if len(entries) < *lines {
 			entries = append(entries, entry)
 		}

@@ -17,7 +17,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 
 ```sh
 LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo \
-  ./scripts/project-go test ./internal/mihomo -run 'TestMihomo.*Integration$' -count=1 -v
+  ./scripts/project-go test ./internal/mihomo/controller -run 'TestMihomo.*Integration$' -count=1 -v
 ```
 
 ## 真实终端

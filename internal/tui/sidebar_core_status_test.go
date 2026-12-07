@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -36,7 +36,7 @@ func TestSidebarRatesFollowTheGlobalTrafficStreamOnEveryPage(t *testing.T) {
 				m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: now.Add(-time.Second),
 					Snapshot: app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active", PID: 42}}})
 				m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: now,
-					Traffic: &mihomo.Traffic{Up: 128 << 10, Down: 4096}})
+					Traffic: &controller.Traffic{Up: 128 << 10, Down: 4096}})
 				m.layout()
 				if head := headerText(m); strings.Contains(head, "●") || !strings.Contains(head, m.tr("header.paused")) {
 					t.Fatalf("log header lost its own state or repeated global status: %q", head)
@@ -74,7 +74,7 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 	now := time.Now()
 	s := service.Status{Active: true, State: "active", PID: 42, StartTimestampMonotonic: 123}
 	o := dashboardOptions{Width: 120, Height: 32, Page: "settings", Now: now, Snapshot: app.Snapshot{Installed: true, Service: s},
-		RuntimeReceived: true, Runtime: app.RuntimeSnapshot{State: "ready", Service: s, Traffic: &mihomo.Traffic{}},
+		RuntimeReceived: true, Runtime: app.RuntimeSnapshot{State: "ready", Service: s, Traffic: &controller.Traffic{}},
 		TrafficHistory: []trafficPoint{{At: now, Valid: true}}}
 	for _, tc := range []struct {
 		name, want string
@@ -203,7 +203,7 @@ func TestCoreStatusMovesAcrossSidebarBreakpointWithoutResettingBody(t *testing.T
 	m.rules.source = m.currentRulesSource()
 	m.rules.snapshot.Rules = nil
 	for index := range 60 {
-		m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, mihomo.Rule{Index: index, Type: "Domain", Payload: fmt.Sprintf("r%d.invalid", index), Proxy: "DIRECT", Size: -1})
+		m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, controller.Rule{Index: index, Type: "Domain", Payload: fmt.Sprintf("r%d.invalid", index), Proxy: "DIRECT", Size: -1})
 	}
 	m.rules.selectedIndex = 20
 	m.rules.selected = ruleIdentity(m.rules.snapshot.Rules[20])

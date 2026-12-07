@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -109,7 +109,7 @@ func (a *App) applyProfileLocked(ctx context.Context, lib profile.Library, old [
 // previous one. The publisher chooses how to apply it to a running service.
 func (a *App) publishProfileSelection(ctx context.Context, old string, m manifest, cfg []byte, recipe buildRecord, status service.Status, candidate *geoCandidate) error {
 	m.Applied, m.Build = recipe.Profile, &recipe
-	return a.publishProfileGeneration(ctx, old, m, cfg, status, generationUpdate{apply: mihomo.Client.Reload}, candidate)
+	return a.publishProfileGeneration(ctx, old, m, cfg, status, generationUpdate{apply: controller.Client.Reload}, candidate)
 }
 
 func (a *App) profileServiceStatus(ctx context.Context) (service.Status, error) {

@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -18,7 +18,7 @@ func TestLocalizedDashboardPreservesCanvasAndActions(t *testing.T) {
 		Installed: true, ConfigReady: true, HasRun: true,
 		Version: "v1.19.33", RunningVersion: "v1.19.33", Applied: longName,
 		Controller: "http://127.0.0.1:9097", Profiles: []string{"default", longName},
-		Groups:  []mihomo.Group{{Name: longName, Type: "Selector", Now: longName}},
+		Groups:  []controller.Group{{Name: longName, Type: "Selector", Now: longName}},
 		Service: service.Status{Active: true, State: "active", Linger: true},
 		Mode:    app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
 	}

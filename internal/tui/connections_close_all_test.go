@@ -11,7 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestConnectionsCloseAllReplacesRefreshAndDefaultsToCancel(t *testing.T) {
@@ -65,7 +65,7 @@ func TestConnectionsCloseAllUsesLiveScopeOutsideSearchAndPause(t *testing.T) {
 	m.connections.search.SetValue("one.example.invalid")
 	m.reconcileConnections()
 	m.connectionActivate("conn.pause")
-	m.runtime.snapshot.Connections.Connections = []mihomo.Connection{fixtureConnection("unseen", "unseen.example.invalid", 5)}
+	m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("unseen", "unseen.example.invalid", 5)}
 	m.layout()
 	if len(m.filteredConnections()) != 1 || !m.connections.paused || !m.pageHeader().enabled("conn.close-all") {
 		t.Fatal("fixture must show a frozen filtered row while a different live connection exists")

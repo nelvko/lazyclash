@@ -13,7 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type proxyNodeDelayFixture struct {
@@ -24,16 +24,16 @@ type proxyNodeDelayFixture struct {
 
 func (b *proxyNodeDelayFixture) NewProxyDelaySession(ctx context.Context) *app.ProxyDelayScheduler {
 	b.release = make(chan struct{})
-	return app.NewProxyDelayScheduler(ctx, func(ctx context.Context, target app.ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+	return app.NewProxyDelayScheduler(ctx, func(ctx context.Context, target app.ProxyDelayTarget) (controller.ProxyDelay, error) {
 		select {
 		case <-ctx.Done():
-			return mihomo.ProxyDelay{}, ctx.Err()
+			return controller.ProxyDelay{}, ctx.Err()
 		case <-b.release:
 		}
 		b.mu.Lock()
 		b.calls = append(b.calls, struct{ group, node string }{target.Group, target.Name})
 		b.mu.Unlock()
-		return mihomo.ProxyDelay{State: "success", Delay: 57, Time: time.Now(), URL: mihomo.DefaultProxyDelayURL}, nil
+		return controller.ProxyDelay{State: "success", Delay: 57, Time: time.Now(), URL: controller.DefaultProxyDelayURL}, nil
 	})
 }
 
@@ -158,7 +158,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 				expected := iconTestAll
 				switch state {
 				case "success", "timeout", "failed":
-					setProxyTestMeasurement(t, &m, "PROXY", "HK 01", mihomo.ProxyDelay{State: state, Delay: 57})
+					setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: state, Delay: 57})
 					if state == "success" {
 						expected = "57"
 					} else if state == "timeout" {
@@ -219,7 +219,7 @@ func TestProxiesNodeDelayTimeoutDoesNotUnderlineOnHoverOrFocus(t *testing.T) {
 				t.Run(language+"/"+state+"/"+interaction, func(t *testing.T) {
 					m, _ := proxiesModel(t, 160, 40)
 					m.locale = i18n.New(language)
-					setProxyTestMeasurement(t, &m, "PROXY", "HK 01", mihomo.ProxyDelay{State: state, Delay: 355})
+					setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: state, Delay: 355})
 					if interaction == "hover" {
 						m.hover = "proxies.delay.0.1"
 					} else if interaction == "focus" {
@@ -541,7 +541,7 @@ func TestProxiesPartialDelayDirectoryRetriesInPlace(t *testing.T) {
 		t.Run(input, func(t *testing.T) {
 			m, backend := proxiesModel(t, 40, 16)
 			m.locale = i18n.New(i18n.Chinese)
-			setProxyTestMeasurement(t, &m, "PROXY", "HK 01", mihomo.ProxyDelay{State: "success", Delay: 57})
+			setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: "success", Delay: 57})
 			if m.testProxyNode("PROXY", "HK 02") == nil {
 				t.Fatal("fixture did not start a probe under the complete directory")
 			}
@@ -611,11 +611,11 @@ func TestProxiesPartialDelayDirectoryDoesNotRetainReplacedTargetsOnRecovery(t *t
 			const group, node = "PROXY", "HK 01"
 			proxy := m.snapshot.Proxies[node]
 			proxy.ID = "first-object"
-			m.snapshot.ProxyMembers = mihomo.ProxyMembers{
+			m.snapshot.ProxyMembers = controller.ProxyMembers{
 				group: {node: {Provider: "source", Proxy: proxy}},
 			}
 			prepareProxyTestDirectory(&m)
-			setProxyTestMeasurement(t, &m, group, node, mihomo.ProxyDelay{State: "success", Delay: 57})
+			setProxyTestMeasurement(t, &m, group, node, controller.ProxyDelay{State: "success", Delay: 57})
 			next := m.snapshot
 			partial := m.snapshot
 			partial.ProxyMembersDiagnostic = fmt.Errorf("fixture provider metadata unavailable")
@@ -628,7 +628,7 @@ func TestProxiesPartialDelayDirectoryDoesNotRetainReplacedTargetsOnRecovery(t *t
 			switch change {
 			case "replacement":
 				proxy.ID = "second-object"
-				next.ProxyMembers = mihomo.ProxyMembers{
+				next.ProxyMembers = controller.ProxyMembers{
 					group: {node: {Provider: "source", Proxy: proxy}},
 				}
 			case "empty":

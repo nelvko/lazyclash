@@ -6,19 +6,19 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type RuleProviderSnapshot struct {
 	State      string
-	Providers  []mihomo.RuleProvider
+	Providers  []controller.RuleProvider
 	ObservedAt time.Time
 	Error      string
 	Diagnostic error `json:"-"`
 }
 
 func (a *App) RuleProviders(ctx context.Context) (RuleProviderSnapshot, error) {
-	s, providers, err := readProviders(a, ctx, mihomo.Client.RuleProviders, diagnostic.New("diagnostic.runtime.ruleProvidersChanged", "core changed while loading rule providers; refresh to read its current providers"))
+	s, providers, err := readProviders(a, ctx, controller.Client.RuleProviders, diagnostic.New("diagnostic.runtime.ruleProvidersChanged", "core changed while loading rule providers; refresh to read its current providers"))
 	return RuleProviderSnapshot{State: s.State, Providers: providers, ObservedAt: s.ObservedAt, Error: s.Error, Diagnostic: s.Diagnostic}, err
 }
 
@@ -26,7 +26,7 @@ func (a *App) UpdateRuleProvider(ctx context.Context, name string) error {
 	if strings.TrimSpace(name) == "" {
 		return diagnostic.New("diagnostic.api.ruleProviderName", "rule provider name must not be empty")
 	}
-	discover := func(client mihomo.Client, ctx context.Context) error {
+	discover := func(client controller.Client, ctx context.Context) error {
 		providers, err := client.RuleProviders(ctx)
 		if err != nil {
 			return err
@@ -42,7 +42,7 @@ func (a *App) UpdateRuleProvider(ctx context.Context, name string) error {
 		}
 		return diagnostic.New("diagnostic.api.ruleProviderUnavailable", "rule provider is no longer available; refresh the provider list")
 	}
-	return updateProvider(a, ctx, discover, func(client mihomo.Client, ctx context.Context) error { return client.UpdateRuleProvider(ctx, name) }, ruleProviderRuntimeError, diagnostic.New("diagnostic.runtime.ruleProviderChanged", "core changed during the rule provider update; refresh and retry"))
+	return updateProvider(a, ctx, discover, func(client controller.Client, ctx context.Context) error { return client.UpdateRuleProvider(ctx, name) }, ruleProviderRuntimeError, diagnostic.New("diagnostic.runtime.ruleProviderChanged", "core changed during the rule provider update; refresh and retry"))
 }
 
 func ruleProviderRuntimeError(s RuntimeSnapshot) error {

@@ -11,11 +11,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
-func fixtureConnection(id, host string, offset int) mihomo.Connection {
-	return mihomo.Connection{ID: id, Metadata: mihomo.ConnectionMetadata{Network: "tcp", Type: "HTTP", Host: host, DestinationIP: "192.0.2.10", DestinationPort: "443", SourceIP: "127.0.0.1", SourcePort: "12345", Process: "fixture", ProcessPath: "/tmp/fixture"}, Start: time.Unix(1000+int64(offset), 0), Upload: 123, Download: 456, Chains: []string{"DIRECT", "PROXY"}, Rule: "MATCH"}
+func fixtureConnection(id, host string, offset int) controller.Connection {
+	return controller.Connection{ID: id, Metadata: controller.ConnectionMetadata{Network: "tcp", Type: "HTTP", Host: host, DestinationIP: "192.0.2.10", DestinationPort: "443", SourceIP: "127.0.0.1", SourcePort: "12345", Process: "fixture", ProcessPath: "/tmp/fixture"}, Start: time.Unix(1000+int64(offset), 0), Upload: 123, Download: 456, Chains: []string{"DIRECT", "PROXY"}, Rule: "MATCH"}
 }
 
 func connectionsModel(t *testing.T, b *fakeBackend) Model {
@@ -24,7 +24,7 @@ func connectionsModel(t *testing.T, b *fakeBackend) Model {
 	m.page, m.focus = "connections", "connection.first"
 	m.runtime.active, m.runtime.received = true, true
 	m.runtime.snapshot = liveRuntime()
-	m.runtime.snapshot.Connections.Connections = []mihomo.Connection{fixtureConnection("first", "one.example.invalid", 1), fixtureConnection("second", "two.example.invalid", 0)}
+	m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("first", "one.example.invalid", 1), fixtureConnection("second", "two.example.invalid", 0)}
 	m.reconcileConnections()
 	m.layout()
 	return m
@@ -91,7 +91,7 @@ func TestConnectionInspectorExplicitActivationClosesExactTargetOnce(t *testing.T
 			})
 			m, _ = update(m, key("x"))
 			fresh := liveRuntime()
-			fresh.Connections.Connections = append([]mihomo.Connection{fixtureConnection("newest", "new.example.invalid", 10)}, m.runtime.snapshot.Connections.Connections...)
+			fresh.Connections.Connections = append([]controller.Connection{fixtureConnection("newest", "new.example.invalid", 10)}, m.runtime.snapshot.Connections.Connections...)
 			m = acceptConnectionsSample(m, fresh)
 			if m.connections.detail.ID != "first" || m.connections.selected != "first" || m.focus != "conn.back" {
 				t.Fatal("refresh moved the inspector or its default focus to the newly inserted row")
@@ -175,7 +175,7 @@ func TestConnectionCloseRetryRequiresFreshLiveObservationAfterSuccess(t *testing
 	replacement := snapshot.Connections.Connections[0]
 	replacement.Start = replacement.Start.Add(time.Minute)
 	fresh := *snapshot.Connections
-	fresh.Connections = []mihomo.Connection{replacement}
+	fresh.Connections = []controller.Connection{replacement}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: m.runtime.instance, ObservedAt: time.Now(), Connections: &fresh})
 	m.layout()
 	if hasAction(m.targets, "conn.close") {
@@ -200,7 +200,7 @@ func TestConnectionsGoneOrReusedDuringInspectionCannotCloseAnotherLifetime(t *te
 			m, _ = update(m, key("x"))
 			m, _ = update(m, special(tea.KeyTab))
 			fresh := liveRuntime()
-			fresh.Connections.Connections = []mihomo.Connection{fixtureConnection(id, "replacement.example.invalid", 2)}
+			fresh.Connections.Connections = []controller.Connection{fixtureConnection(id, "replacement.example.invalid", 2)}
 			m = acceptConnectionsSample(m, fresh)
 			if m.connections.detail == nil || m.connections.detail.Metadata.Host != "one.example.invalid" || m.detailActive() || m.focus != "conn.back" || hasAction(m.targets, "conn.close") {
 				t.Fatal("ended or replaced target was not made read-only")
@@ -237,7 +237,7 @@ func TestConnectionCloseFailurePreservesDetailsAndCanRetry(t *testing.T) {
 				t.Fatal("close error was hidden or lost its target")
 			}
 			fresh := liveRuntime()
-			fresh.Connections.Connections = []mihomo.Connection{fixtureConnection("first", "one.example.invalid", 1)}
+			fresh.Connections.Connections = []controller.Connection{fixtureConnection("first", "one.example.invalid", 1)}
 			m = acceptConnectionsSample(m, fresh)
 		} else if m.failure != "" {
 			t.Fatal("successful retry retained an error")
@@ -305,7 +305,7 @@ func TestLiveConnectionsRefreshKeepsFocusVisibleAndRepairsRemovedSelection(t *te
 		t.Fatal("live insertion moved the focused connection outside the viewport")
 	}
 	fresh = liveRuntime()
-	fresh.Connections.Connections = []mihomo.Connection{fixtureConnection("second", "two.example.invalid", 0)}
+	fresh.Connections.Connections = []controller.Connection{fixtureConnection("second", "two.example.invalid", 0)}
 	m.runtime.pending = true
 	m = acceptRuntimeFixture(m, fresh)
 	m.layout()

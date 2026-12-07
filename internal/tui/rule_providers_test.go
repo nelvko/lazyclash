@@ -12,12 +12,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type ruleProvidersTestBackend struct {
 	*fakeBackend
-	providers []mihomo.RuleProvider
+	providers []controller.RuleProvider
 	read      func(context.Context) (app.RuleProviderSnapshot, error)
 	update    func(context.Context, string) error
 }
@@ -26,7 +26,7 @@ func (b *ruleProvidersTestBackend) RuleProviders(ctx context.Context) (app.RuleP
 	if b.read != nil {
 		return b.read(ctx)
 	}
-	return app.RuleProviderSnapshot{State: "ready", Providers: append([]mihomo.RuleProvider(nil), b.providers...)}, ctx.Err()
+	return app.RuleProviderSnapshot{State: "ready", Providers: append([]controller.RuleProvider(nil), b.providers...)}, ctx.Err()
 }
 
 func (b *ruleProvidersTestBackend) UpdateRuleProvider(ctx context.Context, name string) error {
@@ -46,7 +46,7 @@ func ruleProvidersModel(t *testing.T, count int) (Model, *ruleProvidersTestBacke
 		} else if index == 1 {
 			vehicle = "File"
 		}
-		backend.providers = append(backend.providers, mihomo.RuleProvider{
+		backend.providers = append(backend.providers, controller.RuleProvider{
 			Name: fmt.Sprintf("provider-%02d-中文", index), Type: "Rule", VehicleType: vehicle,
 			Behavior: "Domain", Format: "yaml", RuleCount: 100 + index,
 			UpdatedAt: time.Date(2026, 11, 6, 8, 30, 0, 0, time.UTC),
@@ -126,7 +126,7 @@ func TestRulesProvidersReopeningWaitsForCurrentCoreObservation(t *testing.T) {
 	oldName := backend.providers[0].Name
 	m.providers.search.SetValue("provider")
 	m.providersActivate("providers.back")
-	backend.providers = []mihomo.RuleProvider{{Name: "current-provider", VehicleType: "HTTP", Behavior: "Domain"}}
+	backend.providers = []controller.RuleProvider{{Name: "current-provider", VehicleType: "HTTP", Behavior: "Domain"}}
 	command := m.openProviders(providerRules)
 	if command == nil || m.providers.received || len(m.filteredProviders()) != 0 || m.providersCanUpdateAll() {
 		t.Fatal("reopened panel exposed cached mutation targets before reading the current core")

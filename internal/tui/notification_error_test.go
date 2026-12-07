@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -15,7 +15,7 @@ func TestUnknownOperationStatePreservesInstallationAndProfileLibrary(t *testing.
 		Applied: "saved", Profiles: []string{"default", "saved"},
 		Service:      service.Status{Active: true, State: "active", PID: 42},
 		ServiceError: "old diagnostic", ServiceDiagnostic: errors.New("old cause"),
-		Groups: []mihomo.Group{{Name: "PROXY"}}, Mode: app.ModeStatus{Desired: "rule", Actual: "global"},
+		Groups: []controller.Group{{Name: "PROXY"}}, Mode: app.ModeStatus{Desired: "rule", Actual: "global"},
 	}})
 	m.markOperationStateUnknown()
 	if !m.snapshotReady || !m.snapshot.Installed || !m.snapshot.ConfigReady || m.snapshot.Version != "installed" || m.snapshot.Applied != "saved" || len(m.snapshot.Profiles) != 2 {

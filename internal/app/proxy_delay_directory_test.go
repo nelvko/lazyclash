@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func proxyDelayDirectorySnapshot() Snapshot {
-	provider := mihomo.ProxyMember{
-		Proxy:             mihomo.Proxy{Name: "provider-node", Type: "Socks5", ID: "provider-node-v1"},
+	provider := controller.ProxyMember{
+		Proxy:             controller.Proxy{Name: "provider-node", Type: "Socks5", ID: "provider-node-v1"},
 		Provider:          "remote",
 		ProviderUpdatedAt: time.Unix(100, 0),
 	}
@@ -19,12 +19,12 @@ func proxyDelayDirectorySnapshot() Snapshot {
 		Generation:       "generation-a",
 		Service:          service.Status{PID: 42, StartTimestampMonotonic: 100},
 		ProxyDelaySource: ProxyDelaySource{Installation: "owned", Generation: "generation-a", PID: 42, Started: 100},
-		Groups: []mihomo.Group{
+		Groups: []controller.Group{
 			{Name: "main", Type: "Selector", All: []string{"leaf", "selector", "detour", "provider-node", "leaf", "ambiguous", "reject"}},
 			{Name: "other", Type: "Selector", All: []string{"leaf", "provider-node", "selector"}},
 			{Name: "selector", Type: "Selector", Now: "leaf", All: []string{"leaf", "backup"}},
 		},
-		Proxies: map[string]mihomo.Proxy{
+		Proxies: map[string]controller.Proxy{
 			"leaf":      {Name: "leaf", Type: "Socks5", ID: "leaf-v1"},
 			"backup":    {Name: "backup", Type: "Socks5", ID: "backup-v1"},
 			"selector":  {Name: "selector", Type: "Selector", All: []string{"leaf", "backup"}},
@@ -32,7 +32,7 @@ func proxyDelayDirectorySnapshot() Snapshot {
 			"ambiguous": {Name: "ambiguous", Type: "Socks5"},
 			"reject":    {Name: "reject", Type: "Reject"},
 		},
-		ProxyMembers: mihomo.ProxyMembers{
+		ProxyMembers: controller.ProxyMembers{
 			"main":  {"provider-node": provider, "ambiguous": {}},
 			"other": {"provider-node": provider},
 		},

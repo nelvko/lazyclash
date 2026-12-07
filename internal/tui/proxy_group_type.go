@@ -1,8 +1,8 @@
 package tui
 
-import "github.com/nelvko/lazyclash/internal/mihomo"
+import "github.com/nelvko/lazyclash/internal/mihomo/controller"
 
-func proxyGroupSelectable(group mihomo.Group) bool {
+func proxyGroupSelectable(group controller.Group) bool {
 	return group.Type == "Selector"
 }
 

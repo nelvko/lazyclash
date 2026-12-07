@@ -11,7 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func logsModel() Model {
@@ -24,7 +24,7 @@ func logsModel() Model {
 func TestLogsRetainBoundedEventsWithFixedControlsAndScrollableHistory(t *testing.T) {
 	m := logsModel()
 	for n := 0; n < 300; n++ {
-		m.appendLogs([]mihomo.LogEntry{{Time: time.Unix(int64(n), 0), Level: "info", Message: fmt.Sprintf("event-%03d", n)}})
+		m.appendLogs([]controller.LogEntry{{Time: time.Unix(int64(n), 0), Level: "info", Message: fmt.Sprintf("event-%03d", n)}})
 	}
 	if len(m.logs.entries) != retainedLogLimit || m.logs.entries[0].Message != "event-100" {
 		t.Fatal("log retention was unbounded or kept the oldest discarded entry")
@@ -103,7 +103,7 @@ func TestLogsStreamUsesTheSharedRuntimeAndRejectsLateMessages(t *testing.T) {
 
 func TestLogsSearchDigitsAndPasteStayWithinInput(t *testing.T) {
 	m := logsModel()
-	m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "q1234567 needle"}, {Level: "error", Message: "other"}})
+	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "q1234567 needle"}, {Level: "error", Message: "other"}})
 	m.logsActivate("logs.search")
 	for _, value := range []string{"q", "1", "2", "3", "4", "5", "6", "7"} {
 		m, _ = update(m, key(value))
@@ -128,7 +128,7 @@ func TestLogsFailureKeepsSharedSessionAndOtherSourcesAvailable(t *testing.T) {
 	m.syncRuntime()
 	primeLogRuntime(m)
 	m.acceptRuntimeEvent(logSessionEvent("observed earlier"))
-	m.runtime.snapshot.Traffic = &mihomo.Traffic{Up: 123, Down: 456}
+	m.runtime.snapshot.Traffic = &controller.Traffic{Up: 123, Down: 456}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("Mihomo log stream interrupted")})
 	if m.syncRuntime() != nil || !m.logs.reconnecting || !m.logs.active || !m.runtime.active || m.runtime.snapshot.Traffic.Down != 456 {
 		t.Fatal("log failure stopped the shared session or erased another source")
@@ -147,7 +147,7 @@ func TestLogsFailureKeepsSharedSessionAndOtherSourcesAvailable(t *testing.T) {
 
 func TestLogsResizeAndDepartureKeepTheSharedSessionAndHistory(t *testing.T) {
 	m := sessionLogsModel(t, &fakeBackend{})
-	m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "kept"}})
+	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "kept"}})
 	m.syncRuntime()
 	id, ctx := m.runtime.generation, m.runtime.ctx
 	for _, size := range [][2]int{{160, 45}, {120, 32}, {80, 24}, {60, 20}, {120, 18}} {

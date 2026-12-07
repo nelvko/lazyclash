@@ -8,27 +8,27 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestOverviewGroupSelectionShowsObservedRoute(t *testing.T) {
-	global := mihomo.Group{Name: "GLOBAL", Type: "Selector", Now: "global-only"}
-	auto := mihomo.Group{Name: "自动", Type: "URLTest", Now: "香港"}
-	work := mihomo.Group{Name: "Work", Type: "Selector", Now: auto.Name}
+	global := controller.Group{Name: "GLOBAL", Type: "Selector", Now: "global-only"}
+	auto := controller.Group{Name: "自动", Type: "URLTest", Now: "香港"}
+	work := controller.Group{Name: "Work", Type: "Selector", Now: auto.Name}
 	o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Snapshot: settingsTestSnapshot()}
 	o.Snapshot.Mode.Actual, o.Snapshot.Service.Active = "rule", true
 	for _, tc := range []struct {
 		name   string
-		groups []mihomo.Group
+		groups []controller.Group
 		want   string
 	}{
-		{"first group is automatic", []mihomo.Group{global, auto, work}, "自动 ▾ → 香港"},
-		{"first group references another group", []mihomo.Group{global, work, auto}, "Work ▾ → 自动 → 香港"},
-		{"automatic group", []mihomo.Group{global, auto}, "自动 → 香港"},
-		{"only GLOBAL", []mihomo.Group{global}, o.Locale.T("dashboard.groups.empty")},
-		{"empty choice", []mihomo.Group{{Name: "Work", Type: "Selector"}}, o.Locale.T("proxies.no_selection")},
-		{"load balance", []mihomo.Group{{Name: "Work", Type: "LoadBalance", Now: "misleading-member"}}, o.Locale.T("proxies.distributed")},
-		{"relay", []mihomo.Group{{Name: "Work", Type: "Relay", Now: "misleading-member"}}, o.Locale.T("proxies.distributed")},
+		{"first group is automatic", []controller.Group{global, auto, work}, "自动 ▾ → 香港"},
+		{"first group references another group", []controller.Group{global, work, auto}, "Work ▾ → 自动 → 香港"},
+		{"automatic group", []controller.Group{global, auto}, "自动 → 香港"},
+		{"only GLOBAL", []controller.Group{global}, o.Locale.T("dashboard.groups.empty")},
+		{"empty choice", []controller.Group{{Name: "Work", Type: "Selector"}}, o.Locale.T("proxies.no_selection")},
+		{"load balance", []controller.Group{{Name: "Work", Type: "LoadBalance", Now: "misleading-member"}}, o.Locale.T("proxies.distributed")},
+		{"relay", []controller.Group{{Name: "Work", Type: "Relay", Now: "misleading-member"}}, o.Locale.T("proxies.distributed")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			o.Snapshot.Groups = tc.groups
@@ -44,7 +44,7 @@ func TestOverviewGroupSelectionShowsObservedRoute(t *testing.T) {
 func TestOverviewGroupSelectionKeepsBothNamesOnNarrowCards(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Snapshot: settingsTestSnapshot()}
 	o.Snapshot.Mode.Actual, o.Snapshot.Service.Active = "rule", true
-	o.Snapshot.Groups = []mihomo.Group{{Name: "策略组" + strings.Repeat("组", 12), Type: "Selector", Now: "节点" + strings.Repeat("选", 15)}}
+	o.Snapshot.Groups = []controller.Group{{Name: "策略组" + strings.Repeat("组", 12), Type: "Selector", Now: "节点" + strings.Repeat("选", 15)}}
 	for _, width := range []int{24, 25, 80} {
 		card := overviewModeCard(o, width)
 		body := ansi.Strip(strings.Join(card.lines, "\n"))
@@ -75,7 +75,7 @@ func TestOverviewGroupSelectionKeepsBothNamesOnNarrowCards(t *testing.T) {
 func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Snapshot: settingsTestSnapshot(), SelectedGroup: "工作"}
 	o.Snapshot.Mode.Actual, o.Snapshot.Service.Active = "rule", true
-	o.Snapshot.Groups = []mihomo.Group{
+	o.Snapshot.Groups = []controller.Group{
 		{Name: "工作", Type: "Selector", Now: "自动选择"},
 		{Name: "自动选择", Type: "URLTest", Now: "新加坡 02"},
 	}
@@ -149,7 +149,7 @@ func TestOverviewPairedRouteKeepsModesGroupAndEndpoint(t *testing.T) {
 			"Continental Distribution Pool", "Relay Preference Group", "Primary Regional Provider",
 			"Preferred Gateway Group", "Final outbound"}
 		for i := range len(groups) - 1 {
-			o.Snapshot.Groups = append(o.Snapshot.Groups, mihomo.Group{Name: groups[i], Now: groups[i+1], Type: "Selector"})
+			o.Snapshot.Groups = append(o.Snapshot.Groups, controller.Group{Name: groups[i], Now: groups[i+1], Type: "Selector"})
 		}
 		card := overviewModeCard(o, 44)
 		plain := ansi.Strip(strings.Join(card.lines, "\n"))

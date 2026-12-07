@@ -11,7 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -43,10 +43,10 @@ func primeLogRuntime(m *Model) {
 func logSessionEvent(message string) app.RuntimeEvent {
 	at := time.Now()
 	return app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: at,
-		Log: &mihomo.LogEntry{Time: at, Level: "info", Message: message}}
+		Log: &controller.LogEntry{Time: at, Level: "info", Message: message}}
 }
 
-func acceptLogFixture(m *Model, generation uint64, entries ...mihomo.LogEntry) {
+func acceptLogFixture(m *Model, generation uint64, entries ...controller.LogEntry) {
 	events := make([]app.RuntimeEvent, 0, len(entries))
 	for _, entry := range entries {
 		events = append(events, app.RuntimeEvent{Source: app.RuntimeLogs, Instance: m.runtime.instance, ObservedAt: time.Now(), Log: &entry})
@@ -306,7 +306,7 @@ func TestLogsSessionPauseFreezesIndependentHistoryWhileLiveCacheRemainsBounded(t
 	primeLogRuntime(m)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
 	for index := 0; index < retainedLogLimit; index++ {
-		m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: fmt.Sprintf("before-%03d", index)}})
+		m.appendLogs([]controller.LogEntry{{Level: "info", Message: fmt.Sprintf("before-%03d", index)}})
 	}
 	m.pauseLogs()
 	frozen := strings.Join(m.logDocument(90).lines, "\n")
@@ -429,7 +429,7 @@ func TestLogsSessionManualReconnectRejectsAllOldMessagesAndPreservesPausedView(t
 	primeLogRuntime(m)
 	reader, done := runLogSession(t, cmd)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
-	m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "retained before reconnect"}})
+	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained before reconnect"}})
 	m.pauseLogs()
 	frozen := strings.Join(m.logDocument(80).lines, "\n")
 	if m.reconnectLogs() == nil || ctx.Err() == nil || m.runtime.ctx == ctx || m.runtime.generation == generation || !m.logs.active {

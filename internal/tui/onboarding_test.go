@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -223,7 +224,7 @@ func TestOnboardingDefaultConfigurationNeedsNoSubscriptionOrGuideCompletion(t *t
 				b.snapshot.Service = service.Status{Active: true, State: "active"}
 				b.snapshot.RunningVersion = b.snapshot.Version
 				b.snapshot.Mode.Actual, b.snapshot.Mode.Running = b.snapshot.Mode.Desired, true
-				b.snapshot.Groups = []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT", "REJECT"}}}
+				b.snapshot.Groups = []controller.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT", "REJECT"}}}
 				return nil
 			}
 			m := onboardingReady(t, b, language)

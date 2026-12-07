@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -469,13 +470,13 @@ func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPla
 
 func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, checked *checkedRuntimeSettings, originalPrefs, nextPrefs TerminalPreferences, result *RuntimeSettingsResult) error {
 	active := fresh.Proposed.activeListeners()
-	controller := active.controller()
+	controllerAddress := active.controller()
 	enabled, bypass := nextPrefs.changedFields(originalPrefs)
 	if !fresh.Changed {
 		if err := a.saveTerminalPreferencesLocked(ctx, enabled, bypass); err != nil {
 			return err
 		}
-		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controller, Changed: originalPrefs != nextPrefs}
+		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controllerAddress, Changed: originalPrefs != nextPrefs}
 		if bypass != nil {
 			return a.publishTerminalBypass(*bypass)
 		}
@@ -483,7 +484,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	}
 	oldManifest := m
 	oldManifest.accessRules = fresh.Current.AccessRules
-	m.Controller, m.Port, m.Listeners = controller, active.MixedPort, active.ListenerOptions
+	m.Controller, m.Port, m.Listeners = controllerAddress, active.MixedPort, active.ListenerOptions
 	m.PausedController = nil
 	if fresh.Proposed.ExternalControlPaused {
 		m.PausedController = &savedController{Address: fresh.Proposed.controller(), ControllerOptions: fresh.Proposed.ControllerOptions}
@@ -597,7 +598,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	}
 	switch {
 	case hot && fresh.accountsChanged:
-		if err := a.applyProfileReady(ctx, m, status, &p, &raw, mihomo.Client.Reload); err != nil {
+		if err := a.applyProfileReady(ctx, m, status, &p, &raw, controller.Client.Reload); err != nil {
 			return rollback(err)
 		}
 		if err := a.confirmSettings(ctx, oldManifest, m, status); err != nil {
@@ -630,7 +631,7 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	} else if err := store.Remove(journal, raw); err != nil {
 		return rollback(err)
 	}
-	*result = RuntimeSettingsResult{Settings: fresh.Proposed, Controller: controller, Restarted: fresh.RestartRequired, HotApplied: hot, Changed: true}
+	*result = RuntimeSettingsResult{Settings: fresh.Proposed, Controller: controllerAddress, Restarted: fresh.RestartRequired, HotApplied: hot, Changed: true}
 	port := result.Settings.LoopbackMixedPort()
 	var desktopErr error
 	if !fresh.Active || port == 0 {

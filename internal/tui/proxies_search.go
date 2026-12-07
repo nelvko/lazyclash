@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type proxySearchReturn struct {
@@ -19,7 +19,7 @@ func (m *Model) proxySearchQuery() string {
 	return strings.ToLower(strings.TrimSpace(m.proxies.search.Value()))
 }
 
-func (m *Model) proxySearchMatchesGroup(query string, group mihomo.Group) bool {
+func (m *Model) proxySearchMatchesGroup(query string, group controller.Group) bool {
 	if query == "" || strings.Contains(strings.ToLower(group.Name), query) || strings.Contains(strings.ToLower(group.Type), query) {
 		return true
 	}
@@ -44,7 +44,7 @@ func (m *Model) proxySearchMatchesNode(query, group, node string) bool {
 	return strings.Contains(strings.ToLower(protocol), query)
 }
 
-func (m *Model) proxyGroupMatches(query string, group mihomo.Group) bool {
+func (m *Model) proxyGroupMatches(query string, group controller.Group) bool {
 	if m.proxySearchMatchesGroup(query, group) {
 		return true
 	}
@@ -73,7 +73,7 @@ func (m *Model) proxyMemberGroup() string {
 	return ""
 }
 
-func (m *Model) proxySearchIncludesGroup(query string, group mihomo.Group) bool {
+func (m *Model) proxySearchIncludesGroup(query string, group controller.Group) bool {
 	return query == "" || m.proxySearchGroup() == "" && m.proxySearchMatchesGroup(query, group)
 }
 

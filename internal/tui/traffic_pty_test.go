@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // TestTrafficPTYFixture observes the real TUI against a changing memory backend.
@@ -58,8 +58,8 @@ func (b *trafficPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, e
 	s := liveRuntime()
 	s.Service, s.RunningVersion, s.ObservedAt = b.fakeBackend.snapshot.Service, b.fakeBackend.snapshot.RunningVersion, time.Now()
 	s.Service.PID = int(b.pid.Load())
-	s.Traffic = &mihomo.Traffic{Up: up[(query-1)%int64(len(up))], Down: down[(query-1)%int64(len(down))]}
-	s.Connections.Connections = []mihomo.Connection{{ID: "traffic-1"}, {ID: "traffic-2"}, {ID: "traffic-3"}}
+	s.Traffic = &controller.Traffic{Up: up[(query-1)%int64(len(up))], Down: down[(query-1)%int64(len(down))]}
+	s.Connections.Connections = []controller.Connection{{ID: "traffic-1"}, {ID: "traffic-2"}, {ID: "traffic-3"}}
 	s.Connections.UploadTotal += query * (256 << 10)
 	s.Connections.DownloadTotal += query * (2 << 20)
 	phase := "collecting"
@@ -68,7 +68,7 @@ func (b *trafficPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, e
 	}
 	if b.scenario == "zero" {
 		// Zero remains a valid observation, with cumulative counters intact.
-		s.Traffic = &mihomo.Traffic{}
+		s.Traffic = &controller.Traffic{}
 		s.Connections.UploadTotal = 0
 		s.Connections.DownloadTotal = 0
 	}
@@ -82,7 +82,7 @@ func (b *trafficPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, e
 	if b.scenario == "restart" && query >= 7 {
 		b.pid.Store(4243)
 		s.Service.PID = 4243
-		s.Traffic = &mihomo.Traffic{Up: 16 << 10, Down: 100 << 10}
+		s.Traffic = &controller.Traffic{Up: 16 << 10, Down: 100 << 10}
 		s.Connections.UploadTotal = (query - 7) * (16 << 10)
 		s.Connections.DownloadTotal = (query - 7) * (100 << 10)
 		phase = "restarted"

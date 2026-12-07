@@ -14,6 +14,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -312,9 +313,9 @@ func (b *settingsPTYBackend) SetMode(ctx context.Context, _ string) error {
 	return ctx.Err()
 }
 
-func (b *settingsPTYBackend) StreamLogs(ctx context.Context, emit func(mihomo.LogEntry)) error {
+func (b *settingsPTYBackend) StreamLogs(ctx context.Context, emit func(controller.LogEntry)) error {
 	b.logStreams.Add(1)
-	emit(mihomo.LogEntry{Level: "info", Message: "settings-pty readonly log"})
+	emit(controller.LogEntry{Level: "info", Message: "settings-pty readonly log"})
 	<-ctx.Done()
 	return ctx.Err()
 }

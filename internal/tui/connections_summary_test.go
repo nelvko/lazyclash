@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func totalsFixture(t *testing.T, language string) Model {
@@ -67,9 +67,9 @@ func TestConnectionsHeaderTotalsDistinguishUnavailableAndEmpty(t *testing.T) {
 			case "unavailable":
 				m.runtime.snapshot.State = "unavailable"
 			case "empty":
-				m.runtime.snapshot.Connections.Connections = []mihomo.Connection{}
+				m.runtime.snapshot.Connections.Connections = []controller.Connection{}
 			case "zero":
-				m.runtime.snapshot.Connections = &mihomo.ConnectionSnapshot{}
+				m.runtime.snapshot.Connections = &controller.ConnectionSnapshot{}
 			}
 			for _, compact := range []bool{false, true} {
 				value := ansi.Strip(m.connectionTotals(compact))
@@ -95,7 +95,7 @@ func TestConnectionsHeaderTotalsFreezeWithPauseAndResume(t *testing.T) {
 	before := m.connectionTotals(false)
 	fresh := liveRuntime()
 	fresh.ObservedAt = time.Now()
-	fresh.Connections = &mihomo.ConnectionSnapshot{DownloadTotal: 13 << 20, UploadTotal: 15 << 20, Connections: []mihomo.Connection{fixtureConnection("new", "new.example.invalid", 20)}}
+	fresh.Connections = &controller.ConnectionSnapshot{DownloadTotal: 13 << 20, UploadTotal: 15 << 20, Connections: []controller.Connection{fixtureConnection("new", "new.example.invalid", 20)}}
 	m = acceptConnectionsSample(m, fresh)
 	if !m.connections.paused || m.connectionTotals(false) != before {
 		t.Fatal("live connection updates changed paused header totals")

@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestProxiesSearchFiltersNamesAndTypesWithoutChangingExpansion(t *testing.T) {
@@ -240,7 +240,7 @@ func TestProxiesUpRevealsWholeCardBelowStickyGroup(t *testing.T) {
 
 func TestProxiesStickyGroupClampsAfterContentShrinks(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
-	m.snapshot.Groups = []mihomo.Group{
+	m.snapshot.Groups = []controller.Group{
 		{Name: "first", Type: "Selector", All: []string{"one"}, Now: "one"},
 		{Name: "second", Type: "Selector", All: []string{"two"}, Now: "two"},
 	}

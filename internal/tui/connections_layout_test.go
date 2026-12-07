@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestConnectionsTableFits85ColumnsAnd120ColumnTerminal(t *testing.T) {
@@ -46,7 +46,7 @@ func TestConnectionTableNumbersAlignWithTheirHeaders(t *testing.T) {
 				m.runtime.snapshot.ObservedAt = c.Start.Add(65 * time.Second)
 				m.connections.rates.values = map[string]connectionRate{c.ID: {Download: 2048, Upload: 0, Valid: true}}
 				columns, _, numericColumn := m.connectionColumns(width)
-				lines := m.connectionTable([]mihomo.Connection{c}, width).lines
+				lines := m.connectionTable([]controller.Connection{c}, width).lines
 				values := []string{"2.0 KiB/s", "0 B/s"}
 				if width >= 155 {
 					values = append(values, formatBytes(c.Download), formatBytes(c.Upload))
@@ -76,7 +76,7 @@ func TestConnectionTablePrioritizesHostAndPreservesOutbound(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	c := fixtureConnection("long", "abcdefghijklmnopqrstuvw.xy", 0)
 	c.Chains = []string{"东京出口", "中间选择组", "入口策略组"}
-	lines := m.connectionTable([]mihomo.Connection{c}, 95).lines
+	lines := m.connectionTable([]controller.Connection{c}, 95).lines
 	plain := ansi.Strip(lines[1])
 	if !strings.Contains(plain, connectionDestination(c)) || !strings.Contains(plain, "… → 东京出口") {
 		t.Fatalf("host or final outbound was clipped before intermediate groups: %q", plain)

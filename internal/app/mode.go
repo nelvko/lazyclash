@@ -6,6 +6,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -134,8 +135,8 @@ func (a *App) ReapplySavedMode(ctx context.Context) error {
 	})
 }
 
-func patchMode(mode string) mihomo.ConfigUpdate {
-	return func(client mihomo.Client, ctx context.Context) (bool, error) {
+func patchMode(mode string) controller.ConfigUpdate {
+	return func(client controller.Client, ctx context.Context) (bool, error) {
 		return client.SetMode(ctx, mode)
 	}
 }

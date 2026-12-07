@@ -6,15 +6,15 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func historyObservation(at time.Time, pid int, total int64) app.RuntimeSnapshot {
 	return app.RuntimeSnapshot{
 		State: "ready", ObservedAt: at, Service: service.Status{Active: true, State: "active", PID: pid},
-		Traffic:     &mihomo.Traffic{Up: 12, Down: 34, UpTotal: total, DownTotal: total},
-		Connections: &mihomo.ConnectionSnapshot{UploadTotal: total, DownloadTotal: total},
+		Traffic:     &controller.Traffic{Up: 12, Down: 34, UpTotal: total, DownTotal: total},
+		Connections: &controller.ConnectionSnapshot{UploadTotal: total, DownloadTotal: total},
 	}
 }
 

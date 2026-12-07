@@ -9,7 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func delaySchedulerTarget(node string) ProxyDelayTarget {
@@ -34,14 +34,14 @@ type delaySchedulerRequest struct {
 func blockingDelayScheduler(t *testing.T, limit int) (*ProxyDelayScheduler, <-chan delaySchedulerRequest) {
 	t.Helper()
 	started := make(chan delaySchedulerRequest, limit)
-	scheduler := newProxyDelayScheduler(t.Context(), limit, func(ctx context.Context, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+	scheduler := newProxyDelayScheduler(t.Context(), limit, func(ctx context.Context, target ProxyDelayTarget) (controller.ProxyDelay, error) {
 		request := delaySchedulerRequest{ctx: ctx, target: target, finish: make(chan struct{})}
 		started <- request
 		select {
 		case <-request.finish:
-			return mihomo.ProxyDelay{State: "success", Delay: 42}, nil
+			return controller.ProxyDelay{State: "success", Delay: 42}, nil
 		case <-ctx.Done():
-			return mihomo.ProxyDelay{}, ctx.Err()
+			return controller.ProxyDelay{}, ctx.Err()
 		}
 	})
 	t.Cleanup(func() { scheduler.Close(); scheduler.Wait() })
@@ -242,11 +242,11 @@ func TestProxyDelaySchedulerDoesNotAbortAnotherConfiguration(t *testing.T) {
 
 func TestProxyDelaySchedulerTreatsChangedTargetAsCancelled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		scheduler := NewProxyDelayScheduler(t.Context(), func(ctx context.Context, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+		scheduler := NewProxyDelayScheduler(t.Context(), func(ctx context.Context, target ProxyDelayTarget) (controller.ProxyDelay, error) {
 			if target.Name == "changed" {
-				return mihomo.ProxyDelay{}, errProxyDelayTargetChanged
+				return controller.ProxyDelay{}, errProxyDelayTargetChanged
 			}
-			return mihomo.ProxyDelay{State: "success", Delay: 40}, nil
+			return controller.ProxyDelay{State: "success", Delay: 40}, nil
 		})
 		defer func() { scheduler.Close(); scheduler.Wait() }()
 		run := startDelaySchedulerRun(t, scheduler, false, delaySchedulerTarget("changed"), delaySchedulerTarget("usable"))
@@ -261,14 +261,14 @@ func TestProxyDelaySchedulerTreatsChangedTargetAsCancelled(t *testing.T) {
 func TestProxyDelaySchedulerBoundAndLargeOverlappingRuns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var running, peak, calls atomic.Int32
-		scheduler := NewProxyDelayScheduler(t.Context(), func(ctx context.Context, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+		scheduler := NewProxyDelayScheduler(t.Context(), func(ctx context.Context, target ProxyDelayTarget) (controller.ProxyDelay, error) {
 			calls.Add(1)
 			n := running.Add(1)
 			for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
 			}
 			defer running.Add(-1)
 			time.Sleep(time.Second)
-			return mihomo.ProxyDelay{State: "success", Delay: 25}, ctx.Err()
+			return controller.ProxyDelay{State: "success", Delay: 25}, ctx.Err()
 		})
 		defer func() { scheduler.Close(); scheduler.Wait() }()
 		var all []ProxyDelayTarget
@@ -299,13 +299,13 @@ func TestProxyDelaySchedulerQueueDoesNotSpendExecutionTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hold := make(chan struct{})
 		deadlines := make(chan time.Duration, 1)
-		scheduler := newProxyDelayScheduler(t.Context(), 1, func(ctx context.Context, target ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+		scheduler := newProxyDelayScheduler(t.Context(), 1, func(ctx context.Context, target ProxyDelayTarget) (controller.ProxyDelay, error) {
 			if target.Name == "hold" {
 				select {
 				case <-hold:
-					return mihomo.ProxyDelay{State: "success"}, nil
+					return controller.ProxyDelay{State: "success"}, nil
 				case <-ctx.Done():
-					return mihomo.ProxyDelay{}, ctx.Err()
+					return controller.ProxyDelay{}, ctx.Err()
 				}
 			}
 			probe, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -313,7 +313,7 @@ func TestProxyDelaySchedulerQueueDoesNotSpendExecutionTime(t *testing.T) {
 			deadline, _ := probe.Deadline()
 			deadlines <- time.Until(deadline)
 			<-probe.Done()
-			return mihomo.ProxyDelay{State: "timeout"}, nil
+			return controller.ProxyDelay{State: "timeout"}, nil
 		})
 		defer func() { scheduler.Close(); scheduler.Wait() }()
 		startDelaySchedulerRun(t, scheduler, false, delaySchedulerTarget("hold"))
@@ -340,10 +340,10 @@ func TestProxyDelaySchedulerClosesOnSessionCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		started := make(chan struct{})
-		scheduler := NewProxyDelayScheduler(ctx, func(ctx context.Context, _ ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+		scheduler := NewProxyDelayScheduler(ctx, func(ctx context.Context, _ ProxyDelayTarget) (controller.ProxyDelay, error) {
 			close(started)
 			<-ctx.Done()
-			return mihomo.ProxyDelay{}, ctx.Err()
+			return controller.ProxyDelay{}, ctx.Err()
 		})
 		run := startDelaySchedulerRun(t, scheduler, true, delaySchedulerTarget("pending"))
 		<-started
@@ -370,15 +370,15 @@ func TestProxyDelaySchedulerDoesNotPublishAfterSessionCancellation(t *testing.T)
 				defer cancel()
 				started := make(chan struct{})
 				var scheduler *ProxyDelayScheduler
-				scheduler = NewProxyDelayScheduler(t.Context(), func(ctx context.Context, _ ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+				scheduler = NewProxyDelayScheduler(t.Context(), func(ctx context.Context, _ ProxyDelayTarget) (controller.ProxyDelay, error) {
 					close(started)
 					<-ctx.Done()
 					if outcome == "shared error" {
 						err := fmt.Errorf("prepare controller: %w", ctx.Err())
 						scheduler.abortCurrent(ctx, err)
-						return mihomo.ProxyDelay{}, err
+						return controller.ProxyDelay{}, err
 					}
-					return mihomo.ProxyDelay{State: "success", Delay: 42}, nil
+					return controller.ProxyDelay{State: "success", Delay: 42}, nil
 				})
 				// Deliver cancellation to the worker before the asynchronous Close runs.
 				scheduler.ctx = ctx

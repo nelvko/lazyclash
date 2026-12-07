@@ -7,7 +7,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestIdleCorePagesShowTheirOwnEmptyLists(t *testing.T) {
@@ -70,7 +70,7 @@ func TestStoppedLogsRetainHistoryAndResumeLiveState(t *testing.T) {
 	m := themeSample("overview-running")
 	m.page, m.width, m.height = "logs", 80, 24
 	m.logs = newLogsState(m.locale)
-	m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "retained diagnostic event"}})
+	m.appendLogs([]controller.LogEntry{{Level: "info", Message: "retained diagnostic event"}})
 	m.logs.reconnecting, m.logs.active = true, true
 	m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 	m.layout()

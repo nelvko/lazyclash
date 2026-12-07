@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 
@@ -42,7 +43,7 @@ type App struct {
 	Version             func(context.Context, string) (string, error)
 	Validate            func(context.Context, string, string, string) error
 	HTTP                *http.Client
-	controlClient       func(manifest) mihomo.Client
+	controlClient       func(manifest) controller.Client
 	proxyDelayMutations proxyDelayMutations
 	CheckPorts          func(controller string, mixedPort int) error
 	ProbeProxy          func(context.Context, int) error

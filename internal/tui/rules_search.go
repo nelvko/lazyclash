@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type ruleSearch struct {
@@ -15,11 +15,11 @@ type ruleSearch struct {
 // Only accepted data and the matching options change the ordered list. Each
 // result is read-only so copies of Model can safely share it.
 type rulesList struct {
-	first       *mihomo.Rule
+	first       *controller.Rule
 	count       int
 	ready       bool
 	search      ruleSearch
-	rows        []mihomo.Rule
+	rows        []controller.Rule
 	positions   map[string]int
 	numberWidth int
 	matchErr    error
@@ -31,7 +31,7 @@ func (m *Model) rulesReady() bool {
 
 func (m *Model) rulesList() *rulesList {
 	source := m.rules.snapshot.Rules
-	var first *mihomo.Rule
+	var first *controller.Rule
 	if len(source) > 0 {
 		first = &source[0]
 	}
@@ -63,7 +63,7 @@ func (m *Model) rulesList() *rulesList {
 	return list
 }
 
-func ruleID(rule mihomo.Rule) string {
+func ruleID(rule controller.Rule) string {
 	return "rule." + strconv.Itoa(rule.Index)
 }
 
@@ -80,7 +80,7 @@ func (list *rulesList) identityPosition(identity string) (int, bool) {
 }
 
 // Each field is matched independently. A pattern cannot span field boundaries.
-func matchesRule(rule mihomo.Rule, match func(string) bool) bool {
+func matchesRule(rule controller.Rule, match func(string) bool) bool {
 	return match(rule.Type) || match(rule.Payload) || match(rule.Proxy) ||
 		match("#"+strconv.Itoa(rule.Index+1)) || match("index:"+strconv.Itoa(rule.Index))
 }

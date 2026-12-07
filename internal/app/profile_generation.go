@@ -11,6 +11,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -18,10 +19,10 @@ import (
 // The caller holds the instance lock. m contains the updated recipe, and SHA
 // still identifies the previously published effective configuration.
 func (a *App) publishProfileRefresh(ctx context.Context, old string, m manifest, cfg []byte) error {
-	return a.publishProfileRefreshCandidate(ctx, old, m, cfg, nil, mihomo.Client.Reload)
+	return a.publishProfileRefreshCandidate(ctx, old, m, cfg, nil, controller.Client.Reload)
 }
 
-func (a *App) publishProfileRefreshCandidate(ctx context.Context, old string, m manifest, cfg []byte, candidate *geoCandidate, update mihomo.ConfigUpdate) error {
+func (a *App) publishProfileRefreshCandidate(ctx context.Context, old string, m manifest, cfg []byte, candidate *geoCandidate, update controller.ConfigUpdate) error {
 	return a.publishProfileRefreshUpdate(ctx, old, m, cfg, candidate, generationUpdate{apply: update})
 }
 
@@ -52,7 +53,7 @@ func (a *App) publishProfileRefreshUpdate(ctx context.Context, old string, m man
 }
 
 type generationUpdate struct {
-	apply     mihomo.ConfigUpdate
+	apply     controller.ConfigUpdate
 	modePatch bool // Only the routing mode can differ, so recovery can verify it in place.
 	// Check the actual service impact before creating a generation or journal.
 	authorize func(status service.Status, restart bool) (bool, error)
@@ -232,7 +233,7 @@ func (a *App) setReloadProcess(p *pending, raw *[]byte, process *reloadProcess) 
 	return nil
 }
 
-func (a *App) applyProfileReady(ctx context.Context, m manifest, expected service.Status, p *pending, raw *[]byte, update mihomo.ConfigUpdate) error {
+func (a *App) applyProfileReady(ctx context.Context, m manifest, expected service.Status, p *pending, raw *[]byte, update controller.ConfigUpdate) error {
 	if err := a.trackedReload(ctx, expected, p, raw, func() (bool, error) {
 		return update(a.client(m, expected.PID), ctx)
 	}); err != nil {
@@ -285,7 +286,7 @@ func (a *App) restoreHotProfile(ctx context.Context, m manifest, p *pending, raw
 		} else if p.ListenerPatch {
 			err = a.patchSettingsReady(ctx, candidate, m, status, p, raw)
 		} else {
-			err = a.applyProfileReady(ctx, m, status, p, raw, mihomo.Client.Reload)
+			err = a.applyProfileReady(ctx, m, status, p, raw, controller.Client.Reload)
 		}
 		if err == nil || p.Reloading == nil || *p.Reloading != profileProcess(status) {
 			return err

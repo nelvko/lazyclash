@@ -12,7 +12,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func connectionToolbarRedesignTarget(t *testing.T, bar dashboardBlock, id string) hitRegion {
@@ -122,7 +122,7 @@ func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.snapshot.Installed = tc.live
-			m.runtime.snapshot.Connections.Connections = make([]mihomo.Connection, tc.active)
+			m.runtime.snapshot.Connections.Connections = make([]controller.Connection, tc.active)
 			m.connections.history.closed = make([]closedConnection, tc.closed)
 			for _, query := range []string{"", "unmatched"} {
 				m.connections.search.SetValue(query)
@@ -167,7 +167,7 @@ func TestConnectionsToolbarKeepsClosedTabAndSearchInPlaceWhenActiveCountGainsADi
 				m.noColor, m.colorProfile = false, colorprofile.TrueColor
 				m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 45})
 
-				rows := append([]mihomo.Connection(nil), m.runtime.snapshot.Connections.Connections...)
+				rows := append([]controller.Connection(nil), m.runtime.snapshot.Connections.Connections...)
 				for len(rows) < 10 {
 					id := fmt.Sprintf("count-%d", len(rows))
 					rows = append(rows, fixtureConnection(id, id+".example.invalid", 0))

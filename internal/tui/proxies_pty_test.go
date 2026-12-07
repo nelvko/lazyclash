@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -29,7 +29,7 @@ func TestProxiesPTYFixture(t *testing.T) {
 		proxy := b.snapshot.Proxies[group.Name]
 		proxy.All = group.All
 		b.snapshot.Proxies[group.Name] = proxy
-		b.snapshot.Proxies[name] = mihomo.Proxy{Name: name, Type: "Shadowsocks", UDP: true}
+		b.snapshot.Proxies[name] = controller.Proxy{Name: name, Type: "Shadowsocks", UDP: true}
 	}
 	language := os.Getenv("LAZYCLASH_PROXIES_PTY_LANGUAGE")
 	if language == "" {
@@ -69,7 +69,7 @@ type proxiesPTYBackend struct {
 }
 
 func newProxiesPTYBackend() *proxiesPTYBackend {
-	groups := []mihomo.Group{
+	groups := []controller.Group{
 		{Name: "PROXY", Type: "Selector", Now: "AUTO", All: []string{"AUTO", "HK 01", "HK 02", "JP 01", "SG 01", "US 01", "DIRECT", "REJECT"}},
 		{Name: "AUTO", Type: "URLTest", Now: "HK 02", All: []string{"HK 01", "HK 02", "JP 01", "SG 01"}},
 		{Name: "ChatGPT", Type: "Selector", Now: "Japan", All: []string{"PROXY", "Japan", "JP 01", "SG 01", "US 01", "DIRECT"}},
@@ -81,14 +81,14 @@ func newProxiesPTYBackend() *proxiesPTYBackend {
 		{Name: "GLOBAL", Type: "Selector", Now: "PROXY", All: []string{"PROXY", "AUTO", "Hong Kong", "Japan", "DIRECT", "REJECT"}},
 		{Name: "CHAIN", Type: "Relay", All: []string{"HK 01", "JP 01"}},
 	}
-	proxies := make(map[string]mihomo.Proxy)
+	proxies := make(map[string]controller.Proxy)
 	for _, group := range groups {
-		proxies[group.Name] = mihomo.Proxy{Name: group.Name, Type: group.Type, Now: group.Now, All: group.All}
+		proxies[group.Name] = controller.Proxy{Name: group.Name, Type: group.Type, Now: group.Now, All: group.All}
 	}
 	for name, kind := range map[string]string{"HK 01": "Shadowsocks", "HK 02": "Trojan", "JP 01": "VLESS", "JP 02": "Shadowsocks", "SG 01": "Hysteria2", "US 01": "VMess", "DIRECT": "Direct", "REJECT": "Reject"} {
-		proxy := mihomo.Proxy{Name: name, Type: kind, UDP: name != "DIRECT" && name != "REJECT"}
+		proxy := controller.Proxy{Name: name, Type: kind, UDP: name != "DIRECT" && name != "REJECT"}
 		if delay := map[string]int{"HK 01": 42, "HK 02": 36, "JP 01": 81}[name]; delay != 0 {
-			proxy.History = []mihomo.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: delay}}
+			proxy.History = []controller.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: delay}}
 		}
 		proxies[name] = proxy
 	}
@@ -116,16 +116,16 @@ func (b *proxiesPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error) 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	result := b.snapshot
-	result.Groups = append([]mihomo.Group(nil), b.snapshot.Groups...)
+	result.Groups = append([]controller.Group(nil), b.snapshot.Groups...)
 	for index := range result.Groups {
 		result.Groups[index].All = append([]string{}, result.Groups[index].All...)
 	}
-	result.Proxies = make(map[string]mihomo.Proxy, len(b.snapshot.Proxies))
+	result.Proxies = make(map[string]controller.Proxy, len(b.snapshot.Proxies))
 	for name, proxy := range b.snapshot.Proxies {
 		if proxy.All != nil {
 			proxy.All = append([]string{}, proxy.All...)
 		}
-		proxy.History = append([]mihomo.ProxyHistory(nil), proxy.History...)
+		proxy.History = append([]controller.ProxyHistory(nil), proxy.History...)
 		result.Proxies[name] = proxy
 	}
 	return result, ctx.Err()
@@ -177,12 +177,12 @@ func (b *proxiesPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, e
 }
 
 func (b *proxiesPTYBackend) NewProxyDelaySession(ctx context.Context) *app.ProxyDelayScheduler {
-	return app.NewProxyDelayScheduler(ctx, func(ctx context.Context, target app.ProxyDelayTarget) (mihomo.ProxyDelay, error) {
+	return app.NewProxyDelayScheduler(ctx, func(ctx context.Context, target app.ProxyDelayTarget) (controller.ProxyDelay, error) {
 		return b.TestProxyDelay(ctx, target.Group, target.Name)
 	})
 }
 
-func (b *proxiesPTYBackend) TestProxyDelay(ctx context.Context, group, node string) (mihomo.ProxyDelay, error) {
+func (b *proxiesPTYBackend) TestProxyDelay(ctx context.Context, group, node string) (controller.ProxyDelay, error) {
 	b.mu.Lock()
 	b.tests++
 	attempt := 1
@@ -212,7 +212,7 @@ func (b *proxiesPTYBackend) TestProxyDelay(ctx context.Context, group, node stri
 		// Deliberately return a late successful value to verify that canceled
 		// generations cannot publish their results into the current view.
 		time.Sleep(80 * time.Millisecond)
-		return mihomo.ProxyDelay{State: "success", Delay: 777, Time: time.Now(), URL: "https://www.gstatic.com/generate_204"}, nil
+		return controller.ProxyDelay{State: "success", Delay: 777, Time: time.Now(), URL: "https://www.gstatic.com/generate_204"}, nil
 	case <-time.After(900 * time.Millisecond):
 	}
 	delay := map[string]int{"HK 01": 45, "HK 02": 38, "JP 01": 79, "JP 02": 92, "US 01": 211, "DIRECT": 23}[node]
@@ -230,7 +230,7 @@ func (b *proxiesPTYBackend) TestProxyDelay(ctx context.Context, group, node stri
 	if state == "success" {
 		delay += attempt - 1
 	}
-	return mihomo.ProxyDelay{State: state, Delay: delay, Time: time.Now(), URL: "https://www.gstatic.com/generate_204"}, nil
+	return controller.ProxyDelay{State: state, Delay: delay, Time: time.Now(), URL: "https://www.gstatic.com/generate_204"}, nil
 }
 
 func (b *proxiesPTYBackend) StreamRuntime(ctx context.Context, emit func(app.RuntimeEvent)) error {

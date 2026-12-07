@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func (m *Model) ruleFilterButtons() dashboardBlock {
@@ -97,7 +97,7 @@ func (m *Model) rulesRowLayout(width, prefix int, list *rulesList) rulesRowLayou
 	return layout
 }
 
-func (l rulesRowLayout) target(rule mihomo.Rule, index int) hitRegion {
+func (l rulesRowLayout) target(rule controller.Rule, index int) hitRegion {
 	row, height := l.prefix+index*l.rowHeight, l.rowHeight
 	if l.expanded >= 0 {
 		if index > l.expanded {
@@ -256,14 +256,14 @@ func (m *Model) rulesEmptyState() emptyStateOptions {
 
 // Compare the focused row's rendered text so expansion follows actual clipping,
 // including narrow metadata, full-width characters, and optional entry counts.
-func (m *Model) ruleCanExpand(r mihomo.Rule) bool {
+func (m *Model) ruleCanExpand(r controller.Rule) bool {
 	width, numberWidth := dashboardBodyWidth(m.dashboardOptions()), m.rulesList().numberWidth
 	collapsed := ansi.Strip(strings.Join(m.ruleRowBlock(r, width, numberWidth, false).lines, "\n"))
 	expanded := ansi.Strip(strings.Join(m.ruleRowBlock(r, width, numberWidth, true).lines, "\n"))
 	return collapsed != expanded
 }
 
-func (m *Model) ruleRows(r mihomo.Rule, width, numberWidth int) []string {
+func (m *Model) ruleRows(r controller.Rule, width, numberWidth int) []string {
 	expanded := m.rules.expanded != "" && m.rules.expanded == ruleIdentity(r)
 	return m.ruleRowBlock(r, width, numberWidth, expanded).lines
 }
@@ -271,7 +271,7 @@ func (m *Model) ruleRows(r mihomo.Rule, width, numberWidth int) []string {
 // Bubbles textinput owns editing and horizontal scrolling. The dashboard owns
 // list scrolling; a small row renderer preserves its shared keyboard/mouse model
 // and the core's order without introducing a second list viewport.
-func (m *Model) ruleRowBlock(r mihomo.Rule, width, numberWidth int, expanded bool) dashboardBlock {
+func (m *Model) ruleRowBlock(r controller.Rule, width, numberWidth int, expanded bool) dashboardBlock {
 	index := strconv.Itoa(r.Index)
 	id := "rule." + index
 	surface, marker := bg, "  "
@@ -337,7 +337,7 @@ func (m *Model) ruleRowBlock(r mihomo.Rule, width, numberWidth int, expanded boo
 	return block
 }
 
-func (m *Model) ruleHeight(r mihomo.Rule, width, numberWidth int) int {
+func (m *Model) ruleHeight(r controller.Rule, width, numberWidth int) int {
 	if m.rules.expanded != "" && m.rules.expanded == ruleIdentity(r) {
 		return len(m.ruleRows(r, width, numberWidth))
 	}
@@ -356,7 +356,7 @@ func ruleTableColumns(width, numberWidth int) ([3]int, bool) {
 	return columns, width >= 80 && columns[0] >= 20
 }
 
-func (m *Model) ruleTableRows(r mihomo.Rule, width, numberWidth int, columns [3]int, surface, marker string, expanded bool) dashboardBlock {
+func (m *Model) ruleTableRows(r controller.Rule, width, numberWidth int, columns [3]int, surface, marker string, expanded bool) dashboardBlock {
 	payload := clean(r.Payload)
 	if payload == "" {
 		payload = m.tr("rules.empty_payload")
@@ -422,7 +422,7 @@ func (m *Model) ruleTableRows(r mihomo.Rule, width, numberWidth int, columns [3]
 
 // The target name owns its painted cells. Keeping it separate from the type,
 // arrow and badge also gives each wrapped fragment its own mouse region.
-func (m *Model) ruleProxyBlock(r mihomo.Rule, label, prefix string, width int, expanded bool, surface string) dashboardBlock {
+func (m *Model) ruleProxyBlock(r controller.Rule, label, prefix string, width int, expanded bool, surface string) dashboardBlock {
 	color := accent
 	switch strings.ToUpper(r.Proxy) {
 	case "DIRECT":
@@ -482,7 +482,7 @@ func ruleTypeColumnWidth(proxy string, available int) int {
 	return min(20, max(1, available-proxyWidth-3))
 }
 
-func (m *Model) ruleEntryCountLines(r mihomo.Rule, width int) []string {
+func (m *Model) ruleEntryCountLines(r controller.Rule, width int) []string {
 	if r.Size < 0 {
 		return nil
 	}

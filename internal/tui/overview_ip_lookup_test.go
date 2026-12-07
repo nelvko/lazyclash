@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -27,7 +27,7 @@ func TestOverviewIPRefreshLifecycle(t *testing.T) {
 	m.busy = false
 	m.adoptSnapshot(app.Snapshot{
 		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active", PID: 12},
-		Mode: app.ModeStatus{Actual: "rule"}, Groups: []mihomo.Group{{Name: "PROXY", Now: "A"}},
+		Mode: app.ModeStatus{Actual: "rule"}, Groups: []controller.Group{{Name: "PROXY", Now: "A"}},
 	})
 
 	first := m.syncIPInfo(false)
@@ -51,7 +51,7 @@ func TestOverviewIPRefreshLifecycle(t *testing.T) {
 		t.Fatal("manual refresh should start a new lookup")
 	}
 	s := m.snapshot
-	s.Groups = []mihomo.Group{{Name: "PROXY", Now: "B"}}
+	s.Groups = []controller.Group{{Name: "PROXY", Now: "B"}}
 	m.adoptSnapshot(s)
 	current := m.syncIPInfo(false)
 	if current == nil || m.ipInfo.info.IP != "" {
@@ -116,7 +116,7 @@ func TestOverviewIPQueriesLatestObservedRouteOnReturn(t *testing.T) {
 	s := app.Snapshot{
 		Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active", PID: 12},
 		Mode: app.ModeStatus{Actual: "rule"}, Applied: "work", AppliedRecipeHash: "revision-1",
-		Groups: []mihomo.Group{{Name: "Office", Now: "A"}},
+		Groups: []controller.Group{{Name: "Office", Now: "A"}},
 	}
 	m.adoptSnapshot(s)
 	query := func(want int) {
@@ -142,7 +142,7 @@ func TestOverviewIPQueriesLatestObservedRouteOnReturn(t *testing.T) {
 		t.Fatal("an unrelated setting or temporary control API error invalidated the exit IP")
 	}
 	m.navigate("proxies")
-	s.Groups = []mihomo.Group{{Name: "Office", Now: "B"}}
+	s.Groups = []controller.Group{{Name: "Office", Now: "B"}}
 	m.adoptSnapshot(s)
 	s.Mode.Actual = "global"
 	m.adoptSnapshot(s)

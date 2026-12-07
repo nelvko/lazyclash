@@ -7,7 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 type overviewIPState struct {
@@ -33,7 +33,7 @@ type overviewProxyRoute struct {
 	pid                   int
 	started               uint64
 	profile, recipe, mode string
-	groups                []mihomo.Group
+	groups                []controller.Group
 	groupsKnown           bool
 }
 
@@ -52,7 +52,7 @@ func (r *overviewProxyRoute) observeRoute(snapshot app.Snapshot) bool {
 		r.mode = mode
 	}
 	if snapshot.APIError == "" || snapshot.Groups != nil {
-		if r.groupsKnown && !slices.EqualFunc(r.groups, snapshot.Groups, func(a, b mihomo.Group) bool {
+		if r.groupsKnown && !slices.EqualFunc(r.groups, snapshot.Groups, func(a, b controller.Group) bool {
 			return a.Name == b.Name && a.Now == b.Now
 		}) {
 			changed = true

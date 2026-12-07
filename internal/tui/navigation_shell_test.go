@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestNavigationShellBusyNoticeCancelsRealOperationWithoutQuitting(t *testing.T) {
@@ -121,7 +121,7 @@ func TestNavigationShellHintResizeKeepsFocusedListRowVisible(t *testing.T) {
 	m.page, m.keyHints.hidden = "proxies", true
 	m.snapshot.Installed, m.snapshot.Service.Active = true, true
 	for i := 0; i < 40; i++ {
-		m.snapshot.Groups = append(m.snapshot.Groups, mihomo.Group{Name: fmt.Sprintf("Group %02d", i), Type: "Selector", Now: "DIRECT"})
+		m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: fmt.Sprintf("Group %02d", i), Type: "Selector", Now: "DIRECT"})
 	}
 	m.focus = "group.30"
 	for _, target := range m.contentTargets() {

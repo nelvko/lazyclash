@@ -13,7 +13,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 const proxyLocatePrefix = "proxies.locate."
@@ -130,7 +130,7 @@ func (m *Model) proxySort(group string) string {
 	}
 	return "default"
 }
-func (m *Model) proxySortable(g mihomo.Group) bool {
+func (m *Model) proxySortable(g controller.Group) bool {
 	query := m.proxySearchQuery()
 	if m.proxySearchIncludesGroup(query, g) {
 		return len(g.All) > 1
@@ -155,13 +155,13 @@ func cloneProxyExpansion(expanded map[string]bool) map[string]bool {
 	}
 	return copy
 }
-func (m *Model) proxyGroup(name string) (int, mihomo.Group, bool) {
+func (m *Model) proxyGroup(name string) (int, controller.Group, bool) {
 	for i, g := range m.snapshot.Groups {
 		if g.Name == name {
 			return i, g, true
 		}
 	}
-	return 0, mihomo.Group{}, false
+	return 0, controller.Group{}, false
 }
 
 // Keep the original scroll when the focus still occupies the same rows. This
@@ -236,15 +236,15 @@ func (m *Model) restoreProxyLocation(loc proxyLocation) {
 	m.restoreProxyScroll(loc.proxyScrollPosition)
 	m.rememberPageView()
 }
-func (m *Model) proxyAtFocus() (int, mihomo.Group, string, bool) {
+func (m *Model) proxyAtFocus() (int, controller.Group, string, bool) {
 	if m.proxiesDirect() {
-		return 0, mihomo.Group{}, "", false
+		return 0, controller.Group{}, "", false
 	}
 	return m.proxyFocusedGroup()
 }
 
 // Locations retain their identity while Direct temporarily hides the groups.
-func (m *Model) proxyFocusedGroup() (int, mihomo.Group, string, bool) {
+func (m *Model) proxyFocusedGroup() (int, controller.Group, string, bool) {
 	var gi, ni int
 	nodeFocus := proxyCardFocus(m.focus)
 	if _, err := fmt.Sscanf(nodeFocus, "node.%d.%d", &gi, &ni); err == nil && gi >= 0 && gi < len(m.snapshot.Groups) {
@@ -291,15 +291,15 @@ func proxyCardFocus(id string) string {
 	}
 	return id
 }
-func (m *Model) proxyMember(group, node string) (mihomo.ProxyMember, bool) {
+func (m *Model) proxyMember(group, node string) (controller.ProxyMember, bool) {
 	return m.snapshot.ProxyMembers.Lookup(m.snapshot.Proxies, group, node)
 }
 
-func (m *Model) proxyReference(group, node string) (mihomo.Group, bool) {
+func (m *Model) proxyReference(group, node string) (controller.Group, bool) {
 	if _, overriding := m.snapshot.ProxyMembers[group][node]; overriding {
 		member, exists := m.proxyMember(group, node)
 		if !exists || member.Provider != "" || !member.Proxy.IsGroup() {
-			return mihomo.Group{}, false
+			return controller.Group{}, false
 		}
 	}
 	_, reference, exists := m.proxyGroup(node)
@@ -338,7 +338,7 @@ func (m *Model) proxyRoute(group, node string) proxyRoute {
 		if !reference {
 			member, exists := m.proxyMember(group, node)
 			route.provider = member.Provider
-			route.testable = valid && exists && !member.Proxy.IsGroup() && mihomo.ProxyTypeSupportsDelay(member.Proxy.Type)
+			route.testable = valid && exists && !member.Proxy.IsGroup() && controller.ProxyTypeSupportsDelay(member.Proxy.Type)
 			break
 		}
 		if seen[node] {
@@ -346,7 +346,7 @@ func (m *Model) proxyRoute(group, node string) proxyRoute {
 			break
 		}
 		seen[node] = true
-		if !mihomo.ProxyTypeSupportsDelay(g.Type) {
+		if !controller.ProxyTypeSupportsDelay(g.Type) {
 			break
 		}
 		valid = valid && slices.Contains(g.All, g.Now)
@@ -357,7 +357,7 @@ func (m *Model) proxyRoute(group, node string) proxyRoute {
 func (m *Model) proxyPathKey(group, node string) string {
 	return m.proxyRoute(group, node).key()
 }
-func (m *Model) proxyGroupSummary(g mihomo.Group) (summary string, isMember bool) {
+func (m *Model) proxyGroupSummary(g controller.Group) (summary string, isMember bool) {
 	if g.Type == "LoadBalance" || g.Type == "Relay" {
 		return m.tr("proxies.distributed"), false
 	}
@@ -423,7 +423,7 @@ func (m *Model) proxyGroups(query string) []int {
 	}
 	return out
 }
-func (m *Model) proxyMembers(g mihomo.Group) []int {
+func (m *Model) proxyMembers(g controller.Group) []int {
 	indices := make([]int, 0, len(g.All))
 	query := m.proxySearchQuery()
 	all := m.proxySearchIncludesGroup(query, g)
@@ -525,7 +525,7 @@ func (m *Model) locateProxyGroup(index int) {
 	m.rememberPageView()
 }
 
-func (m *Model) visibleCurrentProxyMember(group mihomo.Group) int {
+func (m *Model) visibleCurrentProxyMember(group controller.Group) int {
 	if group.Now == "" || group.Type == "LoadBalance" || group.Type == "Relay" {
 		return -1
 	}
@@ -536,7 +536,7 @@ func (m *Model) visibleCurrentProxyMember(group mihomo.Group) int {
 	return indexOf(group.All, group.Now)
 }
 
-func (m *Model) locateCurrentProxyMember(index int, group mihomo.Group) bool {
+func (m *Model) locateCurrentProxyMember(index int, group controller.Group) bool {
 	if !m.proxiesReady() || m.busy || m.quitting {
 		return false
 	}
@@ -825,7 +825,7 @@ func (m *Model) collapseRootProxyGroup(gi int) {
 	}
 }
 
-func (m *Model) selectProxyMember(group mihomo.Group, node string) tea.Cmd {
+func (m *Model) selectProxyMember(group controller.Group, node string) tea.Cmd {
 	if !proxyGroupSelectable(group) || group.Now == node || m.busy || m.quitting || !m.proxiesReady() || !m.proxyGroupExpanded(group.Name) {
 		return nil
 	}

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -50,7 +50,7 @@ func TestConnectionsPTYFixture(t *testing.T) {
 type connectionsPTYBackend struct {
 	*fakeBackend
 	mu                                   sync.Mutex
-	entries                              []mihomo.Connection
+	entries                              []controller.Connection
 	closedIDs                            []string
 	closeAllCalls                        int
 	queryReport                          string
@@ -86,9 +86,9 @@ func newConnectionsPTYBackend() *connectionsPTYBackend {
 		if i%3 == 2 {
 			network, inbound = "udp", "TUN"
 		}
-		b.entries = append(b.entries, mihomo.Connection{
+		b.entries = append(b.entries, controller.Connection{
 			ID: fmt.Sprintf("pty-connection-%02d", i),
-			Metadata: mihomo.ConnectionMetadata{
+			Metadata: controller.ConnectionMetadata{
 				Host: host, DestinationIP: "2001:db8::42", DestinationPort: "443",
 				SourceIP: "127.0.0.1", SourcePort: fmt.Sprint(42000 + i),
 				Network: network, Type: inbound, Process: process, ProcessPath: "/fixture/" + process,
@@ -116,11 +116,11 @@ func (b *connectionsPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapsho
 	memory := uint64(64 * 1024 * 1024)
 	return app.RuntimeSnapshot{
 		State: "ready", Service: b.snapshot.Service, RunningVersion: b.snapshot.RunningVersion,
-		ObservedAt: time.Now(), Traffic: &mihomo.Traffic{Up: 128 * 1024, Down: 2 * 1024 * 1024}, Memory: &memory,
-		Connections: &mihomo.ConnectionSnapshot{
+		ObservedAt: time.Now(), Traffic: &controller.Traffic{Up: 128 * 1024, Down: 2 * 1024 * 1024}, Memory: &memory,
+		Connections: &controller.ConnectionSnapshot{
 			UploadTotal:   128*1024*1024 + b.queries.Load()*16*1024*1024,
 			DownloadTotal: 2*1024*1024*1024 + b.queries.Load()*64*1024*1024,
-			Connections:   append([]mihomo.Connection(nil), b.entries...),
+			Connections:   append([]controller.Connection(nil), b.entries...),
 			Memory:        32 * 1024 * 1024,
 		},
 	}, ctx.Err()

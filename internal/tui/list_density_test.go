@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestRulesUseAlignedSingleRowsAndKeepExpandedValues(t *testing.T) {
@@ -17,7 +17,7 @@ func TestRulesUseAlignedSingleRowsAndKeepExpandedValues(t *testing.T) {
 			r.Payload = strings.Repeat("条件.example/", 9)
 			r.Type = "UnusuallyLongRuleTypeName"
 			r.Proxy = "完整目标组名-with-a-long-target"
-			r.Extra, r.Size = &mihomo.RuleExtra{Disabled: true}, 123
+			r.Extra, r.Size = &controller.RuleExtra{Disabled: true}, 123
 			collapsed := m.ruleRows(r, width, 1)
 			if len(collapsed) != 1 || !strings.Contains(ansi.Strip(collapsed[0]), m.tr("rules.disabled_suffix")) {
 				t.Fatal("wide rules did not use a single row with the disabled state")
@@ -58,7 +58,7 @@ func TestRulesUseAlignedSingleRowsAndKeepExpandedValues(t *testing.T) {
 
 func TestRulesRowsHaveNoSeparatorAndPreserveMatchOrder(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
-	m.rules.snapshot.Rules = []mihomo.Rule{sampleRules()[2], sampleRules()[0], sampleRules()[1]}
+	m.rules.snapshot.Rules = []controller.Rule{sampleRules()[2], sampleRules()[0], sampleRules()[1]}
 	for _, width := range []int{56, 76, 95, 135} {
 		body := m.rulesBodyWindow(width, 0, -1)
 		wantHeight := 2
@@ -107,7 +107,7 @@ func TestLogsWrapLongMessagesByDefaultAndToggleWithV(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			m := logsModel()
 			message := "first line\n" + strings.Repeat("中文 segment ", 12) + "context deadline exceeded"
-			m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "short event"}, {Level: "warn", Message: message}})
+			m.appendLogs([]controller.LogEntry{{Level: "info", Message: "short event"}, {Level: "warn", Message: message}})
 			wrapped := ansi.Strip(strings.Join(m.logDocument(width).lines, "\n"))
 			if !strings.Contains(strings.Join(strings.Fields(wrapped), ""), "contextdeadlineexceeded") || strings.Contains(wrapped, "────") {
 				t.Fatalf("default wrapping clipped the error or added separator rows:\n%s", wrapped)

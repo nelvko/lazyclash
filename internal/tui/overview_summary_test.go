@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -99,7 +99,7 @@ func TestOverviewTrafficCardsDistinguishWaitingIdleAndFailure(t *testing.T) {
 		}
 	}
 	check(waiting)
-	o.Runtime.Traffic = &mihomo.Traffic{}
+	o.Runtime.Traffic = &controller.Traffic{}
 	o.TrafficHistory = []trafficPoint{{At: o.TrafficNow, Valid: true}}
 	check(idle)
 	o.Runtime.TrafficError = "fixture traffic stream interrupted"
@@ -110,8 +110,8 @@ func TestOverviewTrafficSummaryRejectsStaleValuesForEachFailedSource(t *testing.
 	for _, source := range []string{"traffic", "connections", "memory"} {
 		t.Run(source, func(t *testing.T) {
 			runtime := liveRuntime()
-			runtime.Traffic = &mihomo.Traffic{Up: 7 << 10, Down: 11 << 10, UpTotal: 3 << 20, DownTotal: 5 << 20}
-			runtime.Connections.Connections = make([]mihomo.Connection, 6)
+			runtime.Traffic = &controller.Traffic{Up: 7 << 10, Down: 11 << 10, UpTotal: 3 << 20, DownTotal: 5 << 20}
+			runtime.Connections.Connections = make([]controller.Connection, 6)
 			memory := uint64(64 << 20)
 			runtime.Memory = &memory
 			switch source {
@@ -168,7 +168,7 @@ func TestOverviewTrafficGroupsReadingsBelowFullWidthChart(t *testing.T) {
 		for _, size := range [][2]int{{40, 23}, {40, 24}, {80, 24}, {99, 45}, {100, 45}, {160, 23}, {160, 24}, {160, 45}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
 				runtime := liveRuntime()
-				runtime.Connections.Connections = make([]mihomo.Connection, 37)
+				runtime.Connections.Connections = make([]controller.Connection, 37)
 				o := dashboardOptions{Locale: i18n.New(language), Height: size[1], Runtime: runtime, RuntimeReceived: true, TrafficNow: trafficChartTestNow()}
 				o.TrafficHistory = []trafficPoint{{At: o.TrafficNow, Up: runtime.Traffic.Up, Down: runtime.Traffic.Down, Valid: true}}
 				plain := ansi.Strip(strings.Join(overviewTrafficCard(o, size[0]).lines, "\n"))
@@ -261,7 +261,7 @@ func TestOverviewTrafficKeepsMetricUnitsTogether(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for width := 28; width <= 140; width++ {
 			runtime := liveRuntime()
-			runtime.Traffic = &mihomo.Traffic{Up: 1023 << 20, Down: 993 << 10, UpTotal: 44238163149, DownTotal: 95133525606}
+			runtime.Traffic = &controller.Traffic{Up: 1023 << 20, Down: 993 << 10, UpTotal: 44238163149, DownTotal: 95133525606}
 			memory := uint64(194 << 20)
 			runtime.Memory = &memory
 			o := dashboardOptions{Locale: i18n.New(language), Snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}, Runtime: runtime, RuntimeReceived: true, Height: 24}

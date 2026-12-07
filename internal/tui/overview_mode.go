@@ -5,7 +5,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 const overviewReapplyMode = "overview.reapplyMode"
@@ -128,7 +128,7 @@ func (m *Model) openOverviewProxies() {
 
 // Wrap between hops so each arrow stays with its destination. The card centers
 // the resulting rows and their hit regions together.
-func overviewGroupSelection(o dashboardOptions, group mihomo.Group, canChoose bool, width, maxRows int) dashboardBlock {
+func overviewGroupSelection(o dashboardOptions, group controller.Group, canChoose bool, width, maxRows int) dashboardBlock {
 	name := clean(group.Name)
 	row := themed(cellCrop(name, width), text, panel, o.Dim)
 	var block dashboardBlock

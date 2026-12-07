@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
@@ -72,7 +73,7 @@ type overviewPTYBackend struct {
 }
 
 func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
-	groups := []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "香港 01 · 日常线路", All: []string{"香港 01 · 日常线路", "DIRECT"}}}
+	groups := []controller.Group{{Name: "PROXY", Type: "Selector", Now: "香港 01 · 日常线路", All: []string{"香港 01 · 日常线路", "DIRECT"}}}
 	s := app.Snapshot{
 		Installed: true, ConfigReady: true, HasRun: true, GuideDismissed: true,
 		Version: "v1.19.33", RunningVersion: "v1.19.33",
@@ -85,7 +86,7 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 			Quota: &profile.Quota{UsedBytes: 3 << 30, TotalBytes: 10 << 30,
 				ExpiresAt: time.Now().AddDate(0, 1, 0).Unix()}}},
 		MixedPort: 17897, Controller: "http://private-user:private-password@127.0.0.1:19097/private-path?token=private-token#private-fragment",
-		Groups: groups, Proxies: map[string]mihomo.Proxy{
+		Groups: groups, Proxies: map[string]controller.Proxy{
 			"PROXY":        {Name: "PROXY", Type: "Selector", Now: groups[0].Now, All: groups[0].All},
 			"香港 01 · 日常线路": {Name: "香港 01 · 日常线路", Type: "Trojan"},
 			"DIRECT":       {Name: "DIRECT", Type: "Direct"},
@@ -97,7 +98,7 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 	}
 	switch scenario {
 	case "running", "ip-route":
-		s.Groups = []mihomo.Group{
+		s.Groups = []controller.Group{
 			{Name: "AUTO", Type: "URLTest", Now: "新加坡 02", All: []string{"新加坡 02"}},
 			{Name: "GLOBAL", Type: "Selector", Now: "PROXY", All: []string{"PROXY", "DIRECT"}},
 			groups[0],
@@ -105,9 +106,9 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 			{Name: "负载均衡", Type: "LoadBalance", All: []string{"新加坡 02", groups[0].Now}},
 		}
 		for _, group := range s.Groups {
-			s.Proxies[group.Name] = mihomo.Proxy{Name: group.Name, Type: group.Type, Now: group.Now, All: group.All}
+			s.Proxies[group.Name] = controller.Proxy{Name: group.Name, Type: group.Type, Now: group.Now, All: group.All}
 		}
-		s.Proxies["新加坡 02"] = mihomo.Proxy{Name: "新加坡 02", Type: "Trojan"}
+		s.Proxies["新加坡 02"] = controller.Proxy{Name: "新加坡 02", Type: "Trojan"}
 	case "manual-credentials":
 		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: "dash"}
 		s.TerminalPort, s.TerminalAuthRequired = s.MixedPort, true
@@ -140,8 +141,8 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 	case "drift":
 		s.Version = "v1.20.0"
 		s.Mode.Actual = "global"
-		s.Groups = append(s.Groups, mihomo.Group{Name: "GLOBAL", Type: "Selector", Now: "PROXY", All: []string{"PROXY", "DIRECT"}})
-		s.Proxies["GLOBAL"] = mihomo.Proxy{Name: "GLOBAL", Type: "Selector", Now: "PROXY", All: []string{"PROXY", "DIRECT"}}
+		s.Groups = append(s.Groups, controller.Group{Name: "GLOBAL", Type: "Selector", Now: "PROXY", All: []string{"PROXY", "DIRECT"}})
+		s.Proxies["GLOBAL"] = controller.Proxy{Name: "GLOBAL", Type: "Selector", Now: "PROXY", All: []string{"PROXY", "DIRECT"}}
 		s.Drift = "Fixture running service differs from saved settings"
 	case "direct":
 		s.Mode.Desired, s.Mode.Actual = "direct", "direct"
@@ -179,8 +180,8 @@ func (b *overviewPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, 
 	} else if b.snapshot.Service.Active {
 		result = liveRuntime()
 		result.Service, result.RunningVersion = b.snapshot.Service, b.snapshot.RunningVersion
-		result.Traffic = &mihomo.Traffic{Up: 12 << 10, Down: 2304 << 10}
-		result.Connections.Connections = []mihomo.Connection{{ID: "overview-1"}, {ID: "overview-2"}, {ID: "overview-3"}}
+		result.Traffic = &controller.Traffic{Up: 12 << 10, Down: 2304 << 10}
+		result.Connections.Connections = []controller.Connection{{ID: "overview-1"}, {ID: "overview-2"}, {ID: "overview-3"}}
 	}
 	return result, ctx.Err()
 }

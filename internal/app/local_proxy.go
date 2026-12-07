@@ -14,7 +14,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/localproxy"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // LoopbackMixedPort checks the IPv4 loopback binding and source rules for the
@@ -41,7 +41,7 @@ func (s RuntimeSettings) LoopbackMixedPort() int {
 // Desktop publication requires the live binding and access policy. Shell
 // integration can use saved values for fields omitted by older control APIs.
 // A negative port indicates incomplete evidence, zero a confirmed exclusion.
-func (s RuntimeSettings) observedLoopbackPorts(cfg mihomo.Configuration) (terminal, desktop int) {
+func (s RuntimeSettings) observedLoopbackPorts(cfg controller.Configuration) (terminal, desktop int) {
 	if cfg.MixedPort == nil {
 		return -1, -1
 	}

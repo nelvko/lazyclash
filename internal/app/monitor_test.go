@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -45,11 +45,11 @@ func monitorFixture(t *testing.T, a *App, handler http.HandlerFunc) {
 	})}
 }
 
-func monitorConnection(id string) mihomo.Connection {
-	return mihomo.Connection{ID: id, Metadata: mihomo.ConnectionMetadata{Network: "tcp", Type: "HTTP", SourceIP: "127.0.0.1", SourcePort: "42123", DestinationIP: "192.0.2.1", DestinationPort: "443", Host: "example.invalid"}, Upload: 7, Download: 11, Start: time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC), Chains: []string{"DIRECT"}}
+func monitorConnection(id string) controller.Connection {
+	return controller.Connection{ID: id, Metadata: controller.ConnectionMetadata{Network: "tcp", Type: "HTTP", SourceIP: "127.0.0.1", SourcePort: "42123", DestinationIP: "192.0.2.1", DestinationPort: "443", Host: "example.invalid"}, Upload: 7, Download: 11, Start: time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC), Chains: []string{"DIRECT"}}
 }
 
-func monitorResponse(w http.ResponseWriter, r *http.Request, connections mihomo.ConnectionSnapshot) {
+func monitorResponse(w http.ResponseWriter, r *http.Request, connections controller.ConnectionSnapshot) {
 	w.Header().Set("Content-Type", "application/json")
 	switch r.URL.Path {
 	case "/version":
@@ -108,13 +108,13 @@ func TestRuntimeUsesCoreTotalsIncludingClosedConnectionsAndCounterReset(t *testi
 	svc.active = true
 	var phase atomic.Int32
 	monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
-		snapshot := mihomo.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000, Connections: []mihomo.Connection{monitorConnection(monitorConnectionID)}}
+		snapshot := controller.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000, Connections: []controller.Connection{monitorConnection(monitorConnectionID)}}
 		if phase.Load() == 1 {
-			snapshot.Connections = []mihomo.Connection{}
+			snapshot.Connections = []controller.Connection{}
 		}
 		if phase.Load() == 2 {
 			snapshot.UploadTotal, snapshot.DownloadTotal = 3, 4
-			snapshot.Connections = []mihomo.Connection{}
+			snapshot.Connections = []controller.Connection{}
 		}
 		monitorResponse(w, r, snapshot)
 	})
@@ -159,7 +159,7 @@ func TestRuntimeMetricFailuresRemainIndependentAndRedacted(t *testing.T) {
 					_, _ = fmt.Fprint(w, "private-controller-token")
 					return
 				}
-				monitorResponse(w, r, mihomo.ConnectionSnapshot{UploadTotal: 100, DownloadTotal: 200, Connections: []mihomo.Connection{}})
+				monitorResponse(w, r, controller.ConnectionSnapshot{UploadTotal: 100, DownloadTotal: 200, Connections: []controller.Connection{}})
 			})
 			got, err := a.Runtime(t.Context())
 			if err != nil {
@@ -198,7 +198,7 @@ func TestRuntimeSamplingReleasesLockAndRejectsLateStoppedSample(t *testing.T) {
 			}
 			return
 		}
-		monitorResponse(w, r, mihomo.ConnectionSnapshot{UploadTotal: 10, DownloadTotal: 20, Connections: []mihomo.Connection{}})
+		monitorResponse(w, r, controller.ConnectionSnapshot{UploadTotal: 10, DownloadTotal: 20, Connections: []controller.Connection{}})
 	})
 	type observation struct {
 		value RuntimeSnapshot
@@ -238,7 +238,7 @@ func TestRuntimeCancellationClosesAllMetricStreams(t *testing.T) {
 			finished <- r.URL.Path
 			return
 		}
-		monitorResponse(w, r, mihomo.ConnectionSnapshot{UploadTotal: 0, DownloadTotal: 0, Connections: []mihomo.Connection{}})
+		monitorResponse(w, r, controller.ConnectionSnapshot{UploadTotal: 0, DownloadTotal: 0, Connections: []controller.Connection{}})
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -297,7 +297,7 @@ func TestRuntimeRejectsSamplesSpanningDifferentCoreProcesses(t *testing.T) {
 				return status, ctx.Err()
 			}}
 			monitorFixture(t, a, func(w http.ResponseWriter, r *http.Request) {
-				monitorResponse(w, r, mihomo.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000})
+				monitorResponse(w, r, controller.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000})
 			})
 			got, err := a.Runtime(t.Context())
 			if err != nil || got.State != "unavailable" || got.RunningVersion != "" || got.Traffic != nil || got.Connections != nil || got.Memory != nil {
@@ -329,7 +329,7 @@ func TestRuntimeRechecksServiceOwnershipAfterSampling(t *testing.T) {
 			}
 			return
 		}
-		monitorResponse(w, r, mihomo.ConnectionSnapshot{UploadTotal: 100, DownloadTotal: 200, Connections: []mihomo.Connection{}})
+		monitorResponse(w, r, controller.ConnectionSnapshot{UploadTotal: 100, DownloadTotal: 200, Connections: []controller.Connection{}})
 	})
 	type observation struct {
 		value RuntimeSnapshot
@@ -375,11 +375,11 @@ func TestCloseConnectionRechecksExactIDWithoutCloseAll(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		rows := []mihomo.Connection{monitorConnection(monitorOtherID)}
+		rows := []controller.Connection{monitorConnection(monitorOtherID)}
 		if !closed {
 			rows = append(rows, monitorConnection(monitorConnectionID))
 		}
-		monitorResponse(w, r, mihomo.ConnectionSnapshot{UploadTotal: 100, DownloadTotal: 200, Connections: rows})
+		monitorResponse(w, r, controller.ConnectionSnapshot{UploadTotal: 100, DownloadTotal: 200, Connections: rows})
 	})
 	for _, id := range []string{"", "../connections", "id/other", "id?query=token"} {
 		if err := a.CloseConnection(t.Context(), id); err == nil {
@@ -423,7 +423,7 @@ func TestCloseObservedConnectionRechecksStartBeforeDeleting(t *testing.T) {
 					reads.Add(1)
 					connection := current
 					connection.Start = test.live
-					monitorResponse(w, r, mihomo.ConnectionSnapshot{Connections: []mihomo.Connection{connection}})
+					monitorResponse(w, r, controller.ConnectionSnapshot{Connections: []controller.Connection{connection}})
 				case r.Method == http.MethodDelete && r.URL.Path == "/connections/"+current.ID:
 					deletes.Add(1)
 					w.WriteHeader(http.StatusNoContent)

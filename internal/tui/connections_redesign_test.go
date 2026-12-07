@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func acceptConnectionsSample(m Model, snapshot app.RuntimeSnapshot) Model {
@@ -26,11 +26,11 @@ func TestConnectionsPauseFreezesRowsRatesAndTotalsWhileMonitoringContinues(t *te
 	m := connectionsModel(t, &fakeBackend{})
 	base := liveRuntime()
 	base.ObservedAt = time.Now().Add(-10 * time.Second)
-	base.Connections.Connections = []mihomo.Connection{fixtureConnection("first", "one.example.invalid", 1)}
+	base.Connections.Connections = []controller.Connection{fixtureConnection("first", "one.example.invalid", 1)}
 	m = acceptConnectionsSample(m, base)
 	second := base
 	second.ObservedAt = base.ObservedAt.Add(time.Second)
-	second.Connections = &mihomo.ConnectionSnapshot{UploadTotal: base.Connections.UploadTotal + 100, DownloadTotal: base.Connections.DownloadTotal + 500, Connections: append([]mihomo.Connection(nil), base.Connections.Connections...)}
+	second.Connections = &controller.ConnectionSnapshot{UploadTotal: base.Connections.UploadTotal + 100, DownloadTotal: base.Connections.DownloadTotal + 500, Connections: append([]controller.Connection(nil), base.Connections.Connections...)}
 	second.Connections.Connections[0].Upload += 100
 	second.Connections.Connections[0].Download += 500
 	m = acceptConnectionsSample(m, second)
@@ -45,7 +45,7 @@ func TestConnectionsPauseFreezesRowsRatesAndTotalsWhileMonitoringContinues(t *te
 	}
 	fresh := liveRuntime()
 	fresh.ObservedAt = second.ObservedAt.Add(time.Second)
-	fresh.Connections = &mihomo.ConnectionSnapshot{UploadTotal: second.Connections.UploadTotal + 200, DownloadTotal: second.Connections.DownloadTotal + 900, Connections: []mihomo.Connection{fixtureConnection("new", "new.example.invalid", 20), second.Connections.Connections[0]}}
+	fresh.Connections = &controller.ConnectionSnapshot{UploadTotal: second.Connections.UploadTotal + 200, DownloadTotal: second.Connections.DownloadTotal + 900, Connections: []controller.Connection{fixtureConnection("new", "new.example.invalid", 20), second.Connections.Connections[0]}}
 	fresh.Connections.Connections[1].Upload += 200
 	fresh.Connections.Connections[1].Download += 900
 	m = acceptConnectionsSample(m, fresh)
@@ -70,7 +70,7 @@ func TestConnectionsPausedDisappearingTargetCannotCloseAnotherConnection(t *test
 		t.Fatal("paused active connection did not open its inspector with dismiss focused")
 	}
 	fresh := liveRuntime()
-	fresh.Connections.Connections = []mihomo.Connection{fixtureConnection("replacement", "replacement.example.invalid", 30)}
+	fresh.Connections.Connections = []controller.Connection{fixtureConnection("replacement", "replacement.example.invalid", 30)}
 	m = acceptConnectionsSample(m, fresh)
 	if cmd := m.connectionActivate("conn.close"); cmd != nil || m.busy || closes != 0 || m.connections.confirming || m.connections.detail.ID != "first" || m.detailActive() || hasAction(m.targets, "conn.close") {
 		t.Fatal("a paused disappearing connection was closed or replaced by another live row")
@@ -101,7 +101,7 @@ func TestConnectionsUnavailableOrNewCoreDiscardsFrozenObservation(t *testing.T) 
 			}
 			fresh := liveRuntime()
 			fresh.Service.PID = 20
-			fresh.Connections.Connections = []mihomo.Connection{fixtureConnection("new-core", "new-core.example.invalid", 2)}
+			fresh.Connections.Connections = []controller.Connection{fixtureConnection("new-core", "new-core.example.invalid", 2)}
 			m = acceptConnectionsSample(m, fresh)
 			for _, connection := range m.filteredConnections() {
 				if connection.ID == "first" || connection.ID == "second" {
@@ -122,12 +122,12 @@ func TestConnectionsPauseDetectsCounterResetAboveFrozenTotals(t *testing.T) {
 			base := liveRuntime()
 			base.ObservedAt = time.Now().Add(-10 * time.Second)
 			base.Service.PID = 10
-			base.Connections = &mihomo.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000, Connections: []mihomo.Connection{fixtureConnection("first", "one.example.invalid", 1)}}
+			base.Connections = &controller.ConnectionSnapshot{UploadTotal: 1000, DownloadTotal: 2000, Connections: []controller.Connection{fixtureConnection("first", "one.example.invalid", 1)}}
 			m = acceptConnectionsSample(m, base)
 			m, _ = update(m, key("p"))
 			advanced := base
 			advanced.ObservedAt = base.ObservedAt.Add(time.Second)
-			advanced.Connections = &mihomo.ConnectionSnapshot{UploadTotal: 4000, DownloadTotal: 6000, Connections: append([]mihomo.Connection(nil), base.Connections.Connections...)}
+			advanced.Connections = &controller.ConnectionSnapshot{UploadTotal: 4000, DownloadTotal: 6000, Connections: append([]controller.Connection(nil), base.Connections.Connections...)}
 			advanced.Connections.Connections[0].Upload += 500
 			advanced.Connections.Connections[0].Download += 1000
 			m = acceptConnectionsSample(m, advanced)
@@ -136,7 +136,7 @@ func TestConnectionsPauseDetectsCounterResetAboveFrozenTotals(t *testing.T) {
 			}
 			reset := advanced
 			reset.ObservedAt = advanced.ObservedAt.Add(time.Second)
-			reset.Connections = &mihomo.ConnectionSnapshot{UploadTotal: 4500, DownloadTotal: 6500, Connections: append([]mihomo.Connection(nil), advanced.Connections.Connections...)}
+			reset.Connections = &controller.ConnectionSnapshot{UploadTotal: 4500, DownloadTotal: 6500, Connections: append([]controller.Connection(nil), advanced.Connections.Connections...)}
 			if counter == "upload" {
 				reset.Connections.UploadTotal = 3000
 			} else {

@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
@@ -101,7 +101,7 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 		t.Fatal("switching profile retained the previous profile's group or open menu")
 	}
 	m.overviewGroup = "AUTO"
-	m.snapshot.Groups = []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}}
+	m.snapshot.Groups = []controller.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}}
 	refresh()
 	if m.overviewGroup != "" || hasAction(m.contentTargets(), overviewRouteGroupTarget) {
 		t.Fatal("a removed group or a single-option selector survived the refresh")
@@ -111,7 +111,7 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 func TestOverviewRuleGroupMenuRevealsTheEndOfTheRoute(t *testing.T) {
 	m, _ := proxiesModel(t, 40, 16)
 	defer m.stopRuntime()
-	m.snapshot.Groups = []mihomo.Group{
+	m.snapshot.Groups = []controller.Group{
 		{Name: "PROXY", Type: "Selector", Now: "DIRECT"},
 		{Name: "Video streaming", Type: "Selector", Now: "Automatic selection"},
 		{Name: "Automatic selection", Type: "URLTest", Now: "Hong Kong main endpoint"},
@@ -141,10 +141,10 @@ func TestOverviewRuleGroupMenuRevealsTheEndOfTheRoute(t *testing.T) {
 func TestOverviewRuleGroupMenuReopensAboveAVeryLongRoute(t *testing.T) {
 	m, _ := proxiesModel(t, 40, 16)
 	defer m.stopRuntime()
-	m.snapshot.Groups = []mihomo.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}}
+	m.snapshot.Groups = []controller.Group{{Name: "PROXY", Type: "Selector", Now: "DIRECT"}}
 	name := func(i int) string { return fmt.Sprintf("Long route group %02d", i) }
 	for i := range 24 {
-		m.snapshot.Groups = append(m.snapshot.Groups, mihomo.Group{Name: name(i), Type: "Selector", Now: name(i + 1)})
+		m.snapshot.Groups = append(m.snapshot.Groups, controller.Group{Name: name(i), Type: "Selector", Now: name(i + 1)})
 	}
 	m.snapshot.Groups[len(m.snapshot.Groups)-1].Now = "Last endpoint"
 	m.navigate("overview")

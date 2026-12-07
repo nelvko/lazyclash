@@ -12,11 +12,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestConnectionsSearchModesMatchCaseUnicodeWordsAndExpressions(t *testing.T) {
-	var entries []mihomo.Connection
+	var entries []controller.Connection
 	for index, host := range []string{"Alpha.example", "alpha.example", "alphabet.example", "中文.example", "前中文.example", "中文后.example", "中文_1.example", "🚀中文.example", "a.b", "axb", "ab"} {
 		entries = append(entries, fixtureConnection(fmt.Sprint("row-", index), host, index))
 	}
@@ -59,9 +59,9 @@ func TestConnectionsSearchModesMatchCaseUnicodeWordsAndExpressions(t *testing.T)
 }
 
 func TestConnectionsSearchMatchesEachMetadataFieldWithoutCrossingBoundaries(t *testing.T) {
-	entry := mihomo.Connection{
+	entry := controller.Connection{
 		ID: "id-token", Rule: "rule-token", RulePayload: "payload-token", Chains: []string{"first chain", "second chain"},
-		Metadata: mihomo.ConnectionMetadata{Host: "host-token", SourceIP: "192.0.2.11", SourcePort: "12345", DestinationIP: "198.51.100.22", DestinationPort: "443", Network: "network-token", Type: "type-token", Process: "process-token", ProcessPath: "/tmp/process-path-token"},
+		Metadata: controller.ConnectionMetadata{Host: "host-token", SourceIP: "192.0.2.11", SourcePort: "12345", DestinationIP: "198.51.100.22", DestinationPort: "443", Network: "network-token", Type: "type-token", Process: "process-token", ProcessPath: "/tmp/process-path-token"},
 	}
 	m := Model{connections: connectionsState{search: textinput.New(), regex: true}}
 	for _, field := range []string{entry.ID, entry.Metadata.Host, entry.Metadata.SourceIP, entry.Metadata.SourcePort, entry.Metadata.DestinationIP, entry.Metadata.DestinationPort, entry.Metadata.Network, entry.Metadata.Type, entry.Metadata.Process, entry.Metadata.ProcessPath, entry.Rule, entry.RulePayload, entry.Chains[0], entry.Chains[1]} {
@@ -88,7 +88,7 @@ func TestConnectionsInvalidRegexRecoversAndKeepsSnapshot(t *testing.T) {
 		t.Run(language, func(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.locale = i18n.New(language)
-			before := append([]mihomo.Connection(nil), m.connectionSnapshot().Connections...)
+			before := append([]controller.Connection(nil), m.connectionSnapshot().Connections...)
 			generation := m.runtime.generation
 			m, _ = update(m, key("/"))
 			m = activateSearchOption(t, m, "conn.regex", special(tea.KeyEnter))

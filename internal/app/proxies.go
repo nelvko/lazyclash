@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func proxyRuntimeError(s RuntimeSnapshot) error {
@@ -15,14 +15,14 @@ func proxyRuntimeError(s RuntimeSnapshot) error {
 	return runtimeError(s)
 }
 
-func readProxyMembers(ctx context.Context, client mihomo.Client, proxies map[string]mihomo.Proxy) (mihomo.ProxyMembers, error) {
+func readProxyMembers(ctx context.Context, client controller.Client, proxies map[string]controller.Proxy) (controller.ProxyMembers, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	providers, err := client.ProxyProviders(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return mihomo.ResolveProxyMembers(proxies, providers), nil
+	return controller.ResolveProxyMembers(proxies, providers), nil
 }
 
 func proxyNodeUnavailable() error {

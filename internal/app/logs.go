@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 // ErrLogsNotReady distinguishes failure to establish the owned API from the
@@ -14,12 +14,12 @@ var ErrLogsNotReady = diagnostic.New("diagnostic.logs.notReady", "live logs unav
 
 // StreamLogs observes the current owned core only. No system journal is enabled:
 // keeping raw stdout/stderr discarded avoids persisting unredacted credentials.
-func (a *App) StreamLogs(ctx context.Context, emit func(mihomo.LogEntry)) error {
+func (a *App) StreamLogs(ctx context.Context, emit func(controller.LogEntry)) error {
 	if emit == nil {
 		return diagnostic.New("diagnostic.logs.consumer", "a log consumer is required")
 	}
 	var before RuntimeSnapshot
-	var client mihomo.Client
+	var client controller.Client
 	var identity runtimeIdentity
 	err := a.locked(ctx, func() error {
 		var err error

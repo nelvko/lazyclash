@@ -9,7 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 const connectionTableMinWidth = 85
@@ -31,7 +31,7 @@ func (m *Model) connectionObservedAt() time.Time {
 	return time.Now()
 }
 
-func connectionDuration(c mihomo.Connection, now time.Time) string {
+func connectionDuration(c controller.Connection, now time.Time) string {
 	if c.Start.IsZero() || now.Before(c.Start) {
 		return "--"
 	}
@@ -55,14 +55,14 @@ func connectionSpeed(n int64) string {
 	return formatBytes(n) + "/s"
 }
 
-func connectionRule(c mihomo.Connection) string {
+func connectionRule(c controller.Connection) string {
 	if c.RulePayload == "" {
 		return connectionValue(c.Rule)
 	}
 	return clean(c.Rule + "(" + c.RulePayload + ")")
 }
 
-func connectionChain(c mihomo.Connection) string {
+func connectionChain(c controller.Connection) string {
 	// Mihomo returns the outbound first; display the routing path from the
 	// policy group to the final outbound, as in desktop connection inspectors.
 	chain := make([]string, len(c.Chains))
@@ -72,7 +72,7 @@ func connectionChain(c mihomo.Connection) string {
 	return connectionValue(strings.Join(chain, " → "))
 }
 
-func connectionChainCell(c mihomo.Connection, width int) string {
+func connectionChainCell(c controller.Connection, width int) string {
 	chain := connectionChain(c)
 	if ansi.StringWidth(chain) <= width || len(c.Chains) == 0 {
 		return cellCrop(chain, width)
@@ -147,7 +147,7 @@ func connectionNumberCell(value string, width int) string {
 	return strings.Repeat(" ", max(0, width-ansi.StringWidth(value))) + value
 }
 
-func (m *Model) connectionRowSelected(c mihomo.Connection) bool {
+func (m *Model) connectionRowSelected(c controller.Connection) bool {
 	if detail := m.connections.detail; detail != nil {
 		// The list may select a neighbor when the inspected connection ends.
 		return m.connections.detailGeneration == m.connections.history.generation &&
@@ -158,7 +158,7 @@ func (m *Model) connectionRowSelected(c mihomo.Connection) bool {
 
 // Bubbles table handles cell sizing, ANSI-aware truncation and selection. The
 // dashboard retains the only scrolling viewport and maps rows to opaque IDs.
-func (m *Model) connectionTable(list []mihomo.Connection, width int) dashboardBlock {
+func (m *Model) connectionTable(list []controller.Connection, width int) dashboardBlock {
 	columns, chainColumn, numericColumn := m.connectionColumns(width)
 	var rows []table.Row
 	for _, c := range list {
@@ -207,7 +207,7 @@ func (m *Model) connectionTable(list []mihomo.Connection, width int) dashboardBl
 	return dashboardBlock{lines: lines, targets: hits}
 }
 
-func (m *Model) compactConnectionRows(c mihomo.Connection, width int) []string {
+func (m *Model) compactConnectionRows(c controller.Connection, width int) []string {
 	id, surface, marker := "connection."+m.connectionRowKey(c), bg, "  "
 	if m.connectionRowSelected(c) {
 		surface, marker = panel, "▌ "

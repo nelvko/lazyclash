@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
@@ -24,13 +24,13 @@ func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
 			label := strings.Repeat("实验组🚀", 7)
 			name := label + "-primary"
 			m.snapshot.Mode = app.ModeStatus{Actual: test.mode, Desired: test.mode}
-			m.snapshot.Groups = []mihomo.Group{
+			m.snapshot.Groups = []controller.Group{
 				{Name: label + "-other", Type: "Selector"},
 				{Name: name, Type: "Selector", Now: "active-node", All: []string{"other-node", "active-node"}},
 			}
 			m.syncProxies()
 			rule := m.rules.snapshot.Rules[23]
-			rule.Proxy, rule.Size, rule.Extra = name, -1, &mihomo.RuleExtra{Disabled: true}
+			rule.Proxy, rule.Size, rule.Extra = name, -1, &controller.RuleExtra{Disabled: true}
 			m.rules.snapshot.Rules[23] = rule
 			m.rules.search.SetValue("example.invalid")
 			m.selectRule("rule.23")
@@ -91,9 +91,9 @@ func TestRulesProxyLinkLocatesExactGroupAndRestoresList(t *testing.T) {
 func TestRulesProxyLinkRequiresAnAvailableGroup(t *testing.T) {
 	m := rulesModel(t, &fakeBackend{})
 	m.snapshot.Mode.Actual = "rule"
-	m.snapshot.Groups = []mihomo.Group{{Name: "PROXY", Type: "Selector", All: []string{"standalone"}}}
-	m.snapshot.Proxies = map[string]mihomo.Proxy{"standalone": {Type: "Shadowsocks"}}
-	m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, mihomo.Rule{Index: 3, Type: "Domain", Payload: "single-node.com", Proxy: "standalone"})
+	m.snapshot.Groups = []controller.Group{{Name: "PROXY", Type: "Selector", All: []string{"standalone"}}}
+	m.snapshot.Proxies = map[string]controller.Proxy{"standalone": {Type: "Shadowsocks"}}
+	m.rules.snapshot.Rules = append(m.rules.snapshot.Rules, controller.Rule{Index: 3, Type: "Domain", Payload: "single-node.com", Proxy: "standalone"})
 	m.syncProxies()
 	m.layout()
 	if !hasAction(m.targets, "rules.proxy.0") {
@@ -142,7 +142,7 @@ func TestRulesProxyLinkStartsANewReferencePath(t *testing.T) {
 		m.browsePage("rules")
 		m.rules.active, m.rules.received = true, true
 		m.rules.source = m.currentRulesSource()
-		m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: []mihomo.Rule{{Index: 0, Type: "Match", Proxy: "YouTube"}}}
+		m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{{Index: 0, Type: "Match", Proxy: "YouTube"}}}
 		m.focus = "rule.0"
 		m, _ = update(m, special(tea.KeyRight))
 		if m.proxies.activeGroup != "YouTube" || m.focus != "node.3.0" || !hasAction(m.targets, "proxies.reference.3.0") {
@@ -168,7 +168,7 @@ func TestRulesProxyLinkReturnGroupDoesNotCountAsAnAncestor(t *testing.T) {
 	m.browsePage("rules")
 	m.rules.active, m.rules.received = true, true
 	m.rules.source = m.currentRulesSource()
-	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: []mihomo.Rule{{Index: 0, Type: "Match", Proxy: "GLOBAL"}}}
+	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: []controller.Rule{{Index: 0, Type: "Match", Proxy: "GLOBAL"}}}
 	m.focus = "rule.0"
 	m, _ = update(m, special(tea.KeyRight))
 	m, _ = update(m, key("o")) // GLOBAL -> PROXY
@@ -183,7 +183,7 @@ func TestRulesProxyLinkReturnGroupDoesNotCountAsAnAncestor(t *testing.T) {
 func TestRulesProxyLinkHoverTracksScroll(t *testing.T) {
 	m := rulesMouseModel(t, 40, 160, 24)
 	m.snapshot.Mode.Actual = "rule"
-	m.snapshot.Groups = []mihomo.Group{{Name: "默认代理", Type: "Selector"}}
+	m.snapshot.Groups = []controller.Group{{Name: "默认代理", Type: "Selector"}}
 	m.syncProxies()
 	m.layout()
 

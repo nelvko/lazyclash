@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -42,7 +42,7 @@ type ruleManagementPTYBackend struct {
 	*fakeBackend
 	mu        sync.Mutex
 	report    string
-	providers []mihomo.RuleProvider
+	providers []controller.RuleProvider
 	calls     ruleManagementPTYReport
 	fileFails bool
 }
@@ -68,14 +68,14 @@ func newRuleManagementPTYBackend(report string) *ruleManagementPTYBackend {
 		}},
 		report:    report,
 		fileFails: true,
-		providers: []mihomo.RuleProvider{
+		providers: []controller.RuleProvider{
 			{Name: "remote_rules", Type: "Rule", VehicleType: "HTTP", Behavior: "domain", Format: "yaml", RuleCount: 20, UpdatedAt: time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)},
 			{Name: "local_rules", Type: "Rule", VehicleType: "File", Behavior: "classical", Format: "text", RuleCount: 12},
 			{Name: "inline_rules", Type: "Rule", VehicleType: "Inline", Behavior: "domain", RuleCount: 4},
 		},
 	}
 	for index := range 15 {
-		b.providers = append(b.providers, mihomo.RuleProvider{Name: fmt.Sprintf("inline-extra-%02d", index), Type: "Rule", VehicleType: "Inline", Behavior: "domain", RuleCount: 100 + index})
+		b.providers = append(b.providers, controller.RuleProvider{Name: fmt.Sprintf("inline-extra-%02d", index), Type: "Rule", VehicleType: "Inline", Behavior: "domain", RuleCount: 100 + index})
 	}
 	return b
 }
@@ -96,9 +96,9 @@ func (b *ruleManagementPTYBackend) writeReport() error {
 func (b *ruleManagementPTYBackend) Rules(ctx context.Context) (app.RuleSnapshot, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	rules := []mihomo.Rule{{Index: 0, Type: "Domain", Payload: "source.example.invalid", Proxy: "PROXY", Size: -1}}
+	rules := []controller.Rule{{Index: 0, Type: "Domain", Payload: "source.example.invalid", Proxy: "PROXY", Size: -1}}
 	for index := 1; index < 60; index++ {
-		rules = append(rules, mihomo.Rule{Index: index, Type: "DomainSuffix", Payload: fmt.Sprintf("source-%02d.example.invalid", index), Proxy: "PROXY", Size: -1})
+		rules = append(rules, controller.Rule{Index: index, Type: "DomainSuffix", Payload: fmt.Sprintf("source-%02d.example.invalid", index), Proxy: "PROXY", Size: -1})
 	}
 	return app.RuleSnapshot{State: "ready", Rules: rules, ObservedAt: time.Now()}, ctx.Err()
 }

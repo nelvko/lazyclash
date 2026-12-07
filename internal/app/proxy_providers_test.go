@@ -16,16 +16,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
-func fixtureProxyProvider() mihomo.ProxyProvider {
-	return mihomo.ProxyProvider{Name: "fixture", Type: "Proxy", VehicleType: "HTTP", ProxyCount: 42, UpdatedAt: time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)}
+func fixtureProxyProvider() controller.ProxyProvider {
+	return controller.ProxyProvider{Name: "fixture", Type: "Proxy", VehicleType: "HTTP", ProxyCount: 42, UpdatedAt: time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)}
 }
 
-func writeProxyProviders(w http.ResponseWriter, provider mihomo.ProxyProvider) {
+func writeProxyProviders(w http.ResponseWriter, provider controller.ProxyProvider) {
 	proxies := make([]map[string]string, provider.ProxyCount)
 	for i := range proxies {
 		proxies[i] = map[string]string{"name": "private-node-secret"}

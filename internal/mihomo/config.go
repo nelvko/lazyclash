@@ -54,7 +54,7 @@ func EffectiveListeners(raw []byte, controller, secret string, mixedPort int, li
 	}
 	listeners.BindAddress, _ = NormalizeBindAddress(listeners.ConfiguredBindAddress()) // Validated above.
 	listeners.apply(cfg, controller, secret, mixedPort, proxyUsers)
-	rules.apply(cfg)
+	rules.SetPrefixes(cfg)
 	for _, k := range []string{"listeners", "tunnels"} {
 		if k == "listeners" {
 			if listeners, ok := cfg[k].([]any); ok {

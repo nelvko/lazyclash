@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
@@ -28,13 +28,13 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 			connections := connectionsModel(t, &fakeBackend{})
 			connection := fixtureConnection("Active", "Rule", 0)
 			connection.Metadata.Process = "Ready"
-			connections.runtime.snapshot.Connections.Connections = []mihomo.Connection{connection}
+			connections.runtime.snapshot.Connections.Connections = []controller.Connection{connection}
 			connections.connections.selected, connections.connections.detail = connection.ID, &connection
 			rules := rulesModel(t, &fakeBackend{})
-			rule := mihomo.Rule{Index: 0, Type: "Domain", Payload: "Active", Proxy: "Ready", Size: 0}
-			rules.rules.snapshot.Rules, rules.rules.expanded, rules.rules.selected = []mihomo.Rule{rule}, ruleIdentity(rule), ruleIdentity(rule)
+			rule := controller.Rule{Index: 0, Type: "Domain", Payload: "Active", Proxy: "Ready", Size: 0}
+			rules.rules.snapshot.Rules, rules.rules.expanded, rules.rules.selected = []controller.Rule{rule}, ruleIdentity(rule), ruleIdentity(rule)
 			logs := logsModel()
-			logs.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "Active Ready Rule"}})
+			logs.appendLogs([]controller.LogEntry{{Level: "info", Message: "Active Ready Rule"}})
 			for _, item := range []struct {
 				model        Model
 				title, value string
@@ -77,7 +77,7 @@ func TestLogRecoveryStatusLocalizesWithoutChangingCoreMessages(t *testing.T) {
 	m.snapshot.Service.State = "active"
 	m.width, m.height = 120, 45
 	raw := "Connection restored; original core message"
-	m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: raw}})
+	m.appendLogs([]controller.LogEntry{{Level: "info", Message: raw}})
 	m.logs.active = true
 	m.logs.recoveryUntil = time.Now().Add(logRecoveryDuration)
 	for _, language := range []string{i18n.Chinese, i18n.English} {

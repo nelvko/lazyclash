@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func listSearchTarget(t *testing.T, targets []hitRegion, id string) hitRegion {
@@ -113,7 +113,7 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 				ctx, generation := m.runtime.ctx, m.runtime.generation
 				for _, total := range []int{12, 99, 100, retainedLogLimit} {
 					for len(m.logs.entries) < total {
-						m.appendLogs([]mihomo.LogEntry{{Level: "info", Message: "event incoming"}})
+						m.appendLogs([]controller.LogEntry{{Level: "info", Message: "event incoming"}})
 					}
 					for level := range logLevelKeys {
 						for _, query := range []string{"", "event", "  "} {

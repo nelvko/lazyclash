@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
 func assertRuleSelectionGutter(t *testing.T, screen string, target hitRegion, markers []string, surface string) {
@@ -216,7 +216,7 @@ func TestRulesExpandedMetadataHeightMatchesWrappedRows(t *testing.T) {
 			t.Run(fmt.Sprintf("width=%d/type=%s", width, ruleType), func(t *testing.T) {
 				r := sampleRules()[0]
 				r.Type, r.Proxy = ruleType, "一个完整的目标组名-with-a-long-target"
-				r.Size, r.Extra = 12345, &mihomo.RuleExtra{Disabled: true}
+				r.Size, r.Extra = 12345, &controller.RuleExtra{Disabled: true}
 				m.rules.expanded = ruleIdentity(r)
 				rows := m.ruleRows(r, width, 1)
 				if height := m.ruleHeight(r, width, 1); height != len(rows) {
