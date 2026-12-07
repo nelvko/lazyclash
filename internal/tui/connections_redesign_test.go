@@ -39,7 +39,7 @@ func TestConnectionsPauseFreezesRowsRatesAndTotalsWhileMonitoringContinues(t *te
 		t.Fatal("pause must freeze the connection view while leaving runtime monitoring active")
 	}
 	frozen := *m.connectionSnapshot()
-	frozenRates := m.displayedConnectionRates().get("first")
+	frozenRates := m.displayedConnectionRates().For("first")
 	if !frozenRates.Valid {
 		t.Fatal("fixture did not establish a valid rate before pausing")
 	}
@@ -49,10 +49,10 @@ func TestConnectionsPauseFreezesRowsRatesAndTotalsWhileMonitoringContinues(t *te
 	fresh.Connections.Connections[1].Upload += 200
 	fresh.Connections.Connections[1].Download += 900
 	m = acceptConnectionsSample(m, fresh)
-	if !reflect.DeepEqual(*m.connectionSnapshot(), frozen) || m.displayedConnectionRates().get("first") != frozenRates {
+	if !reflect.DeepEqual(*m.connectionSnapshot(), frozen) || m.displayedConnectionRates().For("first") != frozenRates {
 		t.Fatal("a live update changed paused rows, counters or rates")
 	}
-	if len(m.runtime.snapshot.Connections.Connections) != 2 || m.connections.rates.get("first").Download != 900 {
+	if len(m.runtime.snapshot.Connections.Connections) != 2 || m.connections.rates.For("first").Download != 900 {
 		t.Fatal("runtime observations stopped progressing behind the paused view")
 	}
 	m, _ = update(m, key("p"))
@@ -146,7 +146,7 @@ func TestConnectionsPauseDetectsCounterResetAboveFrozenTotals(t *testing.T) {
 			if m.connections.paused || m.connections.frozen != nil || m.connectionSnapshot().UploadTotal != reset.Connections.UploadTotal || m.connectionSnapshot().DownloadTotal != reset.Connections.DownloadTotal {
 				t.Fatal("counter reset above the frozen baseline failed to resume the latest live observation")
 			}
-			if m.connections.rates.get("first").Valid {
+			if m.connections.rates.For("first").Valid {
 				t.Fatal("a counter reset retained a rate derived across different counter lifetimes")
 			}
 		})

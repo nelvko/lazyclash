@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -123,7 +124,13 @@ func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
 			m := connectionsModel(t, &fakeBackend{})
 			m.snapshot.Installed = tc.live
 			m.runtime.snapshot.Connections.Connections = make([]controller.Connection, tc.active)
-			m.connections.history.closed = make([]closedConnection, tc.closed)
+			live := make([]controller.Connection, tc.closed)
+			at := time.Now()
+			for i := range live {
+				live[i] = fixtureConnection(strconv.Itoa(i), "history.example", i)
+			}
+			m.connections.history.Observe(connectionRateSnapshot(at.Add(-time.Second), live...), at, "fixture")
+			m.connections.history.Observe(connectionRateSnapshot(at), at, "fixture")
 			for _, query := range []string{"", "unmatched"} {
 				m.connections.search.SetValue(query)
 				for _, width := range []int{22, 36, 56, 96} {

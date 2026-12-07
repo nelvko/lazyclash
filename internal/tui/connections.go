@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
 )
 
 type connectionCloseRequest struct {
@@ -35,17 +36,17 @@ type connectionsState struct {
 	confirming       bool
 	closeRequests    map[string]connectionCloseRequest
 	closedView       bool
-	history          connectionHistoryState
-	frozenClosed     []closedConnection
+	history          connections.History
+	frozenClosed     connections.Rows
 	detailHistorical bool
 	detailClosedAt   time.Time
 	detailGeneration uint64
 	sort             connectionSort
 	sortReversed     bool
-	rates            connectionRatesState
+	rates            connections.Rates
 	paused           bool
 	frozen           *controller.ConnectionSnapshot
-	frozenRates      connectionRatesState
+	frozenRates      connections.Rates
 	frozenAt         time.Time
 	frozenPID        int
 	frozenVersion    string
@@ -65,23 +66,25 @@ func (m *Model) observeConnections(at time.Time) {
 }
 
 func (s *connectionsState) observe(snapshot app.RuntimeSnapshot, at time.Time, installation string) {
-	generation := s.history.generation
-	s.history.observe(snapshot, at, 0, installation)
-	if generation != s.history.generation {
+	generation := s.history.Generation()
+	s.history.Observe(snapshot, at, installation)
+	if generation != s.history.Generation() {
 		clear(s.closeRequests)
 	}
 	if s.paused {
-		stale := generation != s.history.generation || snapshot.State != "ready" || snapshot.Connections == nil || s.frozenPID != snapshot.Service.PID || s.frozenVersion != snapshot.RunningVersion
+		stale := generation != s.history.Generation() || snapshot.State != "ready" || snapshot.Connections == nil || s.frozenPID != snapshot.Service.PID || s.frozenVersion != snapshot.RunningVersion
 		if !stale && s.frozen != nil {
-			stale = snapshot.Connections.UploadTotal < max(s.frozen.UploadTotal, s.rates.uploadTotal) || snapshot.Connections.DownloadTotal < max(s.frozen.DownloadTotal, s.rates.downloadTotal)
+			stale = snapshot.Connections.UploadTotal < s.frozen.UploadTotal ||
+				snapshot.Connections.DownloadTotal < s.frozen.DownloadTotal ||
+				s.rates.CountersReset(snapshot.Connections)
 		}
 		if stale {
 			s.paused, s.frozen = false, nil
 			s.frozenClosed = nil
-			s.frozenRates = connectionRatesState{}
+			s.frozenRates = connections.Rates{}
 		}
 	}
-	s.rates.observe(snapshot, at)
+	s.rates.Observe(snapshot, at)
 }
 
 // A fresh observation after DELETE can rearm a still-active connection.
@@ -141,7 +144,7 @@ func (m *Model) connectionSnapshot() *controller.ConnectionSnapshot {
 	return snapshot
 }
 
-func (m *Model) displayedConnectionRates() connectionRatesState {
+func (m *Model) displayedConnectionRates() connections.Rates {
 	if m.connections.paused {
 		return m.connections.frozenRates
 	}
@@ -176,7 +179,7 @@ func (m *Model) reconcileConnections() {
 		}
 	}
 	if snapshot := m.liveConnectionSnapshot(); m.connections.detail != nil && snapshot != nil {
-		if m.connections.detailHistorical || m.connections.detailGeneration != m.connections.history.generation {
+		if m.connections.detailHistorical || m.connections.detailGeneration != m.connections.history.Generation() {
 			return
 		}
 		for _, c := range snapshot.Connections {
@@ -186,14 +189,14 @@ func (m *Model) reconcileConnections() {
 				break
 			}
 		}
-		if entry, ok := m.connections.history.find(*m.connections.detail); ok {
+		if entry, ok := m.connections.history.Rows().Find(*m.connections.detail); ok {
 			m.connections.detailHistorical = true
 			m.connections.detailClosedAt = entry.ClosedAt
 		}
 	}
 }
 func (m *Model) detailActive() bool {
-	return m.connections.detail != nil && !m.connections.detailHistorical && m.connections.detailGeneration == m.connections.history.generation && m.connectionActive(*m.connections.detail)
+	return m.connections.detail != nil && !m.connections.detailHistorical && m.connections.detailGeneration == m.connections.history.Generation() && m.connectionActive(*m.connections.detail)
 }
 
 func (m *Model) canCloseDetail() bool {
@@ -224,7 +227,7 @@ func (m *Model) canCloseAllConnections() bool {
 
 func (m *Model) canClearConnectionHistory() bool {
 	return m.connections.closedView && !m.busy && !m.quitting && !m.connections.confirming && m.connections.detail == nil &&
-		(len(m.connections.history.closed) != 0 || len(m.connections.frozenClosed) != 0)
+		(len(m.connections.history.Rows()) != 0 || len(m.connections.frozenClosed) != 0)
 }
 
 func (m *Model) canPauseConnections() bool {
@@ -381,9 +384,9 @@ func (m *Model) openSelectedConnection() {
 			copy := c
 			m.connections.detail = &copy
 			m.connections.detailHistorical = m.connections.closedView
-			m.connections.detailGeneration = m.connections.history.generation
+			m.connections.detailGeneration = m.connections.history.Generation()
 			m.connections.detailClosedAt = time.Time{}
-			if entry, ok := m.closedEntry(c); m.connections.closedView && ok {
+			if entry, ok := m.connectionClosedEntries().Find(c); m.connections.closedView && ok {
 				m.connections.detailClosedAt = entry.ClosedAt
 			}
 			m.hover = ""
@@ -448,7 +451,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 		if m.connections.paused {
 			m.connections.paused, m.connections.frozen = false, nil
 			m.connections.frozenClosed = nil
-			m.connections.frozenRates = connectionRatesState{}
+			m.connections.frozenRates = connections.Rates{}
 		} else if snapshot := m.connectionSnapshot(); snapshot != nil {
 			copy := *snapshot
 			copy.Connections = append([]controller.Connection(nil), snapshot.Connections...)
@@ -457,7 +460,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 			}
 			m.connections.frozen = &copy
 			m.connections.frozenRates = m.connections.rates
-			m.connections.frozenClosed = m.connections.history.entries()
+			m.connections.frozenClosed = m.connections.history.Snapshot()
 			m.connections.frozenAt = m.connectionNow()
 			m.connections.frozenPID = m.runtime.snapshot.Service.PID
 			m.connections.frozenVersion = m.runtime.snapshot.RunningVersion
@@ -467,7 +470,8 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 		m.revealConnection(0)
 	case id == "conn.clear-history":
 		if m.canClearConnectionHistory() {
-			m.connections.history.closed, m.connections.frozenClosed = nil, nil
+			m.connections.history.Clear()
+			m.connections.frozenClosed = nil
 			m.connections.selected, m.connections.selectedIndex = "", 0
 			m.scroll, m.focus = 0, "conn.closed"
 		}
@@ -523,7 +527,7 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 		// filtering or pause. Resume the live view to observe its result.
 		m.connections.paused, m.connections.frozen = false, nil
 		m.connections.frozenClosed = nil
-		m.connections.frozenRates = connectionRatesState{}
+		m.connections.frozenRates = connections.Rates{}
 		return m.begin(m.tr("connections.closing_all"), m.tr("connections.close_all_requested"), m.backend.CloseAllConnections, notificationOperation{Key: "connections.close-all", Context: m.tr("connections.close_all")})
 	}
 	return nil

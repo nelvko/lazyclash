@@ -40,8 +40,8 @@ Mihomo 接口只返回活跃连接数组，没有已关闭数量、历史查询�
 验证入口：
 
 ```sh
-./scripts/project-go test ./internal/tui -run 'TestConnection|TestLiveConnections' -count=1
-./scripts/project-go test -race ./internal/tui -run 'TestConnection|TestLiveConnections|TestRuntime' -count=1
+./scripts/project-go test ./internal/tui/... -run 'TestConnection|TestLiveConnections' -count=1
+./scripts/project-go test -race ./internal/tui/... -run 'TestConnection|TestLiveConnections|TestRuntime' -count=1
 python3 scripts/connections-pty.py --keep-artifacts \
   --output .test-artifacts/connections-redesign/pty \
   --profile truecolor --profile 256 --profile no-color --png

@@ -44,7 +44,12 @@ func TestConnectionTableNumbersAlignWithTheirHeaders(t *testing.T) {
 				m.locale = i18n.New(language)
 				c := fixtureConnection("aligned", "destination.example", 0)
 				m.runtime.snapshot.ObservedAt = c.Start.Add(65 * time.Second)
-				m.connections.rates.values = map[string]connectionRate{c.ID: {Download: 2048, Upload: 0, Valid: true}}
+				c.Download += 2048
+				prior := c
+				prior.Download -= 2048
+				at := m.runtime.snapshot.ObservedAt
+				m.connections.rates.Observe(connectionRateSnapshot(at.Add(-time.Second), prior), at)
+				m.connections.rates.Observe(connectionRateSnapshot(at, c), at)
 				columns, _, numericColumn := m.connectionColumns(width)
 				lines := m.connectionTable([]controller.Connection{c}, width).lines
 				values := []string{"2.0 KiB/s", "0 B/s"}

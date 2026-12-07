@@ -212,7 +212,7 @@ func TestConnectionsArchivePauseFreezesBothViewsWhileHistoryContinues(t *testing
 	m, first := archiveFixture(t, &fakeBackend{})
 	m, _ = update(m, key("p"))
 	archiveObserve(&m, nil, time.Now().Add(-time.Second))
-	if len(m.connections.history.entries()) != 2 || len(m.connectionClosedEntries()) != 1 {
+	if len(m.connections.history.Snapshot()) != 2 || len(m.connectionClosedEntries()) != 1 {
 		t.Fatal("pause stopped collecting history or exposed new archived rows")
 	}
 	m.connectionActivate("conn.closed")
@@ -341,7 +341,7 @@ func TestConnectionsClearHistoryIgnoresFilterAndClearsPausedCopy(t *testing.T) {
 	m.connections.search.SetValue("no-match")
 	m.reconcileConnections()
 	m.layout()
-	if got := m.connectionCount(); got != "0 / 1" || len(m.connections.history.closed) != 2 {
+	if got := m.connectionCount(); got != "0 / 1" || len(m.connections.history.Rows()) != 2 {
 		t.Fatalf("expected a filtered, frozen view and two recorded closures, got %q", got)
 	}
 	totals := m.connectionTotals(false)
@@ -352,7 +352,7 @@ func TestConnectionsClearHistoryIgnoresFilterAndClearsPausedCopy(t *testing.T) {
 	if !m.connections.paused || m.connectionCount() != "0 / 0" || m.connections.search.Value() != "no-match" || m.connectionTotals(false) != totals {
 		t.Fatal("clearing changed the pause, search or core totals, or retained frozen history")
 	}
-	if len(m.connections.history.closed) != 0 || m.pageHeader().enabled("conn.clear-history") || hasAction(m.targets, "conn.close-all") {
+	if len(m.connections.history.Rows()) != 0 || m.pageHeader().enabled("conn.clear-history") || hasAction(m.targets, "conn.close-all") {
 		t.Fatal("empty history still has records or a bulk action")
 	}
 	m.connectionActivate("conn.pause")

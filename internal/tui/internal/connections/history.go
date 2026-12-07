@@ -1,4 +1,5 @@
-package tui
+// Package connections tracks observations for the terminal connections page.
+package connections
 
 import (
 	"sort"
@@ -8,21 +9,20 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
 
-const connectionHistoryLimit = 500
+const historyLimit = 500
 
-type closedConnection struct {
+type Entry struct {
 	Connection controller.Connection
 	ClosedAt   time.Time
 }
 
 // History contains only connections observed ending in this TUI session. The
 // core does not return closed connections or their final counters.
-type connectionHistoryState struct {
+type History struct {
 	active                     map[string]controller.Connection
-	closed                     []closedConnection
+	closed                     []Entry
 	at                         time.Time
 	observed                   bool
-	instance                   uint64
 	installation               string
 	pid                        int
 	version                    string
@@ -31,13 +31,12 @@ type connectionHistoryState struct {
 	uploadTotal, downloadTotal int64
 }
 
-func (s *connectionHistoryState) observe(snapshot app.RuntimeSnapshot, receivedAt time.Time, instance uint64, installation string) {
+func (s *History) Observe(snapshot app.RuntimeSnapshot, receivedAt time.Time, installation string) {
 	at := snapshot.ObservedAt
 	if at.IsZero() {
 		at = receivedAt
 	}
-	identityChanged := (instance != 0 && s.instance != 0 && instance != s.instance) ||
-		(installation != "" && s.installation != "" && installation != s.installation) ||
+	identityChanged := (installation != "" && s.installation != "" && installation != s.installation) ||
 		(snapshot.Service.PID > 0 && s.pid > 0 && snapshot.Service.PID != s.pid) ||
 		(snapshot.RunningVersion != "" && s.version != "" && snapshot.RunningVersion != s.version)
 	available := snapshot.State == "ready" && snapshot.Connections != nil
@@ -46,10 +45,7 @@ func (s *connectionHistoryState) observe(snapshot app.RuntimeSnapshot, receivedA
 	}
 	totalsReset := available && s.hasTotals && (snapshot.Connections.UploadTotal < s.uploadTotal || snapshot.Connections.DownloadTotal < s.downloadTotal)
 	if identityChanged || totalsReset {
-		s.clear()
-	}
-	if instance != 0 {
-		s.instance = instance
+		s.reset()
 	}
 	if installation != "" {
 		s.installation = installation
@@ -70,12 +66,12 @@ func (s *connectionHistoryState) observe(snapshot app.RuntimeSnapshot, receivedA
 	}
 	next := make(map[string]controller.Connection, len(snapshot.Connections.Connections))
 	for _, c := range snapshot.Connections.Connections {
-		next[c.ID] = copyHistoryConnection(c)
+		next[c.ID] = cloneConnection(c)
 	}
-	var ended []closedConnection
+	var ended []Entry
 	for id, c := range s.active {
 		if current, present := next[id]; !present || !current.Start.Equal(c.Start) {
-			ended = append(ended, closedConnection{Connection: c, ClosedAt: at})
+			ended = append(ended, Entry{Connection: c, ClosedAt: at})
 		}
 	}
 	// Connections ending in one observation share a timestamp. Give them a
@@ -86,10 +82,10 @@ func (s *connectionHistoryState) observe(snapshot app.RuntimeSnapshot, receivedA
 		for _, entry := range ended {
 			endedStarts[entry.Connection.ID] = entry.Connection.Start
 		}
-		retained := make([]closedConnection, 0, min(connectionHistoryLimit, len(ended)+len(s.closed)))
-		retained = append(retained, ended[:min(connectionHistoryLimit, len(ended))]...)
+		retained := make([]Entry, 0, min(historyLimit, len(ended)+len(s.closed)))
+		retained = append(retained, ended[:min(historyLimit, len(ended))]...)
 		for _, entry := range s.closed {
-			if len(retained) == connectionHistoryLimit {
+			if len(retained) == historyLimit {
 				break
 			}
 			// A lifetime that reappears updates its existing history entry.
@@ -104,30 +100,39 @@ func (s *connectionHistoryState) observe(snapshot app.RuntimeSnapshot, receivedA
 	s.uploadTotal, s.downloadTotal, s.hasTotals = snapshot.Connections.UploadTotal, snapshot.Connections.DownloadTotal, true
 }
 
-func (s *connectionHistoryState) clear() {
-	*s = connectionHistoryState{generation: s.generation + 1}
+func (s *History) reset() {
+	*s = History{generation: s.generation + 1}
 }
 
-func (s connectionHistoryState) entries() []closedConnection {
-	out := make([]closedConnection, len(s.closed))
+// Snapshot gives a paused view an independent copy of the archive.
+func (s History) Snapshot() Rows {
+	out := make([]Entry, len(s.closed))
 	for i, entry := range s.closed {
-		out[i] = closedConnection{Connection: copyHistoryConnection(entry.Connection), ClosedAt: entry.ClosedAt}
+		out[i] = Entry{Connection: cloneConnection(entry.Connection), ClosedAt: entry.ClosedAt}
 	}
 	return out
 }
 
-// find returns a read-only value; callers freezing or mutating entries use
-// entries instead so that chain slices remain owned by the history cache.
-func (s connectionHistoryState) find(c controller.Connection) (closedConnection, bool) {
-	for _, entry := range s.closed {
+// Rows is a read-only view of the archive, ordered by observed close time.
+type Rows []Entry
+
+func (s History) Rows() Rows { return s.closed }
+
+func (s History) Generation() uint64 { return s.generation }
+
+// Clear removes completed connections while preserving live observations.
+func (s *History) Clear() { s.closed = nil }
+
+func (rows Rows) Find(c controller.Connection) (Entry, bool) {
+	for _, entry := range rows {
 		if entry.Connection.ID == c.ID && entry.Connection.Start.Equal(c.Start) {
 			return entry, true
 		}
 	}
-	return closedConnection{}, false
+	return Entry{}, false
 }
 
-func copyHistoryConnection(c controller.Connection) controller.Connection {
+func cloneConnection(c controller.Connection) controller.Connection {
 	c.Chains = append([]string(nil), c.Chains...)
 	return c
 }

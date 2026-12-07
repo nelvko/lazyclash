@@ -152,7 +152,7 @@ func TestRuntimeSourcesUpdateIndependentlyAndConnectionRatesUseTheirOwnClock(t *
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: 1, ObservedAt: base.Add(time.Second), Connections: connections})
 	connections = &controller.ConnectionSnapshot{Connections: []controller.Connection{{ID: "one", Download: 500}}, UploadTotal: 1 << 20, DownloadTotal: 2 << 20}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: 1, ObservedAt: base.Add(3 * time.Second), Connections: connections})
-	if got := m.connections.rates.get("one"); !got.Valid || got.Download != 200 {
+	if got := m.connections.rates.For("one"); !got.Valid || got.Download != 200 {
 		t.Fatalf("connection source used another source clock: %+v", got)
 	}
 	if len(m.runtime.snapshot.Connections.Connections) != 1 || len(m.runtime.history.points) != 4 {

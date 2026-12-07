@@ -7,6 +7,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
 )
 
 // Only the inspector handles input while it is open. Its viewport scrolls
@@ -75,14 +76,14 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 	c := *m.connections.detail
 	tr := m.tr
 	status, statusColor := tr("connections.inactive_detail"), muted
-	rate := connectionRate{Upload: -1, Download: -1}
+	rate := connections.Rate{Upload: -1, Download: -1}
 	now := m.connectionObservedAt()
 	if m.connections.detailHistorical {
 		status = tr("connections.archived")
 		now = m.connections.detailClosedAt
 	} else if active {
 		status, statusColor = tr("connections.active"), success
-		rate = m.connections.rates.get(c.ID)
+		rate = m.connections.rates.For(c.ID)
 		if request, ok := m.connections.closeRequests[c.ID]; ok && request.start.Equal(c.Start) {
 			status, statusColor = tr("connections.close_requested"), muted
 		}

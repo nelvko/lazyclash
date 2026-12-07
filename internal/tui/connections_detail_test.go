@@ -72,7 +72,9 @@ func TestConnectionDetailDoesNotHighlightAnotherLiveConnection(t *testing.T) {
 	if !m.connectionRowSelected(first) || m.connectionRowSelected(other) || m.connectionRowSelected(reused) {
 		t.Fatal("only the inspected connection lifetime should be highlighted behind the inspector")
 	}
-	m.connections.history.generation++
+	at := m.runtime.snapshot.ObservedAt
+	m.connections.history.Observe(m.runtime.snapshot, at, "original")
+	m.connections.history.Observe(m.runtime.snapshot, at, "replacement")
 	if m.connectionRowSelected(first) {
 		t.Fatal("a replacement core's row must not be highlighted behind the old inspector")
 	}

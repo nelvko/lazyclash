@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
 )
 
 func TestConnectionsSearchModesMatchCaseUnicodeWordsAndExpressions(t *testing.T) {
@@ -116,7 +117,7 @@ func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testi
 	calls := 0
 	m, first := archiveFixture(t, &fakeBackend{control: func(context.Context, string) error { calls++; return nil }, closeConnection: func(context.Context, string, time.Time) error { calls++; return nil }, closeAllConnections: func(context.Context) error { calls++; return nil }})
 	m.connectionActivate("conn.pause")
-	frozen, frozenClosed := *m.connections.frozen, append([]closedConnection(nil), m.connections.frozenClosed...)
+	frozen, frozenClosed := *m.connections.frozen, append(connections.Rows(nil), m.connections.frozenClosed...)
 	generation := m.runtime.generation
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "example"})
@@ -141,7 +142,7 @@ func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testi
 		t.Fatal("historical view lost the query or matching modes")
 	}
 	archiveObserve(&m, nil, time.Now().Add(-time.Second))
-	if len(m.connectionClosedEntries()) != 1 || len(m.connections.history.entries()) != 2 {
+	if len(m.connectionClosedEntries()) != 1 || len(m.connections.history.Snapshot()) != 2 {
 		t.Fatal("search stopped live history collection or changed the frozen view")
 	}
 	m.connectionActivate("conn.active")

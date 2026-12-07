@@ -4,22 +4,14 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
 )
 
-func (m *Model) connectionClosedEntries() []closedConnection {
+func (m *Model) connectionClosedEntries() connections.Rows {
 	if m.connections.paused {
 		return m.connections.frozenClosed
 	}
-	return m.connections.history.closed
-}
-
-func (m *Model) closedEntry(c controller.Connection) (closedConnection, bool) {
-	for _, entry := range m.connectionClosedEntries() {
-		if entry.Connection.ID == c.ID && entry.Connection.Start.Equal(c.Start) {
-			return entry, true
-		}
-	}
-	return closedConnection{}, false
+	return m.connections.history.Rows()
 }
 
 func (m *Model) connectionRowKey(c controller.Connection) string {
@@ -31,18 +23,18 @@ func (m *Model) connectionRowKey(c controller.Connection) string {
 
 func (m *Model) connectionRowTime(c controller.Connection) time.Time {
 	if m.connections.closedView {
-		if entry, ok := m.closedEntry(c); ok {
+		if entry, ok := m.connectionClosedEntries().Find(c); ok {
 			return entry.ClosedAt
 		}
 	}
 	return m.connectionNow()
 }
 
-func (m *Model) connectionRowRate(c controller.Connection) connectionRate {
+func (m *Model) connectionRowRate(c controller.Connection) connections.Rate {
 	if m.connections.closedView {
-		return connectionRate{Upload: -1, Download: -1}
+		return connections.Rate{Upload: -1, Download: -1}
 	}
-	return m.displayedConnectionRates().get(c.ID)
+	return m.displayedConnectionRates().For(c.ID)
 }
 
 func (m *Model) filteredConnections() []controller.Connection {
@@ -61,7 +53,7 @@ func (m *Model) filteredConnections() []controller.Connection {
 	}
 	if m.connections.closedView {
 		// A live rate for a reused ID does not belong to a historical row.
-		rates = connectionRatesState{}
+		rates = connections.Rates{}
 		entries := m.connectionClosedEntries()
 		for i := range entries {
 			add(&entries[i].Connection, entries[i].ClosedAt)

@@ -150,7 +150,7 @@ func connectionNumberCell(value string, width int) string {
 func (m *Model) connectionRowSelected(c controller.Connection) bool {
 	if detail := m.connections.detail; detail != nil {
 		// The list may select a neighbor when the inspected connection ends.
-		return m.connections.detailGeneration == m.connections.history.generation &&
+		return m.connections.detailGeneration == m.connections.history.Generation() &&
 			detail.ID == c.ID && detail.Start.Equal(c.Start)
 	}
 	return m.connectionRowKey(c) == m.connections.selected
