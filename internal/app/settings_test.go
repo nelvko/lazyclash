@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -34,22 +35,35 @@ func serveConfigReadback(a *App, body string) {
 
 func availableSettings(t *testing.T) RuntimeSettings {
 	t.Helper()
-	mixed, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 16 {
+		mixed, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		udp, err := net.ListenPacket("udp", mixed.Addr().String())
+		if err != nil {
+			mixed.Close()
+			// A free TCP port can already belong to a UDP listener.
+			if errors.Is(err, syscall.EADDRINUSE) {
+				continue
+			}
+			t.Fatal(err)
+		}
+		defer mixed.Close()
+		defer udp.Close()
+		controller, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer controller.Close()
+		return RuntimeSettings{
+			AccessRules:    mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs},
+			MixedPort:      mixed.Addr().(*net.TCPAddr).Port,
+			ControllerPort: controller.Addr().(*net.TCPAddr).Port,
+		}
 	}
-	defer mixed.Close()
-	udp, err := net.ListenPacket("udp", mixed.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer udp.Close()
-	controller, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer controller.Close()
-	return RuntimeSettings{AccessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}, MixedPort: mixed.Addr().(*net.TCPAddr).Port, ControllerPort: controller.Addr().(*net.TCPAddr).Port}
+	t.Fatal("could not reserve both TCP and UDP for a loopback proxy port")
+	return RuntimeSettings{}
 }
 
 func TestRuntimeSettingsPreserveAppliedConfigurationAndSources(t *testing.T) {
