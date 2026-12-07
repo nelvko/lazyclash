@@ -249,7 +249,7 @@ func TestSubscriptionImportsRequireInstallationBeforeReadingSources(t *testing.T
 		t.Fatal(err)
 	}
 	write(t, source, []byte("rules: ['MATCH,REJECT']\n"))
-	if err := a.Install(ctx, "", nil); err != nil {
+	if err := installTestCore(ctx, a, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Refresh(ctx, "saved"); err != nil {

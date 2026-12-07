@@ -116,7 +116,7 @@ func TestCopyControllerSecretRejectsReinstalledInstance(t *testing.T) {
 	if err := a.RemoveCore(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Install(ctx, "", nil); err != nil {
+	if err := installTestCore(ctx, a, ""); err != nil {
 		t.Fatal(err)
 	}
 	if secret, err := a.GetControllerSecret(ctx, first, generation); err == nil || secret != "" {

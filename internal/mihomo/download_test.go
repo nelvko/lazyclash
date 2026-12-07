@@ -30,7 +30,7 @@ func TestDownloadChecksBeforePublishAndKeepsExistingFiles(t *testing.T) {
 	dest := filepath.Join(dir, "mihomo")
 	cfg := downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL}
 	var events []Progress
-	if err := DownloadRelease(t.Context(), dest, release, cfg, func(p Progress) { events = append(events, p) }); err != nil {
+	if err := DownloadReleaseWithPartial(t.Context(), dest, "", release, cfg, func(p Progress) { events = append(events, p) }); err != nil {
 		t.Fatal(err)
 	}
 	var stages []string
@@ -62,7 +62,7 @@ func TestDownloadChecksBeforePublishAndKeepsExistingFiles(t *testing.T) {
 		t.Fatalf("installed version=%q err=%v", version, err)
 	}
 	original, _ := os.ReadFile(dest)
-	if err := DownloadRelease(t.Context(), dest, release, cfg, nil); err == nil {
+	if err := DownloadReleaseWithPartial(t.Context(), dest, "", release, cfg, nil); err == nil {
 		t.Fatal("silently replaced existing binary")
 	}
 	actual, _ := os.ReadFile(dest)

@@ -205,7 +205,7 @@ func TestKeepAliveConfirmationRejectsChangedReview(t *testing.T) {
 				if err := a.RemoveCore(t.Context()); err != nil {
 					t.Fatal(err)
 				}
-				if err := a.Install(t.Context(), "", nil); err != nil {
+				if err := installTestCore(t.Context(), a, ""); err != nil {
 					t.Fatal(err)
 				}
 				svc.active = true

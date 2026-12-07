@@ -66,10 +66,6 @@ type Resolver struct {
 func Resolve(ctx context.Context, selection string, cfg downloadnet.Config) (Release, error) {
 	return (Resolver{}).Resolve(ctx, selection, cfg)
 }
-func TestVersion(ctx context.Context, selection string, cfg downloadnet.Config) (Release, error) {
-	return Resolve(ctx, selection, cfg)
-}
-
 func releaseAsset(version, arch string) (string, error) {
 	switch arch {
 	case "arm64":

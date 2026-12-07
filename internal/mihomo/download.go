@@ -14,24 +14,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 )
 
-// Download shares the release resolver, bounded extraction, executable checks,
-// and no-replace publication with explicit-version installs.
-func Download(ctx context.Context, dest string, progress func(string)) error {
-	release, err := Resolve(ctx, "latest", downloadnet.Config{})
-	if err != nil {
-		return err
-	}
-	return DownloadRelease(ctx, dest, release, downloadnet.Config{}, func(p Progress) {
-		if progress != nil && p.Stage != "download" {
-			progress(p.Detail)
-		}
-	})
-}
-
-func DownloadRelease(ctx context.Context, dest string, release Release, cfg downloadnet.Config, progress func(Progress)) error {
-	return DownloadReleaseWithPartial(ctx, dest, "", release, cfg, progress)
-}
-
 // DownloadReleaseWithPartial can save an interrupted transfer between attempts.
 // The caller owns partialPath in its private instance directory and serializes
 // access under the installation lock. An empty path disables retention.

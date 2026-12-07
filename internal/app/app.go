@@ -39,7 +39,6 @@ type App struct {
 	Service       Services
 	PlatformError error
 	// Replacements are narrow seams for deterministic business/HTTP tests.
-	Download            func(context.Context, string, func(string)) error
 	Version             func(context.Context, string) (string, error)
 	Validate            func(context.Context, string, string, string) error
 	HTTP                *http.Client
@@ -72,7 +71,7 @@ func New(home, name string) (*App, error) {
 	if platformErr != nil && runtime.GOOS == "linux" {
 		return nil, platformErr
 	}
-	a := &App{Home: root, Name: name, Service: svc, PlatformError: platformErr, Download: mihomo.Download, Version: mihomo.BinaryVersion, Validate: mihomo.Validate}
+	a := &App{Home: root, Name: name, Service: svc, PlatformError: platformErr, Version: mihomo.BinaryVersion, Validate: mihomo.Validate}
 	if defaultUser {
 		if err := a.resolveUserBinding(); err != nil {
 			return nil, err

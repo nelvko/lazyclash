@@ -148,7 +148,7 @@ func TestCompleteProfileImportRejectsSupersededSave(t *testing.T) {
 				if err := a.RemoveCore(ctx); err != nil {
 					t.Fatal(err)
 				}
-				if err := a.Install(ctx, "", nil); err != nil {
+				if err := installTestCore(ctx, a, ""); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -332,7 +332,7 @@ func TestFirstImportDiscardsResponseAfterReinstall(t *testing.T) {
 		if err := a.RemoveCore(ctx); err != nil {
 			t.Fatalf("remove during download: %v", err)
 		}
-		if err := a.Install(ctx, "", nil); err != nil {
+		if err := installTestCore(ctx, a, ""); err != nil {
 			t.Fatalf("reinstall during download: %v", err)
 		}
 		return proxyTestResponse(r, "rules: ['MATCH,REJECT']"), nil

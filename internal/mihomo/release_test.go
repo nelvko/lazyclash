@@ -354,7 +354,7 @@ func TestAcceleratedInstallRoutesVersionAndAllFileRequestsThroughOnePrefix(t *te
 		t.Fatal(err)
 	}
 	dest := filepath.Join(t.TempDir(), "mihomo")
-	if err := DownloadRelease(t.Context(), dest, resolved, cfg, nil); err != nil {
+	if err := DownloadReleaseWithPartial(t.Context(), dest, "", resolved, cfg, nil); err != nil {
 		t.Fatal(err)
 	}
 	var requests []string

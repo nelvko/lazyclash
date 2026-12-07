@@ -93,7 +93,7 @@ func TestRootDownloadChecksVersionAsDedicatedIdentity(t *testing.T) {
 	release.Size = int64(archive.Len())
 	ctx := WithIdentity(t.Context(), 65534, 65534)
 	dest := filepath.Join(dir, "mihomo")
-	if err := DownloadRelease(ctx, dest, release, downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL}, nil); err != nil {
+	if err := DownloadReleaseWithPartial(ctx, dest, "", release, downloadnet.Config{Method: downloadnet.MethodAccelerated, Prefix: server.URL}, nil); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(dest)

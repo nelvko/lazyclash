@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/nelvko/lazyclash/internal/downloadnet"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -19,8 +21,10 @@ func TestFreshStagingHasNoServiceDependencyOrPublishedState(t *testing.T) {
 	if err := store.Dir(a.Home); err != nil {
 		t.Fatal(err)
 	}
-	m := manifest{ID: randomID(), Backend: "systemd", Service: a.Name, Controller: "127.0.0.1:9097", Secret: "fixture-secret", Port: 7897, Applied: "default"}
-	stage, err := a.stageFreshInstallation(t.Context(), m, "", nil)
+	m := manifest{ID: randomID(), Version: testMihomoVersion, Backend: "systemd", Service: a.Name, Controller: "127.0.0.1:9097", Secret: "fixture-secret", Port: 7897, Applied: "default"}
+	bin := filepath.Join(t.TempDir(), "mihomo")
+	write(t, bin, []byte("verified executable"))
+	stage, err := a.stageFreshInstallation(t.Context(), m, bin, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,10 +59,10 @@ func TestFirstInstallationRegistersValidatedPublishedPathsBeforeCommitting(t *te
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var events []string
-			download, version, validate := a.Download, a.Version, a.Validate
-			a.Download = func(ctx context.Context, dest string, progress func(string)) error {
+			download, version, validate := a.DownloadRelease, a.Version, a.Validate
+			a.DownloadRelease = func(ctx context.Context, dest string, release mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
 				events = append(events, "download")
-				return download(ctx, dest, progress)
+				return download(ctx, dest, release, cfg, progress)
 			}
 			a.Version = func(ctx context.Context, bin string) (string, error) {
 				events = append(events, "executable")
@@ -94,7 +98,7 @@ func TestFirstInstallationRegistersValidatedPublishedPathsBeforeCommitting(t *te
 			if outcome == "registration-error" {
 				svc.installErr = failure
 			}
-			err := a.Install(ctx, "", nil)
+			err := installTestCore(ctx, a, "")
 			switch outcome {
 			case "success":
 				if err != nil {
@@ -134,7 +138,7 @@ func TestFreshStagingFailureCannotRegisterService(t *testing.T) {
 			failure := errors.New("staging rejected")
 			switch phase {
 			case "download":
-				a.Download = func(_ context.Context, dest string, _ func(string)) error {
+				a.DownloadRelease = func(_ context.Context, dest string, _ mihomo.Release, _ downloadnet.Config, _ func(mihomo.Progress)) error {
 					write(t, dest, []byte("partial executable"))
 					return failure
 				}
@@ -149,7 +153,7 @@ func TestFreshStagingFailureCannotRegisterService(t *testing.T) {
 				}
 				failure = context.Canceled
 			}
-			if err := a.Install(ctx, "", nil); !errors.Is(err, failure) {
+			if err := installTestCore(ctx, a, ""); !errors.Is(err, failure) {
 				t.Fatalf("staging failure lost: %v", err)
 			}
 			if svc.installs != 0 || svc.removes != 0 || len(svc.actions) != 0 {

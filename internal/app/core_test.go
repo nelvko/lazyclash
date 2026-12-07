@@ -47,7 +47,7 @@ func coreFixture(t *testing.T) (*App, *fakeService) {
 
 func TestCoreUpdatePreservesRunningInodeConfigurationAndService(t *testing.T) {
 	a, svc := coreFixture(t)
-	if err := a.Install(t.Context(), "", nil); err != nil {
+	if err := installTestCore(t.Context(), a, ""); err != nil {
 		t.Fatal(err)
 	}
 	svc.active = true
@@ -57,6 +57,7 @@ func TestCoreUpdatePreservesRunningInodeConfigurationAndService(t *testing.T) {
 	}
 	bin, cfgPath, _ := a.paths()
 	beforeConfig := read(t, cfgPath)
+	beforeBin := read(t, bin)
 	oldProcess, err := os.Open(bin)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +78,7 @@ func TestCoreUpdatePreservesRunningInodeConfigurationAndService(t *testing.T) {
 		t.Fatalf("update changed service: %+v", svc)
 	}
 	oldBytes, err := io.ReadAll(oldProcess)
-	if err != nil || string(oldBytes) != "fixture engine" {
+	if err != nil || !bytes.Equal(oldBytes, beforeBin) {
 		t.Fatalf("running inode was overwritten: %q %v", oldBytes, err)
 	}
 	if string(read(t, bin)) != "version:v1.20.0" || !bytes.Equal(beforeConfig, read(t, cfgPath)) {
@@ -96,7 +97,7 @@ func TestCoreUpdatePreservesRunningInodeConfigurationAndService(t *testing.T) {
 
 func TestCoreUpdateWithUnavailableRunningAPIStillRequiresRestart(t *testing.T) {
 	a, svc := coreFixture(t)
-	if err := a.Install(t.Context(), "", nil); err != nil {
+	if err := installTestCore(t.Context(), a, ""); err != nil {
 		t.Fatal(err)
 	}
 	svc.active = true
@@ -128,7 +129,7 @@ func TestInstallationPlanIsBoundToItsReviewedNamespace(t *testing.T) {
 
 func TestCoreSameVersionIsNoOpUnlessReinstallWasRequested(t *testing.T) {
 	a, svc := coreFixture(t)
-	if err := a.Install(t.Context(), "", nil); err != nil {
+	if err := installTestCore(t.Context(), a, ""); err != nil {
 		t.Fatal(err)
 	}
 	downloads := 0
@@ -166,7 +167,7 @@ func TestCoreSameVersionIsNoOpUnlessReinstallWasRequested(t *testing.T) {
 
 func TestCoreRejectsStaleAndEditedPlansAndChangedLocalBinary(t *testing.T) {
 	a, _ := coreFixture(t)
-	if err := a.Install(t.Context(), "", nil); err != nil {
+	if err := installTestCore(t.Context(), a, ""); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := a.PrepareInstall(t.Context(), mihomo.Release{Version: "v1.20.0"}, "", false)
@@ -203,7 +204,7 @@ func TestCoreCancellationAndValidationFailurePreserveInstallation(t *testing.T) 
 	for _, fail := range []string{"cancel-download", "invalid-config", "wrong-version"} {
 		t.Run(fail, func(t *testing.T) {
 			a, svc := coreFixture(t)
-			if err := a.Install(t.Context(), "", nil); err != nil {
+			if err := installTestCore(t.Context(), a, ""); err != nil {
 				t.Fatal(err)
 			}
 			bin, config, _ := a.paths()
@@ -295,7 +296,7 @@ func TestCoreInterruptedPublicationRecoversEveryBoundaryWithoutServiceAction(t *
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, svc := coreFixture(t)
-			if err := a.Install(t.Context(), "", nil); err != nil {
+			if err := installTestCore(t.Context(), a, ""); err != nil {
 				t.Fatal(err)
 			}
 			svc.active = true
@@ -318,7 +319,7 @@ func TestCoreInterruptedPublicationRecoversEveryBoundaryWithoutServiceAction(t *
 
 func TestCoreRecoveryProtectsUserChanges(t *testing.T) {
 	a, svc := coreFixture(t)
-	if err := a.Install(t.Context(), "", nil); err != nil {
+	if err := installTestCore(t.Context(), a, ""); err != nil {
 		t.Fatal(err)
 	}
 	j := stageCoreRecovery(t, a, true, true, false)
@@ -375,7 +376,7 @@ func TestPreflightReservesArchiveSpaceWhenHTTPSizeIsUnknown(t *testing.T) {
 		t.Run(map[bool]string{false: "first-install", true: "update"}[installed], func(t *testing.T) {
 			a, _ := coreFixture(t)
 			if installed {
-				if err := a.Install(t.Context(), "", nil); err != nil {
+				if err := installTestCore(t.Context(), a, ""); err != nil {
 					t.Fatal(err)
 				}
 			}

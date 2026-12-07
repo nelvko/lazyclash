@@ -61,7 +61,7 @@ func TestRemoveInstalledCoreRequiresObservedInstallation(t *testing.T) {
 	if err := a.RemoveCore(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Install(ctx, "", nil); err != nil {
+	if err := installTestCore(ctx, a, ""); err != nil {
 		t.Fatal(err)
 	}
 	current, err := a.Snapshot(ctx)
@@ -188,7 +188,7 @@ func TestRemoveCoreRequiresTheControlSocketToBeStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(a.Home) })
-	if err := a.Install(t.Context(), "", nil); err != nil {
+	if err := installTestCore(t.Context(), a, ""); err != nil {
 		t.Fatal(err)
 	}
 	path := a.controlSocket()

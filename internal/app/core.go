@@ -326,7 +326,7 @@ func (a *App) installCoreLocked(ctx context.Context, fresh InstallPlan, cfg down
 	}
 	report("deploy", "Validating configuration and committing the staged installation")
 	if fresh.Operation == "install" {
-		err = a.installFreshLocked(ctx, newBin, func(detail string) { report("deploy", detail) })
+		err = a.installFreshLocked(ctx, newBin, version, func(detail string) { report("deploy", detail) })
 	} else {
 		err = a.replaceCoreLocked(ctx, newBin, version, restart, progress)
 	}

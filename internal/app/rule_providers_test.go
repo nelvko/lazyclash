@@ -34,7 +34,7 @@ func TestRuleProvidersUnavailableStatesNeverQueryOrStartService(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			a, svc := testApp(t)
 			if state != "uninstalled" {
-				if err := a.Install(t.Context(), "", nil); err != nil {
+				if err := installTestCore(t.Context(), a, ""); err != nil {
 					t.Fatal(err)
 				}
 			}

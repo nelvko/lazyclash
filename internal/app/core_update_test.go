@@ -41,7 +41,7 @@ func updateFixture(t *testing.T, installed string) (*App, *fakeService) {
 	a.QueryLatest = func(ctx context.Context, channel mihomo.Channel, cfg downloadnet.Config) (string, error) {
 		return "v1.20.0", ctx.Err()
 	}
-	if err := a.Install(t.Context(), "", nil); err != nil {
+	if err := installTestRelease(t.Context(), a, installed, ""); err != nil {
 		t.Fatal(err)
 	}
 	// Make API version observations track the fixture executable that the fake
@@ -253,6 +253,7 @@ func TestUpgradeCoreRunningServiceRestartsAfterAtomicPublication(t *testing.T) {
 	svc.active = true
 	check := checkedUpgrade(t, a)
 	bin, _, _ := a.paths()
+	beforeBin := read(t, bin)
 	oldProcess, err := os.Open(bin)
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +261,7 @@ func TestUpgradeCoreRunningServiceRestartsAfterAtomicPublication(t *testing.T) {
 	defer oldProcess.Close()
 	download := a.DownloadRelease
 	a.DownloadRelease = func(ctx context.Context, dest string, release mihomo.Release, cfg downloadnet.Config, progress func(mihomo.Progress)) error {
-		if !svc.active || len(svc.actions) != 0 || string(read(t, bin)) != "fixture engine" {
+		if !svc.active || len(svc.actions) != 0 || !bytes.Equal(read(t, bin), beforeBin) {
 			t.Fatal("service stopped or binary changed before download completed")
 		}
 		return download(ctx, dest, release, cfg, progress)
@@ -276,7 +277,7 @@ func TestUpgradeCoreRunningServiceRestartsAfterAtomicPublication(t *testing.T) {
 		t.Fatalf("result=%+v error=%v active=%v", result, err, svc.active)
 	}
 	oldBytes, err := io.ReadAll(oldProcess)
-	if err != nil || string(oldBytes) != "fixture engine" {
+	if err != nil || !bytes.Equal(oldBytes, beforeBin) {
 		t.Fatalf("running inode was overwritten: %q %v", oldBytes, err)
 	}
 	restarts := 0

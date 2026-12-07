@@ -109,12 +109,13 @@ func testApp(t *testing.T) (*App, *fakeService) {
 	}
 	s := &fakeService{}
 	a.Service = s
+	a.DiskSpace = func(string) (uint64, error) { return 1 << 30, nil }
 	a.PlatformError = nil
 	a.CheckPorts = func(string, int) error { return nil }
 	a.ProbeProxy = func(context.Context, int) error { return nil }
 	a.ProbeUDP = func(int, []int) bool { return true }
 	a.controlClient = fixtureControlClient(a)
-	a.Download = func(ctx context.Context, dest string, progress func(string)) error {
+	a.DownloadRelease = func(ctx context.Context, dest string, _ mihomo.Release, _ downloadnet.Config, _ func(mihomo.Progress)) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -147,10 +148,23 @@ func fixtureControllerAddress(m manifest) string {
 	}
 	return "127.0.0.1:9097"
 }
+func installTestCore(ctx context.Context, a *App, local string) error {
+	return installTestRelease(ctx, a, testMihomoVersion, local)
+}
+
+func installTestRelease(ctx context.Context, a *App, version, local string) error {
+	plan, err := a.PrepareInstall(ctx, mihomo.Release{Version: version}, local, false)
+	if err != nil {
+		return err
+	}
+	_, err = a.InstallCore(ctx, plan, downloadnet.Config{}, nil)
+	return err
+}
+
 func installedApp(t *testing.T) (*App, *fakeService) {
 	t.Helper()
 	a, s := testApp(t)
-	if err := a.Install(t.Context(), "", nil); err != nil {
+	if err := installTestCore(t.Context(), a, ""); err != nil {
 		t.Fatal(err)
 	}
 	return a, s
@@ -214,7 +228,7 @@ func TestInstallFailureRollsBackAndPreservesRollbackErrors(t *testing.T) {
 			if rollbackFails {
 				s.removeErr = errors.New("unit rollback failed")
 			}
-			err := a.Install(t.Context(), "", nil)
+			err := installTestCore(t.Context(), a, "")
 			if err == nil || !strings.Contains(err.Error(), "unit install failed") {
 				t.Fatalf("missing install failure: %v", err)
 			}
@@ -249,7 +263,7 @@ func TestInstallRefusesExistingFilesAndLeavesLocalSourceUntouched(t *testing.T) 
 	a, s := testApp(t)
 	existing := filepath.Join(a.Home, "installation")
 	write(t, existing, []byte("user data"))
-	if err := a.Install(t.Context(), "", nil); err == nil {
+	if err := installTestCore(t.Context(), a, ""); err == nil {
 		t.Fatal("existing installation was overwritten")
 	}
 	if string(read(t, existing)) != "user data" || s.installs != 0 {
@@ -260,7 +274,7 @@ func TestInstallRefusesExistingFilesAndLeavesLocalSourceUntouched(t *testing.T) 
 	}
 	local := filepath.Join(t.TempDir(), "mihomo")
 	write(t, local, []byte("local fixture engine"))
-	if err := a.Install(t.Context(), local, nil); err != nil {
+	if err := installTestCore(t.Context(), a, local); err != nil {
 		t.Fatal(err)
 	}
 	if string(read(t, local)) != "local fixture engine" {
@@ -269,8 +283,17 @@ func TestInstallRefusesExistingFilesAndLeavesLocalSourceUntouched(t *testing.T) 
 	if s.active || len(s.actions) != 0 {
 		t.Fatal("install unexpectedly started service")
 	}
-	if err := a.Install(t.Context(), local, nil); err == nil {
-		t.Fatal("reinstall overwrote managed files")
+	bin, _, _ := a.paths()
+	before, err := os.Stat(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := installTestCore(t.Context(), a, local); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(bin)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatal("install of the same version replaced the managed binary", err)
 	}
 }
 
@@ -279,7 +302,7 @@ func TestInstallCancelledDuringPublicationCleansWithFreshContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	s.installHook = cancel
-	if err := a.Install(ctx, "", nil); !errors.Is(err, context.Canceled) {
+	if err := installTestCore(ctx, a, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation lost: %v", err)
 	}
 	if s.removes != 1 {
@@ -294,7 +317,7 @@ func TestInstallRecoveryPreservesNewUserFiles(t *testing.T) {
 	s.installErr = errors.New("failed unit install")
 	userFile := filepath.Join(a.Home, "installation", "user-notes")
 	s.installHook = func() { write(t, userFile, []byte("do not delete")) }
-	err := a.Install(t.Context(), "", nil)
+	err := installTestCore(t.Context(), a, "")
 	if err == nil || !strings.Contains(err.Error(), "additional files") {
 		t.Fatalf("unsafe recovery result: %v", err)
 	}

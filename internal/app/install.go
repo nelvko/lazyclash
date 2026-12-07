@@ -54,14 +54,7 @@ func copyBinary(ctx context.Context, src, dest string) error {
 	return out.Sync()
 }
 
-// Install composes a complete first installation under the application lock.
-// Staging files and registering the service are separate operations, committed
-// together only after both have succeeded.
-func (a *App) Install(ctx context.Context, local string, progress func(string)) error {
-	return a.locked(ctx, func() error { return a.installFreshLocked(ctx, local, progress) })
-}
-
-func (a *App) installFreshLocked(ctx context.Context, local string, progress func(string)) (result error) {
+func (a *App) installFreshLocked(ctx context.Context, stagedBin, version string, progress func(string)) (result error) {
 	if err := a.requireService(); err != nil {
 		return err
 	}
@@ -78,10 +71,10 @@ func (a *App) installFreshLocked(ctx context.Context, local string, progress fun
 	if err := a.checkControlSocketLength(); err != nil {
 		return err
 	}
-	m := manifest{Backend: a.backendName(), ID: randomID(), Service: a.Name, Secret: NewControllerSecret(), Port: defaultMixedPort, Applied: "default"}
+	m := manifest{Backend: a.backendName(), ID: randomID(), Service: a.Name, Version: version, Secret: NewControllerSecret(), Port: defaultMixedPort, Applied: "default"}
 	// Installation writes and validates files but does not open runtime ports.
 	// Occupied defaults can be changed in Settings before the first start.
-	stage, err := a.stageFreshInstallation(ctx, m, local, progress)
+	stage, err := a.stageFreshInstallation(ctx, m, stagedBin, progress)
 	if err != nil {
 		return err
 	}
@@ -132,12 +125,9 @@ type stagedInstallation struct {
 	tree     map[string]string
 }
 
-// stageFreshInstallation prepares and validates files without registering or
-// controlling a service. The caller removes the returned private staging tree.
-func (a *App) stageFreshInstallation(ctx context.Context, m manifest, local string, progress func(string)) (stagedInstallation, error) {
-	if err := a.prepareSystemHome(ctx); err != nil {
-		return stagedInstallation{}, err
-	}
+// stageFreshInstallation builds a complete installation around the verified
+// binary. The caller owns the returned private tree and registers the service.
+func (a *App) stageFreshInstallation(ctx context.Context, m manifest, stagedBin string, progress func(string)) (stagedInstallation, error) {
 	stage, err := os.MkdirTemp(a.Home, ".install-*")
 	if err != nil {
 		return stagedInstallation{}, err
@@ -152,19 +142,10 @@ func (a *App) stageFreshInstallation(ctx context.Context, m manifest, local stri
 		return stagedInstallation{}, err
 	}
 	bin := filepath.Join(stage, "mihomo")
-	if local == "" {
-		err = a.Download(ctx, bin, progress)
-	} else {
-		if progress != nil {
-			progress("Copying and validating local Mihomo binary…")
-		}
-		err = copyBinary(ctx, local, bin)
+	if progress != nil {
+		progress("Copying and validating local Mihomo binary…")
 	}
-	if err != nil {
-		return stagedInstallation{}, err
-	}
-	m.Version, err = a.binaryVersion(ctx, bin)
-	if err != nil {
+	if err := copyBinary(ctx, stagedBin, bin); err != nil {
 		return stagedInstallation{}, err
 	}
 	if err := a.systemFile(bin, 0750); err != nil {
