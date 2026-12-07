@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/desktopproxy"
@@ -81,9 +82,12 @@ func TestSystemProxyStatusRequiresDesktopAndCoreReadback(t *testing.T) {
 // Opt in only from a disposable user's local graphical login. This exercises the
 // real user unit, Mihomo, desktop settings and persistent ownership across App instances.
 func TestLiveDesktopSystemProxy(t *testing.T) {
-	binary := os.Getenv("LAZYCLASH_TEST_DESKTOP_MIHOMO")
-	if binary == "" {
-		t.Skip("requires a disposable desktop session and LAZYCLASH_TEST_DESKTOP_MIHOMO")
+	if runtime.GOOS != "linux" || os.Getenv("LAZYCLASH_TEST_DESKTOP_PROXY") != "session" {
+		t.Skip("requires a disposable desktop session and LAZYCLASH_TEST_DESKTOP_PROXY=session")
+	}
+	binary := os.Getenv("LAZYCLASH_TEST_MIHOMO")
+	if !filepath.IsAbs(binary) {
+		t.Fatal("requires LAZYCLASH_TEST_MIHOMO pointing to an absolute executable path")
 	}
 	runLiveDesktopSystemProxy(t, binary, nil)
 }

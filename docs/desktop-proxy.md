@@ -80,7 +80,7 @@ LAZYCLASH_TEST_DESKTOP_FIREFOX=/usr/bin/firefox go test ./internal/desktopproxy 
 LAZYCLASH_TEST_DESKTOP_PROXY=deepin-session go test ./internal/desktopproxy -run '^TestDeepinSessionIntegration$' -v
 LAZYCLASH_TEST_DESKTOP_PROXY=plasma6 go test ./internal/desktopproxy -run '^TestPlasma(ClientIntegration|KConfigTransaction|FileRestoration)$' -v
 LAZYCLASH_TEST_BROWSER_PROXY=kde go test ./internal/desktopproxy -run '^TestChromiumClientIntegration$' -v
-LAZYCLASH_TEST_DESKTOP_MIHOMO=/absolute/path/to/mihomo go test ./internal/app -run '^TestLiveDesktopSystemProxy$' -v
+LAZYCLASH_TEST_DESKTOP_PROXY=session LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo go test ./internal/app -run '^TestLiveDesktopSystemProxy$' -v
 LAZYCLASH_TEST_DESKTOP_TRAFFIC=1 LAZYCLASH_TEST_MIHOMO=/absolute/path/to/mihomo go test ./internal/app -run '^TestLiveDesktopProxyTraffic$' -v
 ```
 
