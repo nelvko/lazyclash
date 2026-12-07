@@ -178,10 +178,10 @@ func (a *App) profileImportTarget() (manifest, string, error) {
 
 // Fetch and check source bytes without holding the instance lock. Only the
 // commit phase writes snapshots, after checking the installation and profile.
-func (a *App) fetchProfileSource(ctx context.Context, address, userAgent string) (downloadedSource, error) {
-	download, err := a.downloadSource(ctx, address, userAgent)
+func (a *App) fetchProfileSource(ctx context.Context, address, userAgent string) (profile.Source, error) {
+	download, err := profile.ReadSource(ctx, address, userAgent, a.HTTP)
 	if err != nil {
-		return downloadedSource{}, err
+		return profile.Source{}, err
 	}
 	if profile.IsRemoteSource(address) {
 		download.Raw, err = mihomo.NormalizeSubscription(download.Raw, download.Headers.Get("Content-Type"))
@@ -189,7 +189,7 @@ func (a *App) fetchProfileSource(ctx context.Context, address, userAgent string)
 		err = mihomo.ValidateSource(download.Raw)
 	}
 	if err != nil {
-		return downloadedSource{}, err
+		return profile.Source{}, err
 	}
 	return download, ctx.Err()
 }

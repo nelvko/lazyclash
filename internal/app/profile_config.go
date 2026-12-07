@@ -102,8 +102,11 @@ func (a *App) buildRecipe(record buildRecord, m manifest) ([]byte, error) {
 }
 
 func (a *App) validateRecipe(ctx context.Context, name string, m manifest, cfg []byte) error {
-	if err := a.validateConfig(ctx, m, cfg); err != nil {
+	bin, _, _ := a.paths()
+	candidate, err := a.prepareGeoCandidate(ctx, bin, m, cfg)
+	if err != nil {
 		return diagnostic.New("diagnostic.profile.validate", "profile %s failed core validation: %w", name, err)
 	}
+	candidate.Close()
 	return nil
 }

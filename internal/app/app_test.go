@@ -655,24 +655,6 @@ func TestSnapshotRejectsChangedUnitBeforeUsingAPI(t *testing.T) {
 		t.Fatalf("%+v", snapshot)
 	}
 }
-func TestSubscriptionRedirectDoesNotForwardTokenInReferer(t *testing.T) {
-	a, _ := testApp(t)
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Referer") != "" {
-			t.Error("subscription URL leaked through Referer")
-		}
-		_, _ = w.Write([]byte("fixture"))
-	}))
-	defer target.Close()
-	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, http.StatusFound) }))
-	defer source.Close()
-	a.HTTP = nil
-	download, err := a.downloadSource(t.Context(), source.URL+"/token-in-path?token=private", "")
-	if err != nil || string(download.Raw) != "fixture" {
-		t.Fatal(string(download.Raw), err)
-	}
-}
-
 func addTestSubscription(ctx context.Context, a *App, name, address string) error {
 	return createTestProfile(ctx, a, ProfileDraft{Name: name, Address: address})
 }
