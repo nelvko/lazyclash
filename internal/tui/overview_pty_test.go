@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
@@ -186,21 +187,21 @@ func (b *overviewPTYBackend) Runtime(ctx context.Context) (app.RuntimeSnapshot, 
 	return result, ctx.Err()
 }
 
-func (b *overviewPTYBackend) LookupIPInfo(ctx context.Context) (app.IPInfo, error) {
+func (b *overviewPTYBackend) LookupIPInfo(ctx context.Context) (netprobe.IPInfo, error) {
 	call := b.ipLookups.Add(1)
 	if b.scenario == "ip-route" && call == 2 {
 		// Simulate a superseded provider that still reports success on cancellation.
 		<-ctx.Done()
-		return app.IPInfo{IP: "203.0.113.99"}, nil
+		return netprobe.IPInfo{IP: "203.0.113.99"}, nil
 	}
 	if b.scenario == "running" && call == 2 {
-		return app.IPInfo{}, errors.New("fixture IP lookup failed")
+		return netprobe.IPInfo{}, errors.New("fixture IP lookup failed")
 	}
 	ip := "203.0.113.17"
 	if call > 1 {
 		ip = "203.0.113.18"
 	}
-	return app.IPInfo{
+	return netprobe.IPInfo{
 		IP: ip, Country: "Japan", Region: "Tokyo", City: "Tokyo",
 		ISP: "Example ISP", ASN: "AS64496",
 	}, ctx.Err()
@@ -241,33 +242,33 @@ func (b *overviewPTYBackend) RemoveWebsite(ctx context.Context, site app.Website
 	return b.websitePrefs.RemoveWebsite(ctx, site)
 }
 
-func (b *overviewPTYBackend) TestWebsite(ctx context.Context, site app.Website) (app.WebsiteTestResult, error) {
+func (b *overviewPTYBackend) TestWebsite(ctx context.Context, site app.Website) (netprobe.WebsiteResult, error) {
 	if b.scenario == "website-list" {
 		// Leave the bounded batch visible long enough for the PTY to inspect its rows.
 		select {
 		case <-time.After(time.Second):
 		case <-ctx.Done():
-			return app.WebsiteTestResult{}, ctx.Err()
+			return netprobe.WebsiteResult{}, ctx.Err()
 		}
 	}
 	switch site.Name {
 	case "GitHub":
 		b.websiteGitHub.Add(1)
-		return app.WebsiteTestResult{StatusCode: 200, Duration: 173 * time.Millisecond}, ctx.Err()
+		return netprobe.WebsiteResult{StatusCode: 200, Duration: 173 * time.Millisecond}, ctx.Err()
 	case "Google":
 		b.websiteGoogle.Add(1)
-		return app.WebsiteTestResult{StatusCode: 403, Duration: 212 * time.Millisecond}, ctx.Err()
+		return netprobe.WebsiteResult{StatusCode: 403, Duration: 212 * time.Millisecond}, ctx.Err()
 	case "Cloudflare":
 		b.websiteCloudflare.Add(1)
-		return app.WebsiteTestResult{}, context.DeadlineExceeded
+		return netprobe.WebsiteResult{}, context.DeadlineExceeded
 	case "Status API":
 		if site.URL == "https://status.example/ready" {
 			b.websiteCustom.Add(1)
-			return app.WebsiteTestResult{StatusCode: 204, Duration: 91 * time.Millisecond}, ctx.Err()
+			return netprobe.WebsiteResult{StatusCode: 204, Duration: 91 * time.Millisecond}, ctx.Err()
 		}
-		return app.WebsiteTestResult{}, errors.New("unexpected custom URL")
+		return netprobe.WebsiteResult{}, errors.New("unexpected custom URL")
 	default:
-		return app.WebsiteTestResult{}, errors.New("unexpected website")
+		return netprobe.WebsiteResult{}, errors.New("unexpected website")
 	}
 }
 

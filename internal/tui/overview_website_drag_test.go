@@ -11,7 +11,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 )
 
 func overviewWebsiteDragModel(t *testing.T, count int) (Model, *fakeBackend) {
@@ -155,7 +157,7 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 			original[1], original[4] = original[4], original[1]
 			m.setWebsites(original)
 			source, target := original[tc.from], original[tc.to]
-			before := app.WebsiteTestResult{StatusCode: 200, Duration: 37 * time.Millisecond}
+			before := netprobe.WebsiteResult{StatusCode: 200, Duration: 37 * time.Millisecond}
 			m.overview.websiteTests.rows = map[string]websiteTestRow{source.URL: {result: before}}
 			m.layout()
 			saves := 0

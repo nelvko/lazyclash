@@ -7,17 +7,18 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 )
 
 // Backend provides the use cases consumed by the terminal program.
 type Backend interface {
 	Snapshot(context.Context) (app.Snapshot, error)
-	LookupIPInfo(context.Context) (app.IPInfo, error)
+	LookupIPInfo(context.Context) (netprobe.IPInfo, error)
 	AddWebsite(context.Context, app.Website) ([]app.Website, error)
 	UpdateWebsite(context.Context, app.Website, app.Website) ([]app.Website, error)
 	RelocateWebsite(context.Context, app.Website, app.Website, bool) ([]app.Website, error)
 	RemoveWebsite(context.Context, app.Website) ([]app.Website, error)
-	TestWebsite(context.Context, app.Website) (app.WebsiteTestResult, error)
+	TestWebsite(context.Context, app.Website) (netprobe.WebsiteResult, error)
 	ReadPreferences(context.Context) (app.Preferences, error)
 	SaveNetworkPreferences(context.Context, downloadnet.Config) error
 	SaveSystemProxyBypass(context.Context, string, string) error

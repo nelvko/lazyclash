@@ -7,8 +7,10 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -18,7 +20,7 @@ func TestOverviewIPCardShowsExitDetailsAndWrapsIPv6(t *testing.T) {
 			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 		}}
 		ip := "2001:db8:1020:3040:5060:7080:90ab:cdef"
-		o.ipInfo.info = app.IPInfo{IP: ip, Country: "Japan", Region: "Tokyo", City: "Tokyo",
+		o.ipInfo.info = netprobe.IPInfo{IP: ip, Country: "Japan", Region: "Tokyo", City: "Tokyo",
 			ISP: "Example ISP", ASN: "AS64500"}
 		card := overviewIPCard(o, 82)
 		view := ansi.Strip(strings.Join(card.lines, "\n"))
@@ -45,7 +47,7 @@ func TestPairedIPCardShowsAllFieldsInFiveBodyRows(t *testing.T) {
 		o := dashboardOptions{Locale: i18n.New(language), Snapshot: app.Snapshot{
 			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 		}}
-		info := app.IPInfo{IP: "203.0.113.10", Country: "Japan", ISP: "Example", ASN: "AS64500"}
+		info := netprobe.IPInfo{IP: "203.0.113.10", Country: "Japan", ISP: "Example", ASN: "AS64500"}
 		o.ipInfo.info = info
 		original := strings.Join(overviewIPCard(o, 44).lines, "\n")
 		o.overviewCardHeight = overviewSummaryHeight
@@ -82,7 +84,7 @@ func TestOverviewIPHeaderShowsSuccessfulAgeOutsideRefreshTarget(t *testing.T) {
 		o := dashboardOptions{Locale: i18n.New(lang), Now: time.Now(), Snapshot: app.Snapshot{
 			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 		}}
-		o.ipInfo = overviewIPState{info: app.IPInfo{IP: "198.51.100.1"}, checkedAt: o.Now.Add(-3 * time.Minute)}
+		o.ipInfo = overviewIPState{info: netprobe.IPInfo{IP: "198.51.100.1"}, checkedAt: o.Now.Add(-3 * time.Minute)}
 		updated := o.Locale.T("profiles.updated_minutes", 3)
 		for _, width := range []int{66, 44, 30, 18} {
 			card := overviewIPCard(o, width)
@@ -134,7 +136,7 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 				Installed: true, MixedPort: 7890, Service: service.Status{Active: active, State: tc.serviceState},
 			}, ipInfo: overviewIPState{loading: tc.loading, failed: tc.failed}}
 			if !active || tc.failed {
-				o.ipInfo.info = app.IPInfo{IP: "198.51.100.7"}
+				o.ipInfo.info = netprobe.IPInfo{IP: "198.51.100.7"}
 			}
 			if tc.focused {
 				o.Focus = "ip.refresh"

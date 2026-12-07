@@ -4,7 +4,9 @@ import (
 	"context"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 )
 
 const maxActiveWebsiteTests = 3
@@ -35,7 +37,7 @@ type websiteTestRow struct {
 	request uint64
 	cancel  context.CancelFunc
 	queued  bool
-	result  app.WebsiteTestResult
+	result  netprobe.WebsiteResult
 	err     error
 }
 
@@ -44,7 +46,7 @@ func (r websiteTestRow) pending() bool { return r.queued || r.cancel != nil }
 type websiteTestMsg struct {
 	url     string
 	request uint64
-	result  app.WebsiteTestResult
+	result  netprobe.WebsiteResult
 	err     error
 }
 

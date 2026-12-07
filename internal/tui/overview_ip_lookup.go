@@ -6,12 +6,14 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 )
 
 type overviewIPState struct {
-	info            app.IPInfo
+	info            netprobe.IPInfo
 	loading, failed bool
 	checkedAt       time.Time
 	request         uint64
@@ -20,7 +22,7 @@ type overviewIPState struct {
 
 type ipInfoResultMsg struct {
 	request uint64
-	info    app.IPInfo
+	info    netprobe.IPInfo
 	err     error
 }
 
@@ -72,7 +74,7 @@ func (s *overviewIPState) stop() {
 
 func (s *overviewIPState) clearResult() {
 	s.stop()
-	s.info, s.checkedAt, s.failed = app.IPInfo{}, time.Time{}, false
+	s.info, s.checkedAt, s.failed = netprobe.IPInfo{}, time.Time{}, false
 }
 
 func (m *Model) clearOverviewLookups() {

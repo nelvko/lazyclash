@@ -13,8 +13,10 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -26,8 +28,8 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 			Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"},
 		}}
 		o.websiteTests.rows = map[string]websiteTestRow{
-			sites[0].URL: {result: app.WebsiteTestResult{StatusCode: 200, Duration: 123 * time.Millisecond}},
-			sites[1].URL: {result: app.WebsiteTestResult{StatusCode: 403, Duration: 37 * time.Millisecond}},
+			sites[0].URL: {result: netprobe.WebsiteResult{StatusCode: 200, Duration: 123 * time.Millisecond}},
+			sites[1].URL: {result: netprobe.WebsiteResult{StatusCode: 403, Duration: 37 * time.Millisecond}},
 			sites[2].URL: {err: context.DeadlineExceeded},
 		}
 		for _, width := range []int{72, 64, 52, 44, 24, 16} {
@@ -111,7 +113,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 		}
 
 		o.websiteTests.rows[sites[0].URL] = websiteTestRow{err: errors.New("private diagnostic")}
-		o.websiteTests.rows[sites[1].URL] = websiteTestRow{result: app.WebsiteTestResult{StatusCode: 503, Duration: 260 * time.Microsecond}}
+		o.websiteTests.rows[sites[1].URL] = websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 503, Duration: 260 * time.Microsecond}}
 		delete(o.websiteTests.rows, sites[2].URL)
 		card := overviewWebsiteCard(o, 70)
 		view := ansi.Strip(strings.Join(card.lines, "\n"))
@@ -124,7 +126,7 @@ func TestWebsiteCardShowsPerSiteResultAndActions(t *testing.T) {
 		if strings.Contains(view, "private diagnostic") || strings.Contains(view, "503") {
 			t.Fatal("website row exposed a diagnostic or HTTP status")
 		}
-		o.websiteTests.rows[sites[0].URL] = websiteTestRow{result: app.WebsiteTestResult{StatusCode: 302, Duration: 8 * time.Millisecond}}
+		o.websiteTests.rows[sites[0].URL] = websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 302, Duration: 8 * time.Millisecond}}
 		card = overviewWebsiteCard(o, 70)
 		redirect := findTarget(t, Model{targets: card.targets}, websiteActionID(sites[0]))
 		if got := ansi.Strip(ansi.Cut(card.lines[redirect.Y], redirect.X, redirect.X+redirect.W)); got != "8" {
@@ -194,7 +196,7 @@ func TestWebsiteCardCentersOnlySingleRowInFinalBody(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			o := dashboardOptions{websites: sites[:tc.count], Locale: i18n.New(i18n.English),
 				Snapshot: app.Snapshot{Installed: true, MixedPort: 7890, Service: service.Status{Active: true, State: "active"}},
-				ipInfo:   overviewIPState{info: app.IPInfo{IP: "203.0.113.7", ISP: strings.Repeat("Example Network ", 4)}},
+				ipInfo:   overviewIPState{info: netprobe.IPInfo{IP: "203.0.113.7", ISP: strings.Repeat("Example Network ", 4)}},
 			}
 			layout := overviewLayout(o, tc.width)
 			card := findTarget(t, Model{targets: layout.cards}, "overview.card.dashboard.website.title")
@@ -265,7 +267,7 @@ func TestWebsiteCardScrollsFocusedTestIntoCompactViewport(t *testing.T) {
 		m.locale, m.width, m.height, m.snapshot.MixedPort = i18n.New(lang), 40, 16, 7890
 		m.overview.websiteTests.rows = map[string]websiteTestRow{}
 		for _, site := range app.DefaultWebsites() {
-			m.overview.websiteTests.rows[site.URL] = websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 231 * time.Millisecond}}
+			m.overview.websiteTests.rows[site.URL] = websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 403, Duration: 231 * time.Millisecond}}
 		}
 		m.focus = "overview.card.dashboard.website.title"
 		m.revealContentFocus()
@@ -331,10 +333,10 @@ func TestWebsiteResultHoverPreservesSemanticColors(t *testing.T) {
 		row                websiteTestRow
 	}{
 		{name: "unmeasured", label: iconTestAll, color: muted},
-		{name: "fast", label: "499", color: success, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
-		{name: "slow threshold", label: "500", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
-		{name: "slow", label: "501", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
-		{name: "four digits", label: "1123", color: websiteSlowLatency, row: websiteTestRow{result: app.WebsiteTestResult{StatusCode: 200, Duration: 1123 * time.Millisecond}}},
+		{name: "fast", label: "499", color: success, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 200, Duration: 500*time.Millisecond - time.Nanosecond}}},
+		{name: "slow threshold", label: "500", color: websiteSlowLatency, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 200, Duration: 500 * time.Millisecond}}},
+		{name: "slow", label: "501", color: websiteSlowLatency, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 403, Duration: 501 * time.Millisecond}}},
+		{name: "four digits", label: "1123", color: websiteSlowLatency, row: websiteTestRow{result: netprobe.WebsiteResult{StatusCode: 200, Duration: 1123 * time.Millisecond}}},
 		{name: "timeout", label: "超时", color: errorColor, row: websiteTestRow{err: context.DeadlineExceeded}},
 		{name: "failed", label: "失败", color: errorColor, row: websiteTestRow{err: errors.New("proxy authentication required")}},
 		{name: "queued", label: spinner.MiniDot.Frames[0], color: muted, row: websiteTestRow{queued: true}},

@@ -10,9 +10,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -147,7 +149,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 		Mode: app.ModeStatus{Desired: "rule", Actual: "rule"},
 	}}
 	base.Snapshot.TerminalProxy.State = "on"
-	shortIP := app.IPInfo{IP: "192.0.2.1", Country: "Japan", City: "Tokyo", ISP: "Example", ASN: "AS64500"}
+	shortIP := netprobe.IPInfo{IP: "192.0.2.1", Country: "Japan", City: "Tokyo", ISP: "Example", ASN: "AS64500"}
 	checkRows := func(t *testing.T, o dashboardOptions, width int) dashboardBlock {
 		t.Helper()
 		layout := overviewLayout(o, width)
@@ -197,7 +199,7 @@ func TestOverviewMiddleRowsKeepTheirPairedHeight(t *testing.T) {
 				})
 			}
 			o.Snapshot.Mode.Desired = "direct"
-			o.ipInfo.info = app.IPInfo{IP: "2001:db8:1020:3040:5060:7080:90ab:cdef",
+			o.ipInfo.info = netprobe.IPInfo{IP: "2001:db8:1020:3040:5060:7080:90ab:cdef",
 				Country: "United Kingdom", Region: "Northern Ireland", City: "Belfast",
 				ISP: strings.Repeat("Example Network ", 5), ASN: "AS64500"}
 			layout := checkRows(t, o, 90)

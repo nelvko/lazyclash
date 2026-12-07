@@ -8,18 +8,19 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func TestOverviewIPRefreshLifecycle(t *testing.T) {
-	info := app.IPInfo{IP: "203.0.113.1"}
+	info := netprobe.IPInfo{IP: "203.0.113.1"}
 	var lookupErr error
-	b := &fakeBackend{lookupIPInfo: func(ctx context.Context) (app.IPInfo, error) {
+	b := &fakeBackend{lookupIPInfo: func(ctx context.Context) (netprobe.IPInfo, error) {
 		if ctx.Err() != nil {
-			return app.IPInfo{}, ctx.Err()
+			return netprobe.IPInfo{}, ctx.Err()
 		}
 		if lookupErr != nil {
-			return app.IPInfo{}, lookupErr
+			return netprobe.IPInfo{}, lookupErr
 		}
 		return info, nil
 	}}
@@ -62,7 +63,7 @@ func TestOverviewIPRefreshLifecycle(t *testing.T) {
 		t.Fatal("the previous route's lookup was not canceled")
 	}
 	// A completed request may already be queued when cancellation reaches it.
-	stale.err, stale.info = nil, app.IPInfo{IP: "203.0.113.99"}
+	stale.err, stale.info = nil, netprobe.IPInfo{IP: "203.0.113.99"}
 	m.acceptIPInfo(stale)
 	if !m.overview.ipInfo.loading || m.overview.ipInfo.failed || m.overview.ipInfo.info.IP != "" {
 		t.Fatal("a late result from the previous route replaced the current request")
@@ -108,9 +109,9 @@ func TestOverviewIPRefreshLifecycle(t *testing.T) {
 
 func TestOverviewIPQueriesLatestObservedRouteOnReturn(t *testing.T) {
 	queries := 0
-	m := New(t.Context(), &fakeBackend{lookupIPInfo: func(context.Context) (app.IPInfo, error) {
+	m := New(t.Context(), &fakeBackend{lookupIPInfo: func(context.Context) (netprobe.IPInfo, error) {
 		queries++
-		return app.IPInfo{IP: "203.0.113.7"}, nil
+		return netprobe.IPInfo{IP: "203.0.113.7"}, nil
 	}}, "en")
 	m.busy = false
 	s := app.Snapshot{

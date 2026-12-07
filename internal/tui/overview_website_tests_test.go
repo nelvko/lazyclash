@@ -9,18 +9,20 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
 func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 	calls := make(map[string]int)
-	b := &fakeBackend{testWebsite: func(_ context.Context, site app.Website) (app.WebsiteTestResult, error) {
+	b := &fakeBackend{testWebsite: func(_ context.Context, site app.Website) (netprobe.WebsiteResult, error) {
 		calls[site.Name]++
 		if site.Name == "Cloudflare" {
-			return app.WebsiteTestResult{}, context.DeadlineExceeded
+			return netprobe.WebsiteResult{}, context.DeadlineExceeded
 		}
-		return app.WebsiteTestResult{StatusCode: 200, Duration: 73 * time.Millisecond}, nil
+		return netprobe.WebsiteResult{StatusCode: 200, Duration: 73 * time.Millisecond}, nil
 	}}
 	m := New(t.Context(), b, "en")
 	m.busy = false
@@ -105,7 +107,7 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 	request := m.overview.websiteTests.rows[site.URL].request
 	m, _ = update(m, websiteTestMsg{
 		url: site.URL, request: request,
-		result: app.WebsiteTestResult{StatusCode: 200, Duration: 73 * time.Millisecond},
+		result: netprobe.WebsiteResult{StatusCode: 200, Duration: 73 * time.Millisecond},
 	})
 	result := findTarget(t, m, hit.ID)
 	centerShift := (2*result.X + result.W) - (2*hit.X + hit.W)
@@ -120,8 +122,8 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 }
 
 func TestOverviewWebsiteDiscardsStaleRequests(t *testing.T) {
-	b := &fakeBackend{testWebsite: func(ctx context.Context, _ app.Website) (app.WebsiteTestResult, error) {
-		return app.WebsiteTestResult{StatusCode: 200}, ctx.Err()
+	b := &fakeBackend{testWebsite: func(ctx context.Context, _ app.Website) (netprobe.WebsiteResult, error) {
+		return netprobe.WebsiteResult{StatusCode: 200}, ctx.Err()
 	}}
 	m := New(t.Context(), b, "en")
 	m.busy = false
@@ -218,9 +220,9 @@ func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
 	}
 	sites[4].Name = "all"
 	calls := make(map[string]int)
-	b := &fakeBackend{prefs: app.Preferences{Websites: sites}, testWebsite: func(_ context.Context, site app.Website) (app.WebsiteTestResult, error) {
+	b := &fakeBackend{prefs: app.Preferences{Websites: sites}, testWebsite: func(_ context.Context, site app.Website) (netprobe.WebsiteResult, error) {
 		calls[site.URL]++
-		return app.WebsiteTestResult{StatusCode: 204}, nil
+		return netprobe.WebsiteResult{StatusCode: 204}, nil
 	}}
 	m := New(t.Context(), b, "en")
 	m.busy = false
@@ -304,7 +306,7 @@ func TestWebsiteListKeepsFocusedResultVisibleAcrossResize(t *testing.T) {
 func TestWebsiteResultsFollowURLAcrossEditsAndReordering(t *testing.T) {
 	sites := app.DefaultWebsites()
 	m := Model{overview: overviewState{websites: sites}}
-	result := app.WebsiteTestResult{StatusCode: 200, Duration: 42 * time.Millisecond}
+	result := netprobe.WebsiteResult{StatusCode: 200, Duration: 42 * time.Millisecond}
 	m.overview.websiteTests.rows = map[string]websiteTestRow{sites[0].URL: {result: result}}
 	moved := []app.Website{sites[1], {Name: "New name", URL: sites[0].URL}, sites[2]}
 	m.setWebsites(moved)

@@ -12,10 +12,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -30,12 +32,12 @@ type fakeBackend struct {
 	upgradeCore         func(context.Context, app.CoreUpdateCheck, downloadnet.Config, func(mihomo.Progress)) (app.CoreUpgradeResult, error)
 	snapshot            app.Snapshot
 	snapshotErr         error
-	lookupIPInfo        func(context.Context) (app.IPInfo, error)
+	lookupIPInfo        func(context.Context) (netprobe.IPInfo, error)
 	addWebsite          func(context.Context, app.Website) ([]app.Website, error)
 	updateWebsite       func(context.Context, app.Website, app.Website) ([]app.Website, error)
 	relocateWebsite     func(context.Context, app.Website, app.Website, bool) ([]app.Website, error)
 	removeWebsite       func(context.Context, app.Website) ([]app.Website, error)
-	testWebsite         func(context.Context, app.Website) (app.WebsiteTestResult, error)
+	testWebsite         func(context.Context, app.Website) (netprobe.WebsiteResult, error)
 	prefs               app.Preferences
 	prefsErr            error
 	saveLanguage        func(context.Context, string) error
@@ -207,11 +209,11 @@ func (f *fakeBackend) StreamLogs(ctx context.Context, emit func(controller.LogEn
 func (f *fakeBackend) Snapshot(context.Context) (app.Snapshot, error) {
 	return f.snapshot, f.snapshotErr
 }
-func (f *fakeBackend) LookupIPInfo(ctx context.Context) (app.IPInfo, error) {
+func (f *fakeBackend) LookupIPInfo(ctx context.Context) (netprobe.IPInfo, error) {
 	if f.lookupIPInfo != nil {
 		return f.lookupIPInfo(ctx)
 	}
-	return app.IPInfo{}, errors.New("missing IP info fixture")
+	return netprobe.IPInfo{}, errors.New("missing IP info fixture")
 }
 func (f *fakeBackend) AddWebsite(ctx context.Context, site app.Website) ([]app.Website, error) {
 	if f.addWebsite != nil {
@@ -240,11 +242,11 @@ func (f *fakeBackend) RelocateWebsite(ctx context.Context, site, neighbor app.We
 func (f *fakeBackend) RelocateProfile(context.Context, string, string, bool) error {
 	return errors.New("missing relocate profile fixture")
 }
-func (f *fakeBackend) TestWebsite(ctx context.Context, site app.Website) (app.WebsiteTestResult, error) {
+func (f *fakeBackend) TestWebsite(ctx context.Context, site app.Website) (netprobe.WebsiteResult, error) {
 	if f.testWebsite != nil {
 		return f.testWebsite(ctx, site)
 	}
-	return app.WebsiteTestResult{}, errors.New("missing website test fixture")
+	return netprobe.WebsiteResult{}, errors.New("missing website test fixture")
 }
 func (f *fakeBackend) ReadPreferences(context.Context) (app.Preferences, error) {
 	return f.prefs, f.prefsErr
