@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -45,9 +46,9 @@ func headerModel(page string, width, height int) Model {
 	m.runtime.snapshot = app.RuntimeSnapshot{State: "ready", Connections: &controller.ConnectionSnapshot{Connections: []controller.Connection{{ID: "one"}, {ID: "two"}}}}
 	m.rules.received = true
 	m.rules.snapshot = app.RuleSnapshot{State: "ready", Rules: sampleRules()}
-	m.logs.live = true
-	m.logs.appendEntries([]controller.LogEntry{{Message: "Header fixture"}})
-	m.pauseLogs()
+	m.logs.Connected(time.Now())
+	m.logs.Append(controller.LogEntry{Message: "Header fixture"})
+	pauseLogFixture(&m)
 	m.layout()
 	return m
 }
@@ -366,17 +367,16 @@ func TestRulesReadyHeaderOmitsRefreshAndFailureOffersRetry(t *testing.T) {
 
 func TestLogsHeaderPauseResumeEndsSearchAndKeepsCapture(t *testing.T) {
 	m := headerModel("logs", 120, 32)
-	m.logs.editing = true
-	m.logs.search.Focus()
+	m.logsActivate("logs.search")
 	m.layout()
 	m, cmd := click(m, findTarget(t, m, "logs.follow"))
-	if cmd != nil || !m.runtime.active || m.logs.paused || m.logs.editing || m.logs.search.Focused() {
+	if cmd != nil || !m.runtime.active || m.logs.Paused() || m.logs.Editing() || m.logs.Input().Focused() {
 		t.Fatal("Resume did not leave search and preserve the existing capture")
 	}
 	defer m.stopRuntime()
 	defer m.stopCoreStatus()
 	m, _ = click(m, findTarget(t, m, "logs.follow"))
-	if !m.runtime.active || !m.logs.paused {
+	if !m.runtime.active || !m.logs.Paused() {
 		t.Fatal("Pause interrupted capture instead of freezing display")
 	}
 }

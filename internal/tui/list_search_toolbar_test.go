@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 )
 
 func listSearchTarget(t *testing.T, targets []layout.Region, id string) layout.Region {
@@ -43,9 +44,9 @@ func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 						m := redesignedLogsModel(width, 24, 12)
 						defer m.stopRuntime()
 						m.locale = i18n.New(language)
-						baseline = m.logFilterBar(width)
-						m.logs.search.SetValue("event-001")
-						bar = m.logFilterBar(width)
+						baseline = logBar(m, width)
+						setLogQuery(&m, "event-001")
+						bar = logBar(m, width)
 						searchID, scopeID, total, count = "logs.search", "logs.level", "12", "1 / 12"
 					}
 					search := listSearchTarget(t, bar.Targets, searchID)
@@ -111,17 +112,17 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 				m := redesignedLogsModel(width, 24, 12)
 				defer m.stopRuntime()
 				m.locale = i18n.New(language)
-				baseline := m.logFilterBar(width)
+				baseline := logBar(m, width)
 				ctx, generation := m.runtime.ctx, m.runtime.generation
-				for _, total := range []int{12, 99, 100, retainedLogLimit} {
-					for len(m.logs.entries) < total {
-						m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "event incoming"}})
+				for _, total := range []int{12, 99, 100, logs.RetainedLimit} {
+					for m.logs.RetainedCount() < total {
+						m.logs.Append(controller.LogEntry{Level: "info", Message: "event incoming"})
 					}
-					for level := range logLevelKeys {
+					for level, item := range m.logs.LevelDropdown(m.locale).Items {
 						for _, query := range []string{"", "event", "  "} {
-							m.logs.level = level
-							m.logs.search.SetValue(query)
-							bar := m.logFilterBar(width)
+							setLogLevel(&m, level)
+							setLogQuery(&m, query)
+							bar := logBar(m, width)
 							for _, id := range []string{"logs.level", "logs.search"} {
 								got, want := listSearchTarget(t, bar.Targets, id), listSearchTarget(t, baseline.Targets, id)
 								if got != want {
@@ -130,7 +131,7 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 							}
 							levelTarget := listSearchTarget(t, bar.Targets, "logs.level")
 							face := ansi.Cut(ansi.Strip(bar.Lines[levelTarget.Y]), levelTarget.X, levelTarget.X+levelTarget.W)
-							if !strings.Contains(strings.Join(strings.Fields(face), " "), m.tr(logLevelKeys[level])+" ▾") {
+							if !strings.Contains(strings.Join(strings.Fields(face), " "), item.Label+" ▾") {
 								t.Fatal("reserved level width clipped the selected label")
 							}
 							if len(bar.Lines) != len(baseline.Lines) {
@@ -152,7 +153,7 @@ func TestLogsDropdownKeepsChevronWhenToolbarClipsTheLabel(t *testing.T) {
 	m := redesignedLogsModel(40, 16, 1)
 	defer m.stopRuntime()
 	for _, width := range []int{1, 4, 7, 10} {
-		bar := m.logFilterBar(width)
+		bar := logBar(m, width)
 		target := listSearchTarget(t, bar.Targets, "logs.level")
 		row := ansi.Strip(bar.Lines[target.Y])
 		if target.W > width || !strings.Contains(ansi.Cut(row, target.X, target.X+target.W), "▾") {
@@ -233,7 +234,7 @@ func TestListSearchLogsTabAndShiftTabFollowTheInputTextRow(t *testing.T) {
 				m := redesignedLogsModel(size[0], size[1], 12)
 				defer m.stopRuntime()
 				m.locale = i18n.New(language)
-				m.logs.search.SetValue("event")
+				setLogQuery(&m, "event")
 				m.layout()
 				want := []string{"logs.level", "logs.search", "logs.reset-search", "logs.case", "logs.word", "logs.regex", "logs.list"}
 				if got := logToolbarTabIDs(m); !reflect.DeepEqual(got, want) {

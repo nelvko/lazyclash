@@ -121,7 +121,7 @@ func TestBusyToolbarButtonsDoNotExposeMouseTargets(t *testing.T) {
 	if hits := m.ruleFilterButtons().Targets; len(hits) != 0 {
 		t.Fatalf("busy rule buttons retained mouse targets: %+v", hits)
 	}
-	if hits := m.logsToolbar(120, 5).Targets; len(hits) != 0 {
+	if hits := m.logs.Toolbar(120, 5, m.logControls()).Targets; len(hits) != 0 {
 		t.Fatalf("busy log buttons retained mouse targets: %+v", hits)
 	}
 }

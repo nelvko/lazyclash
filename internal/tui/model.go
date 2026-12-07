@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -84,7 +86,7 @@ type Model struct {
 	connections           connectionsState
 	rules                 rulesState
 	providers             providerPanelState
-	logs                  logsState
+	logs                  logs.Model
 	ports                 portsState
 }
 
@@ -129,7 +131,7 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	m.connections = newConnectionsState(m.locale)
 	m.rules = newRulesState(m.locale)
 	m.providers = newProviderPanelState(m.locale)
-	m.logs = newLogsState(m.locale)
+	m.logs = logs.New(m.locale)
 	env := theme.ColorEnvironment(os.Environ())
 	m.colorProfile = theme.Profile(env, colorprofile.Env(env))
 	m.noColor = env.Getenv("NO_COLOR") != ""

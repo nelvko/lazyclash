@@ -3,11 +3,14 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 )
 
 func TestIdleCorePagesShowTheirOwnEmptyLists(t *testing.T) {
@@ -23,8 +26,8 @@ func TestIdleCorePagesShowTheirOwnEmptyLists(t *testing.T) {
 				m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 				m.runtime.snapshot = app.RuntimeSnapshot{State: "stopped", Service: m.snapshot.Service}
 				m.rules.received, m.rules.snapshot = true, app.RuleSnapshot{State: "stopped"}
-				m.logs = newLogsState(m.locale)
-				m.logs.reconnecting = true
+				m.logs = logs.New(m.locale)
+				m.logs.StartReconnect(nil)
 				for _, installed := range []bool{true, false} {
 					m.snapshot.Installed = installed
 					m.layout()
@@ -69,16 +72,18 @@ func TestIdleListRequiresAConfirmedCoreState(t *testing.T) {
 func TestStoppedLogsRetainHistoryAndResumeLiveState(t *testing.T) {
 	m := themeSample("overview-running")
 	m.page, m.width, m.height = "logs", 80, 24
-	m.logs = newLogsState(m.locale)
-	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained diagnostic event"}})
-	m.logs.reconnecting, m.runtime.active = true, true
+	m.logs = logs.New(m.locale)
+	m.logs.Append(controller.LogEntry{Level: "info", Message: "retained diagnostic event"})
+	m.runtime.active = true
+	m.logs.StartReconnect(nil)
 	m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 	m.layout()
 	if plain := ansi.Strip(m.screen); !strings.Contains(plain, "retained diagnostic event") || !strings.Contains(plain, m.tr("logs.ended")) {
 		t.Fatalf("stopping lost retained history or its stale-data label:\n%s", plain)
 	}
 	m.snapshot.Service.Active, m.snapshot.Service.State = true, "active"
-	m.logs.reconnecting, m.logs.live = false, true
+	m.logs.ObserveCore(true, false, true)
+	m.logs.Connected(time.Now())
 	m.layout()
 	if plain := ansi.Strip(m.screen); strings.Contains(plain, m.tr("runtime.status.stopped")) || !strings.Contains(plain, m.tr("logs.capturing")) {
 		t.Fatalf("running log stream retained the stopped state:\n%s", plain)

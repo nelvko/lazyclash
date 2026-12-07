@@ -55,7 +55,7 @@ func TestSevenPageKeysDoNotEscapeInputs(t *testing.T) {
 			case "rule-search":
 				value = m.rules.search.Value()
 			case "log-search":
-				value = m.logs.search.Value()
+				value = m.logs.Filters().Query
 			}
 			if value != "1234567?？" {
 				t.Fatalf("typed shortcuts did not edit the input: %q", value)
@@ -155,7 +155,7 @@ func TestCompactMenuCapturesPageSearchAndDismissesBeforeBodyClick(t *testing.T) 
 		m.activate("menu")
 		m.layout()
 		m, _ = update(m, key("/"))
-		if !m.sidebarOpen || m.connections.editing || m.rules.editing || m.logs.editing || !strings.HasPrefix(m.focus, "nav.") {
+		if !m.sidebarOpen || m.connections.editing || m.rules.editing || m.logs.Editing() || !strings.HasPrefix(m.focus, "nav.") {
 			t.Fatalf("%s search activated behind the compact menu", page)
 		}
 		m, _ = update(m, tea.MouseClickMsg{X: 60, Y: 5, Button: tea.MouseLeft})

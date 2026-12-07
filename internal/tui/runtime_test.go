@@ -226,10 +226,10 @@ func TestRuntimeProcessTransitionClearsMetricsAndHistoryButKeepsLogHistory(t *te
 	s.Service.PID = 42
 	s.ObservedAt = time.Now().Add(-time.Second)
 	m = acceptRuntimeFixture(m, s)
-	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained"}})
+	m.logs.Append(controller.LogEntry{Level: "info", Message: "retained"})
 	changed := app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active", PID: 43}}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 2, ObservedAt: time.Now(), Snapshot: changed})
-	if len(m.runtime.history.points) != 0 || m.runtime.snapshot.Traffic != nil || m.runtime.snapshot.Memory != nil || m.runtime.snapshot.Connections != nil || len(m.logs.entries) != 1 {
+	if len(m.runtime.history.points) != 0 || m.runtime.snapshot.Traffic != nil || m.runtime.snapshot.Memory != nil || m.runtime.snapshot.Connections != nil || m.logs.RetainedCount() != 1 {
 		t.Fatal("new core inherited old observations or erased retained logs")
 	}
 }

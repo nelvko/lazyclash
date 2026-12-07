@@ -42,7 +42,8 @@ func pageSearchInput(m *Model) *textinput.Model {
 	case "rules":
 		return &m.rules.search
 	case "logs":
-		return &m.logs.search
+		input := m.logs.Input()
+		return &input
 	}
 	panic("page has no search input")
 }
@@ -74,7 +75,9 @@ func TestSearchFieldsLeaveAltMatchingShortcutsUnbound(t *testing.T) {
 			return m.connections.caseSensitive || m.connections.wholeWord || m.connections.regex
 		}},
 		{"rules", func(m Model) bool { return m.rules.caseSensitive || m.rules.wholeWord || m.rules.regex }},
-		{"logs", func(m Model) bool { return m.logs.caseSensitive || m.logs.wholeWord || m.logs.regex }},
+		{"logs", func(m Model) bool {
+			return m.logs.Filters().CaseSensitive || m.logs.Filters().WholeWord || m.logs.Filters().Regex
+		}},
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			m, _ := searchFieldModel(t, tc.page, 80, 24)
@@ -133,7 +136,7 @@ func TestSearchFieldLogsShortWindowRetainsVisibleTargets(t *testing.T) {
 				t.Fatalf("visible search frame was clipped: %+v", field)
 			}
 			m, _ = click(m, field)
-			if !m.logs.editing || !m.logs.search.Focused() {
+			if !m.logs.Editing() || !m.logs.Input().Focused() {
 				t.Fatal("visible short-window search field did not accept a click")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
@@ -143,7 +146,7 @@ func TestSearchFieldLogsShortWindowRetainsVisibleTargets(t *testing.T) {
 			}
 			m, _ = update(m, special(tea.KeyDown))
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.logs.level != 1 {
+			if m.logs.Filters().Level != 1 {
 				t.Fatal("visible short-window filter control did not accept a click")
 			}
 			assertCanvas(t, m.screen, width, height)
@@ -208,7 +211,7 @@ func TestSearchFieldFixedControlsAlignWithFrame(t *testing.T) {
 						t.Fatalf("table sort should be below search and compact sort above: field=%+v control=%+v", field, control)
 					}
 				} else if page == "logs" {
-					if field.InputWidth != components.InputFieldTextWidth(field.W, components.SearchControlWidth(m.logSearchButtons()), true) {
+					if field.InputWidth != components.InputFieldTextWidth(field.W, components.SearchControlWidth(m.logs.MatchingButtons(m.logControls())), true) {
 						t.Fatalf("logs input width does not match its search options: %+v", field)
 					}
 					if control.Y == field.Y+1 {
@@ -227,12 +230,12 @@ func TestSearchFieldFixedControlsAlignWithFrame(t *testing.T) {
 				}
 
 				if page == "logs" {
-					m.logsScroll(-20)
+					m.applyLogs(m.logs.Scroll(-20, m.logViewport()))
 				} else {
 					m.scroll = 20
 				}
 				m.layout()
-				if page == "logs" && !m.logs.holding || page != "logs" && m.scroll == 0 {
+				if page == "logs" && !m.logs.Reading().Browsing || page != "logs" && m.scroll == 0 {
 					t.Fatal("fixture did not scroll its list")
 				}
 				if got := findTarget(t, m, controlID); got != control {
@@ -250,13 +253,13 @@ func TestSearchFieldLogOptionsKeepGeometryAcrossChoices(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := logsModel()
 		m.locale = i18n.New(language)
-		m.logs.search.SetValue("example")
+		setLogQuery(&m, "example")
 		// Include both sides of the inline/stacked boundary in either language.
 		for width := 24; width <= 85; width++ {
-			baseline := m.logFilterBar(width)
+			baseline := logBar(m, width)
 			for level := range 4 {
-				m.logs.level = level
-				bar := m.logFilterBar(width)
+				setLogLevel(&m, level)
+				bar := logBar(m, width)
 				if len(bar.Lines) != len(baseline.Lines) || len(bar.Targets) != len(baseline.Targets) {
 					t.Fatalf("%s width=%d level=%d changed toolbar layout", language, width, level)
 				}

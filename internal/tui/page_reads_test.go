@@ -180,13 +180,13 @@ func TestPageEmptyListsRecoverToSafeContentFocus(t *testing.T) {
 
 func TestPageLogsDepartureKeepsPauseQueryAndHistory(t *testing.T) {
 	m := logsModel()
-	m.logs.entries = []controller.LogEntry{{Level: "info", Message: "retained"}}
-	m.logs.search.SetValue("retained")
+	m.logs.Append(controller.LogEntry{Level: "info", Message: "retained"})
+	setLogQuery(&m, "retained")
 	m.syncRuntime()
 	primeLogRuntime(&m)
 	defer m.stopRuntime()
-	m.pauseLogs()
-	m.logs.anchor.row = 12
+	pauseLogFixture(&m)
+	before := logReadingView(m)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
 	m.browsePage("settings")
 	if m.syncRuntime() != nil || ctx.Err() != nil {
@@ -194,7 +194,7 @@ func TestPageLogsDepartureKeepsPauseQueryAndHistory(t *testing.T) {
 	}
 	acceptLogFixture(&m, generation, controller.LogEntry{Message: "received while away"})
 	m.browsePage("logs")
-	if m.syncRuntime() != nil || !m.logs.paused || m.logs.anchor.row != 12 || m.logs.search.Value() != "retained" || len(m.logs.entries) != 2 || len(m.logs.frozen) != 1 {
+	if m.syncRuntime() != nil || !m.logs.Paused() || logReadingView(m) != before || m.logs.Filters().Query != "retained" || m.logs.RetainedCount() != 2 || m.logs.FrozenCount() != 1 {
 		t.Fatal("returning to logs replaced the session, resumed display or lost history")
 	}
 }

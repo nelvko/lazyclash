@@ -155,7 +155,7 @@ func TestInitialSnapshotFailureIsNotAnEmptyOrLoadingLivePage(t *testing.T) {
 				t.Fatalf("%s %s hid an initial read failure:\n%s", language, page, ansi.Strip(m.screen))
 			}
 			if page == "logs" {
-				status, _ := m.logsStatus()
+				status, _ := m.logs.Status(m.logViewport())
 				if status != "" || m.pageHeader().summary != "" || hasAction(m.targets, "logs.retry") || strings.Count(ansi.Strip(m.screen), m.tr("empty.read_failed")) != 1 {
 					t.Fatal("initial log read failure advertised an active or connecting stream")
 				}

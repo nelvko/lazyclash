@@ -21,7 +21,7 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 			m.profilesUI.deleteReplacement = result.Action
 		}
 		return nil
-	case m.logs.levelMenu:
+	case m.ownsLogMenu():
 		return m.logsLevelMenuResult(result)
 	case m.menu.Anchor().ID == "setup.version" || m.menu.Anchor().ID == "setup.method":
 		if result.Closed {
@@ -68,7 +68,7 @@ func (m *Model) reconcileMenu() {
 		if m.menu.IsOpen() {
 			m.profileReplacementDropdown().Sync(&m.menu)
 		}
-	case m.logs.levelMenu:
+	case m.ownsLogMenu():
 		m.reconcileLogsLevelMenu()
 	case m.menu.DropdownOpen("setup.version") || m.menu.DropdownOpen("setup.method"):
 		if !m.wizard.inline || m.wizard.step != stepVersion || !m.pageSelectionMenuAvailable("overview") {
@@ -100,7 +100,7 @@ func (m *Model) dismissMenu() {
 		m.menu.Dismiss()
 		return
 	}
-	if m.logs.levelMenu {
+	if m.ownsLogMenu() {
 		m.applyMenuResult(components.MenuResult{Closed: true})
 		return
 	}

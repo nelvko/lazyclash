@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 )
 
 func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
@@ -35,7 +36,7 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 			rule := controller.Rule{Index: 0, Type: "Domain", Payload: "Active", Proxy: "Ready", Size: 0}
 			rules.rules.snapshot.Rules, rules.rules.expanded, rules.rules.selected = []controller.Rule{rule}, ruleIdentity(rule), ruleIdentity(rule)
 			logs := logsModel()
-			logs.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "Active Ready Rule"}})
+			logs.logs.Append(controller.LogEntry{Level: "info", Message: "Active Ready Rule"})
 			for _, item := range []struct {
 				model        Model
 				title, value string
@@ -52,7 +53,7 @@ func TestDataPagesLocalizeControlsAndKeepObservedValues(t *testing.T) {
 					width := dashboardBodyWidth(dashboardOptions{Width: m.width, Height: m.height, Page: m.page})
 					body, _ := m.pageBody(width)
 					if m.page == "logs" {
-						bar := m.logsToolbar(width, m.filterToolbarRows(width))
+						bar := m.logs.Toolbar(width, m.filterToolbarRows(width), m.logControls())
 						body = strings.Join(bar.Lines, "\n") + "\n" + body
 					}
 					if m.page == "connections" {
@@ -78,23 +79,24 @@ func TestLogRecoveryStatusLocalizesWithoutChangingCoreMessages(t *testing.T) {
 	m.snapshot.Service.State = "active"
 	m.width, m.height = 120, 45
 	raw := "Connection restored; original core message"
-	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: raw}})
+	m.logs.Append(controller.LogEntry{Level: "info", Message: raw})
 	m.runtime.active = true
-	m.logs.recoveryUntil = time.Now().Add(logRecoveryDuration)
+	m.logs.StartReconnect(nil)
+	m.logs.Connected(time.Now())
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		m.locale = i18n.New(language)
 		body, _ := m.logsBody(112)
 		if got := ansi.Strip(body); !strings.Contains(got, m.tr("logs.recovered")) || strings.Count(got, raw) != 1 {
 			t.Fatalf("recovery notice or original core message changed:\n%s", got)
 		}
-		m.logs.search.SetValue("nonexistent")
+		setLogQuery(&m, "nonexistent")
 		body, _ = m.logsBody(112)
-		if got := ansi.Strip(body); !strings.Contains(got, m.tr("logs.recovered")) || strings.Contains(got, raw) || m.logs.documentAtWidth(112).matched != 0 {
+		if got := ansi.Strip(body); !strings.Contains(got, m.tr("logs.recovered")) || strings.Contains(got, raw) || !strings.HasPrefix(m.logs.Count(m.locale), "0") {
 			t.Fatal("recovery status entered the filtered log list or changed its count")
 		}
-		m.logs.search.Reset()
+		setLogQuery(&m, "")
 	}
-	if len(m.logs.entries) != 1 || m.logs.entries[0].Message != raw {
+	if m.logs.RetainedCount() != 1 || m.logs.Entries()[0].Message != raw {
 		t.Fatal("recovery or language changes inserted a synthetic log entry")
 	}
 }
@@ -110,7 +112,12 @@ func TestProfileUpdateFormattingAndInputsUseSelectedLanguage(t *testing.T) {
 	if got := newProfilesState(i18n.New(i18n.Chinese)).url.Placeholder; got != "订阅链接或本地文件路径" {
 		t.Fatalf("unexpected subscription placeholder: %s", got)
 	}
-	if got := newLogsState(i18n.New(i18n.Chinese)).search.Placeholder; got != "搜索日志" {
+	if got := localizedLogInput(i18n.New(i18n.Chinese)); got != "搜索日志" {
 		t.Fatalf("unexpected log placeholder: %s", got)
 	}
+}
+
+func localizedLogInput(locale i18n.Localizer) string {
+	model := logs.New(locale)
+	return model.Input().Placeholder
 }

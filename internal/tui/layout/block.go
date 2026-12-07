@@ -10,7 +10,7 @@ import (
 type Region struct {
 	ID         string
 	X, Y, W, H int
-	Tooltip    Tooltip
+	Tooltip    Tooltip `json:"-"`
 	// Nonzero only for a complete shared input frame. The editor starts two
 	// cells from its left edge and one row below its top edge.
 	InputWidth int

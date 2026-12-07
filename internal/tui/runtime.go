@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
@@ -76,7 +77,7 @@ func (m *Model) stopRuntime() {
 		task.finish()
 	}
 	m.runtime.active, m.runtime.pending = false, false
-	m.logs.stopFeed()
+	m.logs.StopFeed()
 }
 
 func (m *Model) syncRuntime() tea.Cmd {
@@ -175,7 +176,7 @@ func (m *Model) acceptRuntimeEnded(msg runtimeEndedMsg) tea.Cmd {
 	m.runtime.chartScale.lowSince = time.Time{}
 	m.observeConnections(now)
 	m.snapshot.APIError, m.snapshot.APIDiagnostic = err.Error(), err
-	m.logs.startReconnect(err)
+	m.logs.StartReconnect(err)
 	m.runtime.retryAt = now.Add(time.Second)
 	id := m.runtime.generation
 	return tea.Tick(time.Until(m.runtime.retryAt), func(time.Time) tea.Msg { return runtimeRetryMsg{generation: id} })
@@ -215,7 +216,7 @@ func (m *Model) acceptRuntime(msg runtimeResultMsg) tea.Cmd {
 		return nil
 	}
 	var refresh tea.Cmd
-	previousRecovery := m.logs.recoveryUntil
+	previousRecovery := m.logs.Feed().RecoveryUntil
 	for _, event := range msg.events {
 		if m.acceptRuntimeEvent(event) {
 			m.runtime.refreshNeeded = true
@@ -225,7 +226,7 @@ func (m *Model) acceptRuntime(msg runtimeResultMsg) tea.Cmd {
 			refresh = m.refreshCoreStatus()
 		}
 	}
-	return tea.Batch(waitRuntime(m.runtime.ctx, m.runtime.generation, m.runtime.updates), refresh, m.logs.recoveryExpiry(previousRecovery))
+	return tea.Batch(waitRuntime(m.runtime.ctx, m.runtime.generation, m.runtime.updates), refresh, m.logs.RecoveryExpiry(previousRecovery))
 }
 
 // Returns true only for a service transition that needs a full settings/profile
@@ -252,7 +253,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 	// reconnection must not advance the connections clock for an old snapshot.
 	if event.Connected {
 		if event.Source == app.RuntimeLogs {
-			m.logs.connected(now)
+			m.logs.Connected(now)
 		}
 		return false
 	}
@@ -328,7 +329,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		if current.State == "uninstalled" {
 			m.snapshot.Installed, m.snapshot.ConfigReady, m.snapshot.Service.Active = false, false, false
 		}
-		m.logs.observeCoreStatus(changed, idle, current.State == "ready")
+		m.logs.ObserveCore(changed, idle, current.State == "ready")
 		if idle {
 			m.snapshot.Groups, m.snapshot.Proxies, m.snapshot.ProxyMembers = nil, nil, nil
 		}
@@ -392,7 +393,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		s.ObservedAt = at
 		m.observeConnections(at)
 	case app.RuntimeLogs:
-		m.logs.observeFeed(event.Log, event.Err, now)
+		m.logs.Observe(event.Log, event.Err, now)
 	}
 	return false
 }

@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -45,7 +46,7 @@ func TestLogFailureDoesNotInferStoppedServiceOrStartAnotherStatusWatcher(t *test
 	m.runtime.snapshot.Traffic = &controller.Traffic{Up: 12, Down: 34}
 	generation := m.runtime.generation
 	transition := m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeLogs, Instance: 1, ObservedAt: time.Now(), Err: errors.New("log stream interrupted")})
-	if transition || m.statusCancel != nil || m.busy || !m.logs.reconnecting || !m.runtime.active || !m.snapshot.Service.Active || m.runtime.snapshot.Traffic.Down != 34 {
+	if transition || m.statusCancel != nil || m.busy || !m.logs.Feed().Reconnecting || !m.runtime.active || !m.snapshot.Service.Active || m.runtime.snapshot.Traffic.Down != 34 {
 		t.Fatal("a source failure invented a stopped process or duplicated the central status watcher")
 	}
 	if m.syncRuntime() != nil || m.runtime.generation != generation {
@@ -69,9 +70,9 @@ func TestBufferedLogEventsCannotInventOrReplaceSystemdState(t *testing.T) {
 	if !m.snapshot.Service.Active || m.snapshot.Service.State != "active" || m.snapshot.Service.PID != 4243 {
 		t.Fatal("confirmed central state kept the old Stopped process")
 	}
-	before := len(m.logs.entries)
+	before := m.logs.RetainedCount()
 	m.acceptRuntimeEvent(logSessionEvent("Old process buffered event"))
-	if len(m.logs.entries) != before || m.snapshot.Service.PID != 4243 {
+	if m.logs.RetainedCount() != before || m.snapshot.Service.PID != 4243 {
 		t.Fatal("old-instance log event entered the new process or changed systemd state")
 	}
 }
@@ -83,7 +84,7 @@ func TestQuietSharedStatusUpdatesTheHeaderWithoutWaitingForLogEvents(t *testing.
 	generation := m.runtime.generation
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 1, ObservedAt: time.Now(), Snapshot: app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active", PID: 4242}}})
 	m.layout()
-	if !m.snapshot.Service.Active || !m.runtime.active || m.runtime.generation != generation || len(m.logs.entries) != 0 {
+	if !m.snapshot.Service.Active || !m.runtime.active || m.runtime.generation != generation || m.logs.RetainedCount() != 0 {
 		t.Fatal("quiet central status needed log data, replaced the session, or invented a record")
 	}
 }

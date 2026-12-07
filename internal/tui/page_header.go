@@ -101,16 +101,16 @@ func (m *Model) pageHeader() pageHeader {
 		h.actions = []headerAction{{"rules.providers", tr("providers.title.rules"), "≡", m.canOpenProviders(providerRules)}}
 	case "logs":
 		follow, compact := tr("logs.pause_display"), "Ⅱ"
-		if m.logs.paused {
+		if m.logs.Paused() {
 			follow, compact = tr("logs.resume_display"), "▶"
 		}
-		h.actions = []headerAction{{"logs.clear", tr("logs.clear"), "×", m.logs.canClear()}, {"logs.follow", follow, compact, m.canToggleLogPause()}}
+		h.actions = []headerAction{{"logs.clear", tr("logs.clear"), "×", m.logs.CanClear()}, {"logs.follow", follow, compact, m.logs.CanPause(m.logStreamAvailable())}}
 		if !m.coreListIdle() {
 			if id, label := m.corePageAction(); id != "" {
 				h.actions = append(h.actions, headerAction{id, label, "▶", true})
 			}
 		}
-		if m.logs.paused && len(m.logs.frozen) > 0 {
+		if m.logs.Paused() && m.logs.FrozenCount() > 0 {
 			h.summary = tr("header.paused")
 		}
 	}

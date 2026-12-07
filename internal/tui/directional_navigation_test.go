@@ -112,8 +112,8 @@ func TestDirectionalNavigationContentBackPreservesPageState(t *testing.T) {
 		{"logs", func(*testing.T) Model {
 			m := logsModel()
 			m.width, m.height = 120, 32
-			m.logs.paused, m.logs.anchor.row = true, 4
-			m.logs.search.SetValue("retained")
+			pauseLogFixture(&m)
+			setLogQuery(&m, "retained")
 			return m
 		}},
 	}
@@ -135,7 +135,7 @@ func TestDirectionalNavigationContentBackPreservesPageState(t *testing.T) {
 				}
 				if fixture.name == "connections" && m.connections.search.Value() != "example" ||
 					fixture.name == "rules" && m.rules.search.Value() != "example" ||
-					fixture.name == "logs" && (m.logs.search.Value() != "retained" || !m.logs.paused || m.logs.anchor.row != 4) {
+					fixture.name == "logs" && (m.logs.Filters().Query != "retained" || !m.logs.Paused()) {
 					t.Fatal("directional navigation reset page-specific state")
 				}
 			})
@@ -218,7 +218,7 @@ func TestDirectionalNavigationInputsOwnCursorAndPrintableKeys(t *testing.T) {
 			m.width, m.height = 120, 32
 			m.logsActivate("logs.search")
 			return m
-		}, func(m *Model) *textinput.Model { return &m.logs.search }},
+		}, func(m *Model) *textinput.Model { input := m.logs.Input(); return &input }},
 		{"generic form", func(*testing.T) Model { m := profileNavigationModel(120, 32); m.openForm(); return m }, func(m *Model) *textinput.Model { return &m.input }},
 		{"profile create", func(*testing.T) Model { m := profileNavigationModel(120, 32); m.openProfileCreate(); return m }, func(m *Model) *textinput.Model { return m.profileCreateActive() }},
 		{"wizard local", func(*testing.T) Model { m := pageNavigationModel(); m.openWizard(true); return m }, func(m *Model) *textinput.Model { return &m.wizard.local }},
@@ -228,8 +228,12 @@ func TestDirectionalNavigationInputsOwnCursorAndPrintableKeys(t *testing.T) {
 		t.Run(fixture.name, func(t *testing.T) {
 			m := fixture.setup(t)
 			directionCleanup(t, &m)
-			fixture.input(&m).SetValue("ab")
-			fixture.input(&m).CursorEnd()
+			if fixture.name == "log search" {
+				m, _ = update(m, tea.PasteMsg{Content: "ab"})
+			} else {
+				fixture.input(&m).SetValue("ab")
+				fixture.input(&m).CursorEnd()
+			}
 			m.layout()
 			page, focus, form := m.page, m.focus, m.form
 			m, _ = update(m, directionKey("left"))

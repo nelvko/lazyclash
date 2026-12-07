@@ -100,11 +100,8 @@ func (m *Model) forwardPageSearch(msg tea.Msg, pasted bool) tea.Cmd {
 		if pasted {
 			m.reconcileRules()
 		}
-	case m.logs.editing:
-		m.logs.search, cmd = m.logs.search.Update(msg)
-		if pasted {
-			m.resetLogsView()
-		}
+	case m.logs.Editing():
+		cmd = m.applyLogs(m.logs.UpdateInput(msg, m.focus))
 	}
 	return cmd
 }

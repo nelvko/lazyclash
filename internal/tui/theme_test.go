@@ -88,12 +88,12 @@ func themeSample(name string) Model {
 	case "logs":
 		m.snapshot = app.Snapshot{Installed: true, ConfigReady: true, Version: "v1.19.33", Service: service.Status{Active: true, State: "active"}}
 		m.page, m.focus = "logs", "logs.follow"
-		m.logs.entries = []controller.LogEntry{
-			{Level: "info", Message: "[TCP] example.invalid:443 uses PROXY[Example node]"},
-			{Level: "warning", Message: "Download unavailable: [URL redacted]"},
-			{Level: "error", Message: "[DNS] upstream lookup failed"},
-		}
-		m.pauseLogs()
+		m.logs.Append(
+			controller.LogEntry{Level: "info", Message: "[TCP] example.invalid:443 uses PROXY[Example node]"},
+			controller.LogEntry{Level: "warning", Message: "Download unavailable: [URL redacted]"},
+			controller.LogEntry{Level: "error", Message: "[DNS] upstream lookup failed"},
+		)
+		pauseLogFixture(&m)
 	default:
 		m.openManagementWizard(false)
 		switch name {

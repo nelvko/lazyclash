@@ -126,12 +126,14 @@ func TestSearchControlsKeepLogCountsWhileEditingOrInspectingOptions(t *testing.T
 				m := redesignedLogsModel(160, 45, 12)
 				defer m.stopRuntime()
 				m.locale = i18n.New(language)
-				m.logs.search.SetValue("event-001")
+				setLogQuery(&m, "event-001")
 				for _, editing := range []bool{false, true} {
-					m.logs.editing = editing
+					if editing {
+						m.logsActivate("logs.search")
+					}
 					for _, id := range []string{"logs.search", "logs.case", "logs.word", "logs.regex", "logs.level", "logs.reset-search"} {
 						m.focus, m.hover = id, id
-						bar := m.logsToolbar(width, m.filterToolbarRows(width))
+						bar := m.logs.Toolbar(width, m.filterToolbarRows(width), m.logControls())
 						plain := ansi.Strip(strings.Join(bar.Lines, "\n"))
 						if !strings.Contains(plain, m.tr("logs.filtered_count", 1, 12)) {
 							t.Fatalf("editing=%t or hint %s hid retained-log counts:\n%s", editing, id, plain)
@@ -149,19 +151,20 @@ func TestSearchControlsLogClearReturnsToInputWithoutChangingCollection(t *testin
 			m := redesignedLogsModel(120, 32, 12)
 			defer m.stopRuntime()
 			if paused {
-				m.pauseLogs()
+				pauseLogFixture(&m)
 			}
-			m.logs.search.SetValue("no matching event")
-			m.logs.level, m.logs.singleLine = 2, true
-			m.logs.search.Blur()
-			m.logs.editing, m.focus = false, "logs.reset-search"
+			setLogQuery(&m, "no matching event")
+			setLogLevel(&m, 2)
+			logKey(&m, key("v"))
+			m.logs.Blur()
+			m.focus = "logs.reset-search"
 			ctx, generation := m.runtime.ctx, m.runtime.generation
-			retained, frozen := len(m.logs.entries), len(m.logs.frozen)
+			retained, frozen := m.logs.RetainedCount(), m.logs.FrozenCount()
 			m.logsActivate("logs.reset-search")
-			if m.logs.search.Value() != "" || !m.logs.editing || !m.logs.search.Focused() || m.focus != "logs.search" {
+			if m.logs.Filters().Query != "" || !m.logs.Editing() || !m.logs.Input().Focused() || m.focus != "logs.search" {
 				t.Fatal("clearing search did not return to an editable empty input")
 			}
-			if !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.logs.paused != paused || len(m.logs.entries) != retained || len(m.logs.frozen) != frozen || m.logs.level != 2 || !m.logs.singleLine {
+			if !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.logs.Paused() != paused || m.logs.RetainedCount() != retained || m.logs.FrozenCount() != frozen || m.logs.Filters().Level != 2 || !m.logs.Reading().SingleLine {
 				t.Fatal("clearing search changed collection, pause, entries or other display settings")
 			}
 		})

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/service"
 )
@@ -17,12 +18,12 @@ func TestBusyLogsEndResumesDisplayWithoutReplacingTheSession(t *testing.T) {
 	m.syncRuntime()
 	primeLogRuntime(&m)
 	defer m.stopRuntime()
-	m.pauseLogs()
+	pauseLogFixture(&m)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
 	m.newJob("action")
 	defer m.cancel()
 	m, _ = update(m, special(tea.KeyEnd))
-	if !m.busy || m.logs.paused || !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.statusCancel != nil {
+	if !m.busy || m.logs.Paused() || !m.runtime.active || ctx.Err() != nil || m.runtime.generation != generation || m.statusCancel != nil {
 		t.Fatal("busy End replaced the session or failed to resume display independently")
 	}
 	m, _ = update(m, resultMsg{id: m.id, snapshot: b.snapshot, hasSnapshot: true})
@@ -46,11 +47,11 @@ func TestBusyLogResultsKeepCollectionWithoutRacingTheForegroundSnapshot(t *testi
 	defer m.cancel()
 	generation := m.runtime.generation
 	m, _ = update(m, runtimeResultMsg{generation: generation, events: []app.RuntimeEvent{{Source: app.RuntimeLogs, Instance: m.runtime.instance, ObservedAt: time.Now(), Err: errors.New("fixture connection interrupted")}}})
-	if !m.runtime.active || !m.logs.reconnecting || m.statusCancel != nil {
+	if !m.runtime.active || !m.logs.Feed().Reconnecting || m.statusCancel != nil {
 		t.Fatal("a background disconnect started a snapshot read during a foreground operation")
 	}
 	m, _ = update(m, runtimeResultMsg{generation: generation, events: []app.RuntimeEvent{logSessionEvent("collecting during the operation")}})
-	if len(m.logs.entries) != 1 || !m.runtime.active || m.statusCancel != nil || !m.busy {
+	if m.logs.RetainedCount() != 1 || !m.runtime.active || m.statusCancel != nil || !m.busy {
 		t.Fatal("a background event interrupted capture or raced the foreground snapshot")
 	}
 }

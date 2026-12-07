@@ -44,9 +44,9 @@ func TestFirstInstallPageHintsFollowAvailableActions(t *testing.T) {
 
 func TestLogWrapHintFollowsVisibleEntries(t *testing.T) {
 	m := logsModel()
-	m.logs.appendEntries([]controller.LogEntry{{Message: "visible entry"}})
+	m.logs.Append(controller.LogEntry{Message: "visible entry"})
 	for _, query := range []string{"", "missing", "entry"} {
-		m.logs.search.SetValue(query)
+		setLogQuery(&m, query)
 		want := strings.Contains("visible entry", query)
 		hint := m.contextHelp()
 		if hintHasKey(hint, "v") != want || hintHasKey(hint, "↑↓") != want {

@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+
 	bubbleskey "charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 )
@@ -90,8 +92,8 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	if m.page == "rules" && m.rules.editing {
 		return m.ruleSearchKey(v), false
 	}
-	if m.page == "logs" && m.logs.editing {
-		return m.logsSearchKey(v), false
+	if m.page == "logs" && m.logs.Editing() {
+		return m.applyLogs(m.logs.SearchKey(v, m.focus)), false
 	}
 	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) {
 		_, cmd = m.connectionKey(v)
@@ -322,7 +324,9 @@ func (m *Model) listKey(v tea.KeyPressMsg, key string) (bool, tea.Cmd) {
 		handled, cmd = m.ruleKey(v)
 	case "logs":
 		if !m.busy || key != "esc" {
-			handled, cmd = m.logsKey(v)
+			var result logs.Result
+			handled, result = m.logs.Key(v, m.logViewport())
+			cmd = m.applyLogs(result)
 		}
 	}
 	return handled || m.profileGridKey(v) || m.bodyListKey(v), cmd

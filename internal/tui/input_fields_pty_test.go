@@ -173,7 +173,8 @@ func (m *inputFieldsPTY) input() *textinput.Model {
 	case "search-rules":
 		return &m.model.rules.search
 	case "search-logs":
-		return &m.model.logs.search
+		input := m.model.logs.Input()
+		return &input
 	case "search-providers":
 		return &m.model.providers.search
 	case "profile-url":

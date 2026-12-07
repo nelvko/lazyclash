@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -24,7 +25,7 @@ func TestRuntimeUnexpectedSessionEndInvalidatesMetricsAndRetriesWithoutSpinning(
 			sample := liveRuntime()
 			sample.ObservedAt = time.Now().Add(-time.Second)
 			m = acceptRuntimeFixture(m, sample)
-			m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained"}})
+			m.logs.Append(controller.LogEntry{Level: "info", Message: "retained"})
 			ended, ok := commands[0]().(runtimeEndedMsg)
 			if !ok {
 				t.Fatal("outer backend return did not produce a session-ended message")
@@ -34,7 +35,7 @@ func TestRuntimeUnexpectedSessionEndInvalidatesMetricsAndRetriesWithoutSpinning(
 				t.Fatal("ended session retained live metrics or failed to schedule recovery")
 			}
 			points := m.runtime.history.points
-			if len(points) != 2 || points[1].Valid || len(m.logs.entries) != 1 || !m.logs.reconnecting || m.logs.err == nil {
+			if len(points) != 2 || points[1].Valid || m.logs.RetainedCount() != 1 || !m.logs.Feed().Reconnecting || m.logs.Feed().Error == nil {
 				t.Fatal("ended session fabricated zero, erased history, or lost its log diagnostic")
 			}
 			for range 8 {

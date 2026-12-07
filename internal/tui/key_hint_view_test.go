@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -106,7 +107,7 @@ func TestEditingHintExplainsHowToToggleHints(t *testing.T) {
 			case "rules":
 				m.focus, m.rules.editing = "rules.search", true
 			case "logs":
-				m.focus, m.logs.editing = "logs.search", true
+				m.logsActivate("logs.search")
 			}
 			m.layout()
 			footer := strings.TrimSpace(ansi.Strip(strings.Split(m.screen, "\n")[23]))

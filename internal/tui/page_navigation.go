@@ -152,7 +152,7 @@ func (m *Model) fixedContentTargets() []layout.Region {
 		b = m.connectionsToolbar(g.width, o.BodyTopRows)
 	}
 	if m.page == "logs" {
-		b = m.logsToolbar(g.width, o.BodyTopRows)
+		b = m.logs.Toolbar(g.width, o.BodyTopRows, m.logControls())
 	}
 	for i := range b.Targets {
 		b.Targets[i].X += g.x
@@ -792,6 +792,5 @@ func (m *Model) blurPageEditors() {
 	m.proxies.search.Blur()
 	m.rules.editing = false
 	m.rules.search.Blur()
-	m.logs.editing = false
-	m.logs.search.Blur()
+	m.logs.Blur()
 }

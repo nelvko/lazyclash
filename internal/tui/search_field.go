@@ -52,7 +52,7 @@ func (m *Model) searchControlOptions(id string) components.ButtonOptions {
 
 func (m *Model) filterToolbarRows(width int) int {
 	if m.page == "logs" {
-		return m.logFilterRows(width)
+		return m.logs.ToolbarRows(width, m.logControls())
 	}
 	return m.ruleSearchToolbar().Rows(width)
 }

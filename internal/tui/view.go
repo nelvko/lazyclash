@@ -89,7 +89,7 @@ func (m *Model) populatePageBody(o *dashboardOptions) {
 		return
 	}
 	if m.page == "logs" && o.BodyTopRows > 0 {
-		o.BodyTop = m.logsToolbar(g.width, o.BodyTopRows)
+		o.BodyTop = m.logs.Toolbar(g.width, o.BodyTopRows, m.logControls())
 	}
 	if m.page == "rules" {
 		if o.BodyTopRows > 0 {
@@ -169,7 +169,7 @@ func (m *Model) renderLayout() {
 	components.ResizeInput(&m.connections.search, m.connectionSearchWidth(g.width))
 	components.ResizeInput(&m.proxies.search, components.SearchInputWidth(g.width))
 	components.ResizeInput(&m.rules.search, m.ruleSearchWidth(g.width))
-	components.ResizeInput(&m.logs.search, m.logSearchWidth(g.width))
+	m.logs.ResizeInput(g.width, m.logControls())
 	m.populatePageBody(&o)
 	if m.page == "connections" && o.BodyTopRows > 0 {
 		o.BodyTop = m.connectionsToolbar(g.width, o.BodyTopRows)

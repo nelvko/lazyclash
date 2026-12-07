@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 )
 
 func emptyStreamModel(t *testing.T, language, page string) Model {
@@ -18,8 +20,9 @@ func emptyStreamModel(t *testing.T, language, page string) Model {
 	m := runtimeModel(t, &fakeBackend{})
 	m.locale, m.page = i18n.New(language), page
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
-	m.logs = newLogsState(m.locale)
-	m.runtime.active, m.logs.live = true, true
+	m.logs = logs.New(m.locale)
+	m.runtime.active = true
+	m.logs.Connected(time.Now())
 	return m
 }
 
@@ -110,31 +113,31 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 			prepare             func(*Model)
 		}{
 			{"empty", "logs.waiting", "", func(*Model) {}},
-			{"filtered-empty", "logs.waiting", "", func(m *Model) { m.logs.level = 2 }},
+			{"filtered-empty", "logs.waiting", "", func(m *Model) { setLogLevel(m, 2) }},
 			{"filter", "logs.no_matches", "logs.reset-filters", func(m *Model) {
-				m.logs.level = 2
-				m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained entry"}})
+				setLogLevel(m, 2)
+				m.logs.Append(controller.LogEntry{Level: "info", Message: "retained entry"})
 			}},
-			{"reconnecting", "logs.reconnecting", "", func(m *Model) { m.logs.startReconnect(nil) }},
+			{"reconnecting", "logs.reconnecting", "", func(m *Model) { m.logs.StartReconnect(nil) }},
 			{"stopped", "logs.core_idle", "", func(m *Model) {
 				m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
-				m.logs.err, m.logs.reconnecting = errors.New("old stream failure"), true
-				m.logs.search.SetValue("missing")
+				m.logs.StartReconnect(errors.New("old stream failure"))
+				setLogQuery(m, "missing")
 			}},
 			{"read-failure", "logs.reconnecting", "", func(m *Model) {
-				m.logs.err, m.logs.reconnecting = errors.New("log source unavailable"), true
-				m.logs.search.SetValue("missing")
+				m.logs.StartReconnect(errors.New("log source unavailable"))
+				setLogQuery(m, "missing")
 			}},
-			{"opening", "logs.opening", "", func(m *Model) { m.logs.live = false }},
+			{"opening", "logs.opening", "", func(m *Model) { m.logs.StopFeed() }},
 			{"paused-empty", "logs.display_paused", "", func(m *Model) {
-				m.pauseLogs()
-				m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "arrived while paused"}})
+				pauseLogFixture(m)
+				m.logs.Append(controller.LogEntry{Level: "info", Message: "arrived while paused"})
 			}},
 		} {
 			t.Run(language+"/"+test.name, func(t *testing.T) {
 				m := emptyStreamModel(t, language, "logs")
 				test.prepare(&m)
-				state := m.logsEmptyState()
+				state := m.logs.EmptyState(m.logViewport())
 				if state.Title != m.tr(test.title) || state.ActionID != test.action {
 					t.Fatalf("wrong state: %+v", state)
 				}
@@ -142,7 +145,7 @@ func TestLogsEmptyStatesKeepFailureAndPauseMeaning(t *testing.T) {
 					m.width, m.height = size[0], size[1]
 					body, targets := m.logsBody(dashboardBodyWidth(m.dashboardOptions()))
 					footerRows := 0
-					if status, _ := m.logsStatus(); status != "" || m.logs.canJumpToLatest() {
+					if status, _ := m.logs.Status(m.logViewport()); status != "" || (m.logs.Paused() || m.logs.Reading().Browsing) {
 						footerRows = 1
 					}
 					assertStreamEmptyCentered(t, body, dashboardBodyWidth(m.dashboardOptions()), footerRows)
@@ -165,21 +168,22 @@ func TestLogsZeroRecordsKeepFiltersAndShowStreamStateOnce(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := emptyStreamModel(t, language, "logs")
 		m.width, m.height = 100, 28
-		m.logs.search.SetValue("retained filter")
-		m.logs.level = 2
+		setLogQuery(&m, "retained filter")
+		setLogLevel(&m, 2)
 		for _, state := range []string{"logs.core_idle", "logs.opening", "logs.reconnecting", "logs.waiting"} {
 			m.snapshot.Installed = state != "logs.core_idle"
-			m.logs.live, m.logs.reconnecting = state == "logs.waiting", state == "logs.reconnecting"
-			m.logs.err = nil
-			if m.logs.reconnecting {
-				m.logs.err = errors.New("stream interrupted")
+			m.logs.ObserveCore(true, false, true)
+			if state == "logs.reconnecting" {
+				m.logs.StartReconnect(errors.New("stream interrupted"))
+			} else if state == "logs.waiting" {
+				m.logs.Connected(time.Now())
 			}
 			m.layout()
 			screen := ansi.Strip(m.screen)
-			if strings.Count(screen, m.tr(state)) != 1 || m.logs.reconnecting && strings.Count(screen, "stream interrupted") != 1 {
+			if strings.Count(screen, m.tr(state)) != 1 || m.logs.Feed().Reconnecting && strings.Count(screen, "stream interrupted") != 1 {
 				t.Fatalf("%s: incorrect empty stream state or diagnostic:\n%s", state, screen)
 			}
-			if m.logCount() != "0" || hasAction(m.focusTargets(), "logs.reset-filters") || m.logs.search.Value() != "retained filter" || m.logs.level != 2 {
+			if m.logs.Count(m.locale) != "0" || hasAction(m.focusTargets(), "logs.reset-filters") || m.logs.Filters().Query != "retained filter" || m.logs.Filters().Level != 2 {
 				t.Fatalf("%s: empty stream lost filters, offered a reset or counted false matches", state)
 			}
 		}
@@ -254,15 +258,15 @@ func assertStreamEmptyCentered(t *testing.T, body string, width, suffix int) {
 
 func TestEmptyStreamRecoveryControlsPerformTheirAdvertisedActions(t *testing.T) {
 	m := emptyStreamModel(t, i18n.English, "logs")
-	m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "retained"}})
-	m.logs.search.SetValue("missing")
-	m.logs.level = 3
+	m.logs.Append(controller.LogEntry{Level: "info", Message: "retained"})
+	setLogQuery(&m, "missing")
+	setLogLevel(&m, 3)
 	m.logsActivate("logs.reset-filters")
-	if m.logs.search.Value() != "" || m.logs.level != 0 || m.focus != "logs.list" || len(m.logs.documentAtWidth(80).lines) == 0 {
+	if m.logs.Filters().Query != "" || m.logs.Filters().Level != 0 || m.focus != "logs.list" || !strings.Contains(logReadingView(m), "first event") {
 		t.Fatal("clear filters did not restore retained log entries")
 	}
 	m.focus = "logs.reset-filters"
-	if !strings.HasPrefix(m.logsContextHelp(), m.tr("empty.clear_filters_hint")) {
+	if !strings.HasPrefix(m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable()), m.tr("empty.clear_filters_hint")) {
 		t.Fatal("clear filters advertised a different action")
 	}
 	m = emptyStreamModel(t, i18n.English, "connections")
@@ -298,10 +302,10 @@ func TestEmptyStreamControlsRemainUniqueAndResetScrollWhenDataReturns(t *testing
 					m.width, m.height = size[0], size[1]
 					switch condition {
 					case "filter":
-						m.logs.search.SetValue("missing")
+						setLogQuery(&m, "missing")
 						m.connections.search.SetValue("missing")
 					case "failure":
-						m.logs.err = errors.New("log source unavailable")
+						m.logs.StartReconnect(errors.New("log source unavailable"))
 						m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "connection source unavailable"
 					case "service-unavailable":
 						m.snapshot.ServiceError = "service state unreadable"
@@ -311,7 +315,7 @@ func TestEmptyStreamControlsRemainUniqueAndResetScrollWhenDataReturns(t *testing
 					case "stopped":
 						m.snapshot.Service.State, m.snapshot.Service.Active = "inactive", false
 					case "paused":
-						m.pauseLogs()
+						pauseLogFixture(&m)
 					}
 					m.layout()
 					seen := map[string]bool{}
@@ -330,7 +334,7 @@ func TestEmptyStreamControlsRemainUniqueAndResetScrollWhenDataReturns(t *testing
 		if m.scroll != 0 {
 			t.Fatal("empty viewport retained an old list scroll offset")
 		}
-		m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "new log record"}})
+		m.logs.Append(controller.LogEntry{Level: "info", Message: "new log record"})
 		m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("new", "new.example.invalid", 0)}
 		m.reconcileConnections()
 		m.layout()

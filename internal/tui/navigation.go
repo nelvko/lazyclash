@@ -320,8 +320,8 @@ func (m *Model) contextHelp() string {
 		return m.proxiesContextHelp()
 	case m.page == "rules" && m.rules.editing:
 		return m.rulesContextHelp()
-	case m.page == "logs" && m.logs.editing:
-		return m.logsContextHelp()
+	case m.page == "logs" && m.logs.Editing():
+		return m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable())
 	}
 	if m.sidebarOpen {
 		return m.tr("navigation.drawer")
@@ -370,7 +370,7 @@ func (m *Model) contextHelp() string {
 	case "rules":
 		return m.rulesContextHelp()
 	case "logs":
-		return m.logsContextHelp()
+		return m.logs.Help(m.locale, m.focus, m.coreListIdle(), m.logStreamAvailable())
 	case "profiles":
 		return m.profilesContextHelp()
 	case "proxies":

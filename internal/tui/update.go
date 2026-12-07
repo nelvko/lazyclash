@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -147,8 +149,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.acceptIPInfo(v)
 	case websiteTestMsg:
 		cmd = m.acceptWebsiteTest(v)
-	case logRecoveryExpiredMsg:
-		m.logs.expireRecovery(v)
+	case logs.RecoveryExpired:
+		m.logs.ExpireRecovery(v)
 	case runtimeEndedMsg:
 		cmd = m.acceptRuntimeEnded(v)
 	case runtimeRetryMsg:

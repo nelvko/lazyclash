@@ -10,6 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 )
 
 func logsToolbarFixture(language string, width int) Model {
@@ -20,7 +21,7 @@ func logsToolbarFixture(language string, width int) Model {
 		if index%2 == 0 {
 			message = "match"
 		}
-		m.logs.appendEntries([]controller.LogEntry{{Level: []string{"info", "warning", "error"}[index%3], Message: fmt.Sprintf("%s-%d", message, index)}})
+		m.logs.Append(controller.LogEntry{Level: []string{"info", "warning", "error"}[index%3], Message: fmt.Sprintf("%s-%d", message, index)})
 	}
 	m.layout()
 	return m
@@ -56,10 +57,10 @@ func TestLogsToolbarShowsTotalOrFilteredCount(t *testing.T) {
 					{name: "intersection", query: "match", level: 2, want: "2 / 12"},
 					{name: "invalid expression", query: "[", regular: true, want: "0 / 12"},
 				} {
-					m.logs.search.SetValue(test.query)
-					m.logs.level, m.logs.regex = test.level, test.regular
+					setLogQuery(&m, test.query)
+					changeLogFilters(&m, func(f *logs.Filters) { f.Level, f.Regex = test.level, test.regular })
 					m.layout()
-					if got := m.logCount(); got != test.want {
+					if got := m.logs.Count(m.locale); got != test.want {
 						t.Fatalf("%s count: got %q; want %q", test.name, got, test.want)
 					}
 					x, y := visibleLogCountPosition(t, m, test.want)
@@ -75,11 +76,11 @@ func TestLogsToolbarShowsTotalOrFilteredCount(t *testing.T) {
 					assertCanvas(t, m.screen, width, 24)
 					assertRegions(t, m.targets, width, 24)
 				}
-				m.logs.search.Reset()
-				m.logs.level = 0
-				m.logs.entries = nil
+				setLogQuery(&m, "")
+				setLogLevel(&m, 0)
+				m.logsActivate("logs.clear")
 				m.layout()
-				if got := m.logCount(); got != "0" {
+				if got := m.logs.Count(m.locale); got != "0" {
 					t.Fatalf("unfiltered empty count = %q, want 0", got)
 				}
 				visibleLogCountPosition(t, m, "0")
@@ -111,18 +112,18 @@ func TestLogsToolbarCountAndCacheGrowthKeepControlGeometry(t *testing.T) {
 						t.Fatal("local count or display filtering replaced capture")
 					}
 				}
-				m.logs.search.SetValue("match")
+				setLogQuery(&m, "match")
 				assertStable()
-				for _, total := range []int{99, 100, retainedLogLimit} {
-					for len(m.logs.entries) < total {
-						m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "match incoming"}})
+				for _, total := range []int{99, 100, logs.RetainedLimit} {
+					for m.logs.RetainedCount() < total {
+						m.logs.Append(controller.LogEntry{Level: "info", Message: "match incoming"})
 					}
 					assertStable()
 				}
-				m.logs.search.Reset()
+				setLogQuery(&m, "")
 				assertStable()
 				for level := range 4 {
-					m.logs.level = level
+					setLogLevel(&m, level)
 					assertStable()
 				}
 			})
@@ -133,20 +134,20 @@ func TestLogsToolbarCountAndCacheGrowthKeepControlGeometry(t *testing.T) {
 func TestLogsToolbarCountUsesPausedSnapshotWhileLiveCacheGrows(t *testing.T) {
 	m := logsToolbarFixture(i18n.English, 80)
 	defer m.stopRuntime()
-	m.pauseLogs()
+	pauseLogFixture(&m)
 	ctx, generation := m.runtime.ctx, m.runtime.generation
-	for len(m.logs.entries) < retainedLogLimit {
-		m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "match incoming"}})
+	for m.logs.RetainedCount() < logs.RetainedLimit {
+		m.logs.Append(controller.LogEntry{Level: "info", Message: "match incoming"})
 	}
-	if got := m.logCount(); got != "12" || len(m.logs.frozen) != 12 || len(m.logs.entries) != retainedLogLimit {
+	if got := m.logs.Count(m.locale); got != "12" || m.logs.FrozenCount() != 12 || m.logs.RetainedCount() != logs.RetainedLimit {
 		t.Fatalf("paused total followed the growing live cache: %q", got)
 	}
-	m.logs.search.SetValue("match")
-	if got := m.logCount(); got != "6 / 12" {
+	setLogQuery(&m, "match")
+	if got := m.logs.Count(m.locale); got != "6 / 12" {
 		t.Fatalf("paused search counted the live cache: %q", got)
 	}
-	m.logs.level = 2
-	if m.logCount() != "2 / 12" || m.runtime.generation != generation || ctx.Err() != nil || !m.logs.paused {
+	setLogLevel(&m, 2)
+	if m.logs.Count(m.locale) != "2 / 12" || m.runtime.generation != generation || ctx.Err() != nil || !m.logs.Paused() {
 		t.Fatal("filtering the paused snapshot changed capture or used live events")
 	}
 }

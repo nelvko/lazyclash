@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -112,7 +113,8 @@ func (f *emptyStatesPTYModel) selectCase() {
 	m.runtime.received, m.runtime.snapshot = true, liveRuntime()
 	m.rules.active, m.rules.received = true, true
 	m.rules.snapshot = app.RuleSnapshot{State: "ready"}
-	m.runtime.active, m.logs.live = true, true
+	m.runtime.active = true
+	m.logs.Connected(time.Now())
 	if c.page == "proxies" && c.state == "empty" {
 		m.snapshot.Groups = nil
 	}
@@ -121,8 +123,8 @@ func (f *emptyStatesPTYModel) selectCase() {
 		m.rules.search.SetValue("missing")
 		m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("fixture", "fixture.example.invalid", 1)}
 		m.connections.search.SetValue("missing")
-		m.logs.appendEntries([]controller.LogEntry{{Level: "info", Message: "fixture retained event"}})
-		m.logs.search.SetValue("missing")
+		m.logs.Append(controller.LogEntry{Level: "info", Message: "fixture retained event"})
+		setLogQuery(&m, "missing")
 		m.snapshot.Groups = []controller.Group{{Name: "Fixture group", Type: "Selector", Now: "DIRECT", All: []string{"DIRECT"}}}
 	}
 	if c.state == "stopped" {
@@ -133,7 +135,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 	if c.state == "failed" {
 		m.rules.snapshot.State, m.rules.err = "unavailable", errors.New("Fixture rule source unavailable")
 		m.runtime.snapshot.Connections, m.runtime.snapshot.ConnectionsError = nil, "Fixture connection source unavailable"
-		m.logs.startReconnect(errors.New("Fixture log source unavailable"))
+		m.logs.StartReconnect(errors.New("Fixture log source unavailable"))
 		m.snapshot.APIError = "Fixture proxy source unavailable"
 	}
 	if c.state == "initial-failed" {
@@ -174,7 +176,7 @@ func (f *emptyStatesPTYModel) selectCase() {
 		case "connections":
 			state = m.connectionsEmptyState()
 		case "logs":
-			state = m.logsEmptyState()
+			state = m.logs.EmptyState(m.logViewport())
 		case "proxies":
 			switch c.state {
 			case "empty":

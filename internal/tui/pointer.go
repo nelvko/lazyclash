@@ -146,7 +146,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		if m.wizard.open || m.wizard.networkOpen {
 			m.wizard.scroll = max(0, m.wizard.scroll+d)
 		} else if m.page == "logs" && m.form == "" {
-			m.logsScroll(d)
+			m.applyLogs(m.logs.Scroll(d, m.logViewport()))
 		} else if m.profileFieldsForm() {
 			m.profilesUI.fields.scrollBy(cmp.Compare(d, 0))
 		} else if m.form == "" {
