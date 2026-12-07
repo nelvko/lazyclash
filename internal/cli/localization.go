@@ -2,11 +2,9 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -16,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/store"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -96,15 +95,7 @@ func preferredLanguage(home, name string) string {
 	if err != nil {
 		return ""
 	}
-	raw, err := store.Read(filepath.Join(path, "preferences.json"))
-	if err != nil {
-		return ""
-	}
-	var preferences struct{ Language string }
-	if json.Unmarshal(raw, &preferences) != nil {
-		return ""
-	}
-	return preferences.Language
+	return preferences.ReadLanguage(path)
 }
 
 func commandLocale(cmd *cobra.Command) i18n.Localizer {

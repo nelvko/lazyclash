@@ -23,6 +23,8 @@ const (
 
 const StartPageOverview = "overview"
 
+const filename = "preferences.json"
+
 // StartPages lists selectable startup pages in navigation order.
 func StartPages() []string {
 	return []string{StartPageOverview, "proxies", "profiles", "connections", "rules", "logs", "settings"}
@@ -48,9 +50,23 @@ func defaults() Values {
 	return Values{Network: download.Config{Method: download.MethodDirect}, Theme: ThemeDark, StartPage: StartPageOverview}
 }
 
+// ReadLanguage reads only the saved language so CLI help can load without
+// validating unrelated settings, taking a lock, or creating any files.
+func ReadLanguage(home string) string {
+	raw, err := store.Read(filepath.Join(home, filename))
+	if err != nil {
+		return ""
+	}
+	var saved struct{ Language string }
+	if json.Unmarshal(raw, &saved) != nil {
+		return ""
+	}
+	return saved.Language
+}
+
 // Read loads preferences and returns the original bytes for an atomic write.
 func Read(home string) (Values, []byte, error) {
-	path := filepath.Join(home, "preferences.json")
+	path := filepath.Join(home, filename)
 	raw, err := store.Read(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return defaults(), nil, nil
@@ -98,7 +114,7 @@ func Write(home string, p Values, old []byte) error {
 	if err != nil {
 		return err
 	}
-	return store.Replace(filepath.Join(home, "preferences.json"), raw, old, 0600)
+	return store.Replace(filepath.Join(home, filename), raw, old, 0600)
 }
 
 // Edit holds the instance lock across a read, edit and atomic publication.
