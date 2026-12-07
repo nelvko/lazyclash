@@ -11,7 +11,7 @@ func settingsNetwork(o dashboardOptions, width int) dashboardBlock {
 	if o.Snapshot.Installed {
 		rows = append(rows, row("network.terminalDetails", "terminal.title", o.Snapshot.TerminalProxy.Shell))
 	}
-	if o.hasSystemNetworkSetting() {
+	if o.canOpenSystemSettings() {
 		rows = append(rows, row("network.systemDetails", "dashboard.field.systemProxy", o.Snapshot.SystemProxy.Desktop))
 	}
 	if o.Snapshot.Installed {

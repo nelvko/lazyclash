@@ -1,5 +1,6 @@
 {
   "notification.done": "完成",
+  "notification.copyRequested": "已请求复制",
   "notification.working": "%s 正在处理",
   "notification.info": "提示",
   "notification.error": "错误",

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"errors"
 	"net"
 	"strconv"
@@ -9,7 +8,6 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
-	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
@@ -17,17 +15,22 @@ import (
 
 // Each ID appears in the editor and in the same order on the review screen.
 var proxyFields = []string{"ports.mixed", "ports.http", "ports.socks", "ports.redir", "ports.tproxy"}
-var controllerFields = []string{"ports.address", "ports.secret", "ports.https", "ports.cert", "ports.key", "ports.origins", "ports.private", "ports.mark", "ports.doh"}
+
+const controlEnabledID = "ports.controlEnabled"
+const randomSecretID = "ports.randomSecret"
+
+var controllerFields = []string{controlEnabledID, "ports.address", "ports.secret", "ports.https", "ports.cert", "ports.key", "ports.origins", "ports.private", "ports.mark", "ports.doh"}
 
 type accessDraft struct {
-	copiedControl          string
-	inputs                 map[string]*textinput.Model
-	sections               map[string]bool
-	areas                  map[string]*textarea.Model
-	private                bool
-	auth                   proxyAuthDraft
-	bindMenu               actionMenu
-	bindField, bindMessage string // Last socket probe failure, cleared when its field changes.
+	savedSecret, generation  string
+	inputs                   map[string]*textinput.Model
+	sections                 map[string]bool
+	areas                    map[string]*textarea.Model
+	private                  bool
+	allowLAN, controlEnabled bool
+	auth                     proxyAuthDraft
+	bindMenu                 actionMenu
+	bindField, bindMessage   string // Last socket probe failure, cleared when its field changes.
 }
 
 func (p *portsState) visibleProxyFields() []string {
@@ -49,21 +52,21 @@ func (p *portsState) proxyPortPlatformKnown() bool {
 }
 
 func (p *portsState) accessEditor() bool {
-	return p.kind == "proxy" || p.kind == "control" || p.kind == "auth" || p.kind == "bind" || p.kind == "rules"
+	return p.kind == "proxy" || p.kind == "control" || p.kind == "auth" || p.kind == "lan" || p.kind == "rules"
 }
 
 func (p *portsState) firstField() string {
 	if p.kind == "rules" {
 		return allowedNetworksID
 	}
-	if p.kind == "bind" {
-		return bindAddressID
+	if p.kind == "lan" {
+		return allowLANID
 	}
 	if p.kind == "auth" {
 		return p.access.auth.firstField()
 	}
 	if p.kind == "control" {
-		return "ports.address"
+		return controlEnabledID
 	}
 	return "ports.mixed"
 }
@@ -71,6 +74,9 @@ func (p *portsState) firstField() string {
 func (p *portsState) field(id string) *textinput.Model {
 	if p.kind == "auth" {
 		return p.access.auth.field(id)
+	}
+	if id == bindAddressID && !p.access.allowLAN || p.kind == "control" && !p.access.controlEnabled {
+		return nil
 	}
 	if id == "ports.mixed" {
 		return &p.mixed
@@ -96,7 +102,8 @@ func accessValues(s app.RuntimeSettings) map[string]string {
 		"ports.mixed": optionalPort(s.MixedPort), "ports.http": optionalPort(s.HTTPPort),
 		"ports.socks": optionalPort(s.SOCKSPort), "ports.redir": optionalPort(s.RedirPort),
 		"ports.tproxy": optionalPort(s.TProxyPort), "ports.address": accessControllerAddress(s),
-		"ports.https": s.HTTPSAddress, "ports.cert": s.CertificatePath, "ports.key": s.PrivateKeyPath,
+		controlEnabledID: strconv.FormatBool(s.ExternalControlEnabled()),
+		"ports.https":    s.HTTPSAddress, "ports.cert": s.CertificatePath, "ports.key": s.PrivateKeyPath,
 		"ports.origins": s.AllowedOrigins, "ports.private": strconv.FormatBool(s.AllowPrivateNetwork),
 		"ports.mark": strconv.FormatUint(uint64(s.RoutingMark), 10), "ports.doh": s.DoHPath,
 	}
@@ -116,13 +123,13 @@ func (m *Model) initAccessDraft() {
 		fields = controllerFields
 	}
 	p.access = accessDraft{inputs: make(map[string]*textinput.Model), sections: make(map[string]bool), private: p.current.AllowPrivateNetwork}
-	if p.kind == "bind" || p.kind == "rules" {
+	if p.kind == "lan" || p.kind == "rules" {
 		m.initNetworkAccess()
 		return
 	}
 	values := accessValues(p.current)
 	for _, id := range fields {
-		if id == "ports.private" || id == "ports.origins" {
+		if id == controlEnabledID || id == "ports.private" || id == "ports.origins" {
 			continue
 		}
 		input := p.field(id)
@@ -140,12 +147,9 @@ func (m *Model) initAccessDraft() {
 		if id == "ports.address" || id == "ports.https" {
 			input.Placeholder = m.tr("access.disabled")
 		}
-		if id == "ports.secret" {
-			input.EchoMode, input.EchoCharacter = textinput.EchoPassword, '•'
-			input.Placeholder = m.tr("access.secretPlaceholder")
-		}
 	}
 	if p.kind == "control" {
+		p.access.controlEnabled = p.current.ExternalControlEnabled()
 		p.access.areas = map[string]*textarea.Model{"ports.origins": newAccessTextarea(p.current.AllowedOrigins, m.tr("access.originHint"), 3)}
 	}
 	p.focus = p.firstField()
@@ -164,7 +168,7 @@ func (m *Model) invalidPortField(id, reason string) (app.RuntimeSettings, bool) 
 // its diagnostic identifies the field that needs attention.
 func (m *Model) revealControlError(err error) {
 	var de *diagnostic.Error
-	if m.ports.kind != "control" || !errors.As(err, &de) {
+	if m.ports.kind != "control" || !m.ports.access.controlEnabled || !errors.As(err, &de) {
 		return
 	}
 	p := &m.ports
@@ -198,9 +202,29 @@ func (m *Model) revealControlError(err error) {
 	}
 }
 
+func (p *portsState) controlDraftChanged() bool {
+	if p.access.controlEnabled != p.current.ExternalControlEnabled() {
+		return true
+	}
+	if !p.access.controlEnabled {
+		return false
+	}
+	if p.access.private != p.current.AllowPrivateNetwork || p.textarea("ports.origins").Value() != p.current.AllowedOrigins {
+		return true
+	}
+	values := accessValues(p.current)
+	values["ports.secret"] = p.access.savedSecret
+	for id, input := range p.access.inputs {
+		if input.Value() != values[id] {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) accessProposal() (app.RuntimeSettings, bool) {
 	p := &m.ports
-	if p.kind == "rules" || p.kind == "bind" {
+	if p.kind == "rules" || p.kind == "lan" {
 		next, issues := m.networkAccessProposal()
 		return next, len(issues) == 0 && next != p.current
 	}
@@ -208,6 +232,14 @@ func (m *Model) accessProposal() (app.RuntimeSettings, bool) {
 		return m.proxyPortProposal()
 	}
 	s := p.current
+	if !p.access.controlEnabled {
+		if !s.ExternalControlEnabled() {
+			return s, false
+		}
+		s.ExternalControlPaused = true
+		return s, true
+	}
+	s.ExternalControlPaused = false
 	value := func(id string) string { return strings.TrimSpace(p.field(id).Value()) }
 	s.ControllerHost, s.ControllerPort = "", 0
 	if address := value("ports.address"); address != "" {
@@ -221,8 +253,16 @@ func (m *Model) accessProposal() (app.RuntimeSettings, bool) {
 		}
 		s.ControllerHost, s.ControllerPort = host, int(number)
 	}
-	s.NewSecret = p.field("ports.secret").Value()
+	if secret := p.field("ports.secret").Value(); secret != p.access.savedSecret {
+		if secret == "" {
+			return m.invalidPortField("ports.secret", m.tr("diagnostic.config.controllerSecret"))
+		}
+		s.NewSecret = secret
+	}
 	s.HTTPSAddress, s.CertificatePath, s.PrivateKeyPath = value("ports.https"), value("ports.cert"), value("ports.key")
+	if s.ControllerPort == 0 && s.HTTPSAddress == "" {
+		return m.invalidPortField("ports.address", m.tr("access.listenerRequired"))
+	}
 	s.AllowedOrigins, s.AllowPrivateNetwork = p.textarea("ports.origins").Value(), p.access.private
 	s.DoHPath = value("ports.doh")
 	mark := value("ports.mark")
@@ -281,10 +321,12 @@ func (m *Model) proxyPortProposal() (app.RuntimeSettings, bool) {
 			p.field(other).Err = field.Err
 		}
 		used[port] = id
-		listener := mihomo.ListenerEndpoint{Network: "tcp", Address: next.ProxyListenAddress(port)}
-		for _, address := range []string{accessControllerAddress(next), next.HTTPSAddress} {
-			if address != "" && listener.Conflicts(mihomo.ListenerEndpoint{Network: "tcp", Address: address}) {
-				field.Err = errors.New(m.tr("access.portControllerConflict", port))
+		if next.ExternalControlEnabled() {
+			listener := mihomo.ListenerEndpoint{Network: "tcp", Address: next.ProxyListenAddress(port)}
+			for _, address := range []string{accessControllerAddress(next), next.HTTPSAddress} {
+				if address != "" && listener.Conflicts(mihomo.ListenerEndpoint{Network: "tcp", Address: address}) {
+					field.Err = errors.New(m.tr("access.portControllerConflict", port))
+				}
 			}
 		}
 		if id == p.access.bindField {
@@ -317,7 +359,7 @@ func (m *Model) revealProxyBindError(err error) {
 }
 
 func (m *Model) accessReview(d *wizardDocument) {
-	if m.ports.kind == "rules" || m.ports.kind == "bind" {
+	if m.ports.kind == "rules" || m.ports.kind == "lan" {
 		m.reviewNetworkAccess(d)
 		return
 	}
@@ -332,7 +374,7 @@ func (m *Model) accessReview(d *wizardDocument) {
 		fields = controllerFields
 	}
 	renderValue := func(id, v string) string {
-		if id == "ports.private" {
+		if id == "ports.private" || id == controlEnabledID {
 			if v == "true" {
 				return m.tr("dashboard.control.on")
 			}
@@ -359,37 +401,6 @@ func (m *Model) accessReview(d *wizardDocument) {
 	}
 }
 
-func (m *Model) setAccessLAN(on bool) tea.Cmd {
-	if !m.pageSelectionMenuAvailable("settings") || !m.snapshot.Installed {
-		return nil
-	}
-	backend := m.backend
-	label := m.tr("settings.allowLAN")
-	saved := m.tr("settings.coreSaved", label)
-	return m.beginAction(m.tr("settings.coreSaving", label), func(ctx context.Context) resultMsg {
-		current, err := backend.GetRuntimeSettings(ctx)
-		if err != nil {
-			return resultMsg{err: err}
-		}
-		if current.AllowLAN == on {
-			return resultMsg{success: saved}
-		}
-		proposed := current
-		proposed.AllowLAN = on
-		plan, err := backend.PrepareRuntimeSettingsEdit(ctx, current, proposed)
-		if err != nil {
-			return resultMsg{err: err}
-		}
-		if on && (plan.RestartRequired || unrestrictedLAN(plan.Proposed)) {
-			return resultMsg{lanReview: &plan}
-		}
-		if _, err := backend.ApplyRuntimeSettings(ctx, plan); err != nil {
-			return resultMsg{err: err}
-		}
-		return resultMsg{success: saved}
-	}, notificationOperation{Key: "settings.allowLAN", Context: label})
-}
-
 func unrestrictedLAN(settings app.RuntimeSettings) bool {
 	address := settings.ConfiguredBindAddress()
 	wildcard := address == "*" || net.ParseIP(strings.Trim(address, "[]")).IsUnspecified()
@@ -397,8 +408,12 @@ func unrestrictedLAN(settings app.RuntimeSettings) bool {
 		(settings.ProxyUserCount == 0 || settings.SkipsAuthForAllSources())
 }
 
+func hasProxyListener(s app.RuntimeSettings) bool {
+	return s.MixedPort > 0 || s.HTTPPort > 0 || s.SOCKSPort > 0
+}
+
 func hasOpenLANProxy(s app.RuntimeSettings) bool {
-	return (s.MixedPort > 0 || s.HTTPPort > 0 || s.SOCKSPort > 0) && unrestrictedLAN(s)
+	return hasProxyListener(s) && unrestrictedLAN(s)
 }
 
 func (m *Model) reviewLANExposure(d *wizardDocument) {
@@ -411,14 +426,4 @@ func (m *Model) reviewLANExposure(d *wizardDocument) {
 		auth = "access.lanAuthBypassed"
 	}
 	d.pair(m.tr("access.lanAuth"), m.tr(auth))
-}
-
-func (m *Model) applyReviewedLAN() tea.Cmd {
-	plan, backend := m.ports.plan, m.backend
-	m.closePorts()
-	label := m.tr("settings.allowLAN")
-	return m.begin(m.tr("settings.coreSaving", label), m.tr("settings.coreSaved", label), func(ctx context.Context) error {
-		_, err := backend.ApplyRuntimeSettings(ctx, plan)
-		return err
-	}, notificationOperation{Key: "settings.allowLAN", Context: label})
 }

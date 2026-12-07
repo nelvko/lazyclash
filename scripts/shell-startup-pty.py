@@ -152,11 +152,11 @@ def run_scenario(name, shell_name, login_file, installer, output):
             started = Shell(startup_argv, env, transcript)
             try:
                 if shell_name == "fish":
-                    probe = "printf '\\nLC_START:%s:%s\\n' \"$LC_STARTUP\" \"$LAZYCLASH_SHELL_LOADED\""
+                    probe = "printf '\\nLC_START:%s:%s\\n' \"$LC_STARTUP\" \"$LAZYCLASH_SHELL_SESSION\""
                 else:
-                    probe = "printf '\\nLC_START:%s:%s\\n' \"${LC_STARTUP-}\" \"${LAZYCLASH_SHELL_LOADED-}\""
+                    probe = "printf '\\nLC_START:%s:%s\\n' \"${LC_STARTUP-}\" \"${LAZYCLASH_SHELL_SESSION-}\""
                 started.send(probe)
-                started.expect(r"\r?\nLC_START:" + re.escape(expected_profile) + r":1\r?\n")
+                started.expect(r"\r?\nLC_START:" + re.escape(expected_profile) + r":[1-9][0-9]*:[0-9a-f]{48}\r?\n")
                 # A second roundtrip proves the existing prompt callback survives.
                 started.send("printf '\\nLC_PROMPTS:%s\\n' \"$LC_USER_PROMPTS\"")
                 started.expect(r"\r?\nLC_PROMPTS:[1-9][0-9]*\r?\n")

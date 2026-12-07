@@ -175,14 +175,19 @@ func TestOverviewTUNStatusAlignment(t *testing.T) {
 				if width == 36 || width == 37 {
 					// The compact list puts both visible values in the same status column.
 					terminal := listSearchTarget(t, card.targets, "terminal.toggle")
-					want := proxyLabelColumn(t, ansi.Strip(card.lines[terminal.Y]), "● "+tr("dashboard.network.applied"))
+					want := proxyLabelColumn(t, ansi.Strip(card.lines[terminal.Y]), "● "+tr("dashboard.network.on"))
 					if x := proxyLabelColumn(t, ansi.Strip(card.lines[titleY]), tc.label); x != want {
 						t.Errorf("%s width=%d: %q starts at column %d, want %d", language, width, tc.label, x, want)
 					}
 					continue
 				}
 				titleX := proxyLabelColumn(t, ansi.Strip(card.lines[titleY]), title)
-				labelX := proxyLabelColumn(t, ansi.Strip(card.lines[titleY+1]), tc.label)
+				row := ansi.Strip(card.lines[titleY+1])
+				start := 0
+				if tc.supported {
+					start = listSearchTarget(t, card.targets, "tun.toggle").X
+				}
+				labelX := start + proxyLabelColumn(t, ansi.Cut(row, start, width), tc.label)
 				delta := 2*(labelX-titleX) + ansi.StringWidth(tc.label) - ansi.StringWidth(title)
 				if delta < -1 || delta > 1 {
 					t.Errorf("%s width=%d: %q at column %d is off-center under %q at column %d", language, width, tc.label, labelX, title, titleX)
@@ -291,16 +296,28 @@ func TestNetworkToggleFocusFollowsNewObservation(t *testing.T) {
 	}
 }
 
-func TestNetworkTerminalOnlyShowsAppliedAfterShellAcknowledges(t *testing.T) {
+func TestNetworkTerminalShowsSavedChoiceBeforeShellAcknowledges(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		o := dashboardOptions{Snapshot: hostTUNBackend().snapshot, Locale: i18n.New(language)}
-		o.Snapshot.TerminalProxy.Desired = true
-		label := o.Locale.T("dashboard.network.applied")
-		for _, state := range []string{"pending", "enabling", "on", "disabling"} {
-			o.Snapshot.TerminalProxy.State = state
-			view := ansi.Strip(strings.Join(overviewNetworkCard(o, 80).lines, "\n"))
-			if strings.Contains(view, label) != (state == "on") {
-				t.Fatalf("shell observation %q has incorrect applied label:\n%s", state, view)
+		o.Snapshot.Service.Active = true
+		for _, tc := range []struct {
+			state            string
+			desired, applied bool
+			label            string
+		}{
+			{"enabling", true, false, "dashboard.network.on"},
+			{"on", true, true, "dashboard.network.on"},
+			{"disabling", false, true, "dashboard.network.off"},
+			{"off", false, false, "dashboard.network.off"},
+		} {
+			terminal := &o.Snapshot.TerminalProxy
+			terminal.State, terminal.Desired, terminal.Applied = tc.state, tc.desired, tc.applied
+			sw := o.terminalSwitch()
+			card := overviewNetworkCard(o, 80)
+			hit := listSearchTarget(t, card.targets, "terminal.toggle")
+			face := ansi.Cut(ansi.Strip(card.lines[hit.Y]), hit.X, hit.X+hit.W)
+			if want, ok := sw.Intent(); !ok || want == tc.desired || !strings.Contains(face, o.Locale.T(tc.label)) {
+				t.Errorf("%s: incorrect switch for saved choice %t", tc.state, tc.desired)
 			}
 		}
 	}
@@ -315,7 +332,7 @@ func TestOverviewTerminalControlsCenteredUnderTitle(t *testing.T) {
 			state, id, label string
 			rowBelowTitle    int
 		}{
-			{"on", "terminal.toggle", "● " + o.Locale.T("dashboard.network.applied"), 1},
+			{"on", "terminal.toggle", "● " + o.Locale.T("dashboard.network.on"), 1},
 			{"off", "terminal.toggle", "○ " + o.Locale.T("dashboard.network.off"), 1},
 			{"pending", "terminal.toggle", "◌ " + o.Locale.T("dashboard.network.pending"), 1},
 			{"pending", "terminal.activation", o.Locale.T("dashboard.network.activationCommand"), 2},
@@ -371,7 +388,7 @@ func TestPortsDetailsShowFreshAddressesAndKeepControllerCredentialsPrivate(t *te
 			m.initAccessDraft()
 			doc, _, _ := m.portsDocument(80)
 			plain := ansi.Strip(strings.Join(doc.lines, "\n"))
-			for _, want := range []string{"[::1]:19090", m.tr("access.secretPlaceholder")} {
+			for _, want := range []string{"[::1]:19090", m.tr("access.secret")} {
 				if !strings.Contains(plain, want) {
 					t.Fatalf("freshly loaded endpoint %q missing from settings: %s", want, plain)
 				}

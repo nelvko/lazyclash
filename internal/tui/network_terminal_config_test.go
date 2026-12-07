@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
@@ -25,7 +26,7 @@ func terminalConfigModel(t *testing.T, backend *fakeBackend) Model {
 	return m
 }
 
-func TestTerminalConfigReviewsOnlySharedPort(t *testing.T) {
+func TestTerminalConfigSavesOnlySharedPort(t *testing.T) {
 	m := terminalConfigModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	m.ports.mixed.SetValue("9097")
 	m, _ = update(m, special(tea.KeyEnter))
@@ -34,22 +35,18 @@ func TestTerminalConfigReviewsOnlySharedPort(t *testing.T) {
 	}
 	m.ports.mixed.SetValue("443")
 	m, cmd := update(m, special(tea.KeyEnter))
-	m, _ = update(m, actionCmd(t, cmd)())
-	if m.ports.step != "review" || m.ports.plan.Proposed != (app.RuntimeSettings{ControllerPort: 9097, MixedPort: 443}) {
-		t.Fatalf("wrong port proposal: %+v", m.ports.plan)
-	}
-	if strings.Contains(ansi.Strip(m.screen), "9097") {
-		t.Fatal("terminal settings exposed the controller in its review")
-	}
-	m, _ = update(m, special(tea.KeyEscape))
-	m, _ = update(m, special(tea.KeyEscape))
-	if m.ports.open || m.page != "settings" || m.focus != "network.terminalDetails" {
-		t.Fatal("cancel did not return to the terminal row in Settings")
+	m = finishDirectSave(t, m, cmd)
+	if m.ports.result.Settings != (app.RuntimeSettings{ControllerPort: 9097, MixedPort: 443}) || m.focus != "network.terminalDetails" {
+		t.Fatal("saving the mixed port modified the controller or lost the origin")
 	}
 }
 
 func TestTerminalPortRestartReviewDefaultsToBack(t *testing.T) {
-	m := terminalConfigModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true}}})
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true}}}
+	b.prepareSettings = func(_ context.Context, next app.RuntimeSettings) (app.RuntimeSettingsPlan, error) {
+		return app.RuntimeSettingsPlan{Current: app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}, Proposed: next, Changed: true, Active: true, RestartRequired: true}, nil
+	}
+	m := terminalConfigModel(t, b)
 	m.ports.mixed.SetValue("18080")
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
@@ -110,20 +107,35 @@ func TestTerminalActivationShowsAndCopiesThePendingShellCommand(t *testing.T) {
 		}
 		closeButton := findTarget(t, m, "ports.cancel")
 		copyButton := findTarget(t, m, "terminal.copyActivation")
+		rows := strings.Split(ansi.Strip(m.screen), "\n")
+		if width == 120 && !strings.Contains(rows[copyButton.Y-1], command) ||
+			width == 40 && !strings.Contains(rows[copyButton.Y], "bash.sh'  "+m.tr("access.copyAddress")) {
+			t.Fatalf("%d columns: misplaced copy action: %q", width, rows[copyButton.Y])
+		}
 		var cmd tea.Cmd
 		m, cmd = update(m, special(tea.KeyEnter))
 		if cmd == nil {
 			t.Fatal("Enter on Copy command did not write to the terminal clipboard")
 		}
-		request := cmd()
-		if batch, ok := request.(tea.BatchMsg); ok {
-			request = batch[0]()
+		if actionCmd(t, cmd)() != tea.SetClipboard(command)() {
+			t.Fatal("clipboard request lost shell quoting")
 		}
-		if request != tea.SetClipboard(command)() || !strings.Contains(ansi.Strip(m.screen), m.tr("terminal.activationCopyRequested")) {
-			t.Fatal("clipboard request lost shell quoting or did not show feedback")
+		notice := requireCopyNotification(t, m, m.tr("notification.copyRequested"))
+		if copyButton.W != ansi.StringWidth(m.tr("access.copyAddress"))+2 ||
+			findTarget(t, m, "ports.cancel") != closeButton || findTarget(t, m, "terminal.copyActivation") != copyButton {
+			t.Fatal("Copy should keep its natural width and position while feedback is visible")
 		}
-		if findTarget(t, m, "ports.cancel") != closeButton || findTarget(t, m, "terminal.copyActivation") != copyButton {
-			t.Fatal("showing clipboard feedback moved the buttons")
+		m, _ = update(m, special(tea.KeyTab))
+		if m.ports.focus != closeButton.ID {
+			t.Fatal("Tab from the inline copy action should reach Close")
+		}
+		m, _ = update(m, special(tea.KeyTab))
+		if !strings.HasPrefix(m.ports.focus, "notification.close.") || !noticeByID(t, m, notice.ID).started.IsZero() {
+			t.Fatal("Tab should reach the toast and pause its timer")
+		}
+		m, _ = update(m, special(tea.KeyEnter))
+		if m.notification.copyNotificationIndex() >= 0 || m.ports.focus != copyButton.ID || !m.ports.open {
+			t.Fatal("dismissing the toast should return focus to Copy")
 		}
 		m, _ = update(m, special(tea.KeyEscape))
 		if m.ports.open || m.focus != "terminal.activation" {
@@ -156,6 +168,87 @@ func TestTerminalActivationDropsACommandThatIsNoLongerPending(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.ports.open || m.focus == "terminal.activation" {
 		t.Fatal("closing the dialog restored a missing action")
+	}
+}
+
+func TestTerminalSettingsCopyPendingCommandBesideDraft(t *testing.T) {
+	const command = "source '/home/用户/my  tools/it'\\''s/bash.sh'"
+	const copyID = "terminal.copyActivation"
+	for _, width := range []int{120, 40} {
+		m := terminalConfigModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+		m.snapshot.TerminalProxy = shellintegration.Status{State: "pending", Shell: "bash", Pending: true, ActivationCommand: command}
+		m.ports.mixed.SetValue("18080")
+		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 24})
+		back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+		m, _ = update(m, back)
+		if m.ports.focus != copyID {
+			t.Fatalf("%d columns: Shift+Tab from the port focused %s", width, m.ports.focus)
+		}
+		hit := findTarget(t, m, copyID)
+		row := strings.Split(ansi.Strip(m.screen), "\n")[hit.Y]
+		if !strings.Contains(row, "bash.sh'") || width == 120 && !strings.Contains(row, command) {
+			t.Fatalf("%d columns: Copy did not follow the last line of the command", width)
+		}
+		m, _ = update(m, special(tea.KeyTab))
+		if m.ports.focus != "ports.mixed" {
+			t.Fatalf("%d columns: Tab from Copy focused %s", width, m.ports.focus)
+		}
+		var cmd tea.Cmd
+		if width == 120 {
+			m, cmd = click(m, findTarget(t, m, copyID))
+		} else {
+			m, _ = update(m, back)
+			m, cmd = update(m, special(tea.KeyEnter))
+		}
+		if actionCmd(t, cmd)() != tea.SetClipboard(command)() || !m.ports.open || m.ports.mixed.Value() != "18080" {
+			t.Fatal("copy lost shell quoting or discarded the port draft")
+		}
+		requireCopyNotification(t, m, m.tr("notification.copyRequested"))
+
+		m.snapshot.TerminalProxy.Pending = false
+		m.layout()
+		if hasAction(m.targets, copyID) || m.ports.focus == copyID || m.portsActivate(copyID) != nil {
+			t.Fatal("copy remained available after activation")
+		}
+	}
+}
+
+func TestTerminalActivationCopyFitsAfterWrappedCommand(t *testing.T) {
+	const firstLine = "source '/示例/abcde/"
+	width := ansi.StringWidth(firstLine)
+	m := Model{locale: i18n.New(i18n.Chinese)}
+	for _, tc := range []struct {
+		name, lastLine string
+		inline         bool
+	}{
+		{"room to spare", "bash.sh'", true},
+		{"exactly fits", "路径/xbash.sh'", true},
+		{"one cell short", "路径/xxbash.sh'", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := wizardDocument{width: width}
+			m.activationCommand(&d, firstLine+tc.lastLine)
+			want := []string{firstLine, tc.lastLine}
+			x := ansi.StringWidth(tc.lastLine)
+			if tc.inline {
+				want[1] += "  复制"
+			} else {
+				want = append(want, "  复制")
+				x = 0
+			}
+			if len(d.lines) != len(want) {
+				t.Fatalf("rendered %d lines, want %d", len(d.lines), len(want))
+			}
+			for i, line := range d.lines {
+				if got := strings.TrimRight(ansi.Strip(line), " "); got != want[i] || ansi.StringWidth(line) > width {
+					t.Errorf("line %d = %q, want %q within %d cells", i, got, want[i], width)
+				}
+			}
+			hit := findTarget(t, Model{targets: d.targets}, "terminal.copyActivation")
+			if hit.X != x || hit.Y != len(want)-1 || hit.W < ansi.StringWidth("  复制") || hit.X+hit.W > width {
+				t.Fatalf("copy hit region does not cover the rendered action: %+v", hit)
+			}
+		})
 	}
 }
 
@@ -200,7 +293,7 @@ func TestNetworkConfigFloatsCenteredWithVisibleBackground(t *testing.T) {
 	}
 }
 
-func TestTerminalDefaultWaitsForSaveAndSurvivesReviewBack(t *testing.T) {
+func TestTerminalDefaultWaitsForSaveAndReturnsDirectly(t *testing.T) {
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}}
 	m := terminalConfigModel(t, b)
 	defer m.stopRuntime()
@@ -215,19 +308,8 @@ func TestTerminalDefaultWaitsForSaveAndSurvivesReviewBack(t *testing.T) {
 		t.Fatal("cancelling retained part of the draft")
 	}
 	m.portsActivate("terminal.default")
-	cmd = m.portsActivate("ports.review")
-	m, _ = update(m, actionCmd(t, cmd)())
-	if m.ports.applyLabel() != "ports.apply" || !strings.Contains(ansi.Strip(m.screen), m.tr("network.terminalConfig.default")) {
-		t.Fatal("preference-only change not shown in review")
-	}
-	m.portsActivate("ports.back")
-	if !m.ports.defaultEnabled || b.snapshot.TerminalDefault {
-		t.Fatal("review back discarded or persisted preference")
-	}
-	cmd = m.preparePorts()
-	m, _ = update(m, actionCmd(t, cmd)())
-	cmd = m.applyPorts()
-	m, _ = update(m, actionCmd(t, cmd)())
+	cmd = m.portsActivate("ports.save")
+	m = finishDirectSave(t, m, cmd)
 	if !m.ports.applied || !b.snapshot.TerminalDefault || !m.ports.result.Changed {
 		t.Fatal("applying the reviewed preference did not save it")
 	}
@@ -242,12 +324,7 @@ func TestTerminalDefaultCanChangeWithDisabledMixedPort(t *testing.T) {
 	defer m.stopRuntime()
 	m.portsActivate("terminal.default")
 	cmd := m.preparePorts()
-	m, _ = update(m, actionCmd(t, cmd)())
-	if m.ports.step != "review" || m.ports.plan.Changed {
-		t.Fatal("disabled listener blocked the preference-only save")
-	}
-	cmd = m.applyPorts()
-	m, _ = update(m, actionCmd(t, cmd)())
+	m = finishDirectSave(t, m, cmd)
 	if !m.ports.applied || !b.snapshot.TerminalDefault || m.ports.result.Settings.MixedPort != 0 {
 		t.Fatal("preference change unexpectedly enabled the mixed listener")
 	}

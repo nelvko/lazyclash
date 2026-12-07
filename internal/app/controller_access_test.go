@@ -2,6 +2,7 @@ package app
 
 import (
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"net"
 	"net/http/httptest"
@@ -10,6 +11,22 @@ import (
 	"strings"
 	"testing"
 )
+
+func controllerCertificate(t *testing.T) (string, string) {
+	t.Helper()
+	server := httptest.NewTLSServer(nil)
+	t.Cleanup(server.Close)
+	cert := server.TLS.Certificates[0]
+	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	write(t, certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}))
+	write(t, keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))
+	return certPath, keyPath
+}
 
 func TestCopySavedControllerAddressAndSecret(t *testing.T) {
 	a, _ := installedApp(t)
@@ -23,24 +40,13 @@ func TestCopySavedControllerAddressAndSecret(t *testing.T) {
 			t.Fatal("disabled controller returned a client address")
 		}
 	}
-
-	server := httptest.NewTLSServer(nil)
-	t.Cleanup(server.Close)
-	cert := server.TLS.Certificates[0]
-	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ports := availableSettings(t)
 	next := current
 	next.MixedPort = 0
 	next.ControllerHost, next.ControllerPort = "0.0.0.0", ports.ControllerPort
 	next.HTTPSAddress = net.JoinHostPort("127.0.0.1", strconv.Itoa(ports.MixedPort))
-	dir := t.TempDir()
-	next.CertificatePath, next.PrivateKeyPath = filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
-	write(t, next.CertificatePath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}))
-	write(t, next.PrivateKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))
-	next.NewSecret = "synthetic-controller-access-key"
+	next.CertificatePath, next.PrivateKeyPath = controllerCertificate(t)
+	next.NewSecret = strings.Repeat("0123456789abcdef", 3)
 	plan, err := a.PrepareRuntimeSettingsEdit(ctx, current, next)
 	if err != nil {
 		t.Fatal(err)
@@ -52,13 +58,17 @@ func TestCopySavedControllerAddressAndSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, generation, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for https, want := range map[bool]string{false: "http://127.0.0.1:" + strconv.Itoa(next.ControllerPort), true: "https://" + next.HTTPSAddress} {
 		address, err := a.GetControllerAddress(ctx, saved, https)
 		if err != nil || address != want {
 			t.Fatal("wrong saved controller address", err)
 		}
 	}
-	if secret, err := a.GetControllerSecret(ctx, saved); err != nil || secret != next.NewSecret {
+	if secret, err := a.GetControllerSecret(ctx, saved, generation); err != nil || secret != next.NewSecret {
 		t.Fatal("could not explicitly copy the stored controller secret")
 	}
 	draft := saved
@@ -67,7 +77,7 @@ func TestCopySavedControllerAddressAndSecret(t *testing.T) {
 		if address, err := a.GetControllerAddress(ctx, stale, false); err == nil || address != "" {
 			t.Fatal("superseded settings or a draft returned an address")
 		}
-		if secret, err := a.GetControllerSecret(ctx, stale); err == nil || secret != "" || strings.Contains(err.Error(), next.NewSecret) || strings.Contains(err.Error(), draft.NewSecret) {
+		if secret, err := a.GetControllerSecret(ctx, stale, generation); err == nil || secret != "" || strings.Contains(err.Error(), next.NewSecret) || strings.Contains(err.Error(), draft.NewSecret) {
 			t.Fatal("superseded settings or a draft exposed a credential")
 		}
 	}
@@ -78,7 +88,7 @@ func TestCopySavedControllerAddressAndSecret(t *testing.T) {
 	if _, err := a.ApplyRuntimeSettings(ctx, plan); err != nil {
 		t.Fatal(err)
 	}
-	if secret, err := a.GetControllerSecret(ctx, saved); err == nil || secret != "" {
+	if secret, err := a.GetControllerSecret(ctx, saved, generation); err == nil || secret != "" {
 		t.Fatal("the old editor received a key rotated without changing any listener")
 	}
 }
@@ -90,9 +100,17 @@ func TestCopyControllerSecretRejectsReinstalledInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	installed, generation, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(installed.Secret)
+	if err != nil || len(installed.Secret) != 32 || len(raw) != 24 {
+		t.Fatal("expected the installed controller secret to encode 24 bytes as 32 unpadded Base64URL characters")
+	}
 	unbound := first
 	unbound.installationID = ""
-	if secret, err := a.GetControllerSecret(ctx, unbound); err == nil || secret != "" {
+	if secret, err := a.GetControllerSecret(ctx, unbound, generation); err == nil || secret != "" {
 		t.Fatal("settings without a saved installation identity exposed a credential")
 	}
 	if err := a.RemoveCore(ctx); err != nil {
@@ -101,7 +119,7 @@ func TestCopyControllerSecretRejectsReinstalledInstance(t *testing.T) {
 	if err := a.Install(ctx, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	if secret, err := a.GetControllerSecret(ctx, first); err == nil || secret != "" {
+	if secret, err := a.GetControllerSecret(ctx, first, generation); err == nil || secret != "" {
 		t.Fatal("a stale editor received the new installation's secret")
 	}
 }

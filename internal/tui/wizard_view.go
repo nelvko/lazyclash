@@ -63,7 +63,7 @@ func (d *wizardDocument) control(id, label, focused string) {
 	blocked := d.disabled != nil && d.disabled(id)
 	if id != "reinstall" {
 		kind := buttonModalSecondary
-		if id == "details" || id == "url-preview" {
+		if id == "details" || id == "url-preview" || strings.HasPrefix(id, "terminal.copy") {
 			kind = buttonText
 		} else if id == "remove-core" {
 			kind = buttonDanger

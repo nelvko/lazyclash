@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"errors"
 	"strings"
 
@@ -42,9 +43,31 @@ func (m *Model) accessInputBlock(id string, width int, compact bool) dashboardBl
 }
 
 func (m *Model) accessFieldBlock(id, label string, width int) dashboardBlock {
-	field := dashboardBlock{lines: strings.Split(wrapText(themed(label, text, modalBackground, false), width), "\n")}
+	field := m.accessFieldLabel(id, label, width)
 	field.append(m.accessInputBlock(id, width, false))
 	return field
+}
+
+var controllerYAMLKeys = map[string]string{
+	"ports.address": "external-controller", "ports.secret": "secret", "ports.https": "external-controller-tls",
+	"ports.cert": "tls.certificate", "ports.key": "tls.private-key",
+	"ports.origins": "external-controller-cors.allow-origins", "ports.private": "external-controller-cors.allow-private-network",
+	"ports.mark": "external-controller-routing-mark", "ports.doh": "external-doh-server",
+}
+
+func (m *Model) accessFieldLabel(id, label string, width int) dashboardBlock {
+	help := controllerYAMLKeys[id]
+	if id == controlEnabledID {
+		help = m.tr("access.controlEnabled.tooltip")
+	}
+	if id == allowLANID {
+		help = m.tr("settings.allowLAN.tooltip")
+	}
+	if help == "" {
+		return dashboardBlock{lines: strings.Split(wrapText(themed(label, text, modalBackground, false), width), "\n")}
+	}
+	tip := tooltipBinding{owner: id, text: help}
+	return tip.label(label, dashboardOptions{tooltips: &m.tooltip}, modalBackground, width)
 }
 
 func appendAccessFields(d *wizardDocument, gap int, fields ...dashboardBlock) {
@@ -58,7 +81,7 @@ func appendAccessFields(d *wizardDocument, gap int, fields ...dashboardBlock) {
 
 func (m *Model) accessEdit(d *wizardDocument) {
 	switch m.ports.kind {
-	case "bind", "rules":
+	case "lan", "rules":
 		m.drawNetworkAccess(d)
 	case "auth":
 		m.proxyAuthEdit(d)
@@ -135,6 +158,7 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 		inputWidth = 18
 	}
 	captionWidth := d.width - inputWidth - gap
+	original := accessValues(m.ports.current)
 	for i, id := range ids {
 		label := m.tr(accessKey(id))
 		if framed {
@@ -155,6 +179,16 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 		appendAccessFields(d, gap, aligned, m.accessInputBlock(id, inputWidth, !framed))
 		if message := m.ports.proxyFieldError(id); message != "" {
 			d.lines = append(d.lines, strings.Split(lipgloss.NewStyle().Width(d.width).Align(lipgloss.Right).Foreground(lipgloss.Color(errorColor)).Render(message), "\n")...)
+		} else if next := strings.TrimSpace(m.ports.field(id).Value()); next != original[id] {
+			showPort := func(port string) string {
+				if port == "" || port == "0" {
+					return m.tr("access.disabled")
+				}
+				return port
+			}
+			if from, to := showPort(original[id]), showPort(next); from != to {
+				d.line(themed(from+" → "+to, muted, modalBackground, false))
+			}
 		}
 		if id == strings.TrimSuffix(m.ports.focus, ".clear") {
 			d.focusedRowEnd = len(d.lines)
@@ -165,10 +199,67 @@ func (m *Model) accessPortGroup(d *wizardDocument, title string, ids []string, f
 	}
 }
 
+func (m *Model) accessControlSwitch(d *wizardDocument, id, label string, on bool) {
+	face := (Switch{On: on}).View(switchOptions{Surface: modalBackground, Focused: m.ports.focus == id, Plain: m.buttonPlain()})
+	width := d.width - ansi.StringWidth(face) - 1
+	caption := m.accessFieldLabel(id, label, width)
+	y := len(d.lines)
+	if len(caption.lines) == 1 {
+		caption.lines[0] = cellPad(caption.lines[0], width) + " " + face
+	} else {
+		caption = m.accessFieldLabel(id, label, d.width)
+		caption.lines = append(caption.lines, face)
+	}
+	appendAccessFields(d, 0, caption)
+	d.targets = append(d.targets, hitRegion{ID: id, Y: y, W: d.width, H: len(d.lines) - y})
+}
+
 func (m *Model) accessControlFields(d *wizardDocument) {
 	p := &m.ports
+	d.disabled = func(id string) bool {
+		return id == "ports.save" && !p.controlDraftChanged()
+	}
+	private := p.access.private
+	var saved map[string]string
+	if !p.access.controlEnabled {
+		saved = accessValues(p.current)
+		saved["ports.secret"] = p.access.savedSecret
+		private = p.current.AllowPrivateNetwork
+		saved["ports.private"] = m.tr("dashboard.control.off")
+		if private {
+			saved["ports.private"] = m.tr("dashboard.control.on")
+		}
+	}
+	value := func(id string) string {
+		if input := p.field(id); input != nil {
+			return input.Value()
+		}
+		if area := p.textarea(id); area != nil {
+			return area.Value()
+		}
+		return saved[id]
+	}
 	field := func(id string, width int) dashboardBlock {
-		return m.accessFieldBlock(id, m.tr(accessKey(id)), width)
+		label := m.tr(accessKey(id))
+		if p.access.controlEnabled {
+			return m.accessFieldBlock(id, label, width)
+		}
+		block := m.accessFieldLabel(id, label, width)
+		display := cmp.Or(saved[id], m.tr("access.unset"))
+		for line := range strings.SplitSeq(display, "\n") {
+			block.lines = append(block.lines, strings.Split(wrapText(themed(clean(line), muted, modalBackground, false), width), "\n")...)
+		}
+		return block
+	}
+	copyField := func(id, copyID string) {
+		if p.access.controlEnabled {
+			m.accessControlCopyField(d, id, copyID)
+			return
+		}
+		appendAccessFields(d, 0, field(id, d.width))
+		if p.canCopyAccessValue(copyID) {
+			appendAccessFields(d, 0, m.accessCopyButton(copyID))
+		}
 	}
 	pair := func(left, right string) {
 		const gap = 2
@@ -180,62 +271,110 @@ func (m *Model) accessControlFields(d *wizardDocument) {
 			appendAccessFields(d, 0, field(right, d.width))
 		}
 	}
-	section := func(id string) bool {
+	section := func(id, summary string) bool {
 		d.space()
-		return m.accessSection(d, m.tr(accessKey(id)), id)
+		title := m.tr(accessKey(id))
+		if p.access.sections[id] {
+			return m.accessSection(d, title, id)
+		}
+		summary = clean(summary)
+		if ansi.StringWidth(title+" · "+summary)+4 <= d.width {
+			return m.accessSection(d, title+" · "+summary, id)
+		}
+		m.accessSection(d, title, id)
+		d.line(themed(summary, muted, modalBackground, false))
+		d.targets[len(d.targets)-1].H = len(d.lines) - d.targets[len(d.targets)-1].Y
+		return false
 	}
-	m.accessSection(d, m.tr("access.baseSection"), "")
-	m.accessControlCopyField(d, "ports.address", "ports.copyHTTPControl")
-	m.accessControlCopyField(d, "ports.secret", "ports.copyControlSecret")
-	if section("ports.tlsSection") {
-		m.accessControlCopyField(d, "ports.https", "ports.copyHTTPSControl")
+	m.accessControlSwitch(d, controlEnabledID, m.tr(accessKey(controlEnabledID)), p.access.controlEnabled)
+	if !p.access.controlEnabled {
+		d.line(themed(m.tr("access.controlReadOnly"), muted, modalBackground, false))
+	}
+	d.space()
+	copyField("ports.address", "ports.copyHTTPControl")
+	copyField("ports.secret", "ports.copyControlSecret")
+	if section("ports.tlsSection", cmp.Or(strings.TrimSpace(value("ports.https")), m.tr("access.unset"))) {
+		copyField("ports.https", "ports.copyHTTPSControl")
 		appendAccessFields(d, 0, field("ports.cert", d.width))
 		appendAccessFields(d, 0, field("ports.key", d.width))
 	}
-	if section("ports.corsSection") {
-		d.label(m.tr("access.origins"))
-		m.accessTextarea(d, "ports.origins", false)
-		check := "[ ] "
-		if p.access.private {
-			check = "[x] "
+	origins := 0
+	allOrigins := false
+	for line := range strings.SplitSeq(value("ports.origins"), "\n") {
+		if origin := strings.TrimSpace(line); origin != "" {
+			origins++
+			allOrigins = allOrigins || origin == "*"
 		}
-		d.control("ports.private", check+m.tr("access.private"), p.focus)
 	}
-	if section("ports.advancedSection") {
+	cors := m.tr("access.originCount", origins)
+	if allOrigins {
+		cors = "*"
+	} else if origins == 1 {
+		cors = m.tr("access.oneOrigin")
+	}
+	if private {
+		cors += " · " + m.tr("access.private")
+	}
+	if section("ports.corsSection", cors) {
+		if p.access.controlEnabled {
+			appendAccessFields(d, 0, m.accessFieldLabel("ports.origins", m.tr("access.origins"), d.width))
+			m.accessTextarea(d, "ports.origins", false)
+			m.accessControlSwitch(d, "ports.private", m.tr("access.private"), p.access.private)
+		} else {
+			appendAccessFields(d, 0, field("ports.origins", d.width))
+			appendAccessFields(d, 0, field("ports.private", d.width))
+		}
+	}
+	var advanced []string
+	if mark := strings.TrimSpace(value("ports.mark")); mark != "" && mark != "0" {
+		advanced = append(advanced, m.tr("access.markSummary", mark))
+	}
+	if path := strings.TrimSpace(value("ports.doh")); path != "" {
+		advanced = append(advanced, "DoH "+path)
+	}
+	if section("ports.advancedSection", cmp.Or(strings.Join(advanced, " · "), m.tr("access.unset"))) {
 		pair("ports.mark", "ports.doh")
 		d.line(themed(m.tr("access.localHint"), muted, modalBackground, false))
 	}
 }
 
 func (m *Model) accessControlCopyField(d *wizardDocument, fieldID, copyID string) {
-	d.line(themed(m.tr(accessKey(fieldID)), text, modalBackground, false))
-	label := m.tr(accessKey(copyID))
-	receipt := m.tr("access.controlCopyRequested")
-	enabled := !m.busy && m.ports.canCopyControl(copyID)
-	options := buttonOptions{
-		Kind: buttonSecondary, Surface: modalBackground, Compact: true, Plain: m.buttonPlain(),
-		Focused: m.ports.focus == copyID, Disabled: !enabled,
-		Width: max(ansi.StringWidth(label), ansi.StringWidth(receipt)),
-	}
-	if enabled && m.ports.access.copiedControl == copyID {
-		label = receipt
-	}
-	button := renderButton(label, options)
-	buttonWidth := ansi.StringWidth(button)
-	action := dashboardBlock{lines: []string{cellCrop(button, d.width)}}
-	if enabled {
-		action.targets = []hitRegion{{ID: copyID, W: min(buttonWidth, d.width), H: 1}}
-	}
+	appendAccessFields(d, 0, m.accessFieldLabel(fieldID, m.tr(accessKey(fieldID)), d.width))
+	action := m.accessCopyButton(copyID)
 	const gap = 1
-	if inputWidth := d.width - gap - buttonWidth; inputWidth >= 24 {
+	var keyWidth int
+	if fieldID == "ports.secret" {
+		keyWidth = ansi.StringWidth(m.ports.field(fieldID).Value())
+		random := m.accessTextAction(randomSecretID, m.tr("access.random"), accent, !m.busy)
+		action = joinDashboardBlocks(gap, random, action)
+	}
+	inputWidth := d.width - gap - ansi.StringWidth(action.lines[0])
+	// Keep the actions below the key if they would clip its current value.
+	if inputWidth >= 24 && inputFieldTextWidth(inputWidth, 0, true) >= keyWidth {
 		var centered dashboardBlock
 		centered.blank()
 		centered.append(action)
 		appendAccessFields(d, gap, m.accessInputBlock(fieldID, inputWidth, false), centered)
-		return
+	} else {
+		appendAccessFields(d, 0, m.accessInputBlock(fieldID, d.width, false))
+		appendAccessFields(d, 0, action)
 	}
-	appendAccessFields(d, 0, m.accessInputBlock(fieldID, d.width, false))
-	appendAccessFields(d, 0, action)
+}
+
+func (m *Model) accessCopyButton(id string) dashboardBlock {
+	return m.accessTextAction(id, m.tr("access.copyAddress"), accent, !m.busy && m.ports.canCopyAccessValue(id))
+}
+
+func (m *Model) accessTextAction(id, label, color string, enabled bool) dashboardBlock {
+	button := renderButton(label, buttonOptions{
+		Kind: buttonText, TextColor: color, Surface: modalBackground, Compact: true, Plain: m.buttonPlain(),
+		Focused: m.ports.focus == id, Disabled: !enabled,
+	})
+	action := dashboardBlock{lines: []string{button}}
+	if enabled {
+		action.targets = []hitRegion{{ID: id, W: ansi.StringWidth(button), H: 1}}
+	}
+	return action
 }
 
 func newAccessTextarea(value, placeholder string, height int) *textarea.Model {
@@ -253,6 +392,12 @@ func newAccessTextarea(value, placeholder string, height int) *textarea.Model {
 }
 
 func (p *portsState) textarea(id string) *textarea.Model {
+	if p.kind == "control" && !p.access.controlEnabled {
+		return nil
+	}
+	if id == proxyAuthPrefixes && !p.access.auth.hasValidAccount() {
+		return nil
+	}
 	return p.access.areas[id]
 }
 

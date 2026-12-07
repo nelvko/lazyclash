@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -35,6 +36,7 @@ type Backend interface {
 	TestWebsite(context.Context, app.Website) (app.WebsiteTestResult, error)
 	ReadPreferences(context.Context) (app.Preferences, error)
 	SaveNetworkPreferences(context.Context, downloadnet.Config) error
+	SaveSystemProxyBypass(context.Context, string, string) error
 	SaveLanguagePreference(context.Context, string) error
 	SaveStartPagePreference(context.Context, string) error
 	SaveThemePreference(context.Context, string) error
@@ -77,14 +79,15 @@ type Backend interface {
 	Rules(context.Context) (app.RuleSnapshot, error)
 	GetRuntimeSettings(context.Context) (app.RuntimeSettings, error)
 	GetControllerAddress(context.Context, app.RuntimeSettings, bool) (string, error)
-	GetControllerSecret(context.Context, app.RuntimeSettings) (string, error)
+	GetControllerSecret(context.Context, app.RuntimeSettings, string) (string, error)
 	BindAddressOptions(context.Context) []app.BindAddressOption
 	GetProxyAuth(context.Context) (app.ProxyAuthSettings, error)
+	GetProxyAuthEditor(context.Context, app.RuntimeSettings, string) (app.ProxyAuthSettings, map[string]string, error)
 	PrepareProxyAuthRules(context.Context, app.ProxyAuthSettings, []app.ProxyAuthUser, string) (app.RuntimeSettingsPlan, error)
 	GetProxyAddress(context.Context, app.ProxyAuthSettings, string) (string, error)
 	GetTerminalProxyAddress(context.Context, app.ProxyAuthSettings, string, int) (string, error)
 	PrepareRuntimeSettingsEdit(context.Context, app.RuntimeSettings, app.RuntimeSettings) (app.RuntimeSettingsPlan, error)
-	ApplyTerminalSettings(context.Context, app.RuntimeSettingsPlan, bool, bool) (app.RuntimeSettingsResult, error)
+	ApplyTerminalSettings(context.Context, app.RuntimeSettingsPlan, app.TerminalPreferences, app.TerminalPreferences) (app.RuntimeSettingsResult, error)
 	ApplyRuntimeSettings(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error)
 }
 
@@ -104,7 +107,6 @@ type resultMsg struct {
 	actionSucceeded   bool
 	savedProfile      *app.ProfileSaveResult
 	firstActivation   bool
-	lanReview         *app.RuntimeSettingsPlan
 	keepAliveReview   *keepAliveReview
 	previousProfile   string
 	err               error
@@ -618,7 +620,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.id != m.id || !m.ports.open {
 			return m, nil
 		}
-		m.acceptPorts(v)
+		cmd = m.acceptPorts(v)
 		if m.quitting && !m.busy && !m.keyHints.pending {
 			return m, tea.Quit
 		}
@@ -826,8 +828,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.messageTransient = v.transient
 			m.failure = ""
 		}
-		if v.err == nil && (v.lanReview != nil || v.keepAliveReview != nil) {
-			m.reviewSettingChange(v, startCancelled)
+		if v.err == nil && v.keepAliveReview != nil {
+			m.reviewKeepAliveChange(v.keepAliveReview, startCancelled)
 		}
 		m.finishProfileSelection(v)
 		if !m.handleStartPortResult(v, startCancelled) {
@@ -1593,8 +1595,8 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 		m.openManagementWizard(false)
 		m.wizard.directUpdate = true
 		return m.checkCoreUpdate()
-	case "settings.bindAddress":
-		return m.openNetworkConfig("bind")
+	case "settings.allowLAN":
+		return m.openNetworkConfig("lan")
 	case "settings.accessRules":
 		return m.openNetworkConfig("rules")
 	case "settings.copyProxyAddress":
@@ -1670,7 +1672,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case "network.systemDetails", "network.terminalDetails", "network.tunDetails":
 		o := m.navigationOptions()
 		if m.pageSelectionMenuAvailable("settings") && o.networkConfigAvailable() {
-			if id == "network.systemDetails" && o.hasSystemNetworkSetting() {
+			if id == "network.systemDetails" && o.canOpenSystemSettings() {
 				return m.openNetworkConfig("system")
 			}
 			if id == "network.terminalDetails" && o.Snapshot.Installed {
@@ -1815,7 +1817,7 @@ func (m *Model) updateDashboardHover(event tea.MouseMotionMsg) (bool, tea.Cmd) {
 	if m.page != "proxies" && len(m.tooltip.anchors) == 0 {
 		return false, nil
 	}
-	if m.menu.open || (m.feedbackDialogOpen() && !m.ports.editingProxyPorts()) || m.notification.panel.open {
+	if m.menu.open || (m.feedbackDialogOpen() && !m.ports.hasFieldTooltips()) || m.notification.panel.open {
 		return false, nil
 	}
 	previous, previousTip, previousNotice := m.hover, m.tooltip.open, m.notification.pointerID
@@ -2156,13 +2158,12 @@ func (m *Model) renderLayout() {
 		o.BodyTop = m.connectionsToolbar(g.width, o.BodyTopRows)
 	}
 	hoveredIcon := m.tooltip.pointer.ID
-	modalTips := m.ports.editingProxyPorts()
+	modalTips := m.ports.hasFieldTooltips()
 	if modalTips {
 		// The active dialog owns the anchors. Paint its backdrop independently.
 		o.tooltips = nil
 	}
 	base, hits, total, notifications := drawDashboard(o)
-	m.notification.overlays = notifications
 	m.notification.layoutWidth, m.notification.layoutHeight, m.notification.layoutPage = m.width, m.height, m.page
 	if o.Dim {
 		base = modalBackdrop(base)
@@ -2190,6 +2191,15 @@ func (m *Model) renderLayout() {
 			m.tooltip.anchors, m.tooltip.offscreen = m.tooltip.anchors[:0], hitRegion{}
 		}
 		m.screen, m.targets = m.renderPorts(base)
+		notifications = m.renderDialogCopyNotification(o)
+		if strings.HasPrefix(m.ports.focus, "notification.close.") && !m.hasNotificationControl(m.ports.focus) && len(m.ports.controls) > 0 {
+			m.ports.focus, m.ports.reveal = m.ports.controls[0], true
+			if slices.Contains(m.ports.controls, m.ports.copyAction) {
+				m.ports.focus = m.ports.copyAction
+			}
+			m.renderLayout()
+			return
+		}
 		if modalTips {
 			m.tooltip.sync(m.targets, m.ports.focus, m.hover)
 		}
@@ -2223,6 +2233,7 @@ func (m *Model) renderLayout() {
 		m.anchorPageSelectionMenu(hits)
 		m.screen = m.renderMenu(base, dashboardContentBottom(o))
 	}
+	m.notification.overlays = notifications
 	if o.Dim && m.modalHeight() < m.height {
 		// Modal layout can change focus or the available actions on this frame.
 		o.Help, o.Dim, o.tooltips = m.contextHelp(), false, nil

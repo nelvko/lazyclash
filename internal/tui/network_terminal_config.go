@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
@@ -23,7 +24,7 @@ func (m *Model) openTerminalActivation() {
 	}
 	p := newPortsState()
 	p.kind, p.open = "activation", true
-	p.focus, p.returnFocus = "terminal.copyActivation", m.focus
+	p.focus, p.returnFocus, p.reveal = "terminal.copyActivation", m.focus, true
 	m.ports = p
 }
 
@@ -34,17 +35,49 @@ func (m *Model) terminalActivationDocument(d *wizardDocument) []wizardButton {
 		d.line(m.tr("terminal.activationInactive"))
 		return buttons
 	}
-	// Preserve spaces inside quoted paths, including at a soft line break.
-	for _, line := range strings.Split(ansi.Hardwrap(clean(command), d.width, true), "\n") {
-		d.lines = append(d.lines, themed(line, info, modalBackground, false))
-	}
+	m.activationCommand(d, command)
 	d.space()
 	d.line(m.tr("terminal.activation"))
-	copyLabel := m.tr("terminal.activationCopy")
-	if m.ports.step == "copy-requested" {
-		copyLabel = m.tr("terminal.activationCopyRequested")
+	return buttons
+}
+
+func (m *Model) activationCommand(d *wizardDocument, command string) {
+	// Preserve spaces inside quoted paths, including at a soft line break.
+	for line := range strings.SplitSeq(ansi.Hardwrap(clean(command), d.width, true), "\n") {
+		d.lines = append(d.lines, themed(line, info, modalBackground, false))
 	}
-	return append(buttons, wizardButton{"terminal.copyActivation", copyLabel})
+	m.appendInlineCopy(d, "terminal.copyActivation")
+}
+
+func (m *Model) appendInlineCopy(d *wizardDocument, id string) {
+	label, ink := m.tr("access.copyAddress"), accent
+	if m.busy {
+		ink = disabled
+	} else if m.ports.focus == id {
+		label = lipgloss.NewStyle().Underline(true).Bold(true).Render(label)
+		ink = focus
+	}
+	const gap = 2
+	x := ansi.StringWidth(d.lines[len(d.lines)-1])
+	if x+gap+ansi.StringWidth(label) > d.width {
+		d.space()
+		x = 0
+	}
+	y := len(d.lines) - 1
+	face := ansi.Cut(strings.Repeat(" ", gap)+themed(label, ink, modalBackground, false), 0, d.width-x)
+	d.lines[y] += face
+	if !m.busy {
+		d.targets = append(d.targets, hitRegion{ID: id, X: x, Y: y, W: ansi.StringWidth(face), H: 1})
+	}
+}
+
+func (p *portsState) terminalDraftChanged() bool {
+	port, err := strconv.Atoi(strings.TrimSpace(p.mixed.Value()))
+	return err != nil || port != p.current.MixedPort || p.terminalPreferencesChanged()
+}
+
+func (p *portsState) terminalPreferencesChanged() bool {
+	return p.defaultOriginal != p.defaultEnabled || p.bypassChanged()
 }
 
 func (m *Model) terminalConfigFields(d *wizardDocument) {
@@ -66,13 +99,17 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 		d.pair(m.tr("network.terminalConfig.state"), m.tr("terminal.state."+state))
 	}
 	if m.snapshot.TerminalAuthRequired && state != "unsupported" {
-		d.line(m.tr("network.terminalConfig.authHelp"))
+		if m.snapshot.RuntimeSettings.ProxyUserCount > 0 {
+			d.line(m.tr("network.terminalConfig.authHelp"))
+		} else {
+			d.line(m.tr("network.terminalConfig.authUnavailable"))
+		}
 	}
 	if (state == "conflict" || state == "error") && status.Detail != "" {
 		d.line(clean(m.locale.Diagnostic(status.Detail, status.Diagnostic)))
 	}
 	if command := pendingActivationCommand(status); command != "" {
-		d.line(clean(command))
+		m.activationCommand(d, command)
 	}
 	p := &m.ports
 	address := m.tr("access.disabled")
@@ -81,7 +118,11 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 	}
 	d.pair(m.tr("ports.proxy_address"), address)
 	d.field("ports.mixed", m.tr("network.terminalConfig.port"), &p.mixed, p.focus)
-	d.line(m.tr("network.terminalConfig.shared"))
+	if port, err := strconv.Atoi(strings.TrimSpace(p.mixed.Value())); err == nil && port > 0 && port <= 65535 && port != p.current.MixedPort {
+		d.line(m.tr("ports.portChange", p.current.MixedPort, port))
+	} else {
+		d.line(m.tr("network.terminalConfig.shared"))
+	}
 	check := "[ ] "
 	if p.defaultEnabled {
 		check = "[x] "
@@ -89,4 +130,6 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 	d.space()
 	d.control("terminal.default", check+m.tr("network.terminalConfig.default"), p.focus)
 	d.line(m.tr("network.terminalConfig.defaultHelp"))
+	d.space()
+	m.bypassFields(d)
 }

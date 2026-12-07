@@ -18,9 +18,9 @@ type coreNumberEditor struct {
 func coreNumberSetting(id string, s mihomo.GeneralSettings) (key, value string, enabled bool) {
 	switch id {
 	case "settings.keepAliveIdle":
-		return "keep-alive-idle", s.KeepAliveIdle, true
+		return "keep-alive-idle", s.KeepAliveIdle, s.DisableKeepAlive == "off"
 	case "settings.keepAliveInterval":
-		return "keep-alive-interval", s.KeepAliveInterval, true
+		return "keep-alive-interval", s.KeepAliveInterval, s.DisableKeepAlive == "off"
 	case "settings.geoUpdateInterval":
 		return "geo-update-interval", s.GeoUpdateInterval, s.GeoAutoUpdate == "on"
 	}

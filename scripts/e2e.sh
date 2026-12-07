@@ -30,7 +30,7 @@ if [[ ${1:-} != --linux ]]; then
     result=$?
     trap - EXIT
     if [[ -n $linux_stage ]]; then
-    for file in pty-empty.txt pty-download-network.txt pty-install-local.txt pty-no-profile.txt pty-installed.txt pty-runtime.txt pty-rules.txt pty-logs.txt pty-runtime-settings.txt uninstalled-core-check.json pinned-dry-run.json update-result.json core-check.json core-upgrade.json download-audit.json cleanup.txt; do
+    for file in pty-empty.txt pty-download-network.txt pty-install-local.txt pty-no-profile.txt pty-installed.txt pty-runtime.txt pty-rules.txt pty-logs.txt pty-runtime-settings.txt pty-lan-access.txt uninstalled-core-check.json pinned-dry-run.json update-result.json core-check.json core-upgrade.json download-audit.json cleanup.txt; do
       if orb -m "$vm" test -f "$linux_stage/$file"; then
         orb -m "$vm" cat "$linux_stage/$file" > "$LAZYCLASH_TEST_OUTPUT/$file" || result=1
       fi
@@ -49,8 +49,8 @@ if [[ ${1:-} != --linux ]]; then
   linux_stage=$(orb -m "$vm" mktemp -d /tmp/lazyclash-e2e.XXXXXX)
   CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" ./scripts/project-go build -o "$host_stage/lazyclash" .
   CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" ./scripts/project-go build -o "$host_stage/lazyclash-fixture" ./scripts/fixture
-  cp scripts/e2e_instance.py scripts/e2e.sh scripts/pty-smoke.py scripts/pty_driver.py scripts/pty_capture.py scripts/pty_checks.py scripts/download-audit.py scripts/ports-e2e.py scripts/lifecycle-e2e.py scripts/configuration-e2e.py "$host_stage/"
-  COPYFILE_DISABLE=1 tar --no-xattrs -C "$host_stage" -cf - lazyclash lazyclash-fixture e2e_instance.py e2e.sh pty-smoke.py pty_driver.py pty_capture.py pty_checks.py download-audit.py ports-e2e.py lifecycle-e2e.py configuration-e2e.py | orb -m "$vm" tar -xf - -C "$linux_stage"
+  scripts=(e2e_instance.py e2e.sh pty-smoke.py pty_driver.py pty_capture.py pty_checks.py download-audit.py ports-e2e.py lifecycle-e2e.py configuration-e2e.py lan-access-e2e.py settings-restoration-e2e.py geodata_e2e.py)
+  COPYFILE_DISABLE=1 tar --no-xattrs -C "$host_stage" -cf - lazyclash lazyclash-fixture -C "$root/scripts" "${scripts[@]}" | orb -m "$vm" tar -xf - -C "$linux_stage"
   # Captured output deliberately excludes raw configuration, journal and URLs.
   if orb -m "$vm" bash "$linux_stage/e2e.sh" --linux "$linux_stage" "$download_method" > "$log_file" 2>&1; then
     sed '/^download: [0-9]/d' "$log_file"
@@ -380,6 +380,17 @@ assert s["Version"] == "v1.19.33" and s["RunningVersion"] == "v1.19.32" and s["S
 assert hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest() == sys.argv[4]
 print("Real update preserved running PID, old API version and complete config bytes")
 PY
+# Reuse the released secondary service name with fresh storage and the pinned v1.19.33 core.
+local_home="$work/lan-home"
+local_owned=yes
+python3 "$work/lan-access-e2e.py" --binary "$app" --home "$local_home" --service-name "$local_name" \
+  --mihomo "$e2e_home/installation/mihomo" --output "$work/pty-lan-access.txt"
+[[ $(systemctl --user show "$local_name.service" --property=LoadState --value) == not-found ]]
+local_home="$work/settings-home"
+python3 "$work/settings-restoration-e2e.py" --binary "$app" --home "$local_home" --service-name "$local_name" \
+  --mihomo "$e2e_home/installation/mihomo"
+[[ $(systemctl --user show "$local_name.service" --property=LoadState --value) == not-found ]]
+local_owned=no
 lp install --bin "$e2e_home/installation/mihomo" > "$work/reuse-result.json"
 lp install --bin "$e2e_home/installation/mihomo" --reinstall > "$work/reinstall-result.json"
 [[ $(systemctl --user show "$service_name.service" --property=MainPID --value) == "$old_pid" ]]

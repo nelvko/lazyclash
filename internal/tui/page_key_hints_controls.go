@@ -206,8 +206,6 @@ func (m *Model) settingsContextHelp() string {
 			hint = "settings.geoRestart"
 		case "settings.storeFakeIP":
 			hint = "settings.fakeIPHint"
-		case "settings.allowLAN":
-			hint = "settings.allowLANHint"
 		case "settings.etagSupport":
 			hint = "settings.etagHint"
 		case "settings.findProcessMode":
@@ -219,8 +217,8 @@ func (m *Model) settingsContextHelp() string {
 	}
 	switch m.focus {
 	case "settings.copyProxyAddress":
-		return m.controlActionHelp(m.tr("settings.copyProxyAddress"))
-	case "settings.bindAddress", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.geoUpdateInterval":
+		return m.controlActionHelp(m.tr(proxyAddressCopyHelpKey(m.snapshot.RuntimeSettings.ProxyUserCount)))
+	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.geoUpdateInterval":
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	case "settings.language":
 		label = "settings.chooseLanguage"

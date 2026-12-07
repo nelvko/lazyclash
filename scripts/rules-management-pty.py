@@ -42,8 +42,9 @@ def fixture_terminal(preview, binary, report, language, profile):
 
 def label_position(terminal, label, header=False):
     # Match a complete button face, never Update inside Update all. Modal
-    # controls may sit in the middle of the screen rather than the page header.
-    rows = terminal.screen.cells[:5] if header else terminal.screen.cells
+    # controls may sit in the middle of the screen. The last row is key help
+    # and can repeat the action farther right than the button on small screens.
+    rows = terminal.screen.cells[:5] if header else terminal.screen.cells[:-1]
     pattern = re.compile(r"(?<![^\s\[])" + re.escape(label) + r"(?=\s|\]|$)")
     positions = []
     for y, row in enumerate(rows):
@@ -51,8 +52,6 @@ def label_position(terminal, label, header=False):
             x = terminal.screen.cell_offset(row, match.start())
             positions.append((x, y))
     if positions:
-        # The footer's help also says Close. Its actual button is aligned to
-        # the right, so choose the rightmost complete label.
         return max(positions)
     raise AssertionError("Button missing: " + label + "\n" + terminal.screen.text())
 

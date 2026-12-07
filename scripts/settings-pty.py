@@ -148,7 +148,7 @@ def check_switch(terminal, words, key, enabled, profile):
     track_x = right - 8
     assert "".join(row[track_x:right]) == switch_track(enabled) + "  ", key
     before_track = "".join(row[label_x:track_x])
-    annotated = key in ("dashboard.interface.keyHints", "settings.unifiedDelay", "settings.tcpConcurrent", "settings.allowLAN")
+    annotated = key in ("dashboard.interface.keyHints", "settings.unifiedDelay", "settings.tcpConcurrent")
     label = words[key] + (" ⓘ" if annotated else "")
     assert before_track.startswith(label) and before_track[len(label):].strip(" ›") == "", (key, before_track)
     if profile != "no-color":
@@ -170,6 +170,27 @@ def open_setting_dropdown(terminal, words, key):
             click(terminal, (row.index("▾", label_x, right), row_y))
             return
     raise AssertionError("Missing dropdown for " + key)
+
+
+def open_lan_editor(terminal, words):
+    terminal.click_text(words["settings.allowLAN"])
+    terminal.wait("bind-address")
+
+
+def save_lan_toggle(terminal, words):
+    open_lan_editor(terminal, words)
+    terminal.key(b" ")
+    terminal.settle()
+    terminal.click_text(words["profile_settings.save"])
+
+
+def apply_settings_review(terminal, words):
+    terminal.wait(words["ports.apply"])
+    terminal.settle()
+    _, footer_y = position(terminal, words["ports.back_edit"])
+    click(terminal, terminal.screen.require_text(words["ports.apply"], first_row=footer_y))
+    terminal.wait_absent(words["ports.back_edit"])
+    dismiss_toasts(terminal)
 
 
 def toggle_setting(terminal, words, key, enabled, profile):
@@ -303,16 +324,16 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
             assert gaps == [4, 4], gaps
         else:
             assert gaps[0] == gaps[1] and min(gaps) >= 1, gaps
-        items = ["proxyInbound", "proxyPorts", "allowLAN", "bindAddress", "accessRules",
+        items = ["proxyInbound", "proxyPorts", "allowLAN", "accessRules",
                  "proxyAuth", "proxyAddress", "controlAPI", "externalControl"]
         points = [position(terminal, words["settings." + item]) for item in items]
         offsets = [b[1]-a[1] for a, b in zip(points, points[1:])]
         assert all(delta >= (2 if width == 200 else 1) for delta in offsets), (points, offsets)
-        assert points[2][0] == points[3][0] == points[4][0], "Allow LAN, bind address and access rules should align"
+        assert points[2][0] == points[3][0] == points[4][0], "LAN access, access rules and authentication should align"
         address = "http://127.0.0.1:7897"
         assert address in terminal.screen.text(), "missing local proxy address"
         summary = words["settings.authNotConfigured"] + " ❯"
-        auth_x, auth_y = points[5]
+        auth_x, auth_y = points[4]
         wraps = preview.cell_width(words["settings.proxyAuth"] + "  " + summary) > right-2-auth_x
         assert position(terminal, summary) == (right-2-preview.cell_width(summary), auth_y+int(wraps))
         # In the single column, the General card's height affects how many
@@ -333,8 +354,8 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
         preview.capture(terminal, output, "ports-access-%dx%d" % (width, height), args)
         row_x, row_y = points[1]
         check_stable_hover(terminal, row_y, left, right, (row_x, right-3))
-        switch_x, switch_y = check_switch(terminal, words, "settings.allowLAN", False, profile)
-        check_stable_hover(terminal, switch_y, left, right, (switch_x, switch_x+5))
+        lan_x, lan_y = points[2]
+        check_stable_hover(terminal, lan_y, left, right, (lan_x, right-3))
         # Keyboard focus stays on the selected tab as the mouse moves.
         for key in ("settings.ipv6", "settings.geoGroup"):
             terminal.key(b"\x1b[C")
@@ -353,11 +374,10 @@ def check_tab_strip(preview, terminal, words, profile, output, args):
 
 def check_proxy_auth(preview, terminal, words, output, args):
     usernames = ("desktop", "tablet")
-    passwords = [uuid.uuid4().hex[:14] for _ in usernames]
+    passwords = ("demo-desktop", "demo-tablet")
 
-    def check_redaction():
-        screen, stream = terminal.screen.text(), bytes(terminal.raw)
-        assert all(secret not in screen and secret.encode() not in stream for secret in passwords), "proxy password displayed"
+    def check_summary_redaction():
+        assert all(password not in terminal.screen.text() for password in passwords), "summary displayed a proxy password"
 
     def check_count(count):
         if count == 0:
@@ -373,6 +393,7 @@ def check_proxy_auth(preview, terminal, words, output, args):
         row = "".join(terminal.screen.cells[y][x:end])
         assert row[len(title):].strip() == label + " ❯", row
         assert all(name not in row for name in usernames), "settings row exposed account details"
+        check_summary_redaction()
 
     def open_editor():
         terminal.click_text(words["settings.proxyAuth"])
@@ -383,17 +404,14 @@ def check_proxy_auth(preview, terminal, words, output, args):
     def review():
         # Removing an account resizes the dialog and moves its action row.
         terminal.settle()
-        terminal.click_text(words["ports.review"])
+        terminal.click_text(words["profile_settings.save"])
         terminal.wait(words["ports.reviewed"])
         terminal.settle()
-        check_redaction()
+        check_summary_redaction()
 
     def apply_count(count):
         terminal.click_text(words["ports.apply"])
-        terminal.wait(words["ports.done"])
-        terminal.wait(words["ports.hot_applied"])
-        terminal.click_text(words["ports.done"])
-        terminal.wait_absent(words["ports.done"])
+        terminal.wait_absent(words["ports.back_edit"])
         dismiss_toasts(terminal)
         check_count(count)
 
@@ -406,10 +424,9 @@ def check_proxy_auth(preview, terminal, words, output, args):
         terminal.key(username.encode())
         terminal.wait(username)
         terminal.key(b"\t" + password.encode())
-        terminal.settle()
-        check_redaction()
+        terminal.wait(password)
         account_row = next(row for row in terminal.screen.cells if username in "".join(row))
-        assert "•" * len(password) in "".join(account_row), "wide account fields should share a row and mask the password"
+        assert password in "".join(account_row), "wide account fields should share a row and show the password"
     preview.capture(terminal, output, "proxy-auth-edit", args)
     terminal.click_text(words["access.authBypass"])
     terminal.wait("skip-auth-prefixes")
@@ -419,7 +436,7 @@ def check_proxy_auth(preview, terminal, words, output, args):
     terminal.resize(40, 24)
     terminal.settle()
     terminal.wait("192.0.2.0/24")
-    assert words["ports.review"] in terminal.screen.text()
+    assert words["profile_settings.save"] in terminal.screen.text()
     preview.capture(terminal, output, "auth-exceptions-40x24", args)
     terminal.resize(160, 45)
     terminal.settle()
@@ -435,12 +452,38 @@ def check_proxy_auth(preview, terminal, words, output, args):
     for username in usernames:
         terminal.wait(username)
     terminal.wait(words["access.authOnePrefix"])
-    terminal.wait(words["access.authKeepPassword"])
-    assert "•" * len(passwords[0]) not in terminal.screen.text(), "stored password was prefilled"
+    actions = []
+    for password in passwords:
+        terminal.wait(password)
+        _, y = position(terminal, password)
+        copy_x, _ = terminal.screen.require_text(words["access.copyAddress"], first_row=y, last_row=y+1)
+        remove_x, _ = terminal.screen.require_text(words["access.authRemove"], first_row=y, last_row=y+1)
+        assert remove_x-copy_x-preview.cell_width(words["access.copyAddress"]) == 4, "unexpected gap between Copy and Remove"
+        assert terminal.screen.styles[y][copy_x][1] == terminal.screen.styles[y][remove_x][1], "Copy should be plain text beside the password"
+        actions.append(((copy_x, y), (remove_x, y)))
+    preview.capture(terminal, output, "proxy-auth-saved-160x45", args)
+    cancel = position(terminal, words["ports.cancel"])
+    terminal.click(*actions[0][0])
+    notice = words["notification.copyRequested"]
+    terminal.wait(notice)
+    x, y = position(terminal, notice)
+    assert x > terminal.screen.columns // 2 and y < actions[0][0][1], "copy notification should appear in the upper right"
+    assert "✓" in terminal.screen.cells[y][:x] and "×" in terminal.screen.cells[y][x:], "missing notification controls"
+    preview.capture(terminal, output, "proxy-auth-copy-notification-160x45", args)
+    terminal.wait_absent(notice)
+    assert position(terminal, words["ports.cancel"]) == cancel
+    for (cx, y), (rx, _) in actions:
+        assert terminal.screen.require_text(words["access.copyAddress"], first_row=y, last_row=y+1) == (cx, y)
+        assert terminal.screen.require_text(words["access.authRemove"], first_row=y, last_row=y+1) == (rx, y)
+    terminal.click(*actions[1][0])
+    terminal.wait(notice)
+    terminal.click_text("×")
+    terminal.wait_absent(notice)
+    terminal.wait(passwords[1])
+    terminal.click_text(usernames[0])
     terminal.resize(40, 16)
     terminal.settle()
     terminal.wait(words["access.authTitle"])
-    check_redaction()
     preview.capture(terminal, output, "proxy-auth-40x16", args)
     for _ in range(6):
         if usernames[1] in terminal.screen.text():
@@ -452,9 +495,9 @@ def check_proxy_auth(preview, terminal, words, output, args):
     terminal.settle()
     terminal.click_text(words["access.authRemove"])
     terminal.wait_absent(usernames[0])
-    review()
+    terminal.settle()
     terminal.click_text(words["ports.cancel"])
-    terminal.wait_absent(words["ports.reviewed"])
+    terminal.wait_absent(words["access.authAdd"])
     terminal.wait(words["settings.proxyAuth"])
     terminal.settle()
     check_count(2)
@@ -464,14 +507,29 @@ def check_proxy_auth(preview, terminal, words, output, args):
     for remaining, removed in ((1, usernames[0]), (0, usernames[1])):
         terminal.click_text(words["access.authRemove"])
         terminal.wait_absent(removed)
-        review()
+        terminal.settle()
         if remaining == 0:
-            terminal.wait(words["access.authDisabled"])
-        apply_count(remaining)
+            terminal.click_text(words["access.authBypass"])
+            terminal.wait(words["access.authBypassReadOnly"])
+            terminal.wait("192.0.2.0/24")
+            review()
+            terminal.wait(words["ports.lastUser"])
+            apply_count(remaining)
+        else:
+            terminal.click_text(words["profile_settings.save"])
+            terminal.wait_absent(words["access.authAdd"])
+            dismiss_toasts(terminal)
+            check_count(remaining)
         if remaining:
             open_editor()
             terminal.wait(usernames[1])
-    check_redaction()
+    open_editor()
+    terminal.click_text(words["access.authBypass"])
+    terminal.wait(words["access.authBypassReadOnly"])
+    terminal.wait("192.0.2.0/24")
+    terminal.key(b"\x1b")
+    terminal.wait_absent(words["access.authAdd"])
+    check_summary_redaction()
 
 
 def check_bind_address(preview, binary, output, language, profile, args, no_ips):
@@ -482,13 +540,8 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
     ipv6 = "[2001:db8:1234:5678:abcd:1234:5678:1979]"
 
     def commit_edit():
-        terminal.click_text(words["ports.review"])
-        terminal.wait(words["ports.reviewed"])
-        terminal.click_text(words["ports.apply"])
-        terminal.wait(words["ports.done"])
-        if terminal.screen.columns == 160:
-            terminal.wait(words["ports.hot_applied"])
-        terminal.click_text(words["ports.done"])
+        terminal.click_text(words["profile_settings.save"])
+        terminal.wait_absent(words["ports.cancel"])
         dismiss_toasts(terminal)
 
     def reveal_rules():
@@ -503,7 +556,9 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
         x, y = position(terminal, label)
         right = card_bounds(terminal.screen, x)[1]
         actual = "".join(terminal.screen.cells[y][x:right]).removeprefix(label).strip()
-        assert actual == summary, (actual, summary)
+        if not actual:
+            actual = "".join(terminal.screen.cells[y + 1][x:right]).strip()
+        assert actual == summary, (actual, summary, terminal.screen.text())
 
     def ipv6_hit_point():
         x, first = position(terminal, "[2001:")
@@ -526,7 +581,7 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
     try:
         terminal.wait("Settings preview")
         terminal.key(b"7")
-        terminal.wait(words["settings.bindAddress"])
+        terminal.wait(words["settings.allowLAN"])
         for width, height in ((160, 45), (40, 24)):
             terminal.resize(160, 45)
             terminal.settle()
@@ -534,9 +589,16 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
             terminal.resize(width, height)
             terminal.settle()
             reveal_rules()
-            check_summary("❯")
-            terminal.click_text(words["settings.bindAddress"])
-            terminal.wait(words["access.bindTitle"])
+            check_summary(words["access.rulesDefault"] + " ❯")
+            open_lan_editor(terminal, words)
+            if width == 40:
+                terminal.key(b" ")  # Inspect the disabled draft after the wide-screen save.
+            terminal.wait("127.0.0.1")
+            assert words["access.allInterfaces"] not in terminal.screen.text()
+            preview.capture(terminal, output, f"lan-readonly-{width}x{height}", args)
+            terminal.key(b" ")
+            terminal.key(b"\t")  # The enabled switch is followed by the address.
+            terminal.settle()
             if no_ips:
                 terminal.wait(words["access.allInterfaces"])
                 assert "192.0.2.20" not in terminal.screen.text()
@@ -550,6 +612,7 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
                 assert "invalid" not in terminal.screen.text()
                 terminal.key(b"\x05\x15" + (b"192.0.2.71" if width == 160 else b"fd00::71"))
             else:
+                terminal.key(b"\x1b[B")
                 terminal.wait("192.0.2.20")
                 terminal.wait("[2001:")
                 terminal.settle()
@@ -594,14 +657,14 @@ def check_bind_address(preview, binary, output, language, profile, args, no_ips)
                 terminal.key(b"192.0.2.90/32")
                 terminal.settle()
                 commit_edit()
-                check_summary(words["access.customRules"] + " ❯")
+                check_summary(words["access.rulesCounts"] % (2, 1) + " ❯")
                 preview.capture(terminal, output, f"custom-{width}x{height}", args)
                 terminal.click_text(words["settings.accessRules"])
                 terminal.wait(words["access.rulesReset"])
                 terminal.click_text(words["access.rulesReset"])
                 terminal.settle()
                 commit_edit()
-                check_summary("❯")
+                check_summary(words["access.rulesDefault"] + " ❯")
         terminal.exit()
         saved = json.loads(report.read_text())
         assert saved["port_applies"] == (2 if no_ips else 6)
@@ -671,32 +734,30 @@ def check_switch_interactions(preview, terminal, words, profile, output, args):
     terminal.settle()
     check_switch(terminal, words, hints, True, profile)
 
-    click(terminal, check_switch(terminal, words, "settings.allowLAN", False, profile))
-    terminal.wait(words["access.enableLANTitle"])
+    save_lan_toggle(terminal, words)
+    terminal.wait(words["ports.confirmSave"])
     terminal.resize(40, 24)
     terminal.settle()
     # English values and Chinese labels can wrap across the modal's frame.
     review = re.sub(r"[\s│]", "", terminal.screen.text())
     for key in ("access.lanListenAddress", "access.lanSources", "access.lanAllSources",
-                "access.lanAuth", "access.lanNoAccounts", "ports.cancel", "access.enableLAN"):
+                "access.lanAuth", "access.lanNoAccounts", "ports.back_edit", "ports.apply"):
         assert re.sub(r"\s", "", words[key]) in review, (key, terminal.screen.text())
-    cancel_x, cancel_y = position(terminal, words["ports.cancel"])
-    enable_x, enable_y = terminal.screen.require_text(words["access.enableLAN"], first_row=cancel_y)
+    cancel_x, cancel_y = position(terminal, words["ports.back_edit"])
+    enable_x, enable_y = terminal.screen.require_text(words["ports.apply"], first_row=cancel_y)
     assert (cancel_y, cancel_x) < (enable_y, enable_x)
     preview.capture(terminal, output, "allow-lan-confirm-40x24", args)
     terminal.key(b"\r")
-    terminal.wait_absent(words["access.enableLANTitle"])
+    terminal.wait_absent(words["ports.reviewed"])
     terminal.resize(160, 45)
     terminal.settle()
-    click(terminal, check_switch(terminal, words, "settings.allowLAN", False, profile))
-    terminal.wait(words["access.enableLANTitle"])
-    terminal.key(b"\t\r")
+    terminal.click_text(words["profile_settings.save"])
+    terminal.wait(words["ports.confirmSave"])
+    apply_settings_review(terminal, words)
     terminal.wait("http://" + words["settings.lanIP"] + ":7897")
-    dismiss_toasts(terminal)
-    click(terminal, check_switch(terminal, words, "settings.allowLAN", True, profile))
-    terminal.wait_absent("http://" + words["settings.lanIP"] + ":7897")
-    dismiss_toasts(terminal)
-    check_switch(terminal, words, "settings.allowLAN", False, profile)
+    save_lan_toggle(terminal, words)
+    terminal.wait_absent(words["ports.cancel"])
+    terminal.wait("http://127.0.0.1:7897")
     click(terminal, position(terminal, words["settings.tab.network"].split()[0]))
     terminal.wait(words["settings.keepAliveIdle"])
     toggle_setting(terminal, words, "settings.ipv6", True, profile)
@@ -787,7 +848,7 @@ def exercise(preview, binary, output, language, profile, args):
             assert calls["hint_saves"] == 3 and not calls["hints_hidden"], calls
             assert calls["core_changes"] == [["ipv6", "off"], ["ipv6", "on"]], calls
             assert calls["port_applies"] == 2, calls
-            print(f"PASS {language}/{profile}: preference retry, LAN review at 40x24, one-action disable, and IPv6 controls", flush=True)
+            print(f"PASS {language}/{profile}: preference retry, LAN confirmation at 40x24, direct disable, and IPv6 controls", flush=True)
             return
         for heading in ("settings.interface", "settings.mihomo", "settings.core"):
             terminal.wait(words[heading])
@@ -817,7 +878,7 @@ def exercise(preview, binary, output, language, profile, args):
         if args.auth_only:
             terminal.exit()
             assert json.loads(report.read_text())["auth_changes"] == [2, 1, 0]
-            print("PASS %s/%s: proxy users, masked passwords, review, persistence, cancel, removal and compact viewport" % (language, profile), flush=True)
+            print("PASS %s/%s: proxy users, editable passwords, review, persistence, cancel, removal and compact viewport" % (language, profile), flush=True)
             return
         # A tall single column lets the same terminal frame expose the entire reading order.
         terminal.resize(80, 80)
@@ -837,28 +898,54 @@ def exercise(preview, binary, output, language, profile, args):
 
         click(terminal, position(terminal, words["settings.externalControl"]))
         terminal.wait(words["access.controlTitle"])
+        terminal.wait(words["access.controlEnabled"])
+        check_dialog_heading(terminal, words, "access.controlTitle", "access.controlEnabled")
+        terminal.wait("example-api-key")
+        terminal.key(b" ")
+        terminal.settle()
+        switch_x, switch_y = position(terminal, words["access.controlEnabled"])
+        assert switch_track(False) in "".join(terminal.screen.cells[switch_y][switch_x:])
+        terminal.wait(words["access.controlReadOnly"])
+        terminal.wait_absent(words["access.random"])
         terminal.wait("127.0.0.1:9097")
-        check_dialog_heading(terminal, words, "access.controlTitle", "access.baseSection")
+        preview.capture(terminal, output, "external-control-paused-draft", args)
+        terminal.key(b" ")
+        terminal.wait(words["access.random"])
+        terminal.settle()
+        switch_x, switch_y = position(terminal, words["access.controlEnabled"])
+        assert switch_track(True) in "".join(terminal.screen.cells[switch_y][switch_x:])
         preview.capture(terminal, output, "external-control-wide", args)
+        random_x, key_y = position(terminal, words["access.random"])
+        copy_x, _ = terminal.screen.require_text(words["access.copyAddress"], first_row=key_y, last_row=key_y+1)
+        for x in (random_x, copy_x):
+            assert terminal.screen.styles[key_y][x][1] == terminal.screen.styles[key_y-1][x][1], "Key actions should use the dialog background"
+        terminal.click(random_x, key_y)
+        terminal.wait_absent("example-api-key")
+        key_row = "".join(terminal.screen.cells[key_y])
+        assert any(re.fullmatch(r"[A-Za-z0-9_-]{32}", word) for word in key_row.split()), "random key was not displayed in full"
+        terminal.key(b"\x1b")
+        terminal.wait_absent(words["access.controlTitle"])
+        terminal.click_text(words["settings.externalControl"])
+        terminal.wait("example-api-key")
         terminal.click_text(words["access.tlsSection"])
         terminal.wait(words["access.cert"])
         preview.capture(terminal, output, "external-control-tls", args)
         terminal.resize(40, 24)
         terminal.settle()
-        terminal.wait(words["ports.review"])
+        terminal.wait(words["profile_settings.save"])
         preview.capture(terminal, output, "external-control-40x24", args)
         terminal.resize(160, 45)
         terminal.settle()
-        terminal.click_text("127.0.0.1:9097")
+        address_x, address_y = position(terminal, words["access.address"])
+        click(terminal, (address_x + 4, address_y + 2))
         terminal.key(b"\x05\x15127.0.0.1:9098")
+        terminal.wait("127.0.0.1:9098")
         terminal.key(b"\r")
         terminal.wait(words["ports.reviewed"])
         terminal.wait("127.0.0.1:9098")
+        assert "example-api-key" not in terminal.screen.text(), "review displayed the API access key"
         preview.capture(terminal, output, "external-control-review", args)
         terminal.click_text(words["ports.apply_restart"])
-        terminal.wait(words["ports.done"])
-        terminal.wait(words["ports.restarted"])
-        terminal.click_text(words["ports.done"])
         terminal.wait_absent(words["access.controlTitle"])
         dismiss_toasts(terminal)
         click(terminal, position(terminal, words["settings.proxyPorts"]))
@@ -899,7 +986,7 @@ def exercise(preview, binary, output, language, profile, args):
         mixed = check_port_row(terminal, words, "mixed")
         check_port_frames(terminal, [mixed], framed=False)
         left, right, _ = mixed
-        terminal.wait(words["ports.review"])
+        terminal.wait(words["profile_settings.save"])
         preview.capture(terminal, output, "proxy-ports-40x24", args)
         for key in keys[1:]:
             terminal.key(b"\t")
@@ -910,7 +997,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.resize(40, 16)
         terminal.settle()
         check_port_frames(terminal, [check_port_row(terminal, words, "tproxy")], framed=False)
-        terminal.wait(words["ports.review"])
+        terminal.wait(words["profile_settings.save"])
         preview.capture(terminal, output, "proxy-ports-40x16", args)
         terminal.resize(160, 45)
         terminal.settle()
@@ -930,34 +1017,29 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.settle()
         check_port_row(terminal, words, "http")
         click(terminal, ((http_left+http_right)//2, http_y))
-        terminal.key(b"8880\r")
-        terminal.wait(words["ports.reviewed"])
-        terminal.wait("8880")
-        _, change_y = position(terminal, "8880")
-        assert words["access.http"] in "".join(terminal.screen.cells[change_y])
-        preview.capture(terminal, output, "proxy-ports-review", args)
-        terminal.click_text(words["ports.cancel"])
-        terminal.wait_absent(words["access.proxyTitle"])
-        terminal.wait_absent(words["ports.reviewed"])
+        terminal.key(b"8880")
         terminal.settle()
-        terminal.wait("7897 ❯")
+        terminal.wait("8880")
+        preview.capture(terminal, output, "proxy-ports-save", args)
+        terminal.key(b"\r")
+        terminal.wait_absent(words["access.proxyTitle"])
+        terminal.settle()
+        port_summary = (words["settings.portCount"] % 2) + " ❯"
+        terminal.wait(port_summary)
         if args.modals_only:
             terminal.exit()
             calls = json.loads(report.read_text())
-            assert calls["auth_changes"] == [2, 1, 0] and calls["port_applies"] == 1, calls
+            assert calls["auth_changes"] == [2, 1, 0] and calls["port_applies"] == 2, calls
             print("PASS %s/%s: three access dialogs, TLS disclosure, responsive field layout, review, apply and cancel" % (language, profile), flush=True)
             return
-        for enabled in (False, True):
-            click(terminal, check_switch(terminal, words, "settings.allowLAN", enabled, profile))
-            if not enabled:
-                terminal.wait(words["access.enableLANTitle"])
-                terminal.wait(words["ports.cancel"])
-                terminal.settle()
-                _, footer_y = position(terminal, words["ports.cancel"])
-                click(terminal, terminal.screen.require_text(words["access.enableLAN"], first_row=footer_y))
-                terminal.wait("http://" + words["settings.lanIP"] + ":7897")
-            dismiss_toasts(terminal)
-            check_switch(terminal, words, "settings.allowLAN", not enabled, profile)
+        for host in (words["settings.lanIP"], "127.0.0.1"):
+            save_lan_toggle(terminal, words)
+            if host == words["settings.lanIP"]:
+                terminal.wait(words["ports.confirmSave"])
+                apply_settings_review(terminal, words)
+            else:
+                terminal.wait_absent(words["ports.cancel"])
+            terminal.wait("http://" + host + ":7897")
         select_tab("network")
         terminal.wait(words["settings.keepAliveIdle"])
         preview.capture(terminal, output, "settings-connections", args)
@@ -1252,7 +1334,7 @@ def exercise(preview, binary, output, language, profile, args):
                 preview.capture(terminal, output, "theme-menu-compact", args)
                 terminal.key(b"\x1b")
                 terminal.wait_absent("✓")
-                focus(terminal, "7897 ❯", words["settings.proxyPorts"], words["navigation.controls.editPorts"])
+                focus(terminal, port_summary, words["settings.proxyPorts"], words["navigation.controls.editPorts"])
                 terminal.key(b"\x1b[Z")  # The active tab precedes its pane.
                 terminal.key(b"\x1b[C")
                 focus(terminal, debug_trigger, words["settings.logLevel"])
@@ -1276,7 +1358,7 @@ def exercise(preview, binary, output, language, profile, args):
                 terminal.key(b"\x1b[Z")
                 terminal.settle()
                 terminal.key(b"\x1b[D")
-                terminal.wait("7897 ❯")
+                terminal.wait(port_summary)
             focus(terminal, method, download)
             preview.capture(terminal, output, "tab-download-%dx%d" % (width, height), args)
             if width == 40:
@@ -1286,7 +1368,7 @@ def exercise(preview, binary, output, language, profile, args):
                     terminal.wait(words["wizard.method.accelerated"])
                     terminal.key(b"\x1b")
                     terminal.wait_absent(words["wizard.method.accelerated"])
-            focus(terminal, "7897 ❯", words["settings.proxyPorts"], words["navigation.controls.editPorts"])
+            focus(terminal, port_summary, words["settings.proxyPorts"], words["navigation.controls.editPorts"])
             terminal.key(b"\r")
             terminal.wait(words["access.proxyTitle"])
             terminal.wait("7897")
@@ -1322,10 +1404,10 @@ def exercise(preview, binary, output, language, profile, args):
                                          ["tcp-concurrent", "on"], ["disable-keep-alive", "on"],
                                          ["etag-support", "off"], ["find-process-mode", "always"],
                                          ["ipv6", "on"]], calls
-        assert calls["port_reads"] == len(SIZES) + 4, calls
+        assert calls["port_reads"] == len(SIZES) + 5, calls  # Includes reopening external control after cancel.
         assert calls["auth_changes"] == [2, 1, 0], calls
         assert calls["log_streams"] == 1, calls
-        assert calls["service_changes"] == calls["mode_changes"] == 0 and calls["port_applies"] == 3, calls
+        assert calls["service_changes"] == calls["mode_changes"] == 0 and calls["port_applies"] == 4, calls
         raw = bytes(terminal.raw)
         check_color_profile(raw, profile)
         (output / "pty.raw").write_bytes(raw)

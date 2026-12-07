@@ -35,6 +35,7 @@ type Snapshot struct {
 	RuntimeSettings     RuntimeSettings
 	CoreSettings        mihomo.GeneralSettings
 	GeoRestartPending   bool
+	TerminalBypass      BypassPreview `json:"-"`
 	TerminalDefault     bool
 	TerminalPort        int // Positive only when observed on the owned, running core.
 	TerminalProxy       shellintegration.Status
@@ -79,6 +80,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 			return err
 		}
 		out.TerminalDefault = prefs.TerminalDefault
+		out.TerminalBypass.Custom = prefs.TerminalBypass
 		out.HasRun = prefs.HasRun
 		out.GuideDismissed = prefs.GuideDismissed
 		m, generation, err := a.load()
@@ -216,27 +218,26 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 			out.Drift = "The running mode differs from the saved configuration; apply the desired mode again"
 		}
 		terminalPort, desktopPort := out.RuntimeSettings.observedLoopbackPorts(observed)
-		if terminalPort > 0 {
-			probeErr := a.probeProxy(ctx, terminalPort)
+		if terminalPort >= 0 {
+			endpoint, probeErr := a.probeTerminalEndpoint(ctx, terminalPort, m.proxyUsers, prefs.TerminalBypass)
 			switch {
 			case probeErr == nil:
-				out.TerminalPort = terminalPort
+				out.TerminalPort, out.TerminalAuthRequired = terminalPort, endpoint.AuthHash != ""
+				terminalPublicationError = publishTerminalEndpoint(endpoint)
 			case errors.Is(probeErr, errTerminalAuthRequired):
+				// A live listener has requested credentials the instance cannot supply.
 				out.TerminalPort, out.TerminalAuthRequired = terminalPort, true
-				terminalPort = 0 // Restore automatic hooks; manual clients can supply credentials.
-			default:
-				terminalPort = -1 // A transient probe failure cannot revoke existing requests.
+				terminalPublicationError = publishTerminalEndpoint(a.terminalEndpoint(0))
 			}
-		}
-		if terminalPort >= 0 {
-			terminalPublicationError = a.publishTerminalEndpoint(terminalPort)
 		} else if !out.Installed || out.ServiceError == "" && stopped {
 			desktopPort = 0
 		}
-		out.Capabilities.SystemProxy, out.SystemProxy = a.observeSystemProxy(ctx, desktopPort)
+		out.Capabilities.SystemProxy, out.SystemProxy = a.observeSystemProxy(ctx, desktopPort, prefs.SystemBypass)
+		out.SystemProxy.Bypass.Custom = prefs.SystemBypass
 		return ctx.Err()
 	})
 	out.TerminalProxy = a.terminalProxyStatus()
+	out.TerminalBypass = terminalBypassPreview(out.TerminalBypass.Custom, out.TerminalProxy)
 	if terminalPublicationError != nil {
 		out.TerminalProxy.Detail = terminalPublicationError.Error()
 	}

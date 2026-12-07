@@ -4,10 +4,7 @@ package shellintegration
 
 import "time"
 
-const (
-	SessionVariable = "LAZYCLASH_SHELL_SESSION"
-	LoadedVariable  = "LAZYCLASH_SHELL_LOADED"
-)
+const SessionVariable = "LAZYCLASH_SHELL_SESSION"
 
 type Manager struct {
 	HomeDir      string
@@ -19,9 +16,12 @@ type Manager struct {
 }
 
 type Endpoint struct {
-	Namespace string `json:"namespace"`
-	Host      string `json:"host"`
-	Port      int    `json:"port"`
+	Bypass     string `json:"bypass,omitempty"`
+	Namespace  string `json:"namespace"`
+	Host       string `json:"host"`
+	Port       int    `json:"port"`
+	AuthHash   string `json:"auth_hash,omitempty"`
+	AuthConfig string `json:"auth_config,omitempty"`
 }
 
 type Status struct {
@@ -82,9 +82,11 @@ type Request struct {
 }
 
 type Acknowledgment struct {
-	Revision uint64
-	Enabled  bool
-	Port     int
-	Detached bool
-	Error    int
+	Revision       uint64
+	Enabled        bool
+	Port           int
+	Detached       bool
+	Error          int
+	AuthHash       string
+	CredentialHook bool // The in-memory hook can resolve authenticated URLs.
 }

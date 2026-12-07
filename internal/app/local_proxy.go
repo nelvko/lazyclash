@@ -85,6 +85,10 @@ func (a *App) runningLoopbackPortLocked(ctx context.Context, requireLivePolicy b
 	if err != nil {
 		return 0, err
 	}
+	return a.liveLoopbackPort(ctx, manifest, requireLivePolicy)
+}
+
+func (a *App) liveLoopbackPort(ctx context.Context, manifest manifest, requireLivePolicy bool) (int, error) {
 	bin, config, data := a.paths()
 	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
 		return 0, err

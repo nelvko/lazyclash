@@ -4,6 +4,8 @@ import (
 	_ "embed"
 	"strconv"
 	"strings"
+
+	"github.com/nelvko/lazyclash/internal/localproxy"
 )
 
 //go:embed scripts/manual-dash.sh
@@ -21,8 +23,8 @@ var nuAuthenticatedSetup string
 func ManualShell(shell string) bool { return shell == "dash" || shell == "nu" }
 
 // ManualCommand returns a self-contained command for the target shell. Only a
-// validated decimal port is substituted. Original values stay in that shell.
-func ManualCommand(shell string, port int, restore bool) string {
+// validated port and bypass entries are substituted. Original values stay in that shell.
+func ManualCommand(shell string, port int, restore bool, bypass ...string) string {
 	if restore {
 		if !ManualShell(shell) {
 			return ""
@@ -30,13 +32,13 @@ func ManualCommand(shell string, port int, restore bool) string {
 		_, undo := manualScripts(shell)
 		return strings.TrimSpace(undo)
 	}
-	return manualApply(shell, port, false)
+	return manualApply(shell, port, false, bypass)
 }
 
 // ManualAuthenticatedCommand prompts for userinfo inside the receiving shell.
-// Only the decimal port is embedded in the text sent to the clipboard.
-func ManualAuthenticatedCommand(shell string, port int) string {
-	return manualApply(shell, port, true)
+// The command embeds the port and bypass entries and prompts separately for credentials.
+func ManualAuthenticatedCommand(shell string, port int, bypass ...string) string {
+	return manualApply(shell, port, true, bypass)
 }
 
 func manualScripts(shell string) (string, string) {
@@ -48,11 +50,17 @@ func manualScripts(shell string) (string, string) {
 	return apply, undo
 }
 
-func manualApply(shell string, port int, authenticated bool) string {
+func manualApply(shell string, port int, authenticated bool, bypass []string) string {
 	if !ManualShell(shell) || port < 1 || port > 65535 {
 		return ""
 	}
+	custom, err := localproxy.NormalizeBypass(localproxy.TerminalBypass, strings.Join(bypass, ","))
+	if err != nil {
+		return ""
+	}
 	apply, _ := manualScripts(shell)
+	list := localproxy.MergeBypass(localproxy.Bypass, custom)
+	apply = strings.ReplaceAll(apply, "@BYPASS@", list)
 	setup := "    __lc_http=http://127.0.0.1:@PORT@"
 	if shell == "nu" {
 		setup = "    let http_url = 'http://127.0.0.1:@PORT@'"

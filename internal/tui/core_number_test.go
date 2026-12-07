@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -59,10 +60,53 @@ func TestCoreNumberValidatesAndSavesInPlace(t *testing.T) {
 	if m.snapshot.CoreSettings.KeepAliveIdle != "19" {
 		t.Fatal("switching tabs lost the draft")
 	}
-	m.snapshot.CoreSettings.DisableKeepAlive = "on"
-	m.openCoreNumber("settings.keepAliveIdle")
-	if m.coreNumber.id == "" {
-		t.Fatal("could not edit saved time with keepalive disabled")
+}
+
+func TestKeepAliveSwitchPreservesReadOnlyTimers(t *testing.T) {
+	const toggle = "settings.tcpKeepAlive"
+	m, b := keepAliveModel(t, toggle, false, false)
+	directionCleanup(t, &m)
+	b.snapshot.CoreSettings.KeepAliveIdle, b.snapshot.CoreSettings.KeepAliveInterval = "47", "9"
+	m.snapshot = b.snapshot
+	m.layout()
+	timers := []struct {
+		id, seconds string
+		hit         hitRegion
+	}{
+		{"settings.keepAliveIdle", "47", findTarget(t, m, "settings.keepAliveIdle")},
+		{"settings.keepAliveInterval", "9", findTarget(t, m, "settings.keepAliveInterval")},
+	}
+	m, cmd := click(m, findTarget(t, m, toggle))
+	m = finishProfileJob(t, m, cmd)
+	for _, timer := range timers {
+		if hasAction(m.targets, timer.id) || !strings.Contains(m.screen, m.tr("settings.seconds", timer.seconds)) {
+			t.Fatalf("disabled %s should display its saved duration without an input", timer.id)
+		}
+		m, _ = click(m, timer.hit)
+		if m.coreNumber.id != "" || m.openCoreNumber(timer.id) != nil {
+			t.Fatalf("disabled %s opened for editing", timer.id)
+		}
+	}
+	m.focus = toggle
+	m, _ = update(m, special(tea.KeyTab))
+	if m.focus != "settings.unifiedDelay" {
+		t.Fatalf("Tab landed on %q", m.focus)
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if m.focus != toggle {
+		t.Fatalf("Shift+Tab landed on %q", m.focus)
+	}
+	m, cmd = update(m, special(tea.KeyEnter))
+	m = finishProfileJob(t, m, cmd)
+	for _, timer := range timers {
+		m, _ = click(m, findTarget(t, m, timer.id))
+		if m.coreNumber.id != timer.id || m.coreNumber.input.Value() != timer.seconds {
+			t.Fatalf("enabling keepalive did not restore %s", timer.id)
+		}
+		m, _ = update(m, special(tea.KeyEscape))
+	}
+	if len(b.commits) != 2 || b.commits[0] != [2]string{"disable-keep-alive", "on"} || b.commits[1] != [2]string{"disable-keep-alive", "off"} {
+		t.Fatalf("unexpected writes %v", b.commits)
 	}
 }
 
@@ -85,5 +129,18 @@ func TestLeavingEmptyKeepAlivePreservesSavedSeconds(t *testing.T) {
 				t.Fatalf("leaving empty editor: busy=%t, editor=%q, tab=%v, value=%q", m.busy, m.coreNumber.id, m.settingsTab, value)
 			}
 		})
+	}
+}
+
+func TestKeepAliveRefreshClosesDisabledTimer(t *testing.T) {
+	m, b := keepAliveModel(t, "settings.keepAliveIdle", false, false)
+	directionCleanup(t, &m)
+	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, tea.PasteMsg{Content: "99"})
+	b.snapshot.CoreSettings.DisableKeepAlive = "on"
+	m.adoptSnapshot(b.snapshot)
+	m.layout()
+	if m.coreNumber.id != "" || hasAction(m.targets, "settings.keepAliveIdle") || len(b.requests) != 0 {
+		t.Fatal("refresh retained or saved the disabled timer editor")
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
@@ -23,13 +24,40 @@ import (
 type RuntimeSettings struct {
 	mihomo.ListenerOptions
 	mihomo.AccessRules
-	installationID string // Bind explicit credential copies to the saved installation.
-	secretRevision string // Detect concurrent rotations without exposing credentials.
-	ControllerHost string `json:"controller_host,omitempty"` // Empty selects 127.0.0.1.
-	NewSecret      string `json:"-"`                         // Write-only. Empty preserves the existing credential.
-	MixedPort      int    `json:"mixed_port"`
-	ControllerPort int    `json:"controller_port"`
-	ProxyUserCount int    `json:"proxy_user_count,omitempty"`
+	installationID        string // Bind explicit credential copies to the saved installation.
+	secretRevision        string // Detect concurrent rotations without exposing credentials.
+	ControllerHost        string `json:"controller_host,omitempty"` // Empty selects 127.0.0.1.
+	ExternalControlPaused bool   `json:"external_control_paused,omitempty"`
+	NewSecret             string `json:"-"` // Write-only. Empty preserves the existing credential.
+	MixedPort             int    `json:"mixed_port"`
+	ControllerPort        int    `json:"controller_port"`
+	ProxyUserCount        int    `json:"proxy_user_count,omitempty"`
+}
+
+type savedController struct {
+	Address string `json:"address,omitempty"`
+	mihomo.ControllerOptions
+}
+
+// ExternalControlEnabled reports whether the saved settings request a network listener.
+// The instance management socket is available independently of this setting.
+func (s RuntimeSettings) ExternalControlEnabled() bool {
+	return !s.ExternalControlPaused && (s.ControllerPort != 0 || s.HTTPSAddress != "")
+}
+
+// ListenerEndpoints returns the sockets requested by the current configuration.
+func (s RuntimeSettings) ListenerEndpoints() []mihomo.ListenerEndpoint {
+	active := s.activeListeners()
+	return active.Endpoints(active.controller(), active.MixedPort)
+}
+
+func (s RuntimeSettings) activeListeners() RuntimeSettings {
+	if s.ExternalControlPaused {
+		s.ExternalControlPaused = false
+		s.ControllerHost, s.ControllerPort = "", 0
+		s.ControllerOptions = mihomo.ControllerOptions{}
+	}
+	return s
 }
 
 type RuntimeSettingsPlan struct {
@@ -56,12 +84,21 @@ type RuntimeSettingsResult struct {
 }
 
 func manifestSettings(m manifest) RuntimeSettings {
-	host, port, _ := net.SplitHostPort(m.Controller)
+	address := m.Controller
+	if m.PausedController != nil {
+		address, m.Listeners.ControllerOptions = m.PausedController.Address, m.PausedController.ControllerOptions
+	}
+	host, port, _ := net.SplitHostPort(address)
 	if host == "127.0.0.1" {
 		host = ""
 	}
 	controllerPort, _ := strconv.Atoi(port)
-	return RuntimeSettings{installationID: m.ID, secretRevision: m.SecretRevision, ListenerOptions: m.Listeners, AccessRules: m.accessRules, ControllerHost: host, MixedPort: m.Port, ControllerPort: controllerPort, ProxyUserCount: len(m.proxyUsers)}
+	return RuntimeSettings{
+		installationID: m.ID, secretRevision: m.SecretRevision,
+		ListenerOptions: m.Listeners, AccessRules: m.accessRules,
+		ControllerHost: host, ControllerPort: controllerPort, ExternalControlPaused: m.PausedController != nil,
+		MixedPort: m.Port, ProxyUserCount: len(m.proxyUsers),
+	}
 }
 
 func (a *App) GetRuntimeSettings(ctx context.Context) (RuntimeSettings, error) {
@@ -203,27 +240,36 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	if status.State == "activating" || status.State == "deactivating" || status.State == "reloading" {
 		return plan, m, target, nil, diagnostic.New("diagnostic.settings.serviceChanging", "service is changing state; wait and review the port settings again")
 	}
-	controller, host := "", ""
-	if address := proposed.controller(); address != "" {
-		controller, err = mihomo.ResolveController(ctx, address)
-		if err != nil {
-			return plan, m, target, nil, err
+	resolve := func(address, saved string) (string, error) {
+		// Pausing must still work after the previously bound interface disappears.
+		if address == "" || (proposed.ExternalControlPaused && address == saved) {
+			return address, nil
 		}
-		host, _, _ = net.SplitHostPort(controller)
+		return mihomo.ResolveController(ctx, address)
+	}
+	controller, err := resolve(proposed.controller(), current.controller())
+	if err != nil {
+		return plan, m, target, nil, err
+	}
+	host, _, _ := net.SplitHostPort(controller)
+	proposed.HTTPSAddress, err = resolve(proposed.HTTPSAddress, current.HTTPSAddress)
+	if err != nil {
+		return plan, m, target, nil, err
 	}
 	proposed.ControllerHost = host
 	if host == "127.0.0.1" {
 		proposed.ControllerHost = ""
 	}
-	if proposed.HTTPSAddress != "" {
-		proposed.HTTPSAddress, err = mihomo.ResolveController(ctx, proposed.HTTPSAddress)
-		if err != nil {
-			return plan, m, target, nil, err
-		}
-	}
 	secret := m.Secret
 	if proposed.NewSecret != "" {
 		secret = proposed.NewSecret
+	}
+	if proposed.ExternalControlPaused {
+		// Check retained values without reserving dormant endpoints against proxy ports.
+		dormant := mihomo.ListenerOptions{ControllerOptions: proposed.ControllerOptions}
+		if err := dormant.Validate(controller, secret, 0); err != nil {
+			return plan, m, target, nil, err
+		}
 	}
 	proposed.NewSecret = ""
 	proposed.installationID, proposed.secretRevision = current.installationID, current.secretRevision
@@ -241,7 +287,8 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	if err != nil {
 		return plan, m, target, nil, err
 	}
-	effective, err := mihomo.EffectiveListeners(raw, controller, secret, proposed.MixedPort, proposed.ListenerOptions, users, proposed.AccessRules)
+	active := proposed.activeListeners()
+	effective, err := mihomo.EffectiveListeners(raw, active.controller(), secret, active.MixedPort, active.ListenerOptions, users, active.AccessRules)
 	if err != nil {
 		return plan, m, target, nil, err
 	}
@@ -282,6 +329,7 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 	}
 	plan.seal = runtimeSettingsSeal(plan)
 	m.accessRules = proposed.AccessRules
+	m.proxyUsers = users
 	return plan, m, target, checked, nil
 }
 
@@ -290,13 +338,13 @@ func (a *App) prepareRuntimeSettingsLocked(ctx context.Context, original *Runtim
 // the resulting sockets against the managed PID after Mihomo has rebound them.
 func checkRuntimePorts(ctx context.Context, current manifest, next RuntimeSettings, status service.Status) error {
 	owned := current.Listeners.Endpoints(current.Controller, current.Port)
-	endpoints := next.Endpoints(next.controller(), next.MixedPort)
+	endpoints := next.ListenerEndpoints()
 	if status.Active && next.AllowLAN && current.Listeners.ProxyListenHost() != next.ProxyListenHost() {
 		// A previous wildcard socket can overlap a nonexistent local IP. Verify
 		// the new address separately before skipping occupied, owned ports.
 		host := next.ProxyListenHost()
 		if ip := net.ParseIP(host); ip != nil && !ip.IsUnspecified() && slices.ContainsFunc(endpoints, func(ep mihomo.ListenerEndpoint) bool {
-			return ep.Address != next.controller() && ep.Address != next.HTTPSAddress
+			return !next.ExternalControlEnabled() || (ep.Address != next.controller() && ep.Address != next.HTTPSAddress)
 		}) {
 			probe, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
 			if err != nil {
@@ -355,21 +403,35 @@ func probeListener(endpoint mihomo.ListenerEndpoint) error {
 // generation pointer and manifest move together; the existing apply journal
 // restores the previous ports and prior running state after errors or crashes.
 func (a *App) ApplyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan) (RuntimeSettingsResult, error) {
-	return a.applyRuntimeSettings(ctx, plan, nil)
+	return a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{}, TerminalPreferences{})
 }
 
-// ApplyTerminalSettings commits the reviewed mixed port and, when edited, the
-// new-shell preference. Untouched preferences belong to the current writer.
-func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPlan, originalDefault, nextDefault bool) (RuntimeSettingsResult, error) {
-	if originalDefault == nextDefault {
-		return a.ApplyRuntimeSettings(ctx, plan)
+type TerminalPreferences struct {
+	DefaultEnabled bool
+	Bypass         string
+}
+
+// changedFields selects only the preferences edited alongside the port.
+func (p TerminalPreferences) changedFields(other TerminalPreferences) (enabled *bool, bypass *string) {
+	if p.DefaultEnabled != other.DefaultEnabled {
+		enabled = &p.DefaultEnabled
 	}
-	return a.applyRuntimeSettings(ctx, plan, &originalDefault)
+	if p.Bypass != other.Bypass {
+		bypass = &p.Bypass
+	}
+	return
 }
 
-func (a *App) applyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan, originalDefault *bool) (RuntimeSettingsResult, error) {
+// ApplyTerminalSettings commits edited terminal preferences and the reviewed
+// mixed port together. Untouched fields retain the last writer's values.
+func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPlan, original, next TerminalPreferences) (RuntimeSettingsResult, error) {
 	var result RuntimeSettingsResult
-	err := a.locked(ctx, func() error {
+	bypass, err := localproxy.NormalizeBypass(localproxy.TerminalBypass, next.Bypass)
+	if err != nil {
+		return result, err
+	}
+	next.Bypass = bypass
+	err = a.locked(ctx, func() error {
 		if plan.Current.NewSecret != "" || plan.Proposed.NewSecret != "" || plan.seal == "" || plan.seal != runtimeSettingsSeal(plan) {
 			return diagnostic.New("diagnostic.settings.planChanged", "port settings plan changed; review the settings again")
 		}
@@ -383,39 +445,49 @@ func (a *App) applyRuntimeSettings(ctx context.Context, plan RuntimeSettingsPlan
 		if fresh.guard != plan.guard || fresh.RestartRequired && !plan.RestartRequired {
 			return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 		}
-		if originalDefault != nil {
+		if original != next {
 			prefs, _, err := a.loadPreferencesLocked()
 			if err != nil {
 				return err
 			}
-			if prefs.TerminalDefault != *originalDefault {
+			if original.DefaultEnabled != next.DefaultEnabled && prefs.TerminalDefault != original.DefaultEnabled {
 				return diagnostic.New("network.terminalConfig.defaultChanged", "The new-terminal preference changed while editing. Reopen these settings.")
 			}
-			if !*originalDefault {
+			if original.Bypass != next.Bypass && prefs.TerminalBypass != original.Bypass {
+				return diagnostic.New("bypass.stale", "The saved list changed. Reopen the editor to load it.")
+			}
+			if !original.DefaultEnabled && next.DefaultEnabled {
 				if err := prepareTerminalIntegration(ctx); err != nil {
 					return err
 				}
 			}
 		}
-		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, m, old, checked, originalDefault, &result)
+		return a.applyCheckedRuntimeSettingsLocked(ctx, fresh, m, old, checked, original, next, &result)
 	})
 	return result, err
 }
 
-func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, checked *checkedRuntimeSettings, originalDefault *bool, result *RuntimeSettingsResult) error {
-	controller := fresh.Proposed.controller()
+func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh RuntimeSettingsPlan, m manifest, old string, checked *checkedRuntimeSettings, originalPrefs, nextPrefs TerminalPreferences, result *RuntimeSettingsResult) error {
+	active := fresh.Proposed.activeListeners()
+	controller := active.controller()
+	enabled, bypass := nextPrefs.changedFields(originalPrefs)
 	if !fresh.Changed {
-		if originalDefault != nil {
-			if err := a.saveTerminalDefaultLocked(ctx, !*originalDefault); err != nil {
-				return err
-			}
+		if err := a.saveTerminalPreferencesLocked(ctx, enabled, bypass); err != nil {
+			return err
 		}
-		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controller, Changed: originalDefault != nil}
+		*result = RuntimeSettingsResult{Settings: fresh.Current, Controller: controller, Changed: originalPrefs != nextPrefs}
+		if bypass != nil {
+			return a.publishTerminalBypass(*bypass)
+		}
 		return nil
 	}
 	oldManifest := m
 	oldManifest.accessRules = fresh.Current.AccessRules
-	m.Controller, m.Port, m.Listeners = controller, fresh.Proposed.MixedPort, fresh.Proposed.ListenerOptions
+	m.Controller, m.Port, m.Listeners = controller, active.MixedPort, active.ListenerOptions
+	m.PausedController = nil
+	if fresh.Proposed.ExternalControlPaused {
+		m.PausedController = &savedController{Address: fresh.Proposed.controller(), ControllerOptions: fresh.Proposed.ControllerOptions}
+	}
 	if fresh.SecretChanged {
 		m.Secret = fresh.replacementSecret()
 		m.SecretRevision = randomID()
@@ -456,8 +528,11 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	if err := a.Service.Verify(ctx, bin, activeConfig, data); err != nil {
 		return err
 	}
-	hot := fresh.Active && !fresh.RestartRequired
-	p := pending{Old: old, New: next, PreviousTerminalDefault: originalDefault, Active: fresh.Active, OldGuard: oldGuard, NewGuard: newGuard, HotReload: hot, ListenerPatch: hot && !fresh.accountsChanged, Geo: change}
+	// A saved address edited while paused changes only the manifest.
+	// No live patch or recovery restart is needed for that generation switch.
+	hot := fresh.Active && !fresh.RestartRequired && (fresh.accountsChanged || fresh.Current.activeListeners() != active)
+	p := pending{Old: old, New: next, Active: hot || fresh.RestartRequired, OldGuard: oldGuard, NewGuard: newGuard, HotReload: hot, ListenerPatch: hot && !fresh.accountsChanged, Geo: change}
+	p.PreviousTerminalDefault, p.PreviousTerminalBypass = originalPrefs.changedFields(nextPrefs)
 	if err := a.checkGeoUndoDestination(p); err != nil {
 		return err
 	}
@@ -545,10 +620,8 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	if err := ctx.Err(); err != nil {
 		return rollback(err)
 	}
-	if originalDefault != nil {
-		if err := a.saveTerminalDefaultLocked(ctx, !*originalDefault); err != nil {
-			return rollback(err)
-		}
+	if err := a.saveTerminalPreferencesLocked(ctx, enabled, bypass); err != nil {
+		return rollback(err)
 	}
 	if change != nil {
 		if err := a.commitGeoJournal(&p, &raw); err != nil {
@@ -565,19 +638,16 @@ func (a *App) applyCheckedRuntimeSettingsLocked(ctx context.Context, fresh Runti
 	} else {
 		desktopErr = a.syncRunningDesktopLocked(ctx)
 	}
-	// Automatic hooks publish credential-free URLs. Reject an authenticated
-	// listener even when the port number itself did not change.
 	if !fresh.Active {
 		port = 0
-	} else if port > 0 {
-		switch err := a.probeProxy(ctx, port); {
-		case errors.Is(err, errTerminalAuthRequired):
-			port = 0
-		case err != nil:
-			return errors.Join(desktopErr, err)
-		}
 	}
-	if publishErr := a.publishTerminalEndpoint(port); publishErr != nil {
+	endpoint, err := a.configuredTerminalEndpointLocked(ctx, port, m.proxyUsers)
+	if errors.Is(err, errTerminalAuthRequired) {
+		endpoint = a.terminalEndpoint(0)
+	} else if err != nil {
+		return errors.Join(desktopErr, err)
+	}
+	if publishErr := publishTerminalEndpoint(endpoint); publishErr != nil {
 		return errors.Join(desktopErr, diagnostic.New("diagnostic.settings.endpointPublish", "ports were saved, but terminal proxy endpoint could not be published: %w", publishErr))
 	}
 	return desktopErr
@@ -647,10 +717,8 @@ func (a *App) generationGuard(target string) (string, error) {
 
 // Only fields owned by Mihomo's external control server require its lifecycle.
 func (s RuntimeSettings) controlSettingsChanged(next RuntimeSettings) bool {
-	return s.controller() != next.controller() || s.HTTPSAddress != next.HTTPSAddress ||
-		s.CertificatePath != next.CertificatePath || s.PrivateKeyPath != next.PrivateKeyPath ||
-		s.AllowedOrigins != next.AllowedOrigins || s.AllowPrivateNetwork != next.AllowPrivateNetwork ||
-		s.RoutingMark != next.RoutingMark || s.DoHPath != next.DoHPath
+	s, next = s.activeListeners(), next.activeListeners()
+	return s.controller() != next.controller() || s.ControllerOptions != next.ControllerOptions
 }
 
 func (a *App) patchSettingsReady(ctx context.Context, from, to manifest, status service.Status, p *pending, raw *[]byte) error {

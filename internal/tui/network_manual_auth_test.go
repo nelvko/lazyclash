@@ -48,10 +48,11 @@ func TestManualProxyCredentialClipboardRequiresExplicitSelection(t *testing.T) {
 		users                 []string
 	}{
 		{"manual", "dash", credentialHTTP, 120, []string{"desktop"}},
+		{"manual", "dash", credentialSOCKS, 40, []string{"desktop"}},
 		{"manual", "", credentialSOCKS, 40, []string{"desktop", "tablet"}},
 		{"terminal", "nu", credentialHTTP, 40, []string{"desktop", "tablet"}},
 	} {
-		t.Run(tc.dialog+tc.shell, func(t *testing.T) {
+		t.Run(tc.dialog+tc.shell+tc.button, func(t *testing.T) {
 			m, b := credentialDialog(t, tc.dialog, tc.shell, tc.width, tc.users)
 			const secret = "private-copy-fixture"
 			chosen := tc.users[len(tc.users)-1]
@@ -92,10 +93,11 @@ func TestManualProxyCredentialClipboardRequiresExplicitSelection(t *testing.T) {
 			if tc.button == credentialSOCKS {
 				want = strings.Replace(want, "http://", "socks5h://", 1)
 			}
-			if reads != 1 || write == nil || write() != tea.SetClipboard(want)() || !m.ports.manualCopyRequested {
-				t.Fatal("incorrect clipboard content or missing receipt")
+			if reads != 1 || write == nil || write() != tea.SetClipboard(want)() {
+				t.Fatal("incorrect clipboard content")
 			}
 			m.layout()
+			requireCopyNotification(t, *m, m.tr("notification.copyRequested"))
 			if m.ports.kind != tc.dialog || m.ports.focus != tc.button || strings.Contains(m.screen+m.failure+m.message, secret) {
 				t.Fatal("lost focus or revealed credentials")
 			}
@@ -130,7 +132,7 @@ func TestManualProxyCredentialClipboardDropsStaleAndCancelledReplies(t *testing.
 			case "stale job":
 				m.abortLookup()
 			}
-			if write := m.acceptProxyCopy(reply); write != nil || m.ports.manualCopyRequested || m.ports.cancelling {
+			if write := m.acceptProxyCopy(reply); write != nil || m.notification.copyNotificationIndex() >= 0 || m.ports.cancelling {
 				t.Fatal("late or failed result changed the clipboard")
 			}
 			m.layout()

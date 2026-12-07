@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,30 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 )
+
+func openLANEditor(t *testing.T, m Model) Model {
+	t.Helper()
+	m, cmd := click(m, findTarget(t, m, "settings.allowLAN"))
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.ports.step != "edit" || m.ports.focus != allowLANID {
+		t.Fatalf("LAN editor opened at %q, focus %q", m.ports.step, m.ports.focus)
+	}
+	return m
+}
+
+func saveLANToggle(t *testing.T, m Model) (Model, tea.Cmd) {
+	t.Helper()
+	m = openLANEditor(t, m)
+	m, _ = click(m, findTarget(t, m, allowLANID))
+	return click(m, findTarget(t, m, "ports.save"))
+}
+
+func reviewLANToggle(t *testing.T, m Model) Model {
+	t.Helper()
+	m, cmd := saveLANToggle(t, m)
+	m, _ = update(m, actionCmd(t, cmd)())
+	return m
+}
 
 func TestAllowLANReviewsUnauthenticatedWildcardExposure(t *testing.T) {
 	for _, tc := range []struct {
@@ -51,14 +76,12 @@ func TestAllowLANReviewsUnauthenticatedWildcardExposure(t *testing.T) {
 			m := focusedPortsEntry(b, 120, 60)
 			openReview := func() {
 				t.Helper()
-				var cmd tea.Cmd
-				m, cmd = click(m, findTarget(t, m, "settings.allowLAN"))
-				m, _ = update(m, actionCmd(t, cmd)())
-				if writes != 0 || m.busy || !m.ports.open || m.ports.kind != "lan" || m.ports.step != "review" || m.ports.focus != "ports.cancel" {
+				m = reviewLANToggle(t, m)
+				if writes != 0 || m.busy || !m.ports.open || m.ports.kind != "lan" || m.ports.step != "review" || m.ports.focus != "ports.back" {
 					t.Fatalf("unsafe change did not await confirmation: writes=%d kind=%q step=%q focus=%q", writes, m.ports.kind, m.ports.step, m.ports.focus)
 				}
 				screen := ansi.Strip(m.screen)
-				for _, key := range []string{"access.enableLANTitle", "access.lanListenAddress", "access.lanSources", "access.lanAllSources", "access.lanAuth", "access.lanNoAccounts"} {
+				for _, key := range []string{"access.lanTitle", "access.lanListenAddress", "access.lanSources", "access.lanAllSources", "access.lanAuth", "access.lanNoAccounts"} {
 					if !strings.Contains(screen, m.tr(key)) {
 						t.Fatalf("missing review detail %q:\n%s", m.tr(key), screen)
 					}
@@ -66,7 +89,7 @@ func TestAllowLANReviewsUnauthenticatedWildcardExposure(t *testing.T) {
 				if strings.Contains(screen, m.tr("ports.restart_warning")) != tc.restart {
 					t.Fatal("the displayed restart consequence does not match the reviewed plan")
 				}
-				action := "access.enableLAN"
+				action := "ports.apply"
 				if tc.restart {
 					action = "ports.apply_restart"
 				}
@@ -77,20 +100,21 @@ func TestAllowLANReviewsUnauthenticatedWildcardExposure(t *testing.T) {
 			}
 			openReview()
 			m, _ = update(m, special(tea.KeyEnter))
-			if m.ports.open || m.snapshot.RuntimeSettings.AllowLAN || writes != 0 || m.focus != "settings.allowLAN" {
+			if m.ports.step != "edit" || !m.ports.access.allowLAN || m.snapshot.RuntimeSettings.AllowLAN || writes != 0 {
 				t.Fatal("default confirmation saved LAN access or lost the original switch")
 			}
-			openReview()
-			m, cmd := click(m, findTarget(t, m, "ports.apply"))
+			m, cmd := click(m, findTarget(t, m, "ports.save"))
 			m, _ = update(m, actionCmd(t, cmd)())
-			if writes != 1 || m.ports.open || m.busy || m.snapshot.RuntimeSettings != next {
+			m, cmd = click(m, findTarget(t, m, "ports.apply"))
+			m, _ = update(m, actionCmd(t, cmd)())
+			if writes != 1 || !m.ports.applied || m.busy || m.snapshot.RuntimeSettings != next {
 				t.Fatal("explicit confirmation did not enable LAN access once")
 			}
 		})
 	}
 }
 
-func TestDisablingOpenLANNeedsOneActionEvenWhenRestartRequired(t *testing.T) {
+func TestDisablingLANReviewsBeforeApplying(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		current := app.RuntimeSettings{MixedPort: 7897}
 		current.AllowLAN, current.LANAllowedIPs = true, mihomo.DefaultLANAllowedIPs
@@ -109,15 +133,24 @@ func TestDisablingOpenLANNeedsOneActionEvenWhenRestartRequired(t *testing.T) {
 			return app.RuntimeSettingsResult{Settings: p.Proposed, Changed: true, Restarted: restart, HotApplied: !restart}, nil
 		}
 		m := focusedPortsEntry(b, 120, 60)
-		m, cmd := click(m, findTarget(t, m, "settings.allowLAN"))
-		m, _ = update(m, actionCmd(t, cmd)())
-		if writes != 1 || m.busy || m.ports.open || m.snapshot.RuntimeSettings.AllowLAN {
-			t.Fatalf("disabling required further input: restart=%v writes=%d", restart, writes)
+		m, cmd := saveLANToggle(t, m)
+		if restart {
+			m, _ = update(m, actionCmd(t, cmd)())
+			if m.ports.focus != "ports.back" || slices.Contains(m.ports.saveWarnings, "ports.openLAN") || writes != 0 {
+				t.Fatal("closing LAN should warn only about the required restart")
+			}
+			m, cmd = click(m, findTarget(t, m, "ports.apply"))
+			m, _ = update(m, actionCmd(t, cmd)())
+		} else {
+			m = finishDirectSave(t, m, cmd)
+		}
+		if writes != 1 || m.busy || !m.ports.applied || m.snapshot.RuntimeSettings.AllowLAN {
+			t.Fatalf("disabling failed: restart=%v writes=%d", restart, writes)
 		}
 	}
 }
 
-func TestAllowLANUsesCurrentRestrictionsForInlineEnable(t *testing.T) {
+func TestAllowLANReviewsCurrentRestrictions(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		narrow func(*app.RuntimeSettings)
@@ -133,17 +166,10 @@ func TestAllowLANUsesCurrentRestrictionsForInlineEnable(t *testing.T) {
 			b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, RuntimeSettings: listeners}}
 			tc.narrow(&listeners)
 			b.getSettings = func(context.Context) (app.RuntimeSettings, error) { return listeners, nil }
-			writes := 0
-			b.applySettings = func(_ context.Context, p app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {
-				writes++
-				b.snapshot.RuntimeSettings = p.Proposed
-				return app.RuntimeSettingsResult{Settings: p.Proposed, Changed: true}, nil
-			}
-			m := focusedPortsEntry(b, 120, 60)
-			m, cmd := click(m, findTarget(t, m, "settings.allowLAN"))
-			m, _ = update(m, actionCmd(t, cmd)())
-			if writes != 1 || m.ports.open || m.busy || !m.snapshot.RuntimeSettings.AllowLAN {
-				t.Fatal("restricted LAN enable required another action")
+			m, cmd := saveLANToggle(t, focusedPortsEntry(b, 120, 60))
+			m = finishDirectSave(t, m, cmd)
+			if !m.ports.result.Settings.AllowLAN {
+				t.Fatal("restricted LAN enable did not save directly")
 			}
 		})
 	}

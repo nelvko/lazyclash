@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
-func TestAllowLANHotApplyAndStoppedSaveStayInline(t *testing.T) {
+func TestAllowLANHotApplyAndStoppedSave(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		status service.Status
@@ -30,13 +29,10 @@ func TestAllowLANHotApplyAndStoppedSaveStayInline(t *testing.T) {
 				return app.RuntimeSettingsResult{Settings: p.Proposed, Changed: true, HotApplied: p.Active}, nil
 			}
 			m := focusedPortsEntry(b, 120, 60)
-			m, cmd := click(m, findTarget(t, m, "settings.allowLAN"))
-			m, _ = update(m, actionCmd(t, cmd)())
-			if writes != 1 || m.busy || m.ports.open || !m.snapshot.RuntimeSettings.AllowLAN || m.snapshot.Service.PID != tc.status.PID || m.snapshot.Service.Active != tc.status.Active {
-				t.Fatalf("inline LAN change did not finish with the observed service state: writes=%d service=%+v", writes, m.snapshot.Service)
-			}
-			if !slices.ContainsFunc(m.notification.items, func(n notificationItem) bool { return n.Key == "settings.allowLAN" && n.Kind == "done" }) {
-				t.Fatal("missing LAN completion in the notification history")
+			m, cmd := saveLANToggle(t, m)
+			m = finishDirectSave(t, m, cmd)
+			if writes != 1 || m.busy || !m.ports.applied || !m.snapshot.RuntimeSettings.AllowLAN || m.snapshot.Service.PID != tc.status.PID || m.snapshot.Service.Active != tc.status.Active {
+				t.Fatalf("LAN change did not finish with the observed service state: writes=%d service=%+v", writes, m.snapshot.Service)
 			}
 		})
 	}
@@ -76,10 +72,8 @@ func TestAllowLANRestartRequiresExplicitConfirmation(t *testing.T) {
 	m := focusedPortsEntry(b, 140, 60)
 	openReview := func() {
 		t.Helper()
-		var cmd tea.Cmd
-		m, cmd = click(m, findTarget(t, m, "settings.allowLAN"))
-		m, _ = update(m, actionCmd(t, cmd)())
-		if *writes != 0 || !m.ports.open || m.ports.focus != "ports.cancel" || m.busy || m.snapshot.RuntimeSettings.AllowLAN {
+		m = reviewLANToggle(t, m)
+		if *writes != 0 || !m.ports.open || m.ports.focus != "ports.back" || m.busy || m.snapshot.RuntimeSettings.AllowLAN {
 			t.Fatalf("preflight should await confirmation with Cancel focused: writes=%d focus=%q", *writes, m.ports.focus)
 		}
 		screen := ansi.Strip(m.screen)
@@ -91,45 +85,51 @@ func TestAllowLANRestartRequiresExplicitConfirmation(t *testing.T) {
 	}
 	openReview()
 	m, _ = update(m, special(tea.KeyEnter))
-	if m.ports.open || m.busy || m.page != "settings" || m.focus != "settings.allowLAN" || *writes != 0 || m.snapshot.RuntimeSettings.AllowLAN {
-		t.Fatalf("default action did not return to the unchanged LAN switch: focus=%q writes=%d", m.focus, *writes)
+	if !m.ports.open || m.ports.step != "edit" || !m.ports.access.allowLAN || *writes != 0 || m.snapshot.RuntimeSettings.AllowLAN {
+		t.Fatal("default action did not return to the unsaved LAN draft")
 	}
-	openReview()
+	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m, _ = update(m, actionCmd(t, cmd)())
 	m, _ = update(m, special(tea.KeyTab))
 	if m.ports.focus != "ports.apply" {
 		t.Fatalf("Tab from Cancel selected %q", m.ports.focus)
 	}
-	m, cmd := update(m, special(tea.KeyEnter))
+	m, cmd = update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if *writes != 1 || m.busy || m.ports.open || !m.snapshot.RuntimeSettings.AllowLAN || m.snapshot.RuntimeSettings.MixedPort != 18081 || m.snapshot.Service.PID != 456 {
+	if *writes != 1 || m.busy || !m.ports.applied || !m.snapshot.RuntimeSettings.AllowLAN || m.snapshot.RuntimeSettings.MixedPort != 18081 || m.snapshot.Service.PID != 456 {
 		t.Fatal("confirmation did not apply once and refresh the LAN, port, and running process")
 	}
 }
 
-func TestAllowLANLateRestartReviewDoesNotInterruptNavigation(t *testing.T) {
+func TestCancelledLANReviewIgnoresLatePlan(t *testing.T) {
 	b, writes := restartLANBackend(t)
-	m := focusedPortsEntry(b, 140, 60)
-	m, cmd := click(m, findTarget(t, m, "settings.allowLAN"))
+	m := openLANEditor(t, focusedPortsEntry(b, 140, 60))
+	m, _ = click(m, findTarget(t, m, allowLANID))
+	m, cmd := click(m, findTarget(t, m, "ports.save"))
 	result := actionCmd(t, cmd)()
-	m, _ = click(m, findTarget(t, m, "nav.profiles"))
+	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = update(m, result)
-	if m.page != "profiles" || m.ports.open || m.busy || *writes != 0 || m.snapshot.RuntimeSettings.AllowLAN {
-		t.Fatal("late restart plan interrupted navigation or changed LAN access")
+	if m.ports.open || m.busy || *writes != 0 || m.snapshot.RuntimeSettings.AllowLAN {
+		t.Fatal("late restart plan reopened the cancelled editor or changed LAN access")
 	}
 }
 
-func TestAllowLANFailedSnapshotNeverOpensRestartReview(t *testing.T) {
+func TestLANLoadFailureKeepsSettingsReadOnlyUntilRetry(t *testing.T) {
 	b, writes := restartLANBackend(t)
+	getSettings := b.getSettings
+	b.getSettings = func(context.Context) (app.RuntimeSettings, error) {
+		return app.RuntimeSettings{}, errors.New("settings unavailable")
+	}
 	m := focusedPortsEntry(b, 140, 60)
-	b.snapshotErr = errors.New("snapshot unavailable")
 	m, cmd := click(m, findTarget(t, m, "settings.allowLAN"))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if *writes != 0 || m.busy || m.ports.open || !m.snapshotStale || m.snapshot.RuntimeSettings.AllowLAN || m.snapshot.RuntimeSettings.MixedPort != 17890 {
-		t.Fatal("failed observation did not preserve the previously displayed settings and stop before a restart")
+	if *writes != 0 || m.busy || m.ports.step != "load-error" || hasAction(m.targets, allowLANID) || hasAction(m.targets, bindAddressID) {
+		t.Fatal("failed load must not offer an editable LAN draft")
 	}
-	if !slices.ContainsFunc(m.notification.items, func(n notificationItem) bool {
-		return n.Key == "settings.allowLAN" && n.Kind == "error" && strings.Contains(n.Details, "snapshot unavailable")
-	}) {
-		t.Fatal("missing snapshot failure in the LAN notification history")
+	b.getSettings = getSettings
+	m, cmd = click(m, findTarget(t, m, "ports.retry"))
+	m, _ = update(m, actionCmd(t, cmd)())
+	if m.ports.step != "edit" || m.ports.focus != allowLANID || *writes != 0 {
+		t.Fatal("retry did not restore the LAN editor")
 	}
 }

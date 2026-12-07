@@ -17,6 +17,12 @@ import time
 from pty_driver import ANSI, PROFILE_UPDATE_ICON, Screen, Terminal, cell_width, char_width
 
 
+def wait_log_subscription(terminal):
+    live_states = ("Waiting for new logs", "Capturing live events", "Connection restored")
+    terminal.wait_until(lambda: any(state in terminal.screen.text() for state in live_states),
+                        "Log subscription did not become ready", timeout=20)
+
+
 def start_with_port_conflict(terminal, instance, occupied_port, manual_port):
     def status():
         return json.loads(subprocess.check_output(instance.product("status", "--json"), timeout=15))
@@ -84,6 +90,12 @@ def main():
     if not home.is_absolute():
         parser.error("--home must be an absolute, dedicated temporary path")
     instance = UserInstance(args.binary, home, args.service_name)
+    # The runtime settings editor intentionally displays the managed API key.
+    controller_secret = None
+    runtime_frame = "Runtime settings scenario did not reach the final overview."
+    runtime_stage = "proxy ports"
+    if args.mode == "runtime-settings":
+        controller_secret = json.loads((home / "installation/current/manifest.json").read_text())["secret"]
     command = instance.product()
     terminal = Terminal(command)
     terminals = [terminal]
@@ -235,6 +247,10 @@ def main():
             terminal.wait("No subscription selected")
             terminal.exit()
         elif args.mode == "runtime-settings":
+            import socket
+            from http.client import HTTPConnection
+            from e2e_instance import UnixHTTPConnection
+
             if not all(value and 1024 <= value <= 65535 for value in
                        (args.mixed_port, args.controller_port, args.conflict_port, args.fixture_port)):
                 parser.error("runtime-settings requires explicit unprivileged test/fixture ports")
@@ -260,20 +276,13 @@ def main():
             def replace_input(value):
                 terminal.key(b"\x05\x15" + str(value).encode("ascii"))
 
-            def review_then_apply(before, restart):
-                action = "Apply & restart" if restart else "Apply settings"
-                impact = "active connections will be interrupted" if restart else "connections may continue."
-                terminal.key(b"\r")
-                terminal.wait(action)
-                terminal.wait(impact)
+            def confirm_restart(before):
+                terminal.wait("Apply & restart")
+                terminal.wait("active connections will be interrupted")
                 if json.loads(cli("settings", "show")) != before:
-                    raise AssertionError("Review applied the draft before confirmation")
-                terminal.click_text(action)
-                terminal.wait("Runtime settings applied")
-                if not restart:
-                    terminal.wait("The running core applied the new settings.")
-                terminal.click_text("Back to Settings")
-                terminal.wait_absent("Back to Settings")
+                    raise AssertionError("Settings changed before restart confirmation")
+                terminal.click_text("Apply & restart")
+                terminal.wait_absent("Edit external control (API)")
 
             terminal.resize(160, 45)
             terminal.key(b"7")
@@ -302,51 +311,98 @@ def main():
                 terminal.resize(columns, rows)
                 terminal.wait("Mixed port")
                 terminal.wait(str(args.mixed_port))
-            review_then_apply(initial, restart=False)
+            terminal.key(b"\r")
+            terminal.wait_absent("Edit proxy ports")
             proxy_applied = dict(initial, mixed_port=args.mixed_port)
             if json.loads(cli("settings", "show")) != proxy_applied:
                 raise AssertionError("Applying proxy ports also changed the controller")
             if json.loads(cli("status", "--json"))["Service"]["PID"] != initial_status["Service"]["PID"]:
                 raise AssertionError("The proxy-port-only edit replaced Mihomo")
 
-            http_value = f"127.0.0.1:{initial['controller_port']}" if initial["controller_port"] else "Disabled"
-            open_editor("External control", "Edit external control", "HTTP listen address", http_value)
-            terminal.wait("Copy saved API secret")
+            runtime_stage = "editing the HTTP listener"
+            terminal.click_text("External control (API)")
+            terminal.wait("Edit external control (API)")
+            terminal.wait("API listening address")
+            has_address = bool(initial["controller_port"] or initial.get("https_address"))
+            if not has_address or initial.get("external_control_paused"):
+                terminal.click_text("Enable HTTP(S) API listeners")
+            terminal.wait("API access key")
+            if not any(part in terminal.screen.text() for part in (controller_secret[:16], controller_secret[-16:])):
+                raise AssertionError("The API access key was not visible in its editor")
             if "Local control socket" in terminal.screen.text() or "control.sock" in terminal.screen.text():
                 raise AssertionError("External control exposed the private management socket")
-            replace_input("127.0.0.1:%d" % args.controller_port)
-            review_then_apply(proxy_applied, restart=True)
+            terminal.settle()
+            x, y = terminal.screen.require_text("API listening address")
+            terminal.click(x+4, y+2)
+            address = "127.0.0.1:%d" % args.controller_port
+            replace_input(address)
+            terminal.wait(address)
+            terminal.key(b"\r")
+            confirm_restart(proxy_applied)
             expected = dict(proxy_applied, controller_port=args.controller_port)
+            expected.pop("external_control_paused", None)
             if json.loads(cli("settings", "show")) != expected:
                 raise AssertionError("External control did not commit the reviewed address")
             if json.loads(cli("status", "--json"))["Service"]["PID"] == initial_status["Service"]["PID"]:
                 raise AssertionError("The external controller change did not restart Mihomo")
 
-            # The managed endpoint stays fixed when the optional HTTP listener moves.
+            # Pause and resume the network listeners through the same switch.
+            # Check real requests while keeping the installation credential out of PTY output.
             if json.loads(cli("status", "--json"))["ControlSocket"] != initial_status["ControlSocket"]:
                 raise AssertionError("Changing optional HTTP moved the managed control socket")
+            def check_version(connection, headers=None):
+                try:
+                    connection.request("GET", "/version", headers=headers or {})
+                    response = connection.getresponse()
+                    if response.status != 200 or not json.load(response).get("version"):
+                        raise AssertionError("Mihomo controller did not return its version")
+                finally:
+                    connection.close()
+
+            paused = dict(expected, external_control_paused=True)
+            for before, after in ((expected, paused), (paused, expected)):
+                runtime_stage = "pausing the listeners" if after.get("external_control_paused") else "resuming the listeners"
+                terminal.click_text("External control (API)")
+                terminal.wait("Edit external control (API)")
+                terminal.wait("Enable HTTP(S) API listeners")
+                terminal.wait(address)
+                terminal.settle()
+                # The switch is the first tab stop and Save is the last.
+                terminal.key(b" ")
+                terminal.key(b"\x1b[Z\r")
+                confirm_restart(before)
+                if json.loads(cli("settings", "show")) != after:
+                    raise AssertionError("Toggling external control lost the saved listener configuration")
+                check_version(UnixHTTPConnection(initial_status["ControlSocket"]))
+                if after.get("external_control_paused"):
+                    try:
+                        with socket.create_connection(("127.0.0.1", args.controller_port), timeout=5):
+                            raise AssertionError("Paused HTTP listener still accepts connections")
+                    except ConnectionRefusedError:
+                        pass
+                else:
+                    check_version(HTTPConnection("127.0.0.1", args.controller_port, timeout=5),
+                                  {"Authorization": "Bearer " + controller_secret})
+
             terminal.key(b"2")
             terminal.wait("Proxy providers")
             terminal.wait("PROXY")
             terminal.key(b"5")
             terminal.wait("All remaining traffic")
             terminal.key(b"6")
-            terminal.wait("Search logs")
-            from http.client import HTTPConnection
-            for _ in range(10):
-                connection = HTTPConnection("127.0.0.1", args.mixed_port, timeout=5)
-                try:
-                    connection.request("GET", "http://127.0.0.1:%d/runtime-settings" % args.fixture_port)
-                    response = connection.getresponse()
-                    if response.status != 200:
-                        raise AssertionError("New TUI proxy port could not reach its dedicated fixture")
-                    response.read()
-                finally:
-                    connection.close()
-                terminal.read(.15)
-                if "[TCP]" in terminal.screen.text():
-                    break
-            terminal.wait("[TCP]")
+            wait_log_subscription(terminal)
+            connection = HTTPConnection("127.0.0.1", args.mixed_port, timeout=5)
+            try:
+                connection.connect()
+                source_port = connection.sock.getsockname()[1]
+                connection.request("GET", "http://127.0.0.1:%d/runtime-settings" % args.fixture_port)
+                response = connection.getresponse()
+                if response.status != 200:
+                    raise AssertionError("New TUI proxy port could not reach its dedicated fixture")
+                response.read()
+            finally:
+                connection.close()
+            terminal.wait("127.0.0.1:%s" % source_port)
             terminal.key(b"1")
             # The traffic readings follow the core, profile and network cards.
             terminal.resize(160, 60)
@@ -354,6 +410,7 @@ def main():
             terminal.wait("↑ Upload")
             terminal.wait("Session upload")
             terminal.wait("● Running")
+            runtime_frame = terminal.screen.text()
             terminal.exit()
         elif args.mode == "rules":
             def cli(*arguments, success=True):
@@ -432,14 +489,9 @@ def main():
             terminal.key(b"6")
             terminal.wait("Search logs")
             terminal.wait("[Pause]")
-            # Establishment is asynchronous; repeat only our local fixture event
-            # until it has actually been observed through the API log stream.
-            for _ in range(10):
-                log_event()
-                terminal.read(0.15)
-                if "[TCP]" in terminal.screen.text():
-                    break
-            terminal.wait("[TCP]")
+            wait_log_subscription(terminal)
+            source_port = log_event()
+            terminal.wait("127.0.0.1:%s" % source_port)
             # Numeric page navigation already enters the page content.
             terminal.key(b"f")
             terminal.wait("Resume")
@@ -483,14 +535,10 @@ def main():
             started = json.loads(cli("status", "--json"))["Service"]
             if not started["Active"] or started["State"] != "active":
                 raise AssertionError("Dedicated log-test service did not restart")
-            recovered_source = None
-            for _ in range(20):
-                recovered_source = log_event()
-                terminal.read(0.3)
-                if "127.0.0.1:%s" % recovered_source in terminal.screen.text():
-                    break
-            terminal.wait("Capturing live events")
+            wait_log_subscription(terminal)
+            recovered_source = log_event()
             terminal.wait("127.0.0.1:%s" % recovered_source)
+            terminal.wait("Capturing live events")
             if re.search(r"\bGAP\b", terminal.screen.text()):
                 raise AssertionError("Automatic recovery invented a GAP log entry")
             terminal.exit()
@@ -512,11 +560,18 @@ def main():
             terminal.key(b"4")
             terminal.wait("Close all")
             terminal.key(b"/")
-            terminal.key(args.connection_id.encode("ascii"))
+            terminal.paste(args.connection_id)
+            # The toolbar renders before the first live connection sample.
+            # Wait for the complete query and its unique match before selecting it.
+            match_count = re.compile(re.escape(args.connection_id) + r"[^\n]*\b1 / [1-9]\d*\b")
+            terminal.wait_until(lambda: match_count.search(terminal.screen.text()),
+                                "Connection ID search did not show one live match")
             terminal.key(b"\r")  # finish search and focus its exact match
             terminal.key(b"x")
             terminal.wait("Connection details")
-            terminal.wait(args.connection_id)
+            detail_id = re.compile(r"\bID[ \t]+" + re.escape(args.connection_id) + r"\b")
+            terminal.wait_until(lambda: detail_id.search(terminal.screen.text()),
+                                "Connection details did not show the reviewed ID")
             terminal.resize(60, 20)
             terminal.wait("Connection details")
             terminal.resize(120, 40)
@@ -534,6 +589,7 @@ def main():
             if closed["Connections"]["uploadTotal"] <= 0 or closed["Connections"]["downloadTotal"] <= 0:
                 raise AssertionError("Closing connections lost their cumulative bytes")
 
+            terminal.wait("Esc Dismiss")
             terminal.key(b"\x1b")
             terminal.wait_absent("Connection details")
             terminal.key(b"1")
@@ -627,12 +683,23 @@ def main():
             terminal.wait("Running")
             terminal.exit()
         print("Real PTY scenarios passed: " + args.mode)
+    except AssertionError as exc:
+        if controller_secret:
+            # PTY waits include the screen. Emit only known public labels for diagnostics.
+            labels = ("Confirm changes", "Changes to apply", "Save", "Apply settings",
+                      "Apply & restart", "reopen the editor", "unavailable", "API access key", "Back to Settings")
+            visible = ", ".join(label for label in labels if terminal.screen.find_text(label))
+            raise AssertionError(f"{runtime_stage}: {str(exc).splitlines()[0]} (visible: {visible})") from None
+        raise
     finally:
         try:
             Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-            # The exercised screens contain only application diagnostics and our
-            # credential-free fixture names; no raw config, manifests or journal.
-            Path(args.output).write_text("\n--- next PTY session ---\n".join(t.text() for t in terminals))
+            if controller_secret:
+                # Earlier frames can include partially painted credentials.
+                transcript = runtime_frame
+            else:
+                transcript = "\n--- next PTY session ---\n".join(t.text() for t in terminals)
+            Path(args.output).write_text(transcript)
         finally:
             for item in terminals:
                 item.cleanup()

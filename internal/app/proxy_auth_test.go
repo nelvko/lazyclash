@@ -45,7 +45,8 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 	if !slices.Equal(current.Usernames, []string{"source"}) {
 		t.Fatal("missing current inherited account")
 	}
-	draft := []ProxyAuthUser{{OriginalUsername: "source", Username: "renamed"}, {Username: "second", Password: "new:fixture"}}
+	const secondPassword = "new:fixture@/value"
+	draft := []ProxyAuthUser{{OriginalUsername: "source", Username: "renamed"}, {Username: "second", Password: secondPassword}}
 	plan, err = a.PrepareProxyAuthRules(ctx, current, draft, "")
 	if err != nil || !plan.Changed || plan.Current.ProxyUserCount != 1 || plan.Proposed.ProxyUserCount != 2 {
 		t.Fatal("invalid proxy authentication review", err)
@@ -58,7 +59,7 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := string(raw) + fmt.Sprintf("%+v %#v", value, value)
-		for _, password := range []string{"inherited-fixture", "new:fixture"} {
+		for _, password := range []string{"inherited-fixture", secondPassword} {
 			if strings.Contains(out, password) {
 				t.Fatal("credentials escaped the editor")
 			}
@@ -76,6 +77,14 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 		t.Fatal("snapshot missing current user count", err)
 	}
 	assertPublic(snap)
+	accounts, passwords, err := a.GetProxyAuthEditor(ctx, snap.RuntimeSettings, snap.Generation)
+	if err != nil || !slices.Equal(accounts.Usernames, []string{"renamed", "second"}) || passwords["renamed"] != "inherited-fixture" || passwords["second"] != secondPassword {
+		t.Fatal("editor did not load the current password for each account", err)
+	}
+	assertPublic(accounts)
+	if _, passwords, err := a.GetProxyAuthEditor(ctx, snap.RuntimeSettings, current.revision); err == nil || len(passwords) != 0 {
+		t.Fatal("stale generation returned proxy passwords")
+	}
 	if _, err := a.PrepareProxyAuth(ctx, current, nil); err == nil {
 		t.Fatal("stale credential edit accepted")
 	}
@@ -93,7 +102,7 @@ func TestProxyAuthAccountsReviewedAgainstAppliedGeneration(t *testing.T) {
 			t.Fatal("effective authentication or bypass list differs from reviewed settings")
 		}
 	}
-	saved := []string{"renamed:inherited-fixture", "second:new:fixture"}
+	saved := []string{"renamed:inherited-fixture", "second:" + secondPassword}
 	verify(saved)
 	write(t, source, []byte("rules: ['MATCH,DIRECT']\nauthentication: ['updated:discarded']\nskip-auth-prefixes: ['0.0.0.0/0']\n"))
 	if err := a.Refresh(ctx, "source"); err != nil {

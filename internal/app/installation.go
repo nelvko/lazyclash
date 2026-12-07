@@ -29,6 +29,7 @@ type manifest struct {
 	Service            string                 `json:"service"`
 	Version            string                 `json:"version"`
 	Controller         string                 `json:"controller"`
+	PausedController   *savedController       `json:"paused_controller,omitempty"` // Settings to restore when the network listeners are enabled again.
 	Secret             string                 `json:"secret"`
 	Port               int                    `json:"mixed_port"`
 	Applied            string                 `json:"applied"`

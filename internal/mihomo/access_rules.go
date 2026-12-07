@@ -2,6 +2,7 @@ package mihomo
 
 import (
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -30,12 +31,42 @@ func (r AccessRules) SkipsAuthForAllSources() bool {
 	return coversAllSources(r.SkipAuthPrefixes)
 }
 
+// DeniesAllSources accounts for deny rules taking precedence over every allowed network.
+func (r AccessRules) DeniesAllSources() bool {
+	if strings.TrimSpace(r.LANAllowedIPs) == "" {
+		return true
+	}
+	blocked := mergedSourcePrefixes(r.LANDisallowedIPs)
+	for raw := range strings.FieldsSeq(r.LANAllowedIPs) {
+		prefix, err := netip.ParsePrefix(raw)
+		if err != nil {
+			return false
+		}
+		addr := prefix.Masked().Addr()
+		i, exact := slices.BinarySearchFunc(blocked, addr, func(p netip.Prefix, a netip.Addr) int {
+			return p.Addr().Compare(a)
+		})
+		if !exact {
+			i--
+		}
+		if i < 0 || blocked[i].Bits() > prefix.Bits() || !blocked[i].Contains(addr) {
+			return false
+		}
+	}
+	return true
+}
+
 func coversAllSources(networks string) bool {
+	covered := mergedSourcePrefixes(networks)
+	return len(covered) == 2 && covered[0].Bits() == 0 && covered[1].Bits() == 0
+}
+
+func mergedSourcePrefixes(networks string) []netip.Prefix {
 	var allowed []netip.Prefix
 	for raw := range strings.FieldsSeq(networks) {
 		prefix, err := netip.ParsePrefix(raw)
 		if err != nil {
-			return false
+			return nil
 		}
 		allowed = append(allowed, prefix.Masked())
 	}
@@ -59,7 +90,7 @@ func coversAllSources(networks string) bool {
 		}
 		covered = append(covered, prefix)
 	}
-	return len(covered) == 2 && covered[0].Bits() == 0 && covered[1].Bits() == 0
+	return covered
 }
 
 // apply writes the instance's complete access policy, including intentionally empty lists.
@@ -137,4 +168,16 @@ func effectiveProxyUsers(entries []string) []string {
 		}
 	}
 	return users
+}
+
+// FirstProxyUser is the client identity used for automatic local proxy connections.
+func FirstProxyUser(users []string) *url.Userinfo {
+	if len(users) == 0 {
+		return nil
+	}
+	name, password, ok := strings.Cut(users[0], ":")
+	if !ok {
+		return nil
+	}
+	return url.UserPassword(name, password)
 }

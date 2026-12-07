@@ -591,7 +591,7 @@ func TestGuardedSettingsRecoveryPreservesLaterUserChanges(t *testing.T) {
 			oldGuard, _ := a.generationGuard(old)
 			newGuard, _ := a.generationGuard(next)
 			originalDefault := false
-			if err := a.saveTerminalDefaultLocked(t.Context(), true); err != nil {
+			if err := a.saveTerminalPreferencesLocked(t.Context(), new(true), nil); err != nil {
 				t.Fatal(err)
 			}
 			p := pending{PreviousTerminalDefault: &originalDefault, Old: old, New: next, Active: true, OldGuard: oldGuard, NewGuard: newGuard}
@@ -713,9 +713,11 @@ func TestRuntimeSettingsEngineValidationFailureLeavesFilesAndServiceUntouched(t 
 func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
-	if err := a.saveTerminalDefaultLocked(ctx, true); err != nil {
+	if err := a.saveTerminalPreferencesLocked(ctx, new(true), nil); err != nil {
 		t.Fatal(err)
 	}
+	original := TerminalPreferences{DefaultEnabled: true}
+	next := TerminalPreferences{Bypass: "work.test"}
 	current, err := a.GetRuntimeSettings(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -726,11 +728,17 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.ApplyTerminalSettings(ctx, plan, false, true); err == nil {
+	if _, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{}, original); err == nil {
 		t.Fatal("accepted stale preference")
 	}
+	if _, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{Bypass: "stale.test"}, next); err == nil {
+		t.Fatal("accepted stale bypass in a port change")
+	}
+	if _, err := a.ApplyTerminalSettings(ctx, plan, original, TerminalPreferences{Bypass: "https://user:secret@host"}); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Fatal("accepted or exposed malformed bypass")
+	}
 	svc.verifyErr = errors.New("runtime verification failed")
-	if _, err := a.ApplyTerminalSettings(ctx, plan, true, false); err == nil {
+	if _, err := a.ApplyTerminalSettings(ctx, plan, original, next); err == nil {
 		t.Fatal("applied without runtime ownership")
 	}
 	svc.verifyErr = nil
@@ -739,22 +747,22 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 		t.Fatal("failed save changed the port", err)
 	}
 	prefs, err := a.ReadPreferences(ctx)
-	if err != nil || !prefs.TerminalDefault {
+	if err != nil || !prefs.TerminalDefault || prefs.TerminalBypass != "" {
 		t.Fatal("failed save changed the preference", err)
 	}
-	result, err := a.ApplyTerminalSettings(ctx, plan, true, false)
+	result, err := a.ApplyTerminalSettings(ctx, plan, original, next)
 	if err != nil || !result.Changed || result.Settings.MixedPort != proposed.MixedPort {
 		t.Fatal("retry did not commit", result, err)
 	}
 	prefs, err = a.ReadPreferences(ctx)
-	if err != nil || prefs.TerminalDefault {
+	if err != nil || prefs.TerminalDefault || prefs.TerminalBypass != next.Bypass {
 		t.Fatal("retry did not save preference", err)
 	}
 	plan, err = a.PrepareRuntimeSettingsEdit(ctx, proposed, proposed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err = a.ApplyTerminalSettings(ctx, plan, true, true)
+	result, err = a.ApplyTerminalSettings(ctx, plan, original, original)
 	if err != nil || result.Changed {
 		t.Fatal("untouched preference modified or blocked a no-op", err)
 	}
@@ -763,7 +771,7 @@ func TestTerminalSettingsCommitAndRejectStalePreference(t *testing.T) {
 func TestTerminalDefaultOnlyPreservesGenerationAndService(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
-	if err := a.saveTerminalDefaultLocked(ctx, true); err != nil {
+	if err := a.saveTerminalPreferencesLocked(ctx, new(true), nil); err != nil {
 		t.Fatal(err)
 	}
 	current, err := a.GetRuntimeSettings(ctx)
@@ -775,7 +783,7 @@ func TestTerminalDefaultOnlyPreservesGenerationAndService(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, before, _ := a.load()
-	res, err := a.ApplyTerminalSettings(ctx, plan, true, false)
+	res, err := a.ApplyTerminalSettings(ctx, plan, TerminalPreferences{DefaultEnabled: true}, TerminalPreferences{})
 	_, after, _ := a.load()
 	prefs, readErr := a.ReadPreferences(ctx)
 	if err != nil || readErr != nil || !res.Changed || prefs.TerminalDefault || before != after || len(svc.actions) != 0 {

@@ -31,6 +31,7 @@
   "model.invalid_mode": "代理模式必须为 rule、global 或 direct",
   "model.applying_mode": "正在应用路由模式…",
   "model.mode_saved": "路由模式已保存",
+  "model.mode_reapplied": "已重新应用保存的路由模式",
   "model.automatic_group": "此代理组自动选择节点",
   "model.switching_node": "正在切换节点…",
   "model.node_selected": "节点已选择",

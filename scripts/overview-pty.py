@@ -242,6 +242,27 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
             preview.capture(terminal, output, f"{section}-config-{w}x{h}", args)
         terminal.resize(160, 45)
         terminal.settle()
+        if section in ("terminal", "system"):
+            terminal.click_text(words["bypass.list"])
+            terminal.wait(words["bypass.custom"])
+            terminal.key(b"\t")
+            terminal.key(b"corp.example")
+            terminal.key(b"\t\r")  # Add the optional private networks to this draft.
+            terminal.wait("192.168.0.0/16")
+            terminal.wait(words["bypass.effective"])
+            terminal.wait(words["bypass.counts"] % (3, 4))
+            preview.capture(terminal, output, f"{section}-bypass-160x45", args)
+            terminal.resize(40, 16)
+            terminal.settle()
+            terminal.key(b"\x1b[Z")  # Revisit the editor at the narrow size.
+            terminal.key(b"\x1b[A" * 3)  # The preset leaves the cursor on the last network.
+            terminal.wait("corp.example")
+            preview.capture(terminal, output, f"{section}-bypass-40x16", args)
+            terminal.resize(160, 45)
+            terminal.settle()
+            terminal.click_text(words["bypass.list"])
+            terminal.wait_absent(words["bypass.custom"])
+            terminal.wait(words["bypass.counts"] % (3, 4))
         if section == "tun" and scenario == "pending":
             terminal.click_text("[x]")
             terminal.wait("[ ]")
@@ -260,6 +281,8 @@ def inspect_network_editors(preview, terminal, output, words, profile, scenario,
         terminal.key(b"\r")
         terminal.wait(title)
         terminal.wait(cancel)
+        if section in ("terminal", "system"):
+            terminal.wait(words["bypass.counts"] % (3, 0))
         terminal.key(b"\x1b")
         terminal.wait_absent(words[modal_action[section]])
         terminal.settle()
@@ -323,6 +346,16 @@ def inspect_network_card(terminal, outline, words, scenario):
     if scenario == "pending":
         # The saved policy is on, but this running core reports TUN off.
         assert card_text.count(words["tun.notApplied"]) == 1, card_text
+
+
+def route_mode_titles(preview, terminal, words, x, y, right, bottom):
+    titles = {}
+    for mode in ("rule", "global", "direct"):
+        label = words["dashboard.mode." + mode]
+        tx, ty = next((tx, ty) for tx, ty in text_points(terminal, label)
+                      if x <= tx < right and y <= ty < bottom)
+        titles[mode] = (tx, ty, preview.cell_width(label))
+    return titles
 
 
 def inspect_row_cards(preview, terminal, output, width, height, words, profile, scenario, args):
@@ -1104,6 +1137,7 @@ def exercise_profile_state(preview, terminal, output, words, scenario, args):
             terminal.wait(PROFILE_NAME)
             terminal.key(b"\r")
             terminal.wait(words["profile_settings.title"])
+            terminal.wait("│ " + PROFILE_NAME)
             terminal.key(b"\x1b")
             terminal.wait_absent(words["profile_settings.title"])
         else:
@@ -1141,47 +1175,81 @@ def exercise_manual_credentials(preview, terminal, output, words, args):
     import base64
 
     setup = words["network.manualConfig.setup"]
-    copy = words["network.manualConfig.copyHTTP"]
+    copy = words["access.copyAddress"]
     receipt = words["notification.copyRequested"]
     terminal.wait(setup)
     terminal.click_text(setup)
     for width, height in ((160, 45), (40, 24), (40, 16)):
         terminal.resize(width, height)
         terminal.settle()
-        terminal.wait(copy)
-        terminal.click_text(copy)
+        terminal.wait("http://")
+        _, first_y = terminal.screen.require_text("http://")
+        address_copy = terminal.screen.require_text(copy, first_row=first_y, last_row=first_y+3)
+        if (width, height) == (40, 24):
+            for scheme in ("http://", "socks5h://"):
+                _, y = terminal.screen.require_text(scheme)
+                _, auth_y = terminal.screen.require_text(words["settings.proxyUserinfo"] + "@", first_row=y, last_row=y+2)
+                terminal.screen.require_text("127.0.0.1:17897  " + copy, first_row=auth_y+1, last_row=auth_y+2)
+        preview.capture(terminal, output, f"manual-addresses-{width}x{height}", args)
+        terminal.click(*address_copy)
         terminal.wait("tablet")
         preview.capture(terminal, output, f"accounts-{width}x{height}", args)
         offset = len(terminal.raw)
         terminal.key(b"\x1b")
-        terminal.wait(copy)
+        terminal.wait_absent("tablet")
+        terminal.settle()
         assert b"\x1b]52;" not in terminal.raw[offset:]
         terminal.key(b"\r")  # Focus returns to the explicit copy action.
         terminal.wait("tablet")
+        terminal.settle()
         terminal.click_text("tablet")
         expected = base64.b64encode(b"http://tablet:pty-fixture@127.0.0.1:17897")
         terminal.wait_until(lambda: expected in terminal.raw[offset:], "missing credential clipboard command")
         assert b"\x1b]52;" in terminal.raw[offset:] and b"pty-fixture" not in terminal.raw
         terminal.wait(receipt)
         preview.capture(terminal, output, f"requested-{width}x{height}", args)
+        terminal.wait_absent(receipt)
     terminal.key(b"\x1b")
     terminal.exit()
     print("PASS account selection, cancellation, focus and credential-only OSC 52 at 160x45, 40x24 and 40x16", flush=True)
+
+
+def exercise_activation_command(preview, terminal, output, words, args):
+    import base64
+
+    terminal.click_text(words["dashboard.network.activationCommand"])
+    terminal.wait(words["terminal.activationTitle"])
+    terminal.resize(40, 24)
+    terminal.settle()
+    command = "source '/home/demo/.config/lazyclash/shell/bash.sh'"
+    copy = words["access.copyAddress"]
+    copy_x, y = terminal.screen.require_text(copy)
+    last_x, _ = terminal.screen.require_text("bash.sh'", first_row=y, last_row=y+1)
+    assert copy_x - last_x - len("bash.sh'") == 2
+    preview.capture(terminal, output, "activation-command-40x24", args)
+    offset = len(terminal.raw)
+    terminal.key(b"\r")
+    terminal.wait(words["notification.copyRequested"])
+    expected = b"\x1b]52;c;" + base64.b64encode(command.encode())
+    assert expected in terminal.raw[offset:], "Enter did not copy the full activation command"
+    terminal.key(b"\x1b")
+    terminal.exit()
+    print("PASS 40x24 activation command, two-cell gap and immediate Enter to copy", flush=True)
 
 
 def exercise_manual_commands(preview, terminal, output, words, args):
     terminal.wait(words["network.manualConfig.setup"])
     terminal.click_text(words["network.manualConfig.setup"])
     terminal.wait(words["network.manualConfig.restore"])
-    # From Close, reverse Tab reaches the last command in the scrollable body.
     for width, height in ((160, 45), (40, 16)):
         terminal.resize(width, height)
         terminal.settle()
-        terminal.key(b"\x1b[Z")
+        focus_control(terminal, words["network.manualConfig.viewApply"])
         for which in ("viewApply", "viewRestore"):
             label = words["network.manualConfig." + which]
-            terminal.wait(label)
-            terminal.settle()
+            if which == "viewRestore":
+                terminal.key(b"\x1b[Z")
+            terminal.wait_until(lambda: focused(terminal, label), "Command did not receive focus: " + label)
             preview.capture(terminal, output, f"manual-{which}-{width}x{height}", args)
             offset = len(terminal.raw)
             terminal.key(b"\r")
@@ -1190,13 +1258,10 @@ def exercise_manual_commands(preview, terminal, output, words, args):
             raw = bytes(terminal.raw[offset:])
             command = raw.rsplit(b"\x1b[?1049l", 1)[-1].split(prompt, 1)[0]
             assert b"\x1b[?1049l" in raw and b"\x1b]52;" not in raw and b"manual" in command.lower() and len(command) > 300, "selection must use the normal terminal"
+            offset = len(terminal.raw)
             terminal.key(b"\r")
-            terminal.wait(words["network.manualConfig.restore"])
-            terminal.key(b"\x1b[Z")
-        # Reverse Tab from the first body action wrapped to Copy apply.
-        terminal.key(b"\t")
-        terminal.key(b"\t")
-        terminal.key(b"\t")
+            terminal.wait_until(lambda: b"\x1b[?1049h" in terminal.raw[offset:] and focused(terminal, label),
+                                "Terminal did not return to the selected command")
     terminal.key(b"\x1b")
     terminal.exit()
     print("PASS selectable restore/apply commands in native scrollback at 160x45 and 40x16", flush=True)
@@ -1440,7 +1505,7 @@ def main():
     parser.add_argument("--binary", type=Path, help="Use an existing TUI test binary (default: build a temporary one)")
     parser.add_argument("--lang", choices=["en", "zh-Hans"], action="append")
     parser.add_argument("--profile", choices=["truecolor", "256", "no-color"], action="append")
-    parser.add_argument("--scenario", choices=["running", "stopped", "unavailable", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", *PROFILE_SCENARIOS], action="append")
+    parser.add_argument("--scenario", choices=["running", "stopped", "unavailable", "mode-read-error", "drift", "pending", "direct", "ip-route", "websites", "manage-websites", "website-diagonal", "website-list", "manual-dash", "manual-nu", "manual-credentials", "activation-command", *PROFILE_SCENARIOS], action="append")
     sys.dont_write_bytecode = True
     import pty_driver as preview
     preview.capture_arguments(parser)

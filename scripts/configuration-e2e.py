@@ -15,7 +15,7 @@ from threading import Thread
 import time
 import uuid
 
-from e2e_instance import UnixHTTPConnection, UserInstance
+from e2e_instance import UnixHTTPConnection, UserInstance, accepted_mixed_connection, inbound_keepalive_timer
 
 
 @contextmanager
@@ -41,31 +41,6 @@ def subscription(path):
         finally:
             server.shutdown()
             worker.join()
-
-
-@contextmanager
-def accepted_mixed_connection(port):
-    with socket.create_connection(('127.0.0.1', port), timeout=3) as client:
-        client.sendall(b'\x05\x01\x00')
-        assert client.recv(2, socket.MSG_WAITALL) == b'\x05\x00', 'SOCKS listener did not accept the connection'
-        yield client
-
-
-def inbound_keepalive_timer(port):
-    """Read the server-side timer of a fresh SOCKS connection accepted on the mixed port."""
-    with accepted_mixed_connection(port) as client:
-        remote = client.getsockname()[1]
-        for name in ('tcp', 'tcp6'):
-            for row in (Path('/proc/net') / name).read_text().splitlines()[1:]:
-                fields = row.split()
-                if (fields[3] == '01' and int(fields[1].split(':')[1], 16) == port
-                        and int(fields[2].split(':')[1], 16) == remote):
-                    timer, remaining = fields[5].split(':')
-                    if timer == '00':
-                        return None
-                    assert timer == '02', f'unexpected inbound socket timer {timer}'
-                    return int(remaining, 16) / os.sysconf('SC_CLK_TCK')
-    raise AssertionError('accepted server-side TCP socket is missing')
 
 
 def mixed_tfo_listener(port):
@@ -472,7 +447,8 @@ def check_configuration(instance):
             active = status()
             pid = active['Service']['PID']
             assert (pid != old_pid) == restarted, f'unexpected core PID after keepalive change: {old_pid} -> {pid}'
-            timer = inbound_keepalive_timer(active['MixedPort'])
+            with accepted_mixed_connection(active['MixedPort']) as client:
+                timer = inbound_keepalive_timer(client)
             if expected is None:
                 assert timer is None, f'keepalive disabled but inbound timer is {timer}s'
             else:

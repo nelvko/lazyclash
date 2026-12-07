@@ -7,12 +7,12 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/desktopproxy"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/localproxy"
 )
 
 // SystemProxyStatus describes the calling desktop and the observed local listener.
 // CanDisable also allows relinquishing ownership after an external edit.
 type SystemProxyStatus struct {
+	Bypass     BypassPreview `json:"-"`
 	Desktop    string
 	State      string
 	Detail     string
@@ -36,13 +36,17 @@ func (a *App) SetSystemProxy(ctx context.Context, enabled bool) error {
 		if err := checkAnonymousListener(ctx, port); err != nil {
 			return err
 		}
-		return desktopproxy.Set(ctx, owner, port, strings.Split(localproxy.Bypass, ","))
+		p, _, err := a.loadPreferencesLocked()
+		if err != nil {
+			return err
+		}
+		return desktopproxy.Set(ctx, owner, port, configuredSystemBypass(p.SystemBypass))
 	})
 }
 
 // port is zero for a confirmed stop/disabled loopback listener. A negative value
 // means the service is changing or the control API could not confirm its state.
-func (a *App) observeSystemProxy(ctx context.Context, port int) (Capability, SystemProxyStatus) {
+func (a *App) observeSystemProxy(ctx context.Context, port int, custom string) (Capability, SystemProxyStatus) {
 	owner := a.proxyNamespace()
 	actual, err := desktopproxy.Inspect(ctx, owner)
 	capability := Capability{Supported: actual.Available}
@@ -53,6 +57,7 @@ func (a *App) observeSystemProxy(ctx context.Context, port int) (Capability, Sys
 		}
 		return capability, SystemProxyStatus{}
 	}
+	bypass := configuredSystemBypass(custom)
 	var listenerErr error
 	if port > 0 {
 		listenerErr = checkAnonymousListener(ctx, port)
@@ -60,8 +65,8 @@ func (a *App) observeSystemProxy(ctx context.Context, port int) (Capability, Sys
 			port = -1
 		}
 	}
-	if err == nil && actual.Owned && !actual.Conflict && port >= 0 && (actual.RefreshPending || actual.Applied && (port == 0 || port != actual.Port)) {
-		writeErr := desktopproxy.Reconcile(ctx, owner, port, strings.Split(localproxy.Bypass, ","))
+	if err == nil && actual.Owned && !actual.Conflict && port >= 0 && (actual.RefreshPending || actual.Applied && (port == 0 || port != actual.Port || actual.Bypass != strings.Join(bypass, ","))) {
+		writeErr := desktopproxy.Reconcile(ctx, owner, port, bypass)
 		actual, err = desktopproxy.Inspect(ctx, owner)
 		err = errors.Join(writeErr, err)
 		if !actual.Available {
@@ -71,6 +76,7 @@ func (a *App) observeSystemProxy(ctx context.Context, port int) (Capability, Sys
 		}
 	}
 	status := systemProxyStatus(actual, port, err)
+	status.Bypass = BypassPreview{Custom: custom, Inherited: actual.InheritedBypass, Current: actual.LiveBypass, Hidden: actual.HiddenBypass, Reversed: actual.ReversedBypass}
 	if status.Detail == "" && listenerErr != nil {
 		status.Detail = listenerErr.Error()
 	}
@@ -101,7 +107,15 @@ func systemProxyStatus(actual desktopproxy.Status, port int, err error) SystemPr
 // Core and desktop transactions have independent commit points. A desktop
 // failure is reported after a successful core change and never rolls it back.
 func (a *App) reconcileManagedDesktop(ctx context.Context, port int) error {
-	err := desktopproxy.Reconcile(ctx, a.proxyNamespace(), port, strings.Split(localproxy.Bypass, ","))
+	var bypass []string
+	if port > 0 {
+		p, _, err := a.loadPreferencesLocked()
+		if err != nil {
+			return err
+		}
+		bypass = configuredSystemBypass(p.SystemBypass)
+	}
+	err := desktopproxy.Reconcile(ctx, a.proxyNamespace(), port, bypass)
 	if err != nil {
 		return diagnostic.New("diagnostic.systemProxy.sync", "core change completed; could not synchronize the desktop proxy: %w", err)
 	}

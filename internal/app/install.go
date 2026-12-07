@@ -78,7 +78,7 @@ func (a *App) installFreshLocked(ctx context.Context, local string, progress fun
 	if err := a.checkControlSocketLength(); err != nil {
 		return err
 	}
-	m := manifest{Backend: a.backendName(), ID: randomID(), Service: a.Name, Secret: randomID() + randomID(), Port: defaultMixedPort, Applied: "default"}
+	m := manifest{Backend: a.backendName(), ID: randomID(), Service: a.Name, Secret: NewControllerSecret(), Port: defaultMixedPort, Applied: "default"}
 	// Installation writes and validates files but does not open runtime ports.
 	// Occupied defaults can be changed in Settings before the first start.
 	stage, err := a.stageFreshInstallation(ctx, m, local, progress)

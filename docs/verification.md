@@ -64,6 +64,14 @@ python3 scripts/theme-pty.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO
 ./scripts/e2e.sh "$VM" --download-method environment
 ```
 
+局域网访问用例从设置弹窗保存，在 VM 内用 `ss` 核对 Mihomo 的 TCP 和 UDP 监听，并通过 OrbStack 的 `mac curl` 从 macOS 宿主机请求 VM 内的回环 HTTP 服务。开启并绑定虚拟机网卡后应返回 HTTP 200，关闭后仅回环可用。用例同时开启所有接口并补齐临时实例缺失的 GeoSite 数据，以触发需要重启的保存。选择「返回编辑」后进程继续运行，确认「应用并重启」后，用户服务日志应只新增一次停止和一次启动，且 PID 随之变化。
+
+同一套件还会在独立的普通用户实例中通过设置页验证三种恢复行为。
+
+- **TCP 保活**关闭后，新建 SOCKS 连接的服务端没有保活计时器。重新开启后，从 Linux TCP 表读取首次探测前的 3 秒和发送探测后重新计时的 11 秒。
+- **外部控制**停用时，HTTP 和 HTTPS 均拒绝连接，私有 Unix 套接字仍可管理内核。重新开启后，测试使用 VM 内 `openssl` 生成的临时证书验证 TLS，并检查原 API 密钥、CORS 私有网络响应头和自定义 DoH 路径返回的本地 DNS 记录。普通用户实例在内核停止时验证保存的非零路由标记，运行时使用标记 0。
+- **免验证网段**配置为 `127.0.0.2/32`。删除最后一个账号后，两个测试来源都可匿名访问。添加新账号后，该网段仍可匿名访问，另一个来源匿名请求返回 HTTP 407，使用新账号返回 HTTP 200。
+
 用户与 root 实例并存、主机 TUN 及故障恢复使用发行包验收。在宿主执行 `make package VERSION=dev`，解压与 VM 架构匹配的归档。传入宿主上解压出的 lazyclash 和 VM 内已有的 Mihomo，两者均使用绝对路径。此场景需要 VM 内的免密码 sudo 和空闲的测试资源。
 
 ```sh

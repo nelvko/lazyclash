@@ -155,7 +155,7 @@ func TestNewShellInheritsCommittedDefaultDuringPortSave(t *testing.T) {
 			}
 			save := func(value bool) {
 				t.Helper()
-				if err := a.saveTerminalDefaultLocked(ctx, value); err != nil {
+				if err := a.saveTerminalPreferencesLocked(ctx, &value, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -198,10 +198,10 @@ func TestNewShellNeverAdoptsRepeatedlyRolledBackDefault(t *testing.T) {
 		if err := store.Replace(journal, raw, nil, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.saveTerminalDefaultLocked(ctx, true); err != nil {
+		if err := a.saveTerminalPreferencesLocked(ctx, new(true), nil); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.saveTerminalDefaultLocked(ctx, false); err != nil {
+		if err := a.saveTerminalPreferencesLocked(ctx, new(false), nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.Remove(journal, raw); err != nil {
@@ -235,7 +235,7 @@ func TestTerminalDefaultProbeYieldsToWriterAndLeavesRecoveryToManager(t *testing
 	}
 }
 
-func TestTerminalCredentialsRequireExplicitAccountAndLiveAuthenticatedPort(t *testing.T) {
+func TestAuthenticatedTerminalUsesFirstAccountAndManualCopyUsesSelectedAccount(t *testing.T) {
 	a, svc := installedApp(t)
 	seedDeployedAccess(t, a, []string{"first:secret", "name@:p'@ss"}, mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs})
 	svc.active = true
@@ -243,9 +243,15 @@ func TestTerminalCredentialsRequireExplicitAccountAndLiveAuthenticatedPort(t *te
 	serveConfigReadback(a, fmt.Sprintf(`{"mode":"rule","tun":{"enable":false},"mixed-port":%d}`, port))
 	a.ProbeProxy = func(context.Context, int) error { return errTerminalAuthRequired }
 	ctx := t.Context()
-	_, err := a.terminalEndpointLocked(ctx)
-	if !errors.Is(err, errTerminalAuthRequired) {
-		t.Fatalf("automatic hook accepted authenticated endpoint: %v", err)
+	endpoint, err := a.terminalEndpointLocked(ctx)
+	expected := a.terminalEndpoint(port)
+	_, config, _ := a.paths()
+	expected.UseCredentials(config, url.UserPassword("first", "secret"))
+	if err != nil || endpoint != expected {
+		t.Fatal("automatic hook did not select the first account for the verified loopback listener")
+	}
+	if _, err := a.probeTerminalEndpoint(ctx, port, nil, ""); !errors.Is(err, errTerminalAuthRequired) {
+		t.Fatal("enabled a listener with no matching account")
 	}
 	snapshot, err := a.Snapshot(ctx)
 	if err != nil || !snapshot.TerminalAuthRequired || snapshot.TerminalPort != port {
@@ -277,5 +283,9 @@ func TestTerminalCredentialsRequireExplicitAccountAndLiveAuthenticatedPort(t *te
 		if got != "" || err == nil || strings.Contains(err.Error(), "p'@ss") {
 			t.Fatal("stale account, port, or authentication decision returned a credential")
 		}
+	}
+	endpoint, err = a.terminalEndpointLocked(ctx)
+	if err != nil || endpoint != a.terminalEndpoint(port) {
+		t.Fatal("exempt loopback should use an anonymous endpoint")
 	}
 }

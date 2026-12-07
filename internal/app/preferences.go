@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/downloadnet"
 	"github.com/nelvko/lazyclash/internal/editor"
+	"github.com/nelvko/lazyclash/internal/localproxy"
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
@@ -30,7 +31,9 @@ func StartPages() []string {
 
 // Preferences never contains controller credentials or subscription URLs.
 type Preferences struct {
-	TerminalDefault bool `json:",omitempty"`
+	TerminalBypass  string `json:",omitempty"`
+	SystemBypass    string `json:",omitempty"`
+	TerminalDefault bool   `json:",omitempty"`
 	Network         downloadnet.Config
 	GuideDismissed  bool
 	HasRun          bool
@@ -68,6 +71,12 @@ func (a *App) loadPreferencesLocked() (Preferences, []byte, error) {
 	p.Network = p.Network.Normalized()
 	if err := p.Network.ValidateForSave(); err != nil {
 		return p, nil, diagnostic.New("diagnostic.preferences.networkInvalid", "stored download settings are invalid or contain credentials; file preserved")
+	}
+	if p.TerminalBypass, err = localproxy.NormalizeBypass(localproxy.TerminalBypass, p.TerminalBypass); err != nil {
+		return Preferences{}, nil, err
+	}
+	if p.SystemBypass, err = localproxy.NormalizeBypass(localproxy.SystemBypass, p.SystemBypass); err != nil {
+		return Preferences{}, nil, err
 	}
 	for i, site := range p.Websites {
 		normalized, err := site.Normalized()

@@ -50,6 +50,48 @@ func (f *fakeDesktop) backend(ctx context.Context, req *change) (snapshot, error
 	return nil, nil
 }
 
+func TestBypassEditAtSamePortRecoversAndRespectsExternalChanges(t *testing.T) {
+	for _, after := range []bool{false, true} {
+		m, f := newFake(t)
+		ctx := t.Context()
+		before := maps.Clone(f.live)
+		old, updated := []string{"localhost", "old.test"}, []string{"localhost", "new.test"}
+		if err := m.update(ctx, "owner", 7897, old, false); err != nil {
+			t.Fatal(err)
+		}
+		m.access = func(ctx context.Context, c *change) (snapshot, error) {
+			if c != nil {
+				if after {
+					_, _ = f.backend(ctx, c)
+				}
+				return nil, context.Canceled
+			}
+			return f.backend(ctx, nil)
+		}
+		if err := m.update(ctx, "owner", 7897, updated, true); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		m.access = f.backend
+		if err := m.update(ctx, "owner", 7897, updated, true); err != nil {
+			t.Fatal(err)
+		}
+		s, err := m.inspect(ctx, "owner")
+		if err != nil || !s.Applied || s.LiveBypass != "corp.invalid,localhost,new.test" || s.InheritedBypass != "corp.invalid" {
+			t.Fatalf("same-port readback %+v %v", s, err)
+		}
+		if after {
+			f.live["ignore-hosts"] = field{[]any{"external.test"}, true}
+			before = maps.Clone(f.live)
+			if err := m.update(ctx, "owner", 7897, old, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := m.update(ctx, "owner", 0, nil, false); err != nil || !reflect.DeepEqual(f.live, before) {
+			t.Fatalf("restoration or external edit lost: %v", err)
+		}
+	}
+}
+
 func TestReconcileCannotAcquireOrReplaceAnExternalProxy(t *testing.T) {
 	ctx := t.Context()
 	m, f := newFake(t)

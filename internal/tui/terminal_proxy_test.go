@@ -95,7 +95,7 @@ func TestTerminalProxyInstallationFailureDoesNotSaveSuccess(t *testing.T) {
 }
 
 func TestOverviewTerminalProxyShowsDesiredAndAppliedSeparately(t *testing.T) {
-	for state, label := range map[string]string{"uninstalled": "notSetUp", "incomplete": "incomplete", "conflict": "conflict", "off": "off", "on": "applied", "customized": "customized", "pending": "pending", "enabling": "enabling", "disabling": "disabling", "unsupported": "unsupported", "error": "syncError"} {
+	for state, label := range map[string]string{"uninstalled": "notSetUp", "incomplete": "incomplete", "conflict": "conflict", "off": "off", "on": "on", "customized": "customized", "pending": "pending", "enabling": "on", "disabling": "off", "unsupported": "unsupported", "error": "syncError"} {
 		o := dashboardOptions{Snapshot: hostTUNBackend().snapshot}
 		o.Snapshot.TerminalProxy = shellintegration.Status{State: state, Desired: state == "pending" || state == "customized", Pending: state == "pending", ActivationCommand: "source '/private/example/bash.sh'"}
 		for _, width := range []int{16, 40, 100} {
@@ -155,7 +155,7 @@ func TestTerminalSwitchNeedsAnObservedRequestToRecoverFromShellErrors(t *testing
 	}
 }
 
-func TestTerminalAuthLeavesWaitingCancellableAndBlocksAnonymousEnable(t *testing.T) {
+func TestTerminalAuthAllowsSavedAccountsAndKeepsWaitingCancellable(t *testing.T) {
 	o := dashboardOptions{Snapshot: hostTUNBackend().snapshot}
 	o.Snapshot.Service.Active = true
 	o.Snapshot.TerminalAuthRequired = true
@@ -166,5 +166,11 @@ func TestTerminalAuthLeavesWaitingCancellableAndBlocksAnonymousEnable(t *testing
 		if sw.Message != o.Locale.T("network.terminalConfig.authRequired") || canToggle != (state == "waiting") || want {
 			t.Fatalf("incorrect authentication action for %s", state)
 		}
+	}
+	o.Snapshot.RuntimeSettings.ProxyUserCount = 2
+	o.Snapshot.TerminalProxy = shellintegration.Status{State: "off", Loaded: true}
+	sw := o.terminalSwitch()
+	if want, ok := sw.Intent(); !ok || !want || sw.Message != "" {
+		t.Fatal("saved proxy accounts should allow enabling an authenticated listener")
 	}
 }

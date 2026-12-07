@@ -12,13 +12,14 @@ __lc_manual_apply() {
     else
         remaining="${no_proxy-},${NO_PROXY-}"
     fi
-    remaining="$remaining,localhost,127.0.0.1,::1,"
+    export LAZYCLASH_SHELL_BYPASS_BASE="manual:$$|$remaining"
+    remaining="$remaining,@BYPASS@,"
     bypass=''
     while [ -n "$remaining" ]; do
         item=${remaining%%,*}; remaining=${remaining#*,}
         item=${item#"${item%%[![:space:]]*}"}
         item=${item%"${item##*[![:space:]]}"}
-        case $item in '') continue ;; esac
+        case $item in '') continue ;; '*') bypass='*'; break ;; esac
         case ,$bypass, in *,"$item",*) ;; *) bypass=${bypass:+"$bypass,"}$item ;; esac
     done
     for name in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY no_proxy NO_PROXY; do
@@ -71,7 +72,7 @@ __lc_manual_restore() {
         fi
         unset "__lc_present_$name" "__lc_old_$name" "__lc_exported_$name" "__lc_last_$name"
     done
-    unset __lc_manual_pid
+    unset __lc_manual_pid LAZYCLASH_SHELL_BYPASS_BASE
 }
 case $- in
     *x*a*|*a*x*) set +ax; __lc_manual_restore; set -ax ;;

@@ -24,13 +24,14 @@ __lazyclash_bypass() {
     emulate -L zsh
     local __lc_item __lc_rest __lc_seen=','
     __lazyclash_bypass_value=''
-    __lc_rest="${__lazyclash_old_values[7]},${__lazyclash_old_values[8]},@LAZYCLASH_BYPASS@,"
+    __lc_rest="${__lazyclash_old_values[7]},${__lazyclash_old_values[8]},@LAZYCLASH_BYPASS@,$1,"
     while [[ -n $__lc_rest ]]; do
         __lc_item=${__lc_rest%%,*}; __lc_rest=${__lc_rest#*,}
         __lc_item=${__lc_item#${__lc_item%%[![:space:]]*}}
         __lc_item=${__lc_item%${__lc_item##*[![:space:]]}}
         [[ -n $__lc_item ]] || continue
         [[ $__lc_seen == *",$__lc_item,"* ]] && continue
+        if [ "$__lc_item" = '*' ]; then __lazyclash_bypass_value='*'; break; fi
         __lc_seen="$__lc_seen$__lc_item,"
         __lazyclash_bypass_value="${__lazyclash_bypass_value:+$__lazyclash_bypass_value,}$__lc_item"
     done
@@ -56,14 +57,16 @@ __lazyclash_restore() {
         else unset "$__lc_name" || return 1; fi
         (( __lc_i++ ))
     done
+    unset LAZYCLASH_SHELL_BYPASS_BASE
     __lazyclash_taken=0; __lazyclash_last=()
     __lazyclash_old_values=(); __lazyclash_old_present=(); __lazyclash_old_exported=()
     return 0
 }
 __lazyclash_sync() {
     emulate -L zsh
+    unsetopt xtrace
     local __lc_v __lc_rev __lc_enabled __lc_host __lc_port __lc_detach __lc_extra
-    local __lc_ev __lc_er=0 __lc_eh __lc_ep __lc_error=0
+    local __lc_ev __lc_er=0 __lc_eh __lc_ep __lc_error=0 __lc_auth=''
     [[ -n ${__lazyclash_dir:-} ]] || return 0
     IFS=' ' read -r __lc_v __lc_rev __lc_enabled __lc_host __lc_port __lc_detach __lc_extra 2>/dev/null < "$__lazyclash_dir/request" || return 0
     [[ $__lc_v == 1 && -z $__lc_extra && $__lc_rev == [1-9]* && $__lc_rev == <-> && ${#__lc_rev} -le 20 ]] || return 0
@@ -78,22 +81,41 @@ __lazyclash_sync() {
         return
     fi
     if [[ $__lc_enabled == 1 ]]; then
-        IFS=' ' read -r __lc_ev __lc_er __lc_eh __lc_ep __lc_extra 2>/dev/null < "$__lazyclash_endpoint" || return 0
+        local __lc_custom='' __lc_line
+        {
+            IFS=' ' read -r __lc_ev __lc_er __lc_eh __lc_ep __lc_auth __lc_extra || return 0
+            while IFS= read -r __lc_line; do
+                case $__lc_line in 'bypass '*) __lc_custom=${__lc_line#bypass } ;; esac
+            done
+        } 2>/dev/null < "$__lazyclash_endpoint" || return 0
         [[ $__lc_ev == 1 && $__lc_eh == 127.0.0.1 && -z $__lc_extra && $__lc_er == [1-9]* && $__lc_er == <-> && ${#__lc_er} -le 20 ]] || return 0
+        if [ -n "$__lc_auth" ]; then
+            case $__lc_auth in *[!0-9a-f]*) return 0 ;; esac
+            [ ${#__lc_auth} -eq 64 ] || return 0
+        fi
         __lc_port=$__lc_ep
     fi
     [[ $__lc_port == <-> && ${#__lc_port} -le 5 ]] || return 0
     if [[ $__lc_enabled == 1 ]]; then (( __lc_port >= 1 && __lc_port <= 65535 )) || return 0; fi
-    [[ ${__lazyclash_revision:-} == "$__lc_rev:$__lc_er:$__lc_port:$__lc_detach" ]] && return 0
+    [[ ${__lazyclash_revision:-} == "$__lc_rev:$__lc_er:$__lc_port:$__lc_detach:bypass" ]] && return 0
     if [[ $__lc_enabled == 1 ]]; then
-        if __lazyclash_snapshot; then
-            __lazyclash_bypass
+        local __lc_address="127.0.0.1:$__lc_port" __lc_userinfo
+        if [ -n "$__lc_auth" ]; then
+            if __lc_userinfo=$(@LAZYCLASH_EXECUTABLE@ __shell _userinfo "$__lc_port" "$__lc_auth" 2>/dev/null) && [ -n "$__lc_userinfo" ]; then
+                __lc_address="$__lc_userinfo@$__lc_address"
+            else
+                __lc_error=1
+            fi
+        fi
+        if [ "$__lc_error" = 0 ] && __lazyclash_snapshot; then
+            __lazyclash_bypass "$__lc_custom"
+            export LAZYCLASH_SHELL_BYPASS_BASE="$__lazyclash_session|${__lazyclash_old_values[7]},${__lazyclash_old_values[8]}"
             local __lc_i=1 __lc_name __lc_value
             for __lc_name in "${__lazyclash_names[@]}"; do
                 case $__lc_name in
-                    all_proxy|ALL_PROXY) __lc_value="socks5h://127.0.0.1:$__lc_port" ;;
+                    all_proxy|ALL_PROXY) __lc_value="socks5h://$__lc_address" ;;
                     no_proxy|NO_PROXY) __lc_value=$__lazyclash_bypass_value ;;
-                    *) __lc_value="http://127.0.0.1:$__lc_port" ;;
+                    *) __lc_value="http://$__lc_address" ;;
                 esac
                 if [ "${__lazyclash_applied:-0}" != 1 ] || __lazyclash_matches "$__lc_name" "${__lazyclash_last[__lc_i]}"; then
                     export "$__lc_name=$__lc_value"
@@ -105,11 +127,11 @@ __lazyclash_sync() {
         else __lc_error=1; fi
     elif __lazyclash_restore; then __lazyclash_applied=0; __lazyclash_port=0
     else __lc_error=1; fi
-    (umask 077; printf '1 %s %s %s %s %s\n' "$__lc_rev" "${__lazyclash_applied:-0}" "${__lazyclash_port:-0}" "$__lc_detach" "$__lc_error" > "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" && command mv -f -- "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" "$__lazyclash_dir/ack") || return 0
+    (umask 077; printf '1 %s %s %s %s %s %s\n' "$__lc_rev" "${__lazyclash_applied:-0}" "${__lazyclash_port:-0}" "$__lc_detach" "$__lc_error" "${__lc_auth:--}" > "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" && command mv -f -- "$__lazyclash_dir/ack.$__lazyclash_pid.tmp" "$__lazyclash_dir/ack") || return 0
     if [[ $__lc_error == 0 ]]; then
-        __lazyclash_revision="$__lc_rev:$__lc_er:$__lc_port:$__lc_detach"
+        __lazyclash_revision="$__lc_rev:$__lc_er:$__lc_port:$__lc_detach:bypass"
         if [[ $__lc_detach == 1 ]]; then
-            unset LAZYCLASH_SHELL_SESSION LAZYCLASH_SHELL_PID LAZYCLASH_SHELL_LOADED
+            unset LAZYCLASH_SHELL_SESSION
             __lazyclash_dir=''
         fi
     fi
@@ -140,7 +162,7 @@ fi
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd __lazyclash_precmd || return 1
 add-zsh-hook zshexit __lazyclash_cleanup || return 1
-export LAZYCLASH_SHELL_SESSION="$__lazyclash_session" LAZYCLASH_SHELL_PID="$__lazyclash_pid" LAZYCLASH_SHELL_LOADED=1
+export LAZYCLASH_SHELL_SESSION="$__lazyclash_pid:$__lazyclash_session"
 __lazyclash_sync
 if [[ -n ${__lazyclash_revision:-} ]]; then @LAZYCLASH_EXECUTABLE@ __shell _finalize --session "$__lazyclash_session" || :; fi
 return 0

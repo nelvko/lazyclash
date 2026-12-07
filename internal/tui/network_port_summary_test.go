@@ -66,3 +66,27 @@ func TestProxyPortSummaryCountsEnabledListeners(t *testing.T) {
 		}
 	}
 }
+
+func TestControlSummaryUsesSavedActiveProtocolsAtEachWidth(t *testing.T) {
+	o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Snapshot: settingsTestSnapshot()}
+	settings := &o.Snapshot.RuntimeSettings
+	settings.ControllerPort, settings.HTTPSAddress = 9090, "[::1]:9443"
+	settings.AllowedOrigins, settings.DoHPath = "https://panel.example", "/dns-query"
+	for _, tc := range []struct {
+		width  int
+		paused bool
+		want   string
+	}{
+		{120, false, "http://127.0.0.1:9090 · https://[::1]:9443"},
+		{40, false, "HTTP + HTTPS"},
+		{120, true, o.Locale.T("dashboard.status.disabled")},
+	} {
+		settings.ExternalControlPaused = tc.paused
+		card := settingsMihomo(o, tc.width)
+		row := settingsPaintedTarget(t, strings.Join(card.lines, "\n"), card.targets, "settings.externalControl")
+		if !strings.Contains(row, tc.want+" "+settingsDetailChevron) || strings.Contains(row, "panel.example") ||
+			tc.paused && strings.Contains(row, "9443") {
+			t.Fatalf("width %d, paused %t: unexpected external control summary %q", tc.width, tc.paused, row)
+		}
+	}
+}

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
@@ -61,10 +60,6 @@ func runtimeProxyURL(ctx context.Context, m manifest, client mihomo.Client) (*ur
 	if err := client.ConfirmProxyPorts(ctx, map[string]int{key: port}); err != nil {
 		return nil, err
 	}
-	proxy := &url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(port))}
-	if len(m.proxyUsers) > 0 {
-		user, password, _ := strings.Cut(m.proxyUsers[0], ":")
-		proxy.User = url.UserPassword(user, password)
-	}
+	proxy := &url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(port)), User: mihomo.FirstProxyUser(m.proxyUsers)}
 	return proxy, nil
 }

@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/termtext"
 )
 
 func (o dashboardOptions) manualStatusKey() string {
@@ -47,6 +48,17 @@ func (m *Model) manualPort() int {
 	return manualEndpointPort(m.snapshot)
 }
 
+func (m *Model) manualAddress(scheme, userinfo string) string {
+	port := m.manualPort()
+	if port <= 0 {
+		return ""
+	}
+	if userinfo != "" {
+		userinfo += "@"
+	}
+	return fmt.Sprintf("%s://%s127.0.0.1:%d", scheme, userinfo, port)
+}
+
 func (m *Model) manualClipboard(id string) string {
 	shell, port := m.snapshot.TerminalProxy.Shell, m.manualPort()
 	switch id {
@@ -54,16 +66,16 @@ func (m *Model) manualClipboard(id string) string {
 		return shellintegration.ManualCommand(shell, 0, true)
 	case "terminal.copyApply":
 		if m.snapshot.TerminalAuthRequired {
-			return shellintegration.ManualAuthenticatedCommand(shell, port)
+			return shellintegration.ManualAuthenticatedCommand(shell, port, m.snapshot.TerminalBypass.Custom)
 		}
-		return shellintegration.ManualCommand(shell, port, false)
+		return shellintegration.ManualCommand(shell, port, false, m.snapshot.TerminalBypass.Custom)
 	case "terminal.copyHTTP", "terminal.copySOCKS":
-		if port > 0 {
+		if !m.snapshot.TerminalAuthRequired {
 			scheme := "http"
 			if id == "terminal.copySOCKS" {
 				scheme = "socks5h"
 			}
-			return fmt.Sprintf("%s://127.0.0.1:%d", scheme, port)
+			return m.manualAddress(scheme, "")
 		}
 	}
 	return ""
@@ -123,8 +135,8 @@ func (m *Model) manualViewControls(d *wizardDocument) {
 
 // A background snapshot can remove the focused action while the modal is
 // open. Prefer the matching restore action if the shell still supports it.
-func (p *portsState) reconcileManualFocus(doc wizardDocument, buttons []wizardButton) bool {
-	if p.kind != "manual" && !(p.kind == "terminal" && p.step == "edit" && strings.HasPrefix(p.focus, "terminal.")) {
+func (p *portsState) reconcileNetworkFocus(doc wizardDocument, buttons []wizardButton) bool {
+	if strings.HasPrefix(p.focus, "notification.close.") || p.kind != "manual" && p.kind != "system" && !(p.kind == "terminal" && p.step == "edit" && strings.HasPrefix(p.focus, "terminal.")) {
 		return false
 	}
 	available := func(id string) bool {
@@ -146,35 +158,52 @@ func (p *portsState) reconcileManualFocus(doc wizardDocument, buttons []wizardBu
 	return true
 }
 
-func (m *Model) manualCopyButtons() []wizardButton {
-	var buttons []wizardButton
-	known := shellintegration.ManualShell(m.snapshot.TerminalProxy.Shell)
-	if known {
-		buttons = append(buttons, wizardButton{"terminal.copyRestore", m.tr("network.manualConfig.restore")})
+func (m *Model) manualCommandButtons() []wizardButton {
+	if !shellintegration.ManualShell(m.snapshot.TerminalProxy.Shell) {
+		return nil
 	}
-	if m.manualPort() == 0 {
-		return buttons
-	}
-	if m.snapshot.TerminalAuthRequired {
-		buttons = append(buttons, wizardButton{"terminal.copyCredentialHTTP", m.tr("network.manualConfig.copyCredentialHTTP")})
-		if !known {
-			buttons = append(buttons, wizardButton{"terminal.copyCredentialSOCKS", m.tr("network.manualConfig.copyCredentialSOCKS")})
-		}
-	}
-	if known {
+	buttons := []wizardButton{{"terminal.copyRestore", m.tr("network.manualConfig.restore")}}
+	if m.manualPort() > 0 {
 		buttons = append(buttons, wizardButton{"terminal.copyApply", m.tr("network.manualConfig.apply")})
-	} else if !m.snapshot.TerminalAuthRequired {
-		buttons = append(buttons, wizardButton{"terminal.copyHTTP", m.tr("network.manualConfig.copyHTTP")}, wizardButton{"terminal.copySOCKS", m.tr("network.manualConfig.copySOCKS")})
 	}
 	return buttons
+}
+
+func (m *Model) manualAddressCopyID(protocol string) string {
+	if m.snapshot.TerminalAuthRequired {
+		return "terminal.copyCredential" + protocol
+	}
+	return "terminal.copy" + protocol
+}
+
+func (m *Model) manualCopyButtons() []wizardButton {
+	var buttons []wizardButton
+	commands := m.manualCommandButtons()
+	if m.manualPort() > 0 {
+		if len(commands) == 0 || m.snapshot.TerminalAuthRequired {
+			buttons = append(buttons, wizardButton{m.manualAddressCopyID("HTTP"), m.tr("network.manualConfig.copyHTTP")})
+		}
+		if len(commands) == 0 {
+			buttons = append(buttons, wizardButton{m.manualAddressCopyID("SOCKS"), m.tr("network.manualConfig.copySOCKS")})
+		}
+	}
+	return append(buttons, commands...)
 }
 
 func (m *Model) manualTerminalDocument(width int) (wizardDocument, []wizardButton, string) {
 	d := wizardDocument{locale: m.locale, width: width, plain: m.buttonPlain(), hover: m.hover}
 	buttons := []wizardButton{{"ports.cancel", m.tr("profiles.close")}}
 	if m.manualPort() > 0 {
-		d.pair("HTTP", m.manualClipboard("terminal.copyHTTP"))
-		d.pair("SOCKS5", m.manualClipboard("terminal.copySOCKS"))
+		userinfo := ""
+		if m.snapshot.TerminalAuthRequired {
+			userinfo = m.tr("settings.proxyUserinfo")
+		}
+		for _, endpoint := range []struct{ scheme, protocol string }{{"http", "HTTP"}, {"socks5h", "SOCKS"}} {
+			for _, line := range termtext.WrapProxyAddress(m.manualAddress(endpoint.scheme, userinfo), width) {
+				d.lines = append(d.lines, themed(line, text, modalBackground, false))
+			}
+			m.appendInlineCopy(&d, m.manualAddressCopyID(endpoint.protocol))
+		}
 	} else {
 		d.line(m.tr(m.navigationOptions().manualStatusKey()))
 	}
@@ -182,6 +211,7 @@ func (m *Model) manualTerminalDocument(width int) (wizardDocument, []wizardButto
 		d.line(m.tr("network.manualConfig.instructions", m.snapshot.TerminalProxy.Shell))
 	}
 	m.manualViewControls(&d)
-	buttons = append(buttons, m.manualCopyButtons()...)
+	d.control("terminal.settings", m.tr("network.terminalConfig.title"), m.ports.focus)
+	buttons = append(buttons, m.manualCommandButtons()...)
 	return d, buttons, ""
 }

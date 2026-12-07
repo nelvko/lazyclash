@@ -28,17 +28,17 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 
 	t.Run("same row and mouse to keyboard", func(t *testing.T) {
 		m := model(t, 148, 22, "settings.language")
-		m, _ = click(m, findTarget(t, m, "editor.configure"))
+		m, _ = click(m, findTarget(t, m, "settings.theme"))
 		m, _ = update(m, special(tea.KeyEscape))
-		if findTarget(t, m, "editor.configure").Y != findTarget(t, m, "settings.proxyAuth").Y {
+		if findTarget(t, m, "settings.theme").Y != findTarget(t, m, "settings.accessRules").Y {
 			t.Fatal("fixture needs two controls on the same screen row")
 		}
-		m = move(t, m, special(tea.KeyRight), "settings.proxyAuth")
+		m = move(t, m, special(tea.KeyRight), "settings.accessRules")
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("crossing from a mouse-focused control did not show keyboard focus: %q", row)
 		}
-		m = move(t, m, key("l"), "settings.proxyAuth")
-		m = move(t, m, key("h"), "editor.configure")
+		m = move(t, m, key("l"), "settings.accessRules")
+		m = move(t, m, key("h"), "settings.theme")
 		move(t, m, special(tea.KeyLeft), "nav.settings")
 	})
 
@@ -49,7 +49,7 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 
 		m = model(t, 160, 45, "editor.configure")
 		above := findTarget(t, m, "settings.allowLAN").Y
-		below := findTarget(t, m, "settings.bindAddress").Y
+		below := findTarget(t, m, "settings.accessRules").Y
 		y := findTarget(t, m, m.focus).Y
 		if y <= above || y-above != below-y {
 			t.Fatalf("expected equidistant controls above and below %d, got %d and %d", y, above, below)
@@ -76,12 +76,12 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 		move(t, m, key("h"), "menu")
 	})
 
-	t.Run("focused switch while its save is pending", func(t *testing.T) {
+	t.Run("focused LAN entry while busy", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.allowLAN")
 		m.busy = true
 		m.layout()
 		if hasAction(m.targets, m.focus) {
-			t.Fatal("a pending save should disable the focused switch")
+			t.Fatal("a pending save should disable the focused LAN entry")
 		}
 		m, _ = update(m, key("h"))
 		if m.focus != "key-hints.toggle" {
@@ -119,7 +119,7 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 			}
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		m = move(t, m, key("l"), "settings.bindAddress")
+		m = move(t, m, key("l"), "settings.accessRules")
 		m = move(t, m, key("h"), "settings.theme")
 		move(t, m, key("h"), "nav.settings")
 	})

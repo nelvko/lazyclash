@@ -47,7 +47,7 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	}
 	m.focus = "network.systemDetails"
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.ports.open || m.ports.focus != "ports.cancel" || !slices.Equal(m.ports.controls, []string{"ports.cancel", "system.enable"}) {
+	if !m.ports.open || m.ports.focus != "ports.cancel" || !slices.Equal(m.ports.controls, []string{"bypass.open", "ports.cancel", "system.enable"}) {
 		t.Fatalf("unexpected desktop controls: %v", m.ports.controls)
 	}
 	m.layout()
@@ -123,8 +123,8 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 		o.Snapshot.TerminalProxy.State = "off"
 		o.Snapshot.SystemProxy = app.SystemProxyStatus{State: "unavailable", CanDisable: true}
 		for _, width := range []int{16, 36, 80} {
-			if hasAction(overviewNetworkCard(o, width).targets, "system.toggle") || hasAction(settingsNetwork(o, width).targets, "network.systemDetails") {
-				t.Fatal("a read-only desktop exposed a network control")
+			if hasAction(overviewNetworkCard(o, width).targets, "system.toggle") || !hasAction(settingsNetwork(o, width).targets, "network.systemDetails") {
+				t.Fatal("headless session must expose saved settings without a desktop switch")
 			}
 			o.Snapshot.Capabilities.SystemProxy.Supported = true
 			for _, state := range []string{"unavailable", "unapplied", "conflict"} {

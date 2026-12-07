@@ -84,16 +84,15 @@ func TestPortReviewCanReturnToEditingAt24Columns(t *testing.T) {
 			m.locale = i18n.New(lang)
 			m = reviewPorts(t, m)
 			m, _ = update(m, tea.WindowSizeMsg{Width: 24, Height: 18})
-			cancel, back, apply := findTarget(t, m, "ports.cancel"), findTarget(t, m, "ports.back"), findTarget(t, m, "ports.apply")
-			if m.ports.focus != cancel.ID || back.Y != cancel.Y+1 || apply.Y != back.Y+1 ||
-				cancel.X != back.X || back.X != apply.X || cancel.W != back.W || back.W != apply.W {
-				t.Fatalf("unexpected review order: %+v %+v %+v, focus %s", cancel, back, apply, m.ports.focus)
+			back, apply := findTarget(t, m, "ports.back"), findTarget(t, m, "ports.apply")
+			if m.ports.focus != back.ID || apply.Y != back.Y+1 || back.X != apply.X || back.W != apply.W {
+				t.Fatalf("unexpected confirmation order: %+v %+v, focus %s", back, apply, m.ports.focus)
 			}
 			m, _ = click(m, back)
-			if m.ports.step != "edit" || m.ports.mixed.Value() != "18080" || m.busy {
+			if m.ports.step != "edit" || m.ports.mixed.Value() != "" || m.busy {
 				t.Fatal("clicking Back to edit lost or submitted the draft")
 			}
-			findTarget(t, m, "ports.review")
+			findTarget(t, m, "ports.save")
 		})
 	}
 }

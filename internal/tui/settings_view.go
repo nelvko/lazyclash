@@ -9,6 +9,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/termtext"
 )
 
 const settingsDetailChevron = "❯"
@@ -64,12 +65,6 @@ func (o dashboardOptions) settingsDropdown(id string) dropdown {
 		return dropdown{Items: themeMenuItems(o.Locale), Value: cmp.Or(o.Theme, app.ThemeDark)}
 	case "settings.logLevel":
 		return dropdown{Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
-	case "settings.routingMode":
-		return dropdown{Value: o.Snapshot.Mode.Desired, Items: []menuItem{
-			{ID: "rule", Label: o.Locale.T("dashboard.mode.rule")},
-			{ID: "global", Label: o.Locale.T("dashboard.mode.global")},
-			{ID: "direct", Label: o.Locale.T("dashboard.mode.direct")},
-		}}
 	case "settings.geodataLoader":
 		return dropdown{Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []menuItem{
 			{ID: "memconservative", Label: o.Locale.T("settings.loaderMemory")},
@@ -285,10 +280,13 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 			b.lines = append(b.lines, style(line, color))
 		}
 	}
+	addTrailingLine := func(line, ink string) {
+		line = cellCrop(line, inner)
+		b.lines = append(b.lines, style(strings.Repeat(" ", max(0, inner-ansi.StringWidth(line)))+line, ink))
+	}
 	addTrailingValue := func(value, ink string) {
-		for _, line := range strings.Split(ansi.Hardwrap(value, inner, true), "\n") {
-			line = cellCrop(line, inner)
-			b.lines = append(b.lines, style(strings.Repeat(" ", max(0, inner-ansi.StringWidth(line)))+line, ink))
+		for line := range strings.SplitSeq(ansi.Hardwrap(value, inner, true), "\n") {
+			addTrailingLine(line, ink)
 		}
 	}
 	color := row.color
@@ -313,14 +311,12 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 	}
 	// A shared label column keeps values close to their names on wide cards.
 	// Long labels, values and action groups flow below instead of truncating.
-	valueWithAction := row.control == settingsTrailing && row.rightAlign && row.value != ""
+	valueWithAction := (row.control == settingsTrailing || row.control == settingsAddress) && row.rightAlign && row.value != ""
 	if row.value != "" && row.control != settingsLink && !valueWithAction {
 		valueWidth := ansi.StringWidth(row.value)
 		column := labelColumn + 2
 		if row.control == settingsReadOnly {
 			column = inner - valueWidth
-		} else if row.control == settingsAddress {
-			column = inner - valueWidth - 2 - ansi.StringWidth(row.actions[0].label)
 		}
 		if len(b.lines) == 1 && ansi.StringWidth(b.lines[0])+2 <= column && column+valueWidth <= inner {
 			gap := column - ansi.StringWidth(b.lines[0])
@@ -381,14 +377,22 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 			values = append(values, value)
 			total += ansi.StringWidth(value)
 		}
-		// Keep the observed status beside its action when the pair fits.
+		// Keep the value and its actions together at the trailing edge when they fit.
 		prefix := ""
 		if valueWithAction {
-			if w := ansi.StringWidth(row.value) + 1; w+total <= inner {
-				prefix = style(row.value+" ", color)
+			value, gap := row.value, 1
+			if row.control == settingsAddress {
+				lines := termtext.WrapProxyAddress(value, inner)
+				for _, line := range lines[:len(lines)-1] {
+					addTrailingLine(line, color)
+				}
+				value, gap = lines[len(lines)-1], 2
+			}
+			if w := ansi.StringWidth(value) + gap; w+total <= inner {
+				prefix = style(value+strings.Repeat(" ", gap), color)
 				total += w
 			} else {
-				addTrailingValue(row.value, color)
+				addTrailingValue(value, color)
 			}
 		}
 		x := 0
@@ -425,7 +429,7 @@ func renderSettingsRow(o dashboardOptions, row settingsRow, inner, labelColumn i
 			if action.enabled {
 				hit := hitRegion{ID: action.id, X: x, Y: len(b.lines) - 1, W: w, H: 1, DropdownRight: row.control == settingsSelect && x > 0}
 				if action.id == "settings.copyProxyAddress" && o.tooltips != nil {
-					hit.tip = tooltipBinding{owner: action.id, text: o.Locale.T(action.id)}
+					hit.tip = tooltipBinding{owner: action.id, text: o.Locale.T(proxyAddressCopyHelpKey(o.Snapshot.RuntimeSettings.ProxyUserCount))}
 				}
 				b.targets = append(b.targets, hit)
 			}

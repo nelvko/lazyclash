@@ -44,6 +44,33 @@ func (n *notificationState) covers(x, y int) bool {
 	return false
 }
 
+// Only the copy requested in this dialog is shown above it. The regular
+// notification card owns its close control and shares the usual expiry clock.
+func (m *Model) renderDialogCopyNotification(o dashboardOptions) []notificationOverlay {
+	p := &m.ports
+	if p.copyAction == "" || len(p.controls) == 0 {
+		return nil
+	}
+	n := &m.notification
+	i := n.copyNotificationIndex()
+	if i < 0 {
+		return nil
+	}
+	o.Focus, o.Notifications = p.focus, n.items[i:i+1]
+	area := hitRegion{Y: 1, W: o.Width - 2, H: 3}
+	compact := o.Width < 100 || o.Height < 24
+	if compact {
+		area.Y = 0
+	}
+	cards := placeNotificationStack(o, area, compact, m.targets)
+	for _, card := range cards {
+		m.screen = overlay(m.screen, card.Content, card.Bounds.X, card.Bounds.Y, o.Width, o.Height)
+		m.targets = append(m.targets, card.Targets...)
+		p.controls = slices.Insert(p.controls, 0, card.Targets[0].ID)
+	}
+	return cards
+}
+
 func notificationLayout(o dashboardOptions, headerActions ...hitRegion) []notificationOverlay {
 	if o.Dim || o.SidebarOpen || len(o.Notifications) == 0 || o.Width < 20 || o.Height < 7 {
 		return nil

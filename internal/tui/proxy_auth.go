@@ -24,12 +24,30 @@ type proxyAuthDraft struct {
 }
 
 type proxyAuthRow struct {
-	original           string
-	username, password textinput.Model
+	original, savedPassword string
+	username, password      textinput.Model
 }
 
 func (r *proxyAuthRow) empty() bool {
 	return r.original == "" && r.username.Value() == "" && r.password.Value() == ""
+}
+
+func (r *proxyAuthRow) credentials() app.ProxyAuthUser {
+	return app.ProxyAuthUser{Username: r.username.Value(), Password: r.password.Value()}
+}
+
+func (draft *proxyAuthDraft) hasValidAccount() bool {
+	counts := make(map[string]int, len(draft.rows))
+	for i := range draft.rows {
+		counts[draft.rows[i].username.Value()]++
+	}
+	for i := range draft.rows {
+		user := draft.rows[i].credentials()
+		if counts[user.Username] == 1 && user.Validate() == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func authRowID(control string, index int) string {
@@ -67,27 +85,24 @@ func (draft *proxyAuthDraft) firstField() string {
 	return proxyAuthAdd
 }
 
-func (m *Model) appendProxyAuthRow(original string) {
-	row := proxyAuthRow{original: original, username: textinput.New(), password: textinput.New()}
+func (m *Model) appendProxyAuthRow(original, password string) {
+	row := proxyAuthRow{original: original, savedPassword: password, username: textinput.New(), password: textinput.New()}
 	row.username.SetValue(clean(original))
-	row.password.EchoMode, row.password.EchoCharacter = textinput.EchoPassword, '•'
-	if original != "" {
-		row.password.Placeholder = m.tr("access.authKeepPassword")
-	}
+	row.password.SetValue(password)
 	draft := &m.ports.access.auth
 	draft.rows = append(draft.rows, row)
 }
 
-func (m *Model) initProxyAuthDraft(saved app.ProxyAuthSettings) {
+func (m *Model) initProxyAuthDraft(saved app.ProxyAuthSettings, passwords map[string]string) {
 	draft := &m.ports.access.auth
 	*draft = proxyAuthDraft{current: saved}
 	m.ports.access.sections = make(map[string]bool)
 	m.ports.access.areas = map[string]*textarea.Model{proxyAuthPrefixes: newAccessTextarea(saved.SkipAuthPrefixes, "192.168.1.0/24", 3)}
 	for _, name := range saved.Usernames {
-		m.appendProxyAuthRow(name)
+		m.appendProxyAuthRow(name, passwords[name])
 	}
 	if len(saved.Usernames) == 0 {
-		m.appendProxyAuthRow("")
+		m.appendProxyAuthRow("", "")
 	}
 	m.ports.focus = draft.firstField()
 }
@@ -101,7 +116,7 @@ func (m *Model) activateProxyAuth(id string) bool {
 		return true
 	}
 	if id == proxyAuthAdd {
-		m.appendProxyAuthRow("")
+		m.appendProxyAuthRow("", "")
 		p.focus = authRowID("username", len(draft.rows)-1)
 	} else if control, i := draft.target(id); control == "remove" {
 		draft.rows = slices.Delete(draft.rows, i, i+1)
@@ -126,13 +141,18 @@ func (m *Model) proxyAuthEdit(d *wizardDocument) {
 	}
 	for i := range p.access.auth.rows {
 		m.proxyAuthAccount(d, i)
-		d.space()
+		row := &p.access.auth.rows[i]
+		if row.original != "" && (row.username.Value() != row.original || row.password.Value() != row.savedPassword) {
+			d.line(themed(m.tr("ports.updateCredentials"), muted, modalBackground, false))
+		} else {
+			d.space()
+		}
 	}
 	d.control(proxyAuthAdd, "+ "+m.tr("access.authAdd"), p.focus)
 	d.space()
 	prefixes, err := m.proxyAuthPrefixes()
 	reviewable := err == nil && m.proxyAuthChanged(prefixes)
-	d.disabled = func(id string) bool { return id == "ports.review" && !reviewable }
+	d.disabled = func(id string) bool { return id == "ports.save" && !reviewable }
 	summary := m.tr("access.authNoBypass")
 	if err != nil {
 		summary = m.tr("access.authInvalidPrefixes")
@@ -145,6 +165,13 @@ func (m *Model) proxyAuthEdit(d *wizardDocument) {
 	}
 	if m.accessSection(d, m.tr("access.authBypass")+" · "+summary, proxyAuthBypass) {
 		d.line(themed("skip-auth-prefixes", muted, modalBackground, false))
+		if p.textarea(proxyAuthPrefixes) == nil {
+			d.line(themed(m.tr("access.authBypassReadOnly"), muted, modalBackground, false))
+			if prefixes != "" {
+				d.line(themed(prefixes, muted, modalBackground, false))
+			}
+			return
+		}
 		d.line(m.tr("access.authBypassHint"))
 		m.accessTextarea(d, proxyAuthPrefixes, err != nil)
 		if err != nil {
@@ -154,7 +181,10 @@ func (m *Model) proxyAuthEdit(d *wizardDocument) {
 }
 
 func (m *Model) proxyAuthPrefixes() (string, error) {
-	return mihomo.NormalizePrefixes(m.ports.access.areas[proxyAuthPrefixes].Value())
+	if area := m.ports.textarea(proxyAuthPrefixes); area != nil {
+		return mihomo.NormalizePrefixes(area.Value())
+	}
+	return m.ports.access.auth.current.SkipAuthPrefixes, nil
 }
 
 func (m *Model) proxyAuthChanged(prefixes string) bool {
@@ -167,7 +197,7 @@ func (m *Model) proxyAuthChanged(prefixes string) bool {
 		if row.empty() {
 			continue
 		}
-		if row.original == "" || row.username.Value() != row.original || row.password.Value() != "" {
+		if row.original == "" || row.username.Value() != row.original || row.password.Value() != row.savedPassword {
 			return true
 		}
 		count++
@@ -177,34 +207,35 @@ func (m *Model) proxyAuthChanged(prefixes string) bool {
 
 func (m *Model) proxyAuthAccount(d *wizardDocument, i int) {
 	const gap = 2
-	removeID := authRowID("remove", i)
-	remove := renderButton(m.tr("access.authRemove"), buttonOptions{
-		Kind: buttonText, TextColor: buttonDangerForeground, Surface: modalBackground, Compact: true,
-		Focused: m.ports.focus == removeID, Plain: d.plain,
-	})
-	removeWidth := ansi.StringWidth(remove)
-	fieldsWidth := d.width - removeWidth - 2*gap
+	copyButton := m.accessCopyButton(authRowID("copy", i))
+	removeButton := m.accessTextAction(authRowID("remove", i), m.tr("access.authRemove"), buttonDangerForeground, !m.busy)
+	actions := joinDashboardBlocks(1, copyButton, removeButton)
+	actionWidth := ansi.StringWidth(actions.lines[0])
+	fieldsWidth := d.width - actionWidth - 2*gap
 	nameWidth, passwordWidth := d.width, d.width
-	columns := fieldsWidth >= 48
+	columns := fieldsWidth >= 36
 	if columns {
-		nameWidth = fieldsWidth * 2 / 5
+		nameWidth = max(14, fieldsWidth/3)
 		passwordWidth = fieldsWidth - nameWidth
 	}
 	name := m.accessFieldBlock(authRowID("username", i), m.tr("access.authUsername"), nameWidth)
 	password := m.accessFieldBlock(authRowID("password", i), m.tr("access.authPassword"), passwordWidth)
 	if columns {
-		// Align the action with the editable text inside the three-line frame.
-		action := dashboardBlock{lines: []string{"", "", remove}, targets: []hitRegion{{ID: removeID, Y: 2, W: removeWidth, H: 1}}}
-		appendAccessFields(d, gap, name, password, action)
-		return
+		var aligned dashboardBlock
+		aligned.blank()
+		aligned.blank()
+		aligned.append(actions)
+		appendAccessFields(d, gap, name, password, aligned)
+	} else {
+		appendAccessFields(d, 0, name)
+		appendAccessFields(d, 0, password)
+		if actionWidth <= d.width {
+			appendAccessFields(d, 0, actions)
+		} else {
+			appendAccessFields(d, 0, copyButton)
+			appendAccessFields(d, 0, removeButton)
+		}
 	}
-	// On narrow terminals the action can share the username label line. Keep
-	// it after both fields in the Tab order so entering credentials flows down.
-	actionX, actionY := d.width-removeWidth, len(d.lines)
-	name.lines[0] = cellPad(name.lines[0], actionX) + remove
-	appendAccessFields(d, 0, name)
-	appendAccessFields(d, 0, password)
-	d.targets = append(d.targets, hitRegion{ID: removeID, X: actionX, Y: actionY, W: removeWidth, H: 1})
 }
 
 func (m *Model) proxyAuthUsers() ([]app.ProxyAuthUser, bool) {
@@ -217,19 +248,18 @@ func (m *Model) proxyAuthUsers() ([]app.ProxyAuthUser, bool) {
 		if row.empty() {
 			continue
 		}
-		user := app.ProxyAuthUser{OriginalUsername: row.original, Username: row.username.Value(), Password: row.password.Value()}
+		user := row.credentials()
 		err := user.Validate()
 		field, message := "username", ""
 		switch {
 		case strings.TrimSpace(user.Username) == "":
 			message = m.tr("access.authUsernameRequired")
+		case user.Password == "":
+			field, message = "password", m.tr("access.authPasswordRequired")
 		case err != nil:
 			message = m.localizeError(err)
 			if de, ok := errors.AsType[*diagnostic.Error](err); ok && de.Code == "diagnostic.settings.proxyAuthPassword" {
 				field = "password"
-				if user.Password == "" {
-					message = m.tr("access.authPasswordRequired")
-				}
 			}
 		case seen[user.Username]:
 			message = m.tr("access.authDuplicate")
@@ -240,6 +270,10 @@ func (m *Model) proxyAuthUsers() ([]app.ProxyAuthUser, bool) {
 			return nil, false
 		}
 		seen[user.Username] = true
+		user.OriginalUsername = row.original
+		if user.Password == row.savedPassword {
+			user.Password = "" // Keep the original credential in the reviewed plan.
+		}
 		users = append(users, user)
 	}
 	return users, true
@@ -248,12 +282,10 @@ func (m *Model) proxyAuthUsers() ([]app.ProxyAuthUser, bool) {
 func (m *Model) proxyAuthReview(d *wizardDocument) {
 	draft := &m.ports.access.auth
 	retained := make(map[string]bool)
-	count := 0
 	for _, row := range draft.rows {
 		if row.empty() {
 			continue
 		}
-		count++
 		name := clean(row.username.Value())
 		retained[row.original] = true
 		if row.original == "" {
@@ -263,7 +295,7 @@ func (m *Model) proxyAuthReview(d *wizardDocument) {
 		if name != row.original {
 			d.accessReviewRow(m.tr("access.authRenamed"), clean(row.original)+" → "+name)
 		}
-		if row.password.Value() != "" {
+		if row.password.Value() != row.savedPassword {
 			d.accessReviewRow(m.tr("access.authPasswordChanged"), name)
 		}
 	}
@@ -271,9 +303,6 @@ func (m *Model) proxyAuthReview(d *wizardDocument) {
 		if !retained[name] {
 			d.accessReviewRow(m.tr("access.authRemoved"), clean(name))
 		}
-	}
-	if count == 0 && len(draft.current.Usernames) != 0 && !m.ports.lanExposure {
-		d.line(m.tr("access.authDisabled"))
 	}
 	current := strings.Fields(draft.current.SkipAuthPrefixes)
 	next, _ := m.proxyAuthPrefixes()

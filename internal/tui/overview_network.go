@@ -149,26 +149,24 @@ func (o dashboardOptions) terminalSwitch() Switch {
 	tr, s := o.Locale.T, o.Snapshot
 	t := s.TerminalProxy
 	control := o.networkSwitch()
-	// A saved, outstanding shell request is reversible even before the next
-	// shell prompt applies it. Its message names the observed phase explicitly.
-	control.On = t.Desired || t.Applied && t.State != "disabling"
+	// The switch edits the saved request. Settings also shows when the shell applied it.
+	control.On = t.Desired
 	if o.StateUnavailable {
 		control.Disabled, control.Message = true, tr("dashboard.status.unknown")
 		return control
 	}
 	switch t.State {
-	case "off":
+	case "off", "disabling":
 		control.On = false
-	case "on":
+	case "on", "enabling":
 		control.On = true
-		control.OnLabel = tr("dashboard.network.applied")
 	case "uninstalled", "incomplete":
 		label := "dashboard.network.notSetUp"
 		if t.State == "incomplete" {
 			label = "dashboard.network.incomplete"
 		}
 		control.OffLabel = tr(label)
-	case "pending", "enabling", "disabling", "waiting":
+	case "pending", "waiting":
 		control.Message, control.Color = "◌ "+tr("dashboard.network."+t.State), accent
 	case "customized":
 		control.Message = tr("dashboard.network.customized")
@@ -185,7 +183,7 @@ func (o dashboardOptions) terminalSwitch() Switch {
 		control.Disabled, control.Message = true, tr("dashboard.status.unknown")
 	}
 	control.Disabled = control.Disabled || !control.On && (!s.Installed || !s.Service.Active || s.ServiceError != "")
-	if s.TerminalAuthRequired {
+	if s.TerminalAuthRequired && s.RuntimeSettings.ProxyUserCount == 0 {
 		switch t.State {
 		case "waiting":
 			control.Message = tr("network.terminalConfig.authRequired") // Still allows cancelling the wait.
@@ -278,7 +276,7 @@ func (m *Model) syncNetworkActionFocus() {
 	if m.busy {
 		return
 	}
-	if m.page == "settings" && m.focus == "network.systemDetails" && !m.navigationOptions().hasSystemNetworkSetting() && !m.ports.open {
+	if m.page == "settings" && m.focus == "network.systemDetails" && !m.navigationOptions().canOpenSystemSettings() && !m.ports.open {
 		m.focus = cmp.Or(m.navigationOptions().firstNetworkDetail(), "install")
 	}
 	if m.page != "overview" {

@@ -26,11 +26,11 @@ func openNetworkAccessForm(t *testing.T, id string, current app.RuntimeSettings,
 	return m
 }
 
-func TestAccessRulesReviewOnlyChangedNetworksAndKeepDraftOnResize(t *testing.T) {
+func TestAccessRulesSaveChangedNetworksAfterResize(t *testing.T) {
 	s := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
 	s.LANAllowedIPs, s.SkipAuthPrefixes = mihomo.DefaultLANAllowedIPs, "::1/128"
 	m := openNetworkAccessForm(t, "settings.accessRules", s)
-	if m.ports.step != "edit" || m.ports.focus != allowedNetworksID || slices.Contains(m.ports.controls, "ports.review") {
+	if m.ports.step != "edit" || m.ports.focus != allowedNetworksID || slices.Contains(m.ports.controls, "ports.save") {
 		t.Fatalf("unexpected initial rule form: %s %s %v", m.ports.step, m.ports.focus, m.ports.controls)
 	}
 	m, _ = update(m, special(tea.KeyTab))
@@ -38,7 +38,7 @@ func TestAccessRulesReviewOnlyChangedNetworksAndKeepDraftOnResize(t *testing.T) 
 		t.Fatal("Tab did not move to the deny list")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "192.168.1.7\ninvalid"})
-	if slices.Contains(m.ports.controls, "ports.review") || !strings.Contains(ansi.Strip(m.screen), m.tr("diagnostic.settings.invalidPrefix", 2)) {
+	if slices.Contains(m.ports.controls, "ports.save") || !strings.Contains(ansi.Strip(m.screen), m.tr("diagnostic.settings.invalidPrefix", 2)) {
 		t.Fatal("invalid pasted list did not report its line and disable review")
 	}
 	m, _ = click(m, findTarget(t, m, "ports.rulesReset"))
@@ -52,19 +52,12 @@ func TestAccessRulesReviewOnlyChangedNetworksAndKeepDraftOnResize(t *testing.T) 
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 	assertCanvas(t, m.screen, 40, 16)
 	findTarget(t, m, deniedNetworksID)
-	m, cmd := click(m, findTarget(t, m, "ports.review"))
-	m, _ = update(m, actionCmd(t, cmd)())
-	next := m.ports.plan.Proposed
+	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m = finishDirectSave(t, m, cmd)
 	want := s
 	want.LANDisallowedIPs = "192.168.1.7/32\nfd00::1/128"
-	if m.ports.step != "review" || next != want {
-		t.Fatalf("unexpected change: step %s, proposed %#v", m.ports.step, next)
-	}
-	m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 45})
-	body, _, _ := m.portsDocument(60)
-	review := ansi.Strip(strings.Join(body.lines, "\n"))
-	if !strings.Contains(review, m.tr("access.deniedNetworks")) || strings.Contains(review, m.tr("access.allowedNetworks")) {
-		t.Fatalf("review must contain only the changed list: %s", review)
+	if m.ports.result.Settings != want {
+		t.Fatal("saving the normalized deny list modified another setting")
 	}
 }
 
@@ -77,7 +70,7 @@ func TestAccessRulesFooterActionsFollowReadingOrder(t *testing.T) {
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 16})
 		previous := findTarget(t, m, "ports.cancel")
 		m.ports.focus = "ports.cancel"
-		for _, id := range []string{"ports.rulesReset", "ports.review"} {
+		for _, id := range []string{"ports.rulesReset", "ports.save"} {
 			button := findTarget(t, m, id)
 			if button.Y < previous.Y || button.Y == previous.Y && button.X < previous.X+previous.W {
 				t.Fatalf("at width %d, %s does not follow %s", width, id, previous.ID)
@@ -97,12 +90,13 @@ func TestAccessRulesFooterActionsFollowReadingOrder(t *testing.T) {
 
 func TestAccessRulesSummary(t *testing.T) {
 	for _, tc := range []struct{ config, zh, en string }{
-		{"{}", "❯", "❯"},
-		{"lan-allowed-ips: ['::/0', '0.0.0.0/0', '::/0']", "❯", "❯"},
-		{"skip-auth-prefixes: ['192.0.2.1']", "❯", "❯"},
-		{"lan-allowed-ips: []", "自定义 ❯", "Custom ❯"},
-		{"lan-allowed-ips: ['0.0.0.0/0']", "自定义 ❯", "Custom ❯"},
-		{"lan-disallowed-ips: ['192.0.2.1']", "自定义 ❯", "Custom ❯"},
+		{"{}", "默认 ❯", "Default ❯"},
+		{"lan-allowed-ips: ['::/0', '0.0.0.0/0', '::/0']", "默认 ❯", "Default ❯"},
+		{"skip-auth-prefixes: ['192.0.2.1']", "默认 ❯", "Default ❯"},
+		{"lan-allowed-ips: []", "拒绝全部来源 ❯", "All sources denied ❯"},
+		{"lan-allowed-ips: ['192.0.2.1']\nlan-disallowed-ips: ['192.0.2.0/24']", "拒绝全部来源 ❯", "All sources denied ❯"},
+		{"lan-allowed-ips: ['0.0.0.0/0']", "允许 1 段 · 禁止 0 段 ❯", "1 allowed · 0 denied ❯"},
+		{"lan-disallowed-ips: ['192.0.2.1', '192.0.2.1/32']", "允许 2 段 · 禁止 1 段 ❯", "2 allowed · 1 denied ❯"},
 	} {
 		_, rules, err := mihomo.ConfigProxyAccess([]byte(tc.config))
 		if err != nil {
@@ -130,7 +124,7 @@ func TestAccessRulesDistinguishDenyAllFromDefaultAndPreserveLongLists(t *testing
 	m := openNetworkAccessForm(t, "settings.accessRules", s)
 	m.ports.textarea(allowedNetworksID).SetValue("::/0\n0.0.0.0/0\n::/0")
 	m.layout()
-	if slices.Contains(m.ports.controls, "ports.review") {
+	if slices.Contains(m.ports.controls, "ports.save") {
 		t.Fatal("merely reordering or repeating equivalent rules should preserve the inherited list")
 	}
 	m.ports.textarea(allowedNetworksID).Reset()
@@ -149,38 +143,78 @@ func TestAccessRulesDistinguishDenyAllFromDefaultAndPreserveLongLists(t *testing
 	}
 }
 
-func TestBindAddressCanBePreconfiguredWithLANOff(t *testing.T) {
+func TestLANEditorSavesSwitchAndAddressTogether(t *testing.T) {
 	s := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
 	s.BindAddress = "10.0.0.8"
-	m := openNetworkAccessForm(t, "settings.bindAddress", s, app.BindAddressOption{Address: "[fd00::20]", Interface: "eth0"})
-	if got := m.ports.field(bindAddressID).Value(); got != s.BindAddress || bindAddressSummary(s, m.locale) != got {
-		t.Fatalf("off-state form failed to load the configured bind address: %q", got)
+	m := openNetworkAccessForm(t, "settings.allowLAN", s, app.BindAddressOption{Address: "[fd00::20]", Interface: "eth0"})
+	if m.ports.focus != allowLANID || !slices.Equal(m.ports.controls, []string{allowLANID, "ports.cancel"}) {
+		t.Fatalf("unexpected controls with LAN disabled: %v", m.ports.controls)
 	}
+	if body := ansi.Strip(m.ports.viewport.View()); !strings.Contains(body, s.BindAddress) || !strings.Contains(strings.Join(strings.Fields(body), ""), strings.Join(strings.Fields(m.tr("access.bindReadOnly")), "")) {
+		t.Fatalf("read-only address or its explanation is missing: %s", body)
+	}
+	m, _ = update(m, special(tea.KeyTab))
+	if m.ports.focus != "ports.cancel" {
+		t.Fatal("Tab should skip the read-only bind address")
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = update(m, special(tea.KeySpace))
+	if got := m.ports.field(bindAddressID).Value(); got != s.BindAddress {
+		t.Fatalf("enabled draft lost saved bind address: %q", got)
+	}
+	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeySpace, IsRepeat: true})
+	m, _ = click(m, findTarget(t, m, bindAddressID))
 	m.ports.field(bindAddressID).SetValue("bad host")
 	m.layout()
-	if slices.Contains(m.ports.controls, "ports.review") || m.ports.field(bindAddressID).Err == nil {
+	if slices.Contains(m.ports.controls, "ports.save") || m.ports.field(bindAddressID).Err == nil {
 		t.Fatal("invalid host must disable review")
 	}
 	m, _ = click(m, findTarget(t, m, bindOptionPrefix+"[fd00::20]"))
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 	assertCanvas(t, m.screen, 40, 16)
-	m, cmd := click(m, findTarget(t, m, "ports.review"))
-	m, _ = update(m, actionCmd(t, cmd)())
+	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m = finishDirectSave(t, m, cmd)
 	want := s
-	want.BindAddress = "[fd00::20]"
-	if m.ports.step != "review" || m.ports.plan.Proposed != want {
-		t.Fatalf("bind edit must preserve allow-lan and all other settings: %#v", m.ports.plan)
+	want.AllowLAN, want.BindAddress = true, "[fd00::20]"
+	if m.ports.result.Settings != want {
+		t.Fatal("saving LAN and its address separately changed other settings")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
-	if m.ports.open || m.snapshot.RuntimeSettings != s {
-		t.Fatal("cancelling the review committed a draft")
+}
+
+func TestLANEditorDisabledDraftPreservesSavedAddress(t *testing.T) {
+	s := app.RuntimeSettings{MixedPort: 7897}
+	s.AllowLAN, s.BindAddress = true, "192.0.2.7"
+	m := openNetworkAccessForm(t, "settings.allowLAN", s)
+	m, _ = click(m, findTarget(t, m, bindAddressID))
+	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	m, _ = update(m, tea.PasteMsg{Content: "invalid"})
+	m, _ = click(m, findTarget(t, m, allowLANID))
+	if hasAction(m.targets, bindAddressID) || hasAction(m.targets, bindAllID) || hasAction(m.targets, bindAddressID+".clear") {
+		t.Fatal("disabled bind address still had an editing action")
+	}
+	want := s
+	want.AllowLAN = false
+	got, issues := m.networkAccessProposal()
+	if got != want || len(issues) != 0 {
+		t.Fatal("disabling LAN should preserve the saved address even with an unfinished edit")
+	}
+	m, _ = update(m, special(tea.KeySpace))
+	if m.ports.field(bindAddressID).Value() != "invalid" {
+		t.Fatal("re-enabling before applying lost the address draft")
+	}
+	m, _ = update(m, special(tea.KeySpace))
+	m, cmd := click(m, findTarget(t, m, "ports.save"))
+	m = finishDirectSave(t, m, cmd)
+	if m.ports.result.Settings != want {
+		t.Fatal("an invalid inactive draft prevented disabling LAN or changed the saved address")
 	}
 }
 
 func TestBindAddressPickerUsesDraftAndKeepsManualEntry(t *testing.T) {
 	s := app.RuntimeSettings{MixedPort: 7897, ControllerPort: 9097}
-	s.BindAddress = "*"
-	m := openNetworkAccessForm(t, "settings.bindAddress", s, app.BindAddressOption{Address: "192.0.2.9", Interface: "eth0"})
+	s.AllowLAN, s.BindAddress = true, "*"
+	m := openNetworkAccessForm(t, "settings.allowLAN", s, app.BindAddressOption{Address: "192.0.2.9", Interface: "eth0"})
+	m, _ = click(m, findTarget(t, m, bindAddressID))
 	m, _ = update(m, special(tea.KeyDown))
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.ports.field(bindAddressID).Value() != "192.0.2.9" || m.ports.step != "edit" || m.ports.access.bindMenu.open {
@@ -191,7 +225,8 @@ func TestBindAddressPickerUsesDraftAndKeepsManualEntry(t *testing.T) {
 	if !m.ports.open || m.ports.access.bindMenu.open {
 		t.Fatal("Escape must dismiss the open list before the dialog")
 	}
-	m = openNetworkAccessForm(t, "settings.bindAddress", s)
+	m = openNetworkAccessForm(t, "settings.allowLAN", s)
+	m, _ = update(m, special(tea.KeyTab))
 	if slices.Contains(m.ports.controls, bindMenuID) {
 		t.Fatal("unknown host must not offer interface candidates")
 	}
@@ -201,7 +236,7 @@ func TestBindAddressPickerUsesDraftAndKeepsManualEntry(t *testing.T) {
 		t.Fatalf("manual IPv6 address rejected: %#v %v", want, issues)
 	}
 	m, _ = click(m, findTarget(t, m, bindAllID))
-	if m.ports.field(bindAddressID).Value() != "*" || slices.Contains(m.ports.controls, "ports.review") {
+	if m.ports.field(bindAddressID).Value() != "*" || slices.Contains(m.ports.controls, "ports.save") {
 		t.Fatal("restoring all interfaces should restore the original draft")
 	}
 }
@@ -209,8 +244,9 @@ func TestBindAddressPickerUsesDraftAndKeepsManualEntry(t *testing.T) {
 func TestBindPickerWrapsCompleteIPv6Neighbors(t *testing.T) {
 	const first = "[2001:db8:1234:5678:abcd:1234:5678:1979]"
 	const second = "[2001:db8:1234:5678:abcd:1234:5678:1980]"
-	m := openNetworkAccessForm(t, "settings.bindAddress", app.RuntimeSettings{MixedPort: 7897},
+	m := openNetworkAccessForm(t, "settings.allowLAN", app.RuntimeSettings{MixedPort: 7897, ListenerOptions: mihomo.ListenerOptions{AllowLAN: true}},
 		app.BindAddressOption{Address: first, Interface: "eth0"}, app.BindAddressOption{Address: second, Interface: "eth0"})
+	m, _ = click(m, findTarget(t, m, bindAddressID))
 	for _, address := range []string{first, second} {
 		row := settingsPaintedTarget(t, m.screen, m.targets, bindOptionPrefix+address)
 		if !strings.Contains(row, address) || !strings.Contains(row, "eth0") {
@@ -252,8 +288,9 @@ func TestBindPickerWrapsCompleteIPv6Neighbors(t *testing.T) {
 
 func TestBindPickerWheelUsesVisibleListBounds(t *testing.T) {
 	const ipv6 = "[2001:db8:1234:5678:abcd:1234:5678:1979]"
-	m := openNetworkAccessForm(t, "settings.bindAddress", app.RuntimeSettings{MixedPort: 7897},
+	m := openNetworkAccessForm(t, "settings.allowLAN", app.RuntimeSettings{MixedPort: 7897, ListenerOptions: mihomo.ListenerOptions{AllowLAN: true}},
 		app.BindAddressOption{Address: ipv6, Interface: "eth0"}, app.BindAddressOption{Address: "192.0.2.9", Interface: "eth0"})
+	m, _ = click(m, findTarget(t, m, bindAddressID))
 	wheel := func(x, y int, button tea.MouseButton) {
 		t.Helper()
 		m, _ = update(m, tea.MouseWheelMsg{X: x, Y: y, Button: button})

@@ -15,7 +15,7 @@ func TestAccessHeaderAlignsPlainTitleWithBody(t *testing.T) {
 	m := Model{width: 80, height: 24}
 	for _, width := range []int{36, 74} {
 		surface := m.modalSurfaceAt(hitRegion{W: width, H: 6}, modalBackground, false)
-		title, phase := "编辑代理端口", "审阅变更"
+		title, phase := "编辑代理端口", "确认变更"
 		surface.accessHeader(title, phase, modalBodyInset)
 		line := ansi.Strip(surface.rows[1])
 		if !strings.HasPrefix(line, strings.Repeat(" ", modalBodyInset)+title) || !strings.HasSuffix(strings.TrimRight(line, " "), phase) {
@@ -120,12 +120,20 @@ func TestAccessControllerFormGroupsAndResponsiveTargets(t *testing.T) {
 	m.initAccessDraft()
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m.locale = i18n.New(language)
-		for _, width := range []int{28, 72} {
+		for _, layout := range []struct {
+			width, keyLength int
+			stackKeyActions  bool
+		}{
+			{28, 32, true}, {72, 32, false}, {68, 48, true}, {72, 48, language == i18n.English}, {84, 48, false},
+		} {
+			width := layout.width
+			key := strings.Repeat("a", layout.keyLength)
+			m.ports.field("ports.secret").SetValue(key)
 			m.ports.access.sections["ports.tlsSection"] = false
 			d, _, _ := m.portsDocument(width)
 			rendered := ansi.Strip(strings.Join(d.lines, "\n"))
 			if strings.Contains(rendered, m.snapshot.ControlSocket) || strings.Contains(rendered, m.tr("access.controlSocket")) ||
-				strings.Contains(rendered, m.tr("access.copyHTTPSControl")) || hasAction(d.targets, "ports.copyHTTPSControl") {
+				hasAction(d.targets, "ports.copyHTTPSControl") {
 				t.Fatalf("%s width %d: collapsed controller form shows hidden fields", language, width)
 			}
 			m.ports.access.sections["ports.tlsSection"] = true
@@ -135,12 +143,24 @@ func TestAccessControllerFormGroupsAndResponsiveTargets(t *testing.T) {
 				{"ports.address", "ports.copyHTTPControl"}, {"ports.secret", "ports.copyControlSecret"}, {"ports.https", "ports.copyHTTPSControl"},
 			} {
 				field, button := findTarget(t, view, pair[0]), findTarget(t, view, pair[1])
-				if width == 72 && (button.Y != field.Y+1 || button.X <= field.X+field.W) ||
-					width == 28 && (button.Y != field.Y+field.H || button.X != field.X) {
+				start := button
+				stacked := width == 28
+				if pair[0] == "ports.secret" {
+					stacked = layout.stackKeyActions
+					if width >= 72 && !strings.Contains(ansi.Strip(d.lines[field.Y+1]), key) {
+						t.Fatalf("%s width %d: %d-character key was clipped", language, width, len(key))
+					}
+					start = findTarget(t, view, randomSecretID)
+					if button.Y != start.Y || button.X != start.X+start.W+1 {
+						t.Fatal("Random and Copy should share a row with one cell between their targets")
+					}
+				}
+				if !stacked && (start.Y != field.Y+1 || start.X <= field.X+field.W) ||
+					stacked && (start.Y != field.Y+field.H || start.X != field.X) {
 					t.Fatalf("%s width %d: %s not adjacent to its field: %+v, %+v", language, width, pair[1], field, button)
 				}
 				action := ansi.Strip(ansi.Cut(d.lines[button.Y], button.X, button.X+button.W))
-				if !strings.Contains(action, m.tr(accessKey(pair[1]))) {
+				if !strings.Contains(action, m.tr("access.copyAddress")) {
 					t.Fatalf("%s width %d: copy label is clipped: %q", language, width, action)
 				}
 			}
@@ -159,6 +179,32 @@ func TestAccessControllerFormGroupsAndResponsiveTargets(t *testing.T) {
 	}
 }
 
+func TestControllerFieldsExposeOfficialYAMLKeysThroughTooltips(t *testing.T) {
+	m := openControlCopyTest(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
+	for _, section := range []string{"ports.tlsSection", "ports.corsSection", "ports.advancedSection"} {
+		m.portsActivate(section)
+	}
+	for _, width := range []int{28, 72} {
+		doc, _, _ := m.portsDocument(width)
+		for _, field := range controllerFields {
+			icon := tooltipAnchor(doc.targets, tooltipPrefix+field)
+			if icon.tip.owner != field || icon.tip.text == "" || field != controlEnabledID && icon.tip.text != controllerYAMLKeys[field] {
+				t.Fatalf("width %d: %s missing its configuration tooltip", width, field)
+			}
+		}
+	}
+	m.ports.focus, m.ports.reveal = "ports.address", true
+	m.layout()
+	m, _ = update(m, special(tea.KeyF1))
+	if !strings.Contains(ansi.Strip(m.screen), "external-controller") || !m.tooltip.keyboard {
+		t.Fatal("F1 did not display the API listening address key")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if !m.ports.open || m.tooltip.open != "" {
+		t.Fatal("Escape should dismiss only the field tooltip")
+	}
+}
+
 func TestControlCopyTargetsFollowSavedValues(t *testing.T) {
 	m := portsModel(t, &fakeBackend{snapshot: app.Snapshot{Installed: true}})
 	m.ports.kind = "control"
@@ -166,16 +212,14 @@ func TestControlCopyTargetsFollowSavedValues(t *testing.T) {
 	m.ports.current.HTTPSAddress = ""
 	m.initAccessDraft()
 	m.ports.access.sections["ports.tlsSection"] = true
+	m.ports.access.savedSecret = "fixture-key"
 	d, _, _ := m.portsDocument(72)
 	if hasAction(d.targets, "ports.copyHTTPControl") || hasAction(d.targets, "ports.copyHTTPSControl") {
 		t.Fatal("a disabled listener offered an address to copy")
 	}
 	secret := findTarget(t, Model{targets: d.targets}, "ports.copyControlSecret")
-	m.ports.access.copiedControl = secret.ID
-	d, _, _ = m.portsDocument(72)
-	if now := findTarget(t, Model{targets: d.targets}, secret.ID); now != secret ||
-		!strings.Contains(ansi.Strip(d.lines[secret.Y]), m.tr("access.controlCopyRequested")) {
-		t.Fatal("copy receipt moved its button or did not appear beside the secret")
+	if secret.W != ansi.StringWidth(m.tr("access.copyAddress"))+3 {
+		t.Fatal("Copy should reserve only its label, padding and focus marker")
 	}
 	m.ports.current.ControllerPort = 9090
 	m.ports.current.HTTPSAddress = "[::1]:9443"
@@ -184,9 +228,9 @@ func TestControlCopyTargetsFollowSavedValues(t *testing.T) {
 	m.ports.field("ports.address").SetValue("127.0.0.1:9091")
 	m.ports.field("ports.secret").SetValue("unsaved")
 	d, _, _ = m.portsDocument(72)
-	if hasAction(d.targets, "ports.copyHTTPControl") || hasAction(d.targets, "ports.copyControlSecret") ||
+	if hasAction(d.targets, "ports.copyHTTPControl") || !hasAction(d.targets, "ports.copyControlSecret") ||
 		!hasAction(d.targets, "ports.copyHTTPSControl") {
-		t.Fatal("changing a field should only remove the corresponding saved-value action")
+		t.Fatal("edited addresses cannot be copied until saved, but a credential draft can be copied")
 	}
 }
 
@@ -231,7 +275,7 @@ func TestProxyPortTooltipUsesModalFocusAndPointer(t *testing.T) {
 		t.Fatal("F1 did not show the focused port's tooltip")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.tooltip.open != "" || !m.ports.editingProxyPorts() {
+	if m.tooltip.open != "" || !m.ports.hasFieldTooltips() {
 		t.Fatal("Escape should close only the explanation")
 	}
 	m, _ = click(m, findTarget(t, m, "ports.http"))

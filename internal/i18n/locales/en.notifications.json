@@ -1,5 +1,6 @@
 {
   "notification.done": "Done",
+  "notification.copyRequested": "Copy requested",
   "notification.working": "%s Working",
   "notification.info": "Info",
   "notification.error": "Error",

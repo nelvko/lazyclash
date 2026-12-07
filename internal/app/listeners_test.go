@@ -145,6 +145,109 @@ func TestManagementSocketIsFixedAndExternalHTTPIsOptional(t *testing.T) {
 	}
 }
 
+func TestPauseAndResumeExternalControl(t *testing.T) {
+	a, svc := installedApp(t)
+	ctx := t.Context()
+	ports := availableSettings(t)
+	next, err := a.GetRuntimeSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.MixedPort, next.ControllerPort = 0, ports.ControllerPort
+	next.HTTPSAddress = fmt.Sprintf("127.0.0.1:%d", ports.MixedPort)
+	next.CertificatePath, next.PrivateKeyPath = controllerCertificate(t)
+	next.AllowedOrigins, next.AllowPrivateNetwork = "https://panel.example", true
+	next.RoutingMark, next.DoHPath = 50, "/dns-query"
+
+	apply := func(settings RuntimeSettings) RuntimeSettingsResult {
+		t.Helper()
+		plan, err := a.PrepareRuntimeSettings(ctx, settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := a.ApplyRuntimeSettings(ctx, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if saved := apply(next); !saved.Settings.ExternalControlEnabled() || saved.Restarted {
+		t.Fatal("an enabled controller should be saved for the stopped service")
+	}
+	next.ExternalControlPaused = true
+	svc.active = true
+	// The listener must be switchable off even if the TLS material has since disappeared.
+	key := read(t, next.PrivateKeyPath)
+	if err := os.Remove(next.PrivateKeyPath); err != nil {
+		t.Fatal(err)
+	}
+	paused := apply(next)
+	if paused.Controller != "" || !paused.Restarted || paused.Settings.ExternalControlEnabled() {
+		t.Fatal("disabling external control did not restart the running service without TCP control")
+	}
+	checkPaused := func() {
+		t.Helper()
+		saved, err := a.GetRuntimeSettings(ctx)
+		if err != nil || saved != next {
+			t.Fatal("disabled controller did not retain its settings", err)
+		}
+		_, config, _ := a.paths()
+		var cfg map[string]any
+		if err := yaml.Unmarshal(read(t, config), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if cfg["external-controller"] != "" || cfg["external-controller-tls"] != "" || cfg["external-controller-unix"] != mihomo.ControlSocketName || cfg["external-doh-server"] != "" || cfg["tls"] != nil {
+			t.Fatal("paused controller options were applied or the Unix management socket was disabled")
+		}
+		for _, https := range []bool{false, true} {
+			if addr, err := a.GetControllerAddress(ctx, saved, https); addr != "" || err == nil {
+				t.Fatal("paused listener returned an address for clients")
+			}
+		}
+	}
+	checkPaused()
+	next.RoutingMark++
+	if result := apply(next); result.HotApplied || result.Restarted {
+		t.Fatal("editing dormant controller options changed the running listeners")
+	}
+	svc.active = false
+	if err := a.DeactivateProfile(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	checkPaused()
+	proxy := next
+	proxy.MixedPort = next.ControllerPort
+	if _, err := a.PrepareRuntimeSettingsEdit(ctx, next, proxy); err != nil {
+		t.Fatal("a paused controller reserved its port against a proxy listener", err)
+	}
+	clash, err := net.Listen("tcp", next.controller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clash.Close()
+	resume := next
+	resume.ExternalControlPaused = false
+	if _, err := a.PrepareRuntimeSettingsEdit(ctx, next, resume); err == nil {
+		t.Fatal("resuming without the saved private key succeeded")
+	}
+	write(t, next.PrivateKeyPath, key)
+	if _, err := a.PrepareRuntimeSettingsEdit(ctx, next, resume); err == nil || !strings.Contains(err.Error(), "address already in use") {
+		t.Fatal("resuming did not recheck the retained port", err)
+	}
+	checkPaused()
+	if err := clash.Close(); err != nil {
+		t.Fatal(err)
+	}
+	result := apply(resume)
+	if result.Settings != resume || !result.Settings.ExternalControlEnabled() || result.Controller != next.controller() {
+		t.Fatal("resuming did not restore the original controller settings")
+	}
+	m, _, err := a.load()
+	if err != nil || m.PausedController != nil || m.Controller != resume.controller() || m.Listeners.ControllerOptions != resume.ControllerOptions {
+		t.Fatal("resumed generation lost controller settings", err)
+	}
+}
+
 func TestSecretOnlyRotationInvalidatesOtherOpenDrafts(t *testing.T) {
 	a, _ := installedApp(t)
 	ports, err := a.PrepareRuntimeSettings(t.Context(), availableSettings(t))

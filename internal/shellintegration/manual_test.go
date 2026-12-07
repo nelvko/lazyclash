@@ -12,7 +12,7 @@ func TestManualCommandsRestoreOnlyOwnedVariables(t *testing.T) {
 			if err != nil {
 				t.Skipf("%s unavailable", shell)
 			}
-			apply := ManualCommand(shell, 17891, false)
+			apply := ManualCommand(shell, 17891, false, "office.test")
 			update := ManualCommand(shell, 17892, false)
 			restore := ManualCommand(shell, 0, true)
 			var args []string
@@ -21,7 +21,7 @@ func TestManualCommandsRestoreOnlyOwnedVariables(t *testing.T) {
 export HTTPS_PROXY=corporate NO_PROXY='corporate, localhost' https_proxy=''
 ` + apply + "\n" + `test "$HTTPS_PROXY" = http://127.0.0.1:17891
 test "$https_proxy" = "$HTTPS_PROXY"
-test "$no_proxy" = "$NO_PROXY" && test "$no_proxy" = "corporate,localhost,127.0.0.1,::1"
+test "$no_proxy" = "$NO_PROXY" && test "$no_proxy" = "corporate,localhost,127.0.0.1,::1,office.test"
 unset all_proxy
 NO_PROXY=edited
 ` + update + "\n" + `test "$HTTPS_PROXY" = http://127.0.0.1:17892
@@ -33,6 +33,7 @@ test "${no_proxy+x}" = ''
 ` + restore}
 			} else {
 				args = []string{"-n", "-c", "$env.HTTPS_PROXY = 'corporate'; $env.NO_PROXY = 'before'\n" + apply + "\n" + `if $env.HTTPS_PROXY != 'http://127.0.0.1:17891' { exit 1 }
+if $env.NO_PROXY != 'before,localhost,127.0.0.1,::1,office.test' { exit 4 }
 hide-env all_proxy
 $env.NO_PROXY = 'edited'
 ` + update + "\n" + `if $env.HTTPS_PROXY != 'http://127.0.0.1:17892' { exit 2 }

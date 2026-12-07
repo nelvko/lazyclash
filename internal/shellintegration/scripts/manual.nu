@@ -14,7 +14,12 @@ do --env {
         let original = if $entry == null { {present: $present, old: $current} } else { $entry }
         let value = match $kind {
             all_proxy => ($http_url | str replace 'http://' 'socks5h://')
-            no_proxy => { (($original.old | default '' | split row ',' | append [localhost 127.0.0.1 '::1'] | where {|x| $x != ''} | uniq) | str join ',') }
+            no_proxy => {
+                let base = ($original.old | default '')
+                $env.LAZYCLASH_SHELL_BYPASS_BASE = $"manual:($nu.pid)|($base)"
+                let entries = ($base | split row ',' | append ('@BYPASS@' | split row ',') | each {|x| $x | str trim} | where {|x| $x != ''} | uniq)
+                if '*' in $entries { '*' } else { $entries | str join ',' }
+            }
             _ => $http_url
         }
         $saved = ($saved | upsert $name ($original | upsert last $value))
@@ -35,6 +40,7 @@ do --env {
                 print $"Kept ($name)"
             }
         }
+        hide-env --ignore-errors LAZYCLASH_SHELL_BYPASS_BASE
         hide-env __LAZYCLASH_MANUAL
     } else { print 'No restore record in this shell.' }
 }

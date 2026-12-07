@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 )
 
@@ -22,7 +23,7 @@ func (m *Model) terminalCopyTarget(action string, p *portsState) (terminalCopyTa
 		return terminalCopyTarget{}, false
 	}
 	shell := m.snapshot.TerminalProxy.Shell
-	if action == "terminal.copyCredentialSOCKS" && shellintegration.ManualShell(shell) {
+	if action == "terminal.copyCredentialSOCKS" && p.kind == "terminal" && shellintegration.ManualShell(shell) {
 		return terminalCopyTarget{}, false
 	}
 	target := terminalCopyTarget{
@@ -70,10 +71,23 @@ func (m *Model) proxyCopyAccounts(d *wizardDocument) {
 }
 
 func (m *Model) copyProxyAddress() tea.Cmd {
-	if !m.pageSelectionMenuAvailable("settings") || !m.snapshot.Installed {
+	if !m.pageSelectionMenuAvailable("settings") || !m.snapshotReady || m.snapshotStale || !m.snapshot.Installed {
 		return nil
 	}
+	saved := m.snapshot.RuntimeSettings
+	if saved.ProxyUserCount == 0 {
+		address := saved.ProxyAddress("")
+		if address == "" {
+			return nil
+		}
+		m.resolveNotificationIssue("settings.copyProxyAddress")
+		return m.notifyCopyRequest(proxyAddressClipboard(address, m.locale))
+	}
 	return m.requestProxyCopy(nil, "", nil)
+}
+
+func proxyAddressClipboard(address string, locale i18n.Localizer) (tea.Cmd, bool) {
+	return tea.SetClipboard(localizedProxyAddress(address, locale)), strings.Contains(address, "<LAN ")
 }
 
 func (m *Model) chooseProxyCopyAccount(id string) tea.Cmd {
@@ -135,8 +149,7 @@ func (m *Model) requestProxyCopy(selected *app.ProxyAuthSettings, name string, t
 			reply.err = err
 			return reply
 		}
-		reply.template = strings.Contains(address, "<LAN ")
-		reply.write = tea.SetClipboard(localizedProxyAddress(address, locale))
+		reply.write, reply.template = proxyAddressClipboard(address, locale)
 		return reply
 	}
 }
@@ -174,15 +187,10 @@ func (m *Model) acceptProxyCopy(msg proxyCopyMsg) tea.Cmd {
 		return nil
 	}
 	if msg.write != nil {
-		if msg.terminal != nil {
-			m.ports.manualCopyRequested = true
-			return msg.write
+		if msg.terminal == nil {
+			m.resolveNotificationIssue("settings.copyProxyAddress")
 		}
-		m.message = m.tr("terminal.activationCopyRequested")
-		if msg.template {
-			m.message = m.tr("access.copyTemplateRequested")
-		}
-		return msg.write
+		return m.notifyCopyRequest(msg.write, msg.template)
 	}
 	p := newPortsState()
 	p.kind, p.open, p.step = "copyProxy", true, "choose"

@@ -7,7 +7,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/termtext"
 )
 
 func TestTerminalManualActionsFollowShellAndLiveEndpoint(t *testing.T) {
@@ -22,26 +25,30 @@ func TestTerminalManualActionsFollowShellAndLiveEndpoint(t *testing.T) {
 		if !m.ports.open || m.ports.kind != "manual" {
 			t.Fatalf("%s has no manual entry", shell)
 		}
-		want := []string{"ports.cancel", "terminal.copyRestore", "terminal.copyApply"}
-		if shell == "" {
-			want = []string{"ports.cancel", "terminal.copyHTTP", "terminal.copySOCKS"}
-		}
-		wantControls := want
+		wantControls := []string{"terminal.copyHTTP", "terminal.copySOCKS"}
+		copies := slices.Clone(wantControls)
 		if shell != "" {
-			wantControls = append([]string{"terminal.viewRestore", "terminal.viewApply"}, want...)
+			wantControls = append(wantControls, "terminal.viewRestore", "terminal.viewApply")
+		}
+		wantControls = append(wantControls, "terminal.settings", "ports.cancel")
+		if shell != "" {
+			wantControls = append(wantControls, "terminal.copyRestore", "terminal.copyApply")
+			copies = append(copies, "terminal.copyRestore", "terminal.copyApply")
 		}
 		if !slices.Equal(m.ports.controls, wantControls) {
 			t.Fatalf("%s controls %v", shell, m.ports.controls)
 		}
-		for _, id := range want[1:] {
+		for _, id := range copies {
 			value := m.manualClipboard(id)
 			if value == "" || id != "terminal.copyRestore" && !strings.Contains(value, "18881") {
 				t.Fatal("missing live endpoint or restore command", id)
 			}
 			cmd := m.portsActivate(id)
-			if cmd == nil || cmd() != tea.SetClipboard(value)() || !m.ports.manualCopyRequested {
+			if cmd == nil || cmd() != tea.SetClipboard(value)() {
 				t.Fatal("copy action failed", id)
 			}
+			m.layout()
+			requireCopyNotification(t, m, m.tr("notification.copyRequested"))
 		}
 		m.snapshot.TerminalPort = 0
 		m.snapshot.Service.Active = false
@@ -51,6 +58,43 @@ func TestTerminalManualActionsFollowShellAndLiveEndpoint(t *testing.T) {
 		}
 		m.closePorts()
 		m.stopRuntime()
+	}
+}
+
+func TestManualAddressCopyFollowsLiveAuthenticationAndPort(t *testing.T) {
+	b := hostTUNBackend()
+	b.snapshot.TerminalProxy = shellintegration.Status{State: "unsupported"}
+	b.snapshot.Service.Active, b.snapshot.TerminalPort = true, 17897
+	b.snapshot.RuntimeSettings.ProxyUserCount = 2
+	m := ready(b)
+	t.Cleanup(m.stopRuntime)
+	m.locale = i18n.New(i18n.Chinese)
+	m.openManualTerminal()
+	for _, auth := range []bool{false, true} {
+		m.snapshot.TerminalAuthRequired = auth
+		info := ""
+		if auth {
+			info = "<用户名>:<密码>@"
+		}
+		for _, width := range []int{25, 26, 32, 80} {
+			doc, _, _ := m.manualTerminalDocument(width)
+			start := 0
+			for _, endpoint := range []struct{ scheme, protocol string }{{"http", "HTTP"}, {"socks5h", "SOCKS"}} {
+				address := endpoint.scheme + "://" + info + "127.0.0.1:17897"
+				lines := termtext.WrapProxyAddress(address, width)
+				last := lines[len(lines)-1]
+				wantY := start + len(lines) - 1
+				if ansi.StringWidth(last+"  复制") > width {
+					wantY++
+					last = ""
+				}
+				hit := findTarget(t, Model{targets: doc.targets}, m.manualAddressCopyID(endpoint.protocol))
+				if got := strings.TrimRight(ansi.Strip(doc.lines[hit.Y]), " "); hit.Y != wantY || hit.X != ansi.StringWidth(last) || got != last+"  复制" {
+					t.Fatalf("auth=%t width=%d %s: copy at %+v on %q", auth, width, endpoint.scheme, hit, got)
+				}
+				start = hit.Y + 1
+			}
+		}
 	}
 }
 

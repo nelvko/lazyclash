@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/app"
@@ -145,7 +146,23 @@ func newShellCommand() *cobra.Command {
 		}
 		return backend.ResolveTerminalDefault(ctx, m)
 	}}
-	cmd.AddCommand(install, status, uninstall, attach, finalize, finish, ready)
+	userinfo := &cobra.Command{Use: "_userinfo PORT FINGERPRINT", Hidden: true, Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
+		port, err := strconv.Atoi(args[0])
+		if err != nil {
+			return err
+		}
+		m, err := shellintegration.New()
+		if err != nil {
+			return err
+		}
+		value, err := m.HookUserinfo(port, args[1])
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), value)
+		return err
+	}}
+	cmd.AddCommand(install, status, uninstall, attach, finalize, finish, ready, userinfo)
 	return cmd
 }
 

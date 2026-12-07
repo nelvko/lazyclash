@@ -19,7 +19,9 @@ import struct
 import subprocess
 import tempfile
 import termios
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from e2e_instance import UserInstance
 
@@ -63,8 +65,8 @@ class Terminal(HOOKS.Shell):
         column, row = self.wait_terminal_state(state)
         (self.output/('network-'+label.lower()+'.txt')).write_text(self.screen.text())
         os.write(self.fd, f'\x1b[<0;{column+1};{row+1}M\x1b[<0;{column+1};{row+1}m'.encode())
-        pending = 'Pending off' if label == 'Disable' else 'Pending on'
-        self.wait_terminal_state('◌ ' + ('Activation needed' if initial_state else pending))
+        saved = '○ Off' if label == 'Disable' else '● On'
+        self.wait_terminal_state('◌ Activation needed' if initial_state else saved)
         os.write(self.fd, b'q')
         self.read_for(.7)
 
@@ -72,10 +74,40 @@ class Terminal(HOOKS.Shell):
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             self.read_for(.05)
-            point = self.screen.setting_control('Terminal proxy', state)
-            if not self.screen.synchronized and point is not None:
-                return point
+            if self.screen.synchronized:
+                continue
+            # This terminal uses columns. A long state starts to the left of its heading.
+            for x, y in self.screen.text_positions('Terminal proxy'):
+                center = 2*x + VT.cell_width('Terminal proxy')
+                for col, row in self.screen.text_positions(state, first_row=y+1, last_row=y+2):
+                    if abs(2*col + VT.cell_width(state) - center) <= 1:
+                        return col, row
         raise AssertionError('Terminal proxy did not show '+state+'\n'+self.screen.text())
+
+
+def check_authenticated_client(term, port):
+    class Origin(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'proxied')
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(('127.0.0.1', 0), Origin) as origin:
+        thread = threading.Thread(target=origin.serve_forever)
+        thread.start()
+        try:
+            url = f'http://127.0.0.1:{origin.server_port}/'
+            curl = shlex.join(['curl', '-qfsS', '--max-time', '5', '--noproxy', '', '-w', ' %{remote_port}', url])
+            # curl uses http_proxy for the first request and ALL_PROXY for the second.
+            # The peer port proves that both authenticated requests traversed Mihomo.
+            for command in [curl, 'env -u http_proxy -u HTTP_PROXY '+curl]:
+                term.command(f'test "$({command})" = "proxied {port}"')
+        finally:
+            origin.shutdown()
+            thread.join()
 
 
 def check_new_terminal_default(shell, env, command, run, argv, port, instance):
@@ -86,20 +118,16 @@ def check_new_terminal_default(shell, env, command, run, argv, port, instance):
 
     def default(term, old, new):
         os.write(term.fd, (command+'\n').encode())
-        term.wait('Network Settings')
+        term.wait('● Running')
         click(term, term.screen.setting_control('Network Settings', 'Edit'))
-        term.wait('Terminal proxy')
+        term.wait('Enter Terminal proxy settings')
         os.write(term.fd, b'\r')
         label = ' Enable in new terminals'
         term.wait(old+label)
         click(term, term.screen.require_text(old+label))
         term.wait(new+label)
-        click(term, term.screen.require_text('Save…'))
-        term.wait('Apply settings')
-        click(term, term.screen.require_text('Apply settings'))
-        term.wait('Back to Settings')
-        os.write(term.fd, b'\x1b')
-        term.read_for(.2)
+        click(term, term.screen.require_text('Save'))
+        term.wait('Enter Terminal proxy settings')
         os.write(term.fd, b'\x1b')
         term.read_for(.2)
         os.write(term.fd, b'q')
@@ -116,23 +144,28 @@ def check_new_terminal_default(shell, env, command, run, argv, port, instance):
         os.write(term.fd, (command+'\n').encode())
         term.wait(status)
         click(term, term.screen.require_text(status))
-        term.wait('Pending off')
+        term.wait_terminal_state('○ Off')
         os.write(term.fd, b'q')
         term.read_for(.5)
 
     default(shell, '[ ]', '[x]')
     shell.command('test "$HTTPS_PROXY" = corporate')
     auth_command = instance.fixture('settings', 'proxy-auth')
-    run(auth_command, input=json.dumps({'fixture-user': os.urandom(12).hex()}))
+    def change_password():
+        run(auth_command, input=json.dumps({'fixture@user': os.urandom(12).hex()+" /:@%'"}))
+
+    change_password()
     authenticated = fresh()
     try:
-        authenticated.command('test "$HTTPS_PROXY" = corporate && test "${all_proxy+x}" != x')
-        os.write(authenticated.fd, (command+'\n').encode())
-        authenticated.wait('Login required')
-        os.write(authenticated.fd, b'q')
-        authenticated.read_for(.4)
+        check_authenticated_client(authenticated, port)
+        authenticated.toggle(command, 'Disable')
         authenticated.command('test "$HTTPS_PROXY" = corporate')
-        print('PASS authenticated mixed listener preserves the original proxy in a new shell')
+        authenticated.toggle(command, 'Enable')
+        check_authenticated_client(authenticated, port)
+        change_password()
+        authenticated.command(':')
+        check_authenticated_client(authenticated, port)
+        print('PASS default and explicit authenticated HTTP/SOCKS, same-port password rotation and restoration')
     finally:
         authenticated.close()
     run(auth_command, input='{}')

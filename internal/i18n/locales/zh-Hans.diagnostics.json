@@ -128,6 +128,7 @@
   "diagnostic.runtime.connectionGone": "连接已结束；请刷新列表",
   "diagnostic.runtime.mode": "代理模式必须为 rule、global 或 direct",
   "diagnostic.runtime.modeChanging": "服务正在切换状态；请等待后再更改代理模式",
+  "diagnostic.runtime.reapplyModeStopped": "请先启动内核，再重新应用已保存的路由模式",
   "diagnostic.runtime.modeServiceChanged": "服务在校验代理模式时发生变化；请重试",
   "diagnostic.runtime.tunUnavailable": "TUN 需要 root 的系统服务；普通用户服务仅支持 HTTP/SOCKS 代理",
   "diagnostic.runtime.tunConfig": "受管理的配置意外启用了 TUN；请检查后再重启服务",

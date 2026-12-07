@@ -18,7 +18,9 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 		t.Run(scenario, func(t *testing.T) {
 			a, svc := installedApp(t)
 			ctx := t.Context()
-			if err := a.saveTerminalDefaultLocked(ctx, true); err != nil {
+			previous := TerminalPreferences{DefaultEnabled: true, Bypass: "before.test"}
+			proposed := TerminalPreferences{Bypass: "after.test"}
+			if err := a.saveTerminalPreferencesLocked(ctx, &previous.DefaultEnabled, &previous.Bypass); err != nil {
 				t.Fatal(err)
 			}
 			m, old, err := a.load()
@@ -43,9 +45,9 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				t.Fatalf("missing GeoData restart in reviewed settings: restart=%v err=%v", plan.RestartRequired, err)
 			}
 			journal := filepath.Join(a.Home, "apply-pending.json")
-			wantPort, wantDefault, wantDB := next.MixedPort, false, replacement
+			wantPort, wantPrefs, wantDB := next.MixedPort, proposed, replacement
 			if scenario == "commit" {
-				result, err := a.ApplyTerminalSettings(ctx, plan, true, false)
+				result, err := a.ApplyTerminalSettings(ctx, plan, previous, proposed)
 				if err != nil || !result.Changed || !result.Restarted || result.Settings.MixedPort != next.MixedPort {
 					t.Fatalf("combined terminal save: %+v, err=%v", result, err)
 				}
@@ -64,12 +66,12 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 							t.Fatal("did not reach the cold restart")
 						}
 					}()
-					_, _ = a.ApplyTerminalSettings(ctx, plan, true, false)
+					_, _ = a.ApplyTerminalSettings(ctx, plan, previous, proposed)
 				}()
 				svc.actionHook = nil
 				var p pending
 				if err := json.Unmarshal(read(t, journal), &p); err != nil || p.Geo == nil || !p.Geo.Ready || p.Geo.Committed ||
-					p.PreviousTerminalDefault == nil || !*p.PreviousTerminalDefault {
+					p.PreviousTerminalDefault == nil || !*p.PreviousTerminalDefault || p.PreviousTerminalBypass == nil || *p.PreviousTerminalBypass != previous.Bypass {
 					t.Fatalf("missing GEO or terminal preference rollback record: %v", err)
 				}
 				m, generation, err := a.load()
@@ -78,7 +80,7 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				}
 				// Reproduce SIGKILL after the preference write but before the
 				// transaction's commit marker. A shell must still see the old value.
-				if err := a.saveTerminalDefaultLocked(ctx, false); err != nil {
+				if err := a.saveTerminalPreferencesLocked(ctx, &proposed.DefaultEnabled, &proposed.Bypass); err != nil {
 					t.Fatal(err)
 				}
 				if a.TerminalDefaultNamespace(ctx) == "" {
@@ -87,7 +89,7 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				if _, err := a.Snapshot(ctx); err != nil {
 					t.Fatal(err)
 				}
-				wantPort, wantDefault, wantDB = current.MixedPort, true, original
+				wantPort, wantPrefs, wantDB = current.MixedPort, previous, original
 			}
 			m, generation, err := a.load()
 			if err != nil || m.Port != wantPort || (generation == old) != (scenario == "interrupted-before-commit") ||
@@ -95,8 +97,8 @@ func TestTerminalSettingsPublishPortPreferenceAndValidatedGeoTogether(t *testing
 				t.Fatalf("port, GeoData, or service state diverged: port=%d generation=%q active=%v err=%v", m.Port, generation, svc.active, err)
 			}
 			prefs, err := a.ReadPreferences(ctx)
-			if err != nil || prefs.TerminalDefault != wantDefault {
-				t.Fatalf("new terminal default=%v, want %v, err=%v", prefs.TerminalDefault, wantDefault, err)
+			if err != nil || prefs.TerminalDefault != wantPrefs.DefaultEnabled || prefs.TerminalBypass != wantPrefs.Bypass {
+				t.Fatalf("terminal preferences = (%v, %q), want %+v, err=%v", prefs.TerminalDefault, prefs.TerminalBypass, wantPrefs, err)
 			}
 			assertMissing(t, journal)
 		})

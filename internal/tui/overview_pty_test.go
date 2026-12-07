@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/configuration"
+	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
@@ -40,7 +41,7 @@ func TestOverviewPTYFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(map[string]int64{
-		"service_changes": b.controls.Load(), "modes": b.modes.Load(),
+		"service_changes": b.controls.Load(), "modes": b.modes.Load(), "reapplications": b.reapplications.Load(),
 		"selections": b.selections.Load(), "runtime_queries": b.runtimeQueries.Load(),
 		"ip_lookups":     b.ipLookups.Load(),
 		"website_github": b.websiteGitHub.Load(), "website_google": b.websiteGoogle.Load(), "website_cloudflare": b.websiteCloudflare.Load(),
@@ -60,6 +61,7 @@ type overviewPTYBackend struct {
 	*fakeBackend
 	scenario                                        string
 	controls, modes, selections, runtimeQueries     atomic.Int64
+	reapplications                                  atomic.Int64
 	tunChanges, terminalChanges                     atomic.Int64
 	settingsReads, settingsWrites                   atomic.Int64
 	ipLookups                                       atomic.Int64
@@ -109,6 +111,9 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 	case "manual-credentials":
 		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: "dash"}
 		s.TerminalPort, s.TerminalAuthRequired = s.MixedPort, true
+	case "activation-command":
+		s.TerminalProxy = shellintegration.Status{Shell: "bash", State: "pending", Pending: true, Desired: true,
+			ActivationCommand: "source '/home/demo/.config/lazyclash/shell/bash.sh'"}
 	case "manual-dash", "manual-nu":
 		s.TerminalProxy = shellintegration.Status{State: "unsupported", Shell: scenario[len("manual-"):]}
 		s.TerminalPort = s.MixedPort
@@ -129,6 +134,9 @@ func newOverviewPTYBackend(scenario string) *overviewPTYBackend {
 		s.ServiceError = "Fixture service observation unavailable"
 		s.Service.State = "unknown"
 		s.RunningVersion, s.Mode.Actual = "", ""
+	case "mode-read-error":
+		err := diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
+		s.Mode = app.ModeStatus{Desired: "direct", Running: true, Error: err.Error(), ErrorDiagnostic: err}
 	case "drift":
 		s.Version = "v1.20.0"
 		s.Mode.Actual = "global"
@@ -270,7 +278,7 @@ func (b *overviewPTYBackend) Control(ctx context.Context, _ string) error {
 func (b *overviewPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error) {
 	s, err := b.fakeBackend.Snapshot(ctx)
 	if mode, ok := b.confirmedMode.Load().(string); ok {
-		s.Mode.Actual, s.Mode.Desired = mode, mode
+		s.Mode = app.ModeStatus{Actual: mode, Desired: mode, Running: true}
 	}
 	return s, err
 }
@@ -280,6 +288,14 @@ func (b *overviewPTYBackend) SetMode(ctx context.Context, mode string) error {
 	if b.scenario == "ip-route" && ctx.Err() == nil {
 		b.confirmedMode.Store(mode)
 	}
+	return ctx.Err()
+}
+
+func (b *overviewPTYBackend) ReapplySavedMode(ctx context.Context) error {
+	if b.reapplications.Add(1) == 1 {
+		return b.snapshot.Mode.ErrorDiagnostic
+	}
+	b.confirmedMode.Store(b.snapshot.Mode.Desired)
 	return ctx.Err()
 }
 

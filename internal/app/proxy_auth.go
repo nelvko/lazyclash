@@ -39,15 +39,33 @@ func (a *App) GetProxyAuth(ctx context.Context) (ProxyAuthSettings, error) {
 		if err != nil {
 			return err
 		}
-		settings.revision = target
-		settings.SkipAuthPrefixes = m.accessRules.SkipAuthPrefixes
-		for _, entry := range m.proxyUsers {
-			name, _, _ := strings.Cut(entry, ":")
-			settings.Usernames = append(settings.Usernames, name)
-		}
+		settings = proxyAuthSettings(m, target, nil)
 		return nil
 	})
 	return settings, err
+}
+
+// GetProxyAuthEditor loads all account fields from the same installation and generation.
+// Passwords are returned only to the editor, separately from the reviewable metadata.
+func (a *App) GetProxyAuthEditor(ctx context.Context, original RuntimeSettings, generation string) (ProxyAuthSettings, map[string]string, error) {
+	m, err := a.savedAccess(ctx, original, &generation)
+	if err != nil {
+		return ProxyAuthSettings{}, nil, err
+	}
+	passwords := make(map[string]string, len(m.proxyUsers))
+	return proxyAuthSettings(m, generation, passwords), passwords, nil
+}
+
+func proxyAuthSettings(m manifest, generation string, passwords map[string]string) ProxyAuthSettings {
+	settings := ProxyAuthSettings{revision: generation, SkipAuthPrefixes: m.accessRules.SkipAuthPrefixes}
+	for _, entry := range m.proxyUsers {
+		name, password, _ := strings.Cut(entry, ":")
+		settings.Usernames = append(settings.Usernames, name)
+		if passwords != nil {
+			passwords[name] = password
+		}
+	}
+	return settings
 }
 
 func (a *App) PrepareProxyAuth(ctx context.Context, original ProxyAuthSettings, users []ProxyAuthUser) (RuntimeSettingsPlan, error) {

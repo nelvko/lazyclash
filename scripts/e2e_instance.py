@@ -28,6 +28,31 @@ class UnixHTTPConnection(HTTPConnection):
         self.sock = sock
 
 
+@contextmanager
+def accepted_mixed_connection(port):
+    with socket.create_connection(('127.0.0.1', port), timeout=3) as client:
+        client.sendall(b'\x05\x01\x00')
+        assert client.recv(2, socket.MSG_WAITALL) == b'\x05\x00', 'SOCKS listener did not accept the connection'
+        yield client
+
+
+def inbound_keepalive_timer(client):
+    """Seconds left on the accepted Mihomo socket's Linux TCP timer, or None if disabled."""
+    port = client.getpeername()[1]
+    remote = client.getsockname()[1]
+    for name in ('tcp', 'tcp6'):
+        for row in (Path('/proc/net') / name).read_text().splitlines()[1:]:
+            fields = row.split()
+            if (fields[3] == '01' and int(fields[1].split(':')[1], 16) == port
+                    and int(fields[2].split(':')[1], 16) == remote):
+                timer, remaining = fields[5].split(':')
+                if timer == '00':
+                    return None
+                assert timer == '02', f'unexpected inbound socket timer {timer}'
+                return int(remaining, 16) / os.sysconf('SC_CLK_TCK')
+    raise AssertionError('accepted server-side TCP socket is missing')
+
+
 class UserInstance:
     def __init__(self, binary, home, name):
         self.binary = Path(binary).resolve()

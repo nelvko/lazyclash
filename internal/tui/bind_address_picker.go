@@ -34,7 +34,6 @@ func (m *Model) initBindMenu(addresses []app.BindAddressOption) {
 	for _, addr := range addresses {
 		menu.items = append(menu.items, menuItem{ID: addr.Address, Label: addr.Address + "  " + addr.Interface})
 	}
-	m.openBindMenu()
 }
 
 func (m *Model) openBindMenu() {
@@ -79,7 +78,7 @@ func (m *Model) activateBindControl(id string) bool {
 func (m *Model) bindMenuKey(key string) bool {
 	p := &m.ports
 	menu := &p.access.bindMenu
-	if p.focus != bindAddressID || len(menu.items) == 0 {
+	if !p.access.allowLAN || p.focus != bindAddressID || len(menu.items) == 0 {
 		return false
 	}
 	switch key {

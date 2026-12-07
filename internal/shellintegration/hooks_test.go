@@ -135,7 +135,7 @@ readonly HTTP_PROXY=readonly_value
 case "$PROMPT_COMMAND" in *': original_prompt'*) ;; *) exit 3 ;; esac
 . %s
 [ "$(printf '%%s' "$PROMPT_COMMAND" | python3 -c 'import sys; print(sys.stdin.read().count("__lazyclash_prompt"))')" = 1 ] || exit 4
-read v rev enabled port detached error < %s/ack
+read v rev enabled port detached error auth < %s/ack
 [ "$error" = 1 ] || exit 5
 false
 __lazyclash_prompt "$?" && :
@@ -282,7 +282,7 @@ func TestReadonlyPromptConfigurationDoesNotClaimLoaded(t *testing.T) {
 			if shell == "zsh" {
 				setup = "typeset -ar precmd_functions=(original)"
 			}
-			runHookShell(t, shell, fmt.Sprintf("%s\n. %s && exit 1\n[ \"${LAZYCLASH_SHELL_LOADED+x}\" != x ] || exit 2\n[ \"${http_proxy+x}\" != x ] || exit 3\nexit 0", setup, hookQuote(script)))
+			runHookShell(t, shell, fmt.Sprintf("%s\n. %s && exit 1\n[ \"${LAZYCLASH_SHELL_SESSION+x}\" != x ] || exit 2\n[ \"${http_proxy+x}\" != x ] || exit 3\nexit 0", setup, hookQuote(script)))
 		})
 	}
 }

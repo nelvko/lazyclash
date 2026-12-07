@@ -50,6 +50,8 @@ func TestShellPTYDriver(t *testing.T) {
 		err = m.Set(true, endpoint)
 	case "disable":
 		err = m.Set(false, endpoint)
+	case "bypass":
+		err = m.PublishBypass(endpoint.Namespace, "corp.test,10.0.0.0/8")
 	case "port":
 		err = m.PublishEndpoint(endpoint)
 	default:

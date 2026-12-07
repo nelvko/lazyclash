@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -101,7 +102,7 @@ func settingsMihomo(o dashboardOptions, width int) dashboardBlock {
 	var selected dashboardBlock
 	height := 0
 	for tab := range coreSettingsTabs {
-		card := settingsSection(o, width, title, "", coreSettingsRows(o, coreSettingsTab(tab)))
+		card := settingsSection(o, width, title, "", coreSettingsRows(o, coreSettingsTab(tab), width))
 		height = max(height, len(card.lines))
 		if coreSettingsTab(tab) == o.settingsTab {
 			selected = card
@@ -113,7 +114,26 @@ func settingsMihomo(o dashboardOptions, width int) dashboardBlock {
 	return selected
 }
 
-func coreSettingsRows(o dashboardOptions, tab coreSettingsTab) []settingsRow {
+func controlListenerSummary(s app.RuntimeSettings, available int, locale i18n.Localizer) string {
+	if !s.ExternalControlEnabled() {
+		return locale.T("dashboard.status.disabled")
+	}
+	var addresses, protocols []string
+	if address := accessControllerAddress(s); address != "" {
+		addresses = append(addresses, "http://"+address)
+		protocols = append(protocols, "HTTP")
+	}
+	if s.HTTPSAddress != "" {
+		addresses = append(addresses, "https://"+s.HTTPSAddress)
+		protocols = append(protocols, "HTTPS")
+	}
+	if value := strings.Join(addresses, " · "); ansi.StringWidth(value) <= available {
+		return value
+	}
+	return strings.Join(protocols, " + ")
+}
+
+func coreSettingsRows(o dashboardOptions, tab coreSettingsTab, width int) []settingsRow {
 	tr, s := o.Locale.T, o.Snapshot
 	p := s.CoreSettings
 	enabled := s.Installed && !o.Busy && !o.StateUnavailable
@@ -134,8 +154,13 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab) []settingsRow {
 	link := func(id, label, value string, available bool) settingsRow {
 		return settingsRow{label: label, control: settingsLink, actions: []overviewControlButton{{id: id, label: value, enabled: enabled && available}}}
 	}
-	number := func(id, value, unit string, available bool) settingsRow {
-		return link(id, "  "+tr(id), tr(unit, value), available)
+	number := func(id, unit string) settingsRow {
+		_, value, editable := coreNumberSetting(id, p)
+		label, display := "  "+tr(id), tr(unit, value)
+		if !editable {
+			return settingsRow{label: label, control: settingsReadOnly, value: display}
+		}
+		return link(id, label, display, true)
 	}
 	rows := []settingsRow{{control: settingsTabStrip}}
 	switch tab {
@@ -157,9 +182,8 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab) []settingsRow {
 		}
 		rows = append(rows, group("settings.proxyInbound"),
 			link("runtime-settings", tr("settings.proxyPorts"), summary+" "+settingsDetailChevron, true),
-			toggleWithTip("settings.allowLAN"),
-			link("settings.bindAddress", tr("settings.bindAddress"), bindAddressSummary(runtime, o.Locale)+" "+settingsDetailChevron, true),
-			link("settings.accessRules", tr("settings.accessRules"), accessRulesSummary(runtime, o.Locale), true))
+			link("settings.allowLAN", tr("settings.allowLAN"), lanAccessSummary(runtime, o.Locale)+" "+settingsDetailChevron, true),
+			link("settings.accessRules", tr("settings.accessRules"), accessRulesSummary(runtime, o.Locale)+" "+settingsDetailChevron, true))
 		var users string
 		switch runtime.ProxyUserCount {
 		case 0:
@@ -175,18 +199,15 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab) []settingsRow {
 			userinfo = tr("settings.proxyUserinfo")
 		}
 		if address := runtime.ProxyAddress(userinfo); address != "" {
-			row := settingsRow{label: tr("settings.proxyAddress"), value: localizedProxyAddress(address, o.Locale), control: settingsReadOnly}
-			if runtime.ProxyUserCount > 0 {
-				row.control = settingsAddress
-				row.actions = []overviewControlButton{{id: "settings.copyProxyAddress", label: tr("access.copyAddress"), enabled: enabled}}
-			}
-			rows = append(rows, row)
+			rows = append(rows, settingsRow{
+				label: tr("settings.proxyAddress"), value: localizedProxyAddress(address, o.Locale), control: settingsAddress,
+				actions: []overviewControlButton{{id: "settings.copyProxyAddress", label: tr("access.copyAddress"), enabled: enabled}},
+			})
 		}
-		externalControl := tr("dashboard.status.disabled")
-		if runtime.ControllerPort != 0 || runtime.HTTPSAddress != "" {
-			externalControl = tr("dashboard.status.enabled")
-		}
-		rows = append(rows, group("settings.controlAPI"), link("settings.externalControl", tr("settings.externalControl"), externalControl+" "+settingsDetailChevron, true))
+		label := tr("settings.externalControl")
+		// Allow for card padding, group indent, label gap and the detail arrow.
+		externalControl := controlListenerSummary(runtime, width-ansi.StringWidth(label)-10, o.Locale)
+		rows = append(rows, group("settings.controlAPI"), link("settings.externalControl", label, externalControl+" "+settingsDetailChevron, true))
 	case networkTab:
 		ipv6 := toggle("settings.ipv6")
 		if s.TUN {
@@ -194,13 +215,13 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab) []settingsRow {
 		}
 		rows = append(rows, group("settings.networkGroup"), ipv6,
 			toggleWithTip("settings.tcpConcurrent"), toggle("settings.tcpKeepAlive"),
-			number("settings.keepAliveIdle", p.KeepAliveIdle, "settings.seconds", true),
-			number("settings.keepAliveInterval", p.KeepAliveInterval, "settings.seconds", true),
+			number("settings.keepAliveIdle", "settings.seconds"),
+			number("settings.keepAliveInterval", "settings.seconds"),
 			toggleWithTip("settings.unifiedDelay"), group("settings.runtimeGroup"),
 			selectRow("settings.routingMode"), selectRow("settings.logLevel"), selectRow("settings.findProcessMode"))
 	case resourcesTab:
 		rows = append(rows, group("settings.geoGroup"), toggle("settings.geoAutoUpdate"),
-			number("settings.geoUpdateInterval", p.GeoUpdateInterval, "settings.hours", p.GeoAutoUpdate == "on"),
+			number("settings.geoUpdateInterval", "settings.hours"),
 			selectRow("settings.geodataLoader"), geoMaintenanceRow(o),
 			group("settings.downloadGroup"), toggle("settings.etagSupport"),
 			toggle("settings.storeFakeIP"))
@@ -216,6 +237,13 @@ func coreSettingsRows(o dashboardOptions, tab coreSettingsTab) []settingsRow {
 
 func localizedProxyAddress(address string, locale i18n.Localizer) string {
 	return strings.NewReplacer("<LAN IP>", locale.T("settings.lanIP"), "<LAN IPv4>", locale.T("settings.lanIPv4"), "<LAN IPv6>", locale.T("settings.lanIPv6")).Replace(address)
+}
+
+func proxyAddressCopyHelpKey(accounts int) string {
+	if accounts > 0 {
+		return "settings.copyProxyAddress"
+	}
+	return "settings.copyPlainProxyAddress"
 }
 
 func (m *Model) saveCoreSetting(id, key, current, value string) tea.Cmd {

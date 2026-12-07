@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/store"
 	"golang.org/x/sys/unix"
@@ -78,19 +79,51 @@ func (a *App) SetTerminalProxy(ctx context.Context, enabled bool) error {
 }
 
 func (a *App) terminalEndpointLocked(ctx context.Context) (shellintegration.Endpoint, error) {
-	port, err := a.runningLoopbackPortLocked(ctx, false)
-	if err == nil {
-		err = a.probeProxy(ctx, port)
+	if err := a.requireService(); err != nil {
+		return shellintegration.Endpoint{}, err
 	}
-	return a.terminalEndpoint(port), err
+	m, _, err := a.load()
+	if err != nil {
+		return shellintegration.Endpoint{}, err
+	}
+	port, err := a.liveLoopbackPort(ctx, m, false)
+	if err != nil {
+		return shellintegration.Endpoint{}, err
+	}
+	return a.configuredTerminalEndpointLocked(ctx, port, m.proxyUsers)
 }
 
-func (a *App) publishTerminalEndpoint(port int) error {
+func (a *App) configuredTerminalEndpointLocked(ctx context.Context, port int, users []string) (shellintegration.Endpoint, error) {
+	prefs, _, err := a.loadPreferencesLocked()
+	if err != nil {
+		return shellintegration.Endpoint{}, err
+	}
+	return a.probeTerminalEndpoint(ctx, port, users, prefs.TerminalBypass)
+}
+
+func (a *App) probeTerminalEndpoint(ctx context.Context, port int, users []string, bypass string) (shellintegration.Endpoint, error) {
+	endpoint := a.terminalEndpoint(port)
+	endpoint.Bypass = bypass
+	if port == 0 {
+		return endpoint, nil
+	}
+	err := a.probeProxy(ctx, port)
+	if errors.Is(err, errTerminalAuthRequired) {
+		if user := mihomo.FirstProxyUser(users); user != nil {
+			_, config, _ := a.paths()
+			endpoint.UseCredentials(config, user)
+			return endpoint, nil
+		}
+	}
+	return endpoint, err
+}
+
+func publishTerminalEndpoint(endpoint shellintegration.Endpoint) error {
 	m, err := shellintegration.New()
 	if err != nil {
 		return err
 	}
-	return m.PublishEndpoint(a.terminalEndpoint(port))
+	return m.PublishEndpoint(endpoint)
 }
 
 // UpdateTerminalIntegration refreshes managed startup files without toggling the session.
@@ -123,15 +156,26 @@ func prepareTerminalIntegration(ctx context.Context) error {
 	return nil
 }
 
-func (a *App) saveTerminalDefaultLocked(ctx context.Context, enabled bool) error {
+func (a *App) saveTerminalPreferencesLocked(ctx context.Context, enabled *bool, bypass *string) error {
+	if enabled == nil && bypass == nil {
+		return nil
+	}
 	prefs, old, err := a.loadPreferencesLocked()
-	if err != nil || prefs.TerminalDefault == enabled {
+	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	prefs.TerminalDefault = enabled
+	if (enabled == nil || prefs.TerminalDefault == *enabled) && (bypass == nil || prefs.TerminalBypass == *bypass) {
+		return nil
+	}
+	if enabled != nil {
+		prefs.TerminalDefault = *enabled
+	}
+	if bypass != nil {
+		prefs.TerminalBypass = *bypass
+	}
 	return a.savePreferencesLocked(prefs, old)
 }
 

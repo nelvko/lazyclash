@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
@@ -11,30 +12,38 @@ import (
 )
 
 const (
+	allowLANID        = "ports.allowLAN"
 	bindAddressID     = "ports.bindAddress"
 	allowedNetworksID = "ports.allowedNetworks"
 	deniedNetworksID  = "ports.deniedNetworks"
 )
 
-func bindAddressSummary(s app.RuntimeSettings, locale i18n.Localizer) string {
-	address := s.ConfiguredBindAddress()
-	if s.AllowLAN && address == "*" {
-		return locale.T("settings.allAddresses")
+func lanAccessSummary(s app.RuntimeSettings, locale i18n.Localizer) string {
+	if !s.AllowLAN {
+		return locale.T("dashboard.control.off")
 	}
-	return address
+	address := s.ConfiguredBindAddress()
+	if address == "*" {
+		address = locale.T("settings.allAddresses")
+	}
+	return locale.T("dashboard.control.on") + " · " + address
 }
 
 func accessRulesSummary(s app.RuntimeSettings, locale i18n.Localizer) string {
 	if s.LANAllowedIPs == mihomo.DefaultLANAllowedIPs && s.LANDisallowedIPs == "" {
-		return settingsDetailChevron
+		return locale.T("access.rulesDefault")
 	}
-	return locale.T("access.customRules") + " " + settingsDetailChevron
+	if s.DeniesAllSources() {
+		return locale.T("access.rulesDenyAll")
+	}
+	return locale.T("access.rulesCounts", len(strings.Fields(s.LANAllowedIPs)), len(strings.Fields(s.LANDisallowedIPs)))
 }
 
 func (m *Model) initNetworkAccess() {
 	p := &m.ports
 	p.focus = p.firstField()
-	if p.kind == "bind" {
+	if p.kind == "lan" {
+		p.access.allowLAN = p.current.AllowLAN
 		v := textinput.New()
 		v.SetVirtualCursor(false)
 		v.SetValue(p.current.ConfiguredBindAddress())
@@ -60,7 +69,11 @@ func (m *Model) networkAccessProposal() (app.RuntimeSettings, map[string]error) 
 	p := &m.ports
 	s := p.current
 	issues := make(map[string]error)
-	if p.kind == "bind" {
+	if p.kind == "lan" {
+		s.AllowLAN = p.access.allowLAN
+		if !s.AllowLAN {
+			return s, issues
+		}
 		address, err := mihomo.NormalizeBindAddress(p.field(bindAddressID).Value())
 		if err != nil {
 			issues[bindAddressID] = err
@@ -89,9 +102,17 @@ func (m *Model) networkAccessProposal() (app.RuntimeSettings, map[string]error) 
 func (m *Model) drawNetworkAccess(d *wizardDocument) {
 	p := &m.ports
 	next, issues := m.networkAccessProposal()
-	d.disabled = func(id string) bool { return id == "ports.review" && (len(issues) > 0 || next == p.current) }
-	if p.kind == "bind" {
+	d.disabled = func(id string) bool { return id == "ports.save" && (len(issues) > 0 || next == p.current) }
+	if p.kind == "lan" {
+		m.accessControlSwitch(d, allowLANID, m.tr("settings.allowLAN"), p.access.allowLAN)
+		d.space()
 		d.label(m.tr("settings.bindAddress") + "  " + themed("bind-address", muted, modalBackground, false))
+		if !p.access.allowLAN {
+			d.line(themed(p.current.ConfiguredBindAddress(), muted, modalBackground, false))
+			d.space()
+			d.line(themed(m.tr("access.bindReadOnly"), muted, modalBackground, false))
+			return
+		}
 		input := p.field(bindAddressID)
 		input.Err = issues[bindAddressID]
 		appendAccessFields(d, 0, m.accessInputBlock(bindAddressID, d.width, m.height < 22))
@@ -104,7 +125,11 @@ func (m *Model) drawNetworkAccess(d *wizardDocument) {
 		if len(p.access.bindMenu.items) == 0 {
 			hint = "access.bindManualHint"
 		}
-		d.line(themed(m.tr(hint), muted, modalBackground, false))
+		if address := next.ConfiguredBindAddress(); len(issues) == 0 && address != p.current.ConfiguredBindAddress() {
+			d.line(themed(m.tr("ports.bindChange", address), muted, modalBackground, false))
+		} else {
+			d.line(themed(m.tr(hint), muted, modalBackground, false))
+		}
 		return
 	}
 	d.line(themed(m.tr("access.rulesHint"), muted, modalBackground, false))
@@ -143,8 +168,20 @@ func (m *Model) drawNetworkAccess(d *wizardDocument) {
 func (m *Model) reviewNetworkAccess(d *wizardDocument) {
 	p := &m.ports
 	before, after := p.plan.Current, p.plan.Proposed
-	if p.kind == "bind" {
-		d.accessReviewRow(m.tr("settings.bindAddress"), before.ConfiguredBindAddress()+" → "+after.ConfiguredBindAddress())
+	if p.kind == "lan" {
+		if before.AllowLAN != after.AllowLAN {
+			from, to := m.tr("dashboard.control.off"), m.tr("dashboard.control.on")
+			if !after.AllowLAN {
+				from, to = to, from
+			}
+			d.accessReviewRow(m.tr("settings.allowLAN"), from+" → "+to)
+		}
+		old, next := before.ConfiguredBindAddress(), after.ConfiguredBindAddress()
+		if old != next {
+			d.accessReviewRow(m.tr("settings.bindAddress"), old+" → "+next)
+		} else if after.AllowLAN && !slices.Contains(p.saveWarnings, "ports.openLAN") {
+			d.accessReviewRow(m.tr("settings.bindAddress"), next)
+		}
 		return
 	}
 	for _, field := range []struct{ id, old, next string }{

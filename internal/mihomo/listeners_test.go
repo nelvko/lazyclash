@@ -67,7 +67,9 @@ func TestManagedControllerAddressesAndAdditionalEndpoints(t *testing.T) {
 	}
 	for _, opt := range []ListenerOptions{
 		{HTTPPort: 19097}, {RedirPort: -1}, {SOCKSPort: 12001, TProxyPort: 12001},
-		{HTTPSAddress: "127.0.0.1:19997"}, {DoHPath: "//private/invalid"}, {AllowedOrigins: "https://user:password@dashboard.invalid"},
+		{ControllerOptions: ControllerOptions{HTTPSAddress: "127.0.0.1:19997"}},
+		{ControllerOptions: ControllerOptions{DoHPath: "//private/invalid"}},
+		{ControllerOptions: ControllerOptions{AllowedOrigins: "https://user:password@dashboard.invalid"}},
 	} {
 		if err := opt.Validate("127.0.0.1:19097", "private", 0); err == nil {
 			t.Fatal("invalid configuration accepted")
@@ -109,7 +111,10 @@ func TestMihomoAdditionalListenerIntegration(t *testing.T) {
 		return l.Addr().(*net.TCPAddr).Port
 	}
 	controller := fmt.Sprintf("127.0.0.1:%d", reserve())
-	opts := ListenerOptions{HTTPSAddress: fmt.Sprintf("127.0.0.1:%d", reserve()), HTTPPort: reserve(), SOCKSPort: reserve(), CertificatePath: "api.crt", PrivateKeyPath: "api.key", AllowedOrigins: "https://panel.example", DoHPath: "/dns-query"}
+	opts := ListenerOptions{HTTPPort: reserve(), SOCKSPort: reserve(), ControllerOptions: ControllerOptions{
+		HTTPSAddress: fmt.Sprintf("127.0.0.1:%d", reserve()), CertificatePath: "api.crt", PrivateKeyPath: "api.key",
+		AllowedOrigins: "https://panel.example", DoHPath: "/dns-query",
+	}}
 	const secret = "synthetic-access-fixture"
 	config, err := Build(BuildOptions{Base: []byte(DefaultProfile), Controller: controller, Secret: secret, Listeners: opts})
 	if err != nil {

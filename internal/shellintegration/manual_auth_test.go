@@ -44,7 +44,7 @@ func TestManualAuthenticatedCommandPTY(t *testing.T) {
 			if err != nil {
 				t.Skip(shell + " unavailable")
 			}
-			apply := ManualAuthenticatedCommand(shell, 17891)
+			apply := ManualAuthenticatedCommand(shell, 17891, "office.test")
 			again := ManualAuthenticatedCommand(shell, 17892)
 			restore := ManualCommand(shell, 0, true)
 			checkInvalid := "test \"$HTTP_PROXY\" = corporate && test \"${all_proxy+x}\" = '' || exit 11"

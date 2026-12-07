@@ -11,20 +11,25 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
+
+	"github.com/nelvko/lazyclash/internal/localproxy"
 
 	"github.com/nelvko/lazyclash/internal/store"
 )
 
 // Status describes desktop settings, independently of the core's availability.
 type Status struct {
-	Desktop        string `json:"desktop,omitempty"`
-	Available      bool   `json:"available"`
-	Owned          bool   `json:"owned"`
-	Applied        bool   `json:"applied"`
-	Conflict       bool   `json:"conflict"`
-	Port           int    `json:"port,omitempty"`
-	RefreshPending bool   `json:"refresh_pending,omitempty"`
-	Detail         string `json:"detail,omitempty"`
+	Bypass, InheritedBypass, LiveBypass string `json:"-"`
+	HiddenBypass, ReversedBypass        bool   `json:"-"`
+	Desktop                             string `json:"desktop,omitempty"`
+	Available                           bool   `json:"available"`
+	Owned                               bool   `json:"owned"`
+	Applied                             bool   `json:"applied"`
+	Conflict                            bool   `json:"conflict"`
+	Port                                int    `json:"port,omitempty"`
+	RefreshPending                      bool   `json:"refresh_pending,omitempty"`
+	Detail                              string `json:"detail,omitempty"`
 }
 
 type journal struct {
@@ -33,7 +38,8 @@ type journal struct {
 	Bypass   []string `json:"bypass"`
 	Port     int      `json:"port"`
 	// During a port change either complete settings transaction may be live.
-	Previous int `json:"previous_port,omitempty"`
+	Previous       int     `json:"previous_port,omitempty"`
+	PreviousBypass *string `json:"previous_bypass,omitempty"`
 	// A KIO notification can fail independently of the configuration write.
 	RefreshPending bool `json:"refresh_pending,omitempty"`
 	Restoring      bool `json:"restoring,omitempty"`
@@ -180,6 +186,16 @@ func sameOverrides(a, b snapshot) bool {
 
 func (m manager) observeLocked(j *journal, raw []byte, live snapshot, owner string) (Status, []byte, error) {
 	s := Status{Available: true, Desktop: m.desktop}
+	base := live
+	if j != nil && j.Owner == owner {
+		base = j.Original
+	}
+	s.LiveBypass, s.HiddenBypass, s.ReversedBypass = readBypass(live)
+	inherited, hidden, reversed := readBypass(base)
+	if !reversed {
+		s.InheritedBypass = inherited
+	}
+	s.HiddenBypass = s.HiddenBypass || hidden
 	switch {
 	case j == nil:
 		s.Conflict = !m.canTakeOver(live)
@@ -187,12 +203,18 @@ func (m manager) observeLocked(j *journal, raw []byte, live snapshot, owner stri
 		s.Conflict = true
 	default:
 		s.Owned = true
-		for _, port := range []int{j.Port, j.Previous} {
-			if port > 0 && reflect.DeepEqual(live, m.target(j, port)) {
+		for i, port := range []int{j.Port, j.Previous} {
+			target := *j
+			if i == 1 && j.PreviousBypass != nil {
+				target.Bypass = strings.FieldsFunc(*j.PreviousBypass, func(r rune) bool { return r == ',' })
+			}
+			if port > 0 && reflect.DeepEqual(live, m.target(&target, port)) {
+				s.Bypass = strings.Join(target.Bypass, ",")
 				s.Applied, s.Port, s.RefreshPending = true, port, j.RefreshPending
 				// Once the new port has been observed the old port can only
 				// be an external edit. Retire it without writing the desktop.
-				if j.Previous != 0 && port == j.Port {
+				if j.Previous != 0 && i == 0 {
+					j.PreviousBypass = nil
 					j.Previous = 0
 					updated, err := saveJournal(filepath.Join(m.dir, m.database+".json"), j, raw)
 					return s, updated, err
@@ -207,6 +229,26 @@ func (m manager) observeLocked(j *journal, raw []byte, live snapshot, owner stri
 		s.Detail = "desktop proxy settings are managed elsewhere or have changed"
 	}
 	return s, raw, nil
+}
+
+// Reversed KDE exceptions name destinations to proxy. They are shown as such
+// in readback and excluded from the inherited bypass preview.
+func readBypass(s snapshot) (string, bool, bool) {
+	if host, ok := s["NoProxyFor"].Value.(string); ok {
+		flag, _ := s["ReversedException"].Value.(string)
+		reversed := slices.Contains([]string{"true", "yes", "on", "1"}, strings.ToLower(flag))
+		display, hidden := localproxy.DisplayBypass(host)
+		return display, hidden, reversed
+	}
+	var entries []string
+	items, _ := s["ignore-hosts"].Value.([]any)
+	for _, item := range items {
+		if host, ok := item.(string); ok {
+			entries = append(entries, host)
+		}
+	}
+	display, hidden := localproxy.DisplayBypass(entries...)
+	return display, hidden, false
 }
 
 // Set explicitly enables the proxy or releases ownership (port zero).
@@ -306,9 +348,14 @@ func (m manager) update(ctx context.Context, owner string, port int, bypass []st
 		return errChanged
 	}
 	if record == nil {
-		record = &journal{Owner: owner, Original: live, Bypass: slices.Clone(bypass)}
+		record = &journal{Owner: owner, Original: live}
 	}
-	if !status.Applied || status.Port != port || record.Restoring {
+	if !status.Applied || status.Port != port || status.Bypass != strings.Join(bypass, ",") || record.Restoring {
+		record.PreviousBypass = nil
+		if status.Applied {
+			record.PreviousBypass = &status.Bypass
+		}
+		record.Bypass = slices.Clone(bypass)
 		record.Previous, record.Port = status.Port, port
 		record.RefreshPending, record.Restoring = m.refresh != nil, false
 		raw, err = saveJournal(path, record, raw)
@@ -327,6 +374,7 @@ func (m manager) update(ctx context.Context, owner string, port int, bypass []st
 		return nil
 	}
 	record.Previous, record.Port, record.RefreshPending = 0, port, false
+	record.PreviousBypass = nil
 	_, err = saveJournal(path, record, raw)
 	return err
 }

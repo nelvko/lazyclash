@@ -17,16 +17,22 @@ func (m *Model) notificationContextHelp() string {
 }
 
 func (m *Model) portsContextHelp() string {
+	if strings.HasPrefix(m.ports.focus, "notification.close.") {
+		return m.tr("notification.hints.dismiss") + " · " + m.tr("notification.hints.controls")
+	}
 	if m.busy {
 		return m.tr("ports.busy_help")
 	}
 	if m.ports.access.bindMenu.open && m.ports.step == "edit" {
 		return m.tr("access.bindMenuKeys")
 	}
+	if m.ports.copyCredentialField(m.ports.focus) != "" {
+		return m.tr("navigation.hints.control", m.tr("access.copyAddress"))
+	}
 	if m.ports.step == "edit" && m.ports.textarea(m.ports.focus) != nil {
 		return m.tr("navigation.hints.control", m.tr("access.newLine"))
 	}
-	if m.ports.accessEditor() && m.ports.step == "edit" && (m.ports.field(m.ports.focus) != nil || m.ports.focus == "ports.review") && !slices.Contains(m.ports.controls, "ports.review") {
+	if (m.ports.accessEditor() || m.ports.kind == "terminal") && m.ports.step == "edit" && (m.ports.field(m.ports.focus) != nil || m.ports.focus == "ports.save") && !slices.Contains(m.ports.controls, "ports.save") {
 		return m.tr("navigation.hints.browse")
 	}
 	label := ""
@@ -55,12 +61,10 @@ func (m *Model) portsContextHelp() string {
 		label = m.tr("ports.startConflict.manual")
 	case "ports.start":
 		label = m.startPortLabel()
-	case "ports.mixed", "ports.review":
-		label = m.tr("ports.review")
+	case "ports.mixed", "ports.save":
+		label = m.tr("profile_settings.save")
 		if m.ports.startConflict != nil {
 			label = m.startPortLabel()
-		} else if m.ports.kind == "terminal" {
-			label = m.tr("network.terminalConfig.save")
 		}
 	case "ports.back":
 		label = m.tr("ports.back")
@@ -72,10 +76,12 @@ func (m *Model) portsContextHelp() string {
 		if m.ports.kind == "manual" || m.ports.kind == "activation" || m.ports.kind == "system" || m.ports.kind == "tun" && !m.canConfigureHostTUN() {
 			label = m.tr("profiles.close")
 		}
-	case "tun.policy", "ports.private":
+	case "tun.policy", "ports.private", controlEnabledID, allowLANID:
 		label = m.tr("network.tunConfig.toggle")
-	case "ports.copyHTTPControl", "ports.copyHTTPSControl", "ports.copyControlSecret":
-		label = m.tr(accessKey(m.ports.focus))
+	case "ports.copyHTTPControl", "ports.copyHTTPSControl":
+		label = m.tr("access.copyAddress")
+	case randomSecretID:
+		label = m.tr("access.generateSecret")
 	case "ports.rulesReset":
 		label = m.tr("access.rulesReset")
 	case bindAllID:
@@ -94,10 +100,7 @@ func (m *Model) portsContextHelp() string {
 	case "ports.apply":
 		label = m.tr(m.ports.applyLabel())
 	case "ports.retry":
-		label = m.tr("ports.review_retry")
-		if m.ports.step == "load-error" {
-			label = m.tr("ports.retry")
-		}
+		label = m.tr("ports.retry")
 	default:
 		if strings.HasPrefix(m.ports.focus, "ports.copyUser.") {
 			label = m.tr("access.copyAddress")
@@ -106,7 +109,7 @@ func (m *Model) portsContextHelp() string {
 			label = m.tr("access.authRemove")
 		}
 		if m.ports.field(m.ports.focus) != nil {
-			label = m.tr("ports.review")
+			label = m.tr("profile_settings.save")
 		}
 		if strings.HasSuffix(m.ports.focus, ".clear") {
 			label = m.tr("navigation.hints.clear")

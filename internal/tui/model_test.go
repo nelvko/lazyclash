@@ -74,6 +74,7 @@ type fakeBackend struct {
 	getProxyAuth        func(context.Context) (app.ProxyAuthSettings, error)
 	getTerminalAddress  func(context.Context, app.ProxyAuthSettings, string, int) (string, error)
 	getProxyAddress     func(context.Context, app.ProxyAuthSettings, string) (string, error)
+	getAuthEditor       func(context.Context, app.RuntimeSettings, string) (app.ProxyAuthSettings, map[string]string, error)
 	prepareProxyAuth    func(context.Context, app.ProxyAuthSettings, []app.ProxyAuthUser, string) (app.RuntimeSettingsPlan, error)
 	prepareSettings     func(context.Context, app.RuntimeSettings) (app.RuntimeSettingsPlan, error)
 	applySettings       func(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error)
@@ -109,9 +110,9 @@ func (f *fakeBackend) GetControllerAddress(ctx context.Context, saved app.Runtim
 	}
 	return f.getControlAddress(ctx, saved, https)
 }
-func (f *fakeBackend) GetControllerSecret(ctx context.Context, saved app.RuntimeSettings) (string, error) {
+func (f *fakeBackend) GetControllerSecret(ctx context.Context, saved app.RuntimeSettings, _ string) (string, error) {
 	if f.getControlSecret == nil {
-		return "", errors.New("unexpected controller secret read")
+		return "example-api-key", ctx.Err()
 	}
 	return f.getControlSecret(ctx, saved)
 }
@@ -120,6 +121,17 @@ func (f *fakeBackend) GetProxyAuth(ctx context.Context) (app.ProxyAuthSettings, 
 		return f.getProxyAuth(ctx)
 	}
 	return app.ProxyAuthSettings{}, ctx.Err()
+}
+func (f *fakeBackend) GetProxyAuthEditor(ctx context.Context, saved app.RuntimeSettings, generation string) (app.ProxyAuthSettings, map[string]string, error) {
+	if f.getAuthEditor != nil {
+		return f.getAuthEditor(ctx, saved, generation)
+	}
+	users, err := f.GetProxyAuth(ctx)
+	passwords := make(map[string]string)
+	for _, name := range users.Usernames {
+		passwords[name] = "fixture-password"
+	}
+	return users, passwords, err
 }
 func (f *fakeBackend) GetTerminalProxyAddress(ctx context.Context, original app.ProxyAuthSettings, username string, port int) (string, error) {
 	if f.getTerminalAddress != nil {
@@ -152,11 +164,25 @@ func (f *fakeBackend) PrepareRuntimeSettingsEdit(ctx context.Context, current, s
 	restart := active && (accessControllerAddress(current) != accessControllerAddress(settings) || settings.NewSecret != "")
 	return app.RuntimeSettingsPlan{Current: current, Proposed: settings, ControllerHost: host, Active: active, Changed: current != settings, RestartRequired: restart, AppliedProfile: f.snapshot.Applied}, ctx.Err()
 }
-func (f *fakeBackend) ApplyTerminalSettings(ctx context.Context, plan app.RuntimeSettingsPlan, original, next bool) (app.RuntimeSettingsResult, error) {
+func (f *fakeBackend) SaveSystemProxyBypass(_ context.Context, original, custom string) error {
+	preview := &f.snapshot.SystemProxy.Bypass
+	if preview.Custom != original {
+		return errors.New("changed bypass list")
+	}
+	preview.Custom = custom
+	return nil
+}
+
+func (f *fakeBackend) ApplyTerminalSettings(ctx context.Context, plan app.RuntimeSettingsPlan, original, next app.TerminalPreferences) (app.RuntimeSettingsResult, error) {
 	result, err := f.ApplyRuntimeSettings(ctx, plan)
-	if err == nil && original != next {
-		f.snapshot.TerminalDefault = next
-		result.Changed = true
+	if err == nil {
+		if original.DefaultEnabled != next.DefaultEnabled {
+			f.snapshot.TerminalDefault = next.DefaultEnabled
+		}
+		if original.Bypass != next.Bypass {
+			f.snapshot.TerminalBypass.Custom = next.Bypass
+		}
+		result.Changed = result.Changed || original != next
 	}
 	return result, err
 }

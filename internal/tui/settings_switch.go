@@ -43,8 +43,6 @@ func (o dashboardOptions) settingsSwitch(id string) (Switch, bool) {
 	case autostartToggleTarget:
 		control.On = s.Service.Enabled
 		control.Disabled = control.Disabled || runtimeStopIssue(s, o.Locale) != "" || !autostartStateKnown(s)
-	case "settings.allowLAN":
-		control.On = s.RuntimeSettings.AllowLAN
 	case "settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.unifiedDelay",
 		"settings.geoAutoUpdate", "settings.etagSupport", "settings.storeFakeIP":
 		setting := coreBool(s.CoreSettings, id)
@@ -69,8 +67,6 @@ func (m *Model) applySettingsSwitch(id string, on bool) tea.Cmd {
 		return m.begin(m.tr("model.updating_autostart"), m.tr("model.autostart_saved"), func(ctx context.Context) error {
 			return m.backend.SetAutostart(ctx, on)
 		}, notificationOperation{Key: id, Context: m.tr("settings.autostart")})
-	case "settings.allowLAN":
-		return m.setAccessLAN(on)
 	}
 	setting := coreBool(m.snapshot.CoreSettings, id)
 	value := "off"

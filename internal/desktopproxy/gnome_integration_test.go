@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +123,26 @@ print(json.dumps([r.lookup(uri, None)[0] for uri in uris]))
 	}
 	set(client.first, false)
 	checkGIO(client.first)
+	if err := m.update(ctx, "integration-test", client.first, []string{"localhost", "127.0.0.1", "::1", "bypass-edit.test"}, true); err != nil {
+		t.Fatal(err)
+	}
+	state, err := m.inspect(ctx, "integration-test")
+	if err != nil || !state.Applied || !slices.Contains(strings.Split(state.LiveBypass, ","), "bypass-edit.test") {
+		t.Fatalf("custom bypass missing from desktop readback: %+v, %v", state, err)
+	}
+	checkCustom := func(wantDirect bool) {
+		t.Helper()
+		if os.Getenv("LAZYCLASH_TEST_GIO_STAYS_DIRECT") == "1" {
+			return
+		}
+		out, err := exec.CommandContext(ctx, "/usr/bin/python3", "-I", "-c", "from gi.repository import Gio; print(Gio.ProxyResolver.get_default().lookup('http://bypass-edit.test', None)[0])").Output()
+		if err != nil || (strings.TrimSpace(string(out)) == "direct://") != wantDirect {
+			t.Fatalf("custom GIO resolution %q, %v", out, err)
+		}
+	}
+	checkCustom(true)
+	set(client.first, true)
+	checkCustom(false)
 	set(client.second, true)
 	checkGIO(client.second)
 	set(0, false)

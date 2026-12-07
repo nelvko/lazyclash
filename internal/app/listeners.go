@@ -53,7 +53,7 @@ func (a *App) checkControlSocketLength() error {
 }
 
 func (a *App) checkListenerFiles(ctx context.Context, next RuntimeSettings) error {
-	if next.HTTPSAddress != "" {
+	if !next.ExternalControlPaused && next.HTTPSAddress != "" {
 		cert, err := a.readControllerPEM(next.CertificatePath)
 		if err != nil {
 			return err

@@ -15,13 +15,18 @@ import (
 // ListenerOptions contains only non-secret, instance-owned settings. AllowedOrigins
 // stores one origin per line so the settings can be compared as a single value.
 type ListenerOptions struct {
-	CoreOS              string `json:"-" yaml:"-"` // Observed from the installed core.
-	HTTPPort            int    `json:"http_port,omitempty"`
-	SOCKSPort           int    `json:"socks_port,omitempty"`
-	RedirPort           int    `json:"redir_port,omitempty"`
-	TProxyPort          int    `json:"tproxy_port,omitempty"`
-	AllowLAN            bool   `json:"allow_lan,omitempty"`
-	BindAddress         string `json:"bind_address,omitempty"` // Empty selects Mihomo's "*" default.
+	CoreOS      string `json:"-" yaml:"-"` // Observed from the installed core.
+	HTTPPort    int    `json:"http_port,omitempty"`
+	SOCKSPort   int    `json:"socks_port,omitempty"`
+	RedirPort   int    `json:"redir_port,omitempty"`
+	TProxyPort  int    `json:"tproxy_port,omitempty"`
+	AllowLAN    bool   `json:"allow_lan,omitempty"`
+	BindAddress string `json:"bind_address,omitempty"` // Empty selects Mihomo's "*" default.
+	ControllerOptions
+}
+
+// ControllerOptions configures the optional external control listeners.
+type ControllerOptions struct {
 	HTTPSAddress        string `json:"https_address,omitempty"`
 	CertificatePath     string `json:"certificate_path,omitempty"`
 	PrivateKeyPath      string `json:"private_key_path,omitempty"`

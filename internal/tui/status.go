@@ -121,6 +121,11 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	}
 	view := m.observeProxyDirectory(&snapshot)
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
+	if m.coreNumber.id != "" {
+		if _, _, editable := coreNumberSetting(m.coreNumber.id, snapshot.CoreSettings); !editable || !snapshot.Installed {
+			m.coreNumber = coreNumberEditor{}
+		}
+	}
 	if view != nil {
 		if m.pageViews == nil {
 			m.pageViews = make(map[string]pageViewState)

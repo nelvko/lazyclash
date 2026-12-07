@@ -128,6 +128,7 @@
   "diagnostic.runtime.connectionGone": "connection is no longer active; refresh the list",
   "diagnostic.runtime.mode": "proxy mode must be rule, global or direct",
   "diagnostic.runtime.modeChanging": "service is changing state; wait before changing the proxy mode",
+  "diagnostic.runtime.reapplyModeStopped": "start the managed service before reapplying its saved mode",
   "diagnostic.runtime.modeServiceChanged": "service changed while validating the proxy mode; retry the operation",
   "diagnostic.runtime.tunUnavailable": "TUN requires root's system service; an ordinary user service supports HTTP/SOCKS proxying only",
   "diagnostic.runtime.tunConfig": "managed configuration unexpectedly enables TUN; inspect it before restarting the service",

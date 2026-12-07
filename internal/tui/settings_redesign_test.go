@@ -170,8 +170,8 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			width := size.cardWidth
 			o := dashboardOptions{Locale: i18n.New(language), Height: size.terminalHeight, Snapshot: settingsTestSnapshot()}
 			want := [][]string{
-				{"runtime-settings", "settings.allowLAN", "settings.bindAddress", "settings.accessRules", "settings.proxyAuth", "settings.externalControl"},
-				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.unifiedDelay", "settings.routingMode", "settings.logLevel", "settings.findProcessMode"},
+				{"runtime-settings", "settings.allowLAN", "settings.accessRules", "settings.proxyAuth", "settings.copyProxyAddress", "settings.externalControl"},
+				{"settings.ipv6", "settings.tcpConcurrent", "settings.tcpKeepAlive", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.unifiedDelay", "settings.logLevel", "settings.findProcessMode"},
 				{"settings.geoAutoUpdate", "settings.geodataLoader", geoMaintenanceID, "settings.etagSupport", "settings.storeFakeIP"},
 			}
 			height := 0
@@ -198,7 +198,7 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 				assertCanvas(t, strings.Join(card.lines, "\n"), width, height)
 				assertRegions(t, card.targets, width, height)
 				if tab == int(accessTab) {
-					for _, action := range []string{"runtime-settings", "settings.bindAddress", "settings.accessRules", "settings.proxyAuth", "settings.externalControl"} {
+					for _, action := range []string{"runtime-settings", "settings.allowLAN", "settings.accessRules", "settings.proxyAuth", "settings.externalControl"} {
 						target := findTarget(t, Model{targets: card.targets}, action)
 						if target.X != 0 || target.W != width {
 							t.Fatalf("%s only clickable at %+v", action, target)
@@ -208,8 +208,8 @@ func TestCoreSettingsTabsHaveEqualHeightAndExposeOnlyTheirControls(t *testing.T)
 			}
 			o.settingsTab = networkTab
 			o.Snapshot.CoreSettings.DisableKeepAlive = "on"
-			if hits := settingsMihomo(o, width).targets; !hasAction(hits, "settings.keepAliveInterval") || !hasAction(hits, "settings.keepAliveIdle") {
-				t.Fatal("disabled keepalive prevents restoring its individual preferences")
+			if hits := settingsMihomo(o, width).targets; hasAction(hits, "settings.keepAliveInterval") || hasAction(hits, "settings.keepAliveIdle") {
+				t.Fatal("disabled keepalive exposed editable timers")
 			}
 			o.settingsTab = resourcesTab
 			o.Snapshot.CoreSettings.GeoAutoUpdate = "on"
@@ -769,7 +769,7 @@ func TestSettingsPointerMotionPreservesAppearanceAndFocus(t *testing.T) {
 		hit := findTarget(t, m, id)
 		checkMotion(id, hit.X+hit.W/2, hit.Y)
 	}
-	switchHit := findTarget(t, m, "settings.allowLAN")
+	switchHit := findTarget(t, m, "key-hints.toggle")
 	checkMotion("space beside switch", switchHit.X-2, switchHit.Y)
 	m, _ = update(m, tea.MouseClickMsg{X: switchHit.X - 2, Y: switchHit.Y, Button: tea.MouseLeft})
 	if m.focus != "settings.language" || m.busy || m.ports.open {
@@ -803,34 +803,56 @@ func TestAccessSettingsKeepLongIPv6AddressVisibleWithAndWithoutAccounts(t *testi
 			if strings.Count(joined, host) != 2 || !strings.Contains(joined, runtime.ProxyAddress(userInfo)) {
 				t.Fatalf("address truncated at %d columns with %d accounts: %s", width, accounts, joined)
 			}
-			if hasAction(b.targets, "settings.copyProxyAddress") != (accounts > 0) {
-				t.Fatal("copy control did not match saved accounts")
+			if !hasAction(b.targets, "settings.copyProxyAddress") {
+				t.Fatal("displayed address has no copy control")
 			}
 		}
 	}
 }
 
-func TestSettingsRoutingModeUsesOnlyConcreteModes(t *testing.T) {
-	b := &fakeBackend{snapshot: settingsTestSnapshot()}
-	b.snapshot.Mode = app.ModeStatus{Desired: "global"}
-	b.mode = func(_ context.Context, mode string) error {
-		if mode != "direct" {
-			t.Fatalf("selected %q", mode)
-		}
-		b.snapshot.Mode = app.ModeStatus{Desired: "direct"}
-		return nil
-	}
-	m := ready(b)
-	directionCleanup(t, &m)
-	m.page, m.focus, m.settingsTab, m.width, m.height = "settings", "settings.routingMode", networkTab, 160, 45
-	m.layout()
-	m, _ = update(m, special(tea.KeyEnter))
-	if len(m.menu.items) != 3 {
-		t.Fatalf("unexpected routing mode choices: %v", m.menu.items)
-	}
-	m, cmd := chooseProfileMenuItem(t, m, "direct")
-	m = finishProfileJob(t, m, cmd)
-	if got := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.Contains(got, m.tr("dashboard.mode.direct")) {
-		t.Fatalf("saved mode = %q", got)
+func TestSettingsProxyAddressCopyFollowsFinalLine(t *testing.T) {
+	const local = "http://127.0.0.1:7897"
+	const ipv6Host = "[2001:db8:1234:5678:90ab:cdef:1234:5678]"
+	const ipv6 = "http://" + ipv6Host + ":7897"
+	const authenticatedIPv6 = "http://<用户名>:<密码>@" + ipv6Host + ":7897"
+	o := dashboardOptions{Locale: i18n.New(i18n.Chinese)}
+	for _, tc := range []struct {
+		name, address string
+		width, copyY  int
+		suffix        string
+	}{
+		{"beside label", local, 40, 0, local + "  复制"},
+		{"below label", local, 32, 1, local + "  复制"},
+		{"wrapped address", ipv6, 32, 2, "cdef:1234:5678]:7897  复制"},
+		{"authenticated IPv6 wraps before port", authenticatedIPv6, 32, 3, ":7897  复制"},
+		{"five-digit port and host fit with copy", "socks5://127.0.0.1:65535", 21, 2, "127.0.0.1:65535  复制"},
+		{"authenticated loopback", "http://<用户名>:<密码>@127.0.0.1:17897", 28, 2, "127.0.0.1:17897  复制"},
+		{"port fits without copy", local, 10, 4, "复制"},
+		{"exact fit", ipv6, 29, 2, "ab:cdef:1234:5678]:7897  复制"},
+		{"one cell short", local, 26, 2, "复制"},
+		{"wrapped one cell short", strings.TrimSuffix(ipv6, "7897") + "17897", 29, 3, "复制"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := settingsRow{label: "代理地址", value: tc.address, control: settingsAddress, rightAlign: true,
+				actions: []overviewControlButton{{id: "settings.copyProxyAddress", label: "复制", enabled: true}}}
+			b := renderSettingsRow(o, row, tc.width, 8, panel)
+			hit := findTarget(t, Model{targets: b.targets}, "settings.copyProxyAddress")
+			labelWidth := ansi.StringWidth("复制")
+			if hit.Y != tc.copyY || hit.X != tc.width-labelWidth || hit.W != labelWidth {
+				t.Fatalf("copy hit region at %+v, want last %d cells of line %d", hit, labelWidth, tc.copyY)
+			}
+			line := ansi.Strip(b.lines[hit.Y])
+			if !strings.HasSuffix(line, tc.suffix) || ansi.StringWidth(line) != tc.width {
+				t.Fatalf("copy line %q, want right-aligned suffix %q", line, tc.suffix)
+			}
+			var rendered string
+			for _, line := range b.lines {
+				rendered += strings.TrimSpace(ansi.Strip(line))
+			}
+			address := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(rendered, row.label), "复制"))
+			if address != tc.address {
+				t.Fatalf("displayed address %q, want %q", address, tc.address)
+			}
+		})
 	}
 }

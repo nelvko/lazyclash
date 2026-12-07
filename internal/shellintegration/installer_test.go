@@ -619,8 +619,7 @@ func TestUninstallWaitsForForeignPendingSourceThenRetries(t *testing.T) {
 	m.caller = func() (Identity, error) { return owner, nil }
 	m.attachCaller = func(string, int) (Identity, error) { return owner, nil }
 	m.alive = func(Identity) bool { return true }
-	t.Setenv(SessionVariable, "")
-	t.Setenv(LoadedVariable, "")
+	clearSessionMarker(t)
 	if err := m.Install("bash"); err != nil {
 		t.Fatal(err)
 	}

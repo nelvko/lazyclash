@@ -37,6 +37,9 @@ func TestSettingsPTYFixture(t *testing.T) {
 			Capabilities: app.Capabilities{Backend: service.SystemdBackend, Autostart: app.Capability{Supported: true}, Scope: "user", Runtime: app.Capability{Supported: true}},
 		}},
 	}
+	b.getControlSecret = func(ctx context.Context, _ app.RuntimeSettings) (string, error) {
+		return "example-api-key", ctx.Err()
+	}
 	language := os.Getenv("LAZYCLASH_SETTINGS_PTY_LANGUAGE")
 	if language == "" {
 		language = "en"
@@ -210,6 +213,18 @@ func (b *settingsPTYBackend) GetProxyAuth(ctx context.Context) (app.ProxyAuthSet
 		saved.Usernames = append(saved.Usernames, user.Username)
 	}
 	return saved, ctx.Err()
+}
+
+func (b *settingsPTYBackend) GetProxyAuthEditor(ctx context.Context, _ app.RuntimeSettings, _ string) (app.ProxyAuthSettings, map[string]string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	saved := app.ProxyAuthSettings{SkipAuthPrefixes: b.runtimeSettings.SkipAuthPrefixes}
+	passwords := make(map[string]string)
+	for _, user := range b.authUsers {
+		saved.Usernames = append(saved.Usernames, user.Username)
+		passwords[user.Username] = user.Password
+	}
+	return saved, passwords, ctx.Err()
 }
 
 func (b *settingsPTYBackend) GetProxyAddress(ctx context.Context, original app.ProxyAuthSettings, username string) (string, error) {

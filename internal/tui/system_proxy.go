@@ -15,6 +15,10 @@ func (o dashboardOptions) hasSystemNetworkSetting() bool {
 	return o.Snapshot.Capabilities.SystemProxy.Supported && (o.Snapshot.Installed || o.Snapshot.SystemProxy.CanDisable)
 }
 
+func (o dashboardOptions) canOpenSystemSettings() bool {
+	return o.Snapshot.Installed || o.hasSystemNetworkSetting()
+}
+
 func (o dashboardOptions) systemProxySwitch() Switch {
 	control := o.networkSwitch()
 	s := o.Snapshot.SystemProxy
@@ -63,10 +67,30 @@ func (o dashboardOptions) systemProxyDetailAction() string {
 func (m *Model) systemProxyDocument(d *wizardDocument) []wizardButton {
 	buttons := []wizardButton{{"ports.cancel", m.tr("profiles.close")}}
 	o := m.navigationOptions()
-	if !o.hasSystemNetworkSetting() || o.StateUnavailable {
+	if !o.canOpenSystemSettings() || o.StateUnavailable {
 		d.line(m.tr("dashboard.status.unavailable"))
 		return buttons
 	}
+	if o.hasSystemNetworkSetting() {
+		m.systemProxyReadback(d)
+	} else {
+		d.line(m.tr("bypass.offline"))
+	}
+	d.space()
+	m.bypassFields(d)
+	if m.ports.bypassChanged() {
+		_, err := m.ports.bypassValue()
+		d.disabled = func(id string) bool { return id == "ports.save" && err != nil }
+		return []wizardButton{{"ports.cancel", m.tr("ports.cancel")}, {"ports.save", m.tr("profile_settings.save")}}
+	}
+	if action := o.systemProxyDetailAction(); action != "" {
+		buttons = append(buttons, wizardButton{action, m.tr(action)})
+	}
+	return buttons
+}
+
+func (m *Model) systemProxyReadback(d *wizardDocument) {
+	o := m.navigationOptions()
 	s := o.Snapshot.SystemProxy
 	d.pair(m.tr("system.desktop"), clean(s.Desktop))
 	state := m.tr("dashboard.status.unknown")
@@ -86,14 +110,9 @@ func (m *Model) systemProxyDocument(d *wizardDocument) []wizardButton {
 	if s.Desktop == "KDE Plasma" {
 		d.line(m.tr("system.plasmaReload"))
 	}
-	action := o.systemProxyDetailAction()
-	if action == "system.release" {
+	if o.systemProxyDetailAction() == "system.release" {
 		d.line(m.tr("system.keepExternal"))
 	}
-	if action != "" {
-		buttons = append(buttons, wizardButton{action, m.tr(action)})
-	}
-	return buttons
 }
 
 func (m *Model) systemProxyAction(enabled bool) tea.Cmd {

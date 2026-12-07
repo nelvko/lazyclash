@@ -13,6 +13,8 @@ import (
 	"github.com/charmbracelet/colorprofile"
 )
 
+const notificationSuccessDuration = 3 * time.Second
+
 type notificationExpiredMsg struct{ id, generation uint64 }
 
 // Keys identify an operation and resource, never its result text. Hash resources
@@ -157,7 +159,7 @@ func (m *Model) syncNotification() {
 	}
 	switch kind {
 	case "done":
-		item.remaining = 3 * time.Second
+		item.remaining = notificationSuccessDuration
 	case "info":
 		item.remaining = 4 * time.Second
 	}
@@ -226,7 +228,7 @@ func (m *Model) syncNotificationTimers(now time.Time) tea.Cmd {
 		if item.remaining <= 0 {
 			continue
 		}
-		running := !obscured && (item.Silent || visible[item.ID])
+		running := visible[item.ID] || item.Silent && !obscured
 		if !running && !item.started.IsZero() {
 			item.remaining = max(time.Nanosecond, item.remaining-now.Sub(item.started))
 			item.started = time.Time{}
@@ -391,7 +393,9 @@ func (m *Model) heldNotification() *notificationOverlay {
 	}
 	for i := range n.overlays {
 		card := &n.overlays[i]
-		if slices.ContainsFunc(card.Targets, func(target hitRegion) bool { return target.ID == m.focus }) {
+		if slices.ContainsFunc(card.Targets, func(target hitRegion) bool {
+			return target.ID == m.focus || m.ports.open && target.ID == m.ports.focus
+		}) {
 			return card
 		}
 	}

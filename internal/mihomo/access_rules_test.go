@@ -26,3 +26,23 @@ func TestAllowsAllSources(t *testing.T) {
 		})
 	}
 }
+
+func TestDeniesAllSources(t *testing.T) {
+	for _, tc := range []struct {
+		allow, deny string
+		blocked     bool
+	}{
+		{"", "", true},
+		{DefaultLANAllowedIPs, "0.0.0.0/0", false},
+		{DefaultLANAllowedIPs, "0.0.0.0/1\n128.0.0.0/1\n::/0", true},
+		{"192.0.2.0/24", "192.0.2.128/25\n192.0.2.0/25", true},
+		{"192.0.2.0/24\n::1/128", "192.0.2.0/24", false},
+		{"192.0.2.7/32\n2001:db8::1/128", "192.0.2.0/24\n2001:db8::/48", true},
+		{"192.0.2.0/24", "192.0.2.0/25", false},
+	} {
+		rules := AccessRules{LANAllowedIPs: tc.allow, LANDisallowedIPs: tc.deny}
+		if got := rules.DeniesAllSources(); got != tc.blocked {
+			t.Errorf("allow %q deny %q: blocked=%t, want %t", tc.allow, tc.deny, got, tc.blocked)
+		}
+	}
+}

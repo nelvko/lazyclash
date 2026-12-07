@@ -31,6 +31,7 @@
   "model.invalid_mode": "Proxy mode must be rule, global or direct",
   "model.applying_mode": "Applying routing mode…",
   "model.mode_saved": "Routing mode saved",
+  "model.mode_reapplied": "Saved routing mode reapplied",
   "model.automatic_group": "This group selects nodes automatically",
   "model.switching_node": "Switching selected node…",
   "model.node_selected": "Node selected",

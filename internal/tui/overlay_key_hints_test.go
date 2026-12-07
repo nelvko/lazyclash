@@ -101,9 +101,9 @@ func TestPortsHintsDistinguishCancelReviewAndApply(t *testing.T) {
 	}
 	m.ports.mixed.SetValue("8888")
 	m.layout()
-	for _, id := range []string{"ports.mixed", "ports.http", "ports.review", "ports.cancel"} {
+	for _, id := range []string{"ports.mixed", "ports.http", "ports.save", "ports.cancel"} {
 		m.ports.focus = id
-		label := m.tr("ports.review")
+		label := m.tr("profile_settings.save")
 		if id == "ports.cancel" {
 			label = m.tr("ports.cancel")
 		}
@@ -135,7 +135,8 @@ func TestDialogHintsUseOneScreenRowAndRespectVisibility(t *testing.T) {
 			case "terminal":
 				load := m.openNetworkConfig("terminal")
 				m, _ = update(m, actionCmd(t, load)())
-				button, hint = "ports.cancel", "Enter "+m.tr("network.terminalConfig.save")
+				m.ports.mixed.SetValue("8888")
+				button, hint = "ports.cancel", "Enter "+m.tr("profile_settings.save")
 			case "wizard":
 				m.openNetwork()
 				button, hint = "back", "Esc"

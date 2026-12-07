@@ -1,6 +1,8 @@
 package shellintegration
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strconv"
 	"strings"
@@ -60,8 +62,17 @@ func requestBytes(r Request) []byte {
 func parseACK(data []byte) (Acknowledgment, error) {
 	var result Acknowledgment
 	f := strings.Fields(string(data))
-	if len(f) != 6 || f[0] != "1" {
+	if (len(f) != 6 && len(f) != 7) || f[0] != "1" {
 		return result, fmt.Errorf("invalid terminal proxy acknowledgment")
+	}
+	if len(f) == 7 {
+		result.CredentialHook = true
+		if f[6] != "-" && !validAuthHash(f[6]) {
+			return result, fmt.Errorf("invalid acknowledgment credential fingerprint")
+		}
+		if f[6] != "-" {
+			result.AuthHash = f[6]
+		}
 	}
 	var err error
 	result.Revision, err = strconv.ParseUint(f[1], 10, 64)
@@ -88,8 +99,10 @@ func parseACK(data []byte) (Acknowledgment, error) {
 }
 
 func parseEndpoint(data []byte) (Endpoint, error) {
-	f := strings.Fields(string(data))
-	if len(f) != 4 || f[0] != "1" {
+	record, bypass, _ := strings.Cut(strings.TrimSuffix(string(data), "\n"), "\nbypass ")
+	header, source, _ := strings.Cut(record, "\n")
+	f := strings.Fields(header)
+	if (len(f) != 4 && len(f) != 5) || f[0] != "1" {
 		return Endpoint{}, fmt.Errorf("invalid terminal proxy endpoint")
 	}
 	if _, err := strconv.ParseUint(f[1], 10, 64); err != nil {
@@ -99,6 +112,33 @@ func parseEndpoint(data []byte) (Endpoint, error) {
 	if err != nil {
 		return Endpoint{}, err
 	}
-	endpoint := Endpoint{Host: f[2], Port: port}
+	endpoint := Endpoint{Host: f[2], Port: port, Bypass: bypass}
+	if len(f) == 5 {
+		endpoint.AuthHash = f[4]
+	}
+	if source != "" {
+		endpoint.AuthConfig, err = strconv.Unquote(source)
+		if err != nil {
+			return Endpoint{}, fmt.Errorf("invalid terminal proxy credential source")
+		}
+	}
 	return endpoint, validEndpoint(endpoint, false)
+}
+
+func validAuthHash(hash string) bool {
+	if len(hash) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(hash)
+	return err == nil
+}
+
+// A child can reject an inherited marker by PID before consulting session files.
+func parseSessionMarker(marker string) (int, string, error) {
+	process, id, _ := strings.Cut(marker, ":")
+	pid, err := strconv.Atoi(process)
+	if err != nil || pid <= 0 || strconv.Itoa(pid) != process || !validID(id) {
+		return 0, "", fmt.Errorf("invalid loaded Shell Integration marker; preserving the current environment")
+	}
+	return pid, id, nil
 }

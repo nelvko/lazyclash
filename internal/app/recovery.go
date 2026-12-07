@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/store"
-
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/localproxy"
+	"github.com/nelvko/lazyclash/internal/store"
 )
 
 type installJournal struct {
@@ -25,6 +25,7 @@ type reloadProcess struct {
 }
 type pending struct {
 	PreviousTerminalDefault *bool          `json:"previous_terminal_default,omitempty"`
+	PreviousTerminalBypass  *string        `json:"previous_terminal_bypass,omitempty"`
 	Geo                     *geoTransition `json:"geo,omitempty"`
 	Reloading               *reloadProcess `json:"reloading,omitempty"`
 	ModePatch               bool           `json:"mode_patch,omitempty"`
@@ -106,8 +107,13 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 	if p.HotReload && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
 	}
-	if p.PreviousTerminalDefault != nil && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
+	if (p.PreviousTerminalDefault != nil || p.PreviousTerminalBypass != nil) && (p.TUNChange != nil || p.OldGuard == "" || p.NewGuard == "") {
 		return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
+	}
+	if p.PreviousTerminalBypass != nil {
+		if value, err := localproxy.NormalizeBypass(localproxy.TerminalBypass, *p.PreviousTerminalBypass); err != nil || value != *p.PreviousTerminalBypass {
+			return diagnostic.New("diagnostic.recovery.invalidJournal", "invalid recovery journal; manual inspection required")
+		}
 	}
 	if p.TUNChange != nil && (p.OldGuard == "" || p.NewGuard == "") {
 		return errors.New("TUN recovery requires guarded generations")
@@ -218,10 +224,8 @@ func (a *App) recoverGenerations(ctx context.Context) error {
 			return diagnostic.New("diagnostic.recovery.serviceFailed", "configuration restored but service recovery failed: %w", readyErr)
 		}
 	}
-	if p.PreviousTerminalDefault != nil {
-		if err := a.saveTerminalDefaultLocked(ctx, *p.PreviousTerminalDefault); err != nil {
-			return err
-		}
+	if err := a.saveTerminalPreferencesLocked(ctx, p.PreviousTerminalDefault, p.PreviousTerminalBypass); err != nil {
+		return err
 	}
 	if p.Geo != nil {
 		return a.finishGeoJournal(p, raw)
