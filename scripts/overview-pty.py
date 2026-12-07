@@ -703,7 +703,7 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
         terminal.settle()
         assert words["dashboard.website.testSite"] % "GitHub" in terminal.screen.text().splitlines()[-1]
         assert words["tooltip.dismiss"] not in terminal.screen.text().splitlines()[-1]
-    hover_website_lightning(preview, terminal, "GitHub", profile, focused=True)
+    hover_website_lightning(preview, terminal, "GitHub", profile, words, focused=True)
     preview.capture(terminal, output, "website-lightning-hover-160x45", args)
     terminal.key(b"\r")
     wait_website_status(terminal, "GitHub", "173")
@@ -842,7 +842,15 @@ def hover_website_result(preview, terminal, name, status, profile, focused):
         assert all(style[1] == gutter_style[1] for style in before), (name, status, before, gutter_style)
 
 
-def hover_website_lightning(preview, terminal, name, profile, *, focused=False, dialog_title=None):
+def hover_website_lightning(preview, terminal, name, profile, words, *, focused=False, dialog_title=None):
+    # Clear hover help left by the preceding gesture. A keyboard tooltip
+    # stays open when the mouse moves and has its own Escape action.
+    mouse_event(terminal, 35, (0, 0), "M")
+    terminal.settle()
+    dismiss = words["tooltip.dismiss"]
+    if dismiss in terminal.screen.text().splitlines()[-1]:
+        terminal.key(b"\x1b")
+        terminal.wait_absent(dismiss)
     x, y = website_status_point(terminal, name, WEBSITE_TEST_ICON, dialog_title)
     left, _, _, _ = website_site_bounds(terminal, name, dialog_title)
     screen = terminal.screen
@@ -938,10 +946,10 @@ def exercise_website_diagonal(preview, terminal, output, names, words, profile, 
     assert website_order(terminal, names) == names
     hover_website_grip(preview, terminal, "YouTube")
     preview.capture(terminal, output, "youtube-hover-160x45", args)
-    hover_website_lightning(preview, terminal, "YouTube", profile)
+    hover_website_lightning(preview, terminal, "YouTube", profile, words)
     click_point(terminal, text_point(terminal, "YouTube"))
     hover_website_grip(preview, terminal, "YouTube")
-    hover_website_lightning(preview, terminal, "YouTube", profile, focused=True)
+    hover_website_lightning(preview, terminal, "YouTube", profile, words, focused=True)
     preview.capture(terminal, output, "youtube-result-160x45", args)
     for source_index, target_index, direction in ((2, 4, "↙"), (0, 4, "↘"), (4, 2, "↗"), (4, 0, "↖"),
                                                   (4, 1, "↑"), (1, 4, "↓"), (0, 2, "→"), (2, 0, "←")):
@@ -1077,7 +1085,7 @@ def exercise_website_list(preview, terminal, output, words, report, profile, arg
     assert focused(terminal, words["dashboard.website.back"]), terminal.screen.text()
     terminal.key(b"\x1b[H")
     terminal.settle()
-    hover_website_lightning(preview, terminal, "GitHub", profile, focused=True, dialog_title=title)
+    hover_website_lightning(preview, terminal, "GitHub", profile, words, focused=True, dialog_title=title)
     preview.capture(terminal, output, "website-list-lightning-hover-160x45", args)
     click_point(terminal, website_status_point(terminal, "Google", WEBSITE_TEST_ICON, title))
     wait_website_status(terminal, "Google", "212", title)
