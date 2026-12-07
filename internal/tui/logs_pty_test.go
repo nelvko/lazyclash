@@ -39,7 +39,7 @@ func TestLogsPTYFixture(t *testing.T) {
 	if language == "" {
 		language = "en"
 	}
-	if err := Run(context.Background(), b, language); err != nil {
+	if err := Run(context.Background(), b, b, language); err != nil {
 		t.Fatal(err)
 	}
 	b.streamTasks.Wait()

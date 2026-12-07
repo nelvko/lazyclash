@@ -33,14 +33,16 @@ func TestOverviewPTYFixture(t *testing.T) {
 		scenario = "running"
 	}
 	b := newOverviewPTYBackend(scenario)
+	var websites websiteStore = b.fakeBackend
 	if scenario == "manage-websites" || scenario == "website-list" {
-		b.websitePrefs = &app.App{Home: filepath.Join(filepath.Dir(report), "settings")}
+		b.websiteHome = filepath.Join(filepath.Dir(report), "settings")
+		websites = preferences.WebsiteList{Home: b.websiteHome}
 	}
 	language := os.Getenv("LAZYCLASH_OVERVIEW_PTY_LANGUAGE")
 	if language == "" {
 		language = "en"
 	}
-	if err := Run(context.Background(), b, language); err != nil {
+	if err := Run(context.Background(), b, websites, language); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(map[string]int64{
@@ -70,7 +72,7 @@ type overviewPTYBackend struct {
 	ipLookups                                       atomic.Int64
 	websiteGitHub, websiteGoogle, websiteCloudflare atomic.Int64
 	websiteCustom                                   atomic.Int64
-	websitePrefs                                    *app.App
+	websiteHome                                     string
 	confirmedMode                                   atomic.Value // string, set by the IP route scenario
 }
 
@@ -209,38 +211,14 @@ func (b *overviewPTYBackend) LookupIPInfo(ctx context.Context) (netprobe.IPInfo,
 }
 
 func (b *overviewPTYBackend) ReadPreferences(ctx context.Context) (preferences.Values, error) {
-	if b.websitePrefs != nil {
-		return b.websitePrefs.ReadPreferences(ctx)
+	if b.websiteHome == "" {
+		return b.fakeBackend.ReadPreferences(ctx)
 	}
-	return b.fakeBackend.ReadPreferences(ctx)
-}
-
-func (b *overviewPTYBackend) AddWebsite(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
-	if b.websitePrefs == nil {
-		return nil, errors.New("website editing is unavailable in this fixture")
+	if err := ctx.Err(); err != nil {
+		return preferences.Values{}, err
 	}
-	return b.websitePrefs.AddWebsite(ctx, site)
-}
-
-func (b *overviewPTYBackend) UpdateWebsite(ctx context.Context, original, replacement preferences.Website) ([]preferences.Website, error) {
-	if b.websitePrefs == nil {
-		return nil, errors.New("website editing is unavailable in this fixture")
-	}
-	return b.websitePrefs.UpdateWebsite(ctx, original, replacement)
-}
-
-func (b *overviewPTYBackend) RelocateWebsite(ctx context.Context, site, neighbor preferences.Website, after bool) ([]preferences.Website, error) {
-	if b.websitePrefs == nil {
-		return nil, errors.New("website editing is unavailable in this fixture")
-	}
-	return b.websitePrefs.RelocateWebsite(ctx, site, neighbor, after)
-}
-
-func (b *overviewPTYBackend) RemoveWebsite(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
-	if b.websitePrefs == nil {
-		return nil, errors.New("website editing is unavailable in this fixture")
-	}
-	return b.websitePrefs.RemoveWebsite(ctx, site)
+	values, _, err := preferences.Read(b.websiteHome)
+	return values, err
 }
 
 func (b *overviewPTYBackend) TestWebsite(ctx context.Context, site preferences.Website) (netprobe.WebsiteResult, error) {

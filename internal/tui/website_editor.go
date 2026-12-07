@@ -149,15 +149,15 @@ func (m *Model) websiteEditorAction(id string) tea.Cmd {
 			return m.focusWebsiteEditor("websiteEditor.address")
 		}
 		ctx := m.newJob("website-editor")
-		backend, request := m.backend, m.id
+		list, request := m.websites, m.id
 		e.err, e.canceled = "", false
 		return func() tea.Msg {
 			var sites []preferences.Website
 			var err error
 			if original.URL != "" {
-				sites, err = backend.UpdateWebsite(ctx, original, site)
+				sites, err = list.Update(ctx, original, site)
 			} else {
-				sites, err = backend.AddWebsite(ctx, site)
+				sites, err = list.Add(ctx, site)
 			}
 			return websiteListSavedMsg{id: request, sites: sites, err: err}
 		}

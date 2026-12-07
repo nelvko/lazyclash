@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui"
 	"github.com/spf13/cobra"
 )
@@ -40,7 +41,8 @@ func newCommand(home, name string, args []string) *cobra.Command {
 		if err := initialize(cmd, args); err != nil {
 			return err
 		}
-		runErr := tui.Run(cmd.Context(), backend, language)
+		websites := preferences.WebsiteList{Home: backend.Home}
+		runErr := tui.Run(cmd.Context(), backend, websites, language)
 		printShellActivationNotice(cmd)
 		return runErr
 	}

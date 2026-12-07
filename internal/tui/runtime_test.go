@@ -19,7 +19,7 @@ func runtimeModel(t *testing.T, b *fakeBackend) Model {
 	t.Helper()
 	b.snapshot.Installed, b.snapshot.ConfigReady = true, true
 	b.snapshot.Service = service.Status{Active: true, State: "active"}
-	m := New(t.Context(), b, "en")
+	m := newTestModel(t.Context(), b, "en")
 	m.snapshot, m.snapshotReady = b.snapshot, true
 	m.busy, m.job = false, ""
 	m.message, m.messageTransient = "State refreshed", true

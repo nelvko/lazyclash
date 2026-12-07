@@ -26,7 +26,7 @@ func TestTrafficPTYFixture(t *testing.T) {
 	b := &trafficPTYBackend{overviewPTYBackend: newOverviewPTYBackend("running"), report: report,
 		scenario: os.Getenv("LAZYCLASH_TRAFFIC_PTY_SCENARIO")}
 	b.pid.Store(4242)
-	if err := Run(context.Background(), b, language); err != nil {
+	if err := Run(context.Background(), b, b, language); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.writeReport(report, "finished"); err != nil {

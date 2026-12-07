@@ -99,7 +99,7 @@ func Read(home string) (Values, []byte, error) {
 		if err != nil {
 			return Values{}, nil, err
 		}
-		if err := CheckUniqueWebsite(p.Websites[:i], normalized); err != nil {
+		if err := checkUniqueWebsite(p.Websites[:i], normalized); err != nil {
 			return Values{}, nil, err
 		}
 		p.Websites[i] = normalized

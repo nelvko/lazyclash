@@ -15,7 +15,7 @@ func TestStartPageEntersSelectedPage(t *testing.T) {
 	for i, page := range preferences.StartPages() {
 		t.Run(page, func(t *testing.T) {
 			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: preferences.Values{StartPage: page}}
-			m := New(t.Context(), b, "en")
+			m := newTestModel(t.Context(), b, "en")
 			directionCleanup(t, &m)
 			if m.page != page {
 				t.Fatalf("first frame opened %s, want %s", m.page, page)
@@ -39,7 +39,7 @@ func TestStartPageRespectsNavigationDuringInitialSnapshot(t *testing.T) {
 	for _, target := range []struct{ key, page string }{{"1", "overview"}, {"7", "settings"}} {
 		t.Run(target.page, func(t *testing.T) {
 			b := &fakeBackend{snapshot: settingsTestSnapshot(), prefs: preferences.Values{StartPage: "rules"}}
-			m := New(t.Context(), b, "en")
+			m := newTestModel(t.Context(), b, "en")
 			directionCleanup(t, &m)
 			initial := m.snapshotCmd(m.id, m.opCtx, true)()
 			m, _ = update(m, key(target.key))
@@ -53,7 +53,7 @@ func TestStartPageRespectsNavigationDuringInitialSnapshot(t *testing.T) {
 
 func TestStartPageBeforeInstallKeepsGuideOnOverview(t *testing.T) {
 	b := &fakeBackend{prefs: preferences.Values{StartPage: "profiles"}}
-	m := New(t.Context(), b, "en")
+	m := newTestModel(t.Context(), b, "en")
 	directionCleanup(t, &m)
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	if m.page != "profiles" || m.focus != "profiles.install" || m.wizard.inline || m.busy {
@@ -71,7 +71,7 @@ func TestStartPageUnreadablePreferenceFallsBackToOverview(t *testing.T) {
 		prefs:    preferences.Values{StartPage: "logs"},
 		prefsErr: errors.New("unreadable preferences"),
 	}
-	m := New(t.Context(), b, "en")
+	m := newTestModel(t.Context(), b, "en")
 	directionCleanup(t, &m)
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	if m.page != preferences.StartPageOverview || !strings.Contains(m.failure, b.prefsErr.Error()) {

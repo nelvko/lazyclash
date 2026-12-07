@@ -110,7 +110,7 @@ func (f emptyStatesPTYModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (f *emptyStatesPTYModel) selectCase() {
 	c := emptyStatesPTYCases()[f.index]
-	m := New(context.Background(), f.backend, f.language)
+	m := newTestModel(context.Background(), f.backend, f.language)
 	m.snapshot, m.snapshotReady, m.busy, m.job = f.backend.snapshot, true, false, ""
 	m.message, m.failure, m.notification.items = "", "", nil
 	m.logoIntro.used, m.width, m.height, m.page, m.focus = true, f.width, f.height, c.page, "content"

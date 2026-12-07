@@ -21,7 +21,7 @@ internal/
     layout/              终端单元格、命中区域、裁剪和组合
     theme/               色彩语义、ANSI 样式和终端调色板
   app/                   共享用例、安装归属、配置代际、事务和恢复
-  preferences/           每实例偏好、默认值、站点校验和原子更新
+  preferences/           每实例偏好、默认值、站点校验和列表原子编辑
   profile/               Profile 元数据、私有快照、原子索引和来源读取
   mihomo/                Mihomo 配置、内核执行身份与校验
     controller/          REST、WebSocket、代理和运行数据协议
@@ -80,7 +80,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `custom_rules.go`：以 Profile 稳定 ID 和完整配置配方指纹绑定独立 `prepend-rules` 草稿，原子保存及显式应用复用现有配置构建、校验和回滚事务；订阅源规则与自定义规则分开存储。
 - `logs.go` 核对内核身份并订阅私有 Unix socket 上的实时日志。`runtime_stream.go` 给 TUI 的共享监控会话提供日志、流量、内存和连接数据。
 - `snapshot.go`：供界面和 CLI 使用的运行及安装状态。
-- `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例，`preferences` 包维护 `preferences.json` 的数据、校验和原子更新。
+- `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例。`preferences` 包维护 `preferences.json` 的数据、校验和原子更新。概览编辑站点列表时使用同一实例目录下的 `preferences.WebsiteList`，站点探测仍由应用用例核验运行中的代理。
 - `settings.go` 定义运行设置和审阅结果。`settings_plan.go` 准备并验证修改。`settings_apply.go` 管理热更新或重启、发布与回滚。
 - `listeners.go` 决定哪些监听地址可由当前操作复用。`procfs` 读取实际监听及进程归属，`installation.go` 核对配置代际和所有权。
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。

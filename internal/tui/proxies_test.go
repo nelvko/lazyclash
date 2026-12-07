@@ -32,7 +32,7 @@ func setProxyTestGroup(m *Model, name string) {
 func proxiesModel(t *testing.T, width, height int) (Model, *proxiesPTYBackend) {
 	t.Helper()
 	b := newProxiesPTYBackend()
-	m := New(t.Context(), b, "en")
+	m := newTestModel(t.Context(), b, "en")
 	m.noColor, m.colorProfile = false, colorprofile.TrueColor
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	m.logoIntro.used = true

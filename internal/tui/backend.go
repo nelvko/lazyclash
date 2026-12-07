@@ -16,10 +16,6 @@ import (
 type Backend interface {
 	Snapshot(context.Context) (app.Snapshot, error)
 	LookupIPInfo(context.Context) (netprobe.IPInfo, error)
-	AddWebsite(context.Context, preferences.Website) ([]preferences.Website, error)
-	UpdateWebsite(context.Context, preferences.Website, preferences.Website) ([]preferences.Website, error)
-	RelocateWebsite(context.Context, preferences.Website, preferences.Website, bool) ([]preferences.Website, error)
-	RemoveWebsite(context.Context, preferences.Website) ([]preferences.Website, error)
 	TestWebsite(context.Context, preferences.Website) (netprobe.WebsiteResult, error)
 	ReadPreferences(context.Context) (preferences.Values, error)
 	SaveNetworkPreferences(context.Context, download.Config) error
@@ -78,4 +74,12 @@ type Backend interface {
 	PrepareRuntimeSettingsEdit(context.Context, app.RuntimeSettings, app.RuntimeSettings) (app.RuntimeSettingsPlan, error)
 	ApplyTerminalSettings(context.Context, app.RuntimeSettingsPlan, app.TerminalPreferences, app.TerminalPreferences) (app.RuntimeSettingsResult, error)
 	ApplyRuntimeSettings(context.Context, app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error)
+}
+
+// websiteStore edits the instance preferences used by the Overview target list.
+type websiteStore interface {
+	Add(context.Context, preferences.Website) ([]preferences.Website, error)
+	Update(context.Context, preferences.Website, preferences.Website) ([]preferences.Website, error)
+	Relocate(context.Context, preferences.Website, preferences.Website, bool) ([]preferences.Website, error)
+	Remove(context.Context, preferences.Website) ([]preferences.Website, error)
 }

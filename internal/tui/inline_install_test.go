@@ -47,7 +47,7 @@ func TestInlineStartupChecksOnceAndPreservesLateNavigation(t *testing.T) {
 				writes++
 				return app.InstallResult{}, nil
 			}}
-			m := New(t.Context(), b, "en")
+			m := newTestModel(t.Context(), b, "en")
 			initial := m.snapshotCmd(m.id, m.opCtx, true)()
 			m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 			if leaveBefore {
@@ -91,7 +91,7 @@ func TestInlineCheckFailureDisablesInstallAndRetriesInPlace(t *testing.T) {
 		}
 		return app.CoreUpdateCheck{LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable}, nil
 	}}
-	m := New(t.Context(), b, "en")
+	m := newTestModel(t.Context(), b, "en")
 	m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	m, _ = update(m, inlineOperationMsg(t, cmd))
 	if m.inlineCanInstall() || m.wizard.err == "" || m.focus != "setup.resolve" || m.inlineInstallActivate("setup.install") != nil {
@@ -127,7 +127,7 @@ func TestInlineFailureFocusPreservesOptionsAndRevealsLocalInput(t *testing.T) {
 }
 
 func TestInlineFailedCheckHasUniqueKeyboardTargets(t *testing.T) {
-	m := New(t.Context(), &fakeBackend{}, "en")
+	m := newTestModel(t.Context(), &fakeBackend{}, "en")
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	m, _ = update(m, inlineVersionMsg{ctx: m.inlineVersionCtx, err: errors.New("fixture check failed")})
 	seen := make(map[string]bool)
@@ -152,7 +152,7 @@ func TestInlineFailedCheckHasUniqueKeyboardTargets(t *testing.T) {
 func TestInlineFailedBackgroundCheckEntersRetryFromNavigation(t *testing.T) {
 	for _, navigateBeforeSnapshot := range []bool{false, true} {
 		t.Run(fmt.Sprint(navigateBeforeSnapshot), func(t *testing.T) {
-			m := New(t.Context(), &fakeBackend{}, "en")
+			m := newTestModel(t.Context(), &fakeBackend{}, "en")
 			if navigateBeforeSnapshot {
 				m, _ = update(m, special(tea.KeyEscape))
 			}
@@ -189,7 +189,7 @@ func TestInlineFailedBackgroundCheckEntersRetryFromNavigation(t *testing.T) {
 func TestInlinePendingQueryDoesNotTrapAlternativeSetupShortcuts(t *testing.T) {
 	for _, shortcut := range []string{"a", "n", "b", "i"} {
 		t.Run(shortcut, func(t *testing.T) {
-			m := New(t.Context(), &fakeBackend{}, "en")
+			m := newTestModel(t.Context(), &fakeBackend{}, "en")
 			m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 			ctx := m.inlineVersionCtx
 			m, _ = update(m, key(shortcut))

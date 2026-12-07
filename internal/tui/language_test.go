@@ -119,13 +119,13 @@ func TestLanguageMenuCanPersistDisplayedLanguageOverride(t *testing.T) {
 func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 	t.Setenv("LC_ALL", "zh_CN.UTF-8")
 	b := &fakeBackend{}
-	m := New(t.Context(), b)
+	m := newTestModel(t.Context(), b)
 	d := m.dashboardOptions().settingsView().Dropdown("settings.language")
 	if m.locale.Language() != i18n.Chinese || d.Value != i18n.Auto || d.Label() != "自动" {
 		t.Fatalf("unexpected default: locale=%s dropdown=%+v", m.locale.Language(), d)
 	}
 	b.prefs.Language = i18n.English
-	m = New(t.Context(), b)
+	m = newTestModel(t.Context(), b)
 	m.busy, m.page, m.focus = false, "settings", "settings.language"
 	m.layout()
 	m, _ = update(m, special(tea.KeyEnter))
@@ -136,7 +136,7 @@ func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 		t.Fatalf("auto did not restore the environment language: locale=%s stored=%s", m.locale.Language(), b.prefs.Language)
 	}
 	t.Setenv("LC_ALL", "C")
-	m = New(t.Context(), b)
+	m = newTestModel(t.Context(), b)
 	d = m.dashboardOptions().settingsView().Dropdown("settings.language")
 	if m.locale.Language() != i18n.English || d.Value != i18n.Auto || d.Label() != "Auto" {
 		t.Fatalf("unexpected preference after restart: locale=%s dropdown=%+v", m.locale.Language(), d)
@@ -162,7 +162,7 @@ func TestSavedLanguageLoadsAndExplicitLanguageOverridesIt(t *testing.T) {
 		t.Run("explicit="+explicit, func(t *testing.T) {
 			t.Setenv("LC_ALL", "C")
 			b := &fakeBackend{prefs: preferences.Values{Language: i18n.Chinese}}
-			m := New(t.Context(), b, explicit)
+			m := newTestModel(t.Context(), b, explicit)
 			msg := m.snapshotCmd(m.id, m.opCtx, true)()
 			m, _ = update(m, msg)
 			want := i18n.Chinese

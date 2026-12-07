@@ -602,7 +602,7 @@ func TestInstallFlowPTYFixture(t *testing.T) {
 		return app.InstallResult{}, ctx.Err()
 	}
 	language := os.Getenv("LAZYCLASH_INSTALL_PTY_LANGUAGE")
-	if err := Run(context.Background(), b, language); err != nil {
+	if err := Run(context.Background(), b, b, language); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(map[string]int32{"checks": checks.Load(), "resolves": resolves.Load(), "prepares": prepares.Load(), "installs": installs.Load(), "starts": starts.Load(), "imports": imports.Load()})

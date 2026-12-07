@@ -21,9 +21,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 )
 
-func onboardingReady(t *testing.T, backend Backend, language string) Model {
+func onboardingReady(t *testing.T, backend memoryBackend, language string) Model {
 	t.Helper()
-	m := New(t.Context(), backend, language)
+	m := newTestModel(t.Context(), backend, language)
 	m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	if m.inlineVersionCtx != nil {
 		m, _ = update(m, inlineOperationMsg(t, cmd))
@@ -57,7 +57,7 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 						},
 						control: func(context.Context, string) error { calls++; return nil },
 					}
-					m := New(t.Context(), b, language)
+					m := newTestModel(t.Context(), b, language)
 					messages := []tea.Msg{
 						tea.WindowSizeMsg{Width: size[0], Height: size[1]},
 						tea.ColorProfileMsg{Profile: colorprofile.TrueColor},
@@ -183,7 +183,7 @@ func TestOnboardingShortScreenStartsAtCoreTransfer(t *testing.T) {
 }
 
 func TestOnboardingLateInitialSnapshotPreservesUserNavigation(t *testing.T) {
-	m := New(t.Context(), &fakeBackend{}, "en")
+	m := newTestModel(t.Context(), &fakeBackend{}, "en")
 	initial := m.snapshotCmd(m.id, m.opCtx, true)()
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 	m, _ = update(m, key("7"))

@@ -117,9 +117,9 @@ type websiteChangeMsg struct {
 
 func (m *Model) removeWebsite(site preferences.Website) tea.Cmd {
 	ctx := m.newJob("website-remove")
-	backend, request := m.backend, m.id
+	list, request := m.websites, m.id
 	return func() tea.Msg {
-		sites, err := backend.RemoveWebsite(ctx, site)
+		sites, err := list.Remove(ctx, site)
 		return websiteChangeMsg{id: request, site: site, sites: sites, err: err}
 	}
 }
@@ -128,11 +128,11 @@ func (m *Model) relocateWebsite(site, neighbor preferences.Website, after bool) 
 	if site == neighbor || !m.websiteInteractionsAvailable() {
 		return nil
 	}
-	backend := m.backend
+	list := m.websites
 	ctx := m.newJob("website-move")
 	request := m.id
 	return func() tea.Msg {
-		sites, err := backend.RelocateWebsite(ctx, site, neighbor, after)
+		sites, err := list.Relocate(ctx, site, neighbor, after)
 		return websiteChangeMsg{id: request, site: site, sites: sites, err: err}
 	}
 }

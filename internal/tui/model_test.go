@@ -220,25 +220,25 @@ func (f *fakeBackend) LookupIPInfo(ctx context.Context) (netprobe.IPInfo, error)
 	}
 	return netprobe.IPInfo{}, errors.New("missing IP info fixture")
 }
-func (f *fakeBackend) AddWebsite(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
+func (f *fakeBackend) Add(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
 	if f.addWebsite != nil {
 		return f.addWebsite(ctx, site)
 	}
 	return nil, errors.New("missing add website fixture")
 }
-func (f *fakeBackend) RemoveWebsite(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
+func (f *fakeBackend) Remove(ctx context.Context, site preferences.Website) ([]preferences.Website, error) {
 	if f.removeWebsite != nil {
 		return f.removeWebsite(ctx, site)
 	}
 	return nil, errors.New("missing remove website fixture")
 }
-func (f *fakeBackend) UpdateWebsite(ctx context.Context, original, replacement preferences.Website) ([]preferences.Website, error) {
+func (f *fakeBackend) Update(ctx context.Context, original, replacement preferences.Website) ([]preferences.Website, error) {
 	if f.updateWebsite != nil {
 		return f.updateWebsite(ctx, original, replacement)
 	}
 	return nil, errors.New("missing update website fixture")
 }
-func (f *fakeBackend) RelocateWebsite(ctx context.Context, site, neighbor preferences.Website, after bool) ([]preferences.Website, error) {
+func (f *fakeBackend) Relocate(ctx context.Context, site, neighbor preferences.Website, after bool) ([]preferences.Website, error) {
 	if f.relocateWebsite != nil {
 		return f.relocateWebsite(ctx, site, neighbor, after)
 	}
@@ -612,8 +612,18 @@ func key(value string) tea.KeyPressMsg {
 }
 func special(code rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: code} }
 func ctrlC() tea.KeyPressMsg            { return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl} }
+
+type memoryBackend interface {
+	Backend
+	websiteStore
+}
+
+func newTestModel(ctx context.Context, backend memoryBackend, languages ...string) Model {
+	return New(ctx, backend, backend, languages...)
+}
+
 func ready(b *fakeBackend) Model {
-	m := New(context.Background(), b, "en")
+	m := newTestModel(context.Background(), b, "en")
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	// Most tests begin after the initial observation. Keep their backend call
 	// counts independent; startup tests drive the actual CheckUpdate command.
@@ -1211,7 +1221,7 @@ func TestWizardLongContentAndProgressRemainWithinTerminal(t *testing.T) {
 
 func TestFailedRefreshPreservesLastSnapshotAndProfilesDeduplicate(t *testing.T) {
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "known", Profiles: []string{"default", "work", "work"}}, snapshotErr: errors.New("lock timeout")}
-	m := New(context.Background(), b, "en")
+	m := newTestModel(context.Background(), b, "en")
 	m, _ = update(m, resultMsg{id: m.id, snapshot: b.snapshot, hasSnapshot: true})
 	cmd := m.serviceAction("restart")
 	m, _ = update(m, actionCmd(t, cmd)())

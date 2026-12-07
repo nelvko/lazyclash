@@ -26,7 +26,7 @@ func rulesMouseModel(t testing.TB, count, width, height int) Model {
 	backend := &fakeBackend{}
 	backend.snapshot.Installed, backend.snapshot.ConfigReady = true, true
 	backend.snapshot.Service = service.Status{Active: true, State: "active"}
-	m := New(context.Background(), backend, "zh-Hans")
+	m := newTestModel(context.Background(), backend, "zh-Hans")
 	t.Cleanup(m.cancel)
 	m.snapshot, m.snapshotReady = backend.snapshot, true
 	m.busy, m.job, m.logoIntro.used = false, "", true

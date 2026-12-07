@@ -21,7 +21,7 @@ func TestUnsupportedFirstInstallShowsReasonBeforeOnlineAndLocalShortcuts(t *test
 		Capabilities: app.Capabilities{Runtime: app.Capability{Reason: reason.Error()}},
 		Service:      service.Status{State: "unsupported"}, ServiceError: reason.Error(), ServiceDiagnostic: reason,
 	}}
-	m := New(t.Context(), b, "zh-Hans")
+	m := newTestModel(t.Context(), b, "zh-Hans")
 	initial := m.snapshotCmd(m.id, m.opCtx, true)()
 	m, _ = update(m, tea.WindowSizeMsg{Width: 100, Height: 32})
 	m, _ = update(m, initial)

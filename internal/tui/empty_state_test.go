@@ -20,7 +20,7 @@ func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
 			t.Run(page+"/"+lang, func(t *testing.T) {
 				const reason = "state file is unreadable"
 				b := &fakeBackend{snapshotErr: errors.New(reason)}
-				m := New(context.Background(), b, lang)
+				m := newTestModel(context.Background(), b, lang)
 				m.page, m.width, m.height = page, 40, 24
 				directionCleanup(t, &m)
 				m.layout()

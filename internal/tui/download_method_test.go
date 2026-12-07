@@ -110,7 +110,7 @@ func TestInlineProxyAddressValidatesSavesAndRechecks(t *testing.T) {
 			return app.CoreUpdateCheck{LatestVersion: "v1.19.34", Channel: channel}, nil
 		},
 	}
-	m := New(t.Context(), b, "en")
+	m := newTestModel(t.Context(), b, "en")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	previous := m.inlineVersionCtx

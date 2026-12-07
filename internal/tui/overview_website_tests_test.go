@@ -18,7 +18,7 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 	backend := &fakeBackend{snapshot: fixture.snapshot, testWebsite: func(context.Context, preferences.Website) (netprobe.WebsiteResult, error) {
 		return netprobe.WebsiteResult{StatusCode: 200, Duration: 73 * time.Millisecond}, nil
 	}}
-	m := New(t.Context(), backend, "en")
+	m := newTestModel(t.Context(), backend, "en")
 	m.busy = false
 	m.adoptSnapshot(fixture.snapshot)
 	m.width, m.height = 160, 48
@@ -88,7 +88,7 @@ func TestOverviewWebsiteBatchRevealsResults(t *testing.T) {
 	}{{"header at bottom", 80, 24}, {"shorter than card", 40, 10}, {"already visible", 160, 48}} {
 		t.Run(tc.name, func(t *testing.T) {
 			backend := newOverviewPTYBackend("running")
-			m := New(t.Context(), backend, "zh-Hans")
+			m := newTestModel(t.Context(), backend, "zh-Hans")
 			m.busy = false
 			m.adoptSnapshot(backend.snapshot)
 			m.width, m.height, m.focus = tc.width, tc.height, "website.all"

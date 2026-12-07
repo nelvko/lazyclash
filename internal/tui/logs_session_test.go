@@ -228,7 +228,7 @@ func waitLogSessionExit(t *testing.T, done <-chan struct{}) {
 }
 
 func TestLogsSessionStartsFromRunningSnapshotBeforeOpeningLogs(t *testing.T) {
-	m := New(t.Context(), &fakeBackend{}, "en")
+	m := newTestModel(t.Context(), &fakeBackend{}, "en")
 	defer m.stopRuntime()
 	if m.page != "overview" || m.syncRuntime() != nil || m.runtime.active {
 		t.Fatal("an unobserved installation started background subscriptions")

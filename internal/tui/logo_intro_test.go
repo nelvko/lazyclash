@@ -20,7 +20,7 @@ import (
 func newLogoIntroModel(t *testing.T) Model {
 	t.Helper()
 	t.Setenv("NO_COLOR", "")
-	return New(context.Background(), &fakeBackend{}, "en")
+	return newTestModel(context.Background(), &fakeBackend{}, "en")
 }
 
 func logoIntroInitialResult() resultMsg {
@@ -177,7 +177,7 @@ func TestSidebarLogoIntroSkipsIneligibleStartupWithoutCatchingUp(t *testing.T) {
 			m := newLogoIntroModel(t)
 			if reason == "NO_COLOR" {
 				t.Setenv("NO_COLOR", "1")
-				m = New(context.Background(), &fakeBackend{}, "en")
+				m = newTestModel(context.Background(), &fakeBackend{}, "en")
 			}
 			m, _ = update(m, logoIntroInitialResult())
 			size := tea.WindowSizeMsg{Width: 120, Height: 24}

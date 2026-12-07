@@ -21,7 +21,7 @@ import (
 
 func startFailedInlineLookup(t *testing.T, b *fakeBackend, width int) Model {
 	t.Helper()
-	m := New(t.Context(), b, "zh-Hans")
+	m := newTestModel(t.Context(), b, "zh-Hans")
 	m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 32})
 	m, query := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	m, _ = update(m, inlineOperationMsg(t, query))
@@ -188,7 +188,7 @@ func TestInlineSuccessfulVersionRetryKeepsFocusOnAvailableControl(t *testing.T) 
 }
 
 func TestPendingInstallLookupShowsStatusAndKeepsLocalOptionAvailable(t *testing.T) {
-	m := New(t.Context(), &fakeBackend{}, "zh-Hans")
+	m := newTestModel(t.Context(), &fakeBackend{}, "zh-Hans")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	ctx := m.inlineVersionCtx

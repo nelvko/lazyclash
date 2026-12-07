@@ -116,7 +116,7 @@ func TestInstallLookupKeepsSelectorsAndActionInPlace(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		for _, size := range [][2]int{{40, 16}, {80, 24}, {120, 32}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
-				m := New(t.Context(), &fakeBackend{}, language)
+				m := newTestModel(t.Context(), &fakeBackend{}, language)
 				m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 				m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 				positions := func(version string) [2][2]int {

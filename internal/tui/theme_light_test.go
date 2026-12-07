@@ -154,7 +154,7 @@ func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 		if err := backend.SaveThemePreference(t.Context(), preference); err != nil {
 			t.Fatal(err)
 		}
-		m := New(t.Context(), backend, "en")
+		m := New(t.Context(), backend, preferences.WebsiteList{Home: backend.Home}, "en")
 		m, _ = update(m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 		m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 30})
 		sidebar := func() color.Color {

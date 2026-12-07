@@ -96,7 +96,7 @@ func validWebsiteHost(host string) bool {
 	return true
 }
 
-func CheckUniqueWebsite(sites []Website, site Website) error {
+func checkUniqueWebsite(sites []Website, site Website) error {
 	for _, saved := range sites {
 		if strings.EqualFold(saved.Name, site.Name) || saved.URL == site.URL {
 			return diagnostic.New("diagnostic.website.duplicate", "A website with this name or address already exists")

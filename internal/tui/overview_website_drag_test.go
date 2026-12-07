@@ -27,7 +27,7 @@ func overviewWebsiteDragModel(t *testing.T, count int) (Model, *fakeBackend) {
 		sites = append(sites, preferences.Website{Name: fmt.Sprintf("Site %d", i), URL: fmt.Sprintf("https://%d.example/", i)})
 	}
 	b := &fakeBackend{prefs: preferences.Values{Websites: sites}, snapshot: newOverviewPTYBackend("running").snapshot}
-	m := New(t.Context(), b, "en")
+	m := newTestModel(t.Context(), b, "en")
 	m.busy = false
 	m.adoptSnapshot(b.snapshot)
 	m.width, m.height, m.focus = 160, 48, "website.all"

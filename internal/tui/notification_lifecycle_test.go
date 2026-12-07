@@ -42,7 +42,7 @@ func TestBackgroundInstallPhasesShareOneNotification(t *testing.T) {
 }
 
 func TestInlineVersionLookupKeepsFeedbackOnOverview(t *testing.T) {
-	m := New(t.Context(), &fakeBackend{}, "en")
+	m := newTestModel(t.Context(), &fakeBackend{}, "en")
 	m, cmd := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	m, _ = update(m, tea.WindowSizeMsg{Width: 140, Height: 40})
 	pending := m.inlineVersionCtx
@@ -75,7 +75,7 @@ func TestInlineVersionLookupKeepsFeedbackOnOverview(t *testing.T) {
 }
 
 func TestFailedInlineVersionLookupPreservesForegroundRefresh(t *testing.T) {
-	m := New(t.Context(), &fakeBackend{}, "en")
+	m := newTestModel(t.Context(), &fakeBackend{}, "en")
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	pending := m.inlineVersionCtx
 	m, _ = update(m, key("4"))
@@ -95,7 +95,7 @@ func TestFailedInlineVersionLookupPreservesForegroundRefresh(t *testing.T) {
 
 func TestInitialSnapshotRetrySettlesBeforeOnboardingStarts(t *testing.T) {
 	b := &fakeBackend{snapshotErr: errors.New("snapshot unavailable")}
-	m := New(t.Context(), b, "en")
+	m := newTestModel(t.Context(), b, "en")
 	m, _ = update(m, m.snapshotCmd(m.id, m.opCtx, true)())
 	if len(m.notification.items) != 1 || m.notification.items[0].Key != "refresh" {
 		t.Fatalf("startup failure has no refresh identity: %+v", m.notification.items)

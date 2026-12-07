@@ -27,7 +27,7 @@ func proxyHoverModel(t testing.TB, count int) Model {
 		backend.snapshot.Proxies[name] = controller.Proxy{Name: name, Type: "Shadowsocks", UDP: true}
 	}
 	group.Now = group.All[0]
-	m := New(context.Background(), backend, "zh-Hans")
+	m := newTestModel(context.Background(), backend, "zh-Hans")
 	t.Cleanup(m.cancel)
 	m.snapshot = backend.snapshot
 	m.snapshotReady, m.busy, m.logoIntro.used = true, false, true

@@ -21,7 +21,7 @@ func TestProfilesWithoutCoreOpenInstallationFromKeyboardAndMouse(t *testing.T) {
 				b.snapshot.Profiles = []string{"saved"}
 				b.snapshot.ProfileDetails = profileFixtures("saved")
 			}
-			m := New(t.Context(), b, "en")
+			m := newTestModel(t.Context(), b, "en")
 			t.Cleanup(m.cancel)
 			m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 			m, check := update(m, m.snapshotCmd(m.id, m.opCtx, true)())
@@ -158,7 +158,7 @@ func TestEmptyProfilesInstallShortcutAtNarrowWidths(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &fakeBackend{prefs: preferences.Values{StartPage: "profiles"}}
-			m := New(t.Context(), b, tc.language)
+			m := newTestModel(t.Context(), b, tc.language)
 			t.Cleanup(m.cancel)
 			m.noColor = true
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})

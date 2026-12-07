@@ -44,6 +44,7 @@ type Model struct {
 	terminalLight         bool
 	ctx                   context.Context
 	backend               Backend
+	websites              websiteStore
 	snapshot              app.Snapshot
 	snapshotReady         bool
 	snapshotReadError     error
@@ -102,7 +103,7 @@ type Model struct {
 	ports                 portsState
 }
 
-func New(ctx context.Context, backend Backend, languages ...string) Model {
+func New(ctx context.Context, backend Backend, websites websiteStore, languages ...string) Model {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -112,7 +113,7 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	spin := spinner.New()
 	spin.Spinner = spinner.Dot
 	opCtx, cancel := context.WithCancel(ctx)
-	m := Model{ctx: ctx, backend: backend, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: newWizard(), proxies: proxies.New()}
+	m := Model{ctx: ctx, backend: backend, websites: websites, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: newWizard(), proxies: proxies.New()}
 	m.latencySpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 	if len(languages) > 0 {
 		m.languageOverride = languages[0]
@@ -154,10 +155,10 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 	return m
 }
 
-func Run(ctx context.Context, backend Backend, languages ...string) error {
+func Run(ctx context.Context, backend Backend, websites websiteStore, languages ...string) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	last, err := tea.NewProgram(New(runCtx, backend, languages...),
+	last, err := tea.NewProgram(New(runCtx, backend, websites, languages...),
 		tea.WithEnvironment(theme.ColorEnvironment(os.Environ())), tea.WithoutSignalHandler()).Run()
 	cancel()
 	if m, ok := last.(Model); ok {
