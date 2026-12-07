@@ -14,8 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/store"
 	"golang.org/x/sys/unix"
+
+	"github.com/nelvko/lazyclash/internal/store"
 )
 
 func installBuiltinFixture(t *testing.T) *Builtin {

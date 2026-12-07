@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/service/tun"
+
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -32,7 +34,7 @@ func (a *App) registerService(ctx context.Context) error {
 	}
 	bin, config, data := a.paths()
 	if a.systemService() != nil {
-		if err := service.PrepareTUNRuntime(); err != nil {
+		if err := tun.PrepareRuntime(); err != nil {
 			return err
 		}
 	}

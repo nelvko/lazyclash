@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/service/tun"
+
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
@@ -273,7 +275,7 @@ func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 		if err := a.verifyForStop(ctx, bin, config, data); err != nil {
 			return err
 		}
-		return (service.TUNLifecycle{Home: a.Home, Name: a.Name, InstanceID: id}).Cleanup(ctx)
+		return (tun.Lifecycle{Home: a.Home, Name: a.Name, InstanceID: id}).Cleanup(ctx)
 	}
 	m, _, err := a.load()
 	if err != nil {
@@ -283,7 +285,7 @@ func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 	if err := a.Service.Verify(ctx, bin, config, data); err != nil {
 		return err
 	}
-	lifecycle := service.TUNLifecycle{Home: a.Home, Name: a.Name, InstanceID: m.ID, Enabled: m.TUN}
+	lifecycle := tun.Lifecycle{Home: a.Home, Name: a.Name, InstanceID: m.ID, Enabled: m.TUN}
 	switch action {
 	case "prepare":
 		if err := a.checkControlSocket(ctx); err != nil {
@@ -305,7 +307,7 @@ func (a *App) ServiceLifecycle(ctx context.Context, action string) error {
 
 func (a *App) checkTUNConflict(ctx context.Context, m manifest) error {
 	if a.systemService() != nil {
-		return (service.TUNLifecycle{Home: a.Home, Name: a.Name, InstanceID: m.ID, Enabled: true}).CheckConflict(ctx)
+		return (tun.Lifecycle{Home: a.Home, Name: a.Name, InstanceID: m.ID, Enabled: true}).CheckConflict(ctx)
 	}
 	return nil
 }

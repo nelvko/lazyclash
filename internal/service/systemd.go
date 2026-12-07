@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nelvko/lazyclash/internal/service/internal/syscmd"
+
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -108,7 +110,7 @@ func (s *Systemd) command(ctx context.Context, command string, args ...string) (
 	path := command
 	if s.Scope == System {
 		var err error
-		path, err = systemProgram(command)
+		path, err = syscmd.LookPath(command)
 		if err != nil {
 			return nil, err
 		}

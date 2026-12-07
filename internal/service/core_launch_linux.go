@@ -11,8 +11,9 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"golang.org/x/sys/unix"
+
+	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 func coreEnvironment(scope Scope) ([]string, error) {

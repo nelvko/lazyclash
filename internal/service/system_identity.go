@@ -11,23 +11,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-)
 
-// Administrative programs are resolved from system directories only. Root
-// management operations never consult an invoking user's PATH.
-func systemProgram(name string) (string, error) {
-	for _, dir := range []string{"/usr/sbin", "/sbin", "/usr/bin", "/bin"} {
-		path := filepath.Join(dir, name)
-		info, err := os.Stat(path)
-		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
-			return path, nil
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", err
-		}
-	}
-	return "", fmt.Errorf("%s missing from system directories: %w", name, os.ErrNotExist)
-}
+	"github.com/nelvko/lazyclash/internal/service/internal/syscmd"
+)
 
 func serviceAccount(name string) string {
 	sum := sha256.Sum256([]byte(name))
@@ -135,7 +121,7 @@ func PrepareServiceIdentity(ctx context.Context, name string) error {
 	if !errors.As(err, &absent) {
 		return err
 	}
-	shell, err := systemProgram("nologin")
+	shell, err := syscmd.LookPath("nologin")
 	if err != nil {
 		return err
 	}
@@ -150,7 +136,7 @@ func PrepareServiceIdentity(ctx context.Context, name string) error {
 		}
 	}
 	comment := "lazyclash managed " + name
-	useradd, err := systemProgram("useradd")
+	useradd, err := syscmd.LookPath("useradd")
 	if err == nil {
 		groupArgs := []string{"--user-group"}
 		if group != nil {
@@ -159,7 +145,7 @@ func PrepareServiceIdentity(ctx context.Context, name string) error {
 		args := append([]string{"--system", "--no-create-home", "--comment", comment, "--home-dir", "/nonexistent", "--shell", shell}, groupArgs...)
 		err = runAccountTool(ctx, useradd, append(args, account)...)
 	} else if errors.Is(err, os.ErrNotExist) {
-		busybox, lookupErr := systemProgram("busybox")
+		busybox, lookupErr := syscmd.LookPath("busybox")
 		if lookupErr != nil {
 			return fmt.Errorf("system scope requires useradd or BusyBox adduser: %w", lookupErr)
 		}

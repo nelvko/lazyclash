@@ -1,4 +1,4 @@
-package service
+package tun
 
 import (
 	"context"
@@ -61,10 +61,10 @@ func (n *tunNetwork) run(_ context.Context, args ...string) ([]byte, error) {
 	return nil, fmt.Errorf("unexpected ip command %v", args)
 }
 
-func tunFixture(t *testing.T) (TUNLifecycle, *tunNetwork, mihomo.TUNResources) {
+func tunFixture(t *testing.T) (Lifecycle, *tunNetwork, mihomo.TUNResources) {
 	t.Helper()
 	n := &tunNetwork{rules: map[string][]map[string]any{}, routes: map[string][]map[string]any{}}
-	l := TUNLifecycle{Home: "/var/lib/lazyclash/test", Name: "lazyclash-test", InstanceID: strings.Repeat("a", 24), Enabled: true, root: filepath.Join(t.TempDir(), "run"), invocation: strings.Repeat("b", 32), namespace: "net:[1234]", privileged: func() bool { return true }, run: n.run}
+	l := Lifecycle{Home: "/var/lib/lazyclash/test", Name: "lazyclash-test", InstanceID: strings.Repeat("a", 24), Enabled: true, root: filepath.Join(t.TempDir(), "run"), invocation: strings.Repeat("b", 32), namespace: "net:[1234]", privileged: func() bool { return true }, run: n.run}
 	r, err := mihomo.ManagedTUN(l.Name)
 	if err != nil {
 		t.Fatal(err)
