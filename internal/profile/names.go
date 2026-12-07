@@ -258,14 +258,14 @@ func filenameLabel(value string) string {
 	return value
 }
 
-// NameKey defines display-name equality independently of stable profile IDs.
-func NameKey(value string) string {
+// nameKey defines display-name equality independently of stable profile IDs.
+func nameKey(value string) string {
 	return cases.Fold().String(CleanName(value))
 }
 
-// UniqueName disambiguates display names without changing profile identity.
+// uniqueName disambiguates display names without changing profile identity.
 // excludeID lets updates recompute from the original base, not a prior suffix.
-func UniqueName(candidate string, profiles map[string]Record, excludeID string) string {
+func uniqueName(candidate string, profiles map[string]Record, excludeID string) string {
 	base := CleanName(candidate)
 	if base == "" {
 		base = FallbackName
@@ -279,15 +279,15 @@ func UniqueName(candidate string, profiles map[string]Record, excludeID string) 
 		if name == "" {
 			name = id
 		}
-		used[NameKey(name)] = true
+		used[nameKey(name)] = true
 	}
-	if !used[NameKey(base)] {
+	if !used[nameKey(base)] {
 		return base
 	}
 	for number := 1; ; number++ {
 		suffix := fmt.Sprintf(" (%d)", number)
 		name := truncateName(base, MaxNameRunes-utf8.RuneCountInString(suffix)) + suffix
-		if !used[NameKey(name)] {
+		if !used[nameKey(name)] {
 			return name
 		}
 	}

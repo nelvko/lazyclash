@@ -54,7 +54,7 @@ func (a *App) refreshProfile(ctx context.Context, reference string, batchTarget 
 		}
 		id := reference
 		if batchTarget == nil {
-			id, err = resolveProfileID(lib, reference)
+			id, err = lib.ResolveID(reference)
 			if err != nil {
 				return err
 			}
@@ -117,9 +117,9 @@ func (a *App) downloadProfileUpdate(ctx context.Context, request profileSourceUp
 		lib.Profiles[id] = entry
 		if entry.NameSource != profile.NameCustom {
 			if request.changeAddress {
-				nameProfile(&lib, id, profile.ResolveName("", download.Headers, request.address))
+				lib.SetName(id, profile.ResolveName("", download.Headers, request.address))
 			} else if name := profile.ProviderName(download.Headers); name != "" {
-				nameProfile(&lib, id, profile.NameCandidate{Name: name, Source: profile.NameProvider})
+				lib.SetName(id, profile.NameCandidate{Name: name, Source: profile.NameProvider})
 			}
 		}
 		if request.settings != nil {

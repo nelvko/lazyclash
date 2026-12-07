@@ -40,7 +40,7 @@ func (a *App) GetCustomRules(ctx context.Context, profile string) (CustomRulesDr
 				return customRulesReadOnly()
 			}
 		}
-		id, err := resolveProfileID(lib, profile)
+		id, err := lib.ResolveID(profile)
 		if err != nil {
 			return err
 		}

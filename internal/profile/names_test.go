@@ -101,7 +101,7 @@ func TestNamesCleanControlsNormalizeUnicodeAndStayBounded(t *testing.T) {
 	if !utf8.ValidString(name) || utf8.RuneCountInString(name) != MaxNameRunes {
 		t.Fatal("name was not limited at Unicode character boundaries")
 	}
-	if NameKey("  Café 机场  ") != NameKey("CAFE\u0301\t机场") || NameKey("STRASSE") != NameKey("Straße") {
+	if nameKey("  Café 机场  ") != nameKey("CAFE\u0301\t机场") || nameKey("STRASSE") != nameKey("Straße") {
 		t.Fatal("name equality omitted casefold, whitespace or NFC")
 	}
 }
@@ -110,32 +110,32 @@ func TestUniqueNameKeepsIdentityAndAvoidsAccumulatingSuffixes(t *testing.T) {
 	profiles := map[string]Record{
 		"stable-first": {Name: "机场 A", NameSource: NameProvider, NameBase: "机场 A"},
 	}
-	second := UniqueName("机场 A", profiles, "")
+	second := uniqueName("机场 A", profiles, "")
 	if second != "机场 A (1)" {
 		t.Fatal("first duplicate was not disambiguated", second)
 	}
 	profiles["stable-second"] = Record{Name: second, NameSource: NameProvider, NameBase: "机场 A"}
-	if third := UniqueName("机场 A", profiles, ""); third != "机场 A (2)" {
+	if third := uniqueName("机场 A", profiles, ""); third != "机场 A (2)" {
 		t.Fatal("later duplicate was not disambiguated", third)
 	}
+	lib := Library{Profiles: profiles}
 	for range 3 {
 		entry := profiles["stable-second"]
-		entry.Name = UniqueName(entry.NameBase, profiles, "stable-second")
-		profiles["stable-second"] = entry
-		if entry.Name != "机场 A (1)" {
-			t.Fatal("update accumulated duplicate suffixes", entry.Name)
+		lib.SetName("stable-second", NameCandidate{Name: entry.NameBase, Source: NameProvider})
+		if got := profiles["stable-second"]; got.Name != "机场 A (1)" || got.NameBase != "机场 A" || got.NameSource != NameProvider {
+			t.Fatal("update changed the base or accumulated duplicate suffixes", got)
 		}
 	}
-	if got := UniqueName("DEFAULT", profiles, ""); got != "DEFAULT" {
+	if got := uniqueName("DEFAULT", profiles, ""); got != "DEFAULT" {
 		t.Fatal("the first saved profile may use the display name DEFAULT", got)
 	}
 	profiles["stable-first"] = Record{Name: "Café Name", NameSource: NameCustom, NameBase: "Café Name"}
-	if got := UniqueName("CAFE\u0301\tNAME", profiles, ""); got != "CAFÉ NAME (1)" {
+	if got := uniqueName("CAFE\u0301\tNAME", profiles, ""); got != "CAFÉ NAME (1)" {
 		t.Fatal("visually ambiguous normalized duplicate was accepted", got)
 	}
 	base := strings.Repeat("长", MaxNameRunes)
 	profiles["stable-first"] = Record{Name: base, NameSource: NameCustom, NameBase: base}
-	if got := UniqueName(base, profiles, ""); utf8.RuneCountInString(got) != MaxNameRunes || !strings.HasSuffix(got, " (1)") {
+	if got := uniqueName(base, profiles, ""); utf8.RuneCountInString(got) != MaxNameRunes || !strings.HasSuffix(got, " (1)") {
 		t.Fatal("suffix exceeded the name length limit", got)
 	}
 }

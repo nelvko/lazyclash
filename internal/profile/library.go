@@ -4,6 +4,7 @@ package profile
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -95,6 +96,43 @@ func (l Library) OrderedProfileIDs() []string {
 	return ids
 }
 
+// NewID uses an available explicit name when it fits the stable ID format.
+func (l Library) NewID(preferred string) string {
+	if _, exists := l.Profiles[preferred]; !exists && ValidID(preferred) {
+		return preferred
+	}
+	for {
+		var value [16]byte
+		rand.Read(value[:])
+		id := "p-" + hex.EncodeToString(value[:])
+		if _, exists := l.Profiles[id]; !exists {
+			return id
+		}
+	}
+}
+
+// ResolveID looks up an exact ID before matching a normalized display name.
+func (l Library) ResolveID(reference string) (string, error) {
+	if _, ok := l.Profiles[reference]; ok {
+		return reference, nil
+	}
+	key := nameKey(reference)
+	for id, entry := range l.Profiles {
+		if nameKey(entry.Name) == key {
+			return id, nil
+		}
+	}
+	return "", diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+}
+
+// SetName updates an existing record's label and provenance under its stable ID.
+func (l *Library) SetName(id string, candidate NameCandidate) {
+	entry := l.Profiles[id]
+	entry.Name = uniqueName(candidate.Name, l.Profiles, id)
+	entry.NameBase, entry.NameSource = candidate.Name, candidate.Source
+	l.Profiles[id] = entry
+}
+
 func (r Repository) Load() (Library, []byte, error) {
 	lib := Library{Version: LibraryVersion, Profiles: map[string]Record{}}
 	info, err := os.Lstat(r.Root)
@@ -137,7 +175,7 @@ func (l Library) validate() error {
 		if !ValidID(name) || p.Core == "" || !revisionPattern.MatchString(p.Revision) || len(p.Overrides) > MaxDocumentSize {
 			return invalid
 		}
-		if record.Name == "" || record.NameBase == "" || record.Name != CleanName(record.Name) || record.NameBase != CleanName(record.NameBase) || record.Description != CleanDescription(record.Description) || used[NameKey(record.Name)] {
+		if record.Name == "" || record.NameBase == "" || record.Name != CleanName(record.Name) || record.NameBase != CleanName(record.NameBase) || record.Description != CleanDescription(record.Description) || used[nameKey(record.Name)] {
 			return invalid
 		}
 		if !IsRemoteSource(record.Address) && !filepath.IsAbs(record.Address) {
@@ -151,7 +189,7 @@ func (l Library) validate() error {
 		default:
 			return invalid
 		}
-		used[NameKey(record.Name)] = true
+		used[nameKey(record.Name)] = true
 	}
 	return nil
 }

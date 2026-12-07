@@ -93,10 +93,7 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 		if err != nil {
 			return err
 		}
-		id, err := newProfileID(lib, draft.Name)
-		if err != nil {
-			return err
-		}
+		id := lib.NewID(draft.Name)
 		selectFirst := len(lib.Profiles) == 0 && m.Applied == "default"
 		revision, err := a.library().Put(download.Raw)
 		if err != nil {
@@ -111,7 +108,7 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 			Quota:       profile.ParseQuota(download.Headers),
 		}
 		lib.Profiles[id] = entry
-		nameProfile(&lib, id, profile.ResolveName(draft.Name, download.Headers, draft.Address))
+		lib.SetName(id, profile.ResolveName(draft.Name, download.Headers, draft.Address))
 		info, err := a.profileInfo(lib, id, m, true)
 		if err != nil {
 			return err

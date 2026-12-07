@@ -110,7 +110,7 @@ func (s ProfileSettings) applyMetadata(lib *profile.Library) {
 	entry.Description = s.Description
 	lib.Profiles[s.ID] = entry
 	if s.Name != entry.Name {
-		nameProfile(lib, s.ID, profile.NameCandidate{Name: s.Name, Source: profile.NameCustom})
+		lib.SetName(s.ID, profile.NameCandidate{Name: s.Name, Source: profile.NameCustom})
 	}
 }
 

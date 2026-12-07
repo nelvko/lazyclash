@@ -2,6 +2,7 @@ package profile
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,29 @@ import (
 	"testing"
 	"time"
 )
+
+func TestLibraryAllocatesStableIDsAndResolvesExactIDsBeforeNames(t *testing.T) {
+	lib := Library{Profiles: map[string]Record{
+		"primary": {Name: "Café"},
+		"spare":   {Name: "primary"},
+	}}
+	if id := lib.NewID("available"); id != "available" {
+		t.Fatalf("explicit name allocated %q", id)
+	}
+	for _, name := range []string{"primary", "default", "展示名称", ""} {
+		id := lib.NewID(name)
+		prefix, ok := strings.CutPrefix(id, "p-")
+		value, err := hex.DecodeString(prefix)
+		if !ok || err != nil || len(value) != 16 || !ValidID(id) {
+			t.Fatalf("invalid generated ID %q for %q", id, name)
+		}
+	}
+	for reference, want := range map[string]string{"primary": "primary", "PRIMARY": "spare", " CAFE\u0301 ": "primary"} {
+		if got, err := lib.ResolveID(reference); err != nil || got != want {
+			t.Errorf("ResolveID(%q) = %q, %v; want %q", reference, got, err, want)
+		}
+	}
+}
 
 func publishedRepository(t *testing.T) (Repository, Library, []byte, []byte) {
 	t.Helper()

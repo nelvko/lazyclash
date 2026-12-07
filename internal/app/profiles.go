@@ -51,7 +51,7 @@ func (a *App) Apply(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		id, err := resolveProfileID(lib, name)
+		id, err := lib.ResolveID(name)
 		if err != nil {
 			return err
 		}
@@ -205,7 +205,7 @@ func (a *App) ProfileDetails(ctx context.Context, name string) (ProfileInfo, err
 		if err != nil {
 			return err
 		}
-		id, err := resolveProfileID(lib, name)
+		id, err := lib.ResolveID(name)
 		if err != nil {
 			return err
 		}
