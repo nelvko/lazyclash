@@ -95,7 +95,7 @@ systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `Exec
 
 无 systemd 的 Linux 使用同一发行程序的内部命令运行每实例监护进程。稳定的 `installation/instance.json` 保存安装 ID 和托管方式，当前配置损坏时仍可核对归属。监护进程运行状态、进程身份和本次启动标识保存在 `builtin-service` 目录。系统实例的该目录由 root 管理。
 
-平台服务适配器负责作用域、权限、启动和退出钩子，`app` 负责持久化运行意图和中断恢复。[持久运行](runtime-lifecycle.md) · [权限边界](permissions.md)
+平台服务适配器负责作用域、权限、启动和退出钩子，`app` 负责持久化运行意图和中断恢复。Linux 的 `/proc` 监听归属和网卡探测分别位于 `listener_proc_linux.go` 和 `bind_addresses_linux.go`。端口冲突及设置事务复用探测结果。文件锁的 Unix 实现在 `store/lock_unix.go`。[持久运行](runtime-lifecycle.md) · [权限边界](permissions.md)
 
 未安装时，`tui/inline_install.go` 在 Overview 只呈现一张整行内核状态卡，复用 wizard 的检查、解析、预检与安装状态机。`wizard.inline` 与管理弹窗互斥，页面导航、焦点、滚动仍由概览管理；后台结果不会抢夺其他页面焦点。首屏只读查询最新稳定版，明确点击安装后才继续下载。摘要与编辑视图共享安装参数，平台和服务管理由当前实例确定。卡内按文件记录传输进度、活动时间与终态。安装包的可续传前缀按实例保存，重试时用 Range 和强 ETag 的 If-Range 校验响应。安装完成后保留结果。「查看概览」收起结果卡。「启动内核」复用概览的服务启动操作，仅在该次操作成功且最新快照确认内核运行后收起结果卡。设置页和安装向导共用下载弹窗。`downloadnet.Config` 将直连、GitHub 加速、指定代理或环境代理应用到版本查询、安装包探测及下载。弹窗单独维护草稿，后端成功保存之后才更新使用中的方式。
 
