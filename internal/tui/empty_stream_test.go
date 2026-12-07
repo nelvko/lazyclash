@@ -262,7 +262,7 @@ func TestEmptyStreamRecoveryControlsPerformTheirAdvertisedActions(t *testing.T) 
 	setLogQuery(&m, "missing")
 	setLogLevel(&m, 3)
 	m.logsActivate("logs.reset-filters")
-	if m.logs.Filters().Query != "" || m.logs.Filters().Level != 0 || m.focus != "logs.list" || !strings.Contains(logReadingView(m), "first event") {
+	if m.logs.Filters().Query != "" || m.logs.Filters().Level != 0 || m.focus != "logs.list" || !strings.Contains(logReadingView(m), "retained") {
 		t.Fatal("clear filters did not restore retained log entries")
 	}
 	m.focus = "logs.reset-filters"

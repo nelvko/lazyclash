@@ -358,9 +358,12 @@ func TestPreflightDiskPermissionsAndUnsupportedPlatform(t *testing.T) {
 		return // root bypasses directory write permission checks
 	}
 	a, _ = coreFixture(t)
-	if _, err := a.ReadPreferences(t.Context()); err != nil {
+	// Leave the existing lock usable while denying new files in the home.
+	unlock, err := store.Lock(t.Context(), a.Home)
+	if err != nil {
 		t.Fatal(err)
 	}
+	unlock()
 	if err := os.Chmod(a.Home, 0500); err != nil {
 		t.Fatal(err)
 	}

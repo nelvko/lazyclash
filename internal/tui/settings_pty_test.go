@@ -47,7 +47,7 @@ func TestSettingsPTYFixture(t *testing.T) {
 		language = "en"
 	}
 	b.preferences.Language = language
-	if err := Run(context.Background(), b, language); err != nil {
+	if err := Run(context.Background(), b); err != nil {
 		t.Fatal(err)
 	}
 	b.mu.Lock()

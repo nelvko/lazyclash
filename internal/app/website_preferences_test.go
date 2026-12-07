@@ -17,7 +17,11 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 	path := filepath.Join(a.Home, "preferences.json")
 	write(t, path, []byte(`{"Language":"zh-Hans"}`))
 	p, err := a.ReadPreferences(t.Context())
-	defaults := []preferences.Website{{"GitHub", "https://github.com/"}, {"Google", "https://www.google.com/"}, {"Cloudflare", "https://www.cloudflare.com/"}}
+	defaults := []preferences.Website{
+		{Name: "GitHub", URL: "https://github.com/"},
+		{Name: "Google", URL: "https://www.google.com/"},
+		{Name: "Cloudflare", URL: "https://www.cloudflare.com/"},
+	}
 	if err != nil || !slices.Equal(p.Sites(), defaults) {
 		t.Fatal(p.Sites(), err)
 	}
@@ -33,7 +37,7 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 	if err != nil || p.Websites == nil || len(p.Sites()) != 0 || p.Language != "zh-Hans" {
 		t.Fatal(p, err)
 	}
-	want := preferences.Website{"example.org", "https://example.org/health"}
+	want := preferences.Website{Name: "example.org", URL: "https://example.org/health"}
 	got, err := a.AddWebsite(t.Context(), preferences.Website{URL: "  EXAMPLE.ORG:443/health "})
 	if err != nil || !slices.Equal(got, []preferences.Website{want}) {
 		t.Fatal(got, err)
@@ -42,7 +46,10 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 	if err != nil || !slices.Equal(p.Sites(), got) || p.Theme != preferences.ThemeLight {
 		t.Fatal(p, err)
 	}
-	for _, duplicate := range []preferences.Website{{"EXAMPLE.org", "sample.org"}, {"Different name", "https://EXAMPLE.org:443/health"}} {
+	for _, duplicate := range []preferences.Website{
+		{Name: "EXAMPLE.org", URL: "sample.org"},
+		{Name: "Different name", URL: "https://EXAMPLE.org:443/health"},
+	} {
 		if _, err := a.AddWebsite(t.Context(), duplicate); err == nil {
 			t.Fatal("duplicate accepted")
 		}
@@ -66,7 +73,10 @@ func TestWebsitePreferencesKeepSavedSitesAndOrder(t *testing.T) {
 	a, _ := testApp(t)
 	write(t, filepath.Join(a.Home, "preferences.json"), []byte(`{"Websites":[{"Name":"YouTube","URL":"https://www.youtube.com/"},{"Name":"GitHub","URL":"https://github.com/"}]}`))
 	prefs, err := a.ReadPreferences(t.Context())
-	want := []preferences.Website{{"YouTube", "https://www.youtube.com/"}, {"GitHub", "https://github.com/"}}
+	want := []preferences.Website{
+		{Name: "YouTube", URL: "https://www.youtube.com/"},
+		{Name: "GitHub", URL: "https://github.com/"},
+	}
 	if err != nil || !slices.Equal(prefs.Sites(), want) {
 		t.Fatalf("saved websites = %v, want %v, err = %v", prefs.Sites(), want, err)
 	}
@@ -234,7 +244,8 @@ func TestRelocateWebsiteKeepsOrderAcrossConcurrentChanges(t *testing.T) {
 	}
 	initial := preferences.DefaultWebsites()
 	one, two, three := initial[0], initial[1], initial[2]
-	four, five := preferences.Website{"D", "https://four.example/"}, preferences.Website{"E", "https://five.example/"}
+	four := preferences.Website{Name: "D", URL: "https://four.example/"}
+	five := preferences.Website{Name: "E", URL: "https://five.example/"}
 	for _, site := range []preferences.Website{four, five} {
 		if _, err := b.AddWebsite(t.Context(), site); err != nil {
 			t.Fatal(err)
@@ -276,9 +287,9 @@ func TestRelocateWebsiteRejectsStaleSourceAndNeighbor(t *testing.T) {
 				var current []preferences.Website
 				switch change {
 				case "rename":
-					current, err = b.UpdateWebsite(t.Context(), stale, preferences.Website{"Renamed", stale.URL})
+					current, err = b.UpdateWebsite(t.Context(), stale, preferences.Website{Name: "Renamed", URL: stale.URL})
 				case "change URL":
-					current, err = b.UpdateWebsite(t.Context(), stale, preferences.Website{stale.Name, "changed.example"})
+					current, err = b.UpdateWebsite(t.Context(), stale, preferences.Website{Name: stale.Name, URL: "changed.example"})
 				case "delete":
 					current, err = b.RemoveWebsite(t.Context(), stale)
 				}

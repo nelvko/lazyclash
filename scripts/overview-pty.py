@@ -696,6 +696,13 @@ def exercise_websites(preview, terminal, output, words, report, profile, args):
     else:
         raise AssertionError("Tab did not reach the GitHub test\n" + terminal.screen.text())
     assert not tip_visible(), "moving to a site kept the all-sites tooltip open"
+    # The focused site's tooltip can cover its label in the grid. Dismiss it
+    # before measuring the cells and verify the site still has keyboard focus.
+    if words["tooltip.dismiss"] in terminal.screen.text().splitlines()[-1]:
+        terminal.key(b"\x1b")
+        terminal.settle()
+        assert words["dashboard.website.testSite"] % "GitHub" in terminal.screen.text().splitlines()[-1]
+        assert words["tooltip.dismiss"] not in terminal.screen.text().splitlines()[-1]
     hover_website_lightning(preview, terminal, "GitHub", profile, focused=True)
     preview.capture(terminal, output, "website-lightning-hover-160x45", args)
     terminal.key(b"\r")
