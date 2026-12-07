@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -231,7 +232,7 @@ func (g sidebarLayout) footer(o dashboardOptions) []string {
 		up, down := sidebarRates(o)
 		// Reserve six cells for a rounded value such as 1024.0 and five for KiB/s.
 		const numberWidth, unitWidth = 6, 5
-		idleRate := connectionSpeed(0)
+		idleRate := termtext.Rate(0)
 		row := func(arrow, value, color string) string {
 			number, unit, _ := strings.Cut(value, " ")
 			pad := strings.Repeat(" ", 2+numberWidth-ansi.StringWidth(number))
@@ -268,7 +269,7 @@ func sidebarRates(o dashboardOptions) (up, down string) {
 	if !last.Valid || last.At.After(now) || now.Sub(last.At) > trafficHistoryMaxGap {
 		return "—", "—"
 	}
-	return connectionSpeed(last.Up), connectionSpeed(last.Down)
+	return termtext.Rate(last.Up), termtext.Rate(last.Down)
 }
 
 func (m *Model) sidebarWheel(msg tea.MouseWheelMsg) bool {

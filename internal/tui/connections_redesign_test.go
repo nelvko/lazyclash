@@ -10,9 +10,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 )
 
 func acceptConnectionsSample(m Model, snapshot app.RuntimeSnapshot) Model {
@@ -35,11 +37,11 @@ func TestConnectionsPauseFreezesRowsRatesAndTotalsWhileMonitoringContinues(t *te
 	second.Connections.Connections[0].Download += 500
 	m = acceptConnectionsSample(m, second)
 	m, _ = update(m, key("p"))
-	if !m.connections.paused || m.connections.frozen == nil || !m.runtime.active {
+	if !m.connections.capture.Paused() || m.connectionSnapshot() == nil || !m.runtime.active {
 		t.Fatal("pause must freeze the connection view while leaving runtime monitoring active")
 	}
 	frozen := *m.connectionSnapshot()
-	frozenRates := m.displayedConnectionRates().For("first")
+	frozenRates := m.connections.capture.DisplayRates().For("first")
 	if !frozenRates.Valid {
 		t.Fatal("fixture did not establish a valid rate before pausing")
 	}
@@ -49,14 +51,14 @@ func TestConnectionsPauseFreezesRowsRatesAndTotalsWhileMonitoringContinues(t *te
 	fresh.Connections.Connections[1].Upload += 200
 	fresh.Connections.Connections[1].Download += 900
 	m = acceptConnectionsSample(m, fresh)
-	if !reflect.DeepEqual(*m.connectionSnapshot(), frozen) || m.displayedConnectionRates().For("first") != frozenRates {
+	if !reflect.DeepEqual(*m.connectionSnapshot(), frozen) || m.connections.capture.DisplayRates().For("first") != frozenRates {
 		t.Fatal("a live update changed paused rows, counters or rates")
 	}
-	if len(m.runtime.snapshot.Connections.Connections) != 2 || m.connections.rates.For("first").Download != 900 {
+	if len(m.runtime.snapshot.Connections.Connections) != 2 || m.connections.capture.LiveRate("first").Download != 900 {
 		t.Fatal("runtime observations stopped progressing behind the paused view")
 	}
 	m, _ = update(m, key("p"))
-	if m.connections.paused || len(m.filteredConnections()) != 2 || m.connectionSnapshot().DownloadTotal != fresh.Connections.DownloadTotal {
+	if m.connections.capture.Paused() || len(m.filteredConnections()) != 2 || m.connectionSnapshot().DownloadTotal != fresh.Connections.DownloadTotal {
 		t.Fatal("resume did not immediately show the latest runtime observation")
 	}
 }
@@ -108,7 +110,7 @@ func TestConnectionsUnavailableOrNewCoreDiscardsFrozenObservation(t *testing.T) 
 					t.Fatal("a new core identity resurrected an old paused observation")
 				}
 			}
-			if m.connections.paused && m.connections.frozen != nil {
+			if m.connections.capture.Paused() && m.connectionSnapshot() != nil {
 				t.Fatal("the old core's paused snapshot survived a core identity transition")
 			}
 		})
@@ -131,7 +133,7 @@ func TestConnectionsPauseDetectsCounterResetAboveFrozenTotals(t *testing.T) {
 			advanced.Connections.Connections[0].Upload += 500
 			advanced.Connections.Connections[0].Download += 1000
 			m = acceptConnectionsSample(m, advanced)
-			if !m.connections.paused || m.connectionSnapshot().UploadTotal != 1000 || m.connectionSnapshot().DownloadTotal != 2000 {
+			if !m.connections.capture.Paused() || m.connectionSnapshot().UploadTotal != 1000 || m.connectionSnapshot().DownloadTotal != 2000 {
 				t.Fatal("ordinary live counter growth discarded or changed the frozen observation")
 			}
 			reset := advanced
@@ -143,10 +145,10 @@ func TestConnectionsPauseDetectsCounterResetAboveFrozenTotals(t *testing.T) {
 				reset.Connections.DownloadTotal = 5000
 			}
 			m = acceptConnectionsSample(m, reset)
-			if m.connections.paused || m.connections.frozen != nil || m.connectionSnapshot().UploadTotal != reset.Connections.UploadTotal || m.connectionSnapshot().DownloadTotal != reset.Connections.DownloadTotal {
+			if m.connections.capture.Paused() || m.connectionSnapshot().UploadTotal != reset.Connections.UploadTotal || m.connectionSnapshot().DownloadTotal != reset.Connections.DownloadTotal {
 				t.Fatal("counter reset above the frozen baseline failed to resume the latest live observation")
 			}
-			if m.connections.rates.For("first").Valid {
+			if m.connections.capture.LiveRate("first").Valid {
 				t.Fatal("a counter reset retained a rate derived across different counter lifetimes")
 			}
 		})
@@ -177,7 +179,7 @@ func TestConnectionsSortKeepsSelectedIDAndNeverInvokesServiceActions(t *testing.
 	m := connectionsModel(t, &fakeBackend{control: func(context.Context, string) error { controls++; return nil }})
 	m.runtime.snapshot.Connections.Connections[1].Download = 100000
 	selected := m.connections.selected
-	for range int(connectionSortCount) {
+	for range int(connections.ByRule) + 1 {
 		m, _ = update(m, key("s"))
 		if m.connections.selected != selected || !hasAction(m.targets, "connection."+selected) || m.busy || controls != 0 {
 			t.Fatal("sorting lost the selected connection or triggered a global service action")

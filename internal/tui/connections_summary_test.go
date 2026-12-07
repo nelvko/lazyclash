@@ -98,7 +98,7 @@ func TestConnectionsHeaderTotalsFreezeWithPauseAndResume(t *testing.T) {
 	fresh.ObservedAt = time.Now()
 	fresh.Connections = &controller.ConnectionSnapshot{DownloadTotal: 13 << 20, UploadTotal: 15 << 20, Connections: []controller.Connection{fixtureConnection("new", "new.example.invalid", 20)}}
 	m = acceptConnectionsSample(m, fresh)
-	if !m.connections.paused || m.connectionTotals(false) != before {
+	if !m.connections.capture.Paused() || m.connectionTotals(false) != before {
 		t.Fatal("live connection updates changed paused header totals")
 	}
 	m, _ = update(m, key("p"))

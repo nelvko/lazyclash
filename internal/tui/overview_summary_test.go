@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/termtext"
 )
 
 func TestOverviewStoppedTrafficCard(t *testing.T) {
@@ -268,7 +269,7 @@ func TestOverviewTrafficKeepsMetricUnitsTogether(t *testing.T) {
 			o := dashboardOptions{Locale: i18n.New(language), Snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}, Runtime: runtime, RuntimeReceived: true, Height: 24}
 			card := overviewTrafficCard(o, width)
 			plain := ansi.Strip(strings.Join(card.Lines, "\n"))
-			for _, metric := range []string{formatBytes(runtime.Traffic.Up) + "/s", formatBytes(runtime.Traffic.Down) + "/s", formatBytes(runtime.Traffic.UpTotal), formatBytes(runtime.Traffic.DownTotal), formatBytes(int64(memory))} {
+			for _, metric := range []string{termtext.Bytes(runtime.Traffic.Up) + "/s", termtext.Bytes(runtime.Traffic.Down) + "/s", termtext.Bytes(runtime.Traffic.UpTotal), termtext.Bytes(runtime.Traffic.DownTotal), termtext.Bytes(int64(memory))} {
 				if !strings.Contains(plain, metric) {
 					t.Fatalf("%s width %d split metric %q:\n%s", language, width, metric, plain)
 				}

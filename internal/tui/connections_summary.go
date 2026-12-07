@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -11,7 +12,7 @@ import (
 func (m *Model) connectionTotals(compact bool) string {
 	down, up := "--", "--"
 	if snapshot := m.connectionSnapshot(); snapshot != nil {
-		down, up = formatBytes(snapshot.DownloadTotal), formatBytes(snapshot.UploadTotal)
+		down, up = termtext.Bytes(snapshot.DownloadTotal), termtext.Bytes(snapshot.UploadTotal)
 	}
 	download, upload := m.tr("connections.summary_download")+": ", m.tr("connections.summary_upload")+": "
 	if compact {

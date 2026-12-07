@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -53,7 +54,7 @@ func TestConnectionDetailOverlayKeepsListInPlaceAndOwnsInput(t *testing.T) {
 		m, _ = update(m, msg)
 	}
 	m, _ = update(m, tea.MouseWheelMsg{Button: tea.MouseWheelDown, X: 0, Y: 0})
-	if m.focus != "conn.back" || m.connections.detail == nil || m.connections.closedView || m.connections.paused || m.keyHints.generation != 0 || m.scroll != scroll || m.connections.editing || m.connections.search.Value() != "host-" {
+	if m.focus != "conn.back" || m.connections.detail == nil || m.connections.closedView || m.connections.capture.Paused() || m.keyHints.generation != 0 || m.scroll != scroll || m.connections.editing || m.connections.search.Value() != "host-" {
 		t.Fatal("detail window leaked a shortcut, paste or wheel to the list")
 	}
 	m, _ = update(m, tea.MouseClickMsg{Button: tea.MouseLeft, X: 0, Y: 0})
@@ -69,13 +70,13 @@ func TestConnectionDetailDoesNotHighlightAnotherLiveConnection(t *testing.T) {
 	other := fixtureConnection("other", "other.example", 2)
 	reused := fixtureConnection(first.ID, "replacement.example", 3)
 	m.connections.selected = other.ID
-	if !m.connectionRowSelected(first) || m.connectionRowSelected(other) || m.connectionRowSelected(reused) {
+	if !m.connectionListView().RowSelected(first) || m.connectionListView().RowSelected(other) || m.connectionListView().RowSelected(reused) {
 		t.Fatal("only the inspected connection lifetime should be highlighted behind the inspector")
 	}
 	at := m.runtime.snapshot.ObservedAt
-	m.connections.history.Observe(m.runtime.snapshot, at, "original")
-	m.connections.history.Observe(m.runtime.snapshot, at, "replacement")
-	if m.connectionRowSelected(first) {
+	m.connections.capture.Observe(m.runtime.snapshot, at, "original")
+	m.connections.capture.Observe(m.runtime.snapshot, at, "replacement")
+	if m.connectionListView().RowSelected(first) {
 		t.Fatal("a replacement core's row must not be highlighted behind the old inspector")
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 )
@@ -67,12 +68,12 @@ func TestConnectionsCloseAllUsesLiveScopeOutsideSearchAndPause(t *testing.T) {
 	m.connectionActivate("conn.pause")
 	m.runtime.snapshot.Connections.Connections = []controller.Connection{fixtureConnection("unseen", "unseen.example.invalid", 5)}
 	m.layout()
-	if len(m.filteredConnections()) != 1 || !m.connections.paused || !m.pageHeader().enabled("conn.close-all") {
+	if len(m.filteredConnections()) != 1 || !m.connections.capture.Paused() || !m.pageHeader().enabled("conn.close-all") {
 		t.Fatal("fixture must show a frozen filtered row while a different live connection exists")
 	}
 	m, _ = click(m, findTarget(t, m, "conn.close-all"))
 	m, cmd := update(m, key("y"))
-	if m.connections.paused || m.connections.frozen != nil || m.connections.search.Value() != "one.example.invalid" {
+	if m.connections.capture.Paused() || m.connections.search.Value() != "one.example.invalid" {
 		t.Fatal("Close all must resume live display while preserving the search")
 	}
 	_ = actionCmd(t, cmd)()

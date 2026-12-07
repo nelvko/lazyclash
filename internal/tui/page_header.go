@@ -89,7 +89,7 @@ func (m *Model) pageHeader() pageHeader {
 	case "connections":
 		h.summary, h.compactSummary = m.connectionTotals(false), m.connectionTotals(true)
 		pause, compact := tr("connections.pause"), "Ⅱ"
-		if m.connections.paused {
+		if m.connections.capture.Paused() {
 			pause, compact = tr("connections.resume"), "▶"
 		}
 		bulk := headerAction{"conn.close-all", tr("connections.close_all"), "×", !m.connections.confirming && m.canCloseAllConnections()}

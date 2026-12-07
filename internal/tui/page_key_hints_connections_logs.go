@@ -1,6 +1,10 @@
 package tui
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
+)
 
 func (m *Model) connectionsContextHelp() string {
 	tr := m.tr
@@ -54,14 +58,14 @@ func (m *Model) connectionsContextHelp() string {
 	case "conn.sort":
 		action = "sort"
 	case "conn.pause":
-		if m.connections.paused {
+		if m.connections.capture.Paused() {
 			action = "resume"
 		} else if m.connectionSnapshot() != nil {
 			action = "pause"
 		}
 	}
 	width := dashboardBodyWidth(m.dashboardOptions())
-	sortTarget := m.connectionSortTarget(width)
+	sortTarget := m.connections.sort.Target(width)
 	if strings.HasPrefix(m.focus, "conn.sort.") {
 		action = "column"
 		if m.focus == sortTarget {
@@ -97,13 +101,13 @@ func (m *Model) connectionsContextHelp() string {
 	}
 	if m.canSortConnections() {
 		sortHint := tr("navigation.connections.sort")
-		if width >= connectionTableMinWidth && sortTarget == "" && (m.connections.sort != connectionSortNewest || m.connections.sortReversed) {
+		if width >= connections.TableMinWidth && sortTarget == "" && (m.connections.sort != connections.ByNewest || m.connections.sortReversed) {
 			// The selected column can disappear when the terminal is resized.
-			sortHint += " (" + m.connectionSortLabel() + ")"
+			sortHint += " (" + m.connections.sort.Label(m.connections.sortReversed, m.locale) + ")"
 		}
 		parts = append(parts, sortHint)
 	}
-	if m.connections.paused {
+	if m.connections.capture.Paused() {
 		parts = append(parts, tr("navigation.connections.resume"))
 	} else if m.connectionSnapshot() != nil {
 		parts = append(parts, tr("navigation.connections.pause"))

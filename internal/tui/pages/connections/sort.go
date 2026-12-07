@@ -1,4 +1,4 @@
-package tui
+package connections
 
 import (
 	"cmp"
@@ -7,64 +7,63 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-type connectionSort uint8
+type Sort uint8
 
 const (
-	connectionSortNewest connectionSort = iota
-	connectionSortDownloadRate
-	connectionSortUploadRate
-	connectionSortDownloadTotal
-	connectionSortUploadTotal
-	connectionSortDuration
-	connectionSortDestination
-	connectionSortProtocol
-	connectionSortProcess
-	connectionSortChain
-	connectionSortRule
-	connectionSortCount
+	ByNewest Sort = iota
+	ByDownloadRate
+	ByUploadRate
+	ByDownloadTotal
+	ByUploadTotal
+	ByDuration
+	ByDestination
+	ByProtocol
+	ByProcess
+	ByChain
+	ByRule
+	sortFieldCount
 )
 
-func (s connectionSort) key() string {
+func (s Sort) key() string {
 	switch s {
-	case connectionSortDownloadRate:
+	case ByDownloadRate:
 		return "connections.sort_download_rate"
-	case connectionSortUploadRate:
+	case ByUploadRate:
 		return "connections.sort_upload_rate"
-	case connectionSortDownloadTotal:
+	case ByDownloadTotal:
 		return "connections.sort_download_total"
-	case connectionSortUploadTotal:
+	case ByUploadTotal:
 		return "connections.sort_upload_total"
-	case connectionSortDuration:
+	case ByDuration:
 		return "connections.sort_duration"
-	case connectionSortDestination:
+	case ByDestination:
 		return "connections.destination"
-	case connectionSortProtocol:
+	case ByProtocol:
 		return "connections.protocol"
-	case connectionSortProcess:
+	case ByProcess:
 		return "connections.process"
-	case connectionSortChain:
+	case ByChain:
 		return "connections.chain"
-	case connectionSortRule:
+	case ByRule:
 		return "connections.rule"
 	default:
 		return "connections.sort_newest"
 	}
 }
 
-func (s connectionSort) textField() bool {
+func (s Sort) textField() bool {
 	switch s {
-	case connectionSortDestination, connectionSortProtocol, connectionSortProcess, connectionSortChain, connectionSortRule:
+	case ByDestination, ByProtocol, ByProcess, ByChain, ByRule:
 		return true
 	default:
 		return false
 	}
 }
 
-func (s connectionSort) descending(reversed bool) bool {
+func (s Sort) descending(reversed bool) bool {
 	if s.textField() {
 		return reversed
 	}
@@ -82,34 +81,34 @@ type connectionSortRow struct {
 	missing    bool
 }
 
-func (s connectionSort) row(c *controller.Connection, now, closedAt time.Time, rates connections.Rates) connectionSortRow {
+func (s Sort) row(c *controller.Connection, now, closedAt time.Time, rates Rates) connectionSortRow {
 	row := connectionSortRow{connection: c, recent: closedAt}
 	switch s {
-	case connectionSortDestination:
-		row.text = connectionDestination(*c)
-	case connectionSortProtocol:
+	case ByDestination:
+		row.text = Destination(*c)
+	case ByProtocol:
 		row.text = layout.Clean(c.Metadata.Network)
-	case connectionSortProcess:
+	case ByProcess:
 		row.text = layout.Clean(c.Metadata.Process)
-	case connectionSortChain:
-		row.text = connectionChain(*c)
-	case connectionSortRule:
-		row.text = connectionRule(*c)
-	case connectionSortDownloadRate:
+	case ByChain:
+		row.text = Chain(*c)
+	case ByRule:
+		row.text = Rule(*c)
+	case ByDownloadRate:
 		row.number = rates.For(c.ID).Download
-	case connectionSortUploadRate:
+	case ByUploadRate:
 		row.number = rates.For(c.ID).Upload
-	case connectionSortDownloadTotal:
+	case ByDownloadTotal:
 		row.number = c.Download
-	case connectionSortUploadTotal:
+	case ByUploadTotal:
 		row.number = c.Upload
-	case connectionSortDuration:
+	case ByDuration:
 		if !closedAt.IsZero() {
 			now = closedAt
 		}
 		row.number = int64(now.Sub(c.Start))
 		row.missing = c.Start.IsZero()
-	case connectionSortNewest:
+	case ByNewest:
 		if row.recent.IsZero() {
 			row.recent = c.Start
 		}
@@ -124,7 +123,7 @@ func (s connectionSort) row(c *controller.Connection, now, closedAt time.Time, r
 	return row
 }
 
-func (s connectionSort) sorted(rows []connectionSortRow, reversed bool) []controller.Connection {
+func (s Sort) sorted(rows []connectionSortRow, reversed bool) []controller.Connection {
 	descending := s.descending(reversed)
 	slices.SortFunc(rows, func(a, b connectionSortRow) int {
 		if a.missing != b.missing {
@@ -135,7 +134,7 @@ func (s connectionSort) sorted(rows []connectionSortRow, reversed bool) []contro
 		}
 		if !a.missing {
 			primary := cmp.Or(cmp.Compare(a.number, b.number), strings.Compare(a.text, b.text))
-			if s == connectionSortNewest {
+			if s == ByNewest {
 				primary = a.recent.Compare(b.recent)
 			}
 			if primary != 0 {

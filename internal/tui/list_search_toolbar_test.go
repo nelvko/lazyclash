@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
 )
 
@@ -90,7 +91,7 @@ func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 					} else if scope.Y+scope.H > search.Y || countY != search.Y+1 && countY < search.Y+search.H {
 						t.Fatalf("stacked scope or count overlaps search frame: scope=%+v search=%+v count=%d,%d", scope, search, countX, countY)
 					}
-					if page == "connections" && width < connectionTableMinWidth {
+					if page == "connections" && width < connections.TableMinWidth {
 						sort := listSearchTarget(t, bar.Targets, "conn.sort")
 						if sort.Y+sort.H > search.Y || sort.Y == scope.Y && sort.X < scope.X+scope.W+2 {
 							t.Fatalf("stacked sort must sit with scope above search: sort=%+v scope=%+v search=%+v", sort, scope, search)

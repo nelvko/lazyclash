@@ -42,9 +42,9 @@ func TestConnectionsHintsFollowInputDetailsAndConfirmation(t *testing.T) {
 			if hintHasKey(m.contextHelp(), ignored) {
 				t.Fatalf("detail advertises ignored %s key", ignored)
 			}
-			paused, sort, closed := m.connections.paused, m.connections.sort, m.connections.closedView
+			paused, sort, closed := m.connections.capture.Paused(), m.connections.sort, m.connections.closedView
 			m, _ = update(m, key(ignored))
-			if m.connections.paused != paused || m.connections.sort != sort || m.connections.closedView != closed {
+			if m.connections.capture.Paused() != paused || m.connections.sort != sort || m.connections.closedView != closed {
 				t.Fatalf("detail unexpectedly acted on %s", ignored)
 			}
 		}
@@ -80,7 +80,7 @@ func TestConnectionsHintsFollowInputDetailsAndConfirmation(t *testing.T) {
 func TestConnectionsHintsOnlyOfferAvailableRowActions(t *testing.T) {
 	m := connectionsModel(t, &fakeBackend{})
 	m, _ = update(m, key("p"))
-	if !m.connections.paused || !strings.Contains(m.contextHelp(), m.tr("navigation.connections.resume")) || strings.Contains(m.contextHelp(), m.tr("navigation.connections.pause")) {
+	if !m.connections.capture.Paused() || !strings.Contains(m.contextHelp(), m.tr("navigation.connections.resume")) || strings.Contains(m.contextHelp(), m.tr("navigation.connections.pause")) {
 		t.Fatal("paused list still advertises Pause")
 	}
 	m.runtime.snapshot.Connections.Connections = nil

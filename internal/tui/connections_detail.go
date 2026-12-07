@@ -8,9 +8,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -87,12 +88,12 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 		now = m.connections.detailClosedAt
 	} else if active {
 		status, statusColor = tr("connections.active"), theme.Success
-		rate = m.connections.rates.For(c.ID)
+		rate = m.connections.capture.LiveRate(c.ID)
 		if request, ok := m.connections.closeRequests[c.ID]; ok && request.start.Equal(c.Start) {
 			status, statusColor = tr("connections.close_requested"), theme.Muted
 		}
 	}
-	lines := strings.Split(layout.Wrap(connectionDestination(c), width), "\n")
+	lines := strings.Split(layout.Wrap(connections.Destination(c), width), "\n")
 	lines = append(lines, strings.Split(layout.Wrap(theme.Render(status, statusColor, inspectorBackground, false), width), "\n")...)
 	if m.failure != "" && m.notification.operation.Key == notificationKey("connection.close", c.ID) {
 		lines = append(lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(m.failure), theme.Error, inspectorBackground, false), width), "\n")...)
@@ -102,11 +103,11 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 	field := func(key, value string) {
 		if width-labelWidth < 10 {
 			lines = append(lines, strings.Split(layout.Wrap(theme.Render(tr(key), theme.Muted, inspectorBackground, false), width), "\n")...)
-			lines = append(lines, strings.Split(layout.Wrap(connectionValue(value), width), "\n")...)
+			lines = append(lines, strings.Split(layout.Wrap(connections.Text(value), width), "\n")...)
 			return
 		}
 		label := layout.Pad(tr(key), labelWidth)
-		for i, part := range strings.Split(layout.Wrap(connectionValue(value), width-labelWidth-2), "\n") {
+		for i, part := range strings.Split(layout.Wrap(connections.Text(value), width-labelWidth-2), "\n") {
 			if i != 0 {
 				label = strings.Repeat(" ", labelWidth)
 			}
@@ -114,22 +115,22 @@ func (m *Model) connectionDetailLines(width int, active bool) []string {
 		}
 	}
 	md := c.Metadata
-	field("connections.chain", connectionChain(c))
-	field("connections.rule", connectionRule(c))
+	field("connections.chain", connections.Chain(c))
+	field("connections.rule", connections.Rule(c))
 	field("connections.network_inbound", md.Network+" / "+md.Type)
 	field("connections.process", md.Process)
-	field("connections.source", joinAddress(md.SourceIP, md.SourcePort))
+	field("connections.source", connections.Address(md.SourceIP, md.SourcePort))
 	field("connections.resolved_ip", md.DestinationIP)
 	lines = append(lines, "")
-	field("connections.download_speed", connectionSpeed(rate.Download))
-	field("connections.upload_speed", connectionSpeed(rate.Upload))
-	field("connections.download_total", formatBytes(c.Download))
-	field("connections.upload_total", formatBytes(c.Upload))
+	field("connections.download_speed", termtext.Rate(rate.Download))
+	field("connections.upload_speed", termtext.Rate(rate.Upload))
+	field("connections.download_total", termtext.Bytes(c.Download))
+	field("connections.upload_total", termtext.Bytes(c.Upload))
 	if m.connections.detailHistorical {
 		lines = append(lines, strings.Split(layout.Wrap(theme.Render(tr("connections.archived_hint"), theme.Muted, inspectorBackground, false), width), "\n")...)
 	}
 	lines = append(lines, "")
-	field("connections.duration", connectionDuration(c, now))
+	field("connections.duration", connections.Duration(c, now))
 	started := ""
 	if !c.Start.IsZero() {
 		started = c.Start.Local().Format(time.RFC3339)

@@ -1,16 +1,14 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 )
 
 func TestConnectionsTableFits85ColumnsAnd120ColumnTerminal(t *testing.T) {
@@ -34,70 +32,6 @@ func TestConnectionsTableFits85ColumnsAnd120ColumnTerminal(t *testing.T) {
 	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 40})
 	if hit := findTarget(t, m, "connection.first"); hit.H != 1 {
 		t.Fatal("a 120-column terminal still uses the compact list")
-	}
-}
-
-func TestConnectionTableNumbersAlignWithTheirHeaders(t *testing.T) {
-	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, width := range []int{85, 95, 125, 155, 200} {
-			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
-				m := connectionsModel(t, &fakeBackend{})
-				m.locale = i18n.New(language)
-				c := fixtureConnection("aligned", "destination.example", 0)
-				m.runtime.snapshot.ObservedAt = c.Start.Add(65 * time.Second)
-				c.Download += 2048
-				prior := c
-				prior.Download -= 2048
-				at := m.runtime.snapshot.ObservedAt
-				m.connections.rates.Observe(connectionRateSnapshot(at.Add(-time.Second), prior), at)
-				m.connections.rates.Observe(connectionRateSnapshot(at, c), at)
-				columns, _, numericColumn := m.connectionColumns(width)
-				lines := m.connectionTable([]controller.Connection{c}, width).Lines
-				values := []string{"2.0 KiB/s", "0 B/s"}
-				if width >= 155 {
-					values = append(values, formatBytes(c.Download), formatBytes(c.Upload))
-				}
-				values = append(values, "1m05s")
-				x := 0
-				for index, column := range columns {
-					if index >= numericColumn {
-						for row, want := range []string{strings.TrimSpace(column.Title), values[index-numericColumn]} {
-							cell := ansi.Strip(ansi.Cut(lines[row], x, x+column.Width))
-							if strings.TrimSpace(cell) != want || !strings.HasSuffix(cell, want) {
-								t.Fatalf("column %d row %d is not right aligned: got %q, want %q", index, row, cell, want)
-							}
-						}
-					}
-					x += column.Width + 1
-				}
-				if x != width || ansi.StringWidth(lines[0]) != width || ansi.StringWidth(lines[1]) != width {
-					t.Fatal("header and row widths diverged")
-				}
-			})
-		}
-	}
-}
-
-func TestConnectionTablePrioritizesHostAndPreservesOutbound(t *testing.T) {
-	m := connectionsModel(t, &fakeBackend{})
-	c := fixtureConnection("long", "abcdefghijklmnopqrstuvw.xy", 0)
-	c.Chains = []string{"东京出口", "中间选择组", "入口策略组"}
-	lines := m.connectionTable([]controller.Connection{c}, 95).Lines
-	plain := ansi.Strip(lines[1])
-	if !strings.Contains(plain, connectionDestination(c)) || !strings.Contains(plain, "… → 东京出口") {
-		t.Fatalf("host or final outbound was clipped before intermediate groups: %q", plain)
-	}
-	if got := connectionChain(c); got != "入口策略组 → 中间选择组 → 东京出口" {
-		t.Fatal("table shortening changed the complete routing path", got)
-	}
-	for _, width := range []int{1, 2, 8, 12, 20} {
-		value := connectionChainCell(c, width)
-		if ansi.StringWidth(value) > width {
-			t.Fatalf("wide outbound escaped %d cells: %q", width, value)
-		}
-		if width >= 8 && !strings.Contains(value, "东京出口") {
-			t.Fatalf("outbound was lost although its name fits: %q", value)
-		}
 	}
 }
 
@@ -144,13 +78,13 @@ func TestConnectionsClickDisplayedHeaderSortsFilteredRowsInBothDirections(t *tes
 			}
 			m, _ = update(m, special(tea.KeyEnter))
 			heading := ansi.Strip(strings.Split(m.View().Content, "\n")[chain.Y])
-			if strings.ContainsAny(heading, "▲▼") || m.connections.sort != connectionSortNewest || m.connections.sortReversed ||
+			if strings.ContainsAny(heading, "▲▼") || m.connections.sort != connections.ByNewest || m.connections.sortReversed ||
 				m.filteredConnections()[0].ID != "first" || m.focus != chain.ID {
 				t.Fatal("third activation did not restore newest first and clear the indicator")
 			}
 			m, _ = click(m, chain)
 			m, _ = update(m, key("S"))
-			if list := m.filteredConnections(); list[0].ID != "first" || m.connections.sort != connectionSortChain {
+			if list := m.filteredConnections(); list[0].ID != "first" || m.connections.sort != connections.ByChain {
 				t.Fatal("S did not reverse the selected column")
 			}
 			m, _ = update(m, key("/"))
@@ -171,7 +105,7 @@ func TestConnectionsSortFocusAndDirectionSurviveResponsiveLayouts(t *testing.T) 
 	m, _ = click(m, total)
 	for _, width := range []int{120, 60, 200} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: 32})
-		if !hasAction(m.targets, m.focus) || m.connections.sort != connectionSortDownloadTotal || !m.connections.sortReversed {
+		if !hasAction(m.targets, m.focus) || m.connections.sort != connections.ByDownloadTotal || !m.connections.sortReversed {
 			t.Fatalf("resizing to %d lost actionable focus or the intended sort direction: focus=%q", width, m.focus)
 		}
 	}
@@ -203,7 +137,7 @@ func TestConnectionsSortTargetsFollowVisibleColumnsAndHistory(t *testing.T) {
 					t.Fatalf("closed=%t width=%d: sortable header %s available, want %t", closed, bodyWidth, field.id, want)
 				}
 			}
-			if hasAction(m.targets, "conn.sort") != (bodyWidth < connectionTableMinWidth) {
+			if hasAction(m.targets, "conn.sort") != (bodyWidth < connections.TableMinWidth) {
 				t.Fatalf("width %d: compact sort control does not match card layout", bodyWidth)
 			}
 		}

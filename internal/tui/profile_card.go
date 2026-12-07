@@ -11,6 +11,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -67,7 +68,7 @@ func profileCardPair(left, right string, width int) string {
 func profileQuotaSummary(info app.ProfileInfo) (amount string, expiresAt int64) {
 	if q := info.Quota; q != nil {
 		if q.TotalBytes > 0 {
-			amount = formatBytes(q.UsedBytes) + " / " + formatBytes(q.TotalBytes)
+			amount = termtext.Bytes(q.UsedBytes) + " / " + termtext.Bytes(q.TotalBytes)
 		}
 		expiresAt = q.ExpiresAt
 	}

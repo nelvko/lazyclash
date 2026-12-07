@@ -5,10 +5,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
-
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -35,7 +34,7 @@ func (m *Model) connectionViewControl() components.SegmentedControl {
 func (m *Model) connectionSearchToolbar(width int) components.SearchToolbar {
 	bar := components.SearchToolbar{Scope: m.connectionViewControl().Layout(width),
 		CountWidth: m.connectionCountWidth(), MatchingWidth: components.SearchControlWidth(m.connectionFilterButtons())}
-	if width < connectionTableMinWidth {
+	if width < connections.TableMinWidth {
 		bar.Stacked = true
 		if !m.coreListIdle() || len(m.connectionClosedEntries()) > 0 {
 			bar.Functions = m.connectionControls()
@@ -77,27 +76,19 @@ func (m *Model) connectionCountWidth() int {
 	return components.SearchCountWidth(total)
 }
 
-func (m *Model) connectionSortLabelWidth() int {
-	width := ansi.StringWidth(m.tr("connections.sort", m.tr("connections.sort_oldest")))
-	for order := connectionSortNewest; order < connectionSortCount; order++ {
-		width = max(width, ansi.StringWidth(m.tr("connections.sort", m.tr(order.key()))))
-	}
-	return width + 2 // Space and direction marker.
-}
-
 // Matching controls belong to the input; scope and sort remain outside its
 // frame and move together above the search on narrow terminals.
 func (m *Model) connectionFilterBar(width int) layout.Block {
 	bar := m.connectionSearchToolbar(width)
 	fieldWidth, _ := bar.SearchGeometry(width)
-	_, err := m.connectionMatcher()
+	_, err := m.connectionFilter().Matcher()
 	search := m.searchToolbar("conn.search", m.tr("connections.search_placeholder"), m.connections.search,
 		m.connectionFilterButtons(), fieldWidth, err != nil)
 	return bar.Render(search, width, m.connectionCount())
 }
 
 func (m *Model) connectionStatus() (string, string) {
-	if m.connections.paused && (m.connections.closedView || m.connectionSnapshot() != nil) {
+	if m.connections.capture.Paused() && (m.connections.closedView || m.connectionSnapshot() != nil) {
 		return m.tr("connections.paused"), theme.Warning
 	}
 	return "", theme.Muted

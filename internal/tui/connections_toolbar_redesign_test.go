@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -58,7 +59,7 @@ func TestConnectionsToolbarRedesignHeaderPauseRemainsReachableInBothViews(t *tes
 						t.Fatalf("Pause must precede %s above the input: pause=%+v action=%+v search=%+v", bulkID, pause, bulk, search)
 					}
 					m, _ = click(m, pause)
-					if !m.connections.paused || m.connections.closedView != closed {
+					if !m.connections.capture.Paused() || m.connections.closedView != closed {
 						t.Fatal("header click did not freeze the current view")
 					}
 					resumeLabel := false
@@ -69,12 +70,12 @@ func TestConnectionsToolbarRedesignHeaderPauseRemainsReachableInBothViews(t *tes
 						t.Fatal("paused header did not offer Resume")
 					}
 					m, _ = click(m, findTarget(t, m, "conn.pause"))
-					if m.connections.paused {
+					if m.connections.capture.Paused() {
 						t.Fatal("Resume header click did not restore live display")
 					}
 					m, _ = update(m, key("p"))
 					m, _ = update(m, key("p"))
-					if m.connections.paused || calls != 0 || m.busy {
+					if m.connections.capture.Paused() || calls != 0 || m.busy {
 						t.Fatal("pause/resume shortcut changed service or connection state")
 					}
 					assertCanvas(t, m.screen, size[0], size[1])
@@ -132,8 +133,8 @@ func TestConnectionsToolbarKeepsSearchFixedAcrossTabs(t *testing.T) {
 			for i := range live {
 				live[i] = fixtureConnection(strconv.Itoa(i), "history.example", i)
 			}
-			m.connections.history.Observe(connectionRateSnapshot(at.Add(-time.Second), live...), at, "fixture")
-			m.connections.history.Observe(connectionRateSnapshot(at), at, "fixture")
+			m.connections.capture.Observe(connectionRateSnapshot(at.Add(-time.Second), live...), at, "fixture")
+			m.connections.capture.Observe(connectionRateSnapshot(at), at, "fixture")
 			for _, query := range []string{"", "unmatched"} {
 				m.connections.search.SetValue(query)
 				for _, width := range []int{22, 36, 56, 96} {
@@ -296,7 +297,7 @@ func TestConnectionsToolbarRedesignClearKeepsInputAndControlsFixed(t *testing.T)
 
 func TestConnectionsToolbarRedesignNarrowControlsPrecedeInput(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
-		for _, width := range []int{connectionTableMinWidth - 1, 60, 40} {
+		for _, width := range []int{connections.TableMinWidth - 1, 60, 40} {
 			t.Run(fmt.Sprintf("%s/%d", language, width), func(t *testing.T) {
 				m := connectionsModel(t, &fakeBackend{})
 				m.locale = i18n.New(language)
@@ -333,13 +334,13 @@ func TestConnectionsToolbarRedesignFallbackGeometryStaysStableWhileSorting(t *te
 			m.locale = i18n.New(fixture.language)
 			baseline := connectionToolbarRedesignTarget(t, m.connectionFilterBar(fixture.width), "conn.search")
 			rows := m.connectionToolbarRows(fixture.width)
-			for order := connectionSortNewest; order < connectionSortCount; order++ {
+			for order := connections.ByNewest; order <= connections.ByRule; order++ {
 				m.connections.sort = order
 				for _, query := range []string{"", "one"} {
 					m.connections.search.SetValue(query)
 					search := connectionToolbarRedesignTarget(t, m.connectionFilterBar(fixture.width), "conn.search")
 					if search.X != baseline.X || search.Y != baseline.Y || search.W != baseline.W || search.InputWidth != baseline.InputWidth || m.connectionToolbarRows(fixture.width) != rows {
-						t.Fatalf("sort=%s query=%q moved/resized the fallback editor or toolbar: baseline=%+v/%d rows got=%+v/%d rows", order.key(), query, baseline, rows, search, m.connectionToolbarRows(fixture.width))
+						t.Fatalf("sort=%s query=%q moved/resized the fallback editor or toolbar: baseline=%+v/%d rows got=%+v/%d rows", order.Label(false, i18n.Localizer{}), query, baseline, rows, search, m.connectionToolbarRows(fixture.width))
 					}
 				}
 			}

@@ -7,6 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/termtext"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -90,14 +91,14 @@ func overviewTrafficReadings(o dashboardOptions, ready bool, width int) []string
 	s := o.Runtime
 	up, down, connections, totalUp, totalDown, memory := "--", "--", "--", "--", "--", "--"
 	if ready && s.Traffic != nil && s.TrafficError == "" {
-		up, down = connectionSpeed(s.Traffic.Up), connectionSpeed(s.Traffic.Down)
-		totalUp, totalDown = formatBytes(s.Traffic.UpTotal), formatBytes(s.Traffic.DownTotal)
+		up, down = termtext.Rate(s.Traffic.Up), termtext.Rate(s.Traffic.Down)
+		totalUp, totalDown = termtext.Bytes(s.Traffic.UpTotal), termtext.Bytes(s.Traffic.DownTotal)
 	}
 	if ready && s.Connections != nil && s.ConnectionsError == "" {
 		connections = fmt.Sprint(len(s.Connections.Connections))
 	}
 	if ready && s.Memory != nil && s.MemoryError == "" {
-		memory = formatBytes(*s.Memory)
+		memory = termtext.Bytes(*s.Memory)
 	}
 	groups := []struct {
 		label, value, color, detail, detailValue string

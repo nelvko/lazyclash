@@ -11,9 +11,10 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
-	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 )
 
 func TestConnectionsSearchModesMatchCaseUnicodeWordsAndExpressions(t *testing.T) {
@@ -42,7 +43,7 @@ func TestConnectionsSearchModesMatchCaseUnicodeWordsAndExpressions(t *testing.T)
 			m := Model{connections: connectionsState{search: textinput.New()}}
 			m.connections.search.SetValue(test.query)
 			m.connections.caseSensitive, m.connections.wholeWord, m.connections.regex = test.matchCase, test.word, test.regular
-			match, err := m.connectionMatcher()
+			match, err := m.connectionFilter().Matcher()
 			if err != nil {
 				t.Fatalf("valid search failed: %v", err)
 			}
@@ -67,7 +68,7 @@ func TestConnectionsSearchMatchesEachMetadataFieldWithoutCrossingBoundaries(t *t
 	m := Model{connections: connectionsState{search: textinput.New(), regex: true}}
 	for _, field := range []string{entry.ID, entry.Metadata.Host, entry.Metadata.SourceIP, entry.Metadata.SourcePort, entry.Metadata.DestinationIP, entry.Metadata.DestinationPort, entry.Metadata.Network, entry.Metadata.Type, entry.Metadata.Process, entry.Metadata.ProcessPath, entry.Rule, entry.RulePayload, entry.Chains[0], entry.Chains[1]} {
 		m.connections.search.SetValue("^" + strings.ReplaceAll(field, ".", `\.`) + "$")
-		match, err := m.connectionMatcher()
+		match, err := m.connectionFilter().Matcher()
 		if err != nil || !match(entry) {
 			t.Fatalf("field %q was not independently searchable: %v", field, err)
 		}
@@ -76,7 +77,7 @@ func TestConnectionsSearchMatchesEachMetadataFieldWithoutCrossingBoundaries(t *t
 		for _, regular := range []bool{false, true} {
 			m.connections.regex = regular
 			m.connections.search.SetValue(query)
-			match, err := m.connectionMatcher()
+			match, err := m.connectionFilter().Matcher()
 			if err != nil || match(entry) {
 				t.Fatalf("query %q regular=%t crossed field boundaries: %v", query, regular, err)
 			}
@@ -95,7 +96,7 @@ func TestConnectionsInvalidRegexRecoversAndKeepsSnapshot(t *testing.T) {
 			m = activateSearchOption(t, m, "conn.regex", special(tea.KeyEnter))
 			m, _ = update(m, key("/"))
 			m, _ = update(m, tea.PasteMsg{Content: "["})
-			if _, err := m.connectionMatcher(); err == nil || len(m.filteredConnections()) != 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("connections.invalid_regex")) || !strings.Contains(ansi.Strip(m.screen), "0 / 2") {
+			if _, err := m.connectionFilter().Matcher(); err == nil || len(m.filteredConnections()) != 0 || !strings.Contains(ansi.Strip(m.screen), m.tr("connections.invalid_regex")) || !strings.Contains(ansi.Strip(m.screen), "0 / 2") {
 				t.Fatal("invalid expression did not report its error and zero filtered count")
 			}
 			if hasAction(m.targets, "connection.first") || hasAction(m.targets, "connection.second") {
@@ -103,7 +104,7 @@ func TestConnectionsInvalidRegexRecoversAndKeepsSnapshot(t *testing.T) {
 			}
 			m, _ = update(m, special(tea.KeyBackspace))
 			m, _ = update(m, tea.PasteMsg{Content: `^one\.example\.invalid$`})
-			if _, err := m.connectionMatcher(); err != nil || len(m.filteredConnections()) != 1 || strings.Contains(ansi.Strip(m.screen), m.tr("connections.invalid_regex")) {
+			if _, err := m.connectionFilter().Matcher(); err != nil || len(m.filteredConnections()) != 1 || strings.Contains(ansi.Strip(m.screen), m.tr("connections.invalid_regex")) {
 				t.Fatal("correcting the expression did not restore its connection")
 			}
 			if !m.connections.editing || !m.connections.search.Focused() || m.runtime.generation != generation || !reflect.DeepEqual(m.connectionSnapshot().Connections, before) {
@@ -117,7 +118,7 @@ func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testi
 	calls := 0
 	m, first := archiveFixture(t, &fakeBackend{control: func(context.Context, string) error { calls++; return nil }, closeConnection: func(context.Context, string, time.Time) error { calls++; return nil }, closeAllConnections: func(context.Context) error { calls++; return nil }})
 	m.connectionActivate("conn.pause")
-	frozen, frozenClosed := *m.connections.frozen, append(connections.Rows(nil), m.connections.frozenClosed...)
+	frozen, frozenClosed := *m.connectionSnapshot(), append(connections.Rows(nil), m.connectionClosedEntries()...)
 	generation := m.runtime.generation
 	m, _ = update(m, key("/"))
 	m, _ = update(m, tea.PasteMsg{Content: "example"})
@@ -142,7 +143,7 @@ func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testi
 		t.Fatal("historical view lost the query or matching modes")
 	}
 	archiveObserve(&m, nil, time.Now().Add(-time.Second))
-	if len(m.connectionClosedEntries()) != 1 || len(m.connections.history.Snapshot()) != 2 {
+	if len(m.connectionClosedEntries()) != 1 || len(m.connections.capture.LiveArchive()) != 2 {
 		t.Fatal("search stopped live history collection or changed the frozen view")
 	}
 	m.connectionActivate("conn.active")
@@ -151,7 +152,7 @@ func TestConnectionsSearchButtonsKeepPausedActiveAndHistoricalSnapshots(t *testi
 		t.Fatal("active frozen snapshot did not use the same matcher")
 	}
 	m = activateSearchOption(t, m, "conn.regex", special(tea.KeyEnter))
-	if m.connections.regex || m.connections.editing || !m.connections.paused || !reflect.DeepEqual(*m.connections.frozen, frozen) || !reflect.DeepEqual(m.connections.frozenClosed, frozenClosed) || m.runtime.generation != generation || calls != 0 {
+	if m.connections.regex || m.connections.editing || !m.connections.capture.Paused() || !reflect.DeepEqual(*m.connectionSnapshot(), frozen) || !reflect.DeepEqual(m.connectionClosedEntries(), frozenClosed) || m.runtime.generation != generation || calls != 0 {
 		t.Fatal("browsing search options changed paused observations or invoked a backend action")
 	}
 }

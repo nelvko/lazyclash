@@ -2,8 +2,6 @@ package tui
 
 import (
 	"context"
-	"fmt"
-	"net"
 	"slices"
 	"strings"
 	"time"
@@ -16,8 +14,8 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/internal/connections"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -40,20 +38,12 @@ type connectionsState struct {
 	confirming       bool
 	closeRequests    map[string]connectionCloseRequest
 	closedView       bool
-	history          connections.History
-	frozenClosed     connections.Rows
+	capture          connections.Capture
 	detailHistorical bool
 	detailClosedAt   time.Time
 	detailGeneration uint64
-	sort             connectionSort
+	sort             connections.Sort
 	sortReversed     bool
-	rates            connections.Rates
-	paused           bool
-	frozen           *controller.ConnectionSnapshot
-	frozenRates      connections.Rates
-	frozenAt         time.Time
-	frozenPID        int
-	frozenVersion    string
 }
 
 func newConnectionsState(locale i18n.Localizer) connectionsState {
@@ -65,30 +55,10 @@ func (m *Model) observeConnections(at time.Time) {
 	if observed := m.runtime.observed[app.RuntimeConnections]; !observed.IsZero() {
 		snapshot.ObservedAt = observed
 	}
-	m.connections.observe(snapshot, at, m.runtime.installation)
+	if m.connections.capture.Observe(snapshot, at, m.runtime.installation) {
+		clear(m.connections.closeRequests)
+	}
 	m.reconcileConnections()
-}
-
-func (s *connectionsState) observe(snapshot app.RuntimeSnapshot, at time.Time, installation string) {
-	generation := s.history.Generation()
-	s.history.Observe(snapshot, at, installation)
-	if generation != s.history.Generation() {
-		clear(s.closeRequests)
-	}
-	if s.paused {
-		stale := generation != s.history.Generation() || snapshot.State != "ready" || snapshot.Connections == nil || s.frozenPID != snapshot.Service.PID || s.frozenVersion != snapshot.RunningVersion
-		if !stale && s.frozen != nil {
-			stale = snapshot.Connections.UploadTotal < s.frozen.UploadTotal ||
-				snapshot.Connections.DownloadTotal < s.frozen.DownloadTotal ||
-				s.rates.CountersReset(snapshot.Connections)
-		}
-		if stale {
-			s.paused, s.frozen = false, nil
-			s.frozenClosed = nil
-			s.frozenRates = connections.Rates{}
-		}
-	}
-	s.rates.Observe(snapshot, at)
 }
 
 // A fresh observation after DELETE can rearm a still-active connection.
@@ -138,21 +108,7 @@ func (m *Model) liveConnectionSnapshot() *controller.ConnectionSnapshot {
 
 // Pause freezes the displayed sample. Close actions still use the live one.
 func (m *Model) connectionSnapshot() *controller.ConnectionSnapshot {
-	snapshot := m.liveConnectionSnapshot()
-	if snapshot == nil {
-		return nil
-	}
-	if m.connections.paused {
-		return m.connections.frozen
-	}
-	return snapshot
-}
-
-func (m *Model) displayedConnectionRates() connections.Rates {
-	if m.connections.paused {
-		return m.connections.frozenRates
-	}
-	return m.connections.rates
+	return m.connections.capture.Snapshot(m.liveConnectionSnapshot())
 }
 
 func (m *Model) reconcileConnections() {
@@ -183,7 +139,7 @@ func (m *Model) reconcileConnections() {
 		}
 	}
 	if snapshot := m.liveConnectionSnapshot(); m.connections.detail != nil && snapshot != nil {
-		if m.connections.detailHistorical || m.connections.detailGeneration != m.connections.history.Generation() {
+		if m.connections.detailHistorical || m.connections.detailGeneration != m.connections.capture.Generation() {
 			return
 		}
 		for _, c := range snapshot.Connections {
@@ -193,14 +149,14 @@ func (m *Model) reconcileConnections() {
 				break
 			}
 		}
-		if entry, ok := m.connections.history.Rows().Find(*m.connections.detail); ok {
+		if entry, ok := m.connections.capture.LiveArchive().Find(*m.connections.detail); ok {
 			m.connections.detailHistorical = true
 			m.connections.detailClosedAt = entry.ClosedAt
 		}
 	}
 }
 func (m *Model) detailActive() bool {
-	return m.connections.detail != nil && !m.connections.detailHistorical && m.connections.detailGeneration == m.connections.history.Generation() && m.connectionActive(*m.connections.detail)
+	return m.connections.detail != nil && !m.connections.detailHistorical && m.connections.detailGeneration == m.connections.capture.Generation() && m.connectionActive(*m.connections.detail)
 }
 
 func (m *Model) canCloseDetail() bool {
@@ -231,11 +187,11 @@ func (m *Model) canCloseAllConnections() bool {
 
 func (m *Model) canClearConnectionHistory() bool {
 	return m.connections.closedView && !m.busy && !m.quitting && !m.connections.confirming && m.connections.detail == nil &&
-		(len(m.connections.history.Rows()) != 0 || len(m.connections.frozenClosed) != 0)
+		m.connections.capture.CanClearArchive()
 }
 
 func (m *Model) canPauseConnections() bool {
-	return !m.busy && !m.quitting && !m.connections.confirming && m.connections.detail == nil && (m.connections.paused || m.connectionSnapshot() != nil)
+	return !m.busy && !m.quitting && !m.connections.confirming && m.connections.detail == nil && (m.connections.capture.Paused() || m.connectionSnapshot() != nil)
 }
 func (m *Model) focusConnectionSearch() tea.Cmd {
 	m.connections.detail = nil
@@ -336,7 +292,7 @@ func (m *Model) connectionKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		delta := 1
 		g := dashboardGeometry(m.dashboardOptions())
 		page := max(1, g.height)
-		if g.width < connectionTableMinWidth {
+		if g.width < connections.TableMinWidth {
 			page = max(1, page/2)
 		}
 		switch key {
@@ -388,7 +344,7 @@ func (m *Model) openSelectedConnection() {
 			copy := c
 			m.connections.detail = &copy
 			m.connections.detailHistorical = m.connections.closedView
-			m.connections.detailGeneration = m.connections.history.Generation()
+			m.connections.detailGeneration = m.connections.capture.Generation()
 			m.connections.detailClosedAt = time.Time{}
 			if entry, ok := m.connectionClosedEntries().Find(c); m.connections.closedView && ok {
 				m.connections.detailClosedAt = entry.ClosedAt
@@ -404,8 +360,8 @@ func (m *Model) selectConnectionView(id string) tea.Cmd {
 		return nil
 	}
 	m.connections.closedView = id == "conn.closed"
-	if !m.connectionSortAllowed(m.connections.sort) {
-		m.connections.sort, m.connections.sortReversed = connectionSortNewest, false
+	if !m.connections.sort.Allowed(m.connections.closedView) {
+		m.connections.sort, m.connections.sortReversed = connections.ByNewest, false
 	}
 	m.connections.detail = nil
 	m.connections.selected, m.connections.selectedIndex = "", 0
@@ -452,30 +408,16 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 		if !m.canPauseConnections() {
 			return nil
 		}
-		if m.connections.paused {
-			m.connections.paused, m.connections.frozen = false, nil
-			m.connections.frozenClosed = nil
-			m.connections.frozenRates = connections.Rates{}
-		} else if snapshot := m.connectionSnapshot(); snapshot != nil {
-			copy := *snapshot
-			copy.Connections = append([]controller.Connection(nil), snapshot.Connections...)
-			for i := range copy.Connections {
-				copy.Connections[i].Chains = append([]string(nil), copy.Connections[i].Chains...)
-			}
-			m.connections.frozen = &copy
-			m.connections.frozenRates = m.connections.rates
-			m.connections.frozenClosed = m.connections.history.Snapshot()
-			m.connections.frozenAt = m.connectionNow()
-			m.connections.frozenPID = m.runtime.snapshot.Service.PID
-			m.connections.frozenVersion = m.runtime.snapshot.RunningVersion
-			m.connections.paused = true
+		if m.connections.capture.Paused() {
+			m.connections.capture.Resume()
+		} else {
+			m.connections.capture.Pause(m.runtime.snapshot, m.connectionObservedAt())
 		}
 		m.reconcileConnections()
 		m.revealConnection(0)
 	case id == "conn.clear-history":
 		if m.canClearConnectionHistory() {
-			m.connections.history.Clear()
-			m.connections.frozenClosed = nil
+			m.connections.capture.ClearArchive()
 			m.connections.selected, m.connections.selectedIndex = "", 0
 			m.scroll, m.focus = 0, "conn.closed"
 		}
@@ -529,42 +471,8 @@ func (m *Model) connectionActivate(id string) tea.Cmd {
 		}
 		// The operation affects the live core, including connections hidden by
 		// filtering or pause. Resume the live view to observe its result.
-		m.connections.paused, m.connections.frozen = false, nil
-		m.connections.frozenClosed = nil
-		m.connections.frozenRates = connections.Rates{}
+		m.connections.capture.Resume()
 		return m.begin(m.tr("connections.closing_all"), m.tr("connections.close_all_requested"), m.backend.CloseAllConnections, notificationOperation{Key: "connections.close-all", Context: m.tr("connections.close_all")})
 	}
 	return nil
-}
-func connectionDestination(c controller.Connection) string {
-	host := c.Metadata.Host
-	if host == "" {
-		host = c.Metadata.DestinationIP
-	}
-	return joinAddress(host, c.Metadata.DestinationPort)
-}
-func joinAddress(host, port string) string {
-	if host == "" {
-		return "--"
-	}
-	if port == "" || port == "0" {
-		return layout.Clean(host)
-	}
-	return layout.Clean(net.JoinHostPort(host, port))
-}
-func formatBytes[T int64 | uint64](n T) string {
-	if n < 0 {
-		return "--"
-	}
-	units := []string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"}
-	v := float64(n)
-	i := 0
-	for v >= 1024 && i < len(units)-1 {
-		v /= 1024
-		i++
-	}
-	if i == 0 {
-		return fmt.Sprintf("%d B", n)
-	}
-	return fmt.Sprintf("%.1f %s", v, units[i])
 }
