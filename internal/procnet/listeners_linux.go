@@ -1,4 +1,4 @@
-package app
+package procnet
 
 import (
 	"bufio"
@@ -12,9 +12,10 @@ import (
 	"strings"
 )
 
-// The network tables belong to the PID's network namespace. Only entries
+// Listeners reads the TCP listeners and bound UDP sockets for the requested
+// ports. The network tables belong to the PID's network namespace. Only entries
 // whose inode also appears among that PID's file descriptors belong to it.
-func processListeners(pid int, ports map[int]bool) ([]processListener, error) {
+func Listeners(pid int, ports map[int]bool) ([]Listener, error) {
 	if pid <= 0 {
 		return nil, os.ErrNotExist
 	}
@@ -37,7 +38,7 @@ func processListeners(pid int, ports map[int]bool) ([]processListener, error) {
 			owned[strings.TrimSuffix(inode, "]")] = true
 		}
 	}
-	var result []processListener
+	var result []Listener
 	for _, table := range []string{"tcp", "tcp6", "udp", "udp6"} {
 		file, err := os.Open(filepath.Join(proc, "net", table))
 		if errors.Is(err, os.ErrNotExist) && strings.HasSuffix(table, "6") {
@@ -71,7 +72,7 @@ func processListeners(pid int, ports map[int]bool) ([]processListener, error) {
 				binary.BigEndian.PutUint32(raw[i:], binary.NativeEndian.Uint32(raw[i:]))
 			}
 			ip, _ := netip.AddrFromSlice(raw)
-			result = append(result, processListener{network, netip.AddrPortFrom(ip.Unmap(), uint16(port)), owned[fields[9]]})
+			result = append(result, Listener{Network: network, Address: netip.AddrPortFrom(ip.Unmap(), uint16(port)), Owned: owned[fields[9]]})
 		}
 		_ = file.Close()
 		if err := rows.Err(); err != nil {

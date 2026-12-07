@@ -8,40 +8,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/procnet"
 )
-
-type processListener struct {
-	network string
-	address netip.AddrPort
-	owned   bool
-}
-
-// Go may choose a dual-stack IPv6 socket for the IPv4 wildcard. Explicit
-// interface addresses must match exactly, even when a wildcard could accept
-// a connection directed to that interface.
-func (s processListener) matches(ep mihomo.ListenerEndpoint) bool {
-	host, port, err := net.SplitHostPort(ep.Address)
-	if err != nil || s.network != ep.Network || port != strconv.Itoa(int(s.address.Port())) {
-		return false
-	}
-	ip := s.address.Addr()
-	if host == "" || host == "0.0.0.0" {
-		return ip.IsUnspecified()
-	}
-	want, err := netip.ParseAddr(host)
-	return err == nil && ip == want.Unmap()
-}
-
-func processOwnsTCPListener(pid int, address string) bool {
-	ep := mihomo.ListenerEndpoint{Network: "tcp", Address: address}
-	_, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return false
-	}
-	n, _ := strconv.Atoi(port)
-	listeners, err := processListeners(pid, map[int]bool{n: true})
-	return err == nil && slices.ContainsFunc(listeners, func(s processListener) bool { return s.owned && s.matches(ep) })
-}
 
 // Redir UDP is optional. Its owned socket can mask whether the new listener
 // will bind successfully until Mihomo releases the old one.
@@ -51,7 +19,7 @@ func redirOwnsUDPConflict(pid int, old mihomo.ListenerOptions, target mihomo.Lis
 	if port == 0 || !target.Conflicts(redir) {
 		return false
 	}
-	sockets, err := processListeners(pid, map[int]bool{port: true})
+	sockets, err := procnet.Listeners(pid, map[int]bool{port: true})
 	if err != nil {
 		return false
 	}
@@ -60,36 +28,17 @@ func redirOwnsUDPConflict(pid int, old mihomo.ListenerOptions, target mihomo.Lis
 	targetIPv4 := host == "" || ip.Unmap().Is4()
 	found := false
 	for _, socket := range sockets {
-		if socket.owned && socket.matches(redir) {
+		if socket.Owned && socket.Matches(redir.Network, redir.Address) {
 			found = true
 		}
 		// /proc omits IPV6_V6ONLY. A wildcard in the other family may
 		// coexist with the target. Let the actual bind settle that case.
-		if !socket.owned && socket.address.Addr().Is4() == targetIPv4 &&
-			target.Conflicts(mihomo.ListenerEndpoint{Network: socket.network, Address: socket.address.String()}) {
+		if !socket.Owned && socket.Address.Addr().Is4() == targetIPv4 &&
+			target.Conflicts(mihomo.ListenerEndpoint{Network: socket.Network, Address: socket.Address.String()}) {
 			return false
 		}
 	}
 	return found
-}
-
-func processHasUDPListeners(pid int, ports []int) bool {
-	missing := make(map[int]bool)
-	for _, port := range ports {
-		if port != 0 {
-			missing[port] = true
-		}
-	}
-	if len(missing) == 0 {
-		return true
-	}
-	listeners, err := processListeners(pid, missing)
-	for _, s := range listeners {
-		if s.owned && s.network == "udp" {
-			delete(missing, int(s.address.Port()))
-		}
-	}
-	return err == nil && len(missing) == 0
 }
 
 func (a *App) confirmListenerSockets(pid int, old, next manifest) error {
@@ -111,13 +60,13 @@ func (a *App) confirmListenerSockets(pid int, old, next manifest) error {
 			ports[n] = true
 		}
 	}
-	listeners, err := processListeners(pid, ports)
+	listeners, err := procnet.Listeners(pid, ports)
 	if err != nil {
 		return diagnostic.New("diagnostic.settings.listenerInspect", "could not inspect the managed Mihomo process sockets: %w", err)
 	}
 	var missing error
 	for _, ep := range required {
-		if slices.ContainsFunc(listeners, func(s processListener) bool { return s.owned && s.matches(ep) }) {
+		if slices.ContainsFunc(listeners, func(s procnet.Listener) bool { return s.Owned && s.Matches(ep.Network, ep.Address) }) {
 			continue
 		}
 		// Mixed and SOCKS close TCP when their UDP bind fails. Check every
@@ -134,8 +83,9 @@ func (a *App) confirmListenerSockets(pid int, old, next manifest) error {
 		return missing
 	}
 	for _, s := range listeners {
-		if s.owned && slices.ContainsFunc(oldEndpoints, s.matches) && !slices.ContainsFunc(permitted, s.matches) {
-			return diagnostic.New("diagnostic.settings.listenerSocketStale", "the managed Mihomo process still owns the previous %s listener at %s", s.network, s.address.String())
+		matches := func(ep mihomo.ListenerEndpoint) bool { return s.Matches(ep.Network, ep.Address) }
+		if s.Owned && slices.ContainsFunc(oldEndpoints, matches) && !slices.ContainsFunc(permitted, matches) {
+			return diagnostic.New("diagnostic.settings.listenerSocketStale", "the managed Mihomo process still owns the previous %s listener at %s", s.Network, s.Address.String())
 		}
 	}
 	return nil

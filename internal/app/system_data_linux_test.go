@@ -151,40 +151,6 @@ func TestSystemHomeRejectsSandboxHiddenLocations(t *testing.T) {
 	}
 }
 
-func TestUDPReadinessRequiresTheManagedProcessSocket(t *testing.T) {
-	udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer udp.Close()
-	ports := []int{0, udp.LocalAddr().(*net.UDPAddr).Port}
-	if !processHasUDPListeners(os.Getpid(), ports) || processHasUDPListeners(os.Getppid(), ports) {
-		t.Fatal("readiness did not distinguish UDP socket owners")
-	}
-	_ = udp.Close()
-	if processHasUDPListeners(os.Getpid(), ports) {
-		t.Fatal("closed UDP listener reported ready")
-	}
-}
-
-func TestExternalTCPReadinessRequiresTheManagedProcessSocket(t *testing.T) {
-	for _, address := range []string{"127.0.0.1:0", "[::1]:0", "0.0.0.0:0", "[::]:0"} {
-		t.Run(address, func(t *testing.T) {
-			listener, err := net.Listen("tcp", address)
-			if err != nil {
-				t.Skipf("address unavailable: %v", err)
-			}
-			defer listener.Close()
-			host, _, _ := net.SplitHostPort(address)
-			_, port, _ := net.SplitHostPort(listener.Addr().String())
-			bind := net.JoinHostPort(host, port)
-			if !processOwnsTCPListener(os.Getpid(), bind) || processOwnsTCPListener(os.Getppid(), bind) {
-				t.Fatal("readiness did not distinguish TCP socket owners")
-			}
-		})
-	}
-}
-
 func TestControlSocketWhileServiceIsActivating(t *testing.T) {
 	a := &App{Home: t.TempDir()}
 	socket := a.controlSocket()

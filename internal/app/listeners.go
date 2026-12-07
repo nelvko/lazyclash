@@ -14,6 +14,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/procnet"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -191,17 +192,17 @@ func (a *App) listenersReady(ctx context.Context, m manifest, pid int) bool {
 	}
 	udpReady := a.ProbeUDP
 	if udpReady == nil {
-		udpReady = processHasUDPListeners
+		udpReady = procnet.OwnsUDP
 	}
 	if !udpReady(pid, []int{m.Port, m.Listeners.SOCKSPort, m.Listeners.TProxyPort}) {
 		return false
 	}
-	if a.hasLiveListeners() && m.Controller != "" && !processOwnsTCPListener(pid, m.Controller) {
+	if a.hasLiveListeners() && m.Controller != "" && !procnet.OwnsTCP(pid, m.Controller) {
 		return false
 	}
 	d := net.Dialer{Timeout: 250 * time.Millisecond}
 	if address := m.Listeners.HTTPSAddress; address != "" {
-		if a.hasLiveListeners() && !processOwnsTCPListener(pid, address) {
+		if a.hasLiveListeners() && !procnet.OwnsTCP(pid, address) {
 			return false
 		}
 		target, err := mihomo.ControllerTarget(address)
