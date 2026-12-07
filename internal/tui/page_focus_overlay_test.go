@@ -26,7 +26,7 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 	// Choose a card from the actual layout whose focus border the notice
 	// covers; shorter, independently flowing cards can move between columns.
 	focused := false
-	for _, card := range overviewCardRegionsFromModel(m) {
+	for _, card := range m.overviewCards() {
 		bounds := card
 		bounds.X += g.x
 		bounds.Y += g.y - m.scroll
@@ -57,7 +57,7 @@ func TestPageNavigationCardFocusPreservesOverlappingTaskNotice(t *testing.T) {
 	rows := strings.Split(m.screen, "\n")
 	intersects := false
 	for _, overlay := range notificationLayout(o) {
-		for _, card := range overviewCardRegionsFromModel(m) {
+		for _, card := range m.overviewCards() {
 			if card.ID != m.focus {
 				continue
 			}

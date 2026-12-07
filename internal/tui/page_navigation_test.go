@@ -621,7 +621,7 @@ func TestPageNavigationOverviewCardIDsRemainUniqueAndStableAcrossResize(t *testi
 					if width == 20 && !setup && dashboardBodyWidth(m.navigationOptions()) != 16 {
 						t.Fatal("narrow fixture no longer exercises a 16-column card body")
 					}
-					cards := overviewCardRegionsFromModel(m)
+					cards := m.overviewCards()
 					if len(cards) != len(wantIDs) {
 						t.Fatalf("width %d: found %d cards; want %d", width, len(cards), len(wantIDs))
 					}

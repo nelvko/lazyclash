@@ -10,7 +10,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-const IconFocus = "›"
+const (
+	IconFocus = "›"
+	IconTest  = "⚡︎"
+)
 
 type ButtonKind uint8
 

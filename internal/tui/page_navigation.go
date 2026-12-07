@@ -12,6 +12,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -121,8 +122,7 @@ func (m *Model) contentTargets() []layout.Region {
 			_, targets := m.inlineInstallBody(width)
 			return targets
 		}
-		body := overviewLayout(o, width)
-		return overviewFocusRegions(body.cards, body.Targets)
+		return o.overviewView(dashboardGeometry(o)).Page(width).FocusTargets()
 	case "settings":
 		_, targets := o.settingsView().Content(width)
 		return o.settingsView().KeyboardTargets(targets)
@@ -206,7 +206,7 @@ func (m *Model) enterContent() {
 	m.sidebarOpen = false
 	targets := m.contentTargets()
 	remembered := m.restoredContentFocus(m.pageViews[m.page])
-	if m.page == "overview" && remembered == "network.configure" && !m.navigationOptions().networkConfigAvailable() {
+	if m.page == "overview" && remembered == "network.configure" && !m.navigationOptions().networkView().CanConfigure() {
 		remembered = "overview.card.dashboard.overview.network"
 	}
 	if m.page == "overview" && m.inlineInstallVisible() {
@@ -347,7 +347,7 @@ func (m *Model) revealContentFocus() {
 	if m.providers.open || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.sidebarOpen {
 		return
 	}
-	if m.menu.IsOpen() && !m.menu.DropdownOpen(overviewRouteGroupTarget) {
+	if m.menu.IsOpen() && !m.menu.DropdownOpen(overview.RouteGroupID) {
 		return
 	}
 	for _, target := range m.contentTargets() {
@@ -373,8 +373,8 @@ func (m *Model) segmentNavigation(key string) bool {
 	}
 	var control components.SegmentedControl
 	switch {
-	case m.page == "overview" && (strings.HasPrefix(m.focus, "mode.") || m.focus == overviewReapplyMode):
-		control, _ = m.navigationOptions().overviewModeControl()
+	case m.page == "overview" && (strings.HasPrefix(m.focus, "mode.") || m.focus == overview.ReapplyModeID):
+		control, _ = m.overviewFrame().ModeControl()
 	case m.page == "proxies" && strings.HasPrefix(m.focus, "mode."):
 		control = m.proxyModeControl()
 	case m.page == "connections" && (m.focus == "conn.active" || m.focus == "conn.closed"):
@@ -397,12 +397,12 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 	if m.overviewScrollKey(k) {
 		return true
 	}
-	if m.page == "overview" && m.focus == overviewRouteGroupTarget && !m.busy && (k.String() == "up" || k.String() == "down") {
-		m.activate(overviewRouteGroupTarget)
+	if m.page == "overview" && m.focus == overview.RouteGroupID && !m.busy && (k.String() == "up" || k.String() == "down") {
+		m.activate(overview.RouteGroupID)
 		return true
 	}
 	if strings.HasPrefix(m.focus, "overview.card.") {
-		cards := overviewCardRegionsFromModel(*m)
+		cards := m.overviewCards()
 		current := 0
 		for i, card := range cards {
 			if card.ID == m.focus {
@@ -456,7 +456,7 @@ func (m *Model) contentNavigationKey(k tea.KeyPressMsg) bool {
 }
 
 // Keyboard navigation visits the open pane once. Left and Right switch panes from that stop.
-func overviewCardRegionsFromModel(m Model) []layout.Region {
+func (m *Model) overviewCards() []layout.Region {
 	if m.inlineInstallVisible() {
 		return nil
 	}
@@ -464,11 +464,12 @@ func overviewCardRegionsFromModel(m Model) []layout.Region {
 	if overviewSetupVisible(o) {
 		return nil
 	}
-	return overviewLayout(o, dashboardBodyWidth(o)).cards
+	g := dashboardGeometry(o)
+	return o.overviewView(g).Page(g.width).Cards
 }
 
 func (m *Model) enterOverviewCard() {
-	for _, card := range overviewCardRegionsFromModel(*m) {
+	for _, card := range m.overviewCards() {
 		if card.ID != m.focus {
 			continue
 		}
@@ -526,7 +527,7 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 			layout.PutRows(rows, x+start, y, theme.Render(part, theme.Focus, theme.Panel, false), m.width)
 		}
 	}
-	for _, card := range overviewCardRegionsFromModel(*m) {
+	for _, card := range m.overviewCards() {
 		if card.ID != m.focus {
 			continue
 		}
@@ -552,8 +553,7 @@ func (m *Model) decorateContentFocus(g dashboardLayout, overlays []notificationO
 func (m *Model) requestQuit() tea.Cmd {
 	m.stopInlineVersionCheck()
 	m.dismissMenu()
-	m.overview.ipInfo.stop()
-	m.overview.websiteTests.clear()
+	m.overview.Stop()
 	m.stopProviders()
 	m.closeProxyTests()
 	m.stopRuntime()
@@ -598,7 +598,7 @@ func (m *Model) repairPageFocus() {
 			}
 		}
 		if !valid {
-			if m.page == "overview" && (m.focus == overviewRouteGroupTarget || m.focus == overviewReapplyMode) {
+			if m.page == "overview" && (m.focus == overview.RouteGroupID || m.focus == overview.ReapplyModeID) {
 				m.focus = "overview.card.dashboard.control.routingMode"
 				m.revealContentFocus()
 				return

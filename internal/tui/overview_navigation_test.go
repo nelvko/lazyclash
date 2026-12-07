@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -82,7 +83,7 @@ func TestOverviewPagingKeepsFocusVisibleAndEnterDoesNotToggleCore(t *testing.T) 
 				}
 				g := dashboardGeometry(m.dashboardOptions())
 				visible := false
-				for _, card := range overviewCardRegionsFromModel(m) {
+				for _, card := range m.overviewCards() {
 					if card.ID == m.focus && card.Y < m.scroll+g.height && card.Y+card.H > m.scroll {
 						visible = true
 					}

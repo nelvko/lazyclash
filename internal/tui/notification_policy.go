@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -32,7 +35,7 @@ func (m *Model) controlCompletion(result resultMsg) (string, bool) {
 	s, message := result.snapshot, result.success
 	key := m.notification.operation.Key
 	switch {
-	case key == "terminal-proxy" && pendingActivationCommand(s.TerminalProxy) != "":
+	case key == "terminal-proxy" && networkview.ActivationCommand(s.TerminalProxy) != "":
 		return m.tr("terminal.savedActivation"), true
 	case strings.HasPrefix(key, "system-proxy:"):
 		p := s.SystemProxy
@@ -51,8 +54,8 @@ func (m *Model) controlCompletion(result resultMsg) (string, bool) {
 		default:
 			return m.tr("tun.disabled"), false
 		}
-	case key == overviewReapplyMode:
-		if observedRoutingMode(s) == "" || s.Mode.Actual != s.Mode.Desired {
+	case key == overview.ReapplyModeID:
+		if routemode.Observed(s) == "" || s.Mode.Actual != s.Mode.Desired {
 			return m.tr("notification.modeUnconfirmed"), true
 		}
 	case strings.HasPrefix(key, "mode."):

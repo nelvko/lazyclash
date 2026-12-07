@@ -72,7 +72,7 @@ func TestDashboardResponsiveCanvas(t *testing.T) {
 func TestOverviewUninitializedIsBrowsable(t *testing.T) {
 	options := dashboardOptions{Width: 160, Height: 45, Page: "overview"}
 	value, targets, total := renderDashboard(options)
-	body, bodyTargets := overviewContent(options, dashboardBodyWidth(options))
+	body, bodyTargets := renderOverview(options, dashboardBodyWidth(options))
 	plain := ansi.Strip(value + "\n" + body)
 	allTargets := append(append([]layout.Region(nil), targets...), bodyTargets...)
 	for _, part := range []string{"Core Status", "Mihomo", "Install core", "− Not installed"} {
@@ -94,7 +94,7 @@ func TestOverviewUninitializedIsBrowsable(t *testing.T) {
 		t.Fatal("body height missing")
 	}
 	for _, width := range []int{56, 96, 135} {
-		cards := overviewLayout(options, width).cards
+		cards := overviewFrame(options).Page(width).Cards
 		if len(cards) != 1 || cards[0].ID != "overview.card.dashboard.control.core" || cards[0].W != width {
 			t.Fatalf("expected one full-width core card at %d columns, got %+v", width, cards)
 		}
@@ -272,14 +272,14 @@ func TestOverviewRowsSizeIndependentlyAndEmptyMetricsStayClear(t *testing.T) {
 	}
 	// Traffic diagnostics grow the last card independently of the pairs above it.
 	_, _, shortHeight := renderDashboard(o)
-	short := overviewLayout(o, 112)
+	short := overviewFrame(o).Page(112)
 	o.Runtime = app.RuntimeSnapshot{State: "unavailable", Error: strings.Repeat("runtime diagnostic ", 50)}
 	_, _, tallHeight := renderDashboard(o)
 	if tallHeight <= shortHeight {
 		t.Fatal("long diagnostic was not retained in the scrollable card")
 	}
-	tall := overviewLayout(o, 112)
-	if !slices.Equal(short.cards[:len(short.cards)-1], tall.cards[:len(tall.cards)-1]) {
+	tall := overviewFrame(o).Page(112)
+	if !slices.Equal(short.Cards[:len(short.Cards)-1], tall.Cards[:len(tall.Cards)-1]) {
 		t.Fatal("traffic diagnostic changed an earlier card")
 	}
 }
@@ -297,7 +297,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 	for _, width := range []int{112, 87, 72} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			o := dashboardOptions{Height: 45, Snapshot: snapshot, Runtime: liveRuntime(), RuntimeReceived: true}
-			body, hits := overviewContent(o, width)
+			body, hits := renderOverview(o, width)
 			rows := strings.Split(body, "\n")
 			words := map[string]int{}
 			for _, word := range strings.Fields(strings.ReplaceAll(ansi.Strip(body), "│", " ")) {
@@ -339,7 +339,7 @@ func TestOverviewLayoutPreservesDetailsAndActionTargets(t *testing.T) {
 	}
 	t.Run("uninstalled", func(t *testing.T) {
 		o := dashboardOptions{Snapshot: app.Snapshot{ServiceError: "Service management is unsupported on macOS"}}
-		card := ansi.Strip(strings.Join(overviewModeCard(o, 80).Lines, "\n"))
+		card := ansi.Strip(strings.Join(overviewFrame(o).Card("overview.card.dashboard.control.routingMode", 80).Lines, "\n"))
 		if !strings.Contains(card, o.Locale.T("dashboard.control.modeAfterInstall")) || strings.Contains(card, "Service unavailable") {
 			t.Fatalf("uninstalled core was presented as a service failure: %s", card)
 		}
@@ -391,7 +391,7 @@ func TestDashboardMouseCoordinatesFollowScrolling(t *testing.T) {
 	value, regions, _ = renderDashboard(o)
 	g := dashboardGeometry(o)
 	scroll := max(0, total-g.height)
-	body := overviewLayout(o, g.width)
+	body := overviewFrame(o).Page(g.width)
 	scrolledAway := 0
 	for _, target := range body.Targets {
 		visible, ok := layout.Clip(target, 0, scroll, g.width, g.height)

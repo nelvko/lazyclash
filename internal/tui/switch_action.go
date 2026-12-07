@@ -6,10 +6,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
-func (o dashboardOptions) switchOptions(id, surface string) components.SwitchOptions {
-	return components.SwitchOptions{Surface: surface, Focused: o.Focus == id, Hovered: o.Hover == id, Plain: o.PlainButtons, Dim: o.Dim}
-}
-
 // Page navigation or hit testing has already selected the owner. Resolve the
 // switch from the current observation even if its last paint was actionable.
 func (m *Model) activateSwitch(id string, key *tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -21,7 +17,7 @@ func (m *Model) activateSwitch(id string, key *tea.KeyPressMsg) (bool, tea.Cmd) 
 		control, found = m.navigationOptions().settingsView().Switch(id)
 		apply = m.applySettingsSwitch
 	case m.page == "overview":
-		control, found = m.navigationOptions().overviewSwitch(id)
+		control, found = m.overviewFrame().Switch(id)
 		apply = m.applyOverviewSwitch
 	}
 	if !found {

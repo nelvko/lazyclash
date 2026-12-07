@@ -12,7 +12,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -75,15 +77,10 @@ type dashboardOptions struct {
 	Header                          pageHeader
 	Runtime                         app.RuntimeSnapshot
 	RuntimeReceived, RuntimePending bool
-	TrafficHistory                  []trafficPoint
+	TrafficHistory                  []traffic.Point
 	TrafficNow                      time.Time
-	TrafficScale                    trafficChartScale
-	overviewCardHeight              int // Zero for content-sized cards.
-	ipInfo                          overviewIPState
-	websiteTests                    websiteTestState
+	overview                        overview.Model
 	websiteSpinnerFrame             string
-	websiteDrag                     overviewWebsiteDragState
-	websites                        []preferences.Website
 	// Body and its targets are relative to the first content row beneath the
 	// page header. They are used by the Proxies, Profiles, Connections, Rules and Logs pages.
 	Body          string
@@ -296,7 +293,8 @@ func drawDashboard(o dashboardOptions) (string, []layout.Region, int, []notifica
 		if o.InlineInstall {
 			body, bodyTargets = o.Body, o.BodyTargets
 		} else {
-			body, bodyTargets = overviewContent(o, g.width)
+			page := o.overviewView(g).Page(g.width)
+			body, bodyTargets = strings.Join(page.Lines, "\n"), page.Targets
 		}
 	case "settings":
 		body, bodyTargets = o.settingsView().Content(g.width)
@@ -434,79 +432,8 @@ func pageTitle(page string, locales ...i18n.Localizer) string {
 	}
 }
 
-func coreSummary(s app.Snapshot, locales ...i18n.Localizer) (string, string) {
-	tr := dashboardLocale(locales).T
-	if s.Service.State == "unknown" && s.ServiceError != "" {
-		return tr("dashboard.status.unknown"), theme.Error
-	}
-	if !s.Installed {
-		return tr("dashboard.status.notInstalled"), theme.Muted
-	}
-	if s.ServiceError != "" {
-		return tr("dashboard.status.unavailable"), theme.Error
-	}
-	if s.Service.Active {
-		return tr("dashboard.status.running"), theme.Success
-	}
-	switch s.Service.State {
-	case "activating":
-		return tr("dashboard.status.starting"), theme.Warning
-	case "deactivating":
-		return tr("dashboard.status.stopping"), theme.Warning
-	case "reloading":
-		return tr("dashboard.status.reloading"), theme.Warning
-	case "failed":
-		return tr("dashboard.status.failed"), theme.Error
-	case "unknown", "unsupported":
-		return tr("dashboard.status.unavailable"), theme.Error
-	}
-	return tr("dashboard.status.stopped"), theme.Muted
-}
-
-func panelFrame(lines []string, width, height int, o dashboardOptions, edge ...string) []string {
-	edgeColor := theme.Divider
-	if len(edge) > 0 {
-		edgeColor = edge[0]
-	}
-	if width < 4 {
-		result := make([]string, max(1, height))
-		for i := range result {
-			if i < len(lines) {
-				result[i] = layout.Crop(lines[i], width)
-			}
-		}
-		return result
-	}
-	height = max(height, len(lines)+2)
-	result := make([]string, height)
-	result[0] = theme.Render("┌"+strings.Repeat("─", width-2)+"┐", edgeColor, theme.Panel, o.Dim)
-	for i := 1; i < height-1; i++ {
-		content := ""
-		if i-1 < len(lines) {
-			content = lines[i-1]
-		}
-		result[i] = theme.Render("│ ", edgeColor, theme.Panel, o.Dim) + theme.Render(layout.Pad(content, width-4), theme.Foreground, theme.Panel, o.Dim) + theme.Render(" │", edgeColor, theme.Panel, o.Dim)
-	}
-	result[height-1] = theme.Render("└"+strings.Repeat("─", width-2)+"┘", edgeColor, theme.Panel, o.Dim)
-	return result
-}
-
-func overviewContent(o dashboardOptions, width int) (string, []layout.Region) {
-	body := overviewLayout(o, width)
-	return strings.Join(body.Lines, "\n"), body.Targets
-}
-
 func overviewSetupVisible(o dashboardOptions) bool {
 	return !o.StateUnavailable && !o.Snapshot.Installed
-}
-
-func dashboardModeLabel(mode string, locale i18n.Localizer) string {
-	switch mode {
-	case "rule", "global", "direct":
-		return locale.T("dashboard.mode." + mode)
-	default:
-		return layout.Clean(mode)
-	}
 }
 
 func dashboardLocale(locales []i18n.Localizer) i18n.Localizer {

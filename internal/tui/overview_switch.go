@@ -6,24 +6,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 )
-
-func (o dashboardOptions) overviewSwitch(id string) (components.Switch, bool) {
-	switch id {
-	case "core.toggle":
-		control, _ := o.coreStatus()
-		return control, true
-	case "system.toggle":
-		return o.systemProxySwitch(), true
-	case "terminal.toggle":
-		return o.terminalSwitch(), true
-	case "tun.toggle":
-		return o.tunSwitch(), true
-	default:
-		return components.Switch{}, false
-	}
-}
 
 func (m *Model) applyOverviewSwitch(id string, on bool) tea.Cmd {
 	switch id {
@@ -52,7 +36,7 @@ func (m *Model) setCoreRunning(on bool) tea.Cmd {
 		if err != nil {
 			return err
 		}
-		observed, _ := (dashboardOptions{Snapshot: fresh, Locale: locale}).coreStatus()
+		observed, _ := corestatus.Switch(fresh, locale, "", false, false)
 		if !observed.Enabled() {
 			return diagnostic.New("diagnostic.core.toggleChanged", "core status is unavailable or changing; wait for a confirmed state before toggling")
 		}

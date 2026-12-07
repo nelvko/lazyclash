@@ -1,5 +1,9 @@
 package tui
 
+import (
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+)
+
 // An absent core or a clean stop has no live rows. Transitions, failed units
 // and unreadable snapshots still need their diagnostic or loading state.
 func (m *Model) coreListIdle() bool {
@@ -45,7 +49,7 @@ func (m *Model) corePageState() (state, label string) {
 			return "stopped", m.tr("runtime.status.stopped")
 		}
 	case "unknown", "unsupported":
-		label, _ = coreSummary(m.snapshot, m.locale)
+		label, _ = corestatus.Summary(m.snapshot, m.locale)
 		return "unavailable", label
 	}
 	return "", ""

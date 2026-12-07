@@ -68,7 +68,7 @@ func TestOverviewModeSegmentsCenterEachRow(t *testing.T) {
 						checkMargin(previous.X + previous.W)
 						assertCanvas(t, body, width, len(block.Lines))
 					}
-					check(overviewModeCard(o, width).Block)
+					check(overviewFrame(o).Card("overview.card.dashboard.control.routingMode", width))
 				})
 			}
 		}
@@ -83,7 +83,7 @@ func TestOverviewModeSegmentsDistinguishRunningModeFromFocus(t *testing.T) {
 		want   string
 	}{{true, "mode.global"}, {false, "mode.rule"}} {
 		o.Snapshot.Service.Active = tc.active
-		card := overviewModeCard(o, 80)
+		card := overviewFrame(o).Card("overview.card.dashboard.control.routingMode", 80)
 		body := strings.Join(card.Lines, "\n")
 		for _, id := range []string{"mode.rule", "mode.global", "mode.direct"} {
 			face := strings.TrimSpace(settingsPaintedTarget(t, body, card.Targets, id))
@@ -114,10 +114,10 @@ func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 				s := &m.snapshot
 				s.Mode.Desired, s.Mode.Actual, s.Service.Active = "rule", tc.actual, tc.active
 				s.Mode.Error, s.APIError, s.ServiceError = tc.modeError, tc.apiError, tc.serviceError
-				overview := overviewModeCard(m.navigationOptions(), 80)
+				overview := overviewFrame(m.navigationOptions()).Card("overview.card.dashboard.control.routingMode", 80)
 				proxy := m.proxyModeControl().Layout(80)
 				want := "*" + m.tr("dashboard.mode."+tc.selected)
-				for _, block := range []layout.Block{overview.Block, proxy} {
+				for _, block := range []layout.Block{overview, proxy} {
 					if !strings.Contains(ansi.Strip(strings.Join(block.Lines, "\n")), want) {
 						t.Fatalf("missing selected mode %q in %v", want, block.Lines)
 					}
@@ -176,7 +176,7 @@ func TestProxyAndConnectionSegmentsBrowseBeforeApplying(t *testing.T) {
 
 func TestBusyModeControlsKeepSelectionWithoutHitRegions(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Busy: true, Monochrome: true}
-	overview := overviewModeCard(o, 80)
+	overview := overviewFrame(o).Card("overview.card.dashboard.control.routingMode", 80)
 	if len(overview.Targets) != 0 || strings.Count(ansi.Strip(strings.Join(overview.Lines, "\n")), "*") != 1 {
 		t.Fatal("busy overview mode controls lost their saved selection or retained actionable targets")
 	}

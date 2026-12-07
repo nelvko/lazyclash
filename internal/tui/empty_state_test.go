@@ -27,7 +27,7 @@ func TestInitialSnapshotOverviewAndSettingsRecoverInPlace(t *testing.T) {
 				content := func() string {
 					o := m.navigationOptions()
 					width := dashboardBodyWidth(o)
-					body, _ := overviewContent(o, width)
+					body, _ := renderOverview(o, width)
 					if page == "settings" {
 						body, _ = o.settingsView().Content(width)
 					}

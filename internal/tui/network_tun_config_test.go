@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
@@ -43,7 +44,7 @@ func TestNetworkTUNDraftRequiresSaveAndHostConfirmation(t *testing.T) {
 	open()
 	m, _ = click(m, findTarget(t, m, "tun.policy"))
 	m, _ = click(m, findTarget(t, m, "tun.save"))
-	if m.ports.open || m.form != "tun-confirm" || m.overview.tunFocus != "tun.cancel" || m.busy || m.snapshot.TUN {
+	if m.ports.open || m.form != "tun-confirm" || m.tunFocus != "tun.cancel" || m.busy || m.snapshot.TUN {
 		t.Fatal("enabling TUN bypassed the confirmation or changed observed state")
 	}
 	m, _ = update(m, key("esc"))

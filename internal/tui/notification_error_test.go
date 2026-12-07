@@ -7,6 +7,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 )
 
 func TestUnknownOperationStatePreservesInstallationAndProfileLibrary(t *testing.T) {
@@ -32,7 +33,7 @@ func TestUnknownOperationStatePreservesInstallationAndProfileLibrary(t *testing.
 func TestUnknownFirstInstallationDoesNotClaimCoreIsAbsent(t *testing.T) {
 	m := ready(&fakeBackend{})
 	m.markOperationStateUnknown()
-	status, _ := coreSummary(m.snapshot, m.locale)
+	status, _ := corestatus.Summary(m.snapshot, m.locale)
 	if status != m.tr("dashboard.status.unknown") {
 		t.Fatal("missing final installation observation was presented as not installed", status)
 	}

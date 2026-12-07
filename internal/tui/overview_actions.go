@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -8,20 +9,8 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
-
-type overviewState struct {
-	group         string
-	route         overviewProxyRoute
-	ipInfo        overviewIPState
-	websites      []preferences.Website
-	websiteTests  websiteTestState
-	websiteDrag   overviewWebsiteDragState
-	websiteMenu   preferences.Website
-	websiteEditor websiteEditorState
-	websiteList   *websiteListState
-	tunFocus      string
-}
 
 func (m *Model) serviceAction(action string) tea.Cmd {
 	if m.busy || m.quitting {
@@ -66,7 +55,7 @@ func (m *Model) overviewAction(id string) (bool, tea.Cmd) {
 	case "terminal.updateIntegration":
 		return true, m.updateTerminalIntegration()
 	case "terminal.manual":
-		if overviewTerminalSetting(m.navigationOptions()).status.id == id {
+		if m.overviewFrame().TerminalAction() == id {
 			m.openManualTerminal()
 		}
 		return true, nil
@@ -78,26 +67,54 @@ func (m *Model) overviewAction(id string) (bool, tea.Cmd) {
 		return true, nil
 	case "card.profiles":
 		return true, m.openProfileLibrary()
-	case overviewReapplyMode:
-		control, _ := m.navigationOptions().overviewModeControl()
+	case overview.ReapplyModeID:
+		control, _ := m.overviewFrame().ModeControl()
 		if !m.pageSelectionMenuAvailable("overview") || !control.Enabled(id) {
 			return true, nil
 		}
 		return true, m.begin(m.tr("model.applying_mode"), m.tr("model.mode_reapplied"), m.backend.ReapplySavedMode,
 			notificationOperation{Key: id, Context: m.tr("dashboard.overview.reapplyMode")})
-	case overviewRouteGroupTarget:
-		d := m.navigationOptions().overviewRuleGroupDropdown()
+	case overview.RouteGroupID:
+		d := m.overviewFrame().RuleGroupDropdown()
 		if len(d.Items) > 1 {
 			m.openPageSelectionMenu("overview", id, d)
 		}
 		return true, nil
 	case "network.configure":
-		o := m.navigationOptions()
-		if m.pageSelectionMenuAvailable("overview") && o.networkConfigAvailable() {
+		network := m.navigationOptions().networkView()
+		if m.pageSelectionMenuAvailable("overview") && network.CanConfigure() {
 			m.focus = id
-			m.openOverviewSettings("settings.network", o.firstNetworkDetail())
+			m.openOverviewSettings("settings.network", network.FirstDetail())
 		}
 		return true, nil
 	}
 	return false, nil
+}
+
+func (m *Model) openOverviewProxies() {
+	index, _ := m.overviewFrame().RouteGroup()
+	if index < 0 || !m.proxiesReady() {
+		m.navigate("proxies")
+		return
+	}
+	m.browsePage("proxies")
+	m.closeAllProxySearches()
+	// A link from Overview starts a fresh visit to this group.
+	m.proxies.history = nil
+	m.locateProxyGroup(index)
+}
+
+// If a fresh observation removes the focused action, keep focus in its card.
+func (m *Model) syncNetworkActionFocus() {
+	if m.busy {
+		return
+	}
+	o := m.navigationOptions()
+	network := o.networkView()
+	if m.page == "settings" && m.focus == "network.systemDetails" && !network.CanOpenSettings() && !m.ports.open {
+		m.focus = cmp.Or(network.FirstDetail(), "install")
+	}
+	if m.page == "overview" {
+		m.focus = o.overviewView(dashboardGeometry(o)).NetworkFocus()
+	}
 }

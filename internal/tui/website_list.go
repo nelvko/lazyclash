@@ -8,8 +8,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -28,19 +29,19 @@ func (m *Model) websiteInteractionsAvailable() bool {
 }
 
 func (m *Model) openWebsiteList() {
-	if !m.pageSelectionMenuAvailable("overview") || len(m.overview.websites) <= websiteCapacity(m.websiteCardInnerWidth()) {
+	if !m.pageSelectionMenuAvailable("overview") || len(m.overview.Sites()) <= overview.WebsiteCapacity(m.websiteCardInnerWidth()) {
 		return
 	}
-	m.overview.websiteList = &websiteListState{viewport: viewport.New()}
+	m.websiteList = &websiteListState{viewport: viewport.New()}
 	m.form, m.focus, m.hover = "website-list", "website.back", ""
 	m.tooltip.dismiss()
 }
 
 func (m *Model) normalizeWebsiteCardFocus() {
-	capacity := websiteCapacity(m.websiteCardInnerWidth())
-	if m.overviewWebsiteIndex(m.focus) >= capacity {
+	capacity := overview.WebsiteCapacity(m.websiteCardInnerWidth())
+	if m.overview.WebsiteIndex(m.focus) >= capacity {
 		m.focus = "website.viewAll"
-	} else if m.focus == "website.viewAll" && len(m.overview.websites) <= capacity {
+	} else if m.focus == "website.viewAll" && len(m.overview.Sites()) <= capacity {
 		m.focus = "website.add"
 	}
 }
@@ -50,7 +51,7 @@ func (m *Model) websiteListAction(id string) tea.Cmd {
 		return nil
 	}
 	if id == "website.back" {
-		m.overview.websiteList = nil
+		m.websiteList = nil
 		m.form, m.focus, m.hover = "", "website.viewAll", ""
 		m.normalizeWebsiteCardFocus()
 		m.revealContentFocus()
@@ -74,9 +75,9 @@ func (m *Model) websiteListKey(key string) tea.Cmd {
 			return m.websiteListAction(m.focus)
 		}
 	case "tab", "shift+tab":
-		ids := make([]string, 0, len(m.overview.websites)+2)
-		for _, site := range m.overview.websites {
-			ids = append(ids, websiteActionID(site))
+		ids := make([]string, 0, len(m.overview.Sites())+2)
+		for _, site := range m.overview.Sites() {
+			ids = append(ids, overview.WebsiteActionID(site))
 		}
 		ids = append(ids, "website.back")
 		if hasWebsiteTarget(m.targets, "website.all") {
@@ -89,18 +90,18 @@ func (m *Model) websiteListKey(key string) tea.Cmd {
 			i++
 		}
 		m.focus = ids[(i+len(ids))%len(ids)]
-		m.overview.websiteList.reveal = true
+		m.websiteList.reveal = true
 	case "left", "right", "up", "down", "home", "end", "pgup", "pgdown":
-		if len(m.overview.websites) == 0 {
+		if len(m.overview.Sites()) == 0 {
 			return nil
 		}
-		i := m.overviewWebsiteIndex(m.focus)
-		cols := websiteColumns(m.websiteListInnerWidth())
+		i := m.overview.WebsiteIndex(m.focus)
+		cols := overview.WebsiteColumns(m.websiteListInnerWidth())
 		rowHeight := 2
-		if m.navigationOptions().websiteProxyAvailable() {
+		if m.overviewFrame().WebsiteProxyAvailable() {
 			rowHeight++
 		}
-		page := max(1, m.overview.websiteList.viewport.Height()/rowHeight) * cols
+		page := max(1, m.websiteList.viewport.Height()/rowHeight) * cols
 		switch key {
 		case "left":
 			i--
@@ -117,7 +118,7 @@ func (m *Model) websiteListKey(key string) tea.Cmd {
 		case "home":
 			i = 0
 		case "end":
-			i = len(m.overview.websites) - 1
+			i = len(m.overview.Sites()) - 1
 		}
 		m.focusWebsiteAt(max(0, i))
 	}
@@ -129,7 +130,7 @@ func hasWebsiteTarget(targets []layout.Region, id string) bool {
 }
 
 func (m *Model) websiteListWheel(w tea.MouseWheelMsg) {
-	list := m.overview.websiteList
+	list := m.websiteList
 	if !layout.Overlap(list.gridBounds, layout.Region{X: w.X, Y: w.Y, W: 1, H: 1}) {
 		return
 	}
@@ -143,8 +144,8 @@ func (m *Model) websiteListWheel(w tea.MouseWheelMsg) {
 	}
 	list.viewport.SetYOffset(list.viewport.YOffset() + step)
 	m.hover = ""
-	if m.overview.websiteDrag.active() {
-		m.overview.websiteDrag.neighbor, m.overview.websiteDrag.direction = preferences.Website{}, ""
+	if m.overview.Dragging() {
+		m.overview.ClearDrop()
 	}
 }
 
@@ -157,25 +158,19 @@ func (m *Model) renderWebsiteList(base string) (string, []layout.Region) {
 	inner := m.websiteListInnerWidth()
 	o := m.navigationOptions()
 	o.Dim = false
-	body := o.websiteGrid(m.overview.websites, inner, modalBackground)
-	if m.overview.websiteDrag.direction != "" {
-		for i, line := range body.Lines {
-			body.Lines[i] = layout.Pad(line, inner)
-		}
-		o.paintWebsiteDropArrow(&body, inner, modalBackground)
-	}
+	body := o.overviewView(dashboardGeometry(o)).WebsiteList(inner, modalBackground)
 	allID := ""
-	if o.websiteTestsAvailable() && (m.overview.websiteTests.canTestAll(m.overview.websites) || (m.overview.websiteTests.batch && m.focus == "website.all")) {
+	if o.overviewView(dashboardGeometry(o)).ShowTestAll() {
 		allID = "website.all"
 	}
 	footer := m.profileFooter(inner,
 		profilepage.Button{ID: "website.back", Label: m.tr("dashboard.website.back")},
-		profilepage.Button{ID: allID, Label: iconTestAll + " " + m.tr("dashboard.website.all"), Primary: true},
+		profilepage.Button{ID: allID, Label: components.IconTest + " " + m.tr("dashboard.website.all"), Primary: true},
 	)
 	height := min(len(body.Lines)+6+len(footer.Lines), m.modalHeight())
 	surface := m.newModalSurface(inner+2*modalPaddingX, height)
-	surface.accessHeader(m.tr("dashboard.website.listTitle"), m.tr("dashboard.website.count", len(m.overview.websites)), modalPaddingX)
-	list := m.overview.websiteList
+	surface.accessHeader(m.tr("dashboard.website.listTitle"), m.tr("dashboard.website.count", len(m.overview.Sites())), modalPaddingX)
+	list := m.websiteList
 	v := &list.viewport
 	v.SetWidth(inner)
 	v.SetHeight(height - 6 - len(footer.Lines))

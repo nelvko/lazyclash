@@ -445,19 +445,17 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	if m.settings.Number.ID != "" {
 		o.coreNumber = &m.settings.Number
 	}
-	o.SelectedGroup = cmp.Or(m.overview.group, m.proxies.activeGroup)
+	o.SelectedGroup = cmp.Or(m.overview.Group, m.proxies.activeGroup)
 	o.LanguagePreference = m.savedLanguage
 	o.Theme, o.EffectiveTheme = m.theme, m.effectiveTheme()
 	o.StartPage = m.startPage
 	o.EditorCommand = m.editorPreference
 	o.DownloadMethod = m.wizard.cfg.Method
-	o.TrafficHistory, o.TrafficNow = m.runtime.history.points, o.Now
-	o.ipInfo = m.overview.ipInfo
-	o.websiteTests, o.websites = m.overview.websiteTests, m.overview.websites
-	if m.page == "overview" && m.overview.websiteTests.pending() {
+	o.TrafficHistory, o.TrafficNow = m.runtime.history.Points(), o.Now
+	o.overview = m.overview
+	if m.page == "overview" && m.overview.WebsiteTestsPending() {
 		o.websiteSpinnerFrame = m.latencySpinner.View()
 	}
-	o.websiteDrag = m.overview.websiteDrag
 	o.Monochrome = m.monochrome()
 	if m.menu.IsOpen() && m.menu.HasDropdown() {
 		o.OpenDropdown = m.menu.Anchor().ID
@@ -473,9 +471,6 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		} else if m.wizard.downloadingCore() && !m.wizard.cancelling {
 			o.CoreAction = "download-core"
 		}
-	}
-	if len(o.TrafficHistory) > 0 {
-		o.TrafficScale = m.runtime.chartScale.current
 	}
 	if m.page == "rules" || m.page == "logs" {
 		g := dashboardGeometry(o)

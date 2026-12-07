@@ -17,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -1001,13 +1002,13 @@ func (m *Model) syncProxies() tea.Cmd {
 	_, previousScope, _ := strings.Cut(m.proxies.source, "\x00")
 	sameScope := m.proxies.source != "" && scope == previousScope
 	if !sameScope {
-		m.overview.group = ""
-		if m.menu.DropdownOpen(overviewRouteGroupTarget) {
+		m.overview.Group = ""
+		if m.menu.DropdownOpen(overview.RouteGroupID) {
 			m.menu.Dismiss()
 		}
-	} else if m.overview.group != "" && m.snapshot.Mode.Actual == "rule" && m.proxiesReady() && m.snapshot.Mode.Error == "" {
-		if _, _, present := m.proxyGroup(m.overview.group); !present {
-			m.overview.group = ""
+	} else if m.overview.Group != "" && m.snapshot.Mode.Actual == "rule" && m.proxiesReady() && m.snapshot.Mode.Error == "" {
+		if _, _, present := m.proxyGroup(m.overview.Group); !present {
+			m.overview.Group = ""
 		}
 	}
 	var searchReturn *proxySearchReturn

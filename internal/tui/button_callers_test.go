@@ -54,7 +54,7 @@ func TestActionButtonGroupsKeepOneCellBeforeFocusAndNoneAfter(t *testing.T) {
 					return m.renderProfileDeleteForm("")
 				}},
 				{"host-confirmation", "tun.cancel", "tun.confirm", func(m *Model) (string, []layout.Region) {
-					m.overview.tunFocus = "tun.confirm"
+					m.tunFocus = "tun.confirm"
 					return m.renderTUNConfirmation("")
 				}},
 				{"ports", "ports.back", "ports.apply", func(m *Model) (string, []layout.Region) {

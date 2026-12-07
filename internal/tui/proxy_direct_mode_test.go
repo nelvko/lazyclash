@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -138,7 +139,7 @@ func TestProxiesDirectModePreservesObservedModeDiagnostics(t *testing.T) {
 				body, _ := m.proxiesBody(120)
 				actual := m.tr("dashboard.status.unknown")
 				if state.actual != "" && state.err == "" {
-					actual = dashboardModeLabel(state.actual, m.locale)
+					actual = routemode.Label(state.actual, m.locale)
 				}
 				if !strings.Contains(ansi.Strip(body), m.tr("dashboard.control.runningMode", actual)) {
 					t.Fatalf("Direct mode hid the observed-mode diagnostic: %q", ansi.Strip(body))

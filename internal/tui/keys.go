@@ -23,8 +23,8 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 	if profileDragging && key == "esc" {
 		return cmd, false
 	}
-	if m.overview.websiteDrag.active() {
-		m.cancelOverviewWebsiteDrag()
+	if m.overview.Dragging() {
+		m.overview.CancelDrag()
 		if key == "esc" {
 			return cmd, false
 		}

@@ -84,9 +84,9 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 					labelWidth := ansi.StringWidth(label)
 					wantX := width - 2 - labelWidth
 					if state.icon {
-						wantX = width - 2 - ansi.StringWidth(iconTestAll)
+						wantX = width - 2 - ansi.StringWidth(components.IconTest)
 					} else if state.result == "success" {
-						wantX = width - 2 - ansi.StringWidth(iconTestAll) - labelWidth + 1
+						wantX = width - 2 - ansi.StringWidth(components.IconTest) - labelWidth + 1
 					}
 					for _, interaction := range []string{"none", "card-hover", "delay-hover", "delay-focus"} {
 						t.Run(interaction, func(t *testing.T) {

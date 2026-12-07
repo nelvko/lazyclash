@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -158,7 +159,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 				proxy := m.snapshot.Proxies["HK 01"]
 				proxy.History = nil
 				m.snapshot.Proxies["HK 01"] = proxy
-				expected := iconTestAll
+				expected := components.IconTest
 				switch state {
 				case "success", "timeout", "failed":
 					setProxyTestMeasurement(t, &m, "PROXY", "HK 01", controller.ProxyDelay{State: state, Delay: 57})
@@ -190,9 +191,9 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					wantX := width - 2 - labelWidth
 					switch state {
 					case "untested", "testing", "queued":
-						wantX = width - 2 - ansi.StringWidth(iconTestAll)
+						wantX = width - 2 - ansi.StringWidth(components.IconTest)
 					case "success":
-						wantX = width - 2 - ansi.StringWidth(iconTestAll) - labelWidth + 1
+						wantX = width - 2 - ansi.StringWidth(components.IconTest) - labelWidth + 1
 					}
 					if action.Y != 1 || action.H != 1 || action.W != labelWidth || action.X != wantX {
 						t.Fatalf("delay action does not match its label at width %d: label=%q action=%+v", width, label, action)

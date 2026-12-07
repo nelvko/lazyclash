@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/service"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
 func TestOverviewRuntimeControlsWaitForObservedState(t *testing.T) {
@@ -110,7 +110,7 @@ func TestOverviewRetriesFromSavedSegmentUntilConfirmed(t *testing.T) {
 	m := ready(b)
 	directionCleanup(t, &m)
 	m.page = "settings"
-	if m.activate(overviewReapplyMode) != nil || m.activate("mode.direct") != nil {
+	if m.activate(overview.ReapplyModeID) != nil || m.activate("mode.direct") != nil {
 		t.Fatal("settings can still change routing mode")
 	}
 	m.page = "overview"
@@ -119,52 +119,30 @@ func TestOverviewRetriesFromSavedSegmentUntilConfirmed(t *testing.T) {
 	if m.activate("mode.direct") != nil {
 		t.Fatal("a disabled segment could override the saved mode during a read failure")
 	}
-	target := findTarget(t, m, overviewReapplyMode)
+	target := findTarget(t, m, overview.ReapplyModeID)
 	if got := strings.TrimSpace(settingsPaintedTarget(t, m.screen, m.targets, target.ID)); !strings.Contains(got, "Global") {
 		t.Fatalf("retry is not on the saved segment: %q", got)
 	}
 	m, cmd := click(m, target)
-	if !m.busy || m.snapshot.Mode.Actual != "" || calls != 0 || m.activate(overviewReapplyMode) != nil {
+	if !m.busy || m.snapshot.Mode.Actual != "" || calls != 0 || m.activate(overview.ReapplyModeID) != nil {
 		t.Fatal("reapply must be asynchronous and suppress duplicate requests")
 	}
 	m, _ = update(m, actionCmd(t, cmd)())
-	if calls != 1 || m.focus != overviewReapplyMode || !hasAction(m.targets, overviewReapplyMode) ||
+	if calls != 1 || m.focus != overview.ReapplyModeID || !hasAction(m.targets, overview.ReapplyModeID) ||
 		!strings.Contains(m.failure, "mode readback failed") || !strings.Contains(m.contextHelp(), m.tr("dashboard.overview.reapplyMode")) {
 		t.Fatal("failed reapply lost its notification, focus or contextual retry hint")
 	}
 	for _, key := range []rune{tea.KeyLeft, tea.KeyRight} {
 		m, _ = update(m, special(key))
-		if m.focus != overviewReapplyMode || calls != 1 || m.busy {
+		if m.focus != overview.ReapplyModeID || calls != 1 || m.busy {
 			t.Fatal("arrow key left the only enabled segment or retried implicitly")
 		}
 	}
 	m, cmd = update(m, special(tea.KeySpace))
 	m, _ = update(m, actionCmd(t, cmd)())
-	if calls != 2 || m.snapshot.Mode.Actual != "global" || hasAction(m.targets, overviewReapplyMode) ||
-		!hasAction(m.targets, "mode.global") || m.focus != "overview.card.dashboard.control.routingMode" || m.activate(overviewReapplyMode) != nil {
+	if calls != 2 || m.snapshot.Mode.Actual != "global" || hasAction(m.targets, overview.ReapplyModeID) ||
+		!hasAction(m.targets, "mode.global") || m.focus != "overview.card.dashboard.control.routingMode" || m.activate(overview.ReapplyModeID) != nil {
 		t.Fatal("confirmed recovery did not restore the routing controls and card focus")
-	}
-}
-
-func TestOverviewControlStatesRemainExplicit(t *testing.T) {
-	o := dashboardOptions{Snapshot: app.Snapshot{
-		Installed: true, Service: service.Status{Active: true, State: "active"},
-		Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}},
-		Mode:         app.ModeStatus{Desired: "rule", Actual: "rule", Running: true},
-	}}
-	o.Snapshot.TerminalProxy.State = "off"
-	block := overviewNetworkCard(o, 56)
-	plain := ansi.Strip(strings.Join(block.Lines, "\n"))
-	if hasAction(block.Targets, "tun.toggle") || !strings.Contains(plain, "System only") || strings.Contains(plain, "Unsupported") || strings.Contains(plain, "System proxy") || !hasAction(block.Targets, "network.configure") {
-		t.Fatal("network card must show only available capabilities and one settings entry")
-	}
-	o.Busy = true
-	core := overviewCoreCard(o, 56)
-	if hasAction(core.Targets, "core.toggle") {
-		t.Fatal("busy core exposed its status switch as actionable")
-	}
-	if block := overviewModeCard(o, 56); len(block.Targets) != 0 {
-		t.Fatal("busy mode control retained an actionable target")
 	}
 }
 

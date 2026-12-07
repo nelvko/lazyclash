@@ -17,6 +17,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -90,7 +91,7 @@ func newPortsState() portsState {
 }
 
 func (m *Model) openNetworkConfig(kind string) tea.Cmd {
-	if kind == "system" && !m.navigationOptions().canOpenSystemSettings() {
+	if kind == "system" && !m.navigationOptions().networkView().CanOpenSettings() {
 		return nil
 	}
 	if !m.snapshot.Installed && kind != "system" {
@@ -542,7 +543,7 @@ func (m *Model) portsActivate(id string) tea.Cmd {
 	}
 	switch id {
 	case "system.enable", "system.disable", "system.release":
-		if m.ports.kind == "system" && !m.ports.bypassChanged() && id == m.navigationOptions().systemProxyDetailAction() {
+		if m.ports.kind == "system" && !m.ports.bypassChanged() && id == m.navigationOptions().networkView().DesktopAction() {
 			m.closePorts()
 			return m.systemProxyAction(id == "system.enable")
 		}
@@ -560,7 +561,7 @@ func (m *Model) portsActivate(id string) tea.Cmd {
 			return m.requestProxyCopy(nil, "", &target)
 		}
 	case "terminal.viewApply", "terminal.viewRestore", "terminal.copyApply", "terminal.copyRestore", "terminal.copyHTTP", "terminal.copySOCKS":
-		if m.ports.kind == "manual" || m.ports.kind == "terminal" && m.ports.step == "edit" && !m.navigationOptions().hasAutomaticTerminal() {
+		if m.ports.kind == "manual" || m.ports.kind == "terminal" && m.ports.step == "edit" && !m.navigationOptions().networkView().HasAutomaticTerminal() {
 			if id == "terminal.viewApply" || id == "terminal.viewRestore" {
 				return m.viewManualCommand(id)
 			}
@@ -571,7 +572,7 @@ func (m *Model) portsActivate(id string) tea.Cmd {
 	case "terminal.copyActivation":
 		p := &m.ports
 		if p.open && (p.kind == "activation" || p.kind == "terminal" && p.step == "edit") {
-			if command := pendingActivationCommand(m.snapshot.TerminalProxy); command != "" {
+			if command := networkview.ActivationCommand(m.snapshot.TerminalProxy); command != "" {
 				return m.notifyCopyRequest(tea.SetClipboard(command), false)
 			}
 		}
@@ -996,7 +997,7 @@ func (m *Model) renderPorts(base string) (string, []layout.Region) {
 			}
 		}
 		if p.kind == "activation" {
-			command := pendingActivationCommand(m.snapshot.TerminalProxy)
+			command := networkview.ActivationCommand(m.snapshot.TerminalProxy)
 			preferredWidth = max(preferredWidth, min(80, ansi.StringWidth(layout.Clean(command))+2*modalBodyInset))
 		}
 		w = min(preferredWidth, max(0, w-4))

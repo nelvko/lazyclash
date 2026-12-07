@@ -500,7 +500,7 @@ func TestProxiesCardKeepsItsReferenceActionIndependent(t *testing.T) {
 		}
 	}
 
-	delay := iconTestAll
+	delay := components.IconTest
 	iconX := width - inset - ansi.StringWidth(delay)
 	nameRow, metaRow := ansi.Strip(card.Lines[1]), ansi.Strip(card.Lines[2])
 	if !strings.HasPrefix(nameRow, "▌›AUTO") || !strings.HasSuffix(nameRow, " "+delay+"  ") {
@@ -561,10 +561,10 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 			m, _ := proxiesModel(t, 160, 40)
 			m.snapshot.Groups[0].Now, m.focus, m.hover = test.current, test.focus, test.hover
 			const width = 50
-			iconX := width - 2 - ansi.StringWidth(iconTestAll)
+			iconX := width - 2 - ansi.StringWidth(components.IconTest)
 			for _, status := range []string{"idle", "testing", "result"} {
 				t.Run(status, func(t *testing.T) {
-					expected := iconTestAll
+					expected := components.IconTest
 					switch status {
 					case "idle":
 						if test.focus == "" && test.hover == "" {
@@ -1155,7 +1155,7 @@ func TestProxiesReferencedGroupHistoryDoesNotSurviveRouteChanges(t *testing.T) {
 	if result := m.proxyDelay("PROXY", "AUTO").result; result.State != "" {
 		t.Fatalf("old core group history described a newly selected route: %+v", result)
 	}
-	if label, _, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != iconTestAll {
+	if label, _, _ := m.proxyDelayLabel("PROXY", "AUTO"); label != components.IconTest {
 		t.Fatalf("changed group route did not become untested: %q", label)
 	}
 	if leaf := m.proxyDelay("PROXY", "HK 01").result; leaf.State != "success" || leaf.Delay != 42 {

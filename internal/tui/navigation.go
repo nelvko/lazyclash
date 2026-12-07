@@ -198,8 +198,8 @@ func (m *Model) revealBodyTarget(hit layout.Region) {
 
 func (m *Model) contextHelp() string {
 	if m.form == "website-list" && !m.menu.IsOpen() {
-		if m.overview.websiteDrag.active() || m.overviewWebsiteIndex(m.hover) >= 0 || m.hover == "" && m.overviewWebsiteIndex(m.focus) >= 0 {
-			return m.overviewWebsiteHelp()
+		if m.overview.Dragging() || m.overview.WebsiteIndex(m.hover) >= 0 || m.hover == "" && m.overview.WebsiteIndex(m.focus) >= 0 {
+			return m.overviewFrame().WebsiteHelp()
 		}
 		return m.tr("dashboard.website.listKeys")
 	}
@@ -285,7 +285,7 @@ func (m *Model) contextHelp() string {
 		return m.tr("navigation.hints.recovery", m.tr(action.labelKey), m.tr(close.labelKey))
 	case "tun-confirm":
 		label := "wizard.cancel"
-		if m.overview.tunFocus == "tun.confirm" {
+		if m.tunFocus == "tun.confirm" {
 			label = "tun.enable"
 		}
 		return m.tr("navigation.hints.form", m.tr(label))

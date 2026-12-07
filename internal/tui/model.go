@@ -20,6 +20,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
@@ -67,7 +68,11 @@ type Model struct {
 	pageViews             map[string]pageViewState
 	form, name            string
 	inputFocus            string // The single-field dialog owns focus while its page keeps the opener.
-	overview              overviewState
+	overview              overview.Model
+	websiteMenu           preferences.Website
+	websiteEditor         websiteEditorState
+	websiteList           *websiteListState
+	tunFocus              string
 	settings              settingspage.Model
 	profilesUI            profilepage.Model
 	profileDialogs        profileDialogs
@@ -116,7 +121,7 @@ func New(ctx context.Context, backend Backend, languages ...string) Model {
 		m.initialPreferencesErr = err
 		prefs = preferences.Values{}
 	}
-	m.overview.websites = prefs.Sites()
+	m.overview.SetSites(prefs.Sites())
 	m.startPage = cmp.Or(prefs.StartPage, preferences.StartPageOverview)
 	m.page = m.startPage
 	if m.page == preferences.StartPageOverview {
@@ -197,5 +202,5 @@ func querySSHSynchronizedOutput(env tea.EnvMsg) tea.Cmd {
 
 func (m *Model) latencyTestsVisible() bool {
 	return m.proxyTestsRunning() || m.page == "overview" && !m.quitting &&
-		m.snapshotReady && !m.snapshotStale && overviewProxyAvailable(m.snapshot) && m.overview.websiteTests.pending()
+		m.snapshotReady && !m.snapshotStale && overview.ProxyAvailable(m.snapshot) && m.overview.WebsiteTestsPending()
 }

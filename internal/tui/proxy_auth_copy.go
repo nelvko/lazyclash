@@ -21,7 +21,7 @@ type terminalCopyTarget struct {
 }
 
 func (m *Model) terminalCopyTarget(action string, p *portsState) (terminalCopyTarget, bool) {
-	if !m.snapshot.TerminalAuthRequired || !p.open || m.navigationOptions().hasAutomaticTerminal() ||
+	if !m.snapshot.TerminalAuthRequired || !p.open || m.navigationOptions().networkView().HasAutomaticTerminal() ||
 		(p.kind != "manual" && (p.kind != "terminal" || p.step != "edit")) {
 		return terminalCopyTarget{}, false
 	}

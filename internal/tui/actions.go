@@ -90,7 +90,7 @@ func (m *Model) activateControl(id string, key *tea.KeyPressMsg) tea.Cmd {
 	case strings.HasPrefix(id, "mode."):
 		switch m.page {
 		case "overview":
-			control, _ := m.navigationOptions().overviewModeControl()
+			control, _ := m.overviewFrame().ModeControl()
 			if !control.Enabled(id) {
 				return nil
 			}

@@ -15,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -32,7 +33,7 @@ func (m *Model) installResultAction() string {
 	if !m.snapshotReady || m.snapshotStale || m.snapshot.ServiceError != "" {
 		return "refresh"
 	}
-	core, status := (dashboardOptions{Snapshot: m.snapshot, Locale: m.locale}).coreStatus()
+	core, status := corestatus.Switch(m.snapshot, m.locale, "", false, false)
 	if status == "?" {
 		return "refresh"
 	}

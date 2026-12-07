@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -47,7 +48,7 @@ func (m *Model) handleStartPortResult(v resultMsg, cancelled bool) bool {
 }
 
 func (m *Model) canChooseStartPort() bool {
-	control, _ := (dashboardOptions{Snapshot: m.snapshot, Locale: m.locale}).coreStatus()
+	control, _ := corestatus.Switch(m.snapshot, m.locale, "", false, false)
 	return m.snapshotReady && !m.snapshotStale && control.Enabled() && !control.On
 }
 

@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
+	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -223,7 +225,7 @@ func drawSidebar(rows []string, o dashboardOptions, popup bool) []layout.Region 
 }
 
 func (g sidebarLayout) footer(o dashboardOptions) []string {
-	control, state := o.coreStatus()
+	control, state := corestatus.Switch(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
 	full, color := control.StatusFace()
 	symbol, label, _ := strings.Cut(full, " ")
 	status := theme.Render(symbol, color, theme.SidebarBackground, o.Dim) + theme.Render(" "+label, theme.Foreground, theme.SidebarBackground, o.Dim)
@@ -266,7 +268,7 @@ func sidebarRates(o dashboardOptions) (up, down string) {
 		now = time.Now()
 	}
 	last := o.TrafficHistory[len(o.TrafficHistory)-1]
-	if !last.Valid || last.At.After(now) || now.Sub(last.At) > trafficHistoryMaxGap {
+	if !last.Valid || last.At.After(now) || now.Sub(last.At) > traffic.MaxGap {
 		return "—", "—"
 	}
 	return termtext.Rate(last.Up), termtext.Rate(last.Down)

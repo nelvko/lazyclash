@@ -9,15 +9,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/app"
-	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 )
 
 // One application session owns all four live sources. Pages only read this
 // cache; navigation, overlays and ordinary foreground jobs do not reconnect it.
 type runtimeState struct {
 	snapshot                  app.RuntimeSnapshot
-	history                   trafficHistory
-	chartScale                trafficScaleState
+	history                   traffic.History
 	generation, instance      uint64
 	installation              string
 	processPID                int
@@ -82,7 +81,7 @@ func (m *Model) stopRuntime() {
 
 func (m *Model) syncRuntime() tea.Cmd {
 	if !m.runtime.active {
-		m.runtime.history.observeSnapshot(m.snapshot)
+		m.runtime.history.ObserveSnapshot(m.snapshot)
 	}
 	if m.quitting || m.ctx.Err() != nil {
 		m.stopRuntime()
@@ -172,8 +171,8 @@ func (m *Model) acceptRuntimeEnded(msg runtimeEndedMsg) tea.Cmd {
 		ObservedAt: now, Error: err.Error(), Diagnostic: err,
 	}
 	m.runtime.received = true
-	m.runtime.history.observe(m.runtime.snapshot, now)
-	m.runtime.chartScale.lowSince = time.Time{}
+	m.runtime.history.Observe(m.runtime.snapshot, now)
+	m.overview.PauseTraffic()
 	m.observeConnections(now)
 	m.snapshot.APIError, m.snapshot.APIDiagnostic = err.Error(), err
 	m.logs.StartReconnect(err)
@@ -270,13 +269,13 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 	case app.RuntimeStatus:
 		if event.Installation != "" {
 			if m.runtime.installation != "" && m.runtime.installation != event.Installation {
-				m.runtime.history.clear()
+				m.runtime.history.Clear()
 			}
 			m.runtime.installation = event.Installation
 		}
 		if event.Snapshot.Service.PID > 0 {
 			if m.runtime.processPID > 0 && m.runtime.processPID != event.Snapshot.Service.PID {
-				m.runtime.history.clear()
+				m.runtime.history.Clear()
 			}
 			m.runtime.processPID = event.Snapshot.Service.PID
 		}
@@ -334,14 +333,13 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 			m.snapshot.Groups, m.snapshot.Proxies, m.snapshot.ProxyMembers = nil, nil, nil
 		}
 		if current.State != "ready" {
-			m.runtime.chartScale.lowSince = time.Time{}
+			m.overview.PauseTraffic()
 		}
 		if current.State == "stopped" {
 			// These heartbeats continue after the traffic reader closes.
-			m.runtime.history.stopped = true
-			m.runtime.history.prune(now.Add(-trafficHistoryWindow))
+			m.runtime.history.Stop(now)
 		} else {
-			m.runtime.history.observeSnapshot(m.snapshot)
+			m.runtime.history.ObserveSnapshot(m.snapshot)
 		}
 		m.snapshot.RunningVersion = s.RunningVersion
 		// The anchor is recalibrated on each ownership check; its tiny clock
@@ -358,7 +356,7 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 			}
 		}
 	case app.RuntimeTraffic:
-		if s.State != "ready" || m.runtime.history.stopped {
+		if s.State != "ready" || m.runtime.history.Stopped() {
 			return false
 		}
 		s.Traffic, s.TrafficError, s.TrafficDiagnostic = event.Traffic, "", nil
@@ -367,8 +365,8 @@ func (m *Model) acceptRuntimeEvent(event app.RuntimeEvent) bool {
 		}
 		sample := *s
 		sample.ObservedAt = at
-		if m.runtime.history.observe(sample, now) {
-			m.runtime.chartScale.observe(m.runtime.history.points, at)
+		if m.runtime.history.Observe(sample, now) {
+			m.overview.ObserveTraffic(m.runtime.history.Points(), at)
 		}
 	case app.RuntimeMemory:
 		if s.State != "ready" {
@@ -402,44 +400,4 @@ func (m *Model) retryRuntime() tea.Cmd {
 	m.stopRuntime()
 	m.runtime.retryAt = time.Time{}
 	return m.syncRuntime()
-}
-func runtimeStatus(s app.RuntimeSnapshot, received, pending bool, installed bool, locales ...i18n.Localizer) string {
-	var locale i18n.Localizer
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
-	if !installed {
-		return locale.T("runtime.status.not_installed")
-	}
-	if !received {
-		if pending {
-			return locale.T("runtime.status.connecting")
-		}
-		return locale.T("runtime.status.waiting")
-	}
-	switch s.Service.State {
-	case "activating":
-		return locale.T("runtime.status.starting")
-	case "deactivating":
-		return locale.T("runtime.status.stopping")
-	case "failed":
-		return locale.T("runtime.status.failed")
-	}
-	switch s.State {
-	case "stopped":
-		return locale.T("runtime.status.stopped")
-	case "unsupported":
-		return locale.T("runtime.status.management_unavailable")
-	case "uninstalled":
-		return locale.T("runtime.status.not_installed")
-	case "unavailable":
-		return locale.T("runtime.status.api_unavailable")
-	case "ready":
-		if s.Traffic == nil || s.Connections == nil || s.Memory == nil {
-			return locale.T("runtime.status.partial")
-		}
-		return locale.T("runtime.status.live")
-	default:
-		return locale.T("runtime.status.connecting")
-	}
 }

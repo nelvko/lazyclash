@@ -20,7 +20,7 @@ func TestWideningWindowDoesNotDropPairedCardsAtSidebarBreakpoint(t *testing.T) {
 				g := dashboardGeometry(o)
 				paired := false
 				if page == "overview" {
-					cards := overviewLayout(o, g.width).cards
+					cards := overviewFrame(o).Page(g.width).Cards
 					paired = cards[0].Y == cards[1].Y
 				} else {
 					body, _ := o.settingsView().Content(g.width)

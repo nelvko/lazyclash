@@ -7,13 +7,14 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
 // Each menu shares presentation and input; its owner validates the result
 // against current page state before applying an action or selection.
 func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 	switch {
-	case m.overview.websiteMenu.URL != "":
+	case m.websiteMenu.URL != "":
 		return m.websiteMenuResult(result)
 	case m.form == "profile-delete":
 		if result.Closed && result.Action != "" && !m.busy && !m.quitting {
@@ -28,7 +29,7 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 			return m.applyInstallChoice(m.menu.Anchor().ID, result.Action)
 		}
 		return nil
-	case m.menu.Anchor().ID == overviewRouteGroupTarget:
+	case m.menu.Anchor().ID == overview.RouteGroupID:
 		m.applyOverviewGroupChoice(result)
 		return nil
 	case m.page == "settings":
@@ -59,8 +60,8 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 
 func (m *Model) reconcileMenu() {
 	switch {
-	case m.overview.websiteMenu.URL != "":
-		if !m.menu.IsOpen() || !slices.Contains(m.overview.websites, m.overview.websiteMenu) || !m.websiteInteractionsAvailable() {
+	case m.websiteMenu.URL != "":
+		if !m.menu.IsOpen() || !slices.Contains(m.overview.Sites(), m.websiteMenu) || !m.websiteInteractionsAvailable() {
 			m.dismissWebsiteMenu()
 		}
 	case m.form == "profile-delete":
@@ -75,7 +76,7 @@ func (m *Model) reconcileMenu() {
 		} else {
 			m.installDropdown(m.menu.Anchor().ID).Sync(&m.menu)
 		}
-	case m.menu.DropdownOpen(overviewRouteGroupTarget):
+	case m.menu.DropdownOpen(overview.RouteGroupID):
 		m.reconcileOverviewGroupMenu()
 	case m.page == "settings":
 		if m.menu.IsOpen() {
@@ -91,11 +92,11 @@ func (m *Model) reconcileMenu() {
 }
 
 func (m *Model) dismissMenu() {
-	if m.overview.websiteMenu.URL != "" {
+	if m.websiteMenu.URL != "" {
 		m.dismissWebsiteMenu()
 		return
 	}
-	if m.form == "profile-delete" || m.page == "settings" || m.menu.DropdownOpen(overviewRouteGroupTarget) {
+	if m.form == "profile-delete" || m.page == "settings" || m.menu.DropdownOpen(overview.RouteGroupID) {
 		m.menu.Dismiss()
 		return
 	}

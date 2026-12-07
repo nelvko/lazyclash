@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
-	"github.com/nelvko/lazyclash/internal/tui/layout"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
@@ -77,58 +77,12 @@ func (m *Model) profilesContextHelp() string {
 	return "Enter " + action + " · " + base
 }
 
-func (m *Model) overviewWebsiteHelp() string {
-	if d := m.overview.websiteDrag; d.active() {
-		if d.neighbor.URL != "" && d.neighbor != d.source {
-			key := "dashboard.website.dropBefore"
-			if d.after {
-				key = "dashboard.website.dropAfter"
-			}
-			return m.tr(key, layout.Clean(d.neighbor.Name))
-		}
-		return m.tr("dashboard.website.dragging")
-	}
-	for _, id := range []string{m.hover, m.focus} {
-		switch id {
-		case "website.add", "website.viewAll":
-			return m.controlActionHelp(m.tr("dashboard." + id))
-		case "website.all":
-			if m.navigationOptions().websiteTestsAvailable() && m.overview.websiteTests.canTestAll(m.overview.websites) {
-				return m.controlActionHelp(m.tr("dashboard.website.all"))
-			}
-			return m.tr("navigation.controls.browse")
-		}
-		if i := m.overviewWebsiteIndex(id); i >= 0 {
-			site := m.overview.websites[i]
-			if id == overviewWebsiteDragID(site) {
-				if len(m.overview.websites) > 1 {
-					return m.tr("dashboard.website.dragName") + " · " + m.tr("dashboard.website.contextMenu")
-				}
-				return m.tr("dashboard.website.contextMenu")
-			}
-			menu := m.tr("dashboard.website.menuKey")
-			if !m.navigationOptions().websiteProxyAvailable() {
-				return m.controlActionHelp(m.tr("navigation.controls.menu"))
-			}
-			if m.navigationOptions().websiteTestsAvailable() && !m.overview.websiteTests.rows[site.URL].pending() {
-				action := "Enter " + m.tr("dashboard.website.testSite", layout.Clean(site.Name))
-				if id == m.hover {
-					action = m.tr("dashboard.website.clickTest", layout.Clean(site.Name))
-				}
-				return action + " · " + menu
-			}
-			return menu
-		}
-	}
-	return ""
-}
-
 func (m *Model) overviewContextHelp() string {
-	if hint := m.overviewWebsiteHelp(); hint != "" {
+	if hint := m.overviewFrame().WebsiteHelp(); hint != "" {
 		return hint
 	}
 	if m.focus == "ip.refresh" {
-		if m.busy || m.overview.ipInfo.loading || !m.snapshotReady || !overviewProxyAvailable(m.snapshot) {
+		if !m.snapshotReady || !m.overviewFrame().IPRefreshAvailable() {
 			return m.tr("navigation.controls.browse")
 		}
 		return m.controlActionHelp(m.tr("header.refresh"))
@@ -137,7 +91,7 @@ func (m *Model) overviewContextHelp() string {
 		return m.tr("navigation.overview.modeChoice")
 	}
 	if strings.HasPrefix(m.focus, "overview.card.") {
-		if m.overviewCardHasControls() {
+		if m.overviewFrame().HasControls(dashboardBodyWidth(m.dashboardOptions())) {
 			return m.tr("overview.cardHint")
 		}
 		return m.tr("navigation.overview.readOnlyCard")
@@ -148,7 +102,7 @@ func (m *Model) overviewContextHelp() string {
 		}
 		return m.controlActionHelp(m.tr("navigation.controls.manageCore"))
 	}
-	if control, ok := m.navigationOptions().overviewSwitch(m.focus); ok {
+	if control, ok := m.overviewFrame().Switch(m.focus); ok {
 		if !control.Enabled() {
 			return m.tr("navigation.controls.browse")
 		}
@@ -172,35 +126,6 @@ func (m *Model) overviewContextHelp() string {
 		return m.controlActionHelp(m.tr(on))
 	}
 	return m.settingsContextHelp()
-}
-
-// Render only the focused card to reuse its actual enabled controls, without
-// rebuilding the complete Overview layout merely to produce a key hint.
-func (m *Model) overviewCardHasControls() bool {
-	var render func(dashboardOptions, int) cardBlock
-	switch m.focus {
-	case "overview.card.dashboard.control.core":
-		render = overviewCoreCard
-	case "overview.card.dashboard.profile.title":
-		render = overviewProfileCard
-	case "overview.card.dashboard.overview.network":
-		render = overviewNetworkCard
-	case "overview.card.dashboard.control.routingMode":
-		render = overviewModeCard
-	case "overview.card.dashboard.website.title":
-		render = overviewWebsiteCard
-	case "overview.card.dashboard.overview.ipInfo":
-		render = overviewIPCard
-	default:
-		return false
-	}
-	o := m.navigationOptions()
-	width := dashboardBodyWidth(o)
-	if width >= 90 && !overviewSetupVisible(o) {
-		width = (width - 2) / 2
-		o.overviewCardHeight = overviewSummaryHeight
-	}
-	return len(render(o, width).Targets) > 0
 }
 
 func (m *Model) settingsContextHelp() string {
@@ -264,15 +189,15 @@ func (m *Model) settingsContextHelp() string {
 	case "network.returnOverview":
 		label = "dashboard.website.back"
 	case "card.profiles":
-		label = overviewProfileActionLabel(&m.snapshot)
+		label = overview.ProfileActionLabel(&m.snapshot)
 		if m.snapshot.Applied != "" {
 			label = "navigation.controls.openProfiles"
 		}
 	case "card.proxies":
 		label = "navigation.controls.openProxies"
-	case overviewReapplyMode:
+	case overview.ReapplyModeID:
 		label = "dashboard.overview.reapplyMode"
-	case overviewRouteGroupTarget:
+	case overview.RouteGroupID:
 		label = "navigation.controls.viewGroup"
 	case "network":
 		label = "settings.downloadSettings"
@@ -294,7 +219,7 @@ func (m *Model) settingsContextHelp() string {
 	case "terminal.updateIntegration":
 		label = "dashboard.network.updateIntegration"
 	case "terminal.manual":
-		label = m.navigationOptions().manualStatusKey()
+		label = m.navigationOptions().networkView().ManualStatusKey()
 	case "terminal.activation":
 		label = "terminal.activationAction"
 	}

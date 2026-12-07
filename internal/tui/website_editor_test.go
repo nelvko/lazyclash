@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
 func finishWebsiteAction(t *testing.T, m Model, cmd tea.Cmd) Model {
@@ -69,7 +70,7 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 		}
 		m, _ = update(m, tea.PasteMsg{Content: "q"})
 		m, _ = click(m, findTarget(t, m, "websiteEditor.address.clear"))
-		if m.overview.websiteEditor.address.Value() != "" || m.quitting {
+		if m.websiteEditor.address.Value() != "" || m.quitting {
 			t.Fatal("failed to clear pasted text")
 		}
 		m, _ = update(m, tea.PasteMsg{Content: got.URL})
@@ -79,12 +80,12 @@ func TestWebsiteEditorKeepsFailedDraftAndFocusesAddedSite(t *testing.T) {
 		m, cmd = click(m, findTarget(t, m, "websiteEditor.save"))
 		m = finishWebsiteAction(t, m, cmd)
 		if m.form != "website-editor" || !strings.Contains(ansi.Strip(m.screen), "save failed") ||
-			m.overview.websiteEditor.address.Value() != got.URL || m.overview.websiteEditor.name.Value() != got.Name || !slices.Equal(m.overview.websites, preferences.DefaultWebsites()) {
+			m.websiteEditor.address.Value() != got.URL || m.websiteEditor.name.Value() != got.Name || !slices.Equal(m.overview.Sites(), preferences.DefaultWebsites()) {
 			t.Fatal("failed save lost the draft or changed the website list")
 		}
 		m, cmd = click(m, findTarget(t, m, "websiteEditor.save"))
 		m = finishWebsiteAction(t, m, cmd)
-		if m.form != "website-list" || m.focus != websiteActionID(added) || !hasAction(m.targets, m.focus) || !slices.Contains(m.overview.websites, added) {
+		if m.form != "website-list" || m.focus != overview.WebsiteActionID(added) || !hasAction(m.targets, m.focus) || !slices.Contains(m.overview.Sites(), added) {
 			t.Fatalf("new website did not receive focus in the full list: %s/%s", m.form, m.focus)
 		}
 	}
@@ -140,7 +141,7 @@ func TestWebsiteEditorStaleSiteRestoresCurrentList(t *testing.T) {
 	m.layout()
 	m, cmd := click(m, findTarget(t, m, "websiteEditor.save"))
 	m = finishWebsiteAction(t, m, cmd)
-	if m.form != "" || m.focus != websiteActionID(current[0]) || !slices.Equal(m.overview.websites, current) {
+	if m.form != "" || m.focus != overview.WebsiteActionID(current[0]) || !slices.Equal(m.overview.Sites(), current) {
 		t.Fatal("stale edit did not restore the current list and focus")
 	}
 	if len(m.notification.items) == 0 || m.notification.items[0].Message != m.tr("diagnostic.website.missing") || m.notification.items[0].Kind != "warning" {
@@ -167,7 +168,7 @@ func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
 	for _, cancel := range []bool{true, false} {
 		m.beginWebsiteEdit(initial[1])
 		m.layout()
-		if m.form != "website-editor" || m.focus != "websiteEditor.address" || m.overview.websiteEditor.address.Value() != initial[1].URL || m.overview.websiteEditor.name.Value() != initial[1].Name || !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.edit")) {
+		if m.form != "website-editor" || m.focus != "websiteEditor.address" || m.websiteEditor.address.Value() != initial[1].URL || m.websiteEditor.name.Value() != initial[1].Name || !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.edit")) {
 			t.Fatal("existing site's editor did not open prefilled")
 		}
 		m, _ = click(m, findTarget(t, m, "websiteEditor.address.clear"))
@@ -176,14 +177,14 @@ func TestWebsiteEditorUpdatesExistingNameAndURL(t *testing.T) {
 		m, _ = update(m, tea.PasteMsg{Content: changed.Name})
 		if cancel {
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.form != "" || m.focus != websiteActionID(initial[1]) || !slices.Equal(m.overview.websites, initial) || calls != 0 {
+			if m.form != "" || m.focus != overview.WebsiteActionID(initial[1]) || !slices.Equal(m.overview.Sites(), initial) || calls != 0 {
 				t.Fatal("cancel published draft or lost focus")
 			}
 		} else {
 			var cmd tea.Cmd
 			m, cmd = update(m, special(tea.KeyEnter))
 			m = finishWebsiteAction(t, m, cmd)
-			if calls != 1 || len(m.overview.websites) != 3 || m.overview.websites[2] != changed || m.form != "website-list" || m.focus != websiteActionID(changed) || !hasAction(m.targets, m.focus) {
+			if calls != 1 || len(m.overview.Sites()) != 3 || m.overview.Sites()[2] != changed || m.form != "website-list" || m.focus != overview.WebsiteActionID(changed) || !hasAction(m.targets, m.focus) {
 				t.Fatal("edit did not focus the published website at its current position")
 			}
 		}
@@ -227,8 +228,8 @@ func TestWebsiteEditorCancelsPendingSave(t *testing.T) {
 		directionCleanup(t, &m)
 		m.beginWebsiteEdit(original)
 		m.layout()
-		m.overview.websiteEditor.address.SetValue(added.URL)
-		m.overview.websiteEditor.name.SetValue(added.Name)
+		m.websiteEditor.address.SetValue(added.URL)
+		m.websiteEditor.name.SetValue(added.Name)
 		cmd := m.websiteEditorAction("websiteEditor.save")
 		done := make(chan tea.Msg, 1)
 		go func() { done <- cmd() }()
@@ -241,13 +242,13 @@ func TestWebsiteEditorCancelsPendingSave(t *testing.T) {
 			t.Fatal("Escape did not cancel the blocked save")
 		}
 		m, _ = update(m, msg)
-		if m.busy || committed != slices.Contains(m.overview.websites, added) {
+		if m.busy || committed != slices.Contains(m.overview.Sites(), added) {
 			t.Fatal("editor ignored the result of a save racing with cancellation")
 		}
-		if committed && (m.form != "" || m.focus != websiteActionID(added)) {
+		if committed && (m.form != "" || m.focus != overview.WebsiteActionID(added)) {
 			t.Fatal("published save remained editable for duplicate submission")
 		}
-		if !committed && (m.form != "website-editor" || m.overview.websiteEditor.address.Value() != added.URL || !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.notSaved"))) {
+		if !committed && (m.form != "website-editor" || m.websiteEditor.address.Value() != added.URL || !strings.Contains(ansi.Strip(m.screen), m.tr("websiteEditor.notSaved"))) {
 			t.Fatal("cancellation lost the draft or failed to acknowledge it")
 		}
 	}

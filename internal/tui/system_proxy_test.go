@@ -65,12 +65,12 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	for _, want := range []bool{true, false} {
 		m.focus = "system.toggle"
 		cmd := m.activate(m.focus)
-		if !m.navigationOptions().systemProxySwitch().Pending || m.activate(m.focus) != nil {
+		if !m.navigationOptions().networkView().DesktopSwitch().Pending || m.activate(m.focus) != nil {
 			t.Fatal("the in-flight desktop operation accepted repeated input")
 		}
 		m, _ = update(m, actionCmd(t, cmd)())
-		control := m.navigationOptions().systemProxySwitch()
-		if !control.Enabled() || control.On != want || !hasAction(overviewNetworkCard(m.navigationOptions(), 80).Targets, "system.toggle") ||
+		control := m.navigationOptions().networkView().DesktopSwitch()
+		if !control.Enabled() || control.On != want || !hasAction(overviewFrame(m.navigationOptions()).Card("overview.card.dashboard.overview.network", 80).Targets, "system.toggle") ||
 			m.snapshot.TUN || m.snapshot.TerminalProxy.State != "off" {
 			t.Fatalf("incorrect network controls after toggling system proxy to %t", want)
 		}
@@ -81,12 +81,12 @@ func TestSystemProxyRoundTripUsesDesktopReadback(t *testing.T) {
 	b.external = true
 	cmd := m.activate("system.toggle")
 	m, _ = update(m, actionCmd(t, cmd)())
-	if m.failure == "" || m.navigationOptions().systemProxyDetailAction() != "system.release" {
+	if m.failure == "" || m.navigationOptions().networkView().DesktopAction() != "system.release" {
 		t.Fatal("an external change was shown as a successful enable")
 	}
 	b.snapshot.Capabilities.SystemProxy.Supported = false
 	m.adoptSnapshot(b.snapshot)
-	if m.activate("system.toggle") != nil || hasAction(overviewNetworkCard(m.navigationOptions(), 80).Targets, "system.toggle") {
+	if m.activate("system.toggle") != nil || hasAction(overviewFrame(m.navigationOptions()).Card("overview.card.dashboard.overview.network", 80).Targets, "system.toggle") {
 		t.Fatal("an unavailable desktop still exposed a toggle")
 	}
 }
@@ -125,13 +125,13 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 		o.Snapshot.TerminalProxy.State = "off"
 		o.Snapshot.SystemProxy = app.SystemProxyStatus{State: "unavailable", CanDisable: true}
 		for _, width := range []int{16, 36, 80} {
-			if hasAction(overviewNetworkCard(o, width).Targets, "system.toggle") || !hasAction(settingspage.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
+			if hasAction(overviewFrame(o).Card("overview.card.dashboard.overview.network", width).Targets, "system.toggle") || !hasAction(settingspage.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
 				t.Fatal("headless session must expose saved settings without a desktop switch")
 			}
 			o.Snapshot.Capabilities.SystemProxy.Supported = true
 			for _, state := range []string{"unavailable", "unapplied", "conflict"} {
 				o.Snapshot.SystemProxy.State = state
-				card := overviewNetworkCard(o, width)
+				card := overviewFrame(o).Card("overview.card.dashboard.overview.network", width)
 				assertRegions(t, card.Targets, width, len(card.Lines))
 				if !hasAction(card.Targets, "system.toggle") || !strings.Contains(ansi.Strip(strings.Join(card.Lines, "\n")), o.Locale.T("system.summary."+state)) {
 					t.Fatalf("%s, width %d: desktop %q is not visible and releasable", lang, width, state)
@@ -139,7 +139,7 @@ func TestSystemProxyVisibilityAndUnknownState(t *testing.T) {
 			}
 			o.Snapshot.SystemProxy.State = "error"
 			o.Snapshot.SystemProxy.CanDisable = false
-			if hasAction(overviewNetworkCard(o, width).Targets, "system.toggle") || !hasAction(settingspage.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
+			if hasAction(overviewFrame(o).Card("overview.card.dashboard.overview.network", width).Targets, "system.toggle") || !hasAction(settingspage.NetworkCard(o.settingsView(), width).Targets, "network.systemDetails") {
 				t.Fatal("failed desktop readback must leave only the settings diagnostic")
 			}
 			o.Snapshot.Capabilities.SystemProxy.Supported = false

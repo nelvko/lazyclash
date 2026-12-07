@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -269,8 +270,8 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 				running = m.tr("wizard.running_unknown")
 			}
 			d.pair(m.tr("wizard.running_version"), running)
-			if elapsed, ok := observedCoreUptime(m.snapshot.Service, time.Now()); ok && m.snapshotReady && m.snapshot.ServiceError == "" {
-				d.pair(m.tr("wizard.uptime"), formatCoreUptime(elapsed))
+			if elapsed, ok := corestatus.Uptime(m.snapshot.Service, time.Now()); ok && m.snapshotReady && m.snapshot.ServiceError == "" {
+				d.pair(m.tr("wizard.uptime"), corestatus.FormatUptime(elapsed))
 			}
 		}
 		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+release.RecommendedVariant())

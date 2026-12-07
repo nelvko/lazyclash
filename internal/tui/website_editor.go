@@ -31,13 +31,13 @@ func (m *Model) beginWebsiteEdit(original preferences.Website) tea.Cmd {
 	e.name.Placeholder = m.tr("websiteEditor.hostname")
 	e.address.SetValue(original.URL)
 	e.name.SetValue(original.Name)
-	m.overview.websiteEditor, m.form, m.hover = e, "website-editor", ""
+	m.websiteEditor, m.form, m.hover = e, "website-editor", ""
 	return m.focusWebsiteEditor("websiteEditor.address")
 }
 
 func (m *Model) closeWebsiteEditor(index int) {
-	m.overview.websiteEditor, m.form, m.hover = websiteEditorState{}, "", ""
-	if m.overview.websiteList != nil {
+	m.websiteEditor, m.form, m.hover = websiteEditorState{}, "", ""
+	if m.websiteList != nil {
 		m.form = "website-list"
 	}
 	m.focusWebsiteAt(index)
@@ -51,9 +51,9 @@ func (m *Model) websiteEditorInput() *textinput.Model {
 	if m.form == "website-editor" {
 		switch m.focus {
 		case "websiteEditor.address":
-			return &m.overview.websiteEditor.address
+			return &m.websiteEditor.address
 		case "websiteEditor.name":
-			return &m.overview.websiteEditor.name
+			return &m.websiteEditor.name
 		}
 	}
 	return nil
@@ -79,7 +79,7 @@ func (m *Model) updateWebsiteEditorInput(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	*input, cmd = input.Update(msg)
 	if before != input.Value() {
-		m.overview.websiteEditor.err, m.overview.websiteEditor.canceled = "", false
+		m.websiteEditor.err, m.websiteEditor.canceled = "", false
 	}
 	return cmd
 }
@@ -108,8 +108,8 @@ func (m *Model) websiteEditorKey(key tea.KeyPressMsg) tea.Cmd {
 		return m.focusWebsiteEditor(controls[(i+len(controls)+delta)%len(controls)])
 	case "enter":
 		if m.focus == "websiteEditor.address" {
-			if strings.TrimSpace(m.overview.websiteEditor.address.Value()) == "" {
-				m.overview.websiteEditor.err = m.tr("websiteEditor.required")
+			if strings.TrimSpace(m.websiteEditor.address.Value()) == "" {
+				m.websiteEditor.err = m.tr("websiteEditor.required")
 				return nil
 			}
 			return m.focusWebsiteEditor("websiteEditor.name")
@@ -130,16 +130,16 @@ func (m *Model) websiteEditorAction(id string) tea.Cmd {
 		cmd := m.focusWebsiteEditor(field)
 		if input := m.websiteEditorInput(); input != nil {
 			input.Reset()
-			m.overview.websiteEditor.err, m.overview.websiteEditor.canceled = "", false
+			m.websiteEditor.err, m.websiteEditor.canceled = "", false
 		}
 		return cmd
 	}
-	e := &m.overview.websiteEditor
+	e := &m.websiteEditor
 	switch id {
 	case "websiteEditor.address", "websiteEditor.name":
 		return m.focusWebsiteEditor(id)
 	case "websiteEditor.cancel":
-		m.closeWebsiteEditor(slices.Index(m.overview.websites, e.original))
+		m.closeWebsiteEditor(slices.Index(m.overview.Sites(), e.original))
 		return nil
 	case "websiteEditor.save":
 		original := e.original
@@ -172,8 +172,8 @@ func (m *Model) acceptWebsiteList(msg websiteListSavedMsg) tea.Cmd {
 	m.abortLookup()
 	switch {
 	case msg.err == nil || msg.sites != nil:
-		e := &m.overview.websiteEditor
-		index := slices.Index(m.overview.websites, e.original)
+		e := &m.websiteEditor
+		index := slices.Index(m.overview.Sites(), e.original)
 		if msg.err == nil {
 			// Editing a canonical address or moving the site in another session
 			// can change both its identity and position while the form is open.
@@ -183,16 +183,16 @@ func (m *Model) acceptWebsiteList(msg websiteListSavedMsg) tea.Cmd {
 		} else if current := slices.IndexFunc(msg.sites, func(s preferences.Website) bool { return s.URL == e.original.URL }); current >= 0 {
 			index = current
 		}
-		m.setWebsites(msg.sites)
+		m.overview.SetSites(msg.sites)
 		m.closeWebsiteEditor(index)
 		if msg.err != nil {
 			m.prepareNotification("website-editor", m.tr("dashboard.website.title"))
 			m.message, m.notification.warning = m.localizeError(msg.err), true
 		}
 	case errors.Is(msg.err, context.Canceled):
-		m.overview.websiteEditor.canceled = true
+		m.websiteEditor.canceled = true
 	default:
-		m.overview.websiteEditor.err = m.localizeError(msg.err)
+		m.websiteEditor.err = m.localizeError(msg.err)
 	}
 	if m.quitting && !m.keyHints.pending {
 		return tea.Quit

@@ -146,7 +146,7 @@ func TestRuntimeSourcesUpdateIndependentlyAndConnectionRatesUseTheirOwnClock(t *
 		traffic := &controller.Traffic{Up: int64(i) * 100, Down: 200, UpTotal: 1 << 20, DownTotal: 2 << 20}
 		m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: base.Add(time.Duration(i) * time.Second), Traffic: traffic})
 	}
-	if len(m.runtime.history.points) != 4 || m.runtime.snapshot.Traffic.Up != 300 || *m.runtime.snapshot.Memory != 16<<20 {
+	if len(m.runtime.history.Points()) != 4 || m.runtime.snapshot.Traffic.Up != 300 || *m.runtime.snapshot.Memory != 16<<20 {
 		t.Fatal("source updates were coupled or frames were discarded")
 	}
 	connections := &controller.ConnectionSnapshot{Connections: []controller.Connection{{ID: "one", Download: 100}}, UploadTotal: 1 << 20, DownloadTotal: 2 << 20}
@@ -156,7 +156,7 @@ func TestRuntimeSourcesUpdateIndependentlyAndConnectionRatesUseTheirOwnClock(t *
 	if got := m.connections.capture.LiveRate("one"); !got.Valid || got.Download != 200 {
 		t.Fatalf("connection source used another source clock: %+v", got)
 	}
-	if len(m.runtime.snapshot.Connections.Connections) != 1 || len(m.runtime.history.points) != 4 {
+	if len(m.runtime.snapshot.Connections.Connections) != 1 || len(m.runtime.history.Points()) != 4 {
 		t.Fatal("shared count or graph changed on an unrelated event")
 	}
 }
@@ -167,11 +167,11 @@ func TestRuntimeSourceFailureLeavesGapAndPreservesOtherSources(t *testing.T) {
 	sample.ObservedAt = time.Now().Add(-3 * time.Second)
 	m = acceptRuntimeFixture(m, sample)
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: sample.ObservedAt.Add(time.Second), Err: errors.New("stream interrupted")})
-	if m.runtime.snapshot.Traffic != nil || m.runtime.snapshot.Memory == nil || m.runtime.snapshot.Connections == nil || m.runtime.snapshot.State != "ready" || m.runtime.history.points[1].Valid {
+	if m.runtime.snapshot.Traffic != nil || m.runtime.snapshot.Memory == nil || m.runtime.snapshot.Connections == nil || m.runtime.snapshot.State != "ready" || m.runtime.history.Points()[1].Valid {
 		t.Fatal("source failure erased unrelated metrics or appeared as zero")
 	}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: sample.ObservedAt.Add(2 * time.Second), Traffic: sample.Traffic})
-	if m.runtime.snapshot.TrafficError != "" || !m.runtime.history.points[2].Valid {
+	if m.runtime.snapshot.TrafficError != "" || !m.runtime.history.Points()[2].Valid {
 		t.Fatal("recovered source retained failure or missing sample")
 	}
 }
@@ -183,11 +183,11 @@ func TestRuntimeRejectsOldInstancesGenerationsAndPerSourceTimestamps(t *testing.
 	sample.ObservedAt = time.Now().Add(-2 * time.Second)
 	sample.Service.PID = 42
 	m = acceptRuntimeFixture(m, sample)
-	before := len(m.runtime.history.points)
+	before := len(m.runtime.history.Points())
 	for _, at := range []time.Time{sample.ObservedAt, sample.ObservedAt.Add(-time.Second), time.Now().Add(time.Hour)} {
 		m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeTraffic, Instance: 1, ObservedAt: at, Traffic: &controller.Traffic{Up: 999}})
 	}
-	if len(m.runtime.history.points) != before || m.runtime.snapshot.Traffic.Up != 2048 {
+	if len(m.runtime.history.Points()) != before || m.runtime.snapshot.Traffic.Up != 2048 {
 		t.Fatal("old/duplicate/future source data changed history")
 	}
 	stale := app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 0, ObservedAt: time.Now(), Snapshot: app.RuntimeSnapshot{State: "stopped"}}
@@ -215,7 +215,7 @@ func TestRuntimeBatchPreservesEveryTrafficFrame(t *testing.T) {
 		msg := waitRuntime(ctx, m.runtime.generation, updates)().(runtimeResultMsg)
 		m.acceptRuntime(msg)
 	}
-	if len(m.runtime.history.points) != 60 || m.runtime.history.points[59].Up != 59 {
+	if len(m.runtime.history.Points()) != 60 || m.runtime.history.Points()[59].Up != 59 {
 		t.Fatal("batched notification dropped graph samples")
 	}
 }
@@ -229,7 +229,7 @@ func TestRuntimeProcessTransitionClearsMetricsAndHistoryButKeepsLogHistory(t *te
 	m.logs.Append(controller.LogEntry{Level: "info", Message: "retained"})
 	changed := app.RuntimeSnapshot{State: "ready", Service: service.Status{Active: true, State: "active", PID: 43}}
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeStatus, Instance: 2, ObservedAt: time.Now(), Snapshot: changed})
-	if len(m.runtime.history.points) != 0 || m.runtime.snapshot.Traffic != nil || m.runtime.snapshot.Memory != nil || m.runtime.snapshot.Connections != nil || m.logs.RetainedCount() != 1 {
+	if len(m.runtime.history.Points()) != 0 || m.runtime.snapshot.Traffic != nil || m.runtime.snapshot.Memory != nil || m.runtime.snapshot.Connections != nil || m.logs.RetainedCount() != 1 {
 		t.Fatal("new core inherited old observations or erased retained logs")
 	}
 }
@@ -295,7 +295,9 @@ func TestRuntimeTransitionRefreshesPersistentIntentAndActiveProfile(t *testing.T
 
 func TestRuntimeCardDistinguishesMissingValuesFromZero(t *testing.T) {
 	o := dashboardOptions{Snapshot: app.Snapshot{Installed: true}, Runtime: liveRuntime(), RuntimeReceived: true}
-	card := func() string { return ansi.Strip(strings.Join(overviewTrafficCard(o, 72).Lines, "\n")) }
+	card := func() string {
+		return ansi.Strip(strings.Join(overviewFrame(o).Card("overview.card.dashboard.traffic.title", 72).Lines, "\n"))
+	}
 	if value := card(); !strings.Contains(value, o.Locale.T("dashboard.overview.totalUpload")) || !strings.Contains(value, "1.0 MiB") || !strings.Contains(value, "2.0 KiB/s") || !strings.Contains(value, "16.0 MiB") {
 		t.Fatalf("actual runtime metrics missing: %s", value)
 	}
@@ -320,7 +322,7 @@ func TestRuntimeHandshakeDoesNotAdvanceMetricClocksOrClearValues(t *testing.T) {
 	m = acceptRuntimeFixture(m, s)
 	at := m.runtime.observed[app.RuntimeConnections]
 	m.acceptRuntimeEvent(app.RuntimeEvent{Source: app.RuntimeConnections, Instance: 1, ObservedAt: time.Now(), Connected: true})
-	if m.connectionNow() != at || m.runtime.snapshot.Connections != s.Connections || len(m.runtime.history.points) != 1 {
+	if m.connectionNow() != at || m.runtime.snapshot.Connections != s.Connections || len(m.runtime.history.Points()) != 1 {
 		t.Fatal("handshake fabricated a metric timestamp or cleared a value")
 	}
 }
@@ -338,7 +340,7 @@ func TestNewerLiveStatusSurvivesAnOlderFullSnapshotWithoutClearingHistory(t *tes
 	previous.Applied = "fresh-profile-metadata"
 	m.adoptSnapshot(previous)
 	m.syncRuntime()
-	if m.snapshot.Service.PID != 43 || len(m.runtime.history.points) != 1 || m.snapshot.Applied != "fresh-profile-metadata" {
+	if m.snapshot.Service.PID != 43 || len(m.runtime.history.Points()) != 1 || m.snapshot.Applied != "fresh-profile-metadata" {
 		t.Fatal("old full status replaced current process, discarded history or lost profile metadata")
 	}
 }

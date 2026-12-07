@@ -22,7 +22,7 @@ func (m *Model) terminalProxyAction(enabled bool) tea.Cmd {
 
 func (m *Model) updateTerminalIntegration() tea.Cmd {
 	backend, ok := m.backend.(interface{ UpdateTerminalIntegration(context.Context) error })
-	if !ok || m.quitting || overviewTerminalSetting(m.navigationOptions()).status.id != "terminal.updateIntegration" {
+	if !ok || m.quitting || m.overviewFrame().TerminalAction() != "terminal.updateIntegration" {
 		return nil
 	}
 	return m.begin(m.tr("dashboard.network.updateIntegration"), m.tr("terminal.integrationUpdated"), backend.UpdateTerminalIntegration)

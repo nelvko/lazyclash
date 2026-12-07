@@ -32,7 +32,7 @@ func TestHostTUNRequiresExplicitConfirmationAndRefreshesObservedState(t *testing
 	m := ready(b)
 	defer m.stopRuntime()
 	m.width, m.height = 120, 32
-	if cmd := m.activate("tun.toggle"); cmd != nil || m.form != "tun-confirm" || m.overview.tunFocus != "tun.cancel" || calls != 0 || m.busy {
+	if cmd := m.activate("tun.toggle"); cmd != nil || m.form != "tun-confirm" || m.tunFocus != "tun.cancel" || calls != 0 || m.busy {
 		t.Fatal("opening host TUN did not wait at the default cancellation")
 	}
 	m, _ = update(m, key("enter"))
@@ -111,7 +111,7 @@ func TestHostTUNConfirmationOwnsMouseAndFitsBothLanguages(t *testing.T) {
 func TestOverviewShowsHostTUNWhileUserControlsStayUnavailable(t *testing.T) {
 	b := hostTUNBackend()
 	o := dashboardOptions{Snapshot: b.snapshot}
-	block := overviewNetworkCard(o, 64)
+	block := overviewFrame(o).Card("overview.card.dashboard.overview.network", 64)
 	plain := ansi.Strip(strings.Join(block.Lines, "\n"))
 	if !strings.Contains(plain, "Host TUN") || !hasAction(block.Targets, "tun.toggle") {
 		t.Fatal("access card omitted host TUN scope or control")

@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -181,7 +182,7 @@ func TestNarrowGroupHeaderKeepsNodeAndTypeAligned(t *testing.T) {
 			}
 			expectThemeColor(t, "folded type", themeViewCells(m).CellAt(typeX, y+1).Style.Fg, theme.Muted)
 			for _, action := range []struct{ id, icon string }{
-				{"proxies.test.0", iconTestAll},
+				{"proxies.test.0", components.IconTest},
 				{proxyLocatePrefix + "0", iconLocateProxy},
 				{"proxies.sort.0", iconProxySortDefault},
 			} {

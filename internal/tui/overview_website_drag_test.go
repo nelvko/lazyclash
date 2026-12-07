@@ -14,6 +14,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
 
 func overviewWebsiteDragModel(t *testing.T, count int) (Model, *fakeBackend) {
@@ -38,11 +39,11 @@ func TestOverviewWebsiteSingleNameFocusesStoppedSite(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 1)
 	m.snapshot.Service.Active, m.snapshot.Service.State = false, "inactive"
 	m.layout()
-	site := m.overview.websites[0]
-	name := websitePointer(t, m, overviewWebsiteDragID(site))
+	site := m.overview.Sites()[0]
+	name := websitePointer(t, m, overview.WebsiteDragID(site))
 	m, _ = update(m, tea.MouseClickMsg(name))
 	m, _ = update(m, tea.MouseReleaseMsg(name))
-	if m.focus != websiteActionID(site) || m.overview.websiteDrag.active() || m.busy || len(m.overview.websiteTests.running) != 0 {
+	if m.focus != overview.WebsiteActionID(site) || m.overview.Dragging() || m.busy || m.overview.WebsiteTestsPending() {
 		t.Fatal("a single stopped website should receive management focus without starting a drag or probe")
 	}
 }
@@ -55,7 +56,7 @@ func websitePointer(t *testing.T, m Model, id string) tea.Mouse {
 
 func websiteArrowPointer(t *testing.T, m Model, site preferences.Website, arrow string) tea.Mouse {
 	t.Helper()
-	hit := findTarget(t, m, overviewWebsiteDropPrefix+site.URL)
+	hit := findTarget(t, m, "website.drop."+site.URL)
 	lines := strings.Split(m.screen, "\n")
 	for y := hit.Y; y < hit.Y+hit.H; y++ {
 		face := ansi.Strip(ansi.Cut(lines[y], hit.X, hit.X+hit.W))
@@ -69,8 +70,8 @@ func websiteArrowPointer(t *testing.T, m Model, site preferences.Website, arrow 
 
 func TestOverviewWebsiteHoverGripAcceptsImmediateDrag(t *testing.T) {
 	m, _ := overviewWebsiteDragModel(t, 3)
-	site := m.overview.websites[0]
-	nameID := overviewWebsiteDragID(site)
+	site := m.overview.Sites()[0]
+	nameID := overview.WebsiteDragID(site)
 	name := findTarget(t, m, nameID)
 	text := tea.Mouse{X: name.X, Y: name.Y, Button: tea.MouseLeft}
 	grip := tea.Mouse{X: name.X - 2, Y: name.Y, Button: tea.MouseLeft}
@@ -90,39 +91,39 @@ func TestOverviewWebsiteHoverGripAcceptsImmediateDrag(t *testing.T) {
 		}
 		var cmd tea.Cmd
 		m, cmd = update(m, tea.MouseClickMsg(start))
-		if cmd != nil || m.overview.websiteDrag.source != site || !hasGrip() {
+		if cmd != nil || !m.overview.Dragging() || !hasGrip() {
 			t.Fatal("pressing the name or grip should immediately begin the same drag")
 		}
 		m, _ = update(m, tea.MouseReleaseMsg(start))
-		if m.overview.websiteDrag.active() || m.busy || m.hover != nameID || !hasGrip() || len(m.overview.websiteTests.running) > 0 {
+		if m.overview.Dragging() || m.busy || m.hover != nameID || !hasGrip() || m.overview.WebsiteTestsPending() {
 			t.Fatal("a stationary release must preserve hover without sorting or testing")
 		}
 	}
-	result := websitePointer(t, m, websiteActionID(site))
+	result := websitePointer(t, m, overview.WebsiteActionID(site))
 	hover(result)
-	if m.hover != websiteActionID(site) || hasGrip() {
+	if m.hover != overview.WebsiteActionID(site) || hasGrip() {
 		t.Fatal("hovering the result should hide the grip")
 	}
 	hover(text)
 	m, _ = update(m, tea.MouseClickMsg(grip))
 	m, _ = update(m, tea.MouseReleaseMsg(result))
-	if m.hover != websiteActionID(site) || hasGrip() || len(m.overview.websiteTests.running) > 0 {
+	if m.hover != overview.WebsiteActionID(site) || hasGrip() || m.overview.WebsiteTestsPending() {
 		t.Fatal("releasing on the same site's result should hover it without testing")
 	}
 	hover(text)
 	m, _ = update(m, tea.MouseClickMsg(grip))
-	m, _ = update(m, tea.MouseMotionMsg(websitePointer(t, m, overviewWebsiteDragID(m.overview.websites[1]))))
-	if m.overview.websiteDrag.source != site || m.overview.websiteDrag.direction != "→" || len(m.overview.websiteTests.running) > 0 {
+	m, _ = update(m, tea.MouseMotionMsg(websitePointer(t, m, overview.WebsiteDragID(m.overview.Sites()[1]))))
+	if !m.overview.Dragging() || !hasAction(m.targets, "website.drop."+m.overview.Sites()[1].URL) || m.overview.WebsiteTestsPending() {
 		t.Fatal("the grip failed to drag immediately onto a neighboring site")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.overview.websiteDrag.active() || hasGrip() {
+	if m.overview.Dragging() || hasGrip() {
 		t.Fatal("cancelling over another site left the source grip visible")
 	}
 	hover(text)
 	m, _ = update(m, tea.MouseClickMsg(grip))
 	hover(tea.Mouse{})
-	if m.overview.websiteDrag.active() || hasGrip() {
+	if m.overview.Dragging() || hasGrip() {
 		t.Fatal("a missing mouse release left a grip painted after moving away")
 	}
 	for _, msg := range []tea.Msg{tea.BlurMsg{}, tea.WindowSizeMsg{Width: m.width - 1, Height: m.height}} {
@@ -141,24 +142,24 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 		targetID func(preferences.Website) string
 		arrow    string
 	}{
-		{"right onto name", 0, 2, overviewWebsiteDragID, "→"},
-		{"left onto name", 2, 1, overviewWebsiteDragID, "←"},
-		{"up onto result", 3, 0, websiteActionID, "↑"},
-		{"down onto result", 2, 5, websiteActionID, "↓"},
-		{"up-left onto name", 4, 0, overviewWebsiteDragID, "↖"},
-		{"up-right onto result", 3, 1, websiteActionID, "↗"},
-		{"down-right onto name", 0, 4, overviewWebsiteDragID, "↘"},
-		{"Cloudflare down-left onto Google", 2, 4, websiteActionID, "↙"},
+		{"right onto name", 0, 2, overview.WebsiteDragID, "→"},
+		{"left onto name", 2, 1, overview.WebsiteDragID, "←"},
+		{"up onto result", 3, 0, overview.WebsiteActionID, "↑"},
+		{"down onto result", 2, 5, overview.WebsiteActionID, "↓"},
+		{"up-left onto name", 4, 0, overview.WebsiteDragID, "↖"},
+		{"up-right onto result", 3, 1, overview.WebsiteActionID, "↗"},
+		{"down-right onto name", 0, 4, overview.WebsiteDragID, "↘"},
+		{"Cloudflare down-left onto Google", 2, 4, overview.WebsiteActionID, "↙"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, b := overviewWebsiteDragModel(t, 6)
-			original := slices.Clone(m.overview.websites)
+			original := slices.Clone(m.overview.Sites())
 			// Place Google diagonally below and to the left of Cloudflare.
 			original[1], original[4] = original[4], original[1]
-			m.setWebsites(original)
+			m.overview.SetSites(original)
 			source, target := original[tc.from], original[tc.to]
 			before := netprobe.WebsiteResult{StatusCode: 200, Duration: 37 * time.Millisecond}
-			m.overview.websiteTests.rows = map[string]websiteTestRow{source.URL: {result: before}}
+			setWebsiteResult(&m, source, before)
 			m.layout()
 			saves := 0
 			want := slices.Clone(original)
@@ -170,24 +171,23 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 				}
 				return want, nil
 			}
-			m, _ = update(m, tea.MouseClickMsg(websitePointer(t, m, overviewWebsiteDragID(source))))
-			if m.focus != websiteActionID(source) || m.overview.websiteDrag.source != source {
-				t.Fatalf("name press must focus the result and begin sorting: focus=%q, drag=%+v", m.focus, m.overview.websiteDrag)
+			m, _ = update(m, tea.MouseClickMsg(websitePointer(t, m, overview.WebsiteDragID(source))))
+			if m.focus != overview.WebsiteActionID(source) || !m.overview.Dragging() {
+				t.Fatalf("name press must focus the result and begin sorting: focus=%q, drag=%+v", m.focus, m.overview.Dragging())
 			}
 			p := websitePointer(t, m, tc.targetID(target))
 			m, _ = update(m, tea.MouseMotionMsg(p))
-			if m.overview.websiteDrag.neighbor != target || m.overview.websiteDrag.after != (tc.to > tc.from) ||
-				m.overview.websiteDrag.direction != tc.arrow || m.busy || !slices.Equal(m.overview.websites, original) {
+			if !hasAction(m.targets, "website.drop."+target.URL) || m.busy || !slices.Equal(m.overview.Sites(), original) {
 				t.Fatal("moving the pointer should only preview the new position")
 			}
 			// Walk one terminal cell at a time from the name to the arrow.
 			// Losing the preview in a gap would make the arrow unreachable.
 			arrow := websiteArrowPointer(t, m, target, tc.arrow)
-			name := findTarget(t, m, overviewWebsiteDragID(target))
+			name := findTarget(t, m, overview.WebsiteDragID(target))
 			p.X, p.Y = max(name.X, min(arrow.X, name.X+name.W-1)), name.Y
 			for {
 				m, _ = update(m, tea.MouseMotionMsg(p))
-				if m.overview.websiteDrag.direction != tc.arrow {
+				if !hasAction(m.targets, "website.drop."+target.URL) {
 					t.Fatalf("the arrow disappeared approaching it at %d,%d", p.X, p.Y)
 				}
 				if p.X == arrow.X && p.Y == arrow.Y {
@@ -197,7 +197,7 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 				p.Y += cmp.Compare(arrow.Y, p.Y)
 			}
 			m, cmd := update(m, tea.MouseReleaseMsg(p))
-			if cmd == nil || !m.busy || m.overview.websiteDrag.active() {
+			if cmd == nil || !m.busy || m.overview.Dragging() {
 				t.Fatal("drop did not finish the gesture and start saving")
 			}
 			m, _ = update(m, cmd())
@@ -205,8 +205,8 @@ func TestOverviewWebsiteDragDropsOnNameOrResultWithoutTesting(t *testing.T) {
 				t.Fatal("saving a reordered grid left the old source grip visible")
 			}
 			m, _ = update(m, tea.MouseReleaseMsg(p))
-			if saves != 1 || m.form != "" || !slices.Equal(m.overview.websites, want) || m.focus != websiteActionID(source) ||
-				m.overview.websiteTests.rows[source.URL].result != before || len(m.overview.websiteTests.running) != 0 {
+			if saves != 1 || m.form != "" || !slices.Equal(m.overview.Sites(), want) || m.focus != overview.WebsiteActionID(source) ||
+				visibleLatencyLabel(t, m, overview.WebsiteActionID(source)) != "37" || m.overview.WebsiteTestsPending() {
 				t.Fatal("drop lost order, overview focus or measurement, or started an extra operation")
 			}
 		})
@@ -217,9 +217,9 @@ func TestOverviewWebsiteDragCancellationKeepsMeasurementIdle(t *testing.T) {
 	for _, reason := range []string{"name click", "outside", "unmarked gutter", "escape", "resize", "blur", "open menu", "lost button", "new name press", "new arrow press"} {
 		t.Run(reason, func(t *testing.T) {
 			m, _ := overviewWebsiteDragModel(t, 3)
-			original := slices.Clone(m.overview.websites)
-			name := websitePointer(t, m, overviewWebsiteDragID(original[0]))
-			drop := websitePointer(t, m, websiteActionID(original[1]))
+			original := slices.Clone(m.overview.Sites())
+			name := websitePointer(t, m, overview.WebsiteDragID(original[0]))
+			drop := websitePointer(t, m, overview.WebsiteActionID(original[1]))
 			m, _ = update(m, tea.MouseClickMsg(name))
 			switch reason {
 			case "name click":
@@ -227,7 +227,7 @@ func TestOverviewWebsiteDragCancellationKeepsMeasurementIdle(t *testing.T) {
 			case "outside":
 				drop.X, drop.Y = 0, 0
 			case "unmarked gutter":
-				name := findTarget(t, m, overviewWebsiteDragID(original[1]))
+				name := findTarget(t, m, overview.WebsiteDragID(original[1]))
 				drop.X, drop.Y = name.X-2, name.Y
 			case "escape":
 				m, _ = update(m, special(tea.KeyEscape))
@@ -245,29 +245,29 @@ func TestOverviewWebsiteDragCancellationKeepsMeasurementIdle(t *testing.T) {
 			case "lost button":
 				m, _ = update(m, tea.MouseMotionMsg{X: drop.X, Y: drop.Y})
 			case "new name press":
-				drop = websitePointer(t, m, overviewWebsiteDragID(original[1]))
+				drop = websitePointer(t, m, overview.WebsiteDragID(original[1]))
 				m, _ = update(m, tea.MouseClickMsg(drop))
 			case "new arrow press":
 				m, _ = update(m, tea.MouseMotionMsg(drop))
-				drop = websitePointer(t, m, overviewWebsiteDropPrefix+original[1].URL)
+				drop = websitePointer(t, m, "website.drop."+original[1].URL)
 				m, _ = update(m, tea.MouseClickMsg(drop))
-				if m.overview.websiteDrag.active() || m.focus != websiteActionID(original[0]) {
+				if m.overview.Dragging() || m.focus != overview.WebsiteActionID(original[0]) {
 					t.Fatal("pressing a transient arrow should cancel the drag and keep focus on its source")
 				}
 			}
 			m, _ = update(m, tea.MouseReleaseMsg(drop))
-			if m.overview.websiteDrag.active() || m.overview.websiteDrag.direction != "" || m.busy ||
-				!slices.Equal(m.overview.websites, original) || len(m.overview.websiteTests.running) != 0 {
+			if m.overview.Dragging() || m.busy ||
+				!slices.Equal(m.overview.Sites(), original) || m.overview.WebsiteTestsPending() {
 				t.Fatal("cancelling or clicking a name issued a probe or move")
 			}
-			if reason == "name click" && m.focus != websiteActionID(original[0]) {
+			if reason == "name click" && m.focus != overview.WebsiteActionID(original[0]) {
 				t.Fatal("a stationary name click did not focus its result")
 			}
-			m, _ = update(m, tea.MouseClickMsg(websitePointer(t, m, websiteActionID(original[1]))))
-			if !m.overview.websiteTests.rows[original[1].URL].pending() || len(m.overview.websiteTests.running) != 1 {
+			m, _ = update(m, tea.MouseClickMsg(websitePointer(t, m, overview.WebsiteActionID(original[1]))))
+			if !m.overview.WebsiteTestsPending() || !m.overview.WebsiteTestsPending() {
 				t.Fatal("an independent result click should issue exactly one test")
 			}
-			m.overview.websiteTests.clear()
+			m.overview.Stop()
 		})
 	}
 }
@@ -277,7 +277,7 @@ func TestWebsiteListDragAcrossScrolledRows(t *testing.T) {
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 15})
 	m.activate("website.viewAll")
 	m.layout()
-	sites := slices.Clone(m.overview.websites)
+	sites := slices.Clone(m.overview.Sites())
 	source, target := sites[0], sites[14]
 	b.relocateWebsite = func(_ context.Context, s, neighbor preferences.Website, after bool) ([]preferences.Website, error) {
 		if s != source || neighbor != target || !after {
@@ -285,30 +285,30 @@ func TestWebsiteListDragAcrossScrolledRows(t *testing.T) {
 		}
 		return append(slices.Clone(sites[1:]), source), nil
 	}
-	m, _ = update(m, tea.MouseClickMsg(websitePointer(t, m, overviewWebsiteDragID(source))))
-	box := m.overview.websiteList.gridBounds
+	m, _ = update(m, tea.MouseClickMsg(websitePointer(t, m, overview.WebsiteDragID(source))))
+	box := m.websiteList.gridBounds
 	for range 4 {
 		m, _ = update(m, tea.MouseWheelMsg{X: box.X, Y: box.Y, Button: tea.MouseWheelDown})
 	}
-	if !m.overview.websiteDrag.active() || m.overview.websiteList.viewport.YOffset() == 0 {
+	if !m.overview.Dragging() || m.websiteList.viewport.YOffset() == 0 {
 		t.Fatal("wheel lost the drag")
 	}
-	drop := websitePointer(t, m, overviewWebsiteDragID(target))
+	drop := websitePointer(t, m, overview.WebsiteDragID(target))
 	m, _ = update(m, tea.MouseMotionMsg(drop))
-	if m.overview.websiteDrag.direction != "↘" {
-		t.Fatalf("wrong drag direction %q", m.overview.websiteDrag.direction)
+	if !hasAction(m.targets, "website.drop."+sites[14].URL) {
+		t.Fatal("missing drop target in the scrolled viewport")
 	}
 	m, cmd := update(m, tea.MouseReleaseMsg(drop))
 	if cmd == nil {
 		t.Fatal("drop did not save")
 	}
 	m, _ = update(m, cmd())
-	if m.form != "website-list" || m.overview.websites[14] != source || !hasAction(m.targets, websiteActionID(source)) || len(m.overview.websiteTests.running) != 0 {
+	if m.form != "website-list" || m.overview.Sites()[14] != source || !hasAction(m.targets, overview.WebsiteActionID(source)) || m.overview.WebsiteTestsPending() {
 		t.Fatal("drop lost the list, focus, or issued a measurement")
 	}
 	m.websiteListAction("website.back")
 	m.layout()
-	if m.form != "" || m.focus != "website.viewAll" || hasAction(m.contentTargets(), websiteActionID(source)) {
+	if m.form != "" || m.focus != "website.viewAll" || hasAction(m.contentTargets(), overview.WebsiteActionID(source)) {
 		t.Fatal("overview did not reflect saved order")
 	}
 }

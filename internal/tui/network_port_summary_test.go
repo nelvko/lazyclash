@@ -25,7 +25,7 @@ func TestOnlySettingsSummarizesSavedMixedPort(t *testing.T) {
 			o := m.dashboardOptions()
 			o.Snapshot = m.snapshot
 			for name, card := range map[string]layout.Block{
-				"overview": overviewNetworkCard(o, width).Block, "settings": settingspage.Mihomo(o.settingsView(), width).Block,
+				"overview": overviewFrame(o).Card("overview.card.dashboard.overview.network", width), "settings": settingspage.Mihomo(o.settingsView(), width).Block,
 			} {
 				t.Run(fmt.Sprintf("%s/%s/%d", language, name, width), func(t *testing.T) {
 					plain := ansi.Strip(strings.Join(card.Lines, "\n"))

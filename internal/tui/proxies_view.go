@@ -14,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
+	"github.com/nelvko/lazyclash/internal/tui/internal/routemode"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -26,7 +27,7 @@ func (m *Model) proxyButton(id, label string, surface string, enabled bool) stri
 	return components.Button(layout.Clean(label), o)
 }
 func (m *Model) proxyModeControl() components.SegmentedControl {
-	modes := routingModeControl(m.snapshot, m.locale)
+	modes := routemode.Control(m.snapshot, m.locale)
 	modes.Disabled = !m.proxiesReady() || m.snapshot.Mode.Error != "" || m.busy || m.quitting
 	modes.Focused, modes.Hovered = m.focus, m.hover
 	modes.Dim, modes.Plain = m.dashboardDimmed(), m.monochrome()
@@ -87,8 +88,8 @@ func (m *Model) layoutProxiesBody(width int) proxyBodyLayout {
 	if m.snapshot.Mode.Error != "" {
 		add(m.locale.Diagnostic(m.snapshot.Mode.Error, m.snapshot.Mode.ErrorDiagnostic), theme.Warning)
 	}
-	if actual := observedRoutingMode(m.snapshot); actual == "" || actual != m.snapshot.Mode.Desired {
-		saved, running := routingModeLabels(m.snapshot, m.locale)
+	if actual := routemode.Observed(m.snapshot); actual == "" || actual != m.snapshot.Mode.Desired {
+		saved, running := routemode.Labels(m.snapshot, m.locale)
 		add(saved+"  "+running, theme.Muted)
 	}
 	if m.proxiesDirect() {
@@ -258,7 +259,7 @@ func (m *Model) proxyGroupHeader(gi, width int, cols proxyHeaderColumns) layout.
 	testOptions := dashboardButtonOptions(testID, m.navigationOptions(), false, surface)
 	testOptions.Kind, testOptions.Disabled = components.ButtonInlineIcon, m.busy || m.quitting
 	if testing || showCanceled || m.proxyGroupHasTestAction(g) {
-		testValue = layout.Crop(renderIcon(iconTestAll, testOptions), actionBudget-sortBudget)
+		testValue = layout.Crop(renderIcon(components.IconTest, testOptions), actionBudget-sortBudget)
 	}
 
 	// Place the controls to the right using the idle test width. During a test,
@@ -520,7 +521,7 @@ func (m *Model) proxyDelayLabel(group, node string) (label, foreground string, a
 	case "error":
 		return m.tr("proxies.test_error"), theme.Warning, false
 	default:
-		return iconTestAll, theme.Muted, false
+		return components.IconTest, theme.Muted, false
 	}
 }
 
@@ -577,7 +578,7 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 	}
 	// The spinner and the final digit share the arrow's column.
 	// Their trailing padding belongs to the card's hit region.
-	iconWidth := min(ansi.StringWidth(iconTestAll), contentWidth/2)
+	iconWidth := min(ansi.StringWidth(components.IconTest), contentWidth/2)
 	nodeLayout.value, nodeLayout.color = layout.Crop(value, contentWidth/2), color
 	valueWidth := ansi.StringWidth(nodeLayout.value)
 	delayWidth := valueWidth
@@ -585,7 +586,7 @@ func (m *Model) layoutProxyNode(gi, ni, width, padding int) proxyNodeLayout {
 		delayWidth += iconWidth - 1
 	}
 	nodeLayout.delay = layout.Region{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - delayWidth, Y: padding, W: valueWidth, H: 1}
-	if nodeLayout.value == iconTestAll {
+	if nodeLayout.value == components.IconTest {
 		nodeLayout.delay = nodeLayout.delay.WithTooltip("tooltip.testNode")
 		nodeLayout.delay.Tooltip.Owner = nodeLayout.card.ID
 	}
@@ -644,7 +645,7 @@ func (m *Model) proxyNode(gi, ni, width int) layout.Block {
 		return theme.Muted
 	}
 	color := proxyNodeForeground(nodeLayout.color, emphasized)
-	if nodeLayout.value == iconTestAll {
+	if nodeLayout.value == components.IconTest {
 		color = actionIconColor(nodeLayout.delay, nodeLayout.delayEnabled)
 		if !hovered && !focused {
 			nodeLayout.value = strings.Repeat(" ", nodeLayout.delay.W)

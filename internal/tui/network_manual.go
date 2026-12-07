@@ -9,27 +9,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/shellintegration"
 	"github.com/nelvko/lazyclash/internal/termtext"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
-
-func (o dashboardOptions) manualStatusKey() string {
-	switch {
-	case o.StateUnavailable || o.Snapshot.ServiceError != "":
-		return "dashboard.status.unknown"
-	case !o.Snapshot.Service.Active:
-		return "network.manualConfig.stopped"
-	case o.Snapshot.TerminalPort <= 0:
-		return "network.manualConfig.noPort"
-	case shellintegration.ManualShell(o.Snapshot.TerminalProxy.Shell):
-		return "network.manualConfig.setup"
-	default:
-		return "network.manualConfig.address"
-	}
-}
 
 func (m *Model) openManualTerminal() {
 	p := newPortsState()
@@ -37,18 +22,11 @@ func (m *Model) openManualTerminal() {
 	m.ports = p
 }
 
-func manualEndpointPort(s app.Snapshot) int {
-	if !s.Service.Active || s.ServiceError != "" {
-		return 0
-	}
-	return s.TerminalPort
-}
-
 func (m *Model) manualPort() int {
 	if !m.snapshotReady || m.snapshotStale {
 		return 0
 	}
-	return manualEndpointPort(m.snapshot)
+	return networkview.ManualPort(m.snapshot)
 }
 
 func (m *Model) manualAddress(scheme, userinfo string) string {
@@ -208,7 +186,7 @@ func (m *Model) manualTerminalDocument(width int) (wizardDocument, []wizardButto
 			m.appendInlineCopy(&d, m.manualAddressCopyID(endpoint.protocol))
 		}
 	} else {
-		d.line(m.tr(m.navigationOptions().manualStatusKey()))
+		d.line(m.tr(m.navigationOptions().networkView().ManualStatusKey()))
 	}
 	if shellintegration.ManualShell(m.snapshot.TerminalProxy.Shell) {
 		d.line(m.tr("network.manualConfig.instructions", m.snapshot.TerminalProxy.Shell))

@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 )
 
 type coreToggleTestBackend struct {
@@ -47,7 +48,7 @@ func coreToggleTestModel(t *testing.T, active bool) (Model, *coreToggleTestBacke
 	return m, b
 }
 func coreSwitchPhase(o dashboardOptions) string {
-	s, _ := o.coreStatus()
+	s, _ := corestatus.Switch(o.Snapshot, o.Locale, o.CoreAction, o.Busy, o.StateUnavailable)
 	switch {
 	case s.Pending:
 		return "pending"
@@ -288,7 +289,7 @@ func TestOverviewCoreToggleCardHasStableCompactLayoutAcrossLifecycle(t *testing.
 					o.Snapshot.Service.State, o.Snapshot.Service.Active = tc.state, tc.active
 					o.CoreAction = tc.action
 					o.Busy = tc.action != ""
-					card := overviewCoreCard(o, width)
+					card := overviewFrame(o).Card("overview.card.dashboard.control.core", width)
 					assertCanvas(t, strings.Join(card.Lines, "\n"), width, len(card.Lines))
 					assertRegions(t, card.Targets, width, len(card.Lines))
 					for _, removed := range []string{"core.start", "core.stop", "core.restart", "card.logs"} {
@@ -376,7 +377,7 @@ func TestOverviewCoreUptimeKeepsActionInPlace(t *testing.T) {
 						case "off":
 							o.Snapshot.Service.State, o.Snapshot.Service.Active = "inactive", false
 						}
-						card := overviewCoreCard(o, width)
+						card := overviewFrame(o).Card("overview.card.dashboard.control.core", width)
 						assertCanvas(t, strings.Join(card.Lines, "\n"), width, len(card.Lines))
 						assertRegions(t, card.Targets, width, len(card.Lines))
 						if height < 0 {
@@ -397,7 +398,7 @@ func TestOverviewCoreUptimeKeepsActionInPlace(t *testing.T) {
 								t.Fatalf("uptime moved the status switch: %+v, want x=2 y=%d", hit, row)
 							}
 						}
-						if phase == "on" && width >= 30 && !strings.Contains(strings.Join(card.Lines, "\n"), formatCoreUptime(elapsed)) {
+						if phase == "on" && width >= 30 && !strings.Contains(strings.Join(card.Lines, "\n"), corestatus.FormatUptime(elapsed)) {
 							t.Fatalf("uptime was dropped or truncated: %s", elapsed)
 						}
 					}

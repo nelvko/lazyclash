@@ -17,7 +17,7 @@ func (m *Model) renderWebsiteEditor(base string) (string, []layout.Region) {
 	}
 	width := min(58, m.width)
 	inner := width - 2*modalPaddingX
-	e := &m.overview.websiteEditor
+	e := &m.websiteEditor
 	title := m.tr("websiteEditor.add")
 	var body layout.Block
 	if e.original.URL != "" {

@@ -112,10 +112,7 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 			snapshot.Installed, snapshot.ConfigReady = false, false
 		}
 	}
-	m.observeOverviewProxy(snapshot)
-	if m.overview.route.observeRoute(snapshot) {
-		m.clearOverviewLookups()
-	}
+	m.overview.ObserveRoute(snapshot)
 	view := m.observeProxyDirectory(&snapshot)
 	m.snapshot, m.snapshotReady, m.snapshotStale = snapshot, true, false
 	if m.settings.Number.ID != "" {
@@ -146,7 +143,7 @@ func (m *Model) adoptSnapshot(snapshot app.Snapshot) {
 	}
 	m.syncNetworkActionFocus()
 	if !m.runtime.active || !snapshot.ServiceObservedAt.IsZero() {
-		m.runtime.history.observeSnapshot(snapshot)
+		m.runtime.history.ObserveSnapshot(snapshot)
 	}
 }
 

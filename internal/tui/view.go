@@ -10,13 +10,14 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func (m *Model) resize(v tea.WindowSizeMsg) {
-	m.cancelOverviewWebsiteDrag()
+	m.overview.CancelDrag()
 	m.cancelProfileDrag()
-	if m.page == "settings" || m.tooltip.pointer.ID != "" || strings.HasPrefix(m.hover, overviewWebsiteDragPrefix) {
+	if m.page == "settings" || m.tooltip.pointer.ID != "" || strings.HasPrefix(m.hover, overview.WebsiteDragPrefix) {
 		m.hover = ""
 	}
 	if m.page == "proxies" && !m.proxiesNarrow() && max(1, v.Width) < sidebarMinWidth {
@@ -31,7 +32,7 @@ func (m *Model) resize(v tea.WindowSizeMsg) {
 	m.sidebar.reveal = true
 	m.width, m.height = max(1, v.Width), max(1, v.Height)
 	if m.form == "website-list" {
-		m.overview.websiteList.reveal = true
+		m.websiteList.reveal = true
 	} else if m.page == "overview" && m.form == "" {
 		m.normalizeWebsiteCardFocus()
 	}

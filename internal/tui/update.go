@@ -1,7 +1,6 @@
 package tui
 
 import (
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	"strings"
 	"time"
 
@@ -12,17 +11,19 @@ import (
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/logs"
+	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
+	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
 )
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if mouse, ok := msg.(tea.MouseMsg); ok && m.page == "overview" && (m.form == "" || m.form == "website-list") {
-		wasDragging := m.overview.websiteDrag.active()
+		wasDragging := m.overview.Dragging()
 		if handled, cmd := m.overviewWebsiteDragMouse(mouse); handled {
 			m.layout()
 			return m, cmd
 		}
-		if wasDragging && !m.overview.websiteDrag.active() {
+		if wasDragging && !m.overview.Dragging() {
 			// A lost release may be followed by a hover on empty space.
 			// Repaint the cleared gesture even when hover itself stays empty.
 			m.layout()
@@ -50,9 +51,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.renderLayout()
 		return m, m.syncNotificationTimers(time.Now())
 	case tea.BlurMsg:
-		m.cancelOverviewWebsiteDrag()
+		m.overview.CancelDrag()
 		m.cancelProfileDrag()
-		if strings.HasPrefix(m.hover, overviewWebsiteDragPrefix) {
+		if strings.HasPrefix(m.hover, overview.WebsiteDragPrefix) {
 			m.hover = ""
 		}
 	case websiteListSavedMsg:
@@ -146,10 +147,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case runtimeResultMsg:
 		cmd = m.acceptRuntime(v)
-	case ipInfoResultMsg:
-		m.acceptIPInfo(v)
-	case websiteTestMsg:
-		cmd = m.acceptWebsiteTest(v)
+	case overview.IPResult:
+		m.overview.AcceptIP(v)
+	case overview.WebsiteTestResult:
+		cmd = m.overview.AcceptWebsiteTest(m.ctx, m.backend.TestWebsite, v)
 	case logs.RecoveryExpired:
 		m.logs.ExpireRecovery(v)
 	case runtimeEndedMsg:
@@ -159,8 +160,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = m.syncRuntime()
 		}
 	case parentCanceledMsg:
-		m.overview.ipInfo.stop()
-		m.overview.websiteTests.clear()
+		m.overview.Stop()
 		m.closeProxyTests()
 		m.stopRuntime()
 		m.rules.Stop()
@@ -279,8 +279,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stopLogoIntro()
 		m.tooltip.dismiss()
 	}
-	if m.overview.websiteDrag.active() && (!m.websiteInteractionsAvailable() || m.menu.IsOpen()) {
-		m.cancelOverviewWebsiteDrag()
+	if m.overview.Dragging() && (!m.websiteInteractionsAvailable() || m.menu.IsOpen()) {
+		m.overview.CancelDrag()
 	}
 	if m.profilesUI.Drag.Active() && !m.profileDragAvailable() {
 		m.cancelProfileDrag()

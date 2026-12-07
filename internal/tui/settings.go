@@ -2,6 +2,7 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
+
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -44,8 +45,8 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 		return true, m.openEditorPreference()
 	case "network.systemDetails", "network.terminalDetails", "network.tunDetails":
 		o := m.navigationOptions()
-		if m.pageSelectionMenuAvailable("settings") && o.networkConfigAvailable() {
-			if id == "network.systemDetails" && o.canOpenSystemSettings() {
+		if m.pageSelectionMenuAvailable("settings") && o.networkView().CanConfigure() {
+			if id == "network.systemDetails" && o.networkView().CanOpenSettings() {
 				return true, m.openNetworkConfig("system")
 			}
 			if id == "network.terminalDetails" && o.Snapshot.Installed {
@@ -75,7 +76,7 @@ func (o dashboardOptions) settingsView() settingspage.Options {
 		Busy: o.Busy, Dim: o.Dim, PlainButtons: o.PlainButtons, Monochrome: o.Monochrome,
 		HideKeyHints: o.HideKeyHints, KeyHintsPending: o.KeyHintsPending, StateUnavailable: o.StateUnavailable,
 		PointerFocus: o.settingsPointerFocus, GeoBusy: o.geoMaintenanceBusy,
-		SystemSettings: o.canOpenSystemSettings(), Tooltips: o.tooltips != nil,
+		SystemSettings: o.networkView().CanOpenSettings(), Tooltips: o.tooltips != nil,
 	}
 }
 

@@ -207,7 +207,7 @@ func TestProxiesGroupActionsFollowVisualOrder(t *testing.T) {
 					m.layout()
 				}
 				actions := []struct{ id, icon string }{
-					{"proxies.test.0", iconTestAll},
+					{"proxies.test.0", components.IconTest},
 					{proxyLocatePrefix + "0", iconLocateProxy},
 					{"proxies.sort.0", iconProxySortDefault},
 				}
@@ -251,7 +251,7 @@ func TestProxiesGroupActionsUseEquallySpacedCenteredFaces(t *testing.T) {
 				header := m.proxyGroupHeader(0, bodyWidth, columns)
 				var previous layout.Region
 				for _, action := range []struct{ id, face string }{
-					{"proxies.test.0", "  " + iconTestAll + " "},
+					{"proxies.test.0", "  " + components.IconTest + " "},
 					{proxyLocatePrefix + "0", "  " + iconLocateProxy + "  "},
 					{"proxies.sort.0", sort.face},
 				} {
@@ -331,8 +331,8 @@ func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 				t.Fatalf("collapsed test button lost its tooltip: %+v", test)
 			}
 			row := strings.Split(m.screen, "\n")[test.Y]
-			if face := strings.TrimSpace(ansi.Strip(ansi.Cut(row, test.X, test.X+test.W))); face != iconTestAll {
-				t.Fatalf("collapsed test action displays %q, want %q", face, iconTestAll)
+			if face := strings.TrimSpace(ansi.Strip(ansi.Cut(row, test.X, test.X+test.W))); face != components.IconTest {
+				t.Fatalf("collapsed test action displays %q, want %q", face, components.IconTest)
 			}
 			m, cmd := click(m, test)
 			defer m.stopProxyTests()
@@ -479,7 +479,7 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 						if test.Tooltip.Text != m.tr("proxies.test.tooltip") || test.Tooltip.Owner != test.ID || !test.Tooltip.OnFocus {
 							t.Fatalf("idle lightning button lost its tooltip: %+v", test)
 						}
-						if !strings.Contains(action, iconTestAll) || body != initial || !reflect.DeepEqual(hits, initialHits) {
+						if !strings.Contains(action, components.IconTest) || body != initial || !reflect.DeepEqual(hits, initialHits) {
 							t.Fatalf("completed group did not restore idle controls: %s", ansi.Strip(line))
 						}
 						continue

@@ -234,7 +234,7 @@ func TestOnboardingDefaultConfigurationNeedsNoSubscriptionOrGuideCompletion(t *t
 			defer m.stopCoreStatus()
 			m.width, m.height = 120, 32
 			m.layout()
-			body, actions := overviewContent(m.navigationOptions(), dashboardBodyWidth(m.dashboardOptions()))
+			body, actions := renderOverview(m.navigationOptions(), dashboardBodyWidth(m.dashboardOptions()))
 			plain := ansi.Strip(body)
 			if label := m.tr("profiles.add_subscription"); !strings.Contains(plain, label) {
 				t.Fatalf("overview did not show the empty selection: missing %q\n%s", label, plain)
@@ -255,7 +255,7 @@ func TestOnboardingDefaultConfigurationNeedsNoSubscriptionOrGuideCompletion(t *t
 			if !m.snapshot.Service.Active || m.busy || calls != 1 || overviewSetupVisible(m.navigationOptions()) {
 				t.Fatal("default configuration did not reach ordinary running state after explicit Start")
 			}
-			body, _ = overviewContent(m.navigationOptions(), dashboardBodyWidth(m.dashboardOptions()))
+			body, _ = renderOverview(m.navigationOptions(), dashboardBodyWidth(m.dashboardOptions()))
 			plain = ansi.Strip(body)
 			for _, label := range []string{m.tr("dashboard.overview.route"), "PROXY → DIRECT"} {
 				if !strings.Contains(plain, label) {
@@ -294,10 +294,10 @@ func TestUninstalledOverviewHasOneCoreCardAcrossLanguagesAndSizes(t *testing.T) 
 		for _, size := range [][2]int{{160, 45}, {120, 32}, {100, 20}, {80, 24}, {60, 20}, {30, 12}, {20, 7}, {10, 4}, {1, 1}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", language, size[0], size[1]), func(t *testing.T) {
 				o := dashboardOptions{Locale: locale, Width: size[0], Height: size[1], Page: "overview", Focus: "core.install"}
-				body, _ := overviewContent(o, dashboardBodyWidth(o))
+				body, _ := renderOverview(o, dashboardBodyWidth(o))
 				plain := ansi.Strip(body)
 				width := dashboardBodyWidth(o)
-				if cards := overviewLayout(o, width).cards; width >= 4 && (len(cards) != 1 || cards[0].W != width) {
+				if cards := overviewFrame(o).Page(width).Cards; width >= 4 && (len(cards) != 1 || cards[0].W != width) {
 					t.Fatalf("expected one full-width core card, got %+v", cards)
 				}
 				for _, label := range []string{locale.T("dashboard.overview.route"), locale.T("dashboard.traffic.title")} {

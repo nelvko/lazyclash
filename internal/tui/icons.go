@@ -9,7 +9,6 @@ const (
 	iconProxySortName    = "A-Z"
 	iconProxySortDelay   = "ms"
 	iconProxyDelayQueued = "·"
-	iconTestAll          = "⚡︎"
 )
 
 func disclosureIcon(expanded bool) string {

@@ -9,20 +9,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/localproxy"
-	"github.com/nelvko/lazyclash/internal/shellintegration"
+	"github.com/nelvko/lazyclash/internal/tui/internal/networkview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func pendingActivationCommand(status shellintegration.Status) string {
-	if status.State == "pending" && status.Pending {
-		return status.ActivationCommand
-	}
-	return ""
-}
-
 func (m *Model) openTerminalActivation() {
-	if m.busy || m.quitting || !m.snapshotReady || pendingActivationCommand(m.snapshot.TerminalProxy) == "" {
+	if m.busy || m.quitting || !m.snapshotReady || networkview.ActivationCommand(m.snapshot.TerminalProxy) == "" {
 		return
 	}
 	p := newPortsState()
@@ -33,7 +26,7 @@ func (m *Model) openTerminalActivation() {
 
 func (m *Model) terminalActivationDocument(d *wizardDocument) []wizardButton {
 	buttons := []wizardButton{{"ports.cancel", m.tr("profiles.close")}}
-	command := pendingActivationCommand(m.snapshot.TerminalProxy)
+	command := networkview.ActivationCommand(m.snapshot.TerminalProxy)
 	if command == "" {
 		d.line(m.tr("terminal.activationInactive"))
 		return buttons
@@ -93,7 +86,7 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 		state = "unsupported"
 	}
 	if state == "unsupported" {
-		d.pair(m.tr("network.terminalConfig.state"), m.tr(m.navigationOptions().manualStatusKey()))
+		d.pair(m.tr("network.terminalConfig.state"), m.tr(m.navigationOptions().networkView().ManualStatusKey()))
 		m.manualViewControls(d)
 		for _, button := range m.manualCopyButtons() {
 			d.control(button.ID, button.Label, m.ports.focus)
@@ -111,7 +104,7 @@ func (m *Model) terminalConfigFields(d *wizardDocument) {
 	if (state == "conflict" || state == "error") && status.Detail != "" {
 		d.line(layout.Clean(m.locale.Diagnostic(status.Detail, status.Diagnostic)))
 	}
-	if command := pendingActivationCommand(status); command != "" {
+	if command := networkview.ActivationCommand(status); command != "" {
 		m.activationCommand(d, command)
 	}
 	p := &m.ports

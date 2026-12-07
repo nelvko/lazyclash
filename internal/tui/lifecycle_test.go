@@ -11,7 +11,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
@@ -135,17 +137,17 @@ func TestAutostartToggleRetainsFocusAfterRefresh(t *testing.T) {
 
 func TestCoreSummaryPreservesSystemdTransitionsAndFailure(t *testing.T) {
 	for state, want := range map[string]string{"activating": "Starting", "deactivating": "Stopping", "reloading": "Reloading", "failed": "Failed", "unknown": "Unavailable"} {
-		got, _ := coreSummary(app.Snapshot{Installed: true, Service: service.Status{State: state}})
+		got, _ := corestatus.Summary(app.Snapshot{Installed: true, Service: service.Status{State: state}}, i18n.Localizer{})
 		if got != want {
 			t.Fatalf("%s was presented as %s", state, got)
 		}
 	}
 	s := app.Snapshot{Installed: true, Desired: app.DesiredState{Known: true, Running: true}, Drift: "desired running; service failed", Service: service.Status{State: "failed"}}
-	card := ansi.Strip(strings.Join(overviewCoreCard(dashboardOptions{Snapshot: s}, 72).Lines, "\n"))
+	card := ansi.Strip(strings.Join(overviewFrame(dashboardOptions{Snapshot: s}).Card("overview.card.dashboard.control.core", 72).Lines, "\n"))
 	if strings.Contains(card, "Desired state") || !strings.Contains(card, "! Failed") || !strings.Contains(card, "lazyclash doctor") {
 		t.Fatal("failed core did not show concise status and recovery")
 	}
-	access := ansi.Strip(strings.Join(overviewNetworkCard(dashboardOptions{Snapshot: s}, 72).Lines, "\n"))
+	access := ansi.Strip(strings.Join(overviewFrame(dashboardOptions{Snapshot: s}).Card("overview.card.dashboard.overview.network", 72).Lines, "\n"))
 	if !strings.Contains(access, "System only") || !strings.Contains(access, "Core stopped") {
 		t.Fatal("an instance without network capabilities should explain its terminal and TUN states")
 	}

@@ -710,7 +710,7 @@ func (m *Model) inlineInstallCard(o dashboardOptions, width int) inlineInstallDo
 	default:
 		d.installOptions(o)
 	}
-	d.Lines = paddedOverviewSurface(d.Lines, width, len(d.Lines)+2, inset, o)
+	d.Lines = layout.Panel(d.Lines, width, len(d.Lines)+2, inset, o.Dim)
 	if d.clock.label != "" {
 		d.clock.x += inset
 		d.clock.y++ // Match the card surface's top and side padding.

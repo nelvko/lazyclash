@@ -14,10 +14,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/service"
+	"github.com/nelvko/lazyclash/internal/tui/internal/traffic"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
-	"github.com/nelvko/lazyclash/internal/tui/theme"
-
 	rulepage "github.com/nelvko/lazyclash/internal/tui/pages/rules"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func sidebarRowContaining(t *testing.T, screen, value string) int {
@@ -80,7 +80,7 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 	s := service.Status{Active: true, State: "active", PID: 42, StartTimestampMonotonic: 123}
 	o := dashboardOptions{Width: 120, Height: 32, Page: "settings", Now: now, Snapshot: app.Snapshot{Installed: true, Service: s},
 		RuntimeReceived: true, Runtime: app.RuntimeSnapshot{State: "ready", Service: s, Traffic: &controller.Traffic{}},
-		TrafficHistory: []trafficPoint{{At: now, Valid: true}}}
+		TrafficHistory: []traffic.Point{{At: now, Valid: true}}}
 	for _, tc := range []struct {
 		name, want string
 		change     func(*dashboardOptions)
@@ -88,14 +88,14 @@ func TestSidebarRatesDistinguishIdleFromMissingAndStaleTraffic(t *testing.T) {
 		{"measured idle", "0 B/s", func(*dashboardOptions) {}},
 		{"rounded unit boundary", "1024.0 KiB/s", func(o *dashboardOptions) {
 			const rate = (1 << 20) - 1
-			o.TrafficHistory = []trafficPoint{{At: now, Up: rate, Down: rate, Valid: true}}
+			o.TrafficHistory = []traffic.Point{{At: now, Up: rate, Down: rate, Valid: true}}
 		}},
 		{"next unit", "1.0 MiB/s", func(o *dashboardOptions) {
 			const rate = 1 << 20
-			o.TrafficHistory = []trafficPoint{{At: now, Up: rate, Down: rate, Valid: true}}
+			o.TrafficHistory = []traffic.Point{{At: now, Up: rate, Down: rate, Valid: true}}
 		}},
 		{"no sample", "—", func(o *dashboardOptions) { o.TrafficHistory = nil }},
-		{"stale sample", "—", func(o *dashboardOptions) { o.Now = now.Add(trafficHistoryMaxGap + time.Second) }},
+		{"stale sample", "—", func(o *dashboardOptions) { o.Now = now.Add(traffic.MaxGap + time.Second) }},
 		{"new process", "—", func(o *dashboardOptions) { o.Snapshot.Service.PID++ }},
 		{"reused pid", "—", func(o *dashboardOptions) { o.Snapshot.Service.StartTimestampMonotonic++ }},
 		{"traffic stream failure", "—", func(o *dashboardOptions) { o.Runtime.TrafficError = "stream closed" }},
