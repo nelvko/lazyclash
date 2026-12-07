@@ -78,7 +78,7 @@ func (m View) Grid(width int) Grid {
 	}
 	l.emptyY = len(l.Intro.Lines)
 	height := max(1, m.ViewportHeight-l.emptyY)
-	l.Empty = m.empty(width, height, components.EmptyStateOptions{Title: m.Locale.T("Empty.profiles.none")})
+	l.Empty = m.empty(width, height, components.EmptyStateOptions{Title: m.Locale.T("empty.profiles.none")})
 	l.Total = l.emptyY + len(l.Empty.Lines)
 	return l
 }
