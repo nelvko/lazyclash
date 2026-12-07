@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/nelvko/lazyclash/internal/procnet"
+	"github.com/nelvko/lazyclash/internal/procfs"
 	"github.com/nelvko/lazyclash/internal/service/internal/syscmd"
 )
 
@@ -81,7 +81,7 @@ func recentlyBlockedByUFW(ctx context.Context, device string, local, peer netip.
 	if err != nil {
 		return false
 	}
-	listeners, err := procnet.Listeners(pid, nil)
+	listeners, err := procfs.Listeners(pid, nil)
 	if err != nil {
 		return false
 	}

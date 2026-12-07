@@ -4,12 +4,10 @@ import (
 	"context"
 	"net"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/procfs"
 )
 
 // BindAddressOptions suggests addresses only when the managed main process is
@@ -24,8 +22,7 @@ func (a *App) BindAddressOptions(ctx context.Context) []BindAddressOption {
 		return nil
 	}
 	bin, _, _ := a.paths()
-	proc := filepath.Join("/proc", strconv.Itoa(status.PID))
-	if !sameFile(bin, filepath.Join(proc, "exe")) || !sameFile("/proc/self/ns/net", filepath.Join(proc, "ns/net")) {
+	if !procfs.RunsExecutable(status.PID, bin) || !procfs.SharesNetworkNamespace(status.PID) {
 		return nil
 	}
 	interfaces, err := net.Interfaces()
@@ -64,13 +61,4 @@ func (a *App) BindAddressOptions(ctx context.Context) []BindAddressOption {
 		}
 	}
 	return options
-}
-
-func sameFile(first, second string) bool {
-	a, err := os.Stat(first)
-	if err != nil {
-		return false
-	}
-	b, err := os.Stat(second)
-	return err == nil && os.SameFile(a, b)
 }

@@ -12,80 +12,69 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"golang.org/x/sys/unix"
+
+	"github.com/nelvko/lazyclash/internal/procfs"
 )
 
-func identity(pid int) (Identity, int, error) {
+func identity(pid int) (Identity, error) {
 	var result Identity
 	if pid <= 1 {
-		return result, 0, fmt.Errorf("cannot identify an interactive shell")
+		return result, fmt.Errorf("cannot identify an interactive shell")
 	}
 	base := "/proc/" + strconv.Itoa(pid)
 	info, err := os.Stat(base)
 	if err != nil {
-		return result, 0, err
+		return result, err
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || int(stat.Uid) != os.Getuid() {
-		return result, 0, fmt.Errorf("shell belongs to another user")
+		return result, fmt.Errorf("shell belongs to another user")
 	}
-	raw, err := os.ReadFile(base + "/stat")
+	process, err := procfs.ReadStat(pid)
 	if err != nil {
-		return result, 0, err
+		return result, err
 	}
-	end := strings.LastIndexByte(string(raw), ')')
-	if end < 0 {
-		return result, 0, fmt.Errorf("invalid shell process identity")
-	}
-	fields := strings.Fields(string(raw[end+1:]))
-	if len(fields) < 20 {
-		return result, 0, fmt.Errorf("incomplete shell process identity")
-	}
-	parent, err := strconv.Atoi(fields[1])
-	if err != nil {
-		return result, 0, err
-	}
-	tty, err := strconv.ParseInt(fields[4], 10, 64)
-	if err != nil || tty == 0 {
-		return result, parent, fmt.Errorf("shell has no controlling terminal")
+	if process.TTY == 0 {
+		return result, fmt.Errorf("shell has no controlling terminal")
 	}
 	executable, err := os.Readlink(base + "/exe")
 	if err != nil {
-		return result, parent, err
+		return result, err
 	}
 	shell := filepath.Base(strings.TrimSuffix(executable, " (deleted)"))
 
 	command, err := os.ReadFile(base + "/cmdline")
 	if err != nil {
-		return result, parent, err
+		return result, err
 	}
 	if !interactiveInvocation(shell, strings.Split(strings.TrimSuffix(string(command), "\x00"), "\x00")) {
-		return result, parent, fmt.Errorf("calling shell is not an interactive session")
+		return result, fmt.Errorf("calling shell is not an interactive session")
 	}
 	input, err := unix.Open(base+"/fd/0", unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return result, parent, fmt.Errorf("cannot inspect calling shell terminal: %w", err)
+		return result, fmt.Errorf("cannot inspect calling shell terminal: %w", err)
 	}
 	isTerminal := term.IsTerminal(uintptr(input))
 	_ = unix.Close(input)
 	if !isTerminal {
-		return result, parent, fmt.Errorf("calling shell standard input is not a terminal")
+		return result, fmt.Errorf("calling shell standard input is not a terminal")
 	}
 	if !installerShell(shell) {
 		if shell == "dash" || shell == "nu" {
 			result.Shell = shell
 		}
-		return result, parent, fmt.Errorf("%w: %s", errUnsupportedShell, shell)
+		return result, fmt.Errorf("%w: %s", errUnsupportedShell, shell)
 	}
-	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	boot, err := procfs.BootID()
 	if err != nil {
-		return result, parent, err
+		return result, err
 	}
-	namespace, err := os.Readlink(base + "/ns/pid")
+	namespace, err := procfs.NamespaceID(pid, procfs.PIDNamespace)
 	if err != nil {
-		return result, parent, err
+		return result, err
 	}
-	result = Identity{UID: os.Getuid(), PID: pid, Start: fields[19], BootID: strings.TrimSpace(string(boot)), TTY: uint64(tty), Shell: shell, PIDNamespace: namespace}
-	return result, parent, nil
+	result = Identity{UID: os.Getuid(), PID: pid, Start: strconv.FormatUint(process.StartTicks, 10), BootID: boot, TTY: uint64(process.TTY), Shell: shell, PIDNamespace: namespace}
+	return result, nil
 }
 
 func interactiveInvocation(shell string, args []string) bool {
@@ -149,10 +138,10 @@ func interactiveInvocation(shell string, args []string) bool {
 	return interactive || !forceNoninteractive
 }
 
-func callerIdentity() (Identity, error) { value, _, err := identity(os.Getppid()); return value, err }
+func callerIdentity() (Identity, error) { return identity(os.Getppid()) }
 
 func attachIdentity(shell string, pid int) (Identity, error) {
-	wanted, _, err := identity(pid)
+	wanted, err := identity(pid)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -166,29 +155,17 @@ func attachIdentity(shell string, pid int) (Identity, error) {
 		if ancestor == pid {
 			return wanted, nil
 		}
-		raw, e := os.ReadFile("/proc/" + strconv.Itoa(ancestor) + "/stat")
-		if e != nil {
+		process, err := procfs.ReadStat(ancestor)
+		if err != nil {
 			break
 		}
-		end := strings.LastIndexByte(string(raw), ')')
-		if end < 0 {
-			break
-		}
-		fields := strings.Fields(string(raw[end+1:]))
-		if len(fields) < 5 {
-			break
-		}
-		next, e := strconv.Atoi(fields[1])
-		if e != nil {
-			break
-		}
-		ancestor = next
+		ancestor = process.ParentPID
 	}
 	return Identity{}, fmt.Errorf("shell is not an ancestor of this integration process")
 }
 
 func ownerAlive(owner Identity) bool {
-	current, _, err := identity(owner.PID)
+	current, err := identity(owner.PID)
 	return err == nil && current == owner
 }
 

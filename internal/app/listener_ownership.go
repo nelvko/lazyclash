@@ -8,7 +8,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	"github.com/nelvko/lazyclash/internal/procnet"
+	"github.com/nelvko/lazyclash/internal/procfs"
 )
 
 // Redir UDP is optional. Its owned socket can mask whether the new listener
@@ -19,7 +19,7 @@ func redirOwnsUDPConflict(pid int, old mihomo.ListenerOptions, target mihomo.Lis
 	if port == 0 || !target.Conflicts(redir) {
 		return false
 	}
-	sockets, err := procnet.Listeners(pid, map[int]bool{port: true})
+	sockets, err := procfs.Listeners(pid, map[int]bool{port: true})
 	if err != nil {
 		return false
 	}
@@ -60,13 +60,13 @@ func (a *App) confirmListenerSockets(pid int, old, next manifest) error {
 			ports[n] = true
 		}
 	}
-	listeners, err := procnet.Listeners(pid, ports)
+	listeners, err := procfs.Listeners(pid, ports)
 	if err != nil {
 		return diagnostic.New("diagnostic.settings.listenerInspect", "could not inspect the managed Mihomo process sockets: %w", err)
 	}
 	var missing error
 	for _, ep := range required {
-		if slices.ContainsFunc(listeners, func(s procnet.Listener) bool { return s.Owned && s.Matches(ep.Network, ep.Address) }) {
+		if slices.ContainsFunc(listeners, func(s procfs.Listener) bool { return s.Owned && s.Matches(ep.Network, ep.Address) }) {
 			continue
 		}
 		// Mixed and SOCKS close TCP when their UDP bind fails. Check every

@@ -1,9 +1,13 @@
 package tun
 
-import "os"
+import (
+	"os"
+
+	"github.com/nelvko/lazyclash/internal/procfs"
+)
 
 func canManage() bool { return os.Geteuid() == 0 }
 
 func networkNamespace() (string, error) {
-	return os.Readlink("/proc/self/ns/net")
+	return procfs.NamespaceID(0, procfs.NetworkNamespace)
 }

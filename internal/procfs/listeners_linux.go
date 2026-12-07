@@ -1,4 +1,4 @@
-package procnet
+package procfs
 
 import (
 	"bufio"
@@ -19,7 +19,7 @@ func Listeners(pid int, ports map[int]bool) ([]Listener, error) {
 	if pid <= 0 {
 		return nil, os.ErrNotExist
 	}
-	proc := filepath.Join("/proc", strconv.Itoa(pid))
+	proc := processDir(pid)
 	fdDir := filepath.Join(proc, "fd")
 	fds, err := os.ReadDir(fdDir)
 	if err != nil {

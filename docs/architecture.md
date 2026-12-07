@@ -31,7 +31,7 @@ internal/
     tun/                 Linux 网络命名空间、TUN 资源认领和生命周期钩子
   download/              下载路由、URL 脱敏和传输进度
   netprobe/              出口 IP 解码与站点响应探测
-  procnet/               Linux TCP 和 UDP 监听及进程归属
+  procfs/                Linux 进程状态、命名空间和监听套接字
   store/                 实例数据路径、私有目录、原子替换和进程锁
   shellintegration/      Shell 启动文件、每会话请求和环境恢复
   desktopproxy/          桌面会话核验、代理配置接管和恢复
@@ -82,7 +82,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `snapshot.go`：供界面和 CLI 使用的运行及安装状态。
 - `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例，`preferences` 包维护 `preferences.json` 的数据、校验和原子更新。
 - `settings.go` 定义运行设置和审阅结果。`settings_plan.go` 准备并验证修改。`settings_apply.go` 管理热更新或重启、发布与回滚。
-- `listeners.go` 决定哪些监听地址可由当前操作复用。`procnet` 读取实际监听及进程归属，`installation.go` 核对配置代际和所有权。
+- `listeners.go` 决定哪些监听地址可由当前操作复用。`procfs` 读取实际监听及进程归属，`installation.go` 核对配置代际和所有权。
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。
 - `mode.go`、`capabilities.go`：模式持久化/动态应用和 user/system 能力边界。
 - `tun.go`：显式 host TUN 配置与 unit 权限事务、就绪/回滚及有限服务生命周期入口。
@@ -133,7 +133,7 @@ TUI 根 Model 持有应用快照、运行监控、导航、焦点、尺寸和前
 
 无 systemd 的 Linux 使用同一发行程序的内部命令运行每实例监护进程。稳定的 `installation/instance.json` 保存安装 ID 和托管方式，当前配置损坏时仍可核对归属。监护进程运行状态、进程身份和本次启动标识保存在 `builtin-service` 目录。系统实例的该目录由 root 管理。
 
-平台服务适配器负责作用域、权限和启动退出钩子。`app` 负责持久化运行意图和中断恢复。`service/tun` 保存网络资源的认领记录并清理已核验的接口、路由和规则。`network_linux.go` 识别当前网络命名空间。Linux 的 `/proc` 监听归属和网卡探测分别位于 `procnet/listeners_linux.go` 与 `app/bind_addresses_linux.go`。发行设备探测使用 `device_linux_amd64.go`，进程锁使用 `store/lock_unix.go`。[持久运行](runtime-lifecycle.md) · [权限边界](permissions.md)
+平台服务适配器负责作用域、权限和启动退出钩子。`app` 负责持久化运行意图和中断恢复。`service/tun` 保存网络资源的认领记录并清理已核验的接口、路由和规则。内置监护和 Shell 集成共用 `procfs` 的进程状态、启动标识和命名空间读取，并分别校验进程归属和交互会话。TUN 与监听检查共用 `procfs` 提供的命名空间与套接字信息。网卡枚举位于 `app/bind_addresses_linux.go`。发行设备探测使用 `device_linux_amd64.go`，进程锁使用 `store/lock_unix.go`。[持久运行](runtime-lifecycle.md) · [权限边界](permissions.md)
 
 未安装时，`tui/inline_install.go` 在 Overview 只呈现一张整行内核状态卡，复用 wizard 的检查、解析、预检与安装状态机。`wizard.inline` 与管理弹窗互斥，页面导航、焦点、滚动仍由概览管理；后台结果不会抢夺其他页面焦点。首屏只读查询最新稳定版，明确点击安装后才继续下载。摘要与编辑视图共享安装参数，平台和服务管理由当前实例确定。卡内按文件记录传输进度、活动时间与终态。安装包的可续传前缀按实例保存，重试时用 Range 和强 ETag 的 If-Range 校验响应。安装完成后保留结果。「查看概览」收起结果卡。「启动内核」复用概览的服务启动操作，仅在该次操作成功且最新快照确认内核运行后收起结果卡。设置页和安装向导共用下载弹窗。`download.Config` 将直连、GitHub 加速、指定代理或环境代理应用到版本查询、安装包探测及下载。弹窗单独维护草稿，后端成功保存之后才更新使用中的方式。
 

@@ -1,4 +1,5 @@
-package procnet
+// Package procfs reads Linux process and socket metadata.
+package procfs
 
 import (
 	"net"

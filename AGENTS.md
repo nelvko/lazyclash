@@ -11,7 +11,7 @@ lazyclash is a Go 1.26+ Mihomo proxy manager with a TUI-first interface.
 - `internal/profile/`: Profile metadata, snapshots, and bounded reads of local or remote subscription sources. `internal/mihomo/` builds and validates core configuration. Its `controller`, `release`, and `geodata` packages handle the control protocol, release downloads, and default database assets.
 - `internal/service/`, `internal/download/`, `internal/store/`: systemd services and per-instance built-in core supervision, download networking, and scope-specific atomic storage/locking.
 - `internal/service/tun/`: Linux host TUN resource claims and lifecycle hooks.
-- `internal/procnet/` reads socket ownership from Linux procfs. `app` applies listener policy and verifies the running instance.
+- `internal/procfs/` reads Linux process, namespace, and socket metadata. Its callers own process, session, and listener policy.
 - Tests live beside source as `*_test.go`. `scripts/` contains development and verification tools; `docs/` explains architecture and behavior. Generated binaries and diagnostics belong in ignored `bin/` and `.test-artifacts/`.
 
 ## Build, Test, and Development Commands

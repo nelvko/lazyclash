@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/nelvko/lazyclash/internal/procfs"
 )
 
 type processIdentity struct {
@@ -42,33 +42,14 @@ func builtinPlatformCheck() error {
 }
 
 func procIdentity(pid int) (processIdentity, error) {
-	var id processIdentity
-	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	stat, err := procfs.ReadStat(pid)
 	if err != nil {
-		return id, err
+		return processIdentity{}, err
 	}
-	// comm is parenthesized, may contain spaces or ')' and is followed by
-	// state (field 3), session (field 6) and starttime (field 22).
-	end := strings.LastIndexByte(string(raw), ')')
-	if end < 0 {
-		return id, errors.New("invalid Linux process stat")
+	if stat.State == 'Z' || stat.State == 'X' {
+		return processIdentity{}, unix.ESRCH
 	}
-	fields := strings.Fields(string(raw[end+1:]))
-	if len(fields) < 20 {
-		return id, errors.New("truncated Linux process stat")
-	}
-	if fields[0] == "Z" || fields[0] == "X" {
-		return id, unix.ESRCH
-	}
-	sid, err := strconv.Atoi(fields[3])
-	if err != nil {
-		return id, err
-	}
-	ticks, err := strconv.ParseUint(fields[19], 10, 64)
-	if err != nil {
-		return id, err
-	}
-	return processIdentity{PID: pid, Start: ticks, Session: sid}, nil
+	return processIdentity{PID: pid, Start: stat.StartTicks, Session: stat.SessionID}, nil
 }
 
 // Open a pidfd BEFORE checking procfs. If the numeric PID is reused during
@@ -207,15 +188,14 @@ func stopOrphan(ctx context.Context, s builtinState) error {
 }
 
 func namespaceIdentity() (boot, pidns, netns string, err error) {
-	raw, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	boot, err = procfs.BootID()
 	if err != nil {
 		return
 	}
-	boot = strings.TrimSpace(string(raw))
-	pidns, err = os.Readlink("/proc/self/ns/pid")
+	pidns, err = procfs.NamespaceID(0, procfs.PIDNamespace)
 	if err != nil {
 		return
 	}
-	netns, err = os.Readlink("/proc/self/ns/net")
+	netns, err = procfs.NamespaceID(0, procfs.NetworkNamespace)
 	return
 }
