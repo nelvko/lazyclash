@@ -611,10 +611,10 @@ func ensureStartupParent(path string) error {
 	return nil
 }
 
-// FinalizeUninstall removes installation files only. The caller must first wait
+// removeInstallation removes installation files only. The caller must first wait
 // for its shell's restoration ACK; live sessions in other terminals retain their
 // state and in-memory hooks. Never restore a backup over the user's current rc.
-func (m *Manager) FinalizeUninstall() error {
+func (m *Manager) removeInstallation() error {
 	if _, err := os.Lstat(m.ConfigDir); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

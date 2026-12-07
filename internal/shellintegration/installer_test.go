@@ -218,7 +218,7 @@ func TestRepairMissingBashReferencePreservesUserFiles(t *testing.T) {
 	if startupValue(t, profile) != originalProfile || startupValue(t, m.IntegrationPath("bash")) != originalScript {
 		t.Fatal("repair changed an intact file")
 	}
-	if err := m.FinalizeUninstall(); err != nil {
+	if err := m.removeInstallation(); err != nil {
 		t.Fatal(err)
 	}
 	if got := startupValue(t, rc); got != userRC {
@@ -506,7 +506,7 @@ func TestUninstallPreservesUserEditsAndLiveState(t *testing.T) {
 			writeStartup(t, paths[0], startupValue(t, paths[0])+"# added after install\n")
 			live := filepath.Join(m.StateDir, "sessions", "other-terminal", "request")
 			writeStartup(t, live, "1 99 1 127.0.0.1 7890 0\n")
-			if err := m.FinalizeUninstall(); err != nil {
+			if err := m.removeInstallation(); err != nil {
 				t.Fatal(err)
 			}
 			if got := startupValue(t, paths[0]); got != original+"# added after install\n" {
@@ -524,7 +524,7 @@ func TestUninstallPreservesUserEditsAndLiveState(t *testing.T) {
 					t.Fatal("installer-created empty login file retained")
 				}
 			}
-			if err := m.FinalizeUninstall(); err != nil {
+			if err := m.removeInstallation(); err != nil {
 				t.Fatal("repeated uninstall:", err)
 			}
 		})
@@ -539,7 +539,7 @@ func TestUninstallRejectsModifiedOwnedReference(t *testing.T) {
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	edited := strings.Replace(startupValue(t, rc), "# >>> lazyclash", "# user changed lazyclash", 1)
 	writeStartup(t, rc, edited)
-	if err := m.FinalizeUninstall(); err == nil {
+	if err := m.removeInstallation(); err == nil {
 		t.Fatal("modified reference silently deleted")
 	}
 	if got := startupValue(t, rc); got != edited {
@@ -571,7 +571,7 @@ func TestUninstallRecoveryCompletesInterruptedOwnedEdits(t *testing.T) {
 	if err := store.Replace(first.Path, first.After, first.Before, os.FileMode(first.Mode)); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.FinalizeUninstall(); err != nil {
+	if err := m.removeInstallation(); err != nil {
 		t.Fatal(err)
 	}
 	if got := startupValue(t, rc); got != original {
@@ -628,7 +628,7 @@ func TestUninstallWaitsForForeignPendingSourceThenRetries(t *testing.T) {
 	}
 	rc := filepath.Join(m.HomeDir, ".bashrc")
 	before := startupValue(t, rc)
-	if err := m.FinalizeUninstall(); !errors.Is(err, ErrUninstallPending) {
+	if err := m.removeInstallation(); !errors.Is(err, ErrUninstallPending) {
 		t.Fatalf("cleanup broke pending terminal or hid deferred reason: %v", err)
 	}
 	if got := startupValue(t, rc); got != before {
@@ -649,7 +649,7 @@ func TestUninstallWaitsForForeignPendingSourceThenRetries(t *testing.T) {
 	if err := m.FinalizeAttach(attachment.SessionID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.FinalizeUninstall(); err != nil {
+	if err := m.removeInstallation(); err != nil {
 		t.Fatal("retry after foreign activation failed:", err)
 	}
 	requestAfter, err := m.readRequest(attachment.SessionID)

@@ -416,14 +416,14 @@ func TestUninstallWaitsForCurrentShellRestorationACK(t *testing.T) {
 		t.Fatal(err)
 	}
 	loadedState(t, m, a.SessionID, 7890)
-	id, wait, err := m.RequestDetach()
-	if err != nil || !wait || id != a.SessionID {
-		t.Fatalf("detach %q %v %v", id, wait, err)
+	id, err := m.RequestUninstall()
+	if err != nil || id != a.SessionID {
+		t.Fatalf("detach %q %v", id, err)
 	}
-	if ready, err := m.UninstallReady(id); err != nil || ready {
+	if ready, err := m.uninstallReady(id); err != nil || ready {
 		t.Fatalf("premature cleanup %v %v", ready, err)
 	}
-	if err = m.NoteUninstallFailure(id, errors.New("restoration timeout")); err != nil {
+	if err = m.noteUninstallFailure(id, errors.New("restoration timeout")); err != nil {
 		t.Fatal(err)
 	}
 	if status, err := m.Current(); err != nil || !strings.Contains(status.Detail, "restoration timeout") {
@@ -432,30 +432,27 @@ func TestUninstallWaitsForCurrentShellRestorationACK(t *testing.T) {
 	if err = m.Set(true, Endpoint{Host: "127.0.0.1", Port: 7890}); err == nil {
 		t.Fatal("proxy request canceled uninstall restoration")
 	}
-	retried, waiting, err := m.RequestDetach()
-	if err != nil || !waiting || retried != id {
-		t.Fatalf("uninstall retry lost ticket %s %v %v", retried, waiting, err)
+	retried, err := m.RequestUninstall()
+	if err != nil || retried != id {
+		t.Fatalf("uninstall retry lost ticket %s %v", retried, err)
 	}
 	r, err := m.readRequest(id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ackState(t, m, id, r, true)
-	if ready, err := m.UninstallReady(id); err != nil || ready {
+	if ready, err := m.uninstallReady(id); err != nil || ready {
 		t.Fatalf("failed restoration cleanup %v %v", ready, err)
 	}
 	ackState(t, m, id, r, false)
-	if ready, err := m.UninstallReady(id); err != nil || !ready {
+	if ready, err := m.uninstallReady(id); err != nil || !ready {
 		t.Fatalf("successful restoration not ready %v %v", ready, err)
 	}
 	clearSessionMarker(t)
 	if status, err := m.Current(); err != nil || !strings.Contains(status.Detail, "restoration timeout") {
 		t.Fatalf("ticket disappeared after marker cleanup %+v %v", status, err)
 	}
-	if err = m.FinalizeUninstall(); err != nil {
-		t.Fatal(err)
-	}
-	if err = m.FinishDetachedSession(id); err != nil {
+	if err = m.FinishUninstall(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = os.Stat(m.sessionDir(id)); !os.IsNotExist(err) {
@@ -500,19 +497,16 @@ func TestLoadedOtherTerminalKeepsWorkingAfterUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	loadedState(t, m, a.SessionID, 7890)
-	id, wait, err := m.RequestDetach()
-	if err != nil || !wait {
-		t.Fatalf("detach %v %v", wait, err)
+	id, err := m.RequestUninstall()
+	if err != nil || id != a.SessionID {
+		t.Fatalf("detach %q %v", id, err)
 	}
 	r, err = m.readRequest(id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ackState(t, m, id, r, false)
-	if err = m.FinalizeUninstall(); err != nil {
-		t.Fatal(err)
-	}
-	if err = m.FinishDetachedSession(id); err != nil {
+	if err = m.FinishUninstall(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
 	loadedState(t, m, b.SessionID, 7890)

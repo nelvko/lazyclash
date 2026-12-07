@@ -132,4 +132,4 @@ latest 安装和升级检查从官方 `version.txt` 固定稳定标签，指定�
 
 `internal/shellintegration` 独立管理用户的 Shell 安装、Linux 进程身份、pending 请求、正式会话、请求/回执和卸载日志；它不依赖内核 manifest 或服务恢复。`internal/app/terminal_proxy.go` 负责验证可信的运行内核、读取实际 Mixed Port 并保存当前 Shell 的意图，TUI 直接调用共享用例。已提交端口设置和可信运行时观测按 Home/Service namespace 发布端口，不使用全局代理 enabled 标志。
 
-Shell 私有 Hook 保存原始变量并在提示符同步小型状态记录；source 阶段主动 attach/sync/finalize，普通提示符只读取状态文件。新会话等待默认启用时会调用有限时的内部端点检查，就绪后结束等待。CLI 仅在 Bubble Tea 返回后尝试打印一次激活命令。卸载采用恢复请求、Shell 回执、限时独立清理进程和持久待完成票据，不能在 Go 子进程中直接恢复父进程变量。协议、安装边界和支持限制见 [Shell Integration](shell-integration.md)。
+Shell 私有 Hook 保存原始变量并在提示符同步小型状态记录；source 阶段主动 attach/sync/finalize，普通提示符只读取状态文件。新会话等待默认启用时会调用有限时的内部端点检查，就绪后结束等待。CLI 在 Bubble Tea 返回后尝试打印一次激活命令。卸载时，CLI 按需启动独立进程以便父 Shell 先返回提示符，`shellintegration` 负责恢复请求、回执等待和清理。协议、安装边界和支持限制见 [Shell Integration](shell-integration.md)。

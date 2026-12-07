@@ -52,12 +52,9 @@ func newShellCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		id, wait, err := m.RequestDetach()
-		if err != nil {
+		id, err := m.RequestUninstall()
+		if err != nil || id == "" {
 			return err
-		}
-		if !wait {
-			return completeShellUninstall(m, id)
 		}
 		binary, err := os.Executable()
 		if err != nil {
@@ -109,28 +106,7 @@ func newShellCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		deadline := time.NewTimer(30 * time.Second)
-		defer deadline.Stop()
-		tick := time.NewTicker(100 * time.Millisecond)
-		defer tick.Stop()
-		for {
-			ready, err := m.UninstallReady(finishSession)
-			if err != nil {
-				return err
-			}
-			if ready {
-				return completeShellUninstall(m, finishSession)
-			}
-			select {
-			case <-deadline.C:
-				err := fmt.Errorf("uninstall pending: shell restoration was not acknowledged")
-				_ = m.NoteUninstallFailure(finishSession, err)
-				return err
-			case <-cmd.Context().Done():
-				return cmd.Context().Err()
-			case <-tick.C:
-			}
-		}
+		return m.FinishUninstall(cmd.Context(), finishSession)
 	}}
 	finish.Flags().StringVar(&finishSession, "session", "", "Session awaiting restoration")
 	ready := &cobra.Command{Use: "_ready", Hidden: true, Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
@@ -164,19 +140,6 @@ func newShellCommand() *cobra.Command {
 	}}
 	cmd.AddCommand(install, status, uninstall, attach, finalize, finish, ready, userinfo)
 	return cmd
-}
-
-func completeShellUninstall(m *shellintegration.Manager, session string) error {
-	if err := m.FinalizeUninstall(); err != nil {
-		if session != "" {
-			_ = m.NoteUninstallFailure(session, err)
-		}
-		return err
-	}
-	if session != "" {
-		return m.FinishDetachedSession(session)
-	}
-	return nil
 }
 
 // Bubble Tea has restored the terminal before this runs, including on a
