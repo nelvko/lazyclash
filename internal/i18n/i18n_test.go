@@ -222,8 +222,9 @@ func TestLocaleResolution(t *testing.T) {
 		env             map[string]string
 		want            string
 	}{
-		{"en", Chinese, map[string]string{"LAZYCLASH_LANG": Chinese}, English},
-		{"", "en", map[string]string{"LAZYCLASH_LANG": "zh_CN.UTF-8"}, Chinese},
+		{"en", Chinese, map[string]string{"LANG": "zh_CN.UTF-8"}, English},
+		{"", "en", map[string]string{"LANG": "zh_CN.UTF-8"}, English},
+		{"auto", "en", map[string]string{"LANG": "zh_CN.UTF-8"}, Chinese},
 		{"", Chinese, map[string]string{"LANG": "en_US.UTF-8"}, Chinese},
 		{"", "", map[string]string{"LC_ALL": "C", "LANG": "zh_CN.UTF-8"}, English},
 		{"auto", "", map[string]string{"LC_MESSAGES": "zh_CN.UTF-8", "LANG": "en"}, Chinese},

@@ -27,7 +27,7 @@ PROFILE_UPDATE_ICON = "↻"
 WRAPPER = """import fcntl, os, struct, sys, termios
 for key in ('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE'):
     os.environ.pop(key, None)
-os.environ.update(TERM='xterm-256color', LAZYCLASH_LANG=sys.argv[4])
+os.environ.update(TERM='xterm-256color', LC_ALL='C' if sys.argv[4] == 'en' else 'zh_CN.UTF-8')
 if sys.argv[3] == 'truecolor': os.environ['COLORTERM'] = 'truecolor'
 if sys.argv[3] == '256': os.environ['COLORTERM'] = '256color'
 if sys.argv[3] == 'no-color': os.environ['NO_COLOR'] = '1'
@@ -276,7 +276,7 @@ class Terminal:
         if self.pid == 0:
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
             env = os.environ.copy()
-            env.update(TERM="xterm-256color", NO_COLOR="1", LAZYCLASH_LANG="en")
+            env.update(TERM="xterm-256color", NO_COLOR="1", LC_ALL="C")
             for key, value in (environment or {}).items():
                 if value is None:
                     env.pop(key, None)
@@ -291,7 +291,7 @@ class Terminal:
         """Start a Go fixture with matching PTY/screen geometry and isolated color settings."""
         env = dict.fromkeys(('NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE',
                              'TERM_PROGRAM', 'TMUX', 'TMUX_PANE'))
-        env.update(TERM="xterm-256color", LAZYCLASH_LANG=language)
+        env.update(TERM="xterm-256color", LC_ALL="C" if language == "en" else "zh_CN.UTF-8")
         if profile == "truecolor":
             env['COLORTERM'] = 'truecolor'
         if profile == "256":

@@ -127,7 +127,7 @@ class FixtureTests(unittest.TestCase):
             binary = Path(directory) / "fixture"
             binary.write_text("#!" + sys.executable + "\n" + '''import fcntl, json, os, struct, sys, termios
 keys = ('TERM', 'NO_COLOR', 'COLORTERM', 'CLICOLOR', 'CLICOLOR_FORCE',
-        'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'LAZYCLASH_LANG', 'REPORT', 'SCENARIO')
+        'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'LC_ALL', 'REPORT', 'SCENARIO')
 print(json.dumps({'size': list(struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, b'\\0' * 8)))[:2],
                   'env': {key: os.environ.get(key) for key in keys}, 'args': sys.argv[1:]}))
 ''')
@@ -148,7 +148,7 @@ print(json.dumps({'size': list(struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOC
                         self.assertEqual(observed['args'], ['-test.run=^TestExampleFixture$', '-test.count=1'])
                         self.assertEqual(observed['env'], dict(TERM="xterm-256color", NO_COLOR=no_color,
                             COLORTERM=colorterm, CLICOLOR=None, CLICOLOR_FORCE=None, TERM_PROGRAM=None,
-                            TMUX=None, TMUX_PANE=None, LAZYCLASH_LANG="zh-Hans",
+                            TMUX=None, TMUX_PANE=None, LC_ALL="zh_CN.UTF-8",
                             REPORT="path with ' quotes", SCENARIO="retry"))
                     finally:
                         terminal.cleanup()

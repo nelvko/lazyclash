@@ -613,11 +613,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.message = ""
 		} else {
 			m.savedLanguage = v.language
-			language := v.language
-			if language == i18n.Auto {
-				language = i18n.Resolve(m.languageOverride, i18n.Auto, os.Getenv)
-			}
-			m.locale = i18n.New(language)
+			m.locale = i18n.New(i18n.Resolve(m.languageOverride, m.savedLanguage, os.Getenv))
 			m.message, m.failure = m.tr("language.saved"), ""
 			m.notification.operation.Context = m.tr("dashboard.language.title")
 			m.refreshLocalizedInputs()

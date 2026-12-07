@@ -6,11 +6,9 @@ and the initial installation/network forms; it never starts an installation.
 """
 import argparse
 import json
-import os
 from pathlib import Path
 import tempfile
 
-from e2e_instance import UserInstance
 from tui_layout import dropdown_option, dropdown_trigger
 
 from pty_capture import save_snapshot
@@ -51,9 +49,10 @@ def cancel_initial_lookup(terminal, title, network_choice):
 
 
 def run(binary, output):
-    with tempfile.TemporaryDirectory(prefix="lazyclash-i18n-pty-") as home:
-        command = UserInstance(binary, home, "lazyclash-i18n-" + str(os.getpid())).product()
-        env = ["/usr/bin/env", "LAZYCLASH_LANG="]
+    with tempfile.TemporaryDirectory(prefix="lazyclash-i18n-pty-") as data:
+        home = Path(data) / "lazyclash"
+        command = [str(binary)]
+        env = ["/usr/bin/env", f"XDG_DATA_HOME={data}"]
         terminal = Terminal([*env, "LC_ALL=C", *command])
         try:
             terminal.wait("Overview")

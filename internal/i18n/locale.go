@@ -34,10 +34,12 @@ func Normalize(value string) (string, bool) {
 
 // Resolve gives explicit choices precedence over a saved preference and the OS.
 func Resolve(explicit, preference string, getenv func(string) string) string {
-	for _, value := range []string{explicit, getenv("LAZYCLASH_LANG"), preference} {
-		if normalized, ok := Normalize(value); ok && normalized != Auto {
-			return normalized
+	if language, ok := Normalize(explicit); explicit != "" && ok {
+		if language != Auto {
+			return language
 		}
+	} else if language, ok := Normalize(preference); ok && language != Auto {
+		return language
 	}
 	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
 		if value := getenv(key); value != "" {

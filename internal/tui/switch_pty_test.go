@@ -144,7 +144,7 @@ func TestSwitchPTYFixture(t *testing.T) {
 	if report == "" {
 		t.Skip("explicit switch PTY report path required")
 	}
-	m := newSwitchFixture(os.Getenv("LAZYCLASH_LANG") == "en")
+	m := newSwitchFixture(os.Getenv("LC_ALL") == "C")
 	result, err := tea.NewProgram(m, tea.WithoutSignalHandler()).Run()
 	if err != nil {
 		t.Fatal(err)

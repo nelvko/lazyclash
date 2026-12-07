@@ -15,9 +15,9 @@ import (
 
 func languageModel(t *testing.T, b *fakeBackend) Model {
 	t.Helper()
-	t.Setenv("LAZYCLASH_LANG", "")
 	t.Setenv("LC_ALL", "C")
 	m := ready(b)
+	m.languageOverride = ""
 	m.width, m.height, m.page, m.focus = 120, 32, "settings", "settings.language"
 	m.layout()
 	return m
@@ -115,7 +115,6 @@ func TestLanguageMenuCanPersistDisplayedLanguageOverride(t *testing.T) {
 }
 
 func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
-	t.Setenv("LAZYCLASH_LANG", "")
 	t.Setenv("LC_ALL", "zh_CN.UTF-8")
 	b := &fakeBackend{}
 	m := New(t.Context(), b)
@@ -159,7 +158,6 @@ func TestSettingsLanguageFailureAndStaleResultPreserveCurrentLanguage(t *testing
 func TestSavedLanguageLoadsAndExplicitLanguageOverridesIt(t *testing.T) {
 	for _, explicit := range []string{"", "en"} {
 		t.Run("explicit="+explicit, func(t *testing.T) {
-			t.Setenv("LAZYCLASH_LANG", "")
 			t.Setenv("LC_ALL", "C")
 			b := &fakeBackend{prefs: app.Preferences{Language: i18n.Chinese}}
 			m := New(t.Context(), b, explicit)
