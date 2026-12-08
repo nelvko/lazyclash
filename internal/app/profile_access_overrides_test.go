@@ -2,14 +2,13 @@ package app
 
 import (
 	"bytes"
-	"strings"
+	"slices"
 	"testing"
 
-	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
-func TestNewProfileOverridesReportInstanceAccessSettings(t *testing.T) {
+func TestProfileOverrideReportsManagedAccessAndPreservesPolicy(t *testing.T) {
 	a, svc := installedApp(t)
 	ctx := t.Context()
 	addFixtureProfile(t, a, "active")
@@ -18,76 +17,33 @@ func TestNewProfileOverridesReportInstanceAccessSettings(t *testing.T) {
 	if err != nil || before.Applied != "active" {
 		t.Fatal("expected first profile to be selected", err)
 	}
-	_, index, err := a.library().Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, profile := range []string{"active", "other"} {
-		t.Run(profile, func(t *testing.T) {
-			doc, err := a.GetProfileDocument(ctx, profile, ProfileOverrides)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, tc := range []struct{ key, value, menu string }{
-				{"lan-allowed-ips", "[]", "Access rules"},
-				{"lan-disallowed-ips", "[192.0.2.0/24]", "Access rules"},
-				{"skip-auth-prefixes", "null", "User authentication → Exceptions"},
-			} {
-				raw := []byte("set: {" + tc.key + ": " + tc.value + "}")
-				err := a.SaveProfileDocument(ctx, doc, raw)
-				if err == nil || !strings.Contains(err.Error(), tc.key) || !strings.Contains(err.Error(), tc.menu) || strings.Contains(err.Error(), "192.0.2.") {
-					t.Fatalf("%s must identify the setting and its editor: %v", tc.key, err)
-				}
-			}
-		})
-	}
-	all := []byte("set: {lan-allowed-ips: [], lan-disallowed-ips: [], skip-auth-prefixes: []}")
-	message := i18n.New(i18n.Chinese).Error(editProfileOverrides(t, a, "other", all))
-	for _, want := range []string{"lan-allowed-ips", "lan-disallowed-ips", "访问规则", "skip-auth-prefixes", "免验证网段"} {
-		if !strings.Contains(message, want) {
-			t.Fatalf("missing %q in translated guidance: %s", want, message)
+	raw := []byte("lan-allowed-ips: []\nlan-disallowed-ips: [192.0.2.0/24]\nskip-auth-prefixes: [192.0.2.7]\n")
+	for _, id := range []string{"active", "other"} {
+		if err := editProfileOverrides(t, a, id, raw); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := a.GetProfileDocument(ctx, id, ProfileOverrides)
+		if err != nil || !bytes.Equal(doc.Bytes, raw) {
+			t.Fatal("override text was lost", err)
+		}
+		draft, err := a.GetProfileCustomization(ctx, id)
+		if err != nil || draft.BuildError != nil || !slices.Equal(draft.View.Managed, []string{"lan-allowed-ips", "lan-disallowed-ips", "skip-auth-prefixes"}) {
+			t.Fatal("preview did not surface managed access fields", err, draft.BuildError, draft.View.Managed)
 		}
 	}
-	_, after, err := a.library().Load()
-	if err != nil || !bytes.Equal(index, after) {
-		t.Fatal("rejected overrides changed the saved library", err)
+	if m, current, err := a.load(); err != nil || current == generation || m.SHA != before.SHA || len(svc.actions) != 0 {
+		t.Fatal("masked edits should pin the recipe without touching service", err)
 	}
-	if _, current, err := a.load(); err != nil || current != generation || len(svc.actions) != 0 {
-		t.Fatal("rejected overrides affected the running generation or service", err)
-	}
-}
-
-func TestSavedOverrideWithAccessFieldsCanStillBuildAndEditRules(t *testing.T) {
-	a, _ := installedApp(t)
-	ctx := t.Context()
-	addFixtureProfile(t, a, "other")
-	addFixtureProfile(t, a, "saved")
-	lib, old, err := a.library().Load()
+	draft, err := a.GetProfileCustomization(ctx, "active")
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := lib.Profiles["saved"]
-	record.Spec.Overrides = "set: {lan-allowed-ips: [], lan-disallowed-ips: [192.0.2.0/24], skip-auth-prefixes: [192.0.2.7]}\n"
-	lib.Profiles["saved"] = record
-	if err := a.library().Save(lib, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Apply(ctx, "saved"); err != nil {
-		t.Fatal("could not select saved recipe", err)
-	}
-	draft, err := a.GetCustomRules(ctx, "saved")
-	if err != nil {
-		t.Fatal(err)
-	}
-	draft.Rules = []string{"DOMAIN,example.org,DIRECT"}
-	if _, err := a.SaveCustomRules(ctx, draft); err != nil {
-		t.Fatal("updating unrelated rules in a saved recipe failed", err)
+	draft.Edits.Rules.Prepend = []string{"DOMAIN,example.org,DIRECT"}
+	if _, err := a.SaveProfileCustomization(ctx, draft); err != nil {
+		t.Fatal("unrelated rules could not be saved", err)
 	}
 	settings, err := a.GetRuntimeSettings(ctx)
 	if err != nil || settings.AccessRules != (mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}) {
 		t.Fatal("saved override changed instance access policy", err)
-	}
-	if err := editProfileOverrides(t, a, "saved", nil); err != nil {
-		t.Fatal("could not clear the saved override", err)
 	}
 }

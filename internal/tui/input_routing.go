@@ -22,6 +22,8 @@ func (m *Model) forwardTextInput(msg tea.Msg) tea.Cmd {
 		return m.updateInlineInput(msg)
 	case m.form == "website-editor":
 		return m.updateWebsiteEditorInput(msg)
+	case m.form == customizationForm:
+		return m.customizationTextInput(msg)
 	case m.form == "runtime-config":
 		return m.profileDialogs.runtimeConfig.updateInput(msg)
 	case m.form == "website-list" || m.form == "tun-confirm" || m.form == "profile-delete" || m.form == "profile-document":

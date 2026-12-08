@@ -33,7 +33,7 @@ func (m *Model) profileMenuItems(id string) []components.MenuItem {
 	}
 	items = append(items,
 		components.MenuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config")},
-		components.MenuItem{ID: "edit-overrides", Label: m.tr("profile_menu.edit_overrides")},
+		components.MenuItem{ID: "customize", Label: m.tr("customization.menu")},
 	)
 	label := m.tr("profile_menu.update")
 	if info.Kind == "local" {
@@ -178,8 +178,8 @@ func (m *Model) profileMenuResult(result components.MenuResult) tea.Cmd {
 			switch result.Action {
 			case "edit-config":
 				return m.openProfileEditor(id, app.ProfileConfiguration)
-			case "edit-overrides":
-				return m.openProfileEditor(id, app.ProfileOverrides)
+			case "customize":
+				return m.openProfileCustomization(id, "profile-card")
 			}
 			prefix := map[string]string{
 				"validate": "profiles.validate.", "apply": "profiles.apply.", "refresh": "profiles.update.",

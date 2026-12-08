@@ -72,6 +72,12 @@ python3 scripts/theme-pty.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO
 - **外部控制**停用时，HTTP 和 HTTPS 均拒绝连接，私有 Unix 套接字仍可管理内核。重新开启后，测试使用 VM 内 `openssl` 生成的临时证书验证 TLS，并检查原 API 密钥、CORS 私有网络响应头和自定义 DoH 路径返回的本地 DNS 记录。普通用户实例在内核停止时验证保存的非零路由标记，运行时使用标记 0。
 - **免验证网段**配置为 `127.0.0.2/32`。删除最后一个账号后，两个测试来源都可匿名访问。添加新账号后，该网段仍可匿名访问，另一个来源匿名请求返回 HTTP 407，使用新账号返回 HTTP 200。
 
+可在同一类虚拟机上使用已有的真实 Mihomo 单独运行配置验收。将 Linux 架构匹配的产品和测试夹具 `lazyclash-fixture` 放在同一目录。脚本创建独立实例和用户服务，检查 YAML 合并、订阅刷新、规则意图保留、热加载及回滚。
+
+```sh
+python3 scripts/configuration-e2e.py --binary "$PWD/bin/lazyclash" --mihomo-bin "$MIHOMO"
+```
+
 用户与 root 实例并存、主机 TUN 及故障恢复使用发行包验收。在宿主执行 `make package VERSION=dev`，解压与 VM 架构匹配的归档。传入宿主上解压出的 lazyclash 和 VM 内已有的 Mihomo，两者均使用绝对路径。此场景需要 VM 内的免密码 sudo 和空闲的测试资源。
 
 主机 TUN 用例检查 IPv4 HTTP 转发、DNS 劫持和停止后的资源清理。VM 有全局 IPv6 地址时，也验证 IPv6 HTTP 流量经过 TUN。验证 IPv4-only 启动时，使用没有全局 IPv6 地址的专用 VM。

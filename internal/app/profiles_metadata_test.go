@@ -40,7 +40,7 @@ func TestProfileSnapshotProvidesSafeCardMetadata(t *testing.T) {
 	if err := a.Apply(t.Context(), "remote"); err != nil {
 		t.Fatal(err)
 	}
-	if err := editProfileOverrides(t, a, "remote", []byte("prepend-rules: ['DOMAIN,private-override-token.invalid,REJECT']\n")); err != nil {
+	if err := editProfileOverrides(t, a, "remote", []byte("rules: ['DOMAIN,private-override-token.invalid,REJECT', 'MATCH,DIRECT']\n")); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := a.Snapshot(t.Context())

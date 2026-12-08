@@ -51,6 +51,8 @@ func (m *Model) profilesContextHelp() string {
 		action = m.tr("profiles.add")
 	case "profiles.create":
 		action = m.tr("profiles.create")
+	case "profiles.customize":
+		return m.tr("navigation.hints.control", m.tr("customization.default_menu"))
 	case "profiles.runtime":
 		action = m.tr("profiles.view_runtime")
 	case "profiles.update-all":

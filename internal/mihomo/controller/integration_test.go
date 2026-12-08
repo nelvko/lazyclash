@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -75,7 +76,15 @@ rules: ["MATCH,PROXY"]
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Overrides = []byte("prepend-rules: [\"DOMAIN,integration.invalid,REJECT\"]\n")
+	opts.GlobalOverride = []byte("dns: {ipv6: false, nameserver: [127.0.0.2]}\n")
+	opts.Overrides = []byte("dns: {nameserver: [127.0.0.1]}\n")
+	opts.Edits = mihomo.ConfigEdits{
+		Rules: mihomo.RuleEdits{Prepend: []string{"DOMAIN,integration.invalid,REJECT"}},
+		Proxies: []mihomo.OutboundEdit{{Name: "custom-node", Action: mihomo.OutboundAdd,
+			Fields: map[string]any{"type": "socks5", "server": "127.0.0.1", "port": 2}}},
+		Groups: []mihomo.OutboundEdit{{Name: "PROXY", Action: mihomo.OutboundUpdate,
+			Members: mihomo.ListEdits{Add: []string{"custom-node"}}}},
+	}
 	patched, err := mihomo.Build(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +117,8 @@ rules: ["MATCH,PROXY"]
 	httpClient := &http.Client{Transport: transport, Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	client := Client{BaseURL: "http://" + controller, Secret: secret, HTTP: httpClient}
 	stopDefault := startIntegrationCore(t, ctx, bin, home, paths["default"], client)
+	mixedAddress := net.JoinHostPort("127.0.0.1", strconv.Itoa(mixedPort))
+	waitIntegrationMixed(t, ctx, mixedAddress)
 	if cfg, err := client.Configuration(ctx); err != nil || cfg.Mode != "rule" {
 		t.Fatalf("fresh core mode: %q, error %v", cfg.Mode, err)
 	}
@@ -146,11 +157,7 @@ rules: ["MATCH,PROXY"]
 	if err != nil || configuration.Mode != "rule" || configuration.TUN {
 		t.Fatal("real core did not expose the expected runtime settings")
 	}
-	mixed, err := net.DialTimeout("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(mixedPort)), time.Second)
-	if err != nil {
-		t.Fatal("real mixed listener is not ready")
-	}
-	_ = mixed.Close()
+	waitIntegrationMixed(t, ctx, mixedAddress)
 	if err := client.Select(ctx, "PROXY", "REJECT"); err != nil {
 		t.Fatal(err)
 	}
@@ -182,6 +189,19 @@ rules: ["MATCH,PROXY"]
 	}
 	reload(paths["patched"], http.StatusNoContent)
 	assertPatchedRules()
+	groups, err = client.Groups(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members []string
+	for _, group := range groups {
+		if group.Name == "PROXY" {
+			members = group.All
+		}
+	}
+	if !slices.Equal(members, []string{"DIRECT", "REJECT", "fixture-node", "custom-node"}) {
+		t.Fatalf("Mihomo group did not expose the expected new member: %v", members)
+	}
 	assertIntegrationSelection(t, ctx, client, "REJECT")
 	reload(invalidPath, http.StatusBadRequest)
 	assertPatchedRules()
@@ -194,6 +214,24 @@ rules: ["MATCH,PROXY"]
 	stop()
 	startIntegrationCore(t, ctx, bin, home, paths["full"], client)
 	assertIntegrationSelection(t, ctx, client, "REJECT")
+}
+
+func waitIntegrationMixed(t *testing.T, ctx context.Context, address string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	for {
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", address)
+		if err == nil {
+			_ = conn.Close()
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("real mixed listener is not ready")
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
 }
 
 func integrationBinary(t *testing.T) string {

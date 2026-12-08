@@ -1,9 +1,4 @@
 {
-  "diagnostic.customRules.readOnly": "select a saved profile to customize its rules",
-  "diagnostic.customRules.takeover": "this profile replaces the complete rules list; remove set.rules before editing custom rules",
-  "diagnostic.customRules.conflict": "profile configuration changed while editing custom rules; reload and retry",
-  "diagnostic.customRules.invalidRules": "custom rules must be nonempty single-line strings without control characters",
-  "diagnostic.customRules.profileChanged": "the applied profile changed while editing custom rules; reopen the editor",
   "diagnostic.api.ruleProvidersResponse": "invalid Mihomo rule providers response",
   "diagnostic.api.ruleProviderName": "rule provider name must not be empty",
   "diagnostic.api.ruleProviderUnavailable": "rule provider is no longer available; refresh the provider list",

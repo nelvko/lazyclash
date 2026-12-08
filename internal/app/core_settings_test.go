@@ -85,7 +85,7 @@ rules: ['MATCH,DIRECT']
 	if !bytes.Equal(source, read(t, savedSourcePath(t, a, "one"))) {
 		t.Fatal("editing settings changed the raw subscription")
 	}
-	overrides := []byte("set: {log-level: warning, tcp-concurrent: false, disable-keep-alive: false, find-process-mode: always, etag-support: true}\n")
+	overrides := []byte("{log-level: warning, tcp-concurrent: false, disable-keep-alive: false, find-process-mode: always, etag-support: true}\n")
 	if err := editProfileOverrides(t, a, "two", overrides); err != nil {
 		t.Fatal(err)
 	}

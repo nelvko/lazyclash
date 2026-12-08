@@ -111,6 +111,10 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	if _, wheel := event.(tea.MouseWheelMsg); wheel && m.notification.covers(k.X, k.Y) {
 		return nil
 	}
+	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == customizationForm {
+		m.customizationWheel(wheel)
+		return nil
+	}
 	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == "runtime-config" {
 		return m.profileDialogs.runtimeConfig.scroll(wheel)
 	}
@@ -197,6 +201,9 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					}
 					if m.form == "profile-document" {
 						return m.profileEditorActivate(r.ID)
+					}
+					if m.form == customizationForm {
+						return m.customizationClick(r.ID)
 					}
 					if m.form == "profile-delete" {
 						return m.profileDeleteMouse(r.ID)

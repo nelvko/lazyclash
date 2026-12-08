@@ -53,7 +53,7 @@ func TestStoppedModePersistsAcrossAppAndProfileChanges(t *testing.T) {
 		t.Fatal("profile switch modified the engine-owned cache")
 	}
 	again.Validate = a.Validate
-	if err := editProfileOverrides(t, again, "saved", []byte("set: {mode: rule}")); err != nil {
+	if err := editProfileOverrides(t, again, "saved", []byte("mode: rule")); err != nil {
 		t.Fatal(err)
 	}
 	if err := again.SetMode(t.Context(), "inherit"); err == nil {

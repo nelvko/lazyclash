@@ -47,6 +47,7 @@ type Snapshot struct {
 	TerminalProxy        shellintegration.Status
 	SystemProxy          SystemProxyStatus
 	ProfilePending       bool
+	ProfileEditNotices   int `json:",omitempty"`
 	Generation           string
 	Applied              string
 	AppliedRecipeHash    string `json:"-"`
@@ -105,6 +106,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 			out.RuntimeSettings = manifestSettings(m)
 			out.CoreSettings = m.CoreSettings
 			out.Applied = m.selectedProfile()
+			out.ProfileEditNotices = m.EditNotices
 			if m.Build != nil {
 				out.AppliedRecipeHash = m.Build.fingerprint()
 			}
@@ -153,23 +155,21 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		}
 		out.Profiles = lib.OrderedProfileIDs()
 		out.ProfileDetails = make([]ProfileInfo, 0, len(lib.Profiles))
-		for name, entry := range lib.Profiles {
-			if !entry.Validated {
-				out.UnvalidatedProfiles = append(out.UnvalidatedProfiles, name)
-			}
-		}
-		sort.Strings(out.UnvalidatedProfiles)
 		for _, name := range out.Profiles {
 			info, err := a.profileInfo(lib, name, m, out.Installed)
 			if err != nil {
 				return err
 			}
 			out.ProfileDetails = append(out.ProfileDetails, info)
+			if !info.Validated {
+				out.UnvalidatedProfiles = append(out.UnvalidatedProfiles, name)
+			}
 			if name == out.Applied {
 				out.ProfilePending = info.Pending
 				out.AppliedName = info.Name
 			}
 		}
+		sort.Strings(out.UnvalidatedProfiles)
 		if out.Installed && out.ServiceError != "" {
 			out.APIError = "Managed service is unavailable; resolve the service diagnostic first"
 		} else if out.Installed && out.Service.Active {

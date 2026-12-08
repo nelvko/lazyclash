@@ -176,6 +176,9 @@ func (m *Model) closeProfileEditor() {
 	m.profileDialogs.editor.cleanup()
 	m.profileDialogs.editor = profileEditorState{}
 	m.form, m.name, m.failure, m.message = "", "", "", ""
+	if m.customizationBackFromDocument() {
+		return
+	}
 	m.focusProfileByID(id)
 }
 
@@ -254,6 +257,9 @@ func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
 	}
 	inner := w - 2*components.DialogPadding
 	title := m.tr("profile_editor.title", layout.Clean(profileview.Info(&m.snapshot, m.name).Name))
+	if c := m.profileDialogs.customization; c.returnFromDoc {
+		title = m.tr("customization." + c.page.name)
+	}
 	lines := []string{theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false)}
 	if m.busy {
 		lines = append(lines, theme.Render(layout.Crop(m.message, inner), theme.Muted, modalBackground, false))

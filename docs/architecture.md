@@ -71,13 +71,14 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `system_data.go`：系统部署的 root 路径/文件权限、专用服务身份和 Mihomo 降权执行上下文。
 - `recovery.go`：首次安装和配置应用的恢复日志与回滚。
 - `profiles.go`、`profile_generation.go` 负责显式选用、发布配置代际、热加载及失败恢复。
-- `profile_config.go`：固定构建配方、组合订阅源与覆写、调用内核校验。资料库查询和选用位于 `profiles.go`。
+- `profile_config.go`：固定构建配方、组合订阅源、全局及专属覆写与结构化编辑、调用内核校验。资料库查询和选用位于 `profiles.go`。
 - `profile_import.go` 调用 `profile.ReadSource` 读取远程订阅或本地文件，再执行格式归一化与验证。来源包负责请求头、重定向策略和响应大小限制。
 - `runtime.go`：端口检查、启动/停止/重启、API 就绪及节点选择。
 - `monitor.go`：有超时的运行采样、活动连接列表与按 ID 关闭；网络采样期间不持有应用锁。
 - `rules.go`：读取当前内核的规则，保留匹配顺序，查询前后校验服务及安装身份；不把规则加入高频监控快照。
 - 应用层的 `providers.go` 核验规则与代理集合的内核归属、配置代际和 PID，并在锁外执行 HTTP 请求。`rule_providers.go`、`proxy_providers.go` 提供类型化元数据与更新用例。
-- `custom_rules.go`：以 Profile 稳定 ID 和完整配置配方指纹绑定独立 `prepend-rules` 草稿，原子保存及显式应用复用现有配置构建、校验和回滚事务；订阅源规则与自定义规则分开存储。
+- `profile_customization.go` 提供统一的订阅规则、节点和策略组草稿与候选预览。草稿按稳定 ID 和构建指纹校验，并复用配置应用和恢复事务。YAML 编辑通过 `profile_document.go` 处理。
+- `internal/mihomo` 中的 `yaml_merge.go` 提供与业务字段无关的深度合并。`overrides.go` 处理 YAML 作用域和受管字段诊断。`config_edits*.go` 按规则文本或出站名称解析编辑意图，Builder 在汇合所有输入后检查引用。
 - `logs.go` 核对内核身份并订阅私有 Unix socket 上的实时日志。`runtime_stream.go` 给 TUI 的共享监控会话提供日志、流量、内存和连接数据。
 - `snapshot.go`：供界面和 CLI 使用的运行及安装状态。
 - `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例。`preferences` 包维护 `preferences.json` 的数据、校验和原子更新。概览编辑站点列表时使用同一实例目录下的 `preferences.WebsiteList`，站点探测仍由应用用例核验运行中的代理。

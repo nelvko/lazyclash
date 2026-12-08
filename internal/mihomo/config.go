@@ -72,16 +72,16 @@ func EffectiveListeners(raw []byte, controller, secret string, mixedPort int, li
 	}
 	// Resolver settings may be required to reach the subscription's nodes even
 	// without a public DNS listener. Own the listener, not the resolver policy.
-	dns := map[string]any{"enable": false}
-	if value, exists := cfg["dns"]; exists {
-		var ok bool
-		dns, ok = value.(map[string]any)
+	switch value, exists := cfg["dns"]; {
+	case !exists:
+		cfg["dns"] = map[string]any{"enable": false, "listen": ""}
+	case value != nil:
+		dns, ok := value.(map[string]any)
 		if !ok {
 			return nil, diagnostic.New("diagnostic.config.dnsMapping", "invalid Mihomo DNS configuration: expected a mapping")
 		}
+		dns["listen"] = ""
 	}
-	dns["listen"] = ""
-	cfg["dns"] = dns
 
 	out, err := yaml.Marshal(cfg)
 	if err != nil {

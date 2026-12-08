@@ -1,9 +1,4 @@
 {
-  "diagnostic.customRules.readOnly": "请先选择已保存的配置，再编辑其自定义规则",
-  "diagnostic.customRules.takeover": "当前配置使用 set.rules 替换整个规则列表；请先移除整表接管再编辑自定义规则",
-  "diagnostic.customRules.conflict": "编辑期间配置已发生变化；请重新读取后重试",
-  "diagnostic.customRules.invalidRules": "自定义规则必须是非空单行文字，且不能包含控制字符",
-  "diagnostic.customRules.profileChanged": "编辑期间已切换生效配置；请返回重新打开编辑器",
   "diagnostic.api.ruleProvidersResponse": "Mihomo 返回了无效的规则集合数据",
   "diagnostic.api.ruleProviderName": "规则集合名称不能为空",
   "diagnostic.api.ruleProviderUnavailable": "规则集合已不存在",

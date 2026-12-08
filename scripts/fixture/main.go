@@ -218,6 +218,20 @@ func profileCommand(ctx context.Context, a *app.App, args []string) error {
 			}
 			return a.SaveProfileDocument(ctx, doc, edited)
 		}
+	case "edit-rules":
+		if len(args) == 2 {
+			draft, err := a.GetProfileCustomization(ctx, args[1])
+			if err != nil {
+				return err
+			}
+			var rules []string
+			if err := json.NewDecoder(io.LimitReader(os.Stdin, profile.MaxDocumentSize+1)).Decode(&rules); err != nil {
+				return err
+			}
+			draft.Edits.Rules.Prepend = rules
+			_, err = a.SaveProfileCustomization(ctx, draft)
+			return err
+		}
 	case "delete":
 		if len(args) >= 2 {
 			target, err := a.ProfileDetails(ctx, args[1])

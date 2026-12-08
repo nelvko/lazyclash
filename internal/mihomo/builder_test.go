@@ -36,7 +36,7 @@ func TestBuildPreservesNativeSelectionCaching(t *testing.T) {
 		{name: "omitted", base: "mode: rule"},
 		{name: "disabled", base: "profile: {store-selected: false}", present: true},
 		{name: "enabled", base: "profile: {store-selected: true}", present: true, enabled: true},
-		{name: "disabled by override", base: "profile: {store-selected: true}", override: "set: {profile: {store-selected: false}}", present: true},
+		{name: "disabled by override", base: "profile: {store-selected: true}", override: "profile: {store-selected: false}", present: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := buildOptions(tc.base)
@@ -62,10 +62,10 @@ func TestGeoDefaultsFillOnlyMissingProfileFields(t *testing.T) {
 			t.Fatalf("unexpected %s source", kind)
 		}
 	}
-	opts.Overrides = []byte("set: {geodata-mode: true, geox-url: {mmdb: https://rules.invalid/override}}")
+	opts.Overrides = []byte("geodata-mode: true\ngeox-url: {mmdb: https://rules.invalid/override}")
 	cfg = builtConfig(t, opts)
 	urls = cfg["geox-url"].(map[string]any)
-	if cfg["geodata-mode"] != true || urls["mmdb"] != "https://rules.invalid/override" || urls["geosite"] != geodata.DefaultURLs()["geosite"] {
+	if cfg["geodata-mode"] != true || urls["mmdb"] != "https://rules.invalid/override" || urls["geosite"] != "https://rules.invalid/private" {
 		t.Fatal("defaults did not follow the profile override")
 	}
 }
@@ -87,20 +87,19 @@ experimental-field: {version: 9}
 `)
 	baseBefore := bytes.Clone(opts.Base)
 	opts.Mode = "global"
-	opts.Overrides = []byte(`set:
-  sniffer: {enable: false}
-  log-level: info
-prepend-rules:
-  - DOMAIN,private.example.invalid,REJECT
-  - DOMAIN,private.example.invalid,REJECT
+	opts.Overrides = []byte(`sniffer: {enable: false}
+log-level: debug
+external-controller: 0.0.0.0:1234
+tun: {stack: system, enable: true}
 `)
+	opts.Edits.Rules.Prepend = []string{"DOMAIN,private.example.invalid,REJECT", "DOMAIN,private.example.invalid,REJECT"}
 	patchBefore := bytes.Clone(opts.Overrides)
 	cfg := builtConfig(t, opts)
 	if cfg["external-controller"] != opts.Controller || cfg["secret"] != opts.Secret || cfg["mixed-port"] != opts.MixedPort || cfg["mode"] != "global" {
 		t.Fatal("application settings did not win over subscription settings")
 	}
-	if !reflect.DeepEqual(cfg["sniffer"], map[string]any{"enable": false}) {
-		t.Fatal("set implicitly deep-merged a mapping instead of replacing it")
+	if !reflect.DeepEqual(cfg["sniffer"], map[string]any{"enable": false, "force-dns-mapping": true}) {
+		t.Fatal("override did not preserve unmentioned nested fields")
 	}
 	if cfg["experimental-field"].(map[string]any)["version"] != 9 {
 		t.Fatal("unknown core configuration was discarded")
@@ -115,39 +114,68 @@ prepend-rules:
 	}
 }
 
-func TestBuildOverridesReplaceListsAndRejectHiddenDeletionOrOwnedFields(t *testing.T) {
-	base := "proxies: [{name: old, type: direct}]\nproxy-groups: [{name: PROXY, type: select, proxies: [old]}]\nrules: [\"MATCH,PROXY\"]"
-	opts := buildOptions(base)
-	opts.Overrides = []byte(`set:
-  proxies: [{name: replacement, type: direct}]
-  proxy-groups: [{name: PROXY, type: select, proxies: [replacement]}]
-  rules: ["MATCH,REJECT"]
+func TestBuildOverrideLayersThenEditsThenInstancePolicy(t *testing.T) {
+	opts := buildOptions(`proxies: [{name: old, type: direct}]
+proxy-groups: [{name: PROXY, type: select, proxies: [old]}]
+rules: ["MATCH,PROXY"]
+dns: {enable: false, default-nameserver: [127.0.0.3]}
 `)
-	cfg := builtConfig(t, opts)
+	opts.GlobalOverride = []byte(`rules: ["MATCH,DIRECT"]
+dns: {enable: true, nameserver: [127.0.0.1], listen: "0.0.0.0:53"}
+mixed-port: 12345
+`)
+	opts.Overrides = []byte(`proxies: [{name: replacement, type: direct}]
+proxy-groups: [{name: PROXY, type: select, proxies: [replacement]}]
+rules: ["MATCH,REJECT"]
+dns: {nameserver: [127.0.0.2]}
+ipv6: false
+`)
+	opts.Edits.Rules.Prepend = []string{"DOMAIN,local.invalid,DIRECT"}
+	raw, report, err := BuildWithReport(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Build(opts)
+	if err != nil || !bytes.Equal(again, raw) {
+		t.Fatal("repeated build did not generate identical YAML", err)
+	}
+	cfg, err := decodeConfig(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dns := cfg["dns"].(map[string]any)
+	if !reflect.DeepEqual(dns, map[string]any{
+		"enable": true, "default-nameserver": []any{"127.0.0.3"},
+		"nameserver": []any{"127.0.0.2"}, "listen": "",
+	}) {
+		t.Fatalf("unexpected DNS merge: %#v", dns)
+	}
 	nodes, _ := configEntries(cfg, "proxies")
 	if len(nodes) != 1 || nodes[0].(map[string]any)["name"] != "replacement" {
-		t.Fatal("set did not replace the entire proxy list")
+		t.Fatal("override did not replace the entire proxy list")
 	}
-	for _, patch := range []string{
-		"set: {mixed-port: 19999}", "set: {secret: private-token}",
-		"set: {tun: {enable: true}}", "set: {listeners: []}",
-		"set: {dns: {listen: '0.0.0.0:53'}}",
-		"set: {profile: not-a-mapping}", "set: {sniffer: null}",
-		"set: {sniffer: {enable: null}}", "set: {rules: [null]}",
-		"set: null", "append-rules: null", "merge: {mode: rule}",
-		"set: {proxy-groups: []}", // Leaves a dangling MATCH target.
-	} {
-		opts := buildOptions(base)
-		opts.Overrides = []byte(patch)
-		if _, err := Build(opts); err == nil {
-			t.Fatalf("unsafe override accepted: %s", patch)
-		}
+	rules, _ := configRules(cfg)
+	if !reflect.DeepEqual(rules, []string{"DOMAIN,local.invalid,DIRECT", "MATCH,REJECT"}) {
+		t.Fatalf("edits did not follow YAML override: %v", rules)
+	}
+	if cfg["mixed-port"] != opts.MixedPort || cfg["ipv6"] != true ||
+		!reflect.DeepEqual(report.Managed, []string{"dns.listen", "ipv6", "mixed-port"}) {
+		t.Fatalf("missing instance precedence or managed-field report: %v", report.Managed)
+	}
+	if report.BaseRules[0].Source != EditSourceOverlay || report.Rules[0].Source != EditSourceCustom {
+		t.Fatal("missing rule provenance")
+	}
+	opts.Overrides = nil
+	opts.Base = []byte("rules: [MATCH]")
+	_, report, err = BuildWithReport(opts)
+	if err != nil || report.BaseRules[0].Source != EditSourceGlobalOverlay {
+		t.Fatal("missing global rule provenance", err)
 	}
 }
 
 func TestBuildAllowsResolverOverridesWithoutOpeningDNSListener(t *testing.T) {
 	opts := buildOptions("rules: [\"MATCH,DIRECT\"]")
-	opts.Overrides = []byte("set: {dns: {enable: true, nameserver: [https://dns.example.invalid/dns-query]}}")
+	opts.Overrides = []byte("dns: {enable: true, nameserver: [https://dns.example.invalid/dns-query]}")
 	cfg := builtConfig(t, opts)
 	dns := cfg["dns"].(map[string]any)
 	if dns["enable"] != true || dns["listen"] != "" || len(dns["nameserver"].([]any)) != 1 {
@@ -178,26 +206,8 @@ func TestBuildDetectsReferencesAfterAllInputsAreAssembled(t *testing.T) {
 	}
 	// Patches may repair references before the final namespace is validated.
 	opts := buildOptions("proxy-groups: [{name: PROXY, type: select, proxies: [new]}]\nrules: [\"MATCH,PROXY\"]")
-	opts.Overrides = []byte("set: {proxies: [{name: new, type: direct}]}")
+	opts.Overrides = []byte("proxies: [{name: new, type: direct}]")
 	builtConfig(t, opts)
-}
-
-func TestBuildRulesRemainOrderedAndAppendCannotHideAfterMatch(t *testing.T) {
-	opts := buildOptions("rules: [\"DOMAIN,existing.invalid,DIRECT\"]")
-	opts.Overrides = []byte("prepend-rules: [\"DOMAIN,first.invalid,REJECT\"]\nappend-rules: [\"MATCH,DIRECT\"]")
-	cfg := builtConfig(t, opts)
-	rules, _ := configRules(cfg)
-	if !reflect.DeepEqual(rules, []string{"DOMAIN,first.invalid,REJECT", "DOMAIN,existing.invalid,DIRECT", "MATCH,DIRECT"}) {
-		t.Fatal("ordered rule operations changed matching precedence")
-	}
-	opts.Base = []byte("rules: [\"MATCH,DIRECT\"]")
-	opts.Overrides = []byte("append-rules: [\"DOMAIN,unreachable.invalid,REJECT\"]")
-	if _, err := Build(opts); err == nil || !strings.Contains(err.Error(), "MATCH") {
-		t.Fatal("silently appended an unreachable rule", err)
-	}
-	// A blanket CSV parser must not mistake a nested logical expression for an
-	// outbound name. Native -t remains responsible for the expression's semantics.
-	builtConfig(t, buildOptions("rules: [\"AND,((DOMAIN,a.invalid),(NETWORK,TCP)),DIRECT\", \"MATCH,DIRECT\"]"))
 }
 
 func TestBuildProviderReferencesAndExplicitGlobalGroup(t *testing.T) {
@@ -260,35 +270,18 @@ func TestBuildPreservesMihomoRegexAndPassRuleSyntax(t *testing.T) {
 	}
 }
 
-func TestBuildAppendChecksOnlyCertainTerminalMatches(t *testing.T) {
-	for _, rule := range []string{"MATCH,DIRECT", "match,REJECT", "MATCH,REJECT-DROP"} {
-		opts := buildOptions("rules: ['" + rule + "']")
-		opts.Overrides = []byte("append-rules: ['DOMAIN,new.invalid,DIRECT']")
-		if _, err := Build(opts); err == nil || !strings.Contains(err.Error(), "append-rules") {
-			t.Fatal("appended after a known terminal builtin", err)
-		}
-	}
-	for _, base := range []string{
-		"rules: ['MATCH,PASS']",
-		"proxy-groups: [{name: maybe, type: select, proxies: [PASS,DIRECT]}]\nrules: ['MATCH,maybe']",
-	} {
-		opts := buildOptions(base)
-		opts.Overrides = []byte("append-rules: ['MATCH,DIRECT']")
-		builtConfig(t, opts)
-	}
-}
-
 func TestSourceNullContainersRemainEquivalentToOmittedFields(t *testing.T) {
 	base := "proxies: null\nproxy-groups: null\nrules: null\nproxy-providers: null\nrule-providers: null\n"
 	if err := ValidateSource([]byte(base)); err != nil {
 		t.Fatal("valid native empty source containers were rejected", err)
 	}
 	builtConfig(t, buildOptions(base))
-	for _, patch := range []string{"set: {proxies: null}", "set: {rule-providers: null}", "prepend-rules: null", "append-rules: null"} {
-		opts := buildOptions(base)
-		opts.Overrides = []byte(patch)
-		if _, err := Build(opts); err == nil {
-			t.Fatal("null was accepted as an implicit override deletion")
+	opts := buildOptions("proxies: []\nrules: ['MATCH,DIRECT']\ndns: {enable: false}")
+	opts.Overrides = []byte(base + "dns: null")
+	cfg := builtConfig(t, opts)
+	for _, key := range []string{"proxies", "proxy-groups", "proxy-providers", "rule-providers", "rules", "dns"} {
+		if value, exists := cfg[key]; !exists || value != nil {
+			t.Fatalf("%s was deleted or replaced: %v", key, value)
 		}
 	}
 }

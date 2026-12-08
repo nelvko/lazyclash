@@ -156,7 +156,7 @@ func TestDefaultRoutesDirectlyInRuleModeWithoutProxies(t *testing.T) {
 }
 
 func TestEffectiveRejectsInvalidInputWithoutEchoingSecrets(t *testing.T) {
-	for _, raw := range []string{"", "# comment", "[]", "private-token: [", "a: 1\na: 2", "a: 1\n---\nb: 2", "null", "dns: private-token", "dns: [private-token]", "dns: null"} {
+	for _, raw := range []string{"", "# comment", "[]", "private-token: [", "a: 1\na: 2", "a: 1\n---\nb: 2", "null", "dns: private-token", "dns: [private-token]"} {
 		_, err := Effective([]byte(raw), "127.0.0.1:19090", "managed-secret", 17890)
 		if err == nil {
 			t.Fatalf("accepted %q", raw)

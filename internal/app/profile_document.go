@@ -34,9 +34,13 @@ type ProfileDocument struct {
 	reviewed  string
 }
 
-func documentToken(id string, kind ProfileDocumentKind, entry profile.Record) string {
-	fields := []string{id, string(kind), entry.Spec.Revision, entry.Spec.Overrides, entry.Address}
-	raw, _ := json.Marshal(fields)
+func documentToken(lib profile.Library, id string, kind ProfileDocumentKind) string {
+	entry := lib.Profiles[id]
+	scope := entry.Spec.Customization
+	if id == "default" {
+		scope = lib.Default
+	}
+	raw, _ := json.Marshal([]any{id, kind, entry.Spec.Revision, entry.Address, scope, lib.Global})
 	return digest(raw)
 }
 
@@ -79,10 +83,10 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 			return err
 		}
 		entry, ok := lib.Profiles[id]
-		if !ok {
+		if !ok && (kind != ProfileOverrides || (id != "" && id != "default")) {
 			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
 		}
-		doc = ProfileDocument{ID: id, Kind: kind, reviewed: documentToken(id, kind, entry)}
+		doc = ProfileDocument{ID: id, Kind: kind, reviewed: documentToken(lib, id, kind)}
 		switch kind {
 		case ProfileConfiguration:
 			doc.Remote = profile.IsRemoteSource(entry.Address)
@@ -96,7 +100,7 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 				doc.Bytes, err = a.library().Read(entry.Spec.Revision)
 			}
 		case ProfileOverrides:
-			doc.Bytes = []byte(entry.Spec.Overrides)
+			doc.Bytes = []byte(profileOverride(lib, id).Overrides)
 		default:
 			return invalidDocumentKind()
 		}
@@ -125,10 +129,10 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 			return err
 		}
 		entry, ok := lib.Profiles[doc.ID]
-		if !ok {
+		if !ok && (doc.Kind != ProfileOverrides || (doc.ID != "" && doc.ID != "default")) {
 			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
 		}
-		if doc.reviewed == "" || doc.reviewed != documentToken(doc.ID, doc.Kind, entry) {
+		if doc.reviewed == "" || doc.reviewed != documentToken(lib, doc.ID, doc.Kind) {
 			return documentConflict()
 		}
 		previous := entry
@@ -164,14 +168,88 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 			if len(edited) > profile.MaxDocumentSize {
 				return diagnostic.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB")
 			}
-			if err := mihomo.CheckNewOverrideAccess(edited); err != nil {
+			if len(bytes.TrimSpace(edited)) == 0 {
+				edited = nil
+			}
+			if err := checkOverrideDocument(doc.ID, edited); err != nil {
 				return err
 			}
-			entry.Spec.Overrides = string(edited)
+			override := profileOverride(lib, doc.ID)
+			override.Overrides = string(edited)
+			if len(edited) == 0 {
+				override.OverridesDisabled = false
+			}
+			return a.saveOverride(ctx, lib, old, doc.ID, override)
 		default:
 			return invalidDocumentKind()
 		}
 		lib.Profiles[doc.ID] = entry
 		return a.saveProfileEdit(ctx, lib, old, doc.ID, previous)
 	})
+}
+
+func checkOverrideDocument(id string, raw []byte) error {
+	if err := mihomo.CheckOverride(raw); err != nil {
+		if id == "" {
+			return diagnostic.New("diagnostic.config.globalOverrideLayer", "global YAML override: %w", err)
+		}
+		return diagnostic.New("diagnostic.config.profileOverrideLayer", "profile YAML override: %w", err)
+	}
+	return nil
+}
+
+func profileOverride(lib profile.Library, id string) profile.Override {
+	switch id {
+	case "":
+		return lib.Global
+	case "default":
+		return lib.Default.Override
+	default:
+		return lib.Profiles[id].Spec.Override
+	}
+}
+
+func (a *App) SetProfileOverrideEnabled(ctx context.Context, id string, enabled bool) error {
+	return a.locked(ctx, func() error {
+		lib, old, err := a.library().Load()
+		if err != nil {
+			return err
+		}
+		if _, ok := lib.Profiles[id]; !ok && id != "" && id != "default" {
+			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+		}
+		override := profileOverride(lib, id)
+		if override.Overrides == "" || enabled == !override.OverridesDisabled {
+			return nil
+		}
+		if enabled {
+			if err := checkOverrideDocument(id, []byte(override.Overrides)); err != nil {
+				return err
+			}
+		}
+		override.OverridesDisabled = !enabled
+		return a.saveOverride(ctx, lib, old, id, override)
+	})
+}
+
+func (a *App) saveOverride(ctx context.Context, lib profile.Library, old []byte, id string, override profile.Override) error {
+	if profileOverride(lib, id) == override {
+		return nil
+	}
+	previous := editState(lib, id)
+	switch id {
+	case "":
+		lib.Global = override
+	case "default":
+		lib.Default.Override = override
+	default:
+		entry := lib.Profiles[id]
+		entry.Spec.Override = override
+		lib.Profiles[id] = entry
+	}
+	m, target, err := a.buildTarget()
+	if err != nil {
+		return err
+	}
+	return a.commitCustomization(ctx, lib, old, id, previous, m, target)
 }

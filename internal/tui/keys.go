@@ -300,6 +300,8 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 	switch m.form {
 	case "runtime-config":
 		return m.runtimeConfigKey(k)
+	case customizationForm:
+		return m.customizationKey(k)
 	case "website-list":
 		return m.websiteListKey(k.String())
 	case "website-editor":

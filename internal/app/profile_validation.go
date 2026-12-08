@@ -30,13 +30,13 @@ func (a *App) ValidateSavedProfile(ctx context.Context, id string) error {
 }
 
 func (a *App) checkSavedProfile(ctx context.Context, lib profile.Library, old []byte, id string, m manifest) error {
-	_, _, err := a.buildProfile(ctx, lib, id, m, true)
-	return a.recordProfileValidation(ctx, lib, old, id, err)
+	built, err := a.buildProfile(ctx, lib, id, m, true)
+	return a.recordProfileValidation(ctx, lib, old, id, built.notices, err)
 }
 
 // Called under the management lock, only for the exact snapshot that was
 // checked. A subsequent deployment error is separate from this result.
-func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, old []byte, id string, checkErr error) error {
+func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, old []byte, id string, notices int, checkErr error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -53,10 +53,13 @@ func (a *App) recordProfileValidation(ctx context.Context, lib profile.Library, 
 	}
 	entry := lib.Profiles[id]
 	failure := validationFailure(checkErr)
-	if entry.Validated == (checkErr == nil) && entry.ValidationFailure == failure {
+	stamp := lib.Global.ValidationStamp()
+	if entry.Validated == (checkErr == nil) && entry.ValidationFailure == failure && entry.ValidatedGlobal == stamp && entry.EditNotices == notices {
 		return checkErr
 	}
 	entry.Validated, entry.ValidationFailure = checkErr == nil, failure
+	entry.ValidatedGlobal = stamp
+	entry.EditNotices = notices
 	lib.Profiles[id] = entry
 	if err := a.library().Save(lib, old); err != nil {
 		return errors.Join(checkErr, err)
@@ -81,12 +84,15 @@ causes:
 			switch v := arg.(type) {
 			case string:
 				switch v {
-				case "rules", "proxies", "proxy-groups", "proxy-providers", "rule-providers", "prepend-rules", "append-rules":
+				case "rules", "proxies", "proxy-groups", "proxy-providers", "rule-providers":
 					failure.Field = v
 				default:
 					continue causes
 				}
 			case int:
+				if failure.Entry != 0 {
+					continue causes
+				}
 				failure.Entry = v
 			default:
 				continue causes

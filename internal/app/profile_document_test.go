@@ -109,7 +109,7 @@ func TestDocumentSaveRestoresRuntimeAndLibraryAndRetriesOriginalEdit(t *testing.
 		}
 		return resp, nil
 	})}
-	raw := []byte("prepend-rules: ['DOMAIN,second.invalid,REJECT']")
+	raw := []byte("rules: ['DOMAIN,second.invalid,REJECT', 'MATCH,DIRECT']")
 	if err := a.SaveProfileDocument(t.Context(), doc, raw); err == nil {
 		t.Fatal("rejected reload reported success")
 	}
@@ -120,7 +120,7 @@ func TestDocumentSaveRestoresRuntimeAndLibraryAndRetriesOriginalEdit(t *testing.
 	if err := a.SaveProfileDocument(t.Context(), doc, raw); err != nil || puts != 3 {
 		t.Fatal("failed edit could not retry unchanged editor session", err)
 	}
-	if err := a.SaveProfileDocument(t.Context(), doc, []byte("set: {log-level: warning}")); err == nil {
+	if err := a.SaveProfileDocument(t.Context(), doc, []byte("log-level: warning")); err == nil {
 		t.Fatal("stale editor overwrote later revision")
 	}
 	assertMissing(t, filepath.Join(a.Home, "profile-edit-pending.json"))
@@ -225,13 +225,18 @@ func TestInterruptedProfileEditsReconcileIndexToConfirmedGeneration(t *testing.T
 			lib, old, _ := a.library().Load()
 			prev := lib.Profiles["work"]
 			next := prev
-			next.Spec.Overrides = "set: {log-level: debug}"
+			next.Spec.Overrides = "log-level: debug"
 			lib.Profiles["work"] = next
-			cfg, record, err := a.buildProfile(t.Context(), lib, "work", m, false)
+			built, err := a.buildProfile(t.Context(), lib, "work", m, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			p := profileEditJournal{m.ID, "work", m.Build.fingerprint(), record.fingerprint(), recordHash(next), prev}
+			cfg, record := built.config, built.recipe
+			p := profileEditJournal{
+				Installation: m.ID, Applied: "work", Scope: "work",
+				OldBuild: m.Build.fingerprint(), NewBuild: record.fingerprint(),
+				Previous: profileEditState{Record: prev}, NewState: editState(lib, "work").fingerprint(),
+			}
 			raw, _ := json.Marshal(p)
 			file := filepath.Join(a.Home, "profile-edit-pending.json")
 			write(t, file, raw)
@@ -308,7 +313,7 @@ func TestDocumentBindsSavedRecipeAndChecksSelectionAtSave(t *testing.T) {
 	}
 	reloads := observeActiveRefresh(t, a, svc, nil)
 	before, target, _ := a.load()
-	raw := []byte("set: {log-level: debug}")
+	raw := []byte("log-level: debug")
 	if err := a.SaveProfileDocument(t.Context(), doc, raw); err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +324,7 @@ func TestDocumentBindsSavedRecipeAndChecksSelectionAtSave(t *testing.T) {
 	if err != nil || !bytes.Equal(got.Bytes, raw) {
 		t.Fatal("noncurrent item not saved", err)
 	}
-	if err := a.SaveProfileDocument(t.Context(), doc, []byte("set: {log-level: error}")); err == nil {
+	if err := a.SaveProfileDocument(t.Context(), doc, []byte("log-level: error")); err == nil {
 		t.Fatal("stale document replaced saved overrides")
 	}
 }
@@ -354,7 +359,7 @@ func TestProfileEditRejectsUnreadableUndoRecordBeforePublishing(t *testing.T) {
 	}
 	next := previous
 	next.Address = "https://example.invalid/new"
-	next.Spec.Overrides = "set: {log-level: debug}"
+	next.Spec.Overrides = "log-level: debug"
 	lib.Profiles["work"] = next
 	_, before, err := a.load()
 	if err != nil {

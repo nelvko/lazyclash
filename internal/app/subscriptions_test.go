@@ -71,8 +71,7 @@ func TestRememberedSubscriptionRefreshLoadsNewSourceWithAppliedOverrides(t *test
 	if err := addTestSubscription(t.Context(), a, "remote", source); err != nil {
 		t.Fatal(err)
 	}
-	custom := []byte("prepend-rules: ['DOMAIN,custom.example,REJECT']\n")
-	if err := editProfileOverrides(t, a, "remote", custom); err != nil {
+	if err := saveTestPrependRules(t, a, "remote", "DOMAIN,custom.example,REJECT"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Apply(t.Context(), "remote"); err != nil {
@@ -96,7 +95,7 @@ func TestRememberedSubscriptionRefreshLoadsNewSourceWithAppliedOverrides(t *test
 	if err != nil || string(raw) != content || metadata.Address != source || metadata.Spec.Revision != digest(raw) {
 		t.Fatal("snapshot metadata mismatch", err)
 	}
-	if lib.Profiles["remote"].Spec.Overrides != string(custom) {
+	if lib.Profiles["remote"].Spec.Edits == "" || lib.Profiles["remote"].Spec.Edits != previous.Profiles["remote"].Spec.Edits {
 		t.Fatal("refresh overwrote user rules")
 	}
 	old, err := a.library().Read(previous.Profiles["remote"].Spec.Revision)
@@ -148,7 +147,7 @@ func TestRefreshFailureNeverCommitsCandidateIndexOrControlsService(t *testing.T)
 			case "cancel-validation":
 				a.Validate = func(context.Context, string, string, string) error { cancel(); return context.Canceled }
 			case "override-reference":
-				if err := editProfileOverrides(t, a, "saved", []byte("prepend-rules: ['DOMAIN,custom.example,ROUTE']")); err != nil {
+				if err := editProfileOverrides(t, a, "saved", []byte("rules: ['DOMAIN,custom.example,ROUTE', 'MATCH,DIRECT']")); err != nil {
 					t.Fatal(err)
 				}
 				before = read(t, index)
@@ -350,7 +349,7 @@ func TestProfileRefreshValidatesItsOverridesWithoutChangingOtherProfiles(t *test
 			t.Fatal(err)
 		}
 	}
-	if err := editProfileOverrides(t, a, "custom", []byte("prepend-rules: ['DOMAIN,custom.example,NODE']")); err != nil {
+	if err := editProfileOverrides(t, a, "custom", []byte("rules: ['DOMAIN,custom.example,NODE', 'MATCH,DIRECT']")); err != nil {
 		t.Fatal(err)
 	}
 	index := filepath.Join(a.Home, "configuration", "library.json")
@@ -420,7 +419,7 @@ func TestSelectedRefreshRejectsLossOfTargetUsedBySavedOverrides(t *testing.T) {
 	if err := a.Apply(t.Context(), "active"); err != nil {
 		t.Fatal(err)
 	}
-	if err := editProfileOverrides(t, a, "active", []byte("prepend-rules: ['DOMAIN,office.invalid,ROUTE']")); err != nil {
+	if err := saveTestPrependRules(t, a, "active", "DOMAIN,office.invalid,ROUTE"); err != nil {
 		t.Fatal(err)
 	}
 	reloads := observeActiveRefresh(t, a, svc, nil)
@@ -429,12 +428,12 @@ func TestSelectedRefreshRejectsLossOfTargetUsedBySavedOverrides(t *testing.T) {
 	if err := a.Refresh(t.Context(), "active"); err == nil {
 		t.Fatal("refresh removed an override target")
 	}
-	draft, err := a.GetCustomRules(t.Context(), "active")
+	draft, err := a.GetProfileCustomization(t.Context(), "active")
 	if err != nil || draft.Pending || !draft.Validated || *reloads != 0 {
 		t.Fatal("failed refresh disturbed current overrides", err)
 	}
-	draft.Rules = []string{"DOMAIN,office.invalid,DIRECT"}
-	if _, err := a.SaveCustomRules(t.Context(), draft); err != nil {
+	draft.Edits.Rules.Prepend = []string{"DOMAIN,office.invalid,DIRECT"}
+	if _, err := a.SaveProfileCustomization(t.Context(), draft); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Refresh(t.Context(), "active"); err != nil {
@@ -456,8 +455,7 @@ func TestRetrySelectedRefreshUsesSavedSourceAndPinnedOverrides(t *testing.T) {
 	if err := a.Apply(t.Context(), "active"); err != nil {
 		t.Fatal(err)
 	}
-	const draft = "prepend-rules: ['DOMAIN,manual.invalid,DIRECT']"
-	if err := editProfileOverrides(t, a, "active", []byte(draft)); err != nil {
+	if err := saveTestPrependRules(t, a, "active", "DOMAIN,manual.invalid,DIRECT"); err != nil {
 		t.Fatal(err)
 	}
 	old, generation, err := a.load()
@@ -485,7 +483,7 @@ func TestRetrySelectedRefreshUsesSavedSourceAndPinnedOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, target, err = a.load()
-	if err != nil || target == generation || m.Build.Recipe.Revision != digest(raw) || m.Build.Recipe.Overrides != draft || *reloads != 1 || len(svc.actions) != 0 {
+	if err != nil || target == generation || m.Build.Recipe.Revision != digest(raw) || m.Build.Recipe.Edits != old.Build.Recipe.Edits || *reloads != 1 || len(svc.actions) != 0 {
 		t.Fatal("retry did not apply only the pending source", err, *reloads)
 	}
 	info, err := a.ProfileDetails(t.Context(), "active")

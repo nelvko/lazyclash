@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"os"
 	"path/filepath"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -15,8 +13,10 @@ import (
 // buildRecord pins a profile's content and overrides for one generation.
 // Later downloads, renames and address edits cannot change its restart inputs.
 type buildRecord struct {
-	Profile string        `json:"profile"`
-	Recipe  *profile.Spec `json:"recipe,omitempty"`
+	Profile        string                `json:"profile"`
+	Recipe         *profile.Spec         `json:"recipe,omitempty"`
+	GlobalOverride string                `json:"global_override,omitempty"`
+	Default        profile.Customization `json:"default,omitzero"`
 }
 
 func (r buildRecord) fingerprint() string { raw, _ := json.Marshal(r); return digest(raw) }
@@ -32,15 +32,16 @@ func (a *App) buildContext() (manifest, bool, error) {
 
 func (a *App) buildTarget() (manifest, string, error) {
 	m, target, err := a.load()
-	if errors.Is(err, os.ErrNotExist) {
+	if a.installationAbsent(err) {
 		return manifest{Secret: "structure-validation-only", Port: 7897, accessRules: mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}}, "", nil
 	}
 	return m, target, err
 }
 
 func recipeRecord(lib profile.Library, name string) (buildRecord, error) {
-	record := buildRecord{Profile: name}
+	record := buildRecord{Profile: name, GlobalOverride: lib.Global.Effective()}
 	if name == "default" {
+		record.Default = effectiveCustomization(lib.Default)
 		return record, nil
 	}
 	entry, ok := lib.Profiles[name]
@@ -51,20 +52,36 @@ func recipeRecord(lib profile.Library, name string) (buildRecord, error) {
 	if p.Core != "mihomo" {
 		return record, diagnostic.New("diagnostic.profile.unsupportedCore", "this profile requires an unsupported core")
 	}
+	p.Customization = effectiveCustomization(p.Customization)
 	record.Recipe = &p
 	return record, nil
 }
 
-func (a *App) buildProfile(ctx context.Context, lib profile.Library, name string, m manifest, engine bool) ([]byte, buildRecord, error) {
+func effectiveCustomization(c profile.Customization) profile.Customization {
+	c.Override = profile.Override{Overrides: c.Effective()}
+	return c
+}
+
+type profileBuild struct {
+	config  []byte
+	recipe  buildRecord
+	notices int
+}
+
+func (a *App) buildProfile(ctx context.Context, lib profile.Library, name string, m manifest, engine bool) (profileBuild, error) {
 	record, err := recipeRecord(lib, name)
 	if err != nil {
-		return nil, record, err
+		return profileBuild{}, err
 	}
-	cfg, err := a.buildRecipe(record, m)
+	return a.buildProfileRecipe(ctx, record, m, engine)
+}
+
+func (a *App) buildProfileRecipe(ctx context.Context, record buildRecord, m manifest, engine bool) (profileBuild, error) {
+	cfg, _, view, err := a.buildRecipeView(record, m, true)
 	if err == nil && engine {
-		err = a.validateRecipe(ctx, name, m, cfg)
+		err = a.validateRecipe(ctx, record.Profile, m, cfg)
 	}
-	return cfg, record, err
+	return profileBuild{config: cfg, recipe: record, notices: len(view.Notices) + len(view.Managed)}, err
 }
 
 // Use the generation's immutable inputs. Library edits and downloads may be
@@ -72,33 +89,53 @@ func (a *App) buildProfile(ctx context.Context, lib profile.Library, name string
 func (a *App) buildAppliedRecipe(m manifest) ([]byte, error) {
 	if m.Build == nil || m.Build.Profile != m.Applied ||
 		(m.Applied != "default" && (m.Build.Recipe == nil || m.Build.Recipe.Core != "mihomo")) {
-		return nil, diagnostic.New("diagnostic.profile.pinnedRecipeMissing", "could not identify the applied profile recipe")
+		return nil, missingPinnedRecipe()
 	}
 	return a.buildRecipe(*m.Build, m)
 }
 
 func (a *App) buildRecipe(record buildRecord, m manifest) ([]byte, error) {
+	cfg, _, _, err := a.buildRecipeView(record, m, false)
+	return cfg, err
+}
+
+func (a *App) buildRecipeView(record buildRecord, m manifest, preview bool) ([]byte, []byte, mihomo.ConfigEditView, error) {
+	var view mihomo.ConfigEditView
 	opts := mihomo.BuildOptions{
 		Controller: m.Controller, Secret: m.Secret, MixedPort: m.Port, Listeners: m.Listeners,
-		ProxyUsers:  m.proxyUsers,
-		AccessRules: &m.accessRules,
-		General:     m.CoreSettings, Mode: m.Mode, TUN: m.TUN, ServiceName: a.Name,
+		ProxyUsers: m.proxyUsers, AccessRules: &m.accessRules, General: m.CoreSettings,
+		Mode: m.Mode, TUN: m.TUN, ServiceName: a.Name, GlobalOverride: []byte(record.GlobalOverride),
 	}
+	customization := record.Default
 	if record.Profile == "default" {
 		opts.Base = []byte(mihomo.DefaultProfile)
 	} else {
+		if record.Recipe == nil {
+			return nil, nil, view, missingPinnedRecipe()
+		}
 		base, err := a.library().Read(record.Recipe.Revision)
 		if err != nil {
-			return nil, err
+			return nil, nil, view, err
 		}
 		opts.Base = base
-		opts.Overrides = []byte(record.Recipe.Overrides)
+		customization = record.Recipe.Customization
 	}
-	cfg, err := mihomo.Build(opts)
+	opts.Overrides = []byte(customization.Effective())
+	var err error
+	opts.Edits, err = mihomo.DecodeConfigEdits([]byte(customization.Edits))
 	if err != nil {
-		return nil, diagnostic.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
+		return nil, opts.Base, view, diagnostic.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
 	}
-	return cfg, nil
+	var cfg []byte
+	if preview {
+		cfg, view, err = mihomo.BuildWithReport(opts)
+	} else {
+		cfg, err = mihomo.Build(opts)
+	}
+	if err != nil {
+		err = diagnostic.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
+	}
+	return cfg, opts.Base, view, err
 }
 
 func (a *App) validateRecipe(ctx context.Context, name string, m manifest, cfg []byte) error {

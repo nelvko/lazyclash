@@ -69,6 +69,9 @@ func (m *Model) closeRuntimeConfig() {
 		m.abortLookup()
 	}
 	m.profileDialogs.runtimeConfig = runtimeConfigViewer{}
+	if m.customizationBackFromPreview() {
+		return
+	}
 	m.form, m.focus = "", "profiles.runtime"
 }
 
@@ -122,7 +125,11 @@ func (m *Model) renderRuntimeConfig(base string) (string, []layout.Region) {
 	v := &m.profileDialogs.runtimeConfig
 	v.setSize(inner, h-5)
 	surface := m.newModalSurface(w, h)
-	surface.Put(components.DialogPadding, 1, layout.Crop(m.tr("profiles.runtime_title"), inner))
+	title := m.tr("profiles.runtime_title")
+	if previewTitle := m.profileDialogs.customization.viewerTitle; previewTitle != "" {
+		title = previewTitle
+	}
+	surface.Put(components.DialogPadding, 1, layout.Crop(title, inner))
 	var hits []layout.Region
 	focusID := runtimeCloseID
 	if v.lines != nil {

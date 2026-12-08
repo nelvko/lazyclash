@@ -83,6 +83,8 @@ func Warning(info app.ProfileInfo, snapshot *app.Snapshot, locale i18n.Localizer
 		return locale.T("profiles.refresh_failed")
 	case info.ValidationFailure.Code != "":
 		return locale.T("profiles.validation_failed")
+	case info.EditNotices > 0:
+		return locale.T("customization.card_notices", info.EditNotices)
 	case !info.Validated:
 		return locale.T("profiles.validation_pending")
 	default:

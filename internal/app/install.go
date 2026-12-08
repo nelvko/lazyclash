@@ -181,13 +181,24 @@ func (a *App) stageFreshInstallation(ctx context.Context, m manifest, stagedBin 
 	if err != nil {
 		return stagedInstallation{}, err
 	}
-	m.Build = &buildRecord{Profile: "default"}
-	m.Mode = mihomo.DefaultMode
-	m.CoreSettings = mihomo.DefaultGeneralSettings()
-	cfg, err := mihomo.Default(m.Controller, m.Secret, m.Port)
+	lib, _, err := a.library().Load()
 	if err != nil {
 		return stagedInstallation{}, err
 	}
+	recipe, err := recipeRecord(lib, "default")
+	if err != nil {
+		return stagedInstallation{}, err
+	}
+	m.Build = &recipe
+	m.accessRules = mihomo.AccessRules{LANAllowedIPs: mihomo.DefaultLANAllowedIPs}
+	m.Mode = mihomo.DefaultMode
+	m.CoreSettings = mihomo.DefaultGeneralSettings()
+	built, err := a.buildProfileRecipe(ctx, recipe, m, false)
+	if err != nil {
+		return stagedInstallation{}, err
+	}
+	cfg := built.config
+	m.EditNotices = built.notices
 	m.GeoSources, err = mihomo.GeoSources(cfg)
 	if err != nil {
 		return stagedInstallation{}, err

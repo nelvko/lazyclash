@@ -66,6 +66,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.err != nil && m.ports.open {
 			m.ports.err = layout.Clean(m.localizeError(v.err))
 		}
+	case customizationResult:
+		cmd = m.acceptCustomization(v)
 	case profileEditorOpenedMsg:
 		cmd = m.acceptProfileEditor(v)
 	case runtimeConfigLoadedMsg:
@@ -174,10 +176,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.resize(v)
 	case resultMsg:
+		customDocumentSaved := m.form == "profile-document" && m.profileDialogs.customization.returnFromDoc && v.actionSucceeded && v.id == m.id
 		var done bool
 		cmd, done = m.acceptActionResult(v)
 		if done {
 			return m, cmd
+		}
+		if customDocumentSaved {
+			cmd = tea.Batch(cmd, m.reloadCustomization())
 		}
 	case wizardMsg:
 		if !m.finishJob(v.id) {

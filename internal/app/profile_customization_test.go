@@ -17,6 +17,17 @@ import (
 
 const customRulesSource = "proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT, REJECT]}]\nrules: ['MATCH,ROUTE']\n"
 
+func saveTestPrependRules(t *testing.T, a *App, id string, rules ...string) error {
+	t.Helper()
+	draft, err := a.GetProfileCustomization(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.Edits.Rules.Prepend = rules
+	_, err = a.SaveProfileCustomization(t.Context(), draft)
+	return err
+}
+
 func customRulesApp(t *testing.T, installed bool) (*App, *fakeService, string) {
 	t.Helper()
 	var a *App
@@ -50,12 +61,12 @@ func TestCustomRulesSaveLoadsOrderedRulesOnceWithoutRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloads := observeActiveRefresh(t, a, svc, nil)
-	draft, err := a.GetCustomRules(t.Context(), "")
+	draft, err := a.GetProfileCustomization(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.Rules = []string{"DOMAIN,z.invalid,ROUTE", "DOMAIN,a.invalid,DIRECT", "DOMAIN,z.invalid,ROUTE"}
-	saved, err := a.SaveCustomRules(t.Context(), draft)
+	draft.Edits.Rules.Prepend = []string{"DOMAIN,z.invalid,ROUTE", "DOMAIN,a.invalid,DIRECT", "DOMAIN,z.invalid,ROUTE"}
+	saved, err := a.SaveProfileCustomization(t.Context(), draft)
 	if err != nil || saved.Pending || !saved.Validated || !saved.Applied || saved.Token == draft.Token || *reloads != 1 || len(svc.actions) > 0 {
 		t.Fatal("saving selected rules did not hot load", err)
 	}
@@ -63,23 +74,23 @@ func TestCustomRulesSaveLoadsOrderedRulesOnceWithoutRestart(t *testing.T) {
 	if got := generatedDocument(t, a)["rules"]; !reflect.DeepEqual(got, expected) {
 		t.Fatal("saved rule order lost", got)
 	}
-	if _, err := a.SaveCustomRules(t.Context(), saved); err != nil || *reloads != 1 {
+	if _, err := a.SaveProfileCustomization(t.Context(), saved); err != nil || *reloads != 1 {
 		t.Fatal("repeated save reloaded", err)
 	}
 }
 
 func TestCustomRulesPreserveOtherOverridesAndRefreshWithoutLosingEdits(t *testing.T) {
 	a, _, path := customRulesApp(t, true)
-	raw := []byte("set: {log-level: info, native-extension: {nested: [{name: kept, values: [1, true, text]}]}}\nappend-rules: ['DOMAIN,tail.invalid,REJECT']\n")
+	raw := []byte("log-level: info\nnative-extension: {nested: [{name: kept, values: [1, true, text]}]}\n")
 	if err := editProfileOverrides(t, a, "saved", raw); err != nil {
 		t.Fatal(err)
 	}
-	draft, err := a.GetCustomRules(t.Context(), "saved")
+	draft, err := a.GetProfileCustomization(t.Context(), "saved")
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.Rules = []string{"DOMAIN,custom.invalid,ROUTE"}
-	draft, err = a.SaveCustomRules(t.Context(), draft)
+	draft.Edits.Rules.Prepend = []string{"DOMAIN,custom.invalid,ROUTE"}
+	draft, err = a.SaveProfileCustomization(t.Context(), draft)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +105,6 @@ func TestCustomRulesPreserveOtherOverridesAndRefreshWithoutLosingEdits(t *testin
 	if err := yaml.Unmarshal([]byte(lib.Profiles["saved"].Spec.Overrides), &after); err != nil {
 		t.Fatal(err)
 	}
-	delete(after, "prepend-rules")
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("custom editor changed another override")
 	}
@@ -102,20 +112,20 @@ func TestCustomRulesPreserveOtherOverridesAndRefreshWithoutLosingEdits(t *testin
 	if err := a.Refresh(t.Context(), "saved"); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := a.GetCustomRules(t.Context(), "saved")
-	if err != nil || !reflect.DeepEqual(fresh.Rules, draft.Rules) || fresh.Token == draft.Token {
+	fresh, err := a.GetProfileCustomization(t.Context(), "saved")
+	if err != nil || !reflect.DeepEqual(fresh.Edits.Rules.Prepend, draft.Edits.Rules.Prepend) || fresh.Token == draft.Token {
 		t.Fatal("refresh lost custom rules or did not invalidate the old editor token", err)
 	}
 	index := filepath.Join(a.Home, "configuration", "library.json")
 	saved := read(t, index)
-	_, err = a.SaveCustomRules(t.Context(), draft)
-	customRulesDiagnostic(t, err, "diagnostic.customRules.conflict")
+	_, err = a.SaveProfileCustomization(t.Context(), draft)
+	customRulesDiagnostic(t, err, "diagnostic.profile.customizationConflict")
 	if !bytes.Equal(saved, read(t, index)) {
 		t.Fatal("stale editor replaced refreshed subscription data")
 	}
-	// Clearing changes only the custom prepend field.
-	fresh.Rules = nil
-	if _, err := a.SaveCustomRules(t.Context(), fresh); err != nil {
+	// Clearing the structured entries preserves the YAML document.
+	fresh.Edits.Rules.Prepend = nil
+	if _, err := a.SaveProfileCustomization(t.Context(), fresh); err != nil {
 		t.Fatal(err)
 	}
 	lib, _, err = a.library().Load()
@@ -132,15 +142,15 @@ func TestCustomRulesRejectConflictingProfileEditsAndDeletedProfiles(t *testing.T
 	for _, mutation := range []string{"overrides", "profile-id", "empty-token", "forged-token", "deleted"} {
 		t.Run(mutation, func(t *testing.T) {
 			a, _, _ := customRulesApp(t, true)
-			draft, err := a.GetCustomRules(t.Context(), "saved")
+			draft, err := a.GetProfileCustomization(t.Context(), "saved")
 			if err != nil {
 				t.Fatal(err)
 			}
-			draft.Rules = []string{"DOMAIN,custom.invalid,DIRECT"}
-			code := "diagnostic.customRules.conflict"
+			draft.Edits.Rules.Prepend = []string{"DOMAIN,custom.invalid,DIRECT"}
+			code := "diagnostic.profile.customizationConflict"
 			switch mutation {
 			case "overrides":
-				err = editProfileOverrides(t, a, "saved", []byte("set: {log-level: debug}"))
+				err = editProfileOverrides(t, a, "saved", []byte("log-level: debug"))
 			case "profile-id":
 				addFixtureProfile(t, a, "other")
 				draft.ProfileID = "other"
@@ -157,7 +167,7 @@ func TestCustomRulesRejectConflictingProfileEditsAndDeletedProfiles(t *testing.T
 			}
 			path := filepath.Join(a.Home, "configuration", "library.json")
 			before := read(t, path)
-			_, err = a.SaveCustomRules(t.Context(), draft)
+			_, err = a.SaveProfileCustomization(t.Context(), draft)
 			customRulesDiagnostic(t, err, code)
 			if !bytes.Equal(before, read(t, path)) {
 				t.Fatal("rejected save changed the configuration library")
@@ -168,7 +178,7 @@ func TestCustomRulesRejectConflictingProfileEditsAndDeletedProfiles(t *testing.T
 
 func TestCustomRulesRenamePreservesStableIDAndIgnoresCallerMetadata(t *testing.T) {
 	a, _, _ := customRulesApp(t, false)
-	draft, err := a.GetCustomRules(t.Context(), "saved")
+	draft, err := a.GetProfileCustomization(t.Context(), "saved")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,13 +186,13 @@ func TestCustomRulesRenamePreservesStableIDAndIgnoresCallerMetadata(t *testing.T
 		t.Fatal(err)
 	}
 	draft.ProfileName, draft.Applied, draft.Pending, draft.Validated = "untrusted", true, true, true
-	draft.Rules = []string{"DOMAIN,custom.invalid,DIRECT"}
-	saved, err := a.SaveCustomRules(t.Context(), draft)
+	draft.Edits.Rules.Prepend = []string{"DOMAIN,custom.invalid,DIRECT"}
+	saved, err := a.SaveProfileCustomization(t.Context(), draft)
 	if err != nil || saved.ProfileID != "saved" || saved.ProfileName != "Renamed profile" || saved.Applied || saved.Pending || saved.Validated {
 		t.Fatalf("caller metadata was trusted or rename retargeted the editor: %+v %v", saved, err)
 	}
-	if got, err := a.GetCustomRules(t.Context(), "Renamed profile"); err != nil || got.ProfileID != "saved" {
-		t.Fatal("display-name lookup did not resolve the stable ID", err)
+	if _, err := a.GetProfileCustomization(t.Context(), "Renamed profile"); err == nil {
+		t.Fatal("editor retargeted a reference using a display name")
 	}
 	raw, err := json.Marshal(saved)
 	if err != nil || bytes.Contains(raw, []byte(saved.Token)) || bytes.Contains(raw, []byte("revision")) {
@@ -190,44 +200,26 @@ func TestCustomRulesRenamePreservesStableIDAndIgnoresCallerMetadata(t *testing.T
 	}
 }
 
-func TestCustomRulesDefaultRemainsReadOnly(t *testing.T) {
-	for _, installed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "uninstalled", true: "installed"}[installed], func(t *testing.T) {
-			a, _ := testApp(t)
-			if installed {
-				a, _ = installedApp(t)
-			}
-			_, err := a.GetCustomRules(t.Context(), "")
-			customRulesDiagnostic(t, err, "diagnostic.customRules.readOnly")
-			_, err = a.GetCustomRules(t.Context(), "default")
-			customRulesDiagnostic(t, err, "diagnostic.profile.missing")
-			_, err = a.SaveCustomRules(t.Context(), CustomRulesDraft{ProfileID: "default", Token: "forged", Rules: []string{"MATCH,REJECT"}})
-			customRulesDiagnostic(t, err, "diagnostic.customRules.readOnly")
-
-		})
-	}
-}
-
 func TestCustomRulesInvalidSaveAndEngineRejectionLeaveLibraryUnchanged(t *testing.T) {
 	for _, failure := range []string{"empty", "newline", "missing-target", "missing-provider", "engine", "canceled", "already-canceled"} {
 		t.Run(failure, func(t *testing.T) {
 			a, svc, _ := customRulesApp(t, true)
-			draft, err := a.GetCustomRules(t.Context(), "saved")
+			draft, err := a.GetProfileCustomization(t.Context(), "saved")
 			if err != nil {
 				t.Fatal(err)
 			}
-			draft.Rules = []string{"DOMAIN,custom.invalid,DIRECT"}
+			draft.Edits.Rules.Prepend = []string{"DOMAIN,custom.invalid,DIRECT"}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			switch failure {
 			case "empty":
-				draft.Rules = []string{""}
+				draft.Edits.Rules.Prepend = []string{""}
 			case "newline":
-				draft.Rules = []string{"DOMAIN,private-rule.invalid,DIRECT\nMATCH,REJECT"}
+				draft.Edits.Rules.Prepend = []string{"DOMAIN,private-rule.invalid,DIRECT\nMATCH,REJECT"}
 			case "missing-target":
-				draft.Rules = []string{"DOMAIN,private-rule.invalid,missing-target"}
+				draft.Edits.Rules.Prepend = []string{"DOMAIN,private-rule.invalid,missing-target"}
 			case "missing-provider":
-				draft.Rules = []string{"RULE-SET,private-provider,DIRECT"}
+				draft.Edits.Rules.Prepend = []string{"RULE-SET,private-provider,DIRECT"}
 			case "engine":
 				a.Validate = func(context.Context, string, string, string) error { return errors.New("engine rejected candidate") }
 			case "canceled":
@@ -237,7 +229,7 @@ func TestCustomRulesInvalidSaveAndEngineRejectionLeaveLibraryUnchanged(t *testin
 			}
 			path := filepath.Join(a.Home, "configuration", "library.json")
 			before := read(t, path)
-			_, err = a.SaveCustomRules(ctx, draft)
+			_, err = a.SaveProfileCustomization(ctx, draft)
 			if err == nil || strings.Contains(err.Error(), "private-rule") || strings.Contains(err.Error(), "private-provider") {
 				t.Fatal("invalid save accepted or error disclosed rule values", err)
 			}
@@ -263,12 +255,12 @@ func TestCustomRulesUseEngineOnlyForInstalledSaves(t *testing.T) {
 				}
 				return ctx.Err()
 			}
-			draft, err := a.GetCustomRules(t.Context(), "saved")
+			draft, err := a.GetProfileCustomization(t.Context(), "saved")
 			if err != nil || calls != 0 {
 				t.Fatal("read-only editor query executed the core", err)
 			}
-			draft.Rules = []string{"DOMAIN,custom.invalid,ROUTE"}
-			saved, err := a.SaveCustomRules(t.Context(), draft)
+			draft.Edits.Rules.Prepend = []string{"DOMAIN,custom.invalid,ROUTE"}
+			saved, err := a.SaveProfileCustomization(t.Context(), draft)
 			want := 0
 			if installed {
 				want = 1
@@ -282,7 +274,7 @@ func TestCustomRulesUseEngineOnlyForInstalledSaves(t *testing.T) {
 
 func TestCustomRulesAtomicSavePreservesExternalLibraryChanges(t *testing.T) {
 	a, _, _ := customRulesApp(t, true)
-	draft, err := a.GetCustomRules(t.Context(), "saved")
+	draft, err := a.GetProfileCustomization(t.Context(), "saved")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,45 +283,11 @@ func TestCustomRulesAtomicSavePreservesExternalLibraryChanges(t *testing.T) {
 	a.Validate = func(context.Context, string, string, string) error {
 		return os.WriteFile(path, external, 0600)
 	}
-	draft.Rules = []string{"DOMAIN,custom.invalid,DIRECT"}
-	if _, err := a.SaveCustomRules(t.Context(), draft); err == nil {
+	draft.Edits.Rules.Prepend = []string{"DOMAIN,custom.invalid,DIRECT"}
+	if _, err := a.SaveProfileCustomization(t.Context(), draft); err == nil {
 		t.Fatal("save ignored an external edit during validation")
 	}
 	if !bytes.Equal(external, read(t, path)) {
 		t.Fatal("save replaced an external library change")
-	}
-}
-
-func TestCustomRulesRefuseTakeoverAndMalformedSavedOverrides(t *testing.T) {
-	for _, raw := range []string{"set: {rules: ['MATCH,DIRECT']}", "set: {rules: []}", "prepend-rules: null", "prepend-rules: []\nprepend-rules: []", "{}\n---\n{}", "set: {secret: private-token}", "unknown-operation: []"} {
-		t.Run(raw, func(t *testing.T) {
-			a, _, _ := customRulesApp(t, false)
-			lib, old, err := a.library().Load()
-			if err != nil {
-				t.Fatal(err)
-			}
-			entry := lib.Profiles["saved"]
-			entry.Spec.Overrides = raw
-			lib.Profiles["saved"] = entry
-			if err := a.library().Save(lib, old); err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(a.Home, "configuration", "library.json")
-			before := read(t, path)
-			_, err = a.GetCustomRules(t.Context(), "saved")
-			if err == nil || strings.Contains(err.Error(), "private-token") {
-				t.Fatal("invalid stored overrides were exposed as editable", err)
-			}
-			if strings.Contains(raw, "rules:") && strings.HasPrefix(raw, "set:") {
-				customRulesDiagnostic(t, err, "diagnostic.customRules.takeover")
-			}
-			token := (buildRecord{Profile: "saved", Recipe: &entry.Spec}).fingerprint()
-			if _, err := a.SaveCustomRules(t.Context(), CustomRulesDraft{ProfileID: "saved", Token: token, Rules: []string{"DOMAIN,custom.invalid,DIRECT"}}); err == nil {
-				t.Fatal("save silently repaired an invalid stored override")
-			}
-			if !bytes.Equal(before, read(t, path)) {
-				t.Fatal("invalid overrides were modified")
-			}
-		})
 	}
 }

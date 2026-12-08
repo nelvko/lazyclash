@@ -21,19 +21,45 @@ import (
 )
 
 const MaxDocumentSize = 8 << 20
-const LibraryVersion = 4
+const LibraryVersion = 5
 
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
 var revisionPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 func ValidID(id string) bool { return idPattern.MatchString(id) && id != "default" }
 
-// Spec pins one complete downloaded or imported configuration. Overrides
-// are user data; the original snapshot is never edited in place.
+// Override stores one user-authored Mihomo YAML document and its switch.
+type Override struct {
+	Overrides         string `json:"overrides,omitempty"`
+	OverridesDisabled bool   `json:"overrides_disabled,omitempty"`
+}
+
+func (o Override) Effective() string {
+	if o.OverridesDisabled {
+		return ""
+	}
+	return o.Overrides
+}
+
+func (o Override) ValidationStamp() string {
+	if raw := o.Effective(); raw != "" {
+		return Hash([]byte(raw))
+	}
+	return ""
+}
+
+// Customization stores the separate internal edit document and standard YAML
+// override. The edit document is encoded by the core-specific builder.
+type Customization struct {
+	Override
+	Edits string `json:"edits,omitempty"`
+}
+
+// Spec pins one downloaded or imported snapshot and its profile customization.
 type Spec struct {
-	Core      string `json:"core"`
-	Revision  string `json:"revision"`
-	Overrides string `json:"overrides,omitempty"`
+	Core     string `json:"core"`
+	Revision string `json:"revision"`
+	Customization
 }
 
 // ValidationFailure stores a catalog reason and its optional field and entry
@@ -56,6 +82,8 @@ type Record struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 
 	ValidationFailure ValidationFailure `json:"validation_failure,omitzero"`
+	ValidatedGlobal   string            `json:"validated_global,omitempty"`
+	EditNotices       int               `json:"edit_notices,omitempty"`
 	Quota             Quota             `json:"quota,omitzero"`
 }
 
@@ -66,6 +94,8 @@ type Library struct {
 	Version      int               `json:"version"`
 	Profiles     map[string]Record `json:"profiles"`
 	ProfileOrder []string          `json:"profile_order,omitempty"`
+	Global       Override          `json:"global,omitzero"`
+	Default      Customization     `json:"default,omitzero"`
 }
 
 type Repository struct{ Root string }
@@ -166,13 +196,19 @@ func (l Library) validate() error {
 	if l.Version != LibraryVersion || l.Profiles == nil {
 		return invalid
 	}
+	if len(l.Global.Overrides) > MaxDocumentSize || !validCustomization(l.Default) {
+		return invalid
+	}
 	if len(l.ProfileOrder) > 0 && !slices.Equal(l.ProfileOrder, l.OrderedProfileIDs()) {
 		return invalid
 	}
 	used := make(map[string]bool)
 	for name, record := range l.Profiles {
 		p := record.Spec
-		if !ValidID(name) || p.Core == "" || !revisionPattern.MatchString(p.Revision) || len(p.Overrides) > MaxDocumentSize {
+		if !ValidID(name) || p.Core == "" || !revisionPattern.MatchString(p.Revision) || !validCustomization(p.Customization) {
+			return invalid
+		}
+		if record.EditNotices < 0 || (record.ValidatedGlobal != "" && !revisionPattern.MatchString(record.ValidatedGlobal)) {
 			return invalid
 		}
 		if record.Name == "" || record.NameBase == "" || record.Name != CleanName(record.Name) || record.NameBase != CleanName(record.NameBase) || record.Description != CleanDescription(record.Description) || used[nameKey(record.Name)] {
@@ -192,6 +228,10 @@ func (l Library) validate() error {
 		used[nameKey(record.Name)] = true
 	}
 	return nil
+}
+
+func validCustomization(c Customization) bool {
+	return len(c.Overrides) <= MaxDocumentSize && len(c.Edits) <= MaxDocumentSize
 }
 
 // Save publishes an index after the caller has Put/Read its snapshots and

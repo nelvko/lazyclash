@@ -25,6 +25,7 @@ type manifest struct {
 	TUN                bool                   `json:"tun"`
 	LifecycleSHA       string                 `json:"lifecycle_sha256,omitempty"`
 	Build              *buildRecord           `json:"build,omitempty"`
+	EditNotices        int                    `json:"edit_notices,omitempty"`
 	ID                 string                 `json:"id"`
 	Service            string                 `json:"service"`
 	Version            string                 `json:"version"`

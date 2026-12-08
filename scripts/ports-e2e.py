@@ -264,7 +264,7 @@ def main():
 
         # Editing the selected profile hot-reloads it. The following port moves
         # must preserve both the live rule and the saved profile.
-        cli("profile", "edit-overrides", fixture_id, body=b"prepend-rules: ['DOMAIN,pending-config.invalid,REJECT']\n")
+        cli("profile", "edit-overrides", fixture_id, body=b"rules: ['DOMAIN,pending-config.invalid,REJECT']\n")
         edited_profile = profile.read_bytes()
         if edited_profile == saved_profile or status()["ProfilePending"] or status()["Service"]["PID"] != pid:
             raise AssertionError("Editing a selected profile did not hot reload it in place")

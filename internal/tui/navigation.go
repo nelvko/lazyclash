@@ -254,6 +254,8 @@ func (m *Model) contextHelp() string {
 	switch m.form {
 	case "editor-preference", "source":
 		return m.singleInputHelp()
+	case customizationForm:
+		return m.customizationHelp()
 	case "runtime-config":
 		if m.profileDialogs.runtimeConfig.input.Focused() {
 			return m.tr("profiles.runtime_search_keys")

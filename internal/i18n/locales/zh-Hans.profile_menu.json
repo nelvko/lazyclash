@@ -13,7 +13,6 @@
   "profile_settings.deactivate": "停用",
   "profile_settings.save_first": "请先保存更改",
   "profile_menu.edit_config": "编辑配置…",
-  "profile_menu.edit_overrides": "编辑覆写…",
   "profile_editor.title": "编辑%s",
   "profile_editor.opening": "正在打开编辑器…",
   "profile_editor.saving": "正在保存更改…",

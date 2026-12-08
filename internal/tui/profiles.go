@@ -23,6 +23,7 @@ import (
 
 type profileDialogs struct {
 	editor            profileEditorState
+	customization     customizationEditor
 	fields            profileCreateState
 	runtimeConfig     runtimeConfigViewer
 	expiryAt          int64
@@ -281,6 +282,11 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	switch id {
 	case "profiles.create":
 		return true, m.openProfileCreate()
+	case "profiles.customize":
+		if m.page == "profiles" && m.snapshotReady {
+			return true, m.openProfileCustomization("default", id)
+		}
+		return true, nil
 	case "profiles.runtime":
 		if m.page == "profiles" && m.snapshot.ConfigReady {
 			return true, m.openRuntimeConfig()
@@ -372,6 +378,9 @@ func (m *Model) renderProfileForm(base string) (string, []layout.Region) {
 	}
 	if m.form == "profile-document" {
 		return m.renderProfileEditor(base)
+	}
+	if m.form == customizationForm {
+		return m.renderCustomization(base)
 	}
 	if m.profileFieldsForm() {
 		return m.renderProfileFieldsForm(base)

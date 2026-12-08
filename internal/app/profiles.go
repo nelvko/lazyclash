@@ -77,7 +77,11 @@ func (a *App) DeactivateProfile(ctx context.Context, expectedID string) error {
 		if expectedID != "" && expectedID != m.Applied {
 			return diagnostic.New("diagnostic.profile.deactivateSelectionChanged", "the selected profile changed; review the selection before deactivating it")
 		}
-		return a.applyProfileLocked(ctx, profile.Library{}, nil, "default", m, target)
+		lib, old, err := a.library().Load()
+		if err != nil {
+			return err
+		}
+		return a.applyProfileLocked(ctx, lib, old, "default", m, target)
 	})
 }
 
@@ -86,30 +90,30 @@ func (a *App) applyProfileLocked(ctx context.Context, lib profile.Library, old [
 	if err != nil {
 		return err
 	}
-	cfg, inputs, err := a.buildProfile(ctx, lib, name, m, false)
+	built, err := a.buildProfile(ctx, lib, name, m, false)
 	if err != nil {
-		return a.recordProfileValidation(ctx, lib, old, name, err)
+		return a.recordProfileValidation(ctx, lib, old, name, built.notices, err)
 	}
-	candidate, err := a.prepareProfileCandidate(ctx, name, m, cfg)
+	candidate, err := a.prepareProfileCandidate(ctx, name, m, built.config)
 	if err != nil {
-		return a.recordProfileValidation(ctx, lib, old, name, err)
+		return a.recordProfileValidation(ctx, lib, old, name, built.notices, err)
 	}
 	defer candidate.Close()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	// Engine validation is complete even when the subsequent reload fails.
-	if err := a.recordProfileValidation(ctx, lib, old, name, nil); err != nil {
+	if err := a.recordProfileValidation(ctx, lib, old, name, built.notices, nil); err != nil {
 		return err
 	}
-	return a.publishProfileSelection(ctx, target, m, cfg, inputs, status, candidate)
+	return a.publishProfileSelection(ctx, target, m, built, status, candidate)
 }
 
 // Publish the validated selection even when its effective YAML matches the
 // previous one. The publisher chooses how to apply it to a running service.
-func (a *App) publishProfileSelection(ctx context.Context, old string, m manifest, cfg []byte, recipe buildRecord, status service.Status, candidate *geoCandidate) error {
-	m.Applied, m.Build = recipe.Profile, &recipe
-	return a.publishProfileGeneration(ctx, old, m, cfg, status, generationUpdate{apply: controller.Client.Reload}, candidate)
+func (a *App) publishProfileSelection(ctx context.Context, old string, m manifest, built profileBuild, status service.Status, candidate *geoCandidate) error {
+	m.Applied, m.Build, m.EditNotices = built.recipe.Profile, &built.recipe, built.notices
+	return a.publishProfileGeneration(ctx, old, m, built.config, status, generationUpdate{apply: controller.Client.Reload}, candidate)
 }
 
 func (a *App) profileServiceStatus(ctx context.Context) (service.Status, error) {
@@ -140,6 +144,7 @@ type ProfileInfo struct {
 	Pending      bool      `json:"pending"`
 	Validated    bool      `json:"validated"`
 	HasOverrides bool      `json:"has_overrides"`
+	EditNotices  int       `json:"edit_notices,omitempty"`
 
 	ValidationFailure profile.ValidationFailure `json:"validation_failure,omitzero"`
 	Quota             *profile.Quota            `json:"quota,omitempty"`
@@ -158,8 +163,12 @@ func (a *App) profileInfo(lib profile.Library, name string, m manifest, installe
 		ID: name, Name: entry.Name, Description: entry.Description,
 		NameSource: entry.NameSource, NameBase: entry.NameBase,
 		Core: entry.Spec.Core, UpdatedAt: entry.UpdatedAt,
-		Kind: "local", Origin: "Local file", Validated: entry.Validated, ValidationFailure: entry.ValidationFailure,
+		Kind: "local", Origin: "Local file",
 		HasOverrides: entry.Spec.Overrides != "",
+	}
+	if entry.ValidatedGlobal == lib.Global.ValidationStamp() {
+		info.Validated, info.ValidationFailure = entry.Validated, entry.ValidationFailure
+		info.EditNotices = entry.EditNotices
 	}
 	if quota := entry.Quota; quota != (profile.Quota{}) {
 		info.Quota = &quota
@@ -168,6 +177,9 @@ func (a *App) profileInfo(lib profile.Library, name string, m manifest, installe
 		info.Kind, info.Origin = "remote", address.Hostname()
 	}
 	info.Pending = installed && m.Applied == name && (m.Build == nil || m.Build.fingerprint() != record.fingerprint())
+	if installed && m.Applied == name && !info.Pending && entry.ValidatedGlobal != lib.Global.ValidationStamp() {
+		info.Validated, info.EditNotices = true, m.EditNotices
+	}
 	return info, nil
 }
 

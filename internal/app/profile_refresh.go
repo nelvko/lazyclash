@@ -160,24 +160,31 @@ func (a *App) prepareSelectedRefresh(ctx context.Context, lib *profile.Library, 
 	entry := lib.Profiles[id]
 	entry.Validated = true
 	entry.ValidationFailure = profile.ValidationFailure{}
-	lib.Profiles[id] = entry
-	if entry.Spec == *m.Build.Recipe {
+	entry.ValidatedGlobal = lib.Global.ValidationStamp()
+	next, err := recipeRecord(*lib, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if next.fingerprint() == m.Build.fingerprint() {
+		entry.EditNotices = m.EditNotices
+		lib.Profiles[id] = entry
 		return nil, nil, nil
 	}
-	next := buildRecord{Profile: id, Recipe: &entry.Spec}
-	cfg, err := a.buildRecipe(next, *m)
+	built, err := a.buildProfileRecipe(ctx, next, *m, false)
 	if err != nil {
 		return nil, nil, err
 	}
 	var candidate *geoCandidate
-	if digest(cfg) != m.SHA {
-		candidate, err = a.prepareProfileCandidate(ctx, id, *m, cfg)
+	if digest(built.config) != m.SHA {
+		candidate, err = a.prepareProfileCandidate(ctx, id, *m, built.config)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
-	m.Build = &next
-	return cfg, candidate, nil
+	entry.EditNotices = built.notices
+	lib.Profiles[id] = entry
+	m.Build, m.EditNotices = &next, built.notices
+	return built.config, candidate, nil
 }
 
 type ProfileRefreshSummary struct {
@@ -223,12 +230,15 @@ func (a *App) RefreshAllProfiles(ctx context.Context) (ProfileRefreshSummary, er
 }
 
 func (a *App) validateProfile(ctx context.Context, lib *profile.Library, id string, m manifest) error {
-	if _, _, err := a.buildProfile(ctx, *lib, id, m, true); err != nil {
+	built, err := a.buildProfile(ctx, *lib, id, m, true)
+	if err != nil {
 		return err
 	}
 	entry := lib.Profiles[id]
 	entry.Validated = true
 	entry.ValidationFailure = profile.ValidationFailure{}
+	entry.ValidatedGlobal = lib.Global.ValidationStamp()
+	entry.EditNotices = built.notices
 	lib.Profiles[id] = entry
 	return nil
 }

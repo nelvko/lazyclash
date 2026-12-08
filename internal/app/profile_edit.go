@@ -15,17 +15,18 @@ import (
 
 const profileEditJournalName = "profile-edit-pending.json"
 
-// An active edit changes two durable pointers: the library entry and the
-// deployed generation. The previous entry allows recovery to undo the first
-// write if the process exits before the new generation is confirmed.
+// The library index and runtime generation have separate durable pointers.
+// A journal keeps the one edited value needed to reconcile them after a crash.
+// Scope is empty for the global override and otherwise identifies a recipe.
 type profileEditJournal struct {
-	Installation, Profile, OldBuild, NewBuild, NewRecord string
-	Previous                                             profile.Record
+	Installation, Applied, Scope, OldBuild, NewBuild, NewState string
+	Previous                                                   profileEditState
 }
 
-func recordHash(entry profile.Record) string {
-	raw, _ := json.Marshal(entry)
-	return digest(raw)
+type profileEditState struct {
+	Record  profile.Record        `json:"record,omitzero"`
+	Default profile.Customization `json:"default,omitzero"`
+	Global  profile.Override      `json:"global,omitzero"`
 }
 
 func (a *App) saveProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record) error {
@@ -37,14 +38,38 @@ func (a *App) saveProfileEdit(ctx context.Context, lib profile.Library, old []by
 }
 
 func (a *App) commitProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record, m manifest, target string) error {
-	cfg, recipe, err := a.buildProfile(ctx, lib, id, m, false)
+	return a.commitCustomization(ctx, lib, old, id, profileEditState{Record: previous}, m, target)
+}
+
+func (a *App) commitCustomization(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string) error {
+	id := scope
+	selected := target != "" && (scope == "" || m.Applied == id)
+	var built profileBuild
+	var err error
+	if scope == "" {
+		if err := a.checkGlobalOverride(ctx, lib, previous.Global, m); err != nil {
+			return err
+		}
+		if selected {
+			if m.Build == nil || m.Build.Profile != m.Applied {
+				return missingPinnedRecipe()
+			}
+			// Pending source changes were never selected. Change the global
+			// layer over the pinned recipe that the generation actually uses.
+			recipe := *m.Build
+			recipe.GlobalOverride = lib.Global.Effective()
+			id = recipe.Profile
+			built, err = a.buildProfileRecipe(ctx, recipe, m, false)
+		}
+	} else {
+		built, err = a.buildProfile(ctx, lib, id, m, false)
+	}
 	if err != nil {
 		return err
 	}
-	selected := target != "" && m.Applied == id
 	var candidate *geoCandidate
-	if target != "" && (!selected || digest(cfg) != m.SHA) {
-		candidate, err = a.prepareProfileCandidate(ctx, id, m, cfg)
+	if target != "" && (!selected || digest(built.config) != m.SHA) {
+		candidate, err = a.prepareProfileCandidate(ctx, id, m, built.config)
 		if err != nil {
 			return err
 		}
@@ -53,17 +78,62 @@ func (a *App) commitProfileEdit(ctx context.Context, lib profile.Library, old []
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	next := lib.Profiles[id]
-	next.Validated = target != ""
-	next.ValidationFailure = profile.ValidationFailure{}
-	lib.Profiles[id] = next
-	if !selected || (m.Build != nil && m.Build.fingerprint() == recipe.fingerprint()) {
+	if profile.ValidID(scope) {
+		next := lib.Profiles[scope]
+		next.Validated = target != ""
+		next.ValidationFailure = profile.ValidationFailure{}
+		next.ValidatedGlobal = lib.Global.ValidationStamp()
+		next.EditNotices = built.notices
+		lib.Profiles[scope] = next
+	}
+	if !selected || (m.Build != nil && m.Build.fingerprint() == built.recipe.fingerprint()) {
 		return a.library().Save(lib, old)
 	}
 	if m.Build == nil {
-		return diagnostic.New("diagnostic.profile.pinnedRecipeMissing", "could not identify the applied profile recipe")
+		return missingPinnedRecipe()
 	}
-	journal := profileEditJournal{Installation: m.ID, Profile: id, OldBuild: m.Build.fingerprint(), NewBuild: recipe.fingerprint(), Previous: previous, NewRecord: recordHash(next)}
+	return a.publishProfileEdit(ctx, lib, old, scope, previous, m, target, built, candidate)
+}
+
+func (a *App) checkGlobalOverride(ctx context.Context, lib profile.Library, previous profile.Override, m manifest) error {
+	if lib.Global.Effective() == previous.Effective() {
+		return nil
+	}
+	oldLib := lib
+	oldLib.Global = previous
+	for _, id := range append([]string{"default"}, lib.OrderedProfileIDs()...) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := a.checkRecipeStructure(lib, id, m); err != nil {
+			// A recipe with a pre-existing failure can be repaired separately.
+			// The active pinned recipe always has to build and validate below.
+			if id == "default" || a.checkRecipeStructure(oldLib, id, m) == nil {
+				return diagnostic.New("diagnostic.profile.globalBuild", "global override could not be applied: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+func (a *App) checkRecipeStructure(lib profile.Library, id string, m manifest) error {
+	recipe, err := recipeRecord(lib, id)
+	if err != nil {
+		return err
+	}
+	_, err = a.buildRecipe(recipe, m)
+	return err
+}
+
+func missingPinnedRecipe() error {
+	return diagnostic.New("diagnostic.profile.pinnedRecipeMissing", "could not identify the applied profile recipe")
+}
+
+func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, built profileBuild, candidate *geoCandidate) error {
+	journal := profileEditJournal{
+		Installation: m.ID, Applied: m.Applied, Scope: scope,
+		OldBuild: m.Build.fingerprint(), NewBuild: built.recipe.fingerprint(), Previous: previous, NewState: editState(lib, scope).fingerprint(),
+	}
 	raw, err := json.Marshal(journal)
 	if err != nil {
 		return err
@@ -79,10 +149,9 @@ func (a *App) commitProfileEdit(ctx context.Context, lib profile.Library, old []
 	if err = a.library().Save(lib, old); err != nil {
 		return errors.Join(err, a.recoverProfileEdit())
 	}
-	m.Build = &recipe
-	if err = a.publishProfileRefreshCandidate(ctx, target, m, cfg, candidate, controller.Client.Reload); err != nil {
-		// If generation recovery itself failed it must finish first. Every normal
-		// invocation settles it before attempting to restore the library entry.
+	m.Build, m.EditNotices = &built.recipe, built.notices
+	if err = a.publishProfileRefreshCandidate(ctx, target, m, built.config, candidate, controller.Client.Reload); err != nil {
+		// Generation recovery must finish first while its journal exists.
 		if _, journalErr := os.Lstat(filepath.Join(a.Home, "apply-pending.json")); !errors.Is(journalErr, os.ErrNotExist) {
 			return err
 		}
@@ -91,8 +160,35 @@ func (a *App) commitProfileEdit(ctx context.Context, lib profile.Library, old []
 	return store.Remove(file, raw)
 }
 
-// Run after generation recovery, so the live pointer identifies which edit
-// committed. Refuse to overwrite independently modified library metadata.
+func editState(lib profile.Library, scope string) profileEditState {
+	switch scope {
+	case "":
+		return profileEditState{Global: lib.Global}
+	case "default":
+		return profileEditState{Default: lib.Default}
+	default:
+		return profileEditState{Record: lib.Profiles[scope]}
+	}
+}
+
+func (s profileEditState) fingerprint() string {
+	raw, _ := json.Marshal(s)
+	return digest(raw)
+}
+
+func (s profileEditState) restore(lib *profile.Library, scope string) {
+	switch scope {
+	case "":
+		lib.Global = s.Global
+	case "default":
+		lib.Default = s.Default
+	default:
+		lib.Profiles[scope] = s.Record
+	}
+}
+
+// Run after generation recovery so the live pointer identifies which edit
+// committed. Refuse to replace unexpected data in the edited library value.
 func (a *App) recoverProfileEdit() error {
 	file := filepath.Join(a.Home, profileEditJournalName)
 	raw, err := store.Read(file)
@@ -104,35 +200,33 @@ func (a *App) recoverProfileEdit() error {
 	}
 	var p profileEditJournal
 	conflict := diagnostic.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
-	if json.Unmarshal(raw, &p) != nil || !profile.ValidID(p.Profile) || p.OldBuild == p.NewBuild {
+	if json.Unmarshal(raw, &p) != nil || (p.Applied != "default" && !profile.ValidID(p.Applied)) ||
+		(p.Scope != "" && p.Scope != p.Applied) || p.OldBuild == p.NewBuild {
 		return conflict
 	}
 	m, _, err := a.load()
 	if err != nil {
 		return err
 	}
-	if m.ID != p.Installation || m.Applied != p.Profile || m.Build == nil {
+	if m.ID != p.Installation || m.Applied != p.Applied || m.Build == nil {
 		return conflict
 	}
 	lib, old, err := a.library().Load()
 	if err != nil {
 		return err
 	}
-	entry, ok := lib.Profiles[p.Profile]
-	if !ok {
-		return conflict
-	}
+	current := editState(lib, p.Scope)
 	switch m.Build.fingerprint() {
 	case p.NewBuild:
-		if recordHash(entry) != p.NewRecord {
+		if current.fingerprint() != p.NewState {
 			return conflict
 		}
 	case p.OldBuild:
-		if entry != p.Previous {
-			if recordHash(entry) != p.NewRecord {
+		if current != p.Previous {
+			if current.fingerprint() != p.NewState {
 				return conflict
 			}
-			lib.Profiles[p.Profile] = p.Previous
+			p.Previous.restore(&lib, p.Scope)
 			if err := a.library().Save(lib, old); err != nil {
 				return err
 			}
