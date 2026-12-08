@@ -130,6 +130,7 @@ func TestOverviewIPHeaderShowsSuccessfulAgeOutsideRefreshTarget(t *testing.T) {
 }
 
 func TestOverviewIPCardReflectsLookupState(t *testing.T) {
+	const width = 44
 	for _, tc := range []struct {
 		name, message, serviceState                   string
 		unavailable, loading, failed, focused, target bool
@@ -140,8 +141,8 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 		{name: "stopping", serviceState: "deactivating", message: "dashboard.ip.unavailable"},
 		{name: "service failed", serviceState: "failed", message: "dashboard.ip.unavailable"},
 		{name: "waiting", message: "dashboard.ip.waiting", serviceState: "active", target: true, iconColor: theme.Accent},
-		{name: "initial request", message: "dashboard.ip.loading", serviceState: "active", loading: true},
-		{name: "focused request", message: "dashboard.ip.loading", serviceState: "active", loading: true, focused: true, target: true, iconColor: theme.Muted},
+		{name: "unfocused request", message: "dashboard.ip.loading", serviceState: "active", loading: true, iconColor: theme.ProxyNodeEmphasizedBlue},
+		{name: "focused request", message: "dashboard.ip.loading", serviceState: "active", loading: true, focused: true, target: true, iconColor: theme.ProxyNodeEmphasizedBlue},
 		{name: "failed", message: "dashboard.ip.failed", serviceState: "active", failed: true, target: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -155,7 +156,7 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 			if tc.focused {
 				o.Focus = "ip.refresh"
 			}
-			card := overviewIPCard(o, 44)
+			card := overviewIPCard(o, width)
 			view := ansi.Strip(strings.Join(card.Lines, "\n"))
 			icon := "↻"
 			if tc.loading {
@@ -165,12 +166,21 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 				t.Fatalf("missing %s icon in header %q", icon, ansi.Strip(card.Lines[1]))
 			}
 			if tc.iconColor != "" {
-				screen := uv.NewScreenBuffer(44, 1)
+				screen := uv.NewScreenBuffer(width, 1)
 				uv.NewStyledString(card.Lines[1]).Draw(screen, screen.Bounds())
-				hit := card.Targets[0]
-				expectThemeColor(t, "IP action foreground", screen.CellAt(hit.X+2, 0).Style.Fg, tc.iconColor)
+				iconX := width - 4
+				glyph := screen.CellAt(iconX, 0)
+				expectThemeColor(t, "IP action foreground", glyph.Style.Fg, tc.iconColor)
+				expectThemeColor(t, "IP action background", glyph.Style.Bg, theme.Panel)
+				if tc.loading {
+					paddingColor := theme.Disabled
+					if tc.focused {
+						paddingColor = theme.Muted
+					}
+					expectThemeColor(t, "IP action padding", screen.CellAt(iconX+1, 0).Style.Fg, paddingColor)
+				}
 				if tc.focused {
-					marker := screen.CellAt(hit.X, 0)
+					marker := screen.CellAt(iconX-2, 0)
 					if marker.Content != components.IconFocus {
 						t.Fatalf("missing focus marker during request: %q", marker.Content)
 					}

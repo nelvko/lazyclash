@@ -183,6 +183,34 @@ func TestWebsiteHeaderIconsKeepIndependentHoverAndKeyboardStyles(t *testing.T) {
 		t.Fatal("mouse hover moved or duplicated the keyboard focus marker")
 	}
 	expectThemeColor(t, "focus marker", marker.Style.Fg, theme.Focus)
+
+	o.websiteTests.rows = map[string]websiteTestRow{o.websites[0].URL: {queued: true, batch: true}}
+	for _, focused := range []string{all.ID, add.ID} {
+		o.Focus = focused
+		active := overviewWebsiteHeading(o, width)
+		screen := uv.NewScreenBuffer(width, len(active.Lines))
+		uv.NewStyledString(strings.Join(active.Lines, "\n")).Draw(screen, screen.Bounds())
+		glyph := screen.CellAt(all.X+2, all.Y)
+		if glyph.Content != spinner.MiniDot.Frames[0] {
+			t.Fatalf("focus %s moved the spinner out of the original icon cell: %q", focused, glyph.Content)
+		}
+		expectThemeColor(t, "batch spinner foreground", glyph.Style.Fg, theme.ProxyNodeEmphasizedBlue)
+		expectThemeColor(t, "batch spinner background", glyph.Style.Bg, theme.Panel)
+		paddingColor := theme.Disabled
+		if focused == all.ID {
+			paddingColor = theme.Muted
+		}
+		expectThemeColor(t, "batch spinner padding", screen.CellAt(all.X+3, all.Y).Style.Fg, paddingColor)
+		hit := add
+		if focused == all.ID {
+			hit = all
+		}
+		marker := screen.CellAt(hit.X, hit.Y)
+		if marker.Content != components.IconFocus {
+			t.Fatalf("focus %s lost its marker during the batch", focused)
+		}
+		expectThemeColor(t, "batch focus marker", marker.Style.Fg, theme.Focus)
+	}
 }
 
 func TestWebsiteCardCentersOnlySingleRowInFinalBody(t *testing.T) {

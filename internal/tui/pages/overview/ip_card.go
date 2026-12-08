@@ -54,7 +54,7 @@ func overviewIPCard(o View, width int) cardBlock {
 	}
 	refresh := overviewControlButton{id: "ip.refresh", label: "↻", enabled: available && !o.Busy}
 	if available && state.loading {
-		refresh.label = o.probeFrame()
+		refresh.label = theme.Render(o.probeFrame(), theme.ProxyNodeEmphasizedBlue, theme.Panel, o.Dim)
 		// Preserve the focus of a manually refreshed card while its request finishes.
 		refresh.enabled = refresh.enabled && o.Focus == refresh.id
 		o.Hover = ""

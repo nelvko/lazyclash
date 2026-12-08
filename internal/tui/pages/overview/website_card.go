@@ -102,7 +102,7 @@ func overviewWebsiteHeading(o View, width int) layout.Block {
 	all := overviewControlButton{id: "website.all", label: components.IconTest}
 	batchPending := o.WebsiteProxyAvailable() && o.websiteTests.batchPending()
 	if batchPending {
-		all.label = o.probeFrame()
+		all.label = theme.Render(o.probeFrame(), theme.ProxyNodeEmphasizedBlue, theme.Panel, o.Dim)
 	}
 	canTestAll := o.websiteTests.canTestAll(o.websites)
 	all.enabled = o.WebsiteTestsAvailable() && len(o.websites) > 0 && (canTestAll || o.Focus == all.id)
