@@ -376,8 +376,9 @@ def exercise_options(terminal, output, name, labels, args):
     terminal.click_text(labels["choices"][2])
     terminal.wait(labels["proxy"])
     terminal.key(b"\t")
-    terminal.key(b"socks5://127.0.0.1:1080")
-    terminal.wait("*" * 12)
+    proxy_url = "socks5://127.0.0.1:18080"
+    terminal.key(proxy_url.encode())
+    terminal.wait(proxy_url)
     capture(terminal, output, name + "-network-proxy", args)
     terminal.click_text(labels["save"])
     terminal.wait_absent(labels["choices"][1])
