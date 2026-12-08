@@ -169,7 +169,8 @@ def main():
     profile = args.home / "configuration" / "library.json"
     saved_profile = profile.read_bytes()
     fixture_id = json.loads(cli("profile", "show", "fixture"))["id"]
-    saved_overrides = json.loads(saved_profile)["profiles"][fixture_id]["spec"].get("overrides", "")
+    if json.loads(saved_profile)["profiles"][fixture_id]["spec"].get("edits"):
+        raise AssertionError("The dedicated port profile must start without incremental edits")
     unit_hash = digest(args.unit)
     pointer = os.readlink(args.home / "installation" / "current")
     pid = status()["Service"]["PID"]
@@ -264,12 +265,15 @@ def main():
 
         # Editing the selected profile hot-reloads it. The following port moves
         # must preserve both the live rule and the saved profile.
-        cli("profile", "edit-overrides", fixture_id, body=b"rules: ['DOMAIN,pending-config.invalid,REJECT']\n")
+        cli("profile", "edit-rules", fixture_id, body=json.dumps(["DOMAIN,pending-config.invalid,REJECT"]).encode())
         edited_profile = profile.read_bytes()
         if edited_profile == saved_profile or status()["ProfilePending"] or status()["Service"]["PID"] != pid:
             raise AssertionError("Editing a selected profile did not hot reload it in place")
-        if api("/rules")["rules"][0]["payload"] != "pending-config.invalid":
-            raise AssertionError("The live controller did not observe the saved override")
+        live_rules = api("/rules")["rules"]
+        if live_rules[0]["payload"] != "pending-config.invalid":
+            raise AssertionError("The live controller did not observe the saved rule edit")
+        if live_rules[-1]["type"] != "Match":
+            raise AssertionError("Editing a rule displaced the fixture's terminal MATCH rule")
         baseline_other = without_ports(config_path.read_bytes())
         change(mixed_a, control_a, "--restart")
         if settings() != dict(initial, mixed_port=mixed_a, controller_port=control_a) or not status()["Service"]["Active"]:
@@ -311,7 +315,7 @@ def main():
         invariant(edited_profile)
         free_after_move(mixed_b)
         free_after_move(control_b)
-        cli("profile", "edit-overrides", fixture_id, body=saved_overrides.encode())
+        cli("profile", "edit-rules", fixture_id, body=b"[]")
         cli("profile", "apply", "fixture")
         if settings() != dict(initial, mixed_port=mixed_a, controller_port=control_a) or status()["Service"]["Active"]:
             raise AssertionError("Profile application discarded the new ports or started the stopped core")
