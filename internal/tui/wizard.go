@@ -43,7 +43,6 @@ const (
 type checkState struct{ Status, Detail string }
 type wizardState struct {
 	removalTarget                  coreRemovalTarget
-	coreMore                       bool
 	upgrading, upgradeCancelled    bool
 	upgradeCheck                   app.CoreUpdateCheck
 	updateCheck                    app.CoreUpdateCheck
@@ -568,18 +567,13 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		return m.activateDownloadControl(id)
 	}
 	switch id {
-	case "core-more":
-		if w.open && w.step == stepCore && !m.busy {
-			w.coreMore = !w.coreMore
-			w.reveal = true
-		}
 	case "remove-core":
-		if w.open && w.step == stepCore && w.coreMore && !m.busy && m.coreRemovalIssue() == "" {
+		if w.open && w.step == stepCore && !m.busy && m.coreRemovalIssue() == "" {
 			w.removalTarget = coreRemovalTarget{settings: m.snapshot.RuntimeSettings, serviceName: m.snapshot.ServiceName, scope: m.snapshot.Capabilities.Scope}
 			w.step, w.focus, w.scroll, w.reveal = stepRemoveCore, "cancel", 0, true
 		}
 	case "manual-install":
-		if !w.open || w.step != stepCore || !w.coreMore || m.busy {
+		if !w.open || w.step != stepCore || m.busy {
 			return nil
 		}
 		w.step, w.focus, w.scroll, w.reveal = stepVersion, "install", 0, true
@@ -614,10 +608,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		case id == "back" && w.step == stepVersion && m.snapshot.Installed:
 			w.step = stepCore
 			w.err, w.failedKind = "", ""
-			focus = "check-update"
-			if w.coreMore {
-				focus = "manual-install"
-			}
+			focus = "manual-install"
 		case id == "back" && w.step == stepInstalling:
 			return nil
 		default:
@@ -754,7 +745,6 @@ func (m *Model) openManagementWizard(local bool) tea.Cmd {
 	m.wizard.installRequested = false
 	m.wizard.release = release.Info{}
 	m.wizard.plan = app.InstallPlan{}
-	m.wizard.coreMore = false
 	m.wizard.upgrading, m.wizard.upgradeCancelled = false, false
 	m.wizard.upgradeCheck = app.CoreUpdateCheck{}
 	m.wizard.updateCheck = app.CoreUpdateCheck{}

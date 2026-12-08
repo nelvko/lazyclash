@@ -104,7 +104,7 @@ CLI 和 TUI 通过应用用例访问 `mihomo/controller`。应用层确定可信
 
 所有 WS 共用一个应用层归属/PID/安装身份检查器。检查在独立任务中执行，等待前台操作的文件锁不阻塞实时数据交付；检查结果独立发布，实例变化时先取消并等待旧读取者退出，再发布新身份并建立新连接。网络读取不持有应用锁。旧实例与旧会话的排队消息均被拒绝；来源失败只清除本来源的实时值。完整配置快照带服务观察时间，避免较迟返回的旧快照覆盖更晚的实时服务状态。连接关闭仍在应用锁内验证归属和精确 ID，仅关闭指定连接。
 
-systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `ExecMainStartTimestampMonotonic`。内置后端核对监护进程和内核身份，从本次启动记录取得单调时钟时间。TUI 用这两种后端提供的 `StartedAt` 在本地更新概览及内核管理页的运行时长。
+systemd 从同一次 `systemctl show` 读取 `MainPID`、`ExecMainPID` 和 `ExecMainStartTimestampMonotonic`。内置后端核对监护进程和内核身份，从本次启动记录取得单调时钟时间。TUI 用这两种后端提供的 `StartedAt` 在本地更新概览的运行时长。
 
 ## 页面与共享状态
 

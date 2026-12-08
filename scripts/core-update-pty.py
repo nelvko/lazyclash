@@ -18,7 +18,6 @@ def exercise(preview, binary, output, language, profile, args):
     report = output / "calls.json"
     words = load_labels(language)
     check = words["core_update.check"]
-    more = words["core_update.more"]
     change = words["wizard.manual_install"]
     remove = words["settings.remove"] + "…"
     upgrade = words["core_update.upgrade"]
@@ -38,20 +37,15 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "settings", args)
         terminal.click((name_x + version_x) // 2, row)
         terminal.wait(check)
-        terminal.wait(more)
-        assert all(label not in terminal.screen.text() for label in (change, remove, upgrade))
-        preview.capture(terminal, output, "manage", args)
-        terminal.click_text(more)
         terminal.wait(change)
         terminal.wait(remove)
-        preview.capture(terminal, output, "more-actions", args)
+        assert upgrade not in terminal.screen.text()
+        preview.capture(terminal, output, "manage", args)
         terminal.click_text(remove)
         terminal.wait(words["settings.removeConfirm"])
         preview.capture(terminal, output, "remove-confirm", args)
         terminal.key(b"\r")  # The uninstall confirmation defaults to Cancel.
         terminal.wait(remove)
-        terminal.click_text(more)
-        terminal.wait_absent(change)
         terminal.settle()
         terminal.click_text(check)
         terminal.wait(compare)
@@ -64,7 +58,7 @@ def exercise(preview, binary, output, language, profile, args):
                 terminal.read(0.1)
                 screen = terminal.screen.text()
                 effect = "new version takes effect" if language == "en" else words["core_update.impact_stopped"]
-                if not terminal.screen.synchronized and all(text in screen for text in (upgrade, compare, effect)):
+                if not terminal.screen.synchronized and all(text in screen for text in (upgrade, compare, effect, change, remove)):
                     break
             else:
                 raise AssertionError("upgrade confirmation became inaccessible after resize\n" + terminal.screen.text())
@@ -81,7 +75,7 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.exit()
         assert json.loads(report.read_text()) == {"checks": 1, "upgrades": 1}, "management/check duplicated a backend call"
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS %s/%s: version row, More actions, explicit upgrade and cancellation" % (language, profile), flush=True)
+        print("PASS %s/%s: version row, visible maintenance actions, explicit upgrade and cancellation" % (language, profile), flush=True)
     except Exception:
         preview.capture_failure(terminal, output, args)
         raise

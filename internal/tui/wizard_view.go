@@ -64,10 +64,8 @@ func (d *wizardDocument) control(id, label, focused string) {
 	blocked := d.disabled != nil && d.disabled(id)
 	if id != "reinstall" {
 		kind := components.ButtonModalSecondary
-		if id == "details" || id == "core-more" || id == "url-preview" || strings.HasPrefix(id, "terminal.copy") {
+		if id == "details" || id == "url-preview" || strings.HasPrefix(id, "terminal.copy") {
 			kind = components.ButtonText
-		} else if id == "remove-core" {
-			kind = components.ButtonDanger
 		}
 		value := components.Button(label, components.ButtonOptions{
 			Kind: kind, Surface: modalBackground, Focused: id == focused, Hovered: id == d.hover,
@@ -493,6 +491,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 
 func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	w := &m.wizard
+	coreManagement := w.step == stepCore && !w.networkOpen
 	// A bounded modal needs both its minimum width and minimum height. A wide,
 	// short terminal uses the same single-column document without a background.
 	modal := m.canFloatDocument()
@@ -500,6 +499,9 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	if modal {
 		boxW = min(86, m.width-12)
 		boxH = min(33, m.height-4)
+		if coreManagement {
+			boxW = min(boxW, 60)
+		}
 	}
 	if boxW < 24 || boxH < 10 {
 		w.controls = nil
@@ -524,10 +526,9 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	doc, buttons, title := m.wizardDocument(innerW)
 	footer := m.wizardFooter(buttons, innerW)
 	footerH := len(footer.Lines)
-	singleTitle := w.step == stepCore && !w.networkOpen
 	if modal {
 		padding := 7
-		if singleTitle {
+		if coreManagement {
 			padding--
 		}
 		boxH = min(boxH, len(doc.lines)+footerH+padding)
@@ -535,10 +536,10 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	bodyY := 5
 	if boxH < 16 {
 		bodyY = 2
-		if singleTitle {
+		if coreManagement {
 			bodyY = 3
 		}
-	} else if singleTitle {
+	} else if coreManagement {
 		bodyY = 4
 	}
 	bodyH := max(1, boxH-bodyY-footerH-2)

@@ -95,14 +95,14 @@ def inspect_core_management(preview, terminal, output, words, scenario, args, mo
     row = screen.splitlines()[field[1]]
     assert version + " ❯" in row, "missing version link in Settings: " + row
     assert re.search(r"›\s*" + re.escape(installed), row), "Settings did not focus the installed version: " + row
-    assert words["core_update.more"] not in screen, "Manage opened version details before the row was activated"
+    assert words["wizard.manual_install"] not in screen, "Manage opened version details before the row was activated"
     preview.capture(terminal, output, "core-management-%dx%d" % (terminal.screen.columns, terminal.screen.rows), args)
     if not mouse:
         terminal.key(b"\r")
-        terminal.wait(words["core_update.more"])
+        terminal.wait(words["wizard.manual_install"])
         terminal.wait(words["core_update.check"])
         terminal.key(b"\x1b")
-        terminal.wait_absent(words["core_update.more"])
+        terminal.wait_absent(words["wizard.manual_install"])
         terminal.settle()
         assert focused(terminal, installed), "Closing version details did not return to the installed version"
     terminal.key(b"\x1b")

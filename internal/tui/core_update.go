@@ -3,17 +3,17 @@ package tui
 import (
 	"cmp"
 	"context"
-	"runtime"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -160,6 +160,18 @@ func (m *Model) coreManagementDocument(d wizardDocument) (wizardDocument, []wiza
 	if canUpgrade {
 		latest := theme.Render(layout.Clean(check.LatestVersion), theme.Accent, modalBackground, false)
 		d.line(installed + " → " + latest + "  " + m.tr("core_update.stable"))
+	} else {
+		d.pair(m.tr("wizard.installed_version"), installed)
+	}
+	serviceStatus := m.tr("dashboard.status.unknown")
+	if serviceKnown || s.ServiceError != "" {
+		serviceStatus, _ = corestatus.Summary(s, m.locale)
+	}
+	d.pair(m.tr("core_update.service_status"), serviceStatus)
+	if serviceKnown && s.Service.Active && s.RunningVersion != installed {
+		d.pair(m.tr("wizard.running_version"), cmp.Or(s.RunningVersion, m.tr("wizard.unknown")))
+	}
+	if canUpgrade {
 		impact := "core_update.impact_unknown"
 		if serviceKnown {
 			switch {
@@ -170,26 +182,15 @@ func (m *Model) coreManagementDocument(d wizardDocument) (wizardDocument, []wiza
 			}
 		}
 		d.line(theme.Render(m.tr(impact), theme.Warning, modalBackground, false))
-	} else {
-		d.pair(m.tr("wizard.installed_version"), installed)
-		status := m.tr("dashboard.status.unknown")
-		if serviceKnown || s.ServiceError != "" {
-			status, _ = corestatus.Summary(s, m.locale)
+	} else if checked {
+		if check.LatestVersion != "" && check.Status != mihomo.UpdateCurrent {
+			d.pair(m.tr("core_update.latest"), check.LatestVersion)
 		}
-		d.pair(m.tr("core_update.service_status"), status)
-		if serviceKnown && s.Service.Active && s.RunningVersion != installed {
-			d.pair(m.tr("wizard.running_version"), cmp.Or(s.RunningVersion, m.tr("wizard.unknown")))
+		if status := m.updateStatusLabel(check.Status); status != "" {
+			d.line(status)
 		}
-		if checked {
-			if check.LatestVersion != "" {
-				d.pair(m.tr("core_update.latest"), check.LatestVersion)
-			}
-			if status := m.updateStatusLabel(check.Status); status != "" {
-				d.line(status)
-			}
-			if check.InstalledError != "" {
-				d.line(theme.Render(layout.Clean(m.locale.Diagnostic(check.InstalledError, check.InstalledDiagnostic)), theme.Error, modalBackground, false))
-			}
+		if check.InstalledError != "" {
+			d.line(theme.Render(layout.Clean(m.locale.Diagnostic(check.InstalledError, check.InstalledDiagnostic)), theme.Error, modalBackground, false))
 		}
 	}
 	if m.busy {
@@ -210,32 +211,39 @@ func (m *Model) coreManagementDocument(d wizardDocument) (wizardDocument, []wiza
 	if canUpgrade {
 		buttons = append(buttons, wizardButton{"upgrade", m.tr("core_update.upgrade")})
 	}
-	d.space()
-	marker := "▸ "
-	if w.coreMore {
-		marker = "▾ "
-	}
-	d.control("core-more", marker+m.tr("core_update.more"), w.focus)
-	if w.coreMore {
-		d.control("manual-install", m.tr("wizard.manual_install"), w.focus)
-		if issue := m.coreRemovalIssue(); issue != "" {
-			d.label(m.tr("settings.remove"))
-			d.line(issue)
-		} else {
-			d.control("remove-core", m.tr("settings.remove")+"…", w.focus)
-		}
-		d.space()
-		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+release.RecommendedVariant())
-		d.pair(m.tr("dashboard.setup.manager"), m.installManagerLabel())
-		if elapsed, ok := corestatus.Uptime(s.Service, time.Now()); ok && serviceKnown {
-			d.pair(m.tr("wizard.uptime"), corestatus.FormatUptime(elapsed))
-		}
-		if checked {
-			d.pair(m.tr("core_update.channel"), string(check.Channel))
-			d.pair(m.tr("core_update.checked_at"), check.CheckedAt.Local().Format("2006-01-02 15:04:05 MST"))
-		}
-	}
+	m.coreMaintenanceActions(&d)
 	return d, buttons, title
+}
+
+func (m *Model) coreMaintenanceActions(d *wizardDocument) {
+	d.space()
+	issue := m.coreRemovalIssue()
+	if issue != "" && m.wizard.focus == "remove-core" {
+		m.wizard.focus = "back"
+	}
+	button := func(id, label string, kind components.ButtonKind, disabled bool) layout.Block {
+		options := m.modalButton(id, label, kind, m.wizard.focus).Options
+		options.Disabled = disabled
+		face := layout.Crop(components.Button(label, options), d.width)
+		block := layout.Block{Lines: []string{face}}
+		if !disabled {
+			block.Targets = []layout.Region{{ID: id, W: ansi.StringWidth(face), H: 1}}
+		}
+		return block
+	}
+	change := button("manual-install", m.tr("wizard.manual_install"), components.ButtonSecondary, false)
+	remove := button("remove-core", m.tr("settings.remove")+"…", components.ButtonDanger, issue != "")
+	actions := components.Join(1, change, remove)
+	if ansi.StringWidth(actions.Lines[0]) > d.width {
+		actions = change
+		actions.Append(remove)
+	}
+	body := layout.Block{Lines: d.lines, Targets: d.targets}
+	body.Append(actions)
+	d.lines, d.targets = body.Lines, body.Targets
+	if issue != "" {
+		d.line(theme.Render(issue, theme.Muted, modalBackground, false))
+	}
 }
 
 func (m *Model) coreUpgradeResultDocument(d wizardDocument) (wizardDocument, []wizardButton, string) {

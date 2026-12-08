@@ -46,7 +46,6 @@ func coreRemovalDetails(t *testing.T, language string, scope service.Scope) (Mod
 	if !m.wizard.open || m.wizard.step != stepCore {
 		t.Fatal("the installed version did not open core details")
 	}
-	m, _ = click(m, findTarget(t, m, "core-more"))
 	return m, b
 }
 
@@ -227,8 +226,8 @@ func TestCoreRemovalRechecksServiceAndRetainsReviewedTarget(t *testing.T) {
 				t.Fatal("stale confirmation submitted core removal")
 			}
 			m, _ = update(m, special(tea.KeyEscape))
-			if m.wizard.step != stepCore || !m.wizard.coreMore || !hasAction(m.targets, m.wizard.focus) {
-				t.Fatal("leaving a stale confirmation did not restore a visible control in More actions")
+			if m.wizard.step != stepCore || !hasAction(m.targets, m.wizard.focus) {
+				t.Fatal("leaving a stale confirmation did not restore a visible control in the management dialog")
 			}
 		})
 	}

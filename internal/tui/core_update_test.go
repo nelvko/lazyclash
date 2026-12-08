@@ -20,7 +20,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func TestCoreManagementShowsVersionsAndConfirmedUptime(t *testing.T) {
+func TestCoreManagementShowsRunningVersionOnlyWhenDifferentOrUnknown(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		t.Run(language, func(t *testing.T) {
 			m := ready(&fakeBackend{snapshot: app.Snapshot{
@@ -34,21 +34,26 @@ func TestCoreManagementShowsVersionsAndConfirmedUptime(t *testing.T) {
 				return ansi.Strip(strings.Join(doc.lines, "\n"))
 			}
 			details := screen()
-			for _, field := range []string{m.tr("wizard.installed_version") + ": v1.20.0", m.tr("wizard.running_version") + ": v1.19.33"} {
+			for _, field := range []string{
+				m.tr("wizard.installed_version") + ": v1.20.0",
+				m.tr("core_update.service_status") + ": " + m.tr("dashboard.status.running"),
+				m.tr("wizard.running_version") + ": v1.19.33",
+			} {
 				if !strings.Contains(details, field) {
 					t.Fatalf("missing management detail %q in %s", field, details)
 				}
 			}
-			if strings.Contains(details, m.tr("wizard.uptime")) {
-				t.Fatal("uptime should be available under More actions")
+			if strings.Contains(details, "01:02:") || strings.Contains(details, m.tr("wizard.platform_detected")+":") ||
+				strings.Contains(details, m.tr("dashboard.setup.manager")+":") {
+				t.Fatalf("management dialog still shows runtime diagnostics:\n%s", details)
 			}
-			m.wizardActivate("core-more")
-			if !strings.Contains(screen(), m.tr("wizard.uptime")+": 01:02:") {
-				t.Fatal("missing uptime in the expanded details")
+			m.snapshot.RunningVersion = m.snapshot.Version
+			if strings.Contains(screen(), m.tr("wizard.running_version")) {
+				t.Fatal("matching running version duplicates the installed version")
 			}
-			m.snapshot.ServiceError = "service observation failed"
-			if strings.Contains(screen(), m.tr("wizard.uptime")) {
-				t.Fatal("an unavailable service observation retained an uptime")
+			m.snapshot.RunningVersion = ""
+			if !strings.Contains(screen(), m.tr("wizard.running_version")+": "+m.tr("wizard.unknown")) {
+				t.Fatal("the missing running version should be visible while running")
 			}
 		})
 	}
@@ -278,31 +283,44 @@ func TestSettingsCoreUpdateReturnsToItsTrigger(t *testing.T) {
 	}
 }
 
-func TestCoreManagementMoreActionsKeepsTheReviewedUpdate(t *testing.T) {
+func TestCoreManagementDisplaysMaintenanceInReadingOrderAndKeepsReviewedUpdate(t *testing.T) {
 	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+	m.locale = i18n.New(i18n.English)
 	m.openManagementWizard(false)
-	m.layout()
-	if hasAction(m.targets, "manual-install") || hasAction(m.targets, "remove-core") {
-		t.Fatal("collapsed maintenance must hide both actions")
+	for _, tc := range []struct {
+		width, height int
+		stacked       bool
+	}{
+		{120, 32, false},
+		{40, 16, true},
+	} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+		change := findTarget(t, m, "manual-install")
+		remove := findTarget(t, m, "remove-core")
+		if tc.stacked && change.Y >= remove.Y || !tc.stacked && (change.Y != remove.Y || change.X+change.W > remove.X) {
+			t.Fatalf("%dx%d: manual replacement must precede removal: %v %v", tc.width, tc.height, change, remove)
+		}
 	}
+	m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 	m, cmd := update(m, special(tea.KeyEnter))
 	m, _ = update(m, actionCmd(t, cmd)())
 	checked := m.wizard.upgradeCheck
-	m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if m.wizard.focus != "core-more" {
-		t.Fatal("Shift+Tab from Back should reach More actions")
+	for _, want := range []string{"remove-core", "manual-install"} {
+		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		if m.wizard.focus != want {
+			t.Fatalf("reverse action order: got %q, want %q", m.wizard.focus, want)
+		}
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	for _, want := range []string{"manual-install", "remove-core", "back"} {
+	for _, want := range []string{"remove-core", "back"} {
 		m, _ = update(m, special(tea.KeyTab))
 		if m.wizard.focus != want {
-			t.Fatalf("expanded action order: got %q, want %q", m.wizard.focus, want)
+			t.Fatalf("forward action order: got %q, want %q", m.wizard.focus, want)
 		}
 	}
 	m, cmd = click(m, findTarget(t, m, "manual-install"))
 	m, _ = update(m, actionCmd(t, cmd)())
 	m, _ = update(m, special(tea.KeyEscape))
-	if !m.wizard.coreMore || m.wizard.step != stepCore || m.wizard.focus != "manual-install" ||
+	if m.wizard.step != stepCore || m.wizard.focus != "manual-install" ||
 		m.wizard.upgradeCheck != checked || !hasAction(m.targets, "upgrade") {
 		t.Fatal("returning from manual replacement lost the reviewed update or focus")
 	}
@@ -366,7 +384,7 @@ func TestCoreUpdateCompactReviewShowsVersionsStatusAndRestartWarning(t *testing.
 			screen, _ := m.renderWizard("")
 			plain := ansi.Strip(screen)
 			impactStart := strings.Split(layout.Wrap(m.tr(tc.impact), m.width-2*components.DialogInset), "\n")[0]
-			for _, expected := range []string{"v1.19.32 → v1.19.33", m.tr("core_update.stable"), impactStart, m.tr("core_update.upgrade")} {
+			for _, expected := range []string{"v1.19.32 → v1.19.33", m.tr("core_update.stable"), m.tr("core_update.service_status"), impactStart, m.tr("core_update.upgrade")} {
 				if !strings.Contains(plain, expected) {
 					t.Fatalf("%s/%s compact review hides %q: \n%s", language, tc.state, expected, plain)
 				}
