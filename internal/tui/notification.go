@@ -453,8 +453,8 @@ func (m *Model) dashboardOptions() dashboardOptions {
 	o.DownloadMethod = m.wizard.cfg.Method
 	o.TrafficHistory, o.TrafficNow = m.runtime.history.Points(), o.Now
 	o.overview = m.overview
-	if m.page == "overview" && m.overview.WebsiteTestsPending() {
-		o.websiteSpinnerFrame = m.latencySpinner.View()
+	if m.page == "overview" && m.overview.ProbesPending() {
+		o.probeSpinnerFrame = m.probeSpinner.View()
 	}
 	o.Monochrome = m.monochrome()
 	if m.menu.IsOpen() && m.menu.HasDropdown() {

@@ -175,7 +175,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 					}
 				case "testing":
 					setProxyTestPending(t, &m, "PROXY", "HK 01", app.ProxyDelayRunning)
-					expected = m.latencySpinner.View()
+					expected = m.probeSpinner.View()
 				case "queued":
 					setProxyTestPending(t, &m, "PROXY", "HK 01", app.ProxyDelayQueued)
 					expected = proxies.IconDelayQueued

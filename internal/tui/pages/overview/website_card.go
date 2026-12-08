@@ -1,7 +1,6 @@
 package overview
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/bubbles/v2/spinner"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -102,6 +100,10 @@ func overviewWebsiteHeading(o View, width int) layout.Block {
 	title := overviewHeading(o, o.Locale.T("dashboard.website.title"))
 	add := overviewControlButton{id: "website.add", label: "＋", enabled: !o.Busy}
 	all := overviewControlButton{id: "website.all", label: components.IconTest}
+	batchPending := o.WebsiteProxyAvailable() && o.websiteTests.batchPending()
+	if batchPending {
+		all.label = o.probeFrame()
+	}
 	canTestAll := o.websiteTests.canTestAll(o.websites)
 	all.enabled = o.WebsiteTestsAvailable() && len(o.websites) > 0 && (canTestAll || o.Focus == all.id)
 	// Reserve the overflow action's space even when hidden. Crossing the
@@ -113,6 +115,7 @@ func overviewWebsiteHeading(o View, width int) layout.Block {
 		options := buttonOptions(button.id, o, false, theme.Panel)
 		options.Kind, options.Width, options.Disabled = components.ButtonInlineIcon, 3, !button.enabled
 		options.TextColor, options.InlineIconHoverColor = theme.Muted, theme.Accent
+		options.Busy = button.id == all.id && batchPending
 		return components.Button(" "+button.label, options)
 	}
 	addFace, allFace := iconFace(add), iconFace(all)
@@ -264,9 +267,9 @@ func (o View) websiteTestStatus(site string) (label, foreground string) {
 	row := o.websiteTests.rows[site]
 	switch {
 	case row.queued:
-		return cmp.Or(o.websiteSpinnerFrame, spinner.MiniDot.Frames[0]), theme.Muted
+		return o.probeFrame(), theme.Muted
 	case row.pending():
-		return cmp.Or(o.websiteSpinnerFrame, spinner.MiniDot.Frames[0]), theme.ProxyNodeEmphasizedBlue
+		return o.probeFrame(), theme.ProxyNodeEmphasizedBlue
 	case row.result.StatusCode > 0:
 		ms := max(1, row.result.Duration.Milliseconds())
 		color := theme.Success
@@ -295,5 +298,5 @@ func (o View) WebsiteList(width int, surface string) layout.Block {
 }
 
 func (o View) ShowTestAll() bool {
-	return o.WebsiteTestsAvailable() && (o.websiteTests.canTestAll(o.websites) || (o.websiteTests.batch && o.Focus == "website.all"))
+	return o.WebsiteTestsAvailable() && (o.websiteTests.canTestAll(o.websites) || (o.websiteTests.batchPending() && o.Focus == "website.all"))
 }

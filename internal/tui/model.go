@@ -84,7 +84,7 @@ type Model struct {
 	input                 textinput.Model
 	paths                 pathCompletion
 	spinner               spinner.Model
-	latencySpinner        spinner.Model
+	probeSpinner          spinner.Model
 	width, height         int
 	targets               []layout.Region
 	screen                string
@@ -114,7 +114,7 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 	spin.Spinner = spinner.Dot
 	opCtx, cancel := context.WithCancel(ctx)
 	m := Model{ctx: ctx, backend: backend, websites: websites, busy: true, id: 1, cancel: cancel, opCtx: opCtx, job: "refresh", input: input, spinner: spin, width: 80, height: 24, wizard: newWizard(), proxies: proxies.New()}
-	m.latencySpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
+	m.probeSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 	if len(languages) > 0 {
 		m.languageOverride = languages[0]
 	}
@@ -201,7 +201,7 @@ func querySSHSynchronizedOutput(env tea.EnvMsg) tea.Cmd {
 	return tea.Raw(ansi.RequestModeSynchronizedOutput)
 }
 
-func (m *Model) latencyTestsVisible() bool {
+func (m *Model) probeSpinnerVisible() bool {
 	return m.page == "proxies" && !m.quitting && m.proxies.TestsRunning() || m.page == "overview" && !m.quitting &&
-		m.snapshotReady && !m.snapshotStale && overview.ProxyAvailable(m.snapshot) && m.overview.WebsiteTestsPending()
+		m.snapshotReady && !m.snapshotStale && overview.ProxyAvailable(m.snapshot) && m.overview.ProbesPending()
 }

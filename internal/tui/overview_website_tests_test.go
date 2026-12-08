@@ -2,13 +2,16 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/netprobe"
 	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 )
@@ -21,16 +24,20 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 	m := newTestModel(t.Context(), backend, "en")
 	m.busy = false
 	m.adoptSnapshot(fixture.snapshot)
+	m.overview.AcceptIP(m.syncIPInfo(false)().(overview.IPResult))
 	m.width, m.height = 160, 48
 	site := m.overview.Sites()[0]
 	m.focus = overview.WebsiteActionID(site)
 	m.layout()
 
-	initialID := m.latencySpinner.ID()
+	initialID := m.probeSpinner.ID()
 	m, cmd := update(m, special(tea.KeyEnter))
 	defer func() { m.overview.Stop() }()
-	if cmd == nil || !m.latencyTestsVisible() || m.latencySpinner.ID() == initialID {
+	if cmd == nil || !m.probeSpinnerVisible() || m.probeSpinner.ID() == initialID {
 		t.Fatal("starting a website request did not start the visible spinner")
+	}
+	if got := strings.TrimSpace(visibleLatencyLabel(t, m, "website.all")); got != components.IconTest {
+		t.Fatalf("single-site test changed the test-all icon to %q", got)
 	}
 	resultMsg := cmd()
 	for {
@@ -46,36 +53,36 @@ func TestOverviewWebsiteSpinnerPausesOffPageAndStopsAtResult(t *testing.T) {
 	}
 	hit := findTarget(t, m, overview.WebsiteActionID(site))
 	initialFrame := visibleLatencyLabel(t, m, hit.ID)
-	m, cmd = update(m, m.latencySpinner.Tick())
+	m, cmd = update(m, m.probeSpinner.Tick())
 	if cmd == nil || visibleLatencyLabel(t, m, hit.ID) == initialFrame || findTarget(t, m, hit.ID) != hit {
 		t.Fatal("website spinner did not advance in its original cell")
 	}
 
-	pausedID := m.latencySpinner.ID()
-	staleTick := m.latencySpinner.Tick()
+	pausedID := m.probeSpinner.ID()
+	staleTick := m.probeSpinner.Tick()
 	m, _ = update(m, key("2"))
 	m, cmd = update(m, staleTick)
-	if cmd != nil || m.latencyTestsVisible() || !m.overview.WebsiteTestsPending() {
+	if cmd != nil || m.probeSpinnerVisible() || !m.overview.WebsiteTestsPending() {
 		t.Fatal("leaving the overview should stop rendering ticks while the request continues")
 	}
 	m, _ = update(m, key("1"))
-	if !m.latencyTestsVisible() || m.latencySpinner.ID() == pausedID {
+	if !m.probeSpinnerVisible() || m.probeSpinner.ID() == pausedID {
 		t.Fatal("returning to a pending website should resume the visible spinner")
 	}
-	frame := m.latencySpinner.View()
+	frame := m.probeSpinner.View()
 	m, _ = update(m, staleTick)
-	if m.latencySpinner.View() != frame {
+	if m.probeSpinner.View() != frame {
 		t.Fatal("an old tick advanced the restarted website spinner")
 	}
 
 	m, _ = update(m, probe)
 	result := findTarget(t, m, hit.ID)
 	centerShift := (2*result.X + result.W) - (2*hit.X + hit.W)
-	if m.latencyTestsVisible() || visibleLatencyLabel(t, m, hit.ID) != "73" || result.Y != hit.Y ||
+	if m.probeSpinnerVisible() || visibleLatencyLabel(t, m, hit.ID) != "73" || result.Y != hit.Y ||
 		centerShift < -1 || centerShift > 1 {
 		t.Fatal("website result did not replace the spinner at the site center")
 	}
-	m, cmd = update(m, m.latencySpinner.Tick())
+	m, cmd = update(m, m.probeSpinner.Tick())
 	if cmd != nil || visibleLatencyLabel(t, m, hit.ID) != "73" {
 		t.Fatal("spinner kept scheduling frames after the final result")
 	}
@@ -91,6 +98,7 @@ func TestOverviewWebsiteBatchRevealsResults(t *testing.T) {
 			m := newTestModel(t.Context(), backend, "zh-Hans")
 			m.busy = false
 			m.adoptSnapshot(backend.snapshot)
+			m.overview.AcceptIP(m.syncIPInfo(false)().(overview.IPResult))
 			m.width, m.height, m.focus = tc.width, tc.height, "website.all"
 			m.layout()
 			var card layout.Region
@@ -126,7 +134,72 @@ func TestOverviewWebsiteBatchRevealsResults(t *testing.T) {
 			if tc.width == 160 && before != m.scroll {
 				t.Fatalf("visible card moved scroll from %d to %d", before, m.scroll)
 			}
+			if got := strings.TrimSpace(visibleLatencyLabel(t, m, "website.all")); got != components.IconFocus+" "+m.probeSpinner.View() {
+				t.Fatalf("batch action did not show a focused spinner: %q", got)
+			}
 		})
+	}
+}
+
+func TestOverviewProbeButtonsAnimateAndRejectRepeatedActivation(t *testing.T) {
+	m, backend := overviewWebsiteDragModel(t, 1)
+	defer func() { m.overview.Stop() }()
+	ip := "203.0.113.17"
+	backend.lookupIPInfo = func(context.Context) (netprobe.IPInfo, error) {
+		return netprobe.IPInfo{IP: ip}, nil
+	}
+	backend.testWebsite = func(context.Context, preferences.Website) (netprobe.WebsiteResult, error) {
+		return netprobe.WebsiteResult{StatusCode: 200, Duration: 73 * time.Millisecond}, nil
+	}
+	m.overview.AcceptIP(m.syncIPInfo(false)().(overview.IPResult))
+	m.layout()
+	for _, button := range []struct{ id, icon string }{{"ip.refresh", "↻"}, {"website.all", components.IconTest}} {
+		id := button.id
+		idle := findTarget(t, m, id)
+		next, cmd := click(m, idle)
+		m = next
+		waiting := findTarget(t, m, id)
+		idle.Tooltip = layout.Tooltip{}
+		if cmd == nil || m.focus != id || waiting != idle || !m.probeSpinnerVisible() {
+			t.Fatalf("%s lost its position or focus while starting", id)
+		}
+		startFrame := m.probeSpinner.View()
+		wantLabel := components.IconFocus + " " + startFrame
+		if got := strings.TrimSpace(visibleLatencyLabel(t, m, id)); got != wantLabel {
+			t.Fatalf("%s displayed %q, want %q", id, got, wantLabel)
+		}
+		var duplicate tea.Cmd
+		m, duplicate = click(m, waiting)
+		if duplicate != nil || m.focus != id {
+			t.Fatalf("%s accepted a repeated click or moved focus", id)
+		}
+		m, duplicate = update(m, special(tea.KeyEnter))
+		if duplicate != nil || m.focus != id {
+			t.Fatalf("%s accepted a repeated Enter or moved focus", id)
+		}
+		m, _ = update(m, m.probeSpinner.Tick())
+		got := strings.TrimSpace(visibleLatencyLabel(t, m, id))
+		if got == wantLabel || got != components.IconFocus+" "+m.probeSpinner.View() || findTarget(t, m, id) != waiting {
+			t.Fatalf("%s failed to animate in place: %q", id, got)
+		}
+		if id == "ip.refresh" {
+			if !strings.Contains(ansi.Strip(m.screen), ip) {
+				t.Fatal("refresh removed the previous IP")
+			}
+			ip = "203.0.113.18"
+		}
+		result := cmd()
+		for batch, ok := result.(tea.BatchMsg); ok; batch, ok = result.(tea.BatchMsg) {
+			result = batch[0]()
+		}
+		m, _ = update(m, result)
+		if m.probeSpinnerVisible() || m.focus != id ||
+			strings.TrimSpace(visibleLatencyLabel(t, m, id)) != components.IconFocus+" "+button.icon {
+			t.Fatalf("%s failed to restore its focused icon after completion", id)
+		}
+		if id == "ip.refresh" && !strings.Contains(ansi.Strip(m.screen), ip) {
+			t.Fatal("refresh did not apply the new IP")
+		}
 	}
 }
 

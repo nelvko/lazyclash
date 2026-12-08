@@ -14,7 +14,7 @@ func (o dashboardOptions) overviewView(g dashboardLayout) overview.View {
 		OpenDropdown: o.OpenDropdown, Busy: o.Busy, Dim: o.Dim, PlainButtons: o.PlainButtons, Monochrome: o.Monochrome,
 		PendingOperation: o.PendingOperation, CoreAction: o.CoreAction, StateUnavailable: o.StateUnavailable,
 		Now: o.Now, Height: o.Height, ViewportHeight: g.height, TrafficHistory: o.TrafficHistory, TrafficNow: o.TrafficNow, Tooltips: o.tooltips != nil,
-	}, o.websiteSpinnerFrame)
+	}, o.probeSpinnerFrame)
 }
 
 func (o dashboardOptions) networkView() networkview.View {

@@ -30,13 +30,13 @@ type websiteTests struct {
 	rows    map[string]websiteTestRow // keyed by normalized URL
 	running map[uint64]bool           // canceled probes retain their slot until their command returns
 	request uint64
-	batch   bool
 }
 
 type websiteTestRow struct {
 	request uint64
 	cancel  context.CancelFunc
 	queued  bool
+	batch   bool // this pending probe belongs to the current test-all run
 	result  netprobe.WebsiteResult
 	err     error
 }
@@ -51,7 +51,7 @@ type WebsiteTestResult struct {
 }
 
 func (s websiteTests) canTestAll(sites []preferences.Website) bool {
-	if !s.batch {
+	if !s.batchPending() {
 		for _, site := range sites {
 			if !s.rows[site.URL].pending() {
 				return true
@@ -76,26 +76,28 @@ func (m *Model) SetSites(sites []preferences.Website) {
 		}
 	}
 	m.websites = sites
-	m.websiteTests.finishBatch()
 }
 
 func (m *Model) TestWebsites(ctx context.Context, test func(context.Context, preferences.Website) (netprobe.WebsiteResult, error), target string) (tea.Cmd, bool) {
 	s := &m.websiteTests
-	if ctx.Err() != nil || target == "website.all" && !s.canTestAll(m.websites) {
+	all := target == "website.all"
+	if ctx.Err() != nil || all && !s.canTestAll(m.websites) {
 		return nil, false
 	}
 	if s.rows == nil {
 		s.rows = make(map[string]websiteTestRow)
 	}
 	for _, site := range m.websites {
-		if (target == WebsiteActionID(site) || target == "website.all") && !s.rows[site.URL].pending() {
-			s.rows[site.URL] = websiteTestRow{queued: true}
+		if all || target == WebsiteActionID(site) {
+			row := s.rows[site.URL]
+			if !row.pending() {
+				row = websiteTestRow{queued: true}
+			}
+			row.batch = row.batch || all
+			s.rows[site.URL] = row
 		}
 	}
-	if target == "website.all" {
-		s.batch = true
-	}
-	return m.nextWebsiteTests(ctx, test), target == "website.all"
+	return m.nextWebsiteTests(ctx, test), all
 }
 
 func (m *Model) nextWebsiteTests(ctx context.Context, test func(context.Context, preferences.Website) (netprobe.WebsiteResult, error)) tea.Cmd {
@@ -105,7 +107,8 @@ func (m *Model) nextWebsiteTests(ctx context.Context, test func(context.Context,
 		if len(s.running) >= maxActiveWebsiteTests {
 			break
 		}
-		if !s.rows[site.URL].queued {
+		row := s.rows[site.URL]
+		if !row.queued {
 			continue
 		}
 		ctx, cancel := context.WithCancel(ctx)
@@ -115,7 +118,8 @@ func (m *Model) nextWebsiteTests(ctx context.Context, test func(context.Context,
 			s.running = make(map[uint64]bool)
 		}
 		s.running[id] = true
-		s.rows[site.URL] = websiteTestRow{request: id, cancel: cancel}
+		row.request, row.cancel, row.queued = id, cancel, false
+		s.rows[site.URL] = row
 		commands = append(commands, func() tea.Msg {
 			result, err := test(ctx, site)
 			return WebsiteTestResult{url: site.URL, request: id, result: result, err: err}
@@ -133,7 +137,6 @@ func (m *Model) AcceptWebsiteTest(ctx context.Context, test func(context.Context
 		s.rows[msg.url] = websiteTestRow{result: msg.result, err: msg.err}
 	}
 	// A removed site's canceled request also releases a slot for queued sites.
-	s.finishBatch()
 	return m.nextWebsiteTests(ctx, test)
 }
 
@@ -146,10 +149,13 @@ func (s websiteTests) pending() bool {
 	return false
 }
 
-func (s *websiteTests) finishBatch() {
-	if !s.pending() {
-		s.batch = false
+func (s websiteTests) batchPending() bool {
+	for _, row := range s.rows {
+		if row.batch {
+			return true
+		}
 	}
+	return false
 }
 
 func (s *websiteTests) clear() {
@@ -158,5 +164,5 @@ func (s *websiteTests) clear() {
 			row.cancel()
 		}
 	}
-	s.rows, s.batch = nil, false
+	s.rows = nil
 }

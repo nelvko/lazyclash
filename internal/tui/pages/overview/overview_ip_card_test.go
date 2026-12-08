@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
@@ -108,6 +109,17 @@ func TestOverviewIPHeaderShowsSuccessfulAgeOutsideRefreshTarget(t *testing.T) {
 			if group := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), title)); group != updated+"  ↻" {
 				t.Fatalf("%s, width %d: unexpected time and refresh icon %q", lang, width, group)
 			}
+			waiting := o
+			waiting.ipInfo.loading, waiting.Focus = true, hit.ID
+			waiting.probeSpinnerFrame = spinner.MiniDot.Frames[1]
+			card = overviewIPCard(waiting, width)
+			loadingHit := findTarget(t, card.Targets, hit.ID)
+			loadingView := ansi.Strip(strings.Join(card.Lines, "\n"))
+			if loadingHit.X != hit.X || loadingHit.Y != hit.Y || loadingHit.W != hit.W ||
+				!strings.Contains(loadingView, updated+"› "+waiting.probeSpinnerFrame) ||
+				!strings.Contains(loadingView, o.ipInfo.info.IP) {
+				t.Fatalf("%s, width %d: refresh displaced the button or lost the previous result in %s", lang, width, loadingView)
+			}
 		}
 		o.ipInfo.checkedAt, o.ipInfo.failed = o.Now, true
 		failure := overviewIPCard(o, 66)
@@ -147,7 +159,7 @@ func TestOverviewIPCardReflectsLookupState(t *testing.T) {
 			view := ansi.Strip(strings.Join(card.Lines, "\n"))
 			icon := "↻"
 			if tc.loading {
-				icon = "…"
+				icon = spinner.MiniDot.Frames[0]
 			}
 			if !strings.HasSuffix(strings.TrimSpace(ansi.Strip(card.Lines[1])), icon) {
 				t.Fatalf("missing %s icon in header %q", icon, ansi.Strip(card.Lines[1]))

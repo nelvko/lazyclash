@@ -30,7 +30,7 @@ func (m *Model) proxyFrameFor(o dashboardOptions) *proxies.Frame {
 		Page: m.page, Focus: m.focus, Hover: m.hover, Scroll: m.scroll, Visible: m.targets,
 		Width: m.width, Height: m.height, WideWidth: sidebarMinWidth, BodyWidth: g.width, BodyTop: g.y, BodyHeight: g.height,
 		Theme: m.effectiveTheme(), Dim: m.dashboardDimmed(), Plain: m.buttonPlain(), Monochrome: m.monochrome(),
-		Spinner: m.latencySpinner.View(), Dropdown: dropdown,
+		Spinner: m.probeSpinner.View(), Dropdown: dropdown,
 		SnapshotReady: m.snapshotReady, SnapshotStale: m.snapshotStale, Busy: m.busy, Quitting: m.quitting,
 		SidebarOpen: m.sidebarOpen, MenuOpen: m.menu.IsOpen(),
 		RevealBlocked: m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen ||

@@ -576,7 +576,7 @@ func TestProxiesReferenceArrowKeepsItsCellWhenFocusedOrHovered(t *testing.T) {
 					case "testing":
 						setProxyTestPending(t, &m, "PROXY", "AUTO", app.ProxyDelayRunning)
 						t.Cleanup(m.proxies.StopTests)
-						expected = m.latencySpinner.View()
+						expected = m.probeSpinner.View()
 					case "result":
 						setProxyTestMeasurement(t, &m, "PROXY", "AUTO", controller.ProxyDelay{State: "success", Delay: 127})
 						expected = "7"

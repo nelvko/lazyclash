@@ -1,7 +1,10 @@
 package overview
 
 import (
+	"cmp"
 	"time"
+
+	"charm.land/bubbles/v2/spinner"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -36,22 +39,28 @@ type View struct {
 	Height, ViewportHeight                                                  int
 	RuntimeReceived, RuntimePending                                         bool
 	Busy, Dim, PlainButtons, Monochrome, StateUnavailable, Tooltips         bool
-	websiteSpinnerFrame                                                     string
+	probeSpinnerFrame                                                       string
 	overviewCardHeight                                                      int
 }
 
-func (m Model) View(o View, spinner string) View {
+func (m Model) View(o View, probeFrame string) View {
 	o.Model = m
 	if len(o.TrafficHistory) == 0 {
 		o.scale.current = trafficChartScale{}
 	}
-	o.websiteSpinnerFrame = spinner
+	o.probeSpinnerFrame = probeFrame
 	return o
+}
+
+func (o View) probeFrame() string {
+	return cmp.Or(o.probeSpinnerFrame, spinner.MiniDot.Frames[0])
 }
 
 func (m *Model) Sites() []preferences.Website { return m.websites }
 
 func (m *Model) WebsiteTestsPending() bool { return m.websiteTests.pending() }
+
+func (m *Model) ProbesPending() bool { return m.ipInfo.loading || m.WebsiteTestsPending() }
 
 func (m *Model) Stop() {
 	m.ipInfo.stop()

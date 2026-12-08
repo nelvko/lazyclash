@@ -44,7 +44,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	previousPage, initialFocus := m.page, m.tooltipFocus()
-	wasLatencyVisible := m.latencyTestsVisible()
+	wasProbeVisible := m.probeSpinnerVisible()
 	switch v := msg.(type) {
 	case tooltipDelayMsg:
 		if !m.tooltip.showAfterDelay(v) {
@@ -206,9 +206,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case nextProgressMsg:
 		cmd = m.advanceInstallProgress(v)
 	case spinner.TickMsg:
-		if v.ID == m.latencySpinner.ID() {
-			if m.latencyTestsVisible() {
-				m.latencySpinner, cmd = m.latencySpinner.Update(v)
+		if v.ID == m.probeSpinner.ID() {
+			if m.probeSpinnerVisible() {
+				m.probeSpinner, cmd = m.probeSpinner.Update(v)
 				if cmd != nil {
 					m.renderLayout()
 				}
@@ -301,10 +301,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.tooltip.focusRequest = m.tooltipFocus()
 		}
 	}
-	if !wasLatencyVisible && m.latencyTestsVisible() {
+	if !wasProbeVisible && m.probeSpinnerVisible() {
 		// A fresh spinner ignores ticks left over from an earlier run.
-		m.latencySpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
-		cmd = tea.Batch(cmd, m.latencySpinner.Tick)
+		m.probeSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
+		cmd = tea.Batch(cmd, m.probeSpinner.Tick)
 	}
 	m.layout()
 	intro := m.syncLogoIntro()

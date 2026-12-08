@@ -81,7 +81,7 @@ type dashboardOptions struct {
 	TrafficHistory                  []traffic.Point
 	TrafficNow                      time.Time
 	overview                        overview.Model
-	websiteSpinnerFrame             string
+	probeSpinnerFrame               string
 	// Body and its targets are relative to the first content row beneath the
 	// page header. They are used by the Proxies, Profiles, Connections, Rules and Logs pages.
 	Body          string

@@ -60,7 +60,7 @@ func TestProxiesSearchOwnsTypingAndShowsNoMatches(t *testing.T) {
 	for _, value := range []string{"q", "1", "s", "t", "T", "i"} {
 		m, _ = update(m, key(value))
 	}
-	if m.page != "proxies" || m.quitting || m.menu.IsOpen() || m.wizard.open || m.latencyTestsVisible() || backend.selections != 0 {
+	if m.page != "proxies" || m.quitting || m.menu.IsOpen() || m.wizard.open || m.probeSpinnerVisible() || backend.selections != 0 {
 		t.Fatal("search input leaked through to page or service shortcuts")
 	}
 	if m.proxies.Search.Value() != "?q1stTi" || !strings.Contains(ansi.Strip(m.screen), m.tr("proxies.search_no_members_match")) {

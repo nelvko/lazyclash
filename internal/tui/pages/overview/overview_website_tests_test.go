@@ -47,11 +47,20 @@ func TestOverviewWebsiteSingleAndBatch(t *testing.T) {
 		!m.websiteTests.rows[preferences.DefaultWebsites()[0].URL].pending() || testTarget("website.all") != nil {
 		t.Fatal("a timeout should update just its own row while the batch is running")
 	}
+	retest := testTarget(WebsiteActionID(preferences.DefaultWebsites()[2]))
 	accept(github().(WebsiteTestResult))
 	accept(cmds[0]().(WebsiteTestResult))
+	if retest == nil || m.websiteTests.batchPending() || !m.WebsiteTestsPending() {
+		t.Fatal("the independent retest should outlast the completed batch")
+	}
+	accept(retest().(WebsiteTestResult))
 	for _, site := range preferences.DefaultWebsites() {
 		row := m.websiteTests.rows[site.URL]
-		if calls[site.Name] != 1 || row.pending() {
+		wantCalls := 1
+		if site.Name == "Cloudflare" {
+			wantCalls = 2
+		}
+		if calls[site.Name] != wantCalls || row.pending() {
 			t.Fatalf("%s row after batch = %+v, calls = %d", site, row, calls[site.Name])
 		}
 		if site.Name != "Cloudflare" && (row.err != nil || row.result.StatusCode != 200 || row.result.Duration != 73*time.Millisecond) {
@@ -163,7 +172,7 @@ func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
 			running = append(running, next)
 		}
 	}
-	if m.websiteTests.batch || len(calls) != len(sites) {
+	if m.websiteTests.batchPending() || len(calls) != len(sites) {
 		t.Fatalf("unfinished batch: calls=%v", calls)
 	}
 	for _, site := range sites {
@@ -176,7 +185,7 @@ func TestWebsiteBatchBoundsRequestsIncludingHiddenSites(t *testing.T) {
 		}
 	}
 	single := testTarget(WebsiteActionID(sites[4]))
-	if single == nil || m.websiteTests.batch {
+	if single == nil || m.websiteTests.batchPending() {
 		t.Fatal("site named all launched a batch")
 	}
 	accept(single().(WebsiteTestResult))
