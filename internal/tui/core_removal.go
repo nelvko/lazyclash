@@ -71,7 +71,7 @@ func (m *Model) coreRemovalAction(id string) tea.Cmd {
 	case "back", "cancel":
 		w.step, w.focus, w.reveal = stepCore, "remove-core", true
 		if m.coreRemovalIssue() != "" {
-			w.focus = "cancel"
+			w.focus = "back"
 		}
 	case "confirm-removal":
 		if m.coreRemovalIssue() != "" || !slices.Contains(w.controls, id) {

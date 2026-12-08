@@ -28,15 +28,15 @@ func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
 				}
 			}
 			want := []string{
-				tr("settings.core"), tr("settings.mihomoVersion") + " " + o.Snapshot.Version + " ❯",
-				tr("core_update.check") + " ❯", tr("settings.downloadSettings") + " " + tr("wizard.method.direct") + " ❯",
+				tr("settings.core"), "Mihomo " + o.Snapshot.Version + " ❯",
+				tr("settings.downloadSettings") + " " + tr("wizard.method.direct") + " ❯",
 				tr("settings.autostart") + " ██░░░░",
 				tr("settings.userService") + " [" + tr("dashboard.action.restart") + "]",
 			}
 			if !slices.Equal(rows, want) {
 				t.Fatalf("%s/%d: unexpected maintenance rows: %q", language, width, rows)
 			}
-			for _, id := range []string{"install", "core.checkUpdate", "network"} {
+			for _, id := range []string{"install", "network"} {
 				link := findTarget(t, Model{targets: card.Targets}, id)
 				if link.X != 0 || link.W != width || link.H != 1 {
 					t.Fatalf("%s/%d: %s is not a full row: %+v", language, width, id, link)

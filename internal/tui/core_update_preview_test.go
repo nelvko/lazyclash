@@ -30,17 +30,18 @@ func TestExportCoreUpdateViews(t *testing.T) {
 	}
 	for _, language := range []string{"en", "zh-Hans"} {
 		for _, size := range [][2]int{{120, 32}, {80, 24}, {60, 20}, {40, 16}} {
-			m := ready(&fakeBackend{})
+			m := ready(&fakeBackend{snapshot: app.Snapshot{
+				Installed: true, Version: "v1.19.32", Service: service.Status{State: "active", Active: true},
+			}})
 			m.locale = i18n.New(language)
 			m.noColor, m.colorProfile = false, colorprofile.TrueColor
 			m.width, m.height = size[0], size[1]
 			m.openWizard(false)
-			m.wizard.updateMode = true
-			m.wizard.updateCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)}
+			m.wizard.upgradeCheck = app.CoreUpdateCheck{InstalledVersion: "v1.19.32", LatestVersion: "v1.19.33", Channel: mihomo.ChannelStable, Status: mihomo.UpdateAvailable, CheckedAt: time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)}
 			m.wizard.upgradeResult = app.CoreUpgradeResult{PreviousVersion: "v1.19.32", InstalledVersion: "v1.19.33", Restarted: true}
 			m.wizard.progress = download.Progress{Stage: "download", Downloaded: 12 << 20, Total: 20 << 20, BytesPerSecond: 2 << 20, Detail: "Downloading verified release bytes"}
-			for _, step := range []wizardStep{stepUpdate, stepInstalling, stepResult} {
-				m.wizard.step, m.wizard.upgrading = step, step != stepUpdate
+			for _, step := range []wizardStep{stepCore, stepInstalling, stepResult} {
+				m.wizard.step, m.wizard.upgrading = step, step != stepCore
 				m.wizard.focus = "upgrade"
 				if step == stepInstalling {
 					m.wizard.focus = "cancel"
@@ -65,7 +66,11 @@ func TestCoreUpdatePTYFixture(t *testing.T) {
 		t.Skip("explicit PTY fixture report path required")
 	}
 	var checks, upgrades atomic.Int32
-	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, ConfigReady: true, HasRun: true, Version: "v1.19.32", Service: service.Status{State: "inactive"}, Capabilities: app.Capabilities{Scope: "user", Runtime: app.Capability{Supported: true}}}}
+	b := &fakeBackend{snapshot: app.Snapshot{
+		Installed: true, ConfigReady: true, HasRun: true, Version: "v1.19.32", ServiceName: "lazyclash-fixture",
+		Service:      service.Status{State: "inactive"},
+		Capabilities: app.Capabilities{Backend: service.BuiltinBackend, Scope: "user", Runtime: app.Capability{Supported: true}},
+	}}
 	b.checkUpdate = func(ctx context.Context, channel mihomo.Channel, cfg download.Config) (app.CoreUpdateCheck, error) {
 		checks.Add(1)
 		select {

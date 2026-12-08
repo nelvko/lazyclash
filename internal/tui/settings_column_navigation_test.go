@@ -38,7 +38,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 			t.Fatalf("keyboard navigation did not restore the editor row's focus arrow: %q", row)
 		}
 		m = move(t, m, special(tea.KeyDown), "install")
-		m = move(t, m, key("j"), "core.checkUpdate")
+		m = move(t, m, key("j"), "network")
 		m = move(t, m, key("k"), "install")
 		move(t, m, key("k"), "editor.configure")
 	})

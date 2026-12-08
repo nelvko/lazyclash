@@ -10,13 +10,6 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 	switch id {
 	case "runtime-settings":
 		return true, m.openNetworkConfig("proxy")
-	case "core.checkUpdate":
-		if !m.snapshotReady || !m.snapshot.Installed || m.busy || m.quitting {
-			return true, nil
-		}
-		m.openManagementWizard(false)
-		m.wizard.directUpdate = true
-		return true, m.checkCoreUpdate()
 	case "settings.allowLAN":
 		return true, m.openNetworkConfig("lan")
 	case "settings.accessRules":

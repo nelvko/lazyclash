@@ -178,8 +178,6 @@ func (m *Model) settingsContextHelp() string {
 		}
 	case "runtime-settings":
 		label = "navigation.controls.editPorts"
-	case "core.checkUpdate":
-		label = "core_update.check"
 	case "network.configure":
 		label = "dashboard.network.configure"
 	case "network.systemDetails":

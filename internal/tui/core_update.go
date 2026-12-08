@@ -1,8 +1,11 @@
 package tui
 
 import (
+	"cmp"
 	"context"
+	"runtime"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -48,13 +52,14 @@ func (m *Model) acceptInlineVersion(v inlineVersionMsg) {
 }
 
 func (m *Model) checkCoreUpdate() tea.Cmd {
-	if m.busy {
+	if m.busy || !m.wizard.open || m.quitting {
 		return nil
 	}
 	w := &m.wizard
-	w.updateMode, w.upgrading = true, false
+	w.upgrading = false
+	w.upgradeCheck = app.CoreUpdateCheck{}
 	w.installRequested = false
-	w.step, w.focus, w.scroll, w.reveal = stepUpdate, "cancel", 0, true
+	w.step, w.focus, w.scroll, w.reveal = stepCore, "cancel", 0, true
 	return m.queryCoreVersion("check-update", "")
 }
 
@@ -73,11 +78,12 @@ func (m *Model) checkInstallVersion(operation ...notificationOperation) tea.Cmd 
 		// Retry disappears while checking. Use the same focus as the initial query.
 		m.focus = "setup.install"
 	}
-	w.updateMode, w.upgrading = false, false
+	w.upgrading = false
 	w.step, w.focus, w.reveal = stepVersion, "install", true
 	w.release, w.plan = release.Info{}, app.InstallPlan{}
+	w.updateCheck = app.CoreUpdateCheck{}
 	if w.inline && !w.installRequested {
-		w.updateCheck, w.err, w.failedKind, w.refreshError = app.CoreUpdateCheck{}, "", "", ""
+		w.err, w.failedKind, w.refreshError = "", "", ""
 		ctx, cancel := context.WithCancel(m.ctx)
 		m.inlineVersionCtx, m.inlineVersionCancel = ctx, cancel
 		backend, cfg := m.backend, w.cfg
@@ -94,7 +100,7 @@ func (m *Model) checkInstallVersion(operation ...notificationOperation) tea.Cmd 
 // explicit install action proceeds from this observation to asset resolution.
 func (m *Model) queryCoreVersion(kind string, channel mihomo.Channel, operation ...notificationOperation) tea.Cmd {
 	w := &m.wizard
-	w.updateCheck, w.err, w.failedKind, w.refreshError = app.CoreUpdateCheck{}, "", "", ""
+	w.err, w.failedKind, w.refreshError = "", "", ""
 	ctx := m.newJob("check-update", operation...)
 	id, backend, cfg := m.id, m.backend, w.cfg
 	m.message = m.tr("core_update.checking")
@@ -131,72 +137,118 @@ func (m *Model) updateStatusLabel(status mihomo.UpdateStatus) string {
 	}
 }
 
-func (m *Model) coreUpdateDocument(d wizardDocument) (wizardDocument, []wizardButton, string) {
+func (m *Model) coreUpgradeAvailable() bool {
+	check := m.wizard.upgradeCheck
+	return !check.CheckedAt.IsZero() && check.Status == mihomo.UpdateAvailable && check.Channel == mihomo.ChannelStable
+}
+
+func (m *Model) coreManagementDocument(d wizardDocument) (wizardDocument, []wizardButton, string) {
 	w := &m.wizard
-	compact := m.height < 20
-	if !compact {
-		d.label(m.tr("core_update.review"))
+	title := m.tr("wizard.manage.title")
+	buttons := []wizardButton{{"back", m.tr("wizard.back")}}
+	check, s := w.upgradeCheck, m.snapshot
+	checked := !check.CheckedAt.IsZero()
+	installed := cmp.Or(layout.Clean(s.Version), m.tr("wizard.unknown"))
+	if checked {
+		installed = cmp.Or(layout.Clean(check.InstalledVersion), m.tr("wizard.unknown"))
+		if check.Status == mihomo.UpdateNotInstalled {
+			installed = m.tr("wizard.not_installed")
+		}
+	}
+	serviceKnown := m.snapshotReady && !m.snapshotStale && s.ServiceError == "" && s.Service.State != ""
+	canUpgrade := m.coreUpgradeAvailable()
+	if canUpgrade {
+		latest := theme.Render(layout.Clean(check.LatestVersion), theme.Accent, modalBackground, false)
+		d.line(installed + " → " + latest + "  " + m.tr("core_update.stable"))
+		impact := "core_update.impact_unknown"
+		if serviceKnown {
+			switch {
+			case s.Service.State == "active" && s.Service.Active:
+				impact = "core_update.impact_running"
+			case (s.Service.State == "inactive" || s.Service.State == "failed") && !s.Service.Active:
+				impact = "core_update.impact_stopped"
+			}
+		}
+		d.line(theme.Render(m.tr(impact), theme.Warning, modalBackground, false))
+	} else {
+		d.pair(m.tr("wizard.installed_version"), installed)
+		status := m.tr("dashboard.status.unknown")
+		if serviceKnown || s.ServiceError != "" {
+			status, _ = corestatus.Summary(s, m.locale)
+		}
+		d.pair(m.tr("core_update.service_status"), status)
+		if serviceKnown && s.Service.Active && s.RunningVersion != installed {
+			d.pair(m.tr("wizard.running_version"), cmp.Or(s.RunningVersion, m.tr("wizard.unknown")))
+		}
+		if checked {
+			if check.LatestVersion != "" {
+				d.pair(m.tr("core_update.latest"), check.LatestVersion)
+			}
+			if status := m.updateStatusLabel(check.Status); status != "" {
+				d.line(status)
+			}
+			if check.InstalledError != "" {
+				d.line(theme.Render(layout.Clean(m.locale.Diagnostic(check.InstalledError, check.InstalledDiagnostic)), theme.Error, modalBackground, false))
+			}
+		}
 	}
 	if m.busy {
-		d.line(m.spinner.View() + " " + m.tr("core_update.checking"))
-		return d, []wizardButton{{"cancel", m.tr("wizard.cancel")}}, m.tr("core_update.title")
-	}
-	buttons := []wizardButton{{"back", m.tr("wizard.back")}, {"check-update", m.tr("core_update.check")}}
-	c := w.updateCheck
-	if !c.CheckedAt.IsZero() {
-		installed := c.InstalledVersion
-		if installed == "" {
-			installed = m.tr("wizard.unknown")
-			if c.Status == mihomo.UpdateNotInstalled {
-				installed = m.tr("wizard.not_installed")
-			}
-		}
-		d.pair(m.tr("wizard.installed_version"), installed)
-		latest := c.LatestVersion
-		if latest == "" {
-			latest = m.tr("wizard.unknown")
-		}
-		d.pair(m.tr("core_update.latest"), latest)
-		status := m.updateStatusLabel(c.Status)
-		if compact && c.Status == mihomo.UpdateAvailable {
-			status = m.tr("core_update.available_short")
-		}
-		d.line(status)
-		if c.InstalledError != "" {
-			d.line(theme.Render(layout.Clean(m.locale.Diagnostic(c.InstalledError, c.InstalledDiagnostic)), theme.Error, modalBackground, false))
-		}
-		if c.Status == mihomo.UpdateAvailable && c.Channel == mihomo.ChannelStable {
-			confirmation := m.tr("core_update.confirm_short")
-			if !compact {
-				d.space()
-				confirmation = m.tr("core_update.confirm")
-			}
-			d.line(theme.Render(confirmation, theme.Warning, modalBackground, false))
-			buttons = append(buttons, wizardButton{"upgrade", m.tr("core_update.upgrade")})
-		}
 		d.space()
-		d.pair(m.tr("core_update.channel"), string(c.Channel))
-		d.pair(m.tr("core_update.checked_at"), c.CheckedAt.Local().Format("2006-01-02 15:04:05 MST"))
+		d.line(m.spinner.View() + " " + m.tr("core_update.checking"))
+		return d, []wizardButton{{"cancel", m.tr("wizard.cancel")}}, title
 	}
+	checkLabel := "core_update.check"
 	if w.err != "" {
 		d.space()
 		d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
+		buttons = append(buttons, wizardButton{"network", m.tr("wizard.network.title")})
+		checkLabel = "wizard.retry"
+	} else if checked {
+		checkLabel = "core_update.recheck"
+	}
+	buttons = append(buttons, wizardButton{"check-update", m.tr(checkLabel)})
+	if canUpgrade {
+		buttons = append(buttons, wizardButton{"upgrade", m.tr("core_update.upgrade")})
 	}
 	d.space()
-	d.control("network", m.tr("wizard.network.title"), w.focus)
-	d.line(m.tr("core_update.read_only"))
-	return d, buttons, m.tr("core_update.title")
+	marker := "▸ "
+	if w.coreMore {
+		marker = "▾ "
+	}
+	d.control("core-more", marker+m.tr("core_update.more"), w.focus)
+	if w.coreMore {
+		d.control("manual-install", m.tr("wizard.manual_install"), w.focus)
+		if issue := m.coreRemovalIssue(); issue != "" {
+			d.label(m.tr("settings.remove"))
+			d.line(issue)
+		} else {
+			d.control("remove-core", m.tr("settings.remove")+"…", w.focus)
+		}
+		d.space()
+		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+release.RecommendedVariant())
+		d.pair(m.tr("dashboard.setup.manager"), m.installManagerLabel())
+		if elapsed, ok := corestatus.Uptime(s.Service, time.Now()); ok && serviceKnown {
+			d.pair(m.tr("wizard.uptime"), corestatus.FormatUptime(elapsed))
+		}
+		if checked {
+			d.pair(m.tr("core_update.channel"), string(check.Channel))
+			d.pair(m.tr("core_update.checked_at"), check.CheckedAt.Local().Format("2006-01-02 15:04:05 MST"))
+		}
+	}
+	return d, buttons, title
 }
 
 func (m *Model) coreUpgradeResultDocument(d wizardDocument) (wizardDocument, []wizardButton, string) {
 	w := &m.wizard
-	buttons := []wizardButton{{"done", m.tr("wizard.done")}}
-	if w.err != "" {
+	buttons := []wizardButton{{"done", m.tr("core_update.done")}}
+	if w.upgradeCancelled {
+		d.line(m.tr("core_update.cancelled"))
+	} else if w.err != "" {
 		d.line(theme.Render(m.tr("core_update.failed"), theme.Error, modalBackground, false))
 		d.pair(m.tr("wizard.failed_stage"), m.wizardFailedStage(w.failedStage))
 		d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
 		d.line(m.tr("core_update.retry"))
-		buttons = append(buttons, wizardButton{"check-update", m.tr("core_update.check")})
+		buttons = append(buttons, wizardButton{"check-update", m.tr("core_update.recheck")})
 	} else {
 		d.line(theme.Render(m.tr("core_update.succeeded"), theme.Success, modalBackground, false))
 		d.pair(m.tr("wizard.existing_version"), w.upgradeResult.PreviousVersion)

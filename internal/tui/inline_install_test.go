@@ -868,7 +868,8 @@ func TestInlineInstallResultSurvivesSettingsDialogs(t *testing.T) {
 				if m.wizard.networkOpen || m.busy || m.wizard.cfg.Method != download.MethodProxy {
 					t.Fatalf("saving download settings launched another job or lost the new method: %s %+v", m.job, m.wizard.cfg)
 				}
-				m, cmd = click(m, findTarget(t, m, "core.checkUpdate"))
+				m, _ = click(m, findTarget(t, m, "install"))
+				m, cmd = update(m, special(tea.KeyEnter))
 				m, _ = update(m, actionCmd(t, cmd)())
 				m, _ = update(m, special(tea.KeyEscape))
 			}

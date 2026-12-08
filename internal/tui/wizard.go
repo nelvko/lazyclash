@@ -14,7 +14,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -27,7 +26,6 @@ const (
 	stepCore       wizardStep = "Core"
 	stepRemoveCore wizardStep = "RemoveCore"
 	stepVersion    wizardStep = "Version"
-	stepUpdate     wizardStep = "Update"
 	stepConfirm    wizardStep = "Confirm"
 	stepInstalling wizardStep = "Installing"
 	stepResult     wizardStep = "Result"
@@ -44,9 +42,10 @@ const (
 
 type checkState struct{ Status, Detail string }
 type wizardState struct {
-	directUpdate                   bool // The settings card opened the update check directly.
 	removalTarget                  coreRemovalTarget
-	updateMode, upgrading          bool
+	coreMore                       bool
+	upgrading, upgradeCancelled    bool
+	upgradeCheck                   app.CoreUpdateCheck
 	updateCheck                    app.CoreUpdateCheck
 	upgradeResult                  app.CoreUpgradeResult
 	refreshError                   string
@@ -197,8 +196,9 @@ func (m *Model) runCoreInstall(operation ...notificationOperation) tea.Cmd {
 	id := m.id
 	backend := m.backend
 	plan, cfg := m.wizard.plan, m.wizard.cfg
-	upgrading, check := m.wizard.upgrading, m.wizard.updateCheck
+	upgrading, check := m.wizard.upgrading, m.wizard.upgradeCheck
 	m.wizard.refreshError = ""
+	m.wizard.upgradeCancelled = false
 	m.wizard.step = stepInstalling
 	if m.wizard.inline && m.inlineInstallFocused() {
 		// Start at the active transfer. Tab reaches Cancel when the user chooses it.
@@ -280,6 +280,9 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 		w.progress = v.progress
 		w.transfers = v.transfers
 	}
+	if v.kind == "upgrade" && v.refreshError != nil {
+		w.refreshError = m.tr("core_update.refresh_failed")
+	}
 	if v.err != nil {
 		// A failed startup check was read-only. A check requested by Install
 		// can continue that explicit action if the user chooses Retry.
@@ -324,13 +327,13 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 			w.focus = "retry"
 			if v.kind == "upgrade" {
 				w.focus, w.cancelling = "check-update", false
-			}
-			if errors.Is(v.err, context.Canceled) {
-				key := "wizard.install_cancelled"
-				if v.kind == "upgrade" {
-					key = "core_update.cancelled"
+				if diagnostic.CancellationOnly(v.err) {
+					w.upgradeCancelled = true
+					w.err, w.failedKind, w.focus = "", "", "done"
+					m.message = m.tr("core_update.cancelled")
 				}
-				w.err = m.tr(key, w.err)
+			} else if errors.Is(v.err, context.Canceled) {
+				w.err = m.tr("wizard.install_cancelled", w.err)
 				w.focus = "done"
 			}
 		}
@@ -348,18 +351,15 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 			return m.resolveVersion(m.notification.operation)
 		}
 	case "check-update":
-		w.updateCheck = v.updateCheck
+		w.upgradeCheck = v.updateCheck
 		w.focus = "check-update"
-		if v.updateCheck.Status == mihomo.UpdateAvailable && v.updateCheck.Channel == mihomo.ChannelStable {
+		if m.coreUpgradeAvailable() {
 			w.focus = "back"
 		}
 		m.message = m.tr("core_update.checked")
 	case "upgrade":
 		w.upgradeResult = v.upgradeResult
 		w.step, w.focus, w.cancelling = stepResult, "done", false
-		if v.refreshError != nil {
-			w.refreshError = m.tr("core_update.refresh_failed")
-		}
 		m.message = m.tr("core_update.succeeded")
 	case "resolve":
 		w.release = v.release
@@ -568,24 +568,30 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		return m.activateDownloadControl(id)
 	}
 	switch id {
+	case "core-more":
+		if w.open && w.step == stepCore && !m.busy {
+			w.coreMore = !w.coreMore
+			w.reveal = true
+		}
 	case "remove-core":
-		if w.open && w.step == stepCore && !m.busy && m.coreRemovalIssue() == "" {
+		if w.open && w.step == stepCore && w.coreMore && !m.busy && m.coreRemovalIssue() == "" {
 			w.removalTarget = coreRemovalTarget{settings: m.snapshot.RuntimeSettings, serviceName: m.snapshot.ServiceName, scope: m.snapshot.Capabilities.Scope}
 			w.step, w.focus, w.scroll, w.reveal = stepRemoveCore, "cancel", 0, true
 		}
 	case "manual-install":
+		if !w.open || w.step != stepCore || !w.coreMore || m.busy {
+			return nil
+		}
 		w.step, w.focus, w.scroll, w.reveal = stepVersion, "install", 0, true
-		w.updateMode, w.upgrading = false, false
+		w.err, w.failedKind, w.upgrading = "", "", false
 		w.installRequested = false
 		if !w.localMode && !w.specific {
 			return m.checkInstallVersion()
 		}
 	case "check-update":
-		if !m.busy {
-			return m.checkCoreUpdate()
-		}
+		return m.checkCoreUpdate()
 	case "upgrade":
-		if !m.busy && w.updateCheck.Status == mihomo.UpdateAvailable && w.updateCheck.Channel == mihomo.ChannelStable {
+		if w.open && w.step == stepCore && !m.busy && m.coreUpgradeAvailable() {
 			w.upgrading = true
 			return m.runCoreInstall(notificationOperation{Key: "upgrade", Context: m.tr("core_update.title")})
 		}
@@ -593,32 +599,33 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		m.openNetwork()
 	case "back", "cancel":
 		w.installRequested = false
+		focus := "install"
 		if m.busy {
+			if m.job == "check-update" && w.step == stepCore {
+				m.abortLookup()
+				w.focus, w.reveal = "check-update", true
+				return nil
+			}
 			m.abortLookup()
 		}
 		switch {
-		case w.step == stepUpdate && !w.directUpdate:
-			w.updateMode = false
-			w.step = stepCore
 		case id == "back" && w.step == stepConfirm:
 			w.step = stepVersion
 		case id == "back" && w.step == stepVersion && m.snapshot.Installed:
 			w.step = stepCore
+			w.err, w.failedKind = "", ""
+			focus = "check-update"
+			if w.coreMore {
+				focus = "manual-install"
+			}
 		case id == "back" && w.step == stepInstalling:
 			return nil
 		default:
 			w.open = false
-			if w.directUpdate {
-				m.revealContentFocus()
-			}
+			m.revealContentFocus()
 			return nil
 		}
-		w.scroll = 0
-		w.focus = "install"
-		if w.step == stepCore {
-			w.focus = "check-update"
-		}
-		w.reveal = true
+		w.scroll, w.focus, w.reveal = 0, focus, true
 	case "local-mode":
 		m.stopInlineVersionCheck()
 		if m.busy {
@@ -663,7 +670,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		if m.busy {
 			return nil
 		}
-		if w.upgrading || w.updateMode {
+		if w.upgrading {
 			return m.checkCoreUpdate()
 		}
 		if w.inline {
@@ -699,7 +706,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		w.details = !w.details
 	case "done":
 		w.open = false
-		if w.directUpdate {
+		if w.upgrading {
 			m.revealContentFocus()
 		} else {
 			m.navigate("overview")
@@ -747,8 +754,9 @@ func (m *Model) openManagementWizard(local bool) tea.Cmd {
 	m.wizard.installRequested = false
 	m.wizard.release = release.Info{}
 	m.wizard.plan = app.InstallPlan{}
-	m.wizard.directUpdate = false
-	m.wizard.updateMode, m.wizard.upgrading = false, false
+	m.wizard.coreMore = false
+	m.wizard.upgrading, m.wizard.upgradeCancelled = false, false
+	m.wizard.upgradeCheck = app.CoreUpdateCheck{}
 	m.wizard.updateCheck = app.CoreUpdateCheck{}
 	m.wizard.refreshError = ""
 	m.wizard.cancelling = false

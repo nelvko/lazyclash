@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/lipgloss/v2"
@@ -14,7 +13,6 @@ import (
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/tui/components"
-	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -41,9 +39,7 @@ func (d *wizardDocument) tr(id string, args ...any) string { return d.locale.T(i
 func wizardStepLabel(locale i18n.Localizer, step wizardStep) string {
 	switch step {
 	case stepCore:
-		return locale.T("wizard.step.core")
-	case stepUpdate:
-		return locale.T("core_update.title")
+		return locale.T("wizard.manage.title")
 	case stepVersion:
 		return locale.T("wizard.step.version")
 	case stepConfirm, stepRemoveCore:
@@ -68,7 +64,7 @@ func (d *wizardDocument) control(id, label, focused string) {
 	blocked := d.disabled != nil && d.disabled(id)
 	if id != "reinstall" {
 		kind := components.ButtonModalSecondary
-		if id == "details" || id == "url-preview" || strings.HasPrefix(id, "terminal.copy") {
+		if id == "details" || id == "core-more" || id == "url-preview" || strings.HasPrefix(id, "terminal.copy") {
 			kind = components.ButtonText
 		} else if id == "remove-core" {
 			kind = components.ButtonDanger
@@ -255,40 +251,8 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 	switch w.step {
 	case stepRemoveCore:
 		return m.coreRemovalDocument(d)
-	case stepUpdate:
-		return m.coreUpdateDocument(d)
 	case stepCore:
-		title = m.tr("wizard.manage.title")
-		existing := m.snapshot.Version
-		if existing == "" {
-			existing = m.tr("wizard.unknown")
-		}
-		d.pair(m.tr("wizard.installed_version"), existing)
-		if m.snapshot.Service.Active {
-			running := m.snapshot.RunningVersion
-			if running == "" {
-				running = m.tr("wizard.running_unknown")
-			}
-			d.pair(m.tr("wizard.running_version"), running)
-			if elapsed, ok := corestatus.Uptime(m.snapshot.Service, time.Now()); ok && m.snapshotReady && m.snapshot.ServiceError == "" {
-				d.pair(m.tr("wizard.uptime"), corestatus.FormatUptime(elapsed))
-			}
-		}
-		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+release.RecommendedVariant())
-		d.pair(m.tr("dashboard.setup.manager"), m.installManagerLabel())
-		d.space()
-		d.line(m.tr("core_update.read_only"))
-		d.space()
-		d.control("network", m.tr("wizard.network.title"), w.focus)
-		d.control("manual-install", m.tr("wizard.manual_install"), w.focus)
-		d.space()
-		if issue := m.coreRemovalIssue(); issue != "" {
-			d.label(m.tr("settings.remove"))
-			d.line(issue)
-		} else {
-			d.control("remove-core", m.tr("settings.remove"), w.focus)
-		}
-		return d, []wizardButton{{"cancel", m.tr("wizard.back")}, {"check-update", m.tr("core_update.check")}}, title
+		return m.coreManagementDocument(d)
 	case stepVersion:
 		existing := m.snapshot.Version
 		if existing == "" {
@@ -446,7 +410,7 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 		d.label(label)
 		d.space()
 		if w.upgrading {
-			d.pair(m.tr("wizard.step.version"), w.updateCheck.LatestVersion)
+			d.pair(m.tr("wizard.step.version"), w.upgradeCheck.LatestVersion)
 		} else {
 			d.pair(m.tr("wizard.step.version"), w.plan.Release.Version)
 			d.pair(m.tr("wizard.asset"), w.plan.Release.Asset)
@@ -560,12 +524,22 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	doc, buttons, title := m.wizardDocument(innerW)
 	footer := m.wizardFooter(buttons, innerW)
 	footerH := len(footer.Lines)
+	singleTitle := w.step == stepCore && !w.networkOpen
 	if modal {
-		boxH = min(boxH, len(doc.lines)+footerH+7)
+		padding := 7
+		if singleTitle {
+			padding--
+		}
+		boxH = min(boxH, len(doc.lines)+footerH+padding)
 	}
 	bodyY := 5
 	if boxH < 16 {
 		bodyY = 2
+		if singleTitle {
+			bodyY = 3
+		}
+	} else if singleTitle {
+		bodyY = 4
 	}
 	bodyH := max(1, boxH-bodyY-footerH-2)
 	w.controls = nil
@@ -607,7 +581,10 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 			step = m.tr("wizard.network.subtitle_short")
 		}
 	}
-	if bodyY == 5 {
+	switch bodyY {
+	case 3, 4:
+		surface.Divider(2)
+	case 5:
 		surface.Put(components.DialogInset, 2, theme.Render(layout.Crop(step, innerW), theme.Muted, modalBackground, false))
 		surface.Divider(3)
 	}

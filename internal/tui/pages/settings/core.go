@@ -15,6 +15,7 @@ import (
 func Core(o Options, width int) Card {
 	tr, s := o.Locale.T, o.Snapshot
 	title := tr("settings.core")
+	const coreName = "Mihomo"
 	download := settingsRow{
 		label: tr("settings.downloadSettings"), value: tr("wizard.method." + cmp.Or(o.DownloadMethod, download.MethodDirect)),
 		control: settingsLink, rightAlign: true,
@@ -29,19 +30,19 @@ func Core(o Options, width int) Card {
 			return settingsSection(o, width, title, "", []settingsRow{row, download})
 		}
 		return settingsSection(o, width, title, "", []settingsRow{
-			{label: tr("settings.mihomoVersion"), value: tr("dashboard.status.unknown"), control: settingsReadOnly},
+			{label: coreName, value: tr("dashboard.status.unknown"), control: settingsReadOnly},
 			download,
 		})
 	}
 	if !s.Installed {
 		if reason := corestatus.InstallIssue(s, o.Locale); reason != "" {
 			return settingsSection(o, width, title, "", []settingsRow{
-				{label: tr("settings.mihomoVersion"), value: tr("dashboard.status.notInstalled"), note: reason, control: settingsReadOnly},
+				{label: coreName, value: tr("dashboard.status.notInstalled"), note: reason, control: settingsReadOnly},
 				download,
 			})
 		}
 		return settingsSection(o, width, title, "", []settingsRow{
-			{label: tr("settings.mihomoVersion"), value: tr("dashboard.status.notInstalled"), control: settingsTrailing, rightAlign: true,
+			{label: coreName, value: tr("dashboard.status.notInstalled"), control: settingsTrailing, rightAlign: true,
 				actions: []action{{id: "install", label: tr("dashboard.action.install"), enabled: !o.Busy, primary: true}}},
 			download,
 		})
@@ -49,10 +50,8 @@ func Core(o Options, width int) Card {
 
 	version := cmp.Or(layout.Clean(s.Version), tr("dashboard.status.unknown"))
 	rows := []settingsRow{
-		{label: tr("settings.mihomoVersion"), control: settingsLink, rightAlign: true,
+		{label: coreName, control: settingsLink, rightAlign: true,
 			actions: []action{{id: "install", label: version + " " + settingsDetailChevron, enabled: !o.Busy}}},
-		{label: tr("core_update.check"), control: settingsLink,
-			actions: []action{{id: "core.checkUpdate", label: settingsDetailChevron, enabled: !o.Busy}}},
 		download,
 	}
 

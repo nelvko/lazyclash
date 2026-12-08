@@ -24,7 +24,7 @@ func (m *Model) openNetwork() {
 	if m.busy {
 		switch m.job {
 		case "check-update":
-			w.resumeVersionCheck = (w.open || w.inline) && w.err == "" && (w.step == stepVersion || w.step == stepUpdate)
+			w.resumeVersionCheck = (w.open || w.inline) && w.err == "" && (w.step == stepVersion || w.step == stepCore)
 		case "resolve", "prepare":
 		default:
 			return
@@ -243,7 +243,7 @@ func (m *Model) closeNetwork() tea.Cmd {
 	// was saved after a lookup failure. Installation still needs its own action.
 	if w.resumeVersionCheck && !m.quitting {
 		w.resumeVersionCheck = false
-		if w.updateMode {
+		if w.step == stepCore {
 			return m.checkCoreUpdate()
 		}
 		return m.checkInstallVersion()

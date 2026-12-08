@@ -855,9 +855,10 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait("7897 ❯")
         download = words["settings.downloadSettings"]
         method = words["wizard.method.direct"] + " ❯"
-        check_x, check_y = position(terminal, words["core_update.check"])
+        version_x, version_y = position(terminal, "Mihomo")
         download_x, download_y = position(terminal, download)
-        assert download_x == check_x and download_y > check_y
+        assert download_x == version_x and download_y > version_y
+        assert words["core_update.check"] not in terminal.screen.text()
         assert position(terminal, method)[1] == download_y
         assert "lazyclash doctor" not in terminal.screen.text()
         check_card_stacks(terminal, words, (("interface", "core"), ("mihomo",)))

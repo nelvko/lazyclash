@@ -288,12 +288,12 @@ func TestPageNavigationOverviewManageRevealsInstalledVersionAndReturns(t *testin
 				}
 			}
 			m, _ = update(m, special(tea.KeyTab))
-			if m.focus != "core.checkUpdate" || !hasAction(m.targets, m.focus) || m.wizard.open || m.busy || m.id != id {
-				t.Fatalf("Tab from the installed version should focus Check for updates: focus=%s", m.focus)
+			if m.focus != "network" || !hasAction(m.targets, m.focus) || m.wizard.open || m.busy || m.id != id {
+				t.Fatalf("Tab from the installed version should focus Download settings: focus=%s", m.focus)
 			}
 			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 			if m.focus != "install" || !hasAction(m.targets, m.focus) {
-				t.Fatalf("Shift+Tab from Check for updates should focus the installed version: focus=%s", m.focus)
+				t.Fatalf("Shift+Tab from Download settings should focus the installed version: focus=%s", m.focus)
 			}
 			if tc.openDetails {
 				m, _ = update(m, special(tea.KeyEnter))
