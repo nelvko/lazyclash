@@ -6,7 +6,6 @@
   "tooltip.testSite": "测试网站延迟",
   "tooltip.testNode": "测试节点延迟",
   "tooltip.openGroup": "打开引用的代理组",
-  "tooltip.refreshIP": "刷新公网 IP 信息",
   "tooltip.closeDetail": "关闭详情",
   "tooltip.dismissNotice": "关闭这条通知",
   "tooltip.noticeDetails": "查看通知详情",

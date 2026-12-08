@@ -62,7 +62,7 @@ func overviewIPCard(o View, width int) cardBlock {
 	heading := overviewIPHeading(o, inner, updated, refresh)
 	for i, hit := range heading.Targets {
 		if hit.ID == refresh.id && refresh.label == "↻" {
-			heading.Targets[i] = hit.WithTooltip("tooltip.refreshIP")
+			heading.Targets[i] = hit.WithTooltip("header.refresh")
 		}
 	}
 	if notice != "" {

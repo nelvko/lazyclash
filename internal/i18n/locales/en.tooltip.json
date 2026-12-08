@@ -6,7 +6,6 @@
   "tooltip.testSite": "Test website latency",
   "tooltip.testNode": "Test node latency",
   "tooltip.openGroup": "Open the referenced proxy group",
-  "tooltip.refreshIP": "Refresh public IP information",
   "tooltip.closeDetail": "Close details",
   "tooltip.dismissNotice": "Dismiss this notification",
   "tooltip.noticeDetails": "Show notification details",
