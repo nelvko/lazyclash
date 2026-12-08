@@ -1,12 +1,10 @@
 package tui
 
 import (
-	"path/filepath"
 	"runtime"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
@@ -163,117 +161,14 @@ func (d *inlineInstallDocument) installOptions(o dashboardOptions) {
 	}
 }
 
-// Source and route each own a column. Their optional editors appear underneath,
-// so changing the source or route leaves the main controls in place.
 func (d *inlineInstallDocument) installFields(o dashboardOptions) {
-	m, w := d.model, &d.model.wizard
-	source := m.installDropdown("setup.version")
-	if source.Value == "stable" && (m.inlineVersionCtx != nil || m.job == "check-update") {
-		source.Value, source.Placeholder = "", m.tr("dashboard.setup.checking")
-	}
-	install := m.tr("wizard.download_install")
-	if w.localMode {
-		install = m.tr("dashboard.setup.installLocal")
+	m := d.model
+	label := m.tr("wizard.download_install")
+	if m.wizard.localMode {
+		label = m.tr("dashboard.setup.installLocal")
 	}
 	action := inlineInstallDocument{model: m, width: d.width}
-	action.buttons(wizardButton{"install", install})
-	actionWidth := ansi.StringWidth(action.Lines[0])
-
-	const gap = 1
-	const localPathExample = "/usr/local/bin/mihomo"
-	space := d.width - actionWidth - 2*gap
-	minSource, minRoute := 21, 19
-	if w.localMode {
-		minSource = ansi.StringWidth(m.tr("dashboard.setup.file")) + 3
-		// Account for the Bubbles cursor, the field padding and the clear action.
-		minRoute = ansi.StringWidth(localPathExample) + 7
-	}
-	stack := space < minSource+minRoute
-	sourceWidth, routeWidth := d.width, d.width
-	if !stack {
-		d.space()
-		// Give the release number a little more room than the route name.
-		sourceWidth = max(minSource, min(space*4/7, space-minRoute))
-		routeWidth = space - sourceWidth
-	}
-	selector := func(id string, choice components.Dropdown, width int) layout.Block {
-		face, hit := choice.Render(id, dashboardButtonOptions(id, o, false, theme.Panel), m.menu.DropdownOpen(id), width)
-		return layout.Block{Lines: []string{face}, Targets: []layout.Region{hit}}
-	}
-	labeled := func(label string, width int, control layout.Block) layout.Block {
-		b := layout.Block{Lines: []string{layout.Pad(theme.Render(label, theme.Muted, theme.Panel, false), width)}}
-		b.Append(control)
-		return b
-	}
-	sourceFace := selector("setup.version", source, sourceWidth)
-	if m.snapshot.ReleaseDownloadDiagnostic != nil {
-		sourceFace = layout.Block{Lines: []string{m.tr("dashboard.setup.file")}}
-	}
-	sourceField := labeled(m.tr("dashboard.setup.source"), sourceWidth, sourceFace)
-	var tagField, routeField layout.Block
-	if w.localMode {
-		input := w.local
-		input.Placeholder = localPathExample
-		routeField = labeled(m.tr("dashboard.setup.coreFile"), routeWidth, d.field("local", input, routeWidth))
-	} else {
-		routeField = labeled(m.tr("dashboard.setup.downloadMethod"), routeWidth, selector("setup.method", m.installDropdown("setup.method"), routeWidth))
-		if w.specific {
-			input := w.version
-			input.Placeholder = "v1.19.34"
-			if w.updateCheck.LatestVersion != "" {
-				input.Placeholder = layout.Clean(w.updateCheck.LatestVersion)
-			}
-			tagField = labeled(m.tr("dashboard.setup.tag"), sourceWidth, d.field("version-input", input, sourceWidth))
-		}
-	}
-	if stack {
-		d.Append(sourceField)
-		if len(tagField.Lines) > 0 {
-			d.space()
-			d.Append(tagField)
-		}
-		d.space()
-		d.Append(routeField)
-		d.Append(d.installRouteAddress(d.width))
-		d.space()
-		d.buttonGroup([]wizardButton{{"install", install}}, true)
-	} else {
-		button := layout.Block{Lines: []string{""}}
-		button.Append(action.Block)
-		d.Append(components.Join(gap, sourceField, routeField, button))
-		address := d.installRouteAddress(d.width - sourceWidth - gap)
-		if len(address.Lines) > 0 || len(tagField.Lines) > 0 {
-			d.space()
-			if len(tagField.Lines) == 0 {
-				tagField.Lines = []string{strings.Repeat(" ", sourceWidth)}
-			}
-			d.Append(components.Join(gap, tagField, address))
-		}
-	}
-	if path := strings.TrimSpace(w.local.Value()); w.localMode && path != "" && !filepath.IsAbs(path) {
-		d.line(m.tr("dashboard.setup.pathHint"), theme.Muted)
-	}
-}
-
-func (d *inlineInstallDocument) installRouteAddress(width int) layout.Block {
-	m, w := d.model, &d.model.wizard
-	if w.localMode {
-		return layout.Block{}
-	}
-	address := inlineInstallDocument{model: m, width: width}
-	var id, label string
-	input := w.prefix
-	switch m.inlineDownloadRoute().Method {
-	case download.MethodAccelerated:
-		id, label = "prefix", m.tr("wizard.network.prefix")
-		input.Placeholder = "https://mirror.example/"
-	case download.MethodProxy:
-		id, label, input = "proxy-url", m.tr("wizard.network.proxy_url"), w.proxy
-		input.Placeholder = "http://127.0.0.1:7890"
-	default:
-		return layout.Block{}
-	}
-	address.line(label, theme.Muted)
-	address.Append(address.field(id, input, address.width))
-	return address.Block
+	action.buttons(wizardButton{"install", label})
+	form := installSourceForm{model: m, width: d.width, inline: true, dim: o.Dim}
+	d.Append(form.render(action.Block))
 }

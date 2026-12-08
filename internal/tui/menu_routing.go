@@ -3,6 +3,7 @@ package tui
 import (
 	"slices"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
@@ -23,6 +24,13 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 		return nil
 	case m.ownsLogMenu():
 		return m.logsLevelMenuResult(result)
+	case m.menu.Anchor().ID == replacementSourceID:
+		if result.Closed && m.replacementSourceMenuAvailable() && result.Action != "" {
+			m.hover = ""
+			m.selectReplacementSource(result.Action)
+			return textinput.Blink
+		}
+		return nil
 	case m.menu.Anchor().ID == "setup.version" || m.menu.Anchor().ID == "setup.method":
 		if result.Closed {
 			m.hover = ""
@@ -70,6 +78,10 @@ func (m *Model) reconcileMenu() {
 		}
 	case m.ownsLogMenu():
 		m.reconcileLogsLevelMenu()
+	case m.menu.DropdownOpen(replacementSourceID):
+		if !m.replacementSourceMenuAvailable() {
+			m.menu.Dismiss()
+		}
 	case m.menu.DropdownOpen("setup.version") || m.menu.DropdownOpen("setup.method"):
 		if !m.wizard.inline || m.wizard.step != stepVersion || !m.pageSelectionMenuAvailable("overview") {
 			m.menu.Dismiss()
@@ -96,7 +108,7 @@ func (m *Model) dismissMenu() {
 		m.dismissWebsiteMenu()
 		return
 	}
-	if m.form == "profile-delete" || m.page == "settings" || m.menu.DropdownOpen(overview.RouteGroupID) {
+	if m.form == "profile-delete" || m.page == "settings" || m.menu.DropdownOpen(overview.RouteGroupID) || m.menu.DropdownOpen(replacementSourceID) {
 		m.menu.Dismiss()
 		return
 	}
@@ -130,7 +142,7 @@ func (m *Model) openPageSelectionMenu(page, trigger string, control components.D
 	return false
 }
 
-func (m *Model) anchorPageSelectionMenu(targets []layout.Region) {
+func (m *Model) anchorSelectionMenu(targets []layout.Region) {
 	if !m.menu.HasDropdown() {
 		return
 	}

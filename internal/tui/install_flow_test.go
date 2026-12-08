@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -270,7 +271,7 @@ func TestInstalledCoreManualReplacementStillReviewsThePlan(t *testing.T) {
 	installs := 0
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "v1.20.0"}}
 	b.prepare = func(ctx context.Context, release release.Info, local string, _ bool) (app.InstallPlan, error) {
-		return app.InstallPlan{Release: testRelease(), Local: local, ExistingVersion: "v1.20.0", Operation: "update", ActualPath: "/tmp/mihomo"}, ctx.Err()
+		return app.InstallPlan{Release: testRelease(), Local: local, ExistingVersion: "v1.20.0", Operation: "update", ActualPath: "/tmp/mihomo", ServiceActive: true}, ctx.Err()
 	}
 	b.install = func(context.Context, app.InstallPlan, download.Config, func(download.Progress)) (app.InstallResult, error) {
 		installs++
@@ -284,9 +285,13 @@ func TestInstalledCoreManualReplacementStillReviewsThePlan(t *testing.T) {
 	m.wizard.local.SetValue("/tmp/older-mihomo")
 	m, cmd := activateWizard(m, "install")
 	m, _ = update(m, actionCmd(t, cmd)())
-	_, buttons, _ := m.wizardDocument(80)
+	doc, buttons, _ := m.wizardDocument(80)
 	if installs != 0 || m.busy || m.wizard.step != stepConfirm || m.wizard.plan.ExistingVersion != "v1.20.0" || !hasWizardButton(buttons, "install") || m.wizard.focus != "back" {
 		t.Fatal("manual replacement of an installed core skipped its impact review")
+	}
+	view := ansi.Strip(strings.Join(doc.lines, "\n"))
+	if !strings.Contains(view, "v1.20.0 → "+testRelease().Version) || !strings.Contains(view, m.tr("wizard.replace_after_restart")) || hasAction(doc.targets, "reinstall") {
+		t.Fatalf("running replacement review has the wrong comparison, timing or controls: %s", view)
 	}
 	m, _ = update(m, special(tea.KeyEnter))
 	if m.wizard.step != stepVersion || m.busy || installs != 0 {
@@ -302,6 +307,26 @@ func TestInstalledCoreManualReplacementStillReviewsThePlan(t *testing.T) {
 	m, _ = update(m, actionCmd(t, cmd)())
 	if installs != 1 || m.wizard.step != stepResult {
 		t.Fatal("explicit confirmation did not replace the core")
+	}
+}
+
+func TestCoreReplacementRequiresAnExistingInstallationAfterPreflight(t *testing.T) {
+	b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Version: "v1.20.0"}}
+	b.prepare = func(ctx context.Context, r release.Info, local string, _ bool) (app.InstallPlan, error) {
+		return app.InstallPlan{Release: testRelease(), Local: local, Operation: "install"}, ctx.Err()
+	}
+	m := ready(b)
+	m.openManagementWizard(true)
+	m.wizard.local.SetValue("/tmp/mihomo")
+	m, cmd := activateWizard(m, "install")
+	m, _ = update(m, actionCmd(t, cmd)())
+	_, buttons, _ := m.wizardDocument(80)
+	if m.wizard.step != stepConfirm || m.busy || hasWizardButton(buttons, "install") {
+		t.Fatal("a vanished installation remained replaceable or started a new installation")
+	}
+	m, _ = activateWizard(m, "install")
+	if m.wizard.step != stepConfirm || m.busy {
+		t.Fatal("the guarded confirmation started work")
 	}
 }
 

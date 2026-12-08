@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the Settings version row, maintenance and upgrade through a real PTY.
+"""Exercise Mihomo maintenance, upgrades and manual replacement through a real PTY.
 
 The opt-in fixture uses no network, managed storage, core executable or system service.
 The report counts calls so opening the management UI cannot silently auto-check.
@@ -11,6 +11,81 @@ import sys
 import time
 
 from pty_checks import load_labels
+
+
+def exercise_replacement(terminal, preview, output, words, version_link, args):
+    change = words["wizard.manual_install"]
+    title = words["wizard.replace_title"]
+    source = words["dashboard.setup.source"]
+    specific = words["dashboard.setup.pinned"]
+    tag = words["dashboard.setup.tag"]
+    method = words["dashboard.setup.downloadMethod"]
+    proceed = words["wizard.check_continue"]
+    confirm = words["wizard.confirm_replace"]
+    reinstall = words["wizard.reinstall_same_version"]
+
+    terminal.click_text(version_link)
+    terminal.resize(80, 24)
+    terminal.settle()
+    terminal.click_text(change)
+    terminal.wait(title)
+    terminal.wait(specific)
+    terminal.paste("v1.19.33")  # The version field is focused on entry.
+    terminal.wait("v1.19.33")
+    preview.capture(terminal, output, "replace-source-80x24", args)
+    terminal.click_text(proceed)
+    terminal.wait("v1.19.32 → v1.19.33")
+    terminal.wait(confirm)
+    assert reinstall not in terminal.screen.text()
+    preview.capture(terminal, output, "replace-review-80x24", args)
+    terminal.key(b"\r")  # The review defaults to Back.
+    terminal.wait(proceed)
+    terminal.wait("v1.19.33")
+    terminal.key(b"\x1b")
+    terminal.wait(change)
+
+    terminal.resize(40, 16)
+    terminal.settle()
+    terminal.click_text(change)
+    terminal.wait(proceed)
+    ys = [terminal.screen.find_text(label)[1] for label in (source, tag, method)]
+    assert ys[0] < ys[1] < ys[2], "narrow form did not stack its fields in reading order"
+    assert reinstall not in terminal.screen.text()
+    preview.capture(terminal, output, "replace-source-40x16", args)
+    terminal.resize(28, 14)
+    terminal.settle()
+    back_xy = terminal.screen.find_text(words["wizard.back"])
+    proceed_xy = terminal.screen.find_text(proceed)
+    assert back_xy and proceed_xy and back_xy[::-1] < proceed_xy[::-1], "footer lost its reading order"
+    preview.capture(terminal, output, "replace-source-28x14", args)
+    terminal.resize(40, 16)
+    terminal.settle()
+    terminal.key(b"\x1b[Z\r")  # Shift+Tab from version input to the source, then open it.
+    local = words["dashboard.setup.file"]
+    terminal.wait(local)
+    preview.capture(terminal, output, "replace-source-menu-40x16", args)
+    terminal.click_text(local)
+    terminal.wait(words["dashboard.setup.coreFile"])
+    terminal.paste("/tmp/same-mihomo")
+    terminal.wait("/tmp/same-mihomo")
+    terminal.key(b"\t\x1b[Z\r")  # Tab to Clear, reverse to the field, then preflight.
+    terminal.wait("v1.19.32 → v1.19.32")
+    terminal.wait(words["wizard.replace_same_version"])
+    terminal.wait(reinstall)
+    assert confirm not in terminal.screen.text(), "same version could be confirmed without opting in"
+    preview.capture(terminal, output, "replace-same-version-40x16", args)
+    terminal.key(b"\x1b[Z\r")  # Back, then reverse to Reinstall and select it.
+    terminal.wait(confirm)
+    terminal.wait("[x] " + reinstall)
+    # The English timing wraps at this width.
+    effect = words["wizard.replace_on_start"]
+    terminal.wait_until(lambda: effect in " ".join(terminal.screen.text().split()),
+                        "replacement review did not show the next start")
+    preview.capture(terminal, output, "replace-reinstall-40x16", args)
+    terminal.key(b"\t\r")  # Back, then Confirm change.
+    terminal.wait(words["wizard.installed"])
+    terminal.key(b"\r")
+    terminal.wait(words["settings.core"])
 
 
 def exercise(preview, binary, output, language, profile, args):
@@ -72,10 +147,13 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.key(b"\r")
         terminal.wait(version_link)
         terminal.wait(words["settings.core"])
+        exercise_replacement(terminal, preview, output, words, version_link, args)
         terminal.exit()
-        assert json.loads(report.read_text()) == {"checks": 1, "upgrades": 1}, "management/check duplicated a backend call"
+        calls = json.loads(report.read_text())
+        assert calls == {"checks": 1, "upgrades": 1, "resolves": 1, "prepares": 3, "reinstalls": 1, "replacements": 1}, calls
         (output / "pty.raw").write_bytes(terminal.raw)
-        print("PASS %s/%s: version row, visible maintenance actions, explicit upgrade and cancellation" % (language, profile), flush=True)
+        print("PASS %s/%s: maintenance, upgrade cancellation, replacement and reinstall at 80×24 and 40×16"
+              % (language, profile), flush=True)
     except Exception:
         preview.capture_failure(terminal, output, args)
         raise

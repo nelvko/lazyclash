@@ -51,6 +51,7 @@ type wizardState struct {
 	startRequest                   uint64 // Service operation started from this installation result.
 	startError                     string
 	open, networkOpen, inline      bool
+	replacing                      bool
 	step                           wizardStep
 	cfg, draft                     download.Config
 	focus                          string
@@ -92,7 +93,7 @@ func newWizard() wizardState {
 	return wizardState{
 		step: stepCore, focus: "continue",
 		cfg:     download.Config{Method: download.MethodDirect},
-		version: input("v1.19.33"), local: input("/absolute/path/to/mihomo"),
+		version: input("v1.19.34"), local: input("/absolute/path/to/mihomo"),
 		prefix: input(""), proxy: input("socks5://127.0.0.1:1080"),
 	}
 }
@@ -309,6 +310,9 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 			if w.localMode {
 				w.focus = "local"
 			}
+			if w.replacing {
+				w.focus, w.scroll = "install", 0
+			}
 		}
 		m.message = m.tr("wizard.operation_failed")
 		if v.kind == "install" || v.kind == "upgrade" {
@@ -371,14 +375,14 @@ func (m *Model) handleWizardResult(v wizardMsg) tea.Cmd {
 	case "prepare":
 		w.plan = v.plan
 		w.release = v.plan.Release
-		if w.installRequested && v.plan.BlockedReason == "" && v.plan.ExistingVersion == "" {
+		if w.installRequested && !w.replacing && v.plan.BlockedReason == "" && v.plan.ExistingVersion == "" {
 			w.installRequested = false
 			return m.installCore(m.notification.operation)
 		}
 		w.installRequested = false
 		w.step = stepConfirm
 		w.focus = "install"
-		if v.plan.BlockedReason != "" || v.plan.ExistingVersion != "" && v.plan.Operation != "use existing" {
+		if w.replacing || v.plan.BlockedReason != "" || v.plan.ExistingVersion != "" && v.plan.Operation != "use existing" {
 			w.focus = "back"
 		}
 		w.scroll = 0
@@ -428,6 +432,9 @@ func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 	if m.job == "save-network" {
 		return nil
 	}
+	if w.replacing && !w.networkOpen && key == "enter" && k.IsRepeat {
+		return nil
+	}
 	if key == "esc" {
 		w.installRequested = false
 		if m.job == "install" {
@@ -453,6 +460,9 @@ func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.wizardInput() != nil {
 		if key == "enter" {
+			if w.replacing && !w.networkOpen {
+				return m.wizardActivate("install")
+			}
 			return m.wizardActivate(w.focus)
 		}
 		return m.updateWizardInput(k)
@@ -461,13 +471,14 @@ func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 	if w.networkOpen && strings.HasPrefix(w.focus, "method-") && m.navigateDownloadTabs(key) {
 		return nil
 	}
+	if w.focus == replacementSourceID && (key == "up" || key == "down") {
+		m.openReplacementSourceMenu()
+		return nil
+	}
 	switch key {
 	case "enter", "space", " ":
 		return m.wizardActivate(w.focus)
 	case "left", "right", "up", "down":
-		if w.focus == "version-mode" {
-			return m.wizardActivate(w.focus)
-		}
 		switch key {
 		case "up":
 			w.scroll = max(0, w.scroll-1)
@@ -489,7 +500,7 @@ func (m *Model) wizardKey(k tea.KeyPressMsg) tea.Cmd {
 // updateWizardInput handles printable keys, bracketed paste and cursor events
 // through the same Bubbles v2 model, preserving draft invalidation semantics.
 func (m *Model) updateWizardInput(msg tea.Msg) tea.Cmd {
-	if m.job == "save-network" || m.job == "install" {
+	if m.job == "save-network" || m.job == "install" || m.busy && m.wizard.replacing && !m.wizard.networkOpen {
 		return nil
 	}
 	input := m.wizardInput()
@@ -522,6 +533,7 @@ func (m *Model) updateWizardInput(msg tea.Msg) tea.Cmd {
 			}
 			w.release = release.Info{}
 			w.plan = app.InstallPlan{}
+			w.reinstall = false
 			w.err, w.failedKind = "", ""
 		}
 	}
@@ -535,6 +547,9 @@ func (m *Model) wizardInput() *textinput.Model {
 	}
 	if w.inline {
 		return m.inlineField("setup." + w.focus)
+	}
+	if w.step != stepVersion {
+		return nil
 	}
 	switch w.focus {
 	case "version-input":
@@ -576,12 +591,9 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		if !w.open || w.step != stepCore || m.busy {
 			return nil
 		}
-		w.step, w.focus, w.scroll, w.reveal = stepVersion, "install", 0, true
-		w.err, w.failedKind, w.upgrading = "", "", false
-		w.installRequested = false
-		if !w.localMode && !w.specific {
-			return m.checkInstallVersion()
-		}
+		return m.beginCoreReplacement(false)
+	case replacementSourceID:
+		m.openReplacementSourceMenu()
 	case "check-update":
 		return m.checkCoreUpdate()
 	case "upgrade":
@@ -605,8 +617,11 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		switch {
 		case id == "back" && w.step == stepConfirm:
 			w.step = stepVersion
+			w.reinstall = false
+			w.plan = app.InstallPlan{}
 		case id == "back" && w.step == stepVersion && m.snapshot.Installed:
 			w.step = stepCore
+			w.replacing = false
 			w.err, w.failedKind = "", ""
 			focus = "manual-install"
 		case id == "back" && w.step == stepInstalling:
@@ -677,15 +692,12 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		}
 		return m.resolveVersion()
 	case "reinstall":
-		if m.busy {
+		if m.busy || w.step != stepConfirm || w.plan.ExistingVersion == "" || w.plan.ExistingVersion != w.plan.Release.Version {
 			return nil
 		}
 		w.reinstall = !w.reinstall
 		w.installRequested = false
-		if w.step == stepConfirm {
-			return m.preparePlan()
-		}
-		w.plan = app.InstallPlan{}
+		return m.preparePlan()
 	case "install":
 		if !m.busy {
 			if w.step == stepConfirm {
@@ -697,7 +709,7 @@ func (m *Model) wizardActivate(id string) tea.Cmd {
 		w.details = !w.details
 	case "done":
 		w.open = false
-		if w.upgrading {
+		if w.upgrading || w.replacing {
 			m.revealContentFocus()
 		} else {
 			m.navigate("overview")
@@ -735,6 +747,7 @@ func (m *Model) openManagementWizard(local bool) tea.Cmd {
 	m.wizard.inline = false
 	m.wizard.open = true
 	m.wizard.networkOpen = false
+	m.wizard.replacing = false
 	m.wizard.step = stepCore
 	m.wizard.err = ""
 	m.wizard.failedKind = ""
@@ -763,6 +776,9 @@ func (m *Model) openManagementWizard(local bool) tea.Cmd {
 	m.failure = ""
 	m.wizard.reveal = true
 	if local {
+		if m.snapshot.Installed {
+			return m.beginCoreReplacement(true)
+		}
 		return textinput.Blink
 	}
 	if !m.snapshot.Installed {

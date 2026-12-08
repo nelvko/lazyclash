@@ -317,8 +317,10 @@ func TestCoreManagementDisplaysMaintenanceInReadingOrderAndKeepsReviewedUpdate(t
 			t.Fatalf("forward action order: got %q, want %q", m.wizard.focus, want)
 		}
 	}
-	m, cmd = click(m, findTarget(t, m, "manual-install"))
-	m, _ = update(m, actionCmd(t, cmd)())
+	m, _ = click(m, findTarget(t, m, "manual-install"))
+	if m.busy || m.wizard.step != stepVersion || !m.wizard.specific || m.wizard.focus != "version-input" {
+		t.Fatal("manual replacement did not open on the specific version field")
+	}
 	m, _ = update(m, special(tea.KeyEscape))
 	if m.wizard.step != stepCore || m.wizard.focus != "manual-install" ||
 		m.wizard.upgradeCheck != checked || !hasAction(m.targets, "upgrade") {

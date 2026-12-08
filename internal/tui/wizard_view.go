@@ -11,7 +11,6 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
-	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -229,19 +228,64 @@ func (m *Model) wizardControlDisabled(id string) bool {
 		return false
 	}
 	if m.busy {
+		if m.wizard.replacing && id == "network" && m.wizard.step == stepVersion {
+			return true
+		}
 		switch id {
 		case "test", "resolve", "retry", "continue", "install", "reinstall", "check-update", "upgrade":
 			return true
 		}
 	}
+	if m.wizard.replacing && id == "install" {
+		switch m.wizard.step {
+		case stepVersion:
+			return !m.replacementSourceReady()
+		case stepConfirm:
+			p := m.wizard.plan
+			return p.BlockedReason != "" || p.ExistingVersion == "" || p.Release.Version == "" || p.Operation == "use existing"
+		}
+	}
 	return m.wizard.cancelling && id == "cancel"
 }
+
+func (m *Model) wizardSourceDocument(d wizardDocument, title string) (wizardDocument, []wizardButton, string) {
+	w := &m.wizard
+	if m.busy {
+		d.line(m.spinner.View() + " " + layout.Clean(m.message))
+		d.space()
+	}
+	if w.err != "" {
+		d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
+		d.space()
+	}
+	if err := m.snapshot.ReleaseDownloadDiagnostic; err != nil {
+		d.line(theme.Render(layout.Clean(m.localizeError(err)), theme.Warning, modalBackground, false))
+		d.space()
+	}
+	form := installSourceForm{model: m, width: d.width}
+	fields := form.render(layout.Block{})
+	for _, hit := range fields.Targets {
+		hit.Y += len(d.lines)
+		d.targets = append(d.targets, hit)
+	}
+	d.lines = append(d.lines, fields.Lines...)
+	label := m.tr("wizard.download_install")
+	if w.replacing {
+		label = m.tr("wizard.check_continue")
+	} else if w.localMode {
+		label = m.tr("wizard.install")
+	}
+	return d, []wizardButton{{"back", m.tr("wizard.back")}, {"install", label}}, title
+}
+
 func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, string) {
 	w := &m.wizard
 	d := wizardDocument{locale: m.locale, width: max(1, width), hover: m.hover, plain: m.buttonPlain(), busy: m.busy, disabled: m.wizardControlDisabled}
 	title := m.tr("wizard.title")
 	if w.upgrading {
 		title = m.tr("core_update.title")
+	} else if w.replacing {
+		title = m.tr("wizard.replace_title")
 	}
 	if w.networkOpen {
 		return m.downloadDocument(d)
@@ -252,90 +296,11 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 	case stepCore:
 		return m.coreManagementDocument(d)
 	case stepVersion:
-		existing := m.snapshot.Version
-		if existing == "" {
-			existing = m.tr("wizard.not_installed")
-		}
-		d.pair(m.tr("wizard.installed_version"), existing)
-		d.pair(m.tr("wizard.platform_detected"), runtime.GOOS+"/"+release.RecommendedVariant())
-		if m.height >= 20 {
-			d.space()
-		}
-		if w.localMode {
-			d.field("local", m.tr("wizard.local.executable"), &w.local, w.focus)
-			d.line(m.tr("wizard.local.version_check"))
-			if m.busy {
-				d.line(m.spinner.View() + " " + layout.Clean(m.message))
-			}
-		} else {
-			mode := m.tr("wizard.version.latest")
-			if w.specific {
-				mode = m.tr("wizard.version.specific")
-			}
-			d.control("version-mode", mode, w.focus)
-			if w.specific {
-				d.field("version-input", m.tr("wizard.version.identifier"), &w.version, w.focus)
-			}
-			if m.busy {
-				d.line(m.spinner.View() + " " + layout.Clean(m.message))
-			} else {
-				version := w.updateCheck.LatestVersion
-				if w.release.Version != "" {
-					version = w.release.Version
-				}
-				if w.specific {
-					version = w.release.Version
-				}
-				if version != "" {
-					d.pair(m.tr("wizard.version.recommended"), version)
-				} else if w.err == "" {
-					d.line(m.tr("wizard.version.pending"))
-				}
-			}
-			d.control("resolve", m.tr("wizard.version.check_again"), w.focus)
-			d.line(m.tr("wizard.device_auto"))
-		}
-		if w.err != "" {
-			d.space()
-			d.line(theme.Render(layout.Clean(w.err), theme.Error, modalBackground, false))
-		}
-		d.space()
-		localLabel := m.tr("wizard.local.choose")
-		if w.localMode {
-			localLabel = m.tr("wizard.local.selected")
-		}
-		d.control("local-mode", localLabel, w.focus)
-		if m.snapshot.Installed {
-			mark := "[ ]"
-			if w.reinstall {
-				mark = "[x]"
-			}
-			d.control("reinstall", mark+m.tr("wizard.reinstall"), w.focus)
-		}
-		d.control("network", m.tr("wizard.network.title"), w.focus)
-		if m.height >= 24 {
-			d.line(m.tr("wizard.network.summary", m.wizardSourceName(w.cfg)))
-		}
-		if w.release.Asset != "" {
-			d.control("details", map[bool]string{false: m.tr("wizard.details_show"), true: m.tr("wizard.details_hide")}[w.details], w.focus)
-			if w.details {
-				d.pair(m.tr("wizard.asset"), w.release.Asset)
-				d.pair(m.tr("wizard.verification"), m.tr("wizard.verification.download"))
-				d.line(m.tr("wizard.verification.no_signature"))
-			}
-		}
-		d.space()
-		if m.snapshot.Installed {
-			d.line(m.tr("wizard.replace_summary"))
-		} else {
-			d.line(m.tr("wizard.install_summary"))
-		}
-		install := m.tr("wizard.download_install")
-		if w.localMode {
-			install = m.tr("wizard.install")
-		}
-		return d, []wizardButton{{"back", m.tr("wizard.back")}, {"install", install}}, title
+		return m.wizardSourceDocument(d, title)
 	case stepConfirm:
+		if w.replacing {
+			return m.replacementReview(d)
+		}
 		p := w.plan
 		d.label(m.tr("wizard.review"))
 		d.space()
@@ -462,7 +427,11 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 					d.line(theme.Render(layout.Clean(s), theme.Muted, modalBackground, false))
 				}
 			}
-			return d, []wizardButton{{"done", m.tr("wizard.overview")}, {"retry", m.tr("wizard.retry")}}, title
+			done := m.tr("wizard.overview")
+			if w.replacing {
+				done = m.tr("core_update.done")
+			}
+			return d, []wizardButton{{"done", done}, {"retry", m.tr("wizard.retry")}}, title
 		}
 		d.line(theme.Render(m.tr("wizard.installed"), theme.Success, modalBackground, false))
 		if geo := w.result.GeoData; geo != nil {
@@ -482,6 +451,9 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 			d.line(m.tr("wizard.stopped"))
 		}
 		d.line(m.tr("wizard.validated"))
+		if w.replacing {
+			return d, []wizardButton{{"done", m.tr("core_update.done")}}, title
+		}
 		d.space()
 		d.control("import", m.tr("wizard.import"), w.focus)
 		return d, []wizardButton{{"done", m.tr("wizard.done")}}, title
@@ -492,22 +464,30 @@ func (m *Model) wizardDocument(width int) (wizardDocument, []wizardButton, strin
 func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	w := &m.wizard
 	coreManagement := w.step == stepCore && !w.networkOpen
-	// A bounded modal needs both its minimum width and minimum height. A wide,
-	// short terminal uses the same single-column document without a background.
-	modal := m.canFloatDocument()
+	replacementForm := w.replacing && !w.networkOpen && (w.step == stepVersion || w.step == stepConfirm)
+	singleTitle := coreManagement || replacementForm
+	// The shorter replacement form and review can float at a smaller size.
+	modal := m.canFloatDocument() || replacementForm && m.width >= 66 && m.height >= 20
 	boxW, boxH := m.width, m.modalHeight()
 	if modal {
 		boxW = min(86, m.width-12)
 		boxH = min(33, m.height-4)
 		if coreManagement {
 			boxW = min(boxW, 60)
+		} else if replacementForm {
+			boxW = min(boxW, 66)
 		}
 	}
 	if boxW < 24 || boxH < 10 {
 		w.controls = nil
+		if m.menu.DropdownOpen(replacementSourceID) {
+			m.menu.Dismiss()
+		}
 		title := wizardStepLabel(m.locale, w.step)
 		if w.networkOpen {
 			title = m.tr("wizard.network.title")
+		} else if replacementForm {
+			title = m.tr("wizard.replace_title")
 		}
 		lines := []string{logo + " · " + title, m.resizeDialogMessage()}
 		if w.cancelling {
@@ -528,7 +508,7 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	footerH := len(footer.Lines)
 	if modal {
 		padding := 7
-		if coreManagement {
+		if singleTitle {
 			padding--
 		}
 		boxH = min(boxH, len(doc.lines)+footerH+padding)
@@ -536,10 +516,10 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	bodyY := 5
 	if boxH < 16 {
 		bodyY = 2
-		if coreManagement {
+		if singleTitle {
 			bodyY = 3
 		}
-	} else if coreManagement {
+	} else if singleTitle {
 		bodyY = 4
 	}
 	bodyH := max(1, boxH-bodyY-footerH-2)
@@ -551,7 +531,7 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 		// The clear button wins overlapping mouse hits, but follows the
 		// text field in the keyboard reading order.
 		last := len(w.controls) - 1
-		if w.networkOpen && last >= 0 && w.controls[last] == r.ID+".clear" {
+		if last >= 0 && w.controls[last] == r.ID+".clear" {
 			w.controls[last], r.ID = r.ID, w.controls[last]
 		}
 		w.controls = append(w.controls, r.ID)
@@ -606,7 +586,12 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	if len(doc.lines) > bodyH {
 		surface.Put(boxW-components.DialogInset, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
 	}
-	return surface.Render(base), hits
+	screen := surface.Render(base)
+	if m.menu.DropdownOpen(replacementSourceID) {
+		m.anchorSelectionMenu(hits)
+		screen = m.renderMenu(screen, surface.Bounds.Y+footerY-1)
+	}
+	return screen, hits
 }
 
 func (m *Model) wizardFooter(buttons []wizardButton, width int) layout.Block {

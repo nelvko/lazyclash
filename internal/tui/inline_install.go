@@ -565,24 +565,6 @@ func (d *inlineInstallDocument) control(action, label string) {
 	d.Targets = append(d.Targets, layout.Region{ID: id, Y: row, W: min(d.width, ansi.StringWidth(value)), H: 1})
 }
 
-func (d *inlineInstallDocument) field(action string, input textinput.Model, width int) layout.Block {
-	id := "setup." + action
-	if d.model.focus == id {
-		input.Focus()
-	} else {
-		input.Blur()
-	}
-	hovered := d.model.hover == id
-	inactive := (d.model.busy && d.model.job != "check-update") || d.model.quitting
-	surface := theme.FilledFieldSurface(hovered, inactive)
-	return components.InputField(input, components.InputFieldOptions{
-		ID: id, ClearID: id + ".clear", ClearHovered: d.model.hover == id+".clear", ClearFocused: d.model.focus == id+".clear",
-		Width: min(width, components.MaxInputWidth), Surface: surface, Focused: d.model.focus == id, Hovered: hovered,
-		FieldFace: true, Plain: d.model.buttonPlain(),
-		Invalid: input.Err != nil, Disabled: inactive,
-	})
-}
-
 func (d *inlineInstallDocument) buttons(buttons ...wizardButton) {
 	d.buttonGroup(buttons, false)
 }

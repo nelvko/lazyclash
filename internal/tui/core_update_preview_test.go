@@ -16,6 +16,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -66,6 +67,7 @@ func TestCoreUpdatePTYFixture(t *testing.T) {
 		t.Skip("explicit PTY fixture report path required")
 	}
 	var checks, upgrades atomic.Int32
+	var resolves, prepares, reinstalls, replacements atomic.Int32
 	b := &fakeBackend{snapshot: app.Snapshot{
 		Installed: true, ConfigReady: true, HasRun: true, Version: "v1.19.32", ServiceName: "lazyclash-fixture",
 		Service:      service.Status{State: "inactive"},
@@ -88,6 +90,38 @@ func TestCoreUpdatePTYFixture(t *testing.T) {
 		time.Sleep(150 * time.Millisecond)
 		return app.CoreUpgradeResult{}, ctx.Err()
 	}
+	b.resolve = func(ctx context.Context, tag string, _ download.Config) (release.Info, error) {
+		resolves.Add(1)
+		r := testRelease()
+		r.Version = tag
+		return r, ctx.Err()
+	}
+	b.prepare = func(ctx context.Context, r release.Info, local string, reinstall bool) (app.InstallPlan, error) {
+		prepares.Add(1)
+		existing := b.snapshot.Version
+		if local != "" {
+			if local != "/tmp/same-mihomo" {
+				return app.InstallPlan{}, fmt.Errorf("unexpected fixture path %q", local)
+			}
+			r = release.Info{Version: existing, Asset: filepath.Base(local)}
+		}
+		op := "update"
+		if r.Version == existing {
+			op = "use existing"
+			if reinstall {
+				reinstalls.Add(1)
+				op = "reinstall"
+			}
+		}
+		return app.InstallPlan{Release: r, Local: local, ExistingVersion: existing, Operation: op, ActualPath: "/tmp/mihomo"}, ctx.Err()
+	}
+	b.install = func(ctx context.Context, p app.InstallPlan, _ download.Config, _ func(download.Progress)) (app.InstallResult, error) {
+		replacements.Add(1)
+		if p.Operation != "reinstall" {
+			return app.InstallResult{}, fmt.Errorf("unexpected fixture operation %q", p.Operation)
+		}
+		return app.InstallResult{InstalledVersion: p.Release.Version, Operation: p.Operation}, ctx.Err()
+	}
 	language := os.Getenv("LAZYCLASH_CORE_UPDATE_PTY_LANGUAGE")
 	if language == "" {
 		language = "en"
@@ -95,7 +129,10 @@ func TestCoreUpdatePTYFixture(t *testing.T) {
 	if err := Run(context.Background(), b, b, language); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(map[string]int32{"checks": checks.Load(), "upgrades": upgrades.Load()})
+	raw, _ := json.Marshal(map[string]int32{
+		"checks": checks.Load(), "upgrades": upgrades.Load(),
+		"resolves": resolves.Load(), "prepares": prepares.Load(), "reinstalls": reinstalls.Load(), "replacements": replacements.Load(),
+	})
 	if err := os.WriteFile(report, raw, 0600); err != nil {
 		t.Fatal(err)
 	}

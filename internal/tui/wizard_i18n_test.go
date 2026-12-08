@@ -116,14 +116,10 @@ func TestReleaseVerificationDetailsDescribeActualChecksWithoutOfficialDigestClai
 			}
 			m := ready(&fakeBackend{})
 			m.locale = i18n.New(sample.language)
-			m.openManagementWizard(false)
-			m.wizard.release, m.wizard.details = testRelease(), true
+			m.wizard.step = stepConfirm
 			m.wizard.plan = app.InstallPlan{Release: testRelease(), ActualPath: "/tmp/mihomo", Operation: "install"}
-			for _, step := range []wizardStep{stepVersion, stepConfirm} {
-				m.wizard.step = step
-				doc, _, _ := m.wizardDocument(180)
-				assertChecks(string(step), strings.Join(doc.lines, "\n"))
-			}
+			doc, _, _ := m.wizardDocument(180)
+			assertChecks("installation review", strings.Join(doc.lines, "\n"))
 		})
 	}
 }

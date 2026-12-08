@@ -100,14 +100,14 @@ func TestMistInstallPathUsesReadableStateSurfaces(t *testing.T) {
 			for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256, colorprofile.ANSI} {
 				t.Run(fmt.Sprintf("%s/%s/%s", state.name, preference, profile), func(t *testing.T) {
 					m := Model{width: 48, theme: preference, terminalLight: true, colorProfile: profile, hover: state.hover, busy: state.busy}
-					doc := inlineInstallDocument{model: &m}
+					form := installSourceForm{model: &m, width: m.width, inline: true}
 					input := newWizard().local
 					label := input.Placeholder
 					if state.value != "" {
 						input.SetValue(state.value)
 						label = state.value
 					}
-					field := doc.field("local", input, m.width)
+					field := form.field("local", input, m.width)
 					m.screen, m.height = strings.Join(field.Lines, "\n"), len(field.Lines)
 					cells := themeViewCells(m)
 					for row, line := range field.Lines {
