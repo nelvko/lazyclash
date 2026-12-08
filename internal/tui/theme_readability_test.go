@@ -19,7 +19,7 @@ func TestMistReadableMetadataAndStatusText(t *testing.T) {
 		name, ink, surface string
 	}{
 		{"sidebar labels", theme.Muted, theme.SidebarBackground},
-		{"modal descriptions", theme.Muted, theme.Raised},
+		{"modal descriptions", theme.Muted, modalBackground},
 		{"selected protocol", theme.Muted, theme.ProxyNodeSelectedBackground},
 		{"hovered protocol", theme.Muted, theme.ButtonHoverBackground},
 		{"selected fast delay", theme.Success, theme.ProxyNodeSelectedBackground},

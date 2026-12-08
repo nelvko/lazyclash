@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	modalBackground     = theme.Raised
+	modalBackground     = theme.ModalBackground
 	inspectorBackground = theme.Panel
 )
 

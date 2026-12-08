@@ -29,7 +29,7 @@ func renderPanel(m *Frame, width, height int) (string, []layout.Region) {
 	}
 	bounds := layout.Region{X: (width - w) / 2, Y: (height - h) / 2, W: w, H: h}
 	return m.Render("", func() components.Surface {
-		return components.NewSurface(bounds, width, height, theme.Raised, false)
+		return components.NewSurface(bounds, width, height, theme.ModalBackground, false)
 	})
 }
 

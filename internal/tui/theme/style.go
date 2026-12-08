@@ -15,6 +15,7 @@ const (
 	Panel                   = "#262d34"
 	GridCardBackground      = "#29323a"
 	Raised                  = "#3a424a"
+	ModalBackground         = "#35414d"
 	TooltipBackground       = "#171d24"
 	SidebarBackground       = "#1d2227"
 	InputBackground         = "#282b2f"

@@ -100,8 +100,8 @@ func TestMarianaTrueColorAnd256Contrast(t *testing.T) {
 		name, foreground, background string
 	}{
 		{"body", theme.Foreground, theme.Background},
-		{"modal body", theme.Foreground, theme.Raised},
-		{"muted on modal", theme.Muted, theme.Raised},
+		{"modal body", theme.Foreground, modalBackground},
+		{"muted on modal", theme.Muted, modalBackground},
 		{"selection", theme.SelectionForeground, theme.SelectionBackground},
 		{"button", theme.PrimaryButtonForeground, theme.PrimaryButtonBackground},
 		{"secondary button", theme.Foreground, theme.ButtonSecondaryBackground},

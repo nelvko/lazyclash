@@ -15,7 +15,7 @@ type FooterButton struct {
 }
 
 func ModalFooterButton(id, label string, options ButtonOptions) FooterButton {
-	options.Surface = theme.Raised
+	options.Surface = theme.ModalBackground
 	if options.Kind == ButtonSecondary {
 		options.Kind = ButtonModalSecondary
 	}

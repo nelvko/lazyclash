@@ -77,7 +77,7 @@ func TestWizardNetworkBilingualLabelsKeepIndependentResults(t *testing.T) {
 			}
 			doc, _, _ := m.wizardDocument(100)
 			screen := strings.Join(doc.lines, "\n")
-			if !strings.Contains(screen, theme.Render(sample.failed, theme.Error, theme.Raised, false)) || !strings.Contains(screen, theme.Render(sample.passed, theme.Success, theme.Raised, false)) {
+			if !strings.Contains(screen, theme.Render(sample.failed, theme.Error, modalBackground, false)) || !strings.Contains(screen, theme.Render(sample.passed, theme.Success, modalBackground, false)) {
 				t.Fatal("network test lost a translated semantic state")
 			}
 			plain := ansi.Strip(screen)

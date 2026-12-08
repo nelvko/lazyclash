@@ -62,7 +62,8 @@ Mariana 的背景变量 `blue3 = hsl(210, 15%, 22%)` 未取整 RGB 为 `(47.685,
 | `shellBackground` | `#303841` | A，Mariana `background=var(blue3)`，用于底部提示栏 |
 | `panel` | `#262d34` | B 计算 / C 用途，采用 Adaptive 的 `medium_bg` 作为卡片底色 |
 | `gridCardBackground` | `#29323a` | C，订阅页和代理页的普通卡片底色 |
-| `raised` | `#3a424a` | B 计算 / C 用途，Adaptive white alpha .05 覆盖正文背景，用于弹窗 |
+| `raised` | `#3a424a` | B 计算 / C 用途，Adaptive white alpha .05 覆盖正文背景，用于抬升控件 |
+| `modalBackground` | `#35414d` | C，深色模态窗口的蓝灰底色。真彩浮窗通过底色与 `#1d2227` 遮罩区分，浅色及 16 色、无色浮窗使用细边框。 |
 | `tooltipBackground` | `#171d24` | C，真彩和 256 色的说明浮层使用深墨灰底色，左右各留一格。256 色映射到 233（`#121212`），与焦点行的底色 237 有 1.65∶1 的对比度。16 色和无色使用单线边框。 |
 | `sidebarBackground` | `#1d2227` | B，Adaptive `medium_dark_bg` |
 | `inputBackground` | `#282b2f` | B 计算 / C 用途，Adaptive 输入 modifier 作用于 Mariana 背景 |
@@ -227,7 +228,7 @@ IP 信息按两行排列。第一行是出口 IP 和位置，第二行是服务�
 | --- | --- |
 | 正文 `#d8dee9` / 背景 `#2e3842` | 8.83:1 |
 | 说明 `#a9afbc` / 卡片 `#262d34` | 6.33:1 |
-| 说明 `#a9afbc` / raised `#3a424a` | 4.64:1 |
+| 说明 `#a9afbc` / 模态底色 `#35414d` | 4.74:1 |
 | 选中文字 `#d8dee9` / 选区 `#4c5864` | 5.38:1 |
 | 主按钮字 `#1d2227` / 按钮 `#5c99d6` | 5.33:1 |
 | 次按钮正文 `#d8dee9` / 普通 `#414c57` | 6.49:1 |

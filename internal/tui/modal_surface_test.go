@@ -69,7 +69,7 @@ func TestModalSurfaceRestoresBackgroundBetweenControls(t *testing.T) {
 	for _, sample := range []struct {
 		x    int
 		want string
-	}{{0, theme.Raised}, {2, theme.PrimaryButtonBackground}, {6, theme.Raised}, {7, theme.Raised}, {8, theme.PrimaryButtonBackground}, {12, theme.Raised}} {
+	}{{0, modalBackground}, {2, theme.PrimaryButtonBackground}, {6, modalBackground}, {7, modalBackground}, {8, theme.PrimaryButtonBackground}, {12, modalBackground}} {
 		cell := screen.CellAt(s.Bounds.X+sample.x, s.Bounds.Y+1)
 		style := cell.Style
 		style.Bg = lipgloss.Color(sample.want)

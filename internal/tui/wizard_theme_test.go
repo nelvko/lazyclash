@@ -27,7 +27,7 @@ func TestWizardNetworkChecksKeepIndependentSemanticStates(t *testing.T) {
 		{"Failed", theme.Error}, {"Version information unavailable", theme.Error},
 		{"Passed", theme.Success}, {"Asset probe passed", theme.Success},
 	} {
-		if !strings.Contains(screen, theme.Render(sample.value, sample.color, theme.Raised, false)) {
+		if !strings.Contains(screen, theme.Render(sample.value, sample.color, modalBackground, false)) {
 			t.Fatalf("network result %q did not retain its semantic state", sample.value)
 		}
 	}
@@ -56,7 +56,7 @@ func TestWizardFocusAndCurrentStepRemainVisibleWithoutColor(t *testing.T) {
 func TestWizardFailureHasOnePrimaryAction(t *testing.T) {
 	m := themeSample("failure")
 	screen, _ := m.renderWizard("")
-	primary := components.Button(m.tr("wizard.overview"), components.ButtonOptions{Kind: components.ButtonPrimary, Surface: theme.Raised, Plain: m.buttonPlain()})
+	primary := components.Button(m.tr("wizard.overview"), components.ButtonOptions{Kind: components.ButtonPrimary, Surface: modalBackground, Plain: m.buttonPlain()})
 	if strings.Contains(screen, primary) {
 		t.Fatal("failure page made both retry and return primary actions")
 	}

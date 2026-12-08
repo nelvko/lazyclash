@@ -68,7 +68,7 @@ func Button(label string, o ButtonOptions) string {
 		o.Surface = theme.Background
 	}
 	neutral := theme.Raised
-	if o.Surface == theme.Raised {
+	if o.Surface == theme.Raised || o.Surface == theme.ModalBackground {
 		neutral = theme.Panel
 	}
 	foreground, background := theme.Foreground, neutral

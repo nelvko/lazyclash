@@ -70,6 +70,7 @@ var interfaceSwatches = func() map[color.RGBA]themeSwatches {
 	add(Panel, 235, 0, MistCard, 254, 7)
 	add(GridCardBackground, 235, 0, MistCard, 254, 7)
 	add(Raised, 237, 0, "#f8fafb", 231, 15)
+	add(ModalBackground, 237, 0, "#f8fafb", 231, 15)
 	add(TooltipBackground, 233, 0, "#cfdae3", 252, 7)
 	add(SidebarBackground, 234, 0, mistSidebar, 253, 7)
 	add(InputBackground, 235, 0, "#f8fafb", 231, 15)

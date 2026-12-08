@@ -49,18 +49,18 @@ func (m *Frame) toolbar(width, rows int) layout.Block {
 	input := m.search
 	input.Placeholder = m.searchPlaceholder()
 	b := components.InputField(input, components.InputFieldOptions{
-		ID: "providers.search", ClearID: "providers.clear", Surface: theme.Raised, Width: fieldWidth,
+		ID: "providers.search", ClearID: "providers.clear", Surface: theme.ModalBackground, Width: fieldWidth,
 		Focused: m.Focus == "providers.search", Hovered: m.Hover == "providers.search",
 		Disabled: m.Disabled, ClearFocused: m.Focus == "providers.clear", ClearHovered: m.Hover == "providers.clear",
 	})
 	count, status := m.countLabel(), m.progressLabel()
-	if count != "" && !components.AppendSearchCount(&b, width, fieldWidth, count, theme.Raised) {
+	if count != "" && !components.AppendSearchCount(&b, width, fieldWidth, count, theme.ModalBackground) {
 		if status != "" {
 			count += " · " + status
 		}
 		status = count
 	}
-	b.Lines = append(b.Lines, theme.Render(layout.Crop(status, width), theme.Muted, theme.Raised, false))
+	b.Lines = append(b.Lines, theme.Render(layout.Crop(status, width), theme.Muted, theme.ModalBackground, false))
 	b.Lines = b.Lines[:min(rows, len(b.Lines))]
 	visible := b.Targets[:0]
 	for _, target := range b.Targets {
@@ -109,7 +109,7 @@ func (m *Frame) updateButton(provider row, width int) string {
 
 func (m *Frame) rowLines(provider row, width int) []string {
 	id := "provider.row." + provider.Name
-	surface := theme.Raised
+	surface := theme.ModalBackground
 	if m.Focus == id {
 		surface = theme.Panel
 	}
@@ -172,7 +172,7 @@ func (m *Frame) body(width, height int) layout.Block {
 	p := m.Model
 	list := m.filtered()
 	if len(list) == 0 {
-		o := components.EmptyStateOptions{Title: m.tr("providers.none." + string(p.kind)), Surface: theme.Raised}
+		o := components.EmptyStateOptions{Title: m.tr("providers.none." + string(p.kind)), Surface: theme.ModalBackground}
 		switch {
 		case !m.Access.Available():
 			o.Title = m.tr("providers.unsupported")
@@ -202,7 +202,7 @@ func (m *Frame) body(width, height int) layout.Block {
 	}
 	var b layout.Block
 	add := func(value, color string) {
-		b.Lines = append(b.Lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(value), color, theme.Raised, false), max(1, width)), "\n")...)
+		b.Lines = append(b.Lines, strings.Split(layout.Wrap(theme.Render(layout.Clean(value), color, theme.ModalBackground, false), max(1, width)), "\n")...)
 	}
 	if p.err != nil {
 		add(m.localizeError(p.err), theme.Error)
@@ -222,7 +222,7 @@ func (m *Frame) body(width, height int) layout.Block {
 		b.Targets = append(b.Targets, layout.Region{ID: "provider.row." + provider.Name, Y: row, W: width, H: 3})
 		b.Lines = append(b.Lines, m.rowLines(provider, width)...)
 		if index < len(list)-1 {
-			b.Lines = append(b.Lines, theme.Render(strings.Repeat("─", max(0, width)), theme.Divider, theme.Raised, false))
+			b.Lines = append(b.Lines, theme.Render(strings.Repeat("─", max(0, width)), theme.Divider, theme.ModalBackground, false))
 		}
 	}
 	return b
@@ -287,7 +287,7 @@ func (m *Frame) render(base string, surface components.Surface) (string, []layou
 			input := p.search
 			input.Placeholder = m.searchPlaceholder()
 			search := components.InputField(input, components.InputFieldOptions{
-				ID: "providers.search", ClearID: "providers.clear", Width: inner, Surface: theme.Raised,
+				ID: "providers.search", ClearID: "providers.clear", Width: inner, Surface: theme.ModalBackground,
 				Compact: true, Focused: m.Focus == "providers.search", Hovered: m.Hover == "providers.search",
 				ClearFocused: m.Focus == "providers.clear", ClearHovered: m.Hover == "providers.clear",
 			})
@@ -302,7 +302,7 @@ func (m *Frame) render(base string, surface components.Surface) (string, []layou
 		bodyH = max(0, closeY-bodyY)
 	} else {
 		allEnabled := m.canUpdateAll()
-		all := components.Button(m.tr("providers.update_all"), components.ButtonOptions{Kind: components.ButtonPrimary, Surface: theme.Raised,
+		all := components.Button(m.tr("providers.update_all"), components.ButtonOptions{Kind: components.ButtonPrimary, Surface: theme.ModalBackground,
 			Focused: m.Focus == "providers.all", Hovered: m.Hover == "providers.all", Disabled: !allEnabled, Plain: m.Plain})
 		allWidth := min(inner, ansi.StringWidth(all))
 		surface.Put(inset, 1, layout.Crop(m.title(), max(1, inner-allWidth-2)))
@@ -369,11 +369,11 @@ func (m *Frame) render(base string, surface components.Surface) (string, []layou
 	closeHits := surface.PutBlock(inset, closeY, components.FooterButtons(inner, back))
 	hits, p.controls = append(hits, closeHits...), append(p.controls, closeHits...)
 	if bodyH > 0 && p.viewport.TotalLineCount() > bodyH {
-		surface.Put(w-components.DialogPadding, bodyY+bodyH-1, theme.Render("↕", theme.Info, theme.Raised, false))
+		surface.Put(w-components.DialogPadding, bodyY+bodyH-1, theme.Render("↕", theme.Info, theme.ModalBackground, false))
 	}
 	return surface.Render(base), hits
 }
 
 func (m *Frame) buttonOptions(id string, kind components.ButtonKind) components.ButtonOptions {
-	return components.ButtonOptions{Kind: kind, Surface: theme.Raised, Focused: m.Focus == id, Hovered: m.Hover == id, Plain: m.Plain}
+	return components.ButtonOptions{Kind: kind, Surface: theme.ModalBackground, Focused: m.Focus == id, Hovered: m.Hover == id, Plain: m.Plain}
 }
