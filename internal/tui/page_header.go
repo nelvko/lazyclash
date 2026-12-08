@@ -88,7 +88,7 @@ func (m *Model) pageHeader() pageHeader {
 			h.actions = append(h.actions, headerAction{"profiles.customize", tr("customization.default_menu"), "⚙", !m.quitting})
 		}
 		if m.snapshot.ConfigReady {
-			h.actions = append(h.actions, headerAction{"profiles.runtime", tr("profiles.view_runtime"), profileRuntimeIcon, !m.quitting})
+			h.actions = append(h.actions, headerAction{"profiles.runtime", tr("profiles.runtime_title"), profileRuntimeIcon, !m.quitting})
 		}
 		if profileview.HasSaved(m.snapshot.Profiles) && !m.profilesNeedCore() {
 			h.actions = append(h.actions, headerAction{"profiles.update-all", tr("tooltip.updateProfiles"), profileUpdateAllIcon, true})

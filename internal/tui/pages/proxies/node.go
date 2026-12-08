@@ -112,7 +112,7 @@ func (m *Frame) layoutNode(gi, ni, width, padding int) nodeLayout {
 	}
 	nodeLayout.delay = layout.Region{ID: fmt.Sprintf("proxies.delay.%d.%d", gi, ni), X: right - delayWidth, Y: padding, W: valueWidth, H: 1}
 	if nodeLayout.value == components.IconTest {
-		nodeLayout.delay = nodeLayout.delay.WithTooltip("tooltip.testNode")
+		nodeLayout.delay = nodeLayout.delay.WithTooltip("tooltip.testLatency")
 		nodeLayout.delay.Tooltip.Owner = nodeLayout.card.ID
 	}
 	nodeLayout.nameWidth = contentWidth - delayWidth - gap

@@ -35,11 +35,7 @@ func (m *Model) profileMenuItems(id string) []components.MenuItem {
 		components.MenuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config")},
 		components.MenuItem{ID: "customize", Label: m.tr("customization.menu")},
 	)
-	label := m.tr("profile_menu.update")
-	if info.Kind == "local" {
-		label = m.tr("profile_menu.reload_file")
-	}
-	refresh := components.MenuItem{ID: "refresh", Label: label}
+	refresh := components.MenuItem{ID: "refresh", Label: m.tr(profileview.RefreshLabelKey(info.Kind))}
 	if m.profilesNeedCore() {
 		refresh.DisabledReason = m.tr("profiles.install_required")
 	}

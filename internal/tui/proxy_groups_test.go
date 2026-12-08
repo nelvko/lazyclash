@@ -330,7 +330,7 @@ func TestProxiesStartingGroupTestExpandsUntilManuallyCollapsed(t *testing.T) {
 			m.layout()
 			heading := findTarget(t, m, "group.1")
 			test := findTarget(t, m, "proxies.test.1")
-			if test.Tooltip.Text != m.tr("proxies.test.tooltip") || test.Tooltip.Owner != test.ID || !test.Tooltip.OnFocus {
+			if test.Tooltip.Text != m.tr("tooltip.testLatency") || test.Tooltip.Owner != test.ID || !test.Tooltip.OnFocus {
 				t.Fatalf("collapsed test button lost its tooltip: %+v", test)
 			}
 			row := strings.Split(m.screen, "\n")[test.Y]
@@ -479,7 +479,7 @@ func TestProxiesTestProgressUsesOnlyTheGroupHeader(t *testing.T) {
 						}
 					}
 					if state.status == "done" {
-						if test.Tooltip.Text != m.tr("proxies.test.tooltip") || test.Tooltip.Owner != test.ID || !test.Tooltip.OnFocus {
+						if test.Tooltip.Text != m.tr("tooltip.testLatency") || test.Tooltip.Owner != test.ID || !test.Tooltip.OnFocus {
 							t.Fatalf("idle lightning button lost its tooltip: %+v", test)
 						}
 						if !strings.Contains(action, components.IconTest) || body != initial || !reflect.DeepEqual(hits, initialHits) {

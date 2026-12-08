@@ -67,7 +67,11 @@ func MatchingButtons(state ControlState, prefix string, caseSensitive, wholeWord
 	for _, item := range []struct {
 		id, label, help string
 		selected        bool
-	}{{prefix + ".case", "Aa", "rules.filter_case", caseSensitive}, {prefix + ".word", "ab", "rules.filter_word", wholeWord}, {prefix + ".regex", ".*", "rules.filter_regex", regular}} {
+	}{
+		{prefix + ".case", "Aa", "tooltip.matchCase", caseSensitive},
+		{prefix + ".word", "ab", "tooltip.wholeWord", wholeWord},
+		{prefix + ".regex", ".*", "tooltip.regex", regular},
+	} {
 		o := state.Button(item.id)
 		o.Disabled = state.Disabled
 		o.Selected = item.selected

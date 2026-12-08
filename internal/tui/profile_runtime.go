@@ -27,7 +27,7 @@ func (m *Model) openRuntimeConfig() tea.Cmd {
 	m.message = m.tr("profiles.runtime_loading")
 	m.profileDialogs.runtimeConfig = runtimeConfigViewer{view: viewport.New()}
 	m.profileDialogs.runtimeConfig.view.SetContent(m.message)
-	ctx := m.newJob("profiles.runtime", notificationOperation{Key: "profiles.runtime", Context: m.tr("profiles.view_runtime")})
+	ctx := m.newJob("profiles.runtime", notificationOperation{Key: "profiles.runtime", Context: m.tr("profiles.runtime_read_failed")})
 	request, backend := m.id, m.backend
 	return func() tea.Msg {
 		raw, err := backend.ReadRuntimeConfig(ctx)

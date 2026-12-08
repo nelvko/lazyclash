@@ -9,11 +9,12 @@ const TooltipPrefix = "tooltip:"
 
 // The owner is the control's focus ID. A text anchor narrows both hover and placement.
 type Tooltip struct {
-	Owner, Text string
-	MessageKey  string          // Shared controls can defer translation until their frame is displayed.
-	OnFocus     bool            // Show immediately when keyboard navigation reaches this action.
-	TextAnchor  image.Rectangle // Relative to the hit region.
-	AboveRows   int             // Rows free of other text above the text anchor.
+	Owner, Text  string
+	MessageKey   string          // Shared controls can defer translation until their frame is displayed.
+	OnFocus      bool            // Show immediately when keyboard navigation reaches this action.
+	KeepKeyHints bool            // Keep the focused control's shortcuts in the footer while shown.
+	TextAnchor   image.Rectangle // Relative to the hit region.
+	AboveRows    int             // Rows free of other text above the text anchor.
 }
 
 func (b Tooltip) ID() string { return TooltipPrefix + b.Owner }

@@ -226,11 +226,14 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 		hit := layout.Region{ID: id, X: x, Y: y, W: w, H: h}
 		arrowY := m.HeaderPadding()
 		if image.Pt(arrowX, arrowY).In(image.Rect(x, y, x+w, y+h)) {
-			key := "navigation.proxies.action.expand"
+			key := "tooltip.expand"
 			if expanded {
-				key = "navigation.proxies.action.collapse"
+				key = "tooltip.collapse"
 			}
-			hit.Tooltip = layout.Tooltip{Owner: id, Text: m.tr(key), TextAnchor: image.Rect(arrowX-x, arrowY-y, arrowX-x+1, arrowY-y+1)}
+			hit.Tooltip = layout.Tooltip{
+				Owner: id, Text: m.tr(key), KeepKeyHints: true,
+				TextAnchor: image.Rect(arrowX-x, arrowY-y, arrowX-x+1, arrowY-y+1),
+			}
 		}
 		return hit
 	}
@@ -242,7 +245,7 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 		if testWidth > 0 {
 			hit := layout.Region{ID: testID, X: leftWidth, Y: actionY, W: testWidth, H: 1}
 			if !testing && !showCanceled {
-				hit.Tooltip = layout.Tooltip{Owner: testID, Text: m.tr("proxies.test.tooltip"), OnFocus: true}
+				hit.Tooltip = layout.Tooltip{Owner: testID, Text: m.tr("tooltip.testLatency"), OnFocus: true}
 			}
 			b.Targets = append(b.Targets, hit)
 		}

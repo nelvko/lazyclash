@@ -814,7 +814,7 @@ def exercise(preview, binary, output, language, profile, args):
         sort_x, sort_y = group_action_position(terminal, "PROXY", SORT_GROUP_ICONS["default"])
         default_tip = words["proxies.sort.tooltip"] % words["proxies.sort.default"]
         locate_tip = words["proxies.locate.tooltip"]
-        test_tip = words["proxies.test.tooltip"]
+        test_tip = words["tooltip.testLatency"]
         terminal.key(b"\t")
         terminal.wait(test_tip)
         terminal.key(b"\t")
@@ -859,7 +859,7 @@ def exercise(preview, binary, output, language, profile, args):
             "delay sorting did not reorder the measured nodes: " + repr(before))
         header_row = group_header(terminal, "PROXY")[1]
         first_card = candidate_position(terminal, before[0])
-        tip = words["proxies.test.tooltip"]
+        tip = words["tooltip.testLatency"]
         _, y, _, line = group_header(terminal, "PROXY")
         bolt_x = terminal.screen.cell_offset(terminal.screen.cells[y], line.index(TEST_GROUP_ICON))
         hover_cell(terminal, bolt_x, y)
@@ -1105,7 +1105,7 @@ def exercise_locate_current(preview, binary, output, language, profile, args):
         terminal.key(b"\x1b[H")
         terminal.settle()
         terminal.key(b"\t")
-        terminal.wait(words["proxies.test.tooltip"])
+        terminal.wait(words["tooltip.testLatency"])
         terminal.key(b"\t")
         terminal.wait(tip)
         preview.capture(terminal, output, "locate-tab-focus-80x24", args)

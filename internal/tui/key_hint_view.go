@@ -68,7 +68,8 @@ func dashboardKeyHints(o dashboardOptions) (string, layout.Region) {
 	context := o.Help
 	if o.tooltips != nil && o.tooltips.open != "" {
 		dismiss := o.Locale.T("tooltip.dismiss")
-		if tooltipAnchor(o.tooltips.anchors, o.tooltips.open).Tooltip.OnFocus {
+		tip := tooltipAnchor(o.tooltips.anchors, o.tooltips.open).Tooltip
+		if tip.OnFocus || tip.KeepKeyHints {
 			// The focused action still accepts its usual activation keys.
 			hints := slices.DeleteFunc(strings.Split(context, " · "), func(hint string) bool {
 				return hint == "" || strings.HasPrefix(hint, "Esc ") || strings.Contains(hint, " / Esc ")

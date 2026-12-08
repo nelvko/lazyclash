@@ -39,7 +39,6 @@
   "proxies.test_failed": "Failed",
   "proxies.switching": "Switching",
   "proxies.locate.tooltip": "Locate current node",
-  "proxies.test.tooltip": "Latency test",
   "proxies.test.no_latency": "%s returned no latency results",
   "proxies.test.timeouts": "%d timed out",
   "proxies.test.failures": "%d failed",

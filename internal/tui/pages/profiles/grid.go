@@ -130,6 +130,10 @@ func (m View) Targets(width int) []layout.Region {
 	}
 	retry := Button{ID: "profiles.validate.", Label: m.Locale.T("profiles.retry")}
 	widths[retry.Label] = ansi.StringWidth(m.Button(retry, theme.Panel))
+	kinds := make(map[string]string, len(m.Snapshot.ProfileDetails))
+	for _, info := range m.Snapshot.ProfileDetails {
+		kinds[info.ID] = info.Kind
+	}
 	for i, name := range l.Names {
 		card := l.Card(i)
 		index := strconv.Itoa(i)
@@ -138,7 +142,7 @@ func (m View) Targets(width int) []layout.Region {
 			prefix = "profiles.validate."
 		}
 		controls := m.profileCardControls(prefix+index, "profiles.menu."+index, card.W)
-		targets = append(targets, m.profileCardTargets(card, controls, widths)...)
+		targets = append(targets, m.profileCardTargets(card, controls, widths, profileview.RefreshLabelKey(kinds[name]))...)
 	}
 	for _, target := range l.Empty.Targets {
 		target.Y += l.emptyY

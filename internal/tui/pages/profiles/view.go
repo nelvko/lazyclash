@@ -328,7 +328,8 @@ func (m View) paintProfileCard(name string, index, width int, reorderable bool, 
 			targets = append(targets, gripHit)
 		}
 	}
-	return layout.Block{Lines: picture, Targets: append(targets, m.profileCardTargets(parent, controls, widths)...)}
+	targets = append(targets, m.profileCardTargets(parent, controls, widths, profileview.RefreshLabelKey(info.Kind))...)
+	return layout.Block{Lines: picture, Targets: targets}
 }
 
 func (m View) profileCardControls(refreshID, menuID string, width int) []Button {
@@ -346,7 +347,7 @@ func (m View) profileCardControls(refreshID, menuID string, width int) []Button 
 	return controls
 }
 
-func (m View) profileCardTargets(card layout.Region, controls []Button, widths map[string]int) []layout.Region {
+func (m View) profileCardTargets(card layout.Region, controls []Button, widths map[string]int, refreshTooltip string) []layout.Region {
 	var hits []layout.Region
 	if len(controls) > 0 && !m.Busy && !m.Quitting {
 		totalWidth := 0
@@ -360,7 +361,7 @@ func (m View) profileCardTargets(card layout.Region, controls []Button, widths m
 			hit := layout.Region{ID: control.ID, X: x, Y: y, W: w, H: 1}
 			switch control.Label {
 			case "↻":
-				hit = hit.WithTooltip("tooltip.refreshProfile")
+				hit = hit.WithTooltip(refreshTooltip)
 			case "⋯":
 				hit = hit.WithTooltip("tooltip.profileMenu")
 			}

@@ -255,7 +255,7 @@ func (o View) websiteCell(site preferences.Website, width int, background string
 	if !o.Busy && valueWidth > 0 {
 		hit := layout.Region{ID: id, X: start, Y: 1, W: valueWidth, H: 1}
 		if value == components.IconTest {
-			hit = hit.WithTooltip("tooltip.testSite")
+			hit = hit.WithTooltip("tooltip.testLatency")
 		}
 		b.Targets = append(b.Targets, hit)
 	}

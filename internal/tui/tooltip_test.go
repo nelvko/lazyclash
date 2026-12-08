@@ -121,7 +121,7 @@ func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
 		m.layout()
 		viewer := findTarget(t, m, "profiles.runtime")
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-		label := m.tr("profiles.view_runtime")
+		label := m.tr("profiles.runtime_title")
 		assertShown := func() {
 			t.Helper()
 			box := m.tooltip.bounds
@@ -171,6 +171,57 @@ func TestProfileHeaderIconTooltipsFollowKeyboardAndPointer(t *testing.T) {
 		if m.profilesUI.URL.Value() != "?？" || m.tooltip.open != "" {
 			t.Fatal("typing question marks into the subscription address invoked help")
 		}
+	}
+}
+
+func TestProfileCardRefreshTooltipMatchesSource(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		t.Run(lang, func(t *testing.T) {
+			m := profilesPreview(false)
+			m.locale = i18n.New(lang)
+			m.width, m.height = 120, 32
+			m.layout()
+			for _, tc := range []struct{ id, labelKey string }{
+				{"profiles.refresh.0", "profile_menu.update"},
+				{"profiles.refresh.1", "profile_menu.reload_file"},
+			} {
+				tip := m.tooltip.focused(tc.id).Tooltip
+				if tip.Text != m.tr(tc.labelKey) || !tip.OnFocus {
+					t.Fatalf("%s showed %q, want %q on focus", tc.id, tip.Text, m.tr(tc.labelKey))
+				}
+			}
+		})
+	}
+}
+
+func TestProxyGroupArrowTooltipAndFooterUseTheirOwnLabels(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		t.Run(lang, func(t *testing.T) {
+			m, _ := proxiesModel(t, 160, 40)
+			m.locale = i18n.New(lang)
+			m.layout()
+			for _, tc := range []struct{ tipKey, hintKey string }{
+				{"tooltip.collapse", "navigation.proxies.action.collapse"},
+				{"tooltip.expand", "navigation.proxies.action.expand"},
+			} {
+				arrow := m.tooltip.focused("group.0")
+				if arrow.Tooltip.Text != m.tr(tc.tipKey) || arrow.Tooltip.TextAnchor.Empty() || arrow.Tooltip.OnFocus {
+					t.Fatalf("group arrow showed %q, want %q on hover", arrow.Tooltip.Text, m.tr(tc.tipKey))
+				}
+				point := arrow.TooltipTextRect().Min
+				m, _ = update(m, tea.MouseMotionMsg{X: point.X, Y: point.Y})
+				m, _ = update(m, m.tooltip.generation)
+				if m.tooltip.open != arrow.ID {
+					t.Fatal("hovering the arrow did not open its tooltip")
+				}
+				rows := strings.Split(ansi.Strip(m.screen), "\n")
+				if footer := rows[len(rows)-1]; !strings.Contains(footer, m.tr(tc.hintKey)) {
+					t.Fatalf("group footer lost the shortcut: %q", footer)
+				}
+				m, _ = update(m, special(tea.KeyEscape))
+				m, _ = update(m, special(tea.KeyEnter))
+			}
+		})
 	}
 }
 

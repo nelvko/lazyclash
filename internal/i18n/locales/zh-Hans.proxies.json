@@ -39,7 +39,6 @@
   "proxies.test_failed": "失败",
   "proxies.switching": "切换中",
   "proxies.locate.tooltip": "定位当前节点",
-  "proxies.test.tooltip": "延迟测试",
   "proxies.test.no_latency": "「%s」未测得延迟",
   "proxies.test.timeouts": "%d 超时",
   "proxies.test.failures": "%d 失败",
