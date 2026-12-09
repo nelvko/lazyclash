@@ -288,7 +288,6 @@
   "diagnostic.edits.outboundNewName": "%s.fields.name 中的出站名称无效，或与所新增出站的名称冲突",
   "diagnostic.edits.outboundMembers": "%s 只能在策略组上编辑成员和代理集合引用",
   "diagnostic.edits.outboundType": "%s.fields.type 需要非空的出站类型",
-  "diagnostic.edits.outboundRemove": "%s 无法在停用出站的同时修改其字段或成员",
   "diagnostic.edits.outboundAction": "%s.action 需要指定新增、更新或停用操作",
   "diagnostic.edits.memberName": "%s 需要非空、唯一且不含控制字符的名称",
   "diagnostic.edits.memberList": "%s 所编辑的策略组字段必须是由非空名称组成的列表",

@@ -288,7 +288,6 @@
   "diagnostic.edits.outboundNewName": "%s.fields.name has an invalid outbound name or conflicts with the added name",
   "diagnostic.edits.outboundMembers": "%s can edit members and proxy providers only for groups",
   "diagnostic.edits.outboundType": "%s.fields.type requires a nonempty outbound type",
-  "diagnostic.edits.outboundRemove": "%s cannot remove an outbound and change its fields or members",
   "diagnostic.edits.outboundAction": "%s.action must be add, update or remove",
   "diagnostic.edits.memberName": "%s requires a nonempty, unique name without control characters",
   "diagnostic.edits.memberList": "%s cannot edit a group field that is not a list of nonempty names",

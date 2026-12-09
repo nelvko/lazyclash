@@ -42,12 +42,13 @@ type OutboundAction string
 const (
 	OutboundAdd    OutboundAction = "add"
 	OutboundUpdate OutboundAction = "update"
-	OutboundRemove OutboundAction = "remove"
+	OutboundRemove OutboundAction = "remove" // Suppress the source row; any saved patch stays dormant.
 )
 
 type OutboundEdit struct {
 	Name      string         `yaml:"name"`
 	Action    OutboundAction `yaml:"action"`
+	Prepend   bool           `yaml:"prepend,omitempty"`
 	Fields    map[string]any `yaml:"fields,omitempty"`
 	Members   ListEdits      `yaml:"members,omitempty"`
 	Providers ListEdits      `yaml:"providers,omitempty"`
@@ -90,10 +91,12 @@ type RuleRow struct {
 }
 
 type OutboundRow struct {
-	Name   string
-	Target string // Identity before editing, including before a rename.
-	Fields map[string]any
-	Source EditSource
+	Name    string
+	Target  string // Identity before editing, including before a rename.
+	Fields  map[string]any
+	Source  EditSource
+	Prepend bool // Only set on custom rows placed before the source rows.
+	Removed bool // Only set on editor rows for suppressed source outbounds.
 }
 
 type EditNotice struct {
@@ -110,8 +113,10 @@ type ConfigEditView struct {
 	RuleEditorRows   []RuleRow // Effective order including suppressed source rows at their anchors.
 	BaseProxies      []OutboundRow
 	Proxies          []OutboundRow
+	ProxyEditorRows  []OutboundRow // Effective order with suppressed source anchors retained.
 	BaseGroups       []OutboundRow
 	Groups           []OutboundRow
+	GroupEditorRows  []OutboundRow // Effective order with suppressed source anchors retained.
 	ProxyProviders   []string
 	GroupMemberNames []string
 	Notices          []EditNotice

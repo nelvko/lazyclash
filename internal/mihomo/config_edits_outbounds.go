@@ -40,8 +40,8 @@ func applyConfigEdits(cfg map[string]any, edits ConfigEdits, view *ConfigEditVie
 			replaceOutboundEntries(cfg, "proxy-groups", groups.rows)
 		}
 		if view != nil {
-			view.BaseProxies, view.Proxies = proxies.base, proxies.rows
-			view.BaseGroups, view.Groups = groups.base, groups.rows
+			view.BaseProxies, view.Proxies, view.ProxyEditorRows = proxies.base, proxies.rows, proxies.editor
+			view.BaseGroups, view.Groups, view.GroupEditorRows = groups.base, groups.rows, groups.editor
 		}
 	}
 	if view != nil || edits.Rules.Count() > 0 {
@@ -53,6 +53,7 @@ func applyConfigEdits(cfg map[string]any, edits ConfigEdits, view *ConfigEditVie
 type outboundRows struct {
 	base     []OutboundRow
 	rows     []OutboundRow
+	editor   []OutboundRow
 	byTarget map[string]int // Saved edit index for each surviving edited row.
 }
 
@@ -74,6 +75,7 @@ func prepareOutboundRows(cfg map[string]any, key, editKey string, edits []Outbou
 	}
 	result := outboundRows{rows: make([]OutboundRow, 0, len(list)), byTarget: make(map[string]int, len(edits))}
 	seen := make(map[string]bool, len(edits))
+	hasRemoved := false
 	for i, item := range list {
 		fields, ok := item.(map[string]any)
 		name, named := fields["name"].(string)
@@ -94,33 +96,61 @@ func prepareOutboundRows(cfg map[string]any, key, editKey string, edits []Outbou
 		switch edit.Action {
 		case OutboundAdd:
 			return outboundRows{}, diagnostic.New("diagnostic.edits.outboundCollision", "%s.name conflicts with an outbound in the current configuration", editPath(editKey, index))
-		case OutboundUpdate:
-			row.Fields = make(map[string]any, len(fields)+len(edit.Fields))
-			mergeMapping(row.Fields, fields)
-			mergeMapping(row.Fields, edit.Fields)
-			row.Name, _ = row.Fields["name"].(string) // validateOutboundEdit checks an explicitly supplied name.
-			row.Source = EditSourceModified
+		case OutboundUpdate, OutboundRemove:
+			removed := edit.Action == OutboundRemove
+			if removed && view == nil {
+				continue
+			}
+			if !removed || len(edit.Fields) != 0 {
+				row.Fields = make(map[string]any, len(fields)+len(edit.Fields))
+				mergeMapping(row.Fields, fields)
+				mergeMapping(row.Fields, edit.Fields)
+				row.Name, _ = row.Fields["name"].(string) // validateOutboundEdit checks an explicitly supplied name.
+			}
+			if !removed || len(edit.Fields) != 0 || !edit.Members.empty() || !edit.Providers.empty() {
+				row.Source = EditSourceModified
+			}
+			if removed {
+				row.Removed, hasRemoved = true, true
+			} else {
+				result.byTarget[name] = index
+			}
 			result.rows = append(result.rows, row)
-			result.byTarget[name] = index
-		case OutboundRemove:
-			// Remaining references are validated against the complete edited output.
 		}
 	}
+	var leading []OutboundRow
 	for i, edit := range edits {
 		if edit.Action == OutboundAdd {
 			fields := make(map[string]any, len(edit.Fields)+1)
 			mergeMapping(fields, edit.Fields)
 			fields["name"] = edit.Name
-			result.rows = append(result.rows, OutboundRow{Name: edit.Name, Target: edit.Name, Fields: fields, Source: EditSourceCustom})
+			row := OutboundRow{Name: edit.Name, Target: edit.Name, Fields: fields, Source: EditSourceCustom, Prepend: edit.Prepend}
+			if edit.Prepend {
+				leading = append(leading, row)
+			} else {
+				result.rows = append(result.rows, row)
+			}
 			result.byTarget[edit.Name] = i
 		} else if !seen[edit.Name] {
 			view.notice(editPath(editKey, i)+".name", "diagnostic.edits.targetMissing", "Edit skipped because its target is absent from the current configuration.")
+		}
+	}
+	result.rows = append(leading, result.rows...)
+	if view != nil {
+		result.editor = result.rows
+		if hasRemoved {
+			// Only active outbounds can be materialized, validated as references,
+			// or offered as candidates. Keep source positions for the editor.
+			result.rows = slices.DeleteFunc(slices.Clone(result.rows), func(row OutboundRow) bool { return row.Removed })
 		}
 	}
 	return result, nil
 }
 
 func validateOutboundEdit(path, key string, edit OutboundEdit) error {
+	if edit.Prepend && edit.Action != OutboundAdd {
+		return invalidConfigEditsEncoding()
+	}
 	if strings.TrimSpace(edit.Name) == "" || (edit.Action == OutboundAdd && !validEditName(edit.Name)) {
 		return diagnostic.New("diagnostic.edits.outboundName", "%s.name requires a nonempty outbound name without control characters", path)
 	}
@@ -135,15 +165,11 @@ func validateOutboundEdit(path, key string, edit OutboundEdit) error {
 		return diagnostic.New("diagnostic.edits.outboundMembers", "%s can edit members and proxy providers only for groups", path)
 	}
 	switch edit.Action {
-	case OutboundAdd, OutboundUpdate:
+	case OutboundAdd, OutboundUpdate, OutboundRemove:
 		value, specified := edit.Fields["type"]
 		kind, _ := value.(string)
 		if (edit.Action == OutboundAdd || specified) && strings.TrimSpace(kind) == "" {
 			return diagnostic.New("diagnostic.edits.outboundType", "%s.fields.type requires a nonempty outbound type", path)
-		}
-	case OutboundRemove:
-		if len(edit.Fields) > 0 || hasLists {
-			return diagnostic.New("diagnostic.edits.outboundRemove", "%s cannot remove an outbound and change its fields or members", path)
 		}
 	default:
 		return diagnostic.New("diagnostic.edits.outboundAction", "%s.action must be add, update or remove", path)
@@ -151,7 +177,33 @@ func validateOutboundEdit(path, key string, edit OutboundEdit) error {
 	if err := validateListEdits(path+".members", edit.Members); err != nil {
 		return err
 	}
-	return validateListEdits(path+".providers", edit.Providers)
+	if err := validateListEdits(path+".providers", edit.Providers); err != nil {
+		return err
+	}
+	if edit.Action == OutboundRemove {
+		return validateDormantOutboundReferences(path, key, edit.Fields)
+	}
+	return nil
+}
+
+// A suppressed patch must remain editable, but references only need to resolve
+// when the row is restored. Check the patch shape, not its inherited source.
+func validateDormantOutboundReferences(path, key string, fields map[string]any) error {
+	single := "dialer-proxy"
+	if key == "proxy-groups" {
+		single = "empty-fallback"
+		for _, list := range []string{"proxies", "use"} {
+			if _, ok := stringReferences(fields, list); !ok {
+				return diagnostic.New("diagnostic.edits.memberList", "%s cannot edit a group field that is not a list of nonempty names", path+".fields."+list)
+			}
+		}
+	}
+	if value := fields[single]; value != nil {
+		if name, ok := value.(string); !ok || name != "" && !validEditName(name) {
+			return diagnostic.New("diagnostic.edits.memberName", "%s requires a nonempty, unique name without control characters", path+".fields."+single)
+		}
+	}
+	return nil
 }
 
 func validateListEdits(path string, edits ListEdits) error {
