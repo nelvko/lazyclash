@@ -123,12 +123,21 @@ func (m *Menu) move(delta int) {
 	if count == 0 {
 		return
 	}
+	// Use the option rows from layout, not the frame: even a frameless
+	// dropdown must stop at its ends when not all options fit.
+	clamp := m.dropdown != nil && m.optionCount > 0 && m.optionCount < count
 	index := m.selected
 	if index < 0 && delta < 0 {
-		index = 0
+		index = count // End starts just after the final item.
 	}
 	for range count {
-		index = (index + delta + count) % count
+		index += delta
+		if index < 0 || index >= count {
+			if clamp {
+				return // All options in this direction are disabled or exhausted.
+			}
+			index = (index + count) % count
+		}
 		if m.items[index].DisabledReason == "" {
 			m.selected = index
 			return
@@ -366,17 +375,29 @@ func (m *Menu) View(base string, width, height, contentBottom int, showCursor bo
 	if m.dropdown != nil {
 		edge = DropdownFrameColor(showCursor)
 	}
-	if m.framed {
-		lines = append(lines, MenuEdge(menuWidth, true, m.offset > 0, edge))
+	var rail []string
+	if m.framed && m.dropdown != nil {
+		// Use the existing non-interactive frame cell. Unframed fallbacks
+		// already need the full width for the cursor, name and checkmark.
+		rail = Scrollbar(visible, m.offset, visible, len(m.items), theme.Raised)
 	}
-	for _, line := range body {
+	optionStart := m.optionY - m.bounds.Y - padding
+	if m.framed {
+		lines = append(lines, MenuEdge(menuWidth, true, len(rail) == 0 && m.offset > 0, edge))
+	}
+	frame := theme.Render("│", edge, theme.Raised, false)
+	for i, line := range body {
 		if m.framed {
-			line = theme.Render("│", edge, theme.Raised, false) + line + theme.Render("│", edge, theme.Raised, false)
+			right := frame
+			if row := i - optionStart; row >= 0 && row < len(rail) {
+				right = rail[row]
+			}
+			line = frame + line + right
 		}
 		lines = append(lines, line)
 	}
 	if m.framed {
-		lines = append(lines, MenuEdge(menuWidth, false, m.offset+visible < len(m.items), edge))
+		lines = append(lines, MenuEdge(menuWidth, false, len(rail) == 0 && m.offset+visible < len(m.items), edge))
 	}
 	return layout.Overlay(base, strings.Join(lines, "\n"), m.bounds.X, m.bounds.Y, width, height)
 }
