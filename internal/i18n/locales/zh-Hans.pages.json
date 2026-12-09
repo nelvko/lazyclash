@@ -39,7 +39,7 @@
   "profiles.paste": "粘贴",
   "profiles.clipboard_waiting": "正在等待终端返回剪贴板…",
   "profiles.clipboard_unavailable": "无法读取剪贴板",
-  "profiles.drag_hint": "拖动排序 · 右键菜单",
+  "profiles.drag_hint": "拖动排序",
   "profiles.dragging": "松开到目标订阅排序 · Esc 取消",
   "profiles.drop_before": "松开移到「%s」之前 · Esc 取消",
   "profiles.drop_after": "松开移到「%s」之后 · Esc 取消",

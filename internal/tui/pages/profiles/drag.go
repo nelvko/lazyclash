@@ -56,24 +56,18 @@ func (m View) paintProfileDropArrow(out *layout.Block, l Grid, start int) {
 	}
 }
 func (m View) DragHelp() string {
-	if !m.DragAvailable {
+	d := m.Drag
+	if !m.DragAvailable || !d.Active() || !d.Moved {
 		return ""
 	}
-	d := m.Drag
-	if d.Active() {
-		if d.To < 0 || d.From == d.To {
-			return m.Locale.T("profiles.dragging")
-		}
-		key := "profiles.drop_before"
-		if d.To > d.From {
-			key = "profiles.drop_after"
-		}
-		return m.Locale.T(key, layout.Clean(profileview.Info(&m.Snapshot, d.Order[d.To]).Name))
+	if d.To < 0 || d.From == d.To {
+		return m.Locale.T("profiles.dragging")
 	}
-	if strings.HasPrefix(m.Hover, DragPrefix) || strings.HasPrefix(m.Hover, GripPrefix) {
-		return m.Locale.T("profiles.drag_hint")
+	key := "profiles.drop_before"
+	if d.To > d.From {
+		key = "profiles.drop_after"
 	}
-	return ""
+	return m.Locale.T(key, layout.Clean(profileview.Info(&m.Snapshot, d.Order[d.To]).Name))
 }
 
 func ActionIndex(id, prefix string, size int) (int, bool) {

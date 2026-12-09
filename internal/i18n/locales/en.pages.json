@@ -39,7 +39,7 @@
   "profiles.paste": "Paste",
   "profiles.clipboard_waiting": "Waiting for the terminal clipboard…",
   "profiles.clipboard_unavailable": "Couldn't read the clipboard.",
-  "profiles.drag_hint": "Drag to reorder · Right-click Menu",
+  "profiles.drag_hint": "Drag to reorder",
   "profiles.dragging": "Release on a subscription to move · Esc Cancel",
   "profiles.drop_before": "Release to move before “%s” · Esc Cancel",
   "profiles.drop_after": "Release to move after “%s” · Esc Cancel",

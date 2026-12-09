@@ -9,9 +9,71 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/profile"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
 )
+
+func TestProfileGripTooltipDoesNotRepeatInFooter(t *testing.T) {
+	for _, tc := range []struct{ language, tooltip string }{
+		{i18n.English, "Drag to reorder"},
+		{i18n.Chinese, "拖动排序"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			m := profilesPreview(false)
+			m.locale = i18n.New(tc.language)
+			m, _ = update(m, tea.WindowSizeMsg{Width: 160, Height: 40})
+			screen := func() string { return ansi.Strip(m.View().Content) }
+			footer := func() string { return strings.Split(screen(), "\n")[m.height-1] }
+			// The footer may regroup Escape with the other keyboard hints.
+			dragLabel := func(key string, args ...any) string {
+				label, _, _ := strings.Cut(m.tr(key, args...), " · ")
+				return label
+			}
+			assertNoHoverHelp := func() {
+				t.Helper()
+				if strings.Contains(footer(), tc.tooltip) {
+					t.Fatalf("footer repeated idle grip help: %q", footer())
+				}
+			}
+
+			title := findTarget(t, m, profilepage.DragPrefix+"1")
+			m, _ = update(m, tea.MouseMotionMsg{X: title.X, Y: title.Y})
+			assertNoHoverHelp()
+			grip := findTarget(t, m, profilepage.GripPrefix+"1")
+			m, _ = update(m, tea.MouseMotionMsg{X: grip.X, Y: grip.Y})
+			if m.tooltip.open != "" || m.tooltip.pointer.ID != grip.ID {
+				t.Fatal("the grip tooltip should wait for hover dwell")
+			}
+			assertNoHoverHelp()
+			m, _ = update(m, m.tooltip.generation)
+			if m.tooltip.open != grip.ID || m.tooltip.bounds.H == 0 || m.tooltip.pointer.Tooltip.Text != tc.tooltip ||
+				strings.Count(screen(), tc.tooltip) != 1 {
+				t.Fatalf("expected a single grip-only tooltip, got %+v", m.tooltip)
+			}
+			assertNoHoverHelp()
+
+			m, _ = update(m, tea.MouseClickMsg{X: grip.X, Y: grip.Y, Button: tea.MouseLeft})
+			if !m.profilesUI.Drag.Active() || m.profilesUI.Drag.Moved || m.tooltip.open != "" || strings.Contains(footer(), dragLabel("profiles.dragging")) {
+				t.Fatal("pressing without moving should dismiss the tooltip without showing drag instructions")
+			}
+			for _, drop := range []struct{ id, name, key string }{
+				{"profile.0", "Everyday", "profiles.drop_before"},
+				{"profile.2", "Travel", "profiles.drop_after"},
+			} {
+				target := findTarget(t, m, drop.id)
+				m, _ = update(m, tea.MouseMotionMsg{X: target.X + target.W/2, Y: target.Y + target.H/2, Button: tea.MouseLeft})
+				if want := dragLabel(drop.key, drop.name); !strings.Contains(footer(), want) {
+					t.Fatalf("active drag should show %q; footer = %q", want, footer())
+				}
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if m.profilesUI.Drag.Active() || strings.Contains(footer(), dragLabel("profiles.drop_after", "Travel")) {
+				t.Fatal("canceling drag should clear the drop instructions")
+			}
+		})
+	}
+}
 
 func TestProfileDragDistinguishesClickFromCancelledDrag(t *testing.T) {
 	for _, action := range []string{"click", "grip click", "escape", "return to source", "snapshot reordered"} {
