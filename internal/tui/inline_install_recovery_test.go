@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
@@ -17,6 +18,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func startFailedInlineLookup(t *testing.T, b *fakeBackend, width int) Model {
@@ -320,6 +322,7 @@ func TestInlineInstallRetriesOnlyFailedStep(t *testing.T) {
 				return app.InstallResult{InstalledVersion: p.Release.Version}, err
 			}
 			m := ready(b)
+			m.noColor, m.colorProfile = false, colorprofile.TrueColor
 			m.wizard.localMode = tc.local
 			m.wizard.local.SetValue("/tmp/mihomo")
 			m.wizard.updateCheck.LatestVersion = r.Version
@@ -337,6 +340,12 @@ func TestInlineInstallRetriesOnlyFailedStep(t *testing.T) {
 			action := "setup.resolve"
 			if m.wizard.step == stepResult {
 				action = "setup.retry"
+			}
+			if tc.failed == "resolve" || tc.failed == "prepare" {
+				expectActionFill(t, m, action, m.tr("wizard.retry"), theme.PrimaryButtonBackground)
+				if !tc.local {
+					expectActionFill(t, m, "setup.network", m.tr("dashboard.setup.changeRoute"), theme.ButtonSecondaryBackground)
+				}
 			}
 			if tc.changeRoute {
 				m.inlineInstallActivate("setup.job-route")

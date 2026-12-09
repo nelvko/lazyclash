@@ -192,7 +192,7 @@ func (m *Frame) body(width, height int) layout.Block {
 				o.Detail = m.tr("providers.unavailable")
 			}
 			o.ActionID, o.ActionLabel = "providers.reload", m.tr("providers.retry")
-			o.ActionKind = components.ButtonModalSecondary
+			o.ActionKind = components.ButtonPrimary
 			o.InlineAction, o.Disabled = true, p.pending || !p.active
 		case len(p.snapshot.Providers) > 0:
 			o.Title = m.tr("providers.no_matches." + string(p.kind))

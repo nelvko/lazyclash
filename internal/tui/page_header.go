@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
+	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/internal/providers"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -109,9 +110,14 @@ func (m *Model) pageHeader() pageHeader {
 			follow, compact = tr("logs.resume_display"), "▶"
 		}
 		h.actions = []headerAction{{"logs.clear", tr("logs.clear"), "×", m.logs.CanClear()}, {"logs.follow", follow, compact, m.logs.CanPause(m.logStreamAvailable())}}
-		if !m.coreListIdle() {
-			if id, label := m.corePageAction(); id != "" {
-				h.actions = append(h.actions, headerAction{id, label, "▶", true})
+		switch id, label := m.corePageAction(); id {
+		case "card.install":
+			if !m.snapshotStale && !m.installPlatformUnavailable() {
+				h.actions = append(h.actions, headerAction{id, label, "↓", !m.quitting})
+			}
+		case "core.start":
+			if corestatus.ControlIssue(m.snapshot, m.locale) == "" {
+				h.actions = append(h.actions, headerAction{id, label, "▶", !m.quitting})
 			}
 		}
 		if m.logs.Paused() && m.logs.FrozenCount() > 0 {
@@ -140,6 +146,8 @@ func renderHeaderButton(o dashboardOptions, action headerAction, label string) s
 		options.Kind = components.ButtonText
 		options.Bold = true
 		options.Width = 3
+	case "card.install", "core.start":
+		options.Kind = components.ButtonPrimary
 	case "conn.close-all":
 		options.Kind = components.ButtonDanger
 	}

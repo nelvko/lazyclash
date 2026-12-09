@@ -29,7 +29,7 @@ func (m *Model) initialSnapshotState() components.EmptyStateOptions {
 		detail = m.localizeError(m.snapshotReadError)
 	}
 	return components.EmptyStateOptions{Title: m.tr("empty.read_failed"), Detail: detail, Error: true,
-		ActionID: "snapshot.retry", ActionLabel: m.tr("empty.retry"), Disabled: m.quitting}
+		ActionID: "snapshot.retry", ActionLabel: m.tr("empty.retry"), ActionKind: components.ButtonPrimary, Disabled: m.quitting}
 }
 
 func (m *Model) coreEmptyState() (components.EmptyStateOptions, bool) {

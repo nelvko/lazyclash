@@ -69,8 +69,12 @@ func Core(o Options, width int) Card {
 	if s.Capabilities.Backend == service.BuiltinBackend {
 		serviceTitle = corestatus.ManagerLabel(o.Locale, s.Capabilities)
 	}
+	restartAvailable := !o.Busy && corestatus.ControlIssue(s, o.Locale) == ""
 	restart := settingsRow{label: serviceTitle, control: settingsTrailing, rightAlign: true,
-		actions: []action{{id: "restart", label: tr("dashboard.action.restart"), enabled: !o.Busy && corestatus.ControlIssue(s, o.Locale) == ""}}}
+		actions: []action{{
+			id: "restart", label: tr("dashboard.action.restart"),
+			enabled: restartAvailable, primary: restartAvailable && s.GeoRestartPending,
+		}}}
 	if s.GeoRestartPending {
 		restart.note, restart.color = tr("settings.geoRestart"), theme.Warning
 	}

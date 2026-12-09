@@ -580,7 +580,16 @@ func (d *inlineInstallDocument) buttonGroup(buttons []wizardButton, footer bool)
 	line := ""
 	for i, button := range buttons {
 		id := "setup." + button.ID
-		primary := i == len(buttons)-1 && (button.ID == "install" || button.ID == "retry" || button.ID == "start" || button.ID == "refresh" || button.ID == "import")
+		primary := false
+		if i == len(buttons)-1 {
+			switch button.ID {
+			case "install", "retry", "start", "refresh", "import":
+				primary = true
+			case "resolve":
+				// Error recovery uses this group; the ordinary Check again uses control.
+				primary = d.model.wizard.err != ""
+			}
+		}
 		kind := components.ButtonSecondary
 		if primary {
 			kind = components.ButtonPrimary

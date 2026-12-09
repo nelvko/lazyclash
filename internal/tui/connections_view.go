@@ -136,6 +136,7 @@ func (m *Model) connectionsEmptyState() components.EmptyStateOptions {
 			core.InlineAction = true
 			if core.ActionID == "" {
 				core.ActionID, core.ActionLabel, core.Disabled = "conn.retry", m.tr("empty.retry"), m.runtime.pending
+				core.ActionKind = components.ButtonPrimary
 			}
 		}
 		return core
@@ -146,7 +147,7 @@ func (m *Model) connectionsEmptyState() components.EmptyStateOptions {
 	}{{m.runtime.snapshot.Error, m.runtime.snapshot.Diagnostic}, {m.runtime.snapshot.ConnectionsError, m.runtime.snapshot.ConnectionsDiagnostic}} {
 		if diagnostic.message != "" {
 			return components.EmptyStateOptions{Title: m.tr("empty.read_failed"), Detail: m.locale.Diagnostic(diagnostic.message, diagnostic.err),
-				ActionID: "conn.retry", ActionLabel: m.tr("empty.retry"), InlineAction: true, Error: true, Disabled: m.runtime.pending}
+				ActionID: "conn.retry", ActionLabel: m.tr("empty.retry"), ActionKind: components.ButtonPrimary, InlineAction: true, Error: true, Disabled: m.runtime.pending}
 		}
 	}
 	if m.connectionSnapshot() == nil {
@@ -155,7 +156,7 @@ func (m *Model) connectionsEmptyState() components.EmptyStateOptions {
 			state.Title, state.Error = m.tr("empty.read_failed"), true
 			state.Detail = m.tr("connections.unavailable_hint")
 			state.ActionID, state.ActionLabel, state.Disabled = "conn.retry", m.tr("empty.retry"), m.runtime.pending
-			state.InlineAction = true
+			state.ActionKind, state.InlineAction = components.ButtonPrimary, true
 		}
 		return state
 	}

@@ -5,12 +5,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/colorprofile"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/service"
 	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
+	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestCoreManagementCardShowsMaintenanceActions(t *testing.T) {
@@ -118,5 +121,47 @@ func TestCoreManagementCardUnavailableActions(t *testing.T) {
 	o.StateUnavailable = true
 	if targets := settingspage.Core(o.settingsView(), 36).Targets; len(targets) != 1 || targets[0].ID != "network" {
 		t.Fatal("an unavailable snapshot should only allow editing download settings")
+	}
+}
+
+func TestSettingsHighlightsRestartOnlyWhenGeoDataNeedsItAndRestartIsAvailable(t *testing.T) {
+	const width = 80
+	for _, tc := range []struct {
+		name, state, dark, light string
+		pending, busy, enabled   bool
+	}{
+		{"routine", "active", theme.ButtonSecondaryBackground, "#bbcddc", false, false, true},
+		{"restart required", "active", theme.PrimaryButtonBackground, theme.MistBlue, true, false, true},
+		{"busy", "active", theme.Raised, "#f8fafb", true, true, false},
+		{"service transition", "activating", theme.Raised, "#f8fafb", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := dashboardOptions{Locale: i18n.New(i18n.English), Snapshot: settingsTestSnapshot(), Busy: tc.busy}
+			o.Snapshot.Service.State, o.Snapshot.GeoRestartPending = tc.state, tc.pending
+			card := settingspage.Core(o.settingsView(), width)
+			body := strings.Join(card.Lines, "\n")
+			if hasAction(card.Targets, "restart") != tc.enabled || strings.Contains(ansi.Strip(body), o.Locale.T("settings.geoRestart")) != tc.pending {
+				t.Fatalf("restart action or pending hint changed: %s", ansi.Strip(body))
+			}
+			x, y := -1, -1
+			for row, line := range card.Lines {
+				plain := ansi.Strip(line)
+				if start := strings.Index(plain, o.Locale.T("dashboard.action.restart")); start >= 0 {
+					x, y = ansi.StringWidth(plain[:start]), row
+					break
+				}
+			}
+			if x < 0 {
+				t.Fatal("restart button was not rendered")
+			}
+			for _, palette := range []struct {
+				light bool
+				want  string
+			}{{false, tc.dark}, {true, tc.light}} {
+				canvas := uv.NewScreenBuffer(width, len(card.Lines))
+				uv.NewStyledString(theme.Adapt(body, colorprofile.TrueColor, palette.light)).Draw(canvas, canvas.Bounds())
+				expectThemeColor(t, "restart face", canvas.CellAt(x, y).Style.Bg, palette.want)
+			}
+		})
 	}
 }

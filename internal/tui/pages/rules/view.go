@@ -244,6 +244,7 @@ func (m View) EmptyState() components.EmptyStateOptions {
 				state.InlineAction = true
 				if state.ActionID == "" {
 					state.ActionID, state.ActionLabel = "rules.retry", m.Locale.T("rules.retry_label")
+					state.ActionKind = components.ButtonPrimary
 				}
 			}
 			return state
@@ -251,7 +252,7 @@ func (m View) EmptyState() components.EmptyStateOptions {
 	}
 	if detail != "" {
 		return components.EmptyStateOptions{Title: m.Locale.T("empty.rules.failed"), Detail: detail, Error: true,
-			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), InlineAction: true}
+			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), ActionKind: components.ButtonPrimary, InlineAction: true}
 	}
 	if idle {
 		switch m.Snapshot.State {
@@ -268,7 +269,7 @@ func (m View) EmptyState() components.EmptyStateOptions {
 			title = m.Locale.T("empty.rules.failed")
 		}
 		return components.EmptyStateOptions{Title: title, Error: true,
-			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), InlineAction: true}
+			ActionID: "rules.retry", ActionLabel: m.Locale.T("rules.retry_label"), ActionKind: components.ButtonPrimary, InlineAction: true}
 	}
 	if m.List(m.Idle).MatchErr != nil {
 		return components.EmptyStateOptions{Title: m.Locale.T("rules.invalid_regex"), Detail: m.Locale.T("empty.rules.invalid_search"), Error: true,

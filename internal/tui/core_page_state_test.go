@@ -36,8 +36,9 @@ func TestIdleCorePagesShowTheirOwnEmptyLists(t *testing.T) {
 						t.Fatalf("installed=%t: missing list status %q:\n%s", installed, m.tr(title), plain)
 					}
 					for _, id := range []string{"core.start", "card.install", "rules.retry", "logs.retry", "logs.follow"} {
-						if hasAction(m.targets, id) {
-							t.Errorf("installed=%t: idle list offers %s", installed, id)
+						want := page == "logs" && (installed && id == "core.start" || !installed && id == "card.install")
+						if hasAction(m.targets, id) != want {
+							t.Errorf("installed=%t: %s availability should be %t", installed, id, want)
 						}
 					}
 					for _, key := range []string{"logs.reconnecting", "logs.opening", "header.connecting"} {

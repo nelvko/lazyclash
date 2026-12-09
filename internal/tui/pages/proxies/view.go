@@ -79,7 +79,7 @@ func (m *Frame) LayoutBody(width int) BodyLayout {
 			detail = m.tr("dashboard.status.unknown")
 		}
 		return finishEmpty(components.EmptyStateOptions{Title: m.tr("empty.proxies.failed"), Detail: detail, Error: true,
-			ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), InlineAction: true})
+			ActionID: "proxies.retry", ActionLabel: m.tr("empty.retry"), ActionKind: components.ButtonPrimary, InlineAction: true})
 	}
 	if m.Snapshot.Mode.Error != "" {
 		add(m.Locale.Diagnostic(m.Snapshot.Mode.Error, m.Snapshot.Mode.ErrorDiagnostic), theme.Warning)

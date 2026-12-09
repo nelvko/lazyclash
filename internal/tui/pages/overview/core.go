@@ -36,7 +36,7 @@ func overviewCoreCard(o View, width int) cardBlock {
 		state, color := control.StatusFace()
 		lines := append([]string{overviewHeading(o, "Mihomo"), style(state, color)}, diagnostics...)
 		return overviewControlPanel(o, width, tr("dashboard.overview.service"), lines, []overviewControlButton{
-			{id: "core.install", label: tr("dashboard.action.install"), enabled: !o.Busy},
+			{id: "core.install", label: tr("dashboard.action.install"), enabled: !o.Busy, primary: true},
 		})
 	}
 	running := !o.StateUnavailable && s.Service.Active && s.ServiceError == ""
