@@ -274,6 +274,9 @@ func (m *Model) contextHelp() string {
 			return m.tr("websiteEditor.cancelSave")
 		}
 		if inline := m.profileDialogs.editor.inline; inline != nil {
+			if inline.discardPrompt() {
+				return m.tr("customization.keys")
+			}
 			if inline.area != nil {
 				return m.tr("customization.editor.yaml_keys")
 			}

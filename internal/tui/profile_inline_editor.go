@@ -19,6 +19,8 @@ const (
 	profileEditorCancel   = "profile-editor.cancel"
 	profileEditorSave     = "profile-editor.save"
 	profileEditorExternal = "profile-editor.external"
+	profileEditorContinue = "profile-editor.continue"
+	profileEditorDiscard  = "profile-editor.discard"
 )
 
 type inlineProfileEditor struct {
@@ -27,6 +29,10 @@ type inlineProfileEditor struct {
 	focus    string
 	crlf     bool
 	dirty    bool
+}
+
+func (e *inlineProfileEditor) discardPrompt() bool {
+	return e.focus == profileEditorContinue || e.focus == profileEditorDiscard
 }
 
 func newInlineProfileEditor(raw []byte) *inlineProfileEditor {
@@ -79,8 +85,21 @@ func (m *Model) inlineProfileEditorInput(msg tea.Msg) tea.Cmd {
 
 func (m *Model) inlineProfileEditorActivate(id string) tea.Cmd {
 	e := m.profileDialogs.editor.inline
+	if e.discardPrompt() {
+		switch id {
+		case profileEditorContinue:
+			return m.focusInlineProfileEditor(profileEditorText)
+		case profileEditorDiscard:
+			m.closeProfileEditor()
+		}
+		return nil
+	}
 	switch id {
 	case profileEditorCancel:
+		if e.dirty {
+			m.hover = ""
+			return m.focusInlineProfileEditor(profileEditorContinue)
+		}
 		m.closeProfileEditor()
 	case profileEditorExternal:
 		if e.area == nil {
@@ -103,6 +122,25 @@ func (m *Model) inlineProfileEditorActivate(id string) tea.Cmd {
 func (m *Model) inlineProfileEditorKey(key tea.KeyPressMsg) tea.Cmd {
 	e := m.profileDialogs.editor.inline
 	name := key.String()
+	if e.discardPrompt() {
+		if name == "esc" {
+			return m.inlineProfileEditorActivate(profileEditorContinue)
+		}
+		if len(m.targets) == 0 {
+			return nil
+		}
+		switch name {
+		case "tab", "shift+tab", "left", "right", "up", "down":
+			next := profileEditorContinue
+			if e.focus == profileEditorContinue {
+				next = profileEditorDiscard
+			}
+			return m.focusInlineProfileEditor(next)
+		case "enter", "space", " ":
+			return m.inlineProfileEditorActivate(e.focus)
+		}
+		return nil
+	}
 	if name == "esc" {
 		return m.inlineProfileEditorActivate(profileEditorCancel)
 	}
@@ -152,8 +190,35 @@ func (m *Model) inlineProfileEditorButtons() []components.FooterButton {
 	return []components.FooterButton{cancel, save}
 }
 
+func (m *Model) renderInlineProfileDiscard(base string) (string, []layout.Region) {
+	e := m.profileDialogs.editor.inline
+	width := min(60, m.width)
+	const padding = components.DialogPadding
+	inner := width - 2*padding
+	keep := m.modalButton(profileEditorContinue, m.tr("profile_editor.continue"), components.ButtonSecondary, e.focus)
+	discard := m.modalButton(profileEditorDiscard, m.tr("customization.discard"), components.ButtonDanger, e.focus)
+	if inner < max(keep.Width(), discard.Width()) {
+		return m.renderModalNotice(m.resizeDialogMessage())
+	}
+	buttons := components.FooterButtons(inner, keep, discard)
+	lines := strings.Split(layout.Wrap(m.tr("customization.confirm.discard"), inner), "\n")
+	height := 3 + len(lines) + len(buttons.Lines)
+	if height > m.modalHeight() {
+		return m.renderModalNotice(m.resizeDialogMessage())
+	}
+	surface := m.newModalSurface(width, height)
+	for i, line := range lines {
+		surface.Put(padding, 1+i, theme.Render(line, theme.Foreground, modalBackground, false))
+	}
+	hits := surface.PutBlock(padding, 2+len(lines), buttons)
+	return surface.Render(base), hits
+}
+
 func (m *Model) renderInlineProfileEditor(base string) (string, []layout.Region) {
 	e := m.profileDialogs.editor.inline
+	if e.discardPrompt() {
+		return m.renderInlineProfileDiscard(base)
+	}
 	width, height := m.width, m.modalHeight()
 	if m.canFloatDocument() {
 		width, height = min(112, width-10), min(34, height-4)
