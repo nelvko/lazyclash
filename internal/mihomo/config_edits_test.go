@@ -34,9 +34,9 @@ func TestRuleEditsWithStableTargetsAndExplicitOrder(t *testing.T) {
 			opts := buildOptions("rules:\n  - " + strings.Join(tc.base, "\n  - "))
 			opts.Edits.Rules = RuleEdits{
 				Prepend: []string{front2, front1}, Append: []string{tail},
+				Remove: []string{repeated},
 				Changes: []RuleChange{
 					{Target: RuleKey{Text: repeated, Occurrence: 2}, Replacement: &replacement, Before: []string{before}, After: []string{after}},
-					{Target: RuleKey{Text: repeated, Occurrence: 1}, Remove: true},
 				},
 			}
 			raw, view, err := BuildWithReport(opts)
@@ -66,15 +66,16 @@ func TestRuleEditsWithStableTargetsAndExplicitOrder(t *testing.T) {
 
 func TestRulesKeepAnExplicitAnchorWhenItsRuleIsRemoved(t *testing.T) {
 	opts := buildOptions(`rules: ['MATCH,PASS']`)
+	opts.Edits.Rules.Remove = []string{"MATCH,PASS"}
 	opts.Edits.Rules.Changes = []RuleChange{{
-		Target: RuleKey{Text: "MATCH,PASS", Occurrence: 1}, Remove: true,
+		Target: RuleKey{Text: "MATCH,PASS", Occurrence: 1},
 		Before: []string{"DOMAIN,first.example,DIRECT"}, After: []string{"DOMAIN,second.example,REJECT"},
 	}}
 	_, view, err := BuildWithReport(opts)
 	if err != nil || len(view.Rules) != 2 || len(view.Notices) != 0 {
 		t.Fatalf("unexpected removed-anchor result %+v, %v", view, err)
 	}
-	opts.Edits.Rules.Changes[0].Remove = false
+	opts.Edits.Rules.Remove = nil
 	_, view, err = BuildWithReport(opts)
 	if err != nil || len(view.Rules) != 3 || len(view.Notices) != 0 {
 		t.Fatalf("MATCH,PASS should allow subsequent rules %+v, %v", view, err)
@@ -195,7 +196,10 @@ func TestStaleEditsDoNotChangeAbsentOrNullFields(t *testing.T) {
 			t.Fatal(err)
 		}
 		opts.Edits = ConfigEdits{
-			Rules:   RuleEdits{Changes: []RuleChange{{Target: RuleKey{Text: "MATCH,DIRECT", Occurrence: 1}, Remove: true}}},
+			Rules: RuleEdits{
+				Remove:  []string{"MATCH,DIRECT"},
+				Changes: []RuleChange{{Target: RuleKey{Text: "MATCH,DIRECT", Occurrence: 1}, After: []string{"DOMAIN,after.example,DIRECT"}}},
+			},
 			Proxies: []OutboundEdit{{Name: "missing", Action: OutboundRemove}},
 			Groups:  []OutboundEdit{{Name: "route", Action: OutboundUpdate, Providers: ListEdits{Add: []string{"missing"}}}},
 		}

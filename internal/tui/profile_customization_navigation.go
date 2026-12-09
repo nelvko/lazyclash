@@ -112,6 +112,9 @@ func (m *Model) customizationRows() []customizationItem {
 				label := fmt.Sprintf("%s #%d", layout.Clean(change.Target.Text), change.Target.Occurrence)
 				rows = append(rows, customizationItem{"restore-rule", label, m.tr("customization.restore")})
 			}
+			for _, rule := range c.draft.Edits.Rules.Remove {
+				rows = append(rows, customizationItem{"restore-rule", layout.Clean(rule), m.tr("customization.restore")})
+			}
 			return rows
 		}
 		edits := c.outboundEdits()

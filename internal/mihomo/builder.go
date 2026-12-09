@@ -353,7 +353,7 @@ func validateRuleReferences(cfg map[string]any, outbounds map[string]bool) error
 	}
 	rules, _ := configRules(cfg)
 	for i, rule := range rules {
-		kind, payload, target := ruleReference(rule)
+		kind, payload, target := RuleFields(rule)
 		if kind == "SUB-RULE" {
 			if _, exists := subRules[target]; !exists {
 				return diagnostic.New("diagnostic.config.ruleSubRule", "rules[%d] references an unknown sub-rule", i+1)
@@ -374,7 +374,7 @@ func validateRuleReferences(cfg map[string]any, outbounds map[string]bool) error
 			return diagnostic.New("diagnostic.config.subRulesList", "sub-rules entry %d requires a name and a list of nonempty rules", i+1)
 		}
 		for j, rule := range rules {
-			kind, payload, target := ruleReference(rule)
+			kind, payload, target := RuleFields(rule)
 			switch {
 			case kind == "SUB-RULE":
 				if _, exists := subRules[target]; !exists {
@@ -397,7 +397,9 @@ func validateRuleReferences(cfg map[string]any, outbounds map[string]bool) error
 	return nil
 }
 
-func ruleReference(rule string) (kind, payload, target string) {
+// RuleFields separates the type, payload and outbound (or sub-rule) target of
+// a raw Mihomo rule. It does not validate the rule or interpret its payload.
+func RuleFields(rule string) (kind, payload, target string) {
 	typeName, rest, found := strings.Cut(rule, ",")
 	kind = strings.ToUpper(strings.TrimSpace(typeName))
 	if !found {
@@ -409,7 +411,11 @@ func ruleReference(rule string) (kind, payload, target string) {
 	case "MATCH":
 		target, _, _ = strings.Cut(rest, ",")
 	case "AND", "OR", "NOT", "SUB-RULE", "DOMAIN-REGEX", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX":
-		target = rest[strings.LastIndex(rest, ",")+1:]
+		if last := strings.LastIndex(rest, ","); last >= 0 {
+			payload, target = rest[:last], rest[last+1:]
+		} else {
+			target = rest
+		}
 	default:
 		payload, rest, _ = strings.Cut(rest, ",")
 		target, _, _ = strings.Cut(rest, ",")

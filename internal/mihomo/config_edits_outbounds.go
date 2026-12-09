@@ -44,7 +44,7 @@ func applyConfigEdits(cfg map[string]any, edits ConfigEdits, view *ConfigEditVie
 			view.BaseGroups, view.Groups = groups.base, groups.rows
 		}
 	}
-	if view != nil || len(edits.Rules.Prepend)+len(edits.Rules.Append)+len(edits.Rules.Changes) > 0 {
+	if view != nil || edits.Rules.Count() > 0 {
 		return applyRuleEdits(cfg, edits.Rules, view)
 	}
 	return nil

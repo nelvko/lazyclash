@@ -13,15 +13,16 @@ import (
 // ConfigEdits describes the edits saved separately from Mihomo YAML overrides.
 // Names and rule occurrences are resolved against the post-override configuration.
 type ConfigEdits struct {
-	Rules   RuleEdits      `yaml:"rules,omitempty"`
-	Proxies []OutboundEdit `yaml:"proxies,omitempty"`
-	Groups  []OutboundEdit `yaml:"groups,omitempty"`
+	Rules   RuleEdits
+	Proxies []OutboundEdit
+	Groups  []OutboundEdit
 }
 
 type RuleEdits struct {
-	Prepend []string     `yaml:"prepend,omitempty"`
-	Append  []string     `yaml:"append,omitempty"`
-	Changes []RuleChange `yaml:"changes,omitempty"`
+	Prepend []string
+	Append  []string
+	Changes []RuleChange
+	Remove  []string // Suppress all source rows with the exact text.
 }
 
 type RuleKey struct {
@@ -32,7 +33,6 @@ type RuleKey struct {
 type RuleChange struct {
 	Target      RuleKey  `yaml:"target"`
 	Replacement *string  `yaml:"replacement,omitempty"`
-	Remove      bool     `yaml:"remove,omitempty"`
 	Before      []string `yaml:"before,omitempty"`
 	After       []string `yaml:"after,omitempty"`
 }
@@ -85,7 +85,8 @@ type RuleRow struct {
 	Source   EditSource
 	Target   RuleKey // Anchor in the post-override rules, if applicable.
 	Position RulePosition
-	Index    int // Zero-based within Position for custom rules.
+	Index    int  // Zero-based within Position for custom rules.
+	Removed  bool // Only set on editor rows for suppressed source rules.
 }
 
 type OutboundRow struct {
@@ -106,6 +107,7 @@ type EditNotice struct {
 type ConfigEditView struct {
 	BaseRules        []RuleRow
 	Rules            []RuleRow
+	RuleEditorRows   []RuleRow // Effective order including suppressed source rows at their anchors.
 	BaseProxies      []OutboundRow
 	Proxies          []OutboundRow
 	BaseGroups       []OutboundRow
@@ -119,7 +121,11 @@ type ConfigEditView struct {
 }
 
 func (e ConfigEdits) Empty() bool {
-	return len(e.Rules.Prepend)+len(e.Rules.Append)+len(e.Rules.Changes)+len(e.Proxies)+len(e.Groups) == 0
+	return e.Rules.Count()+len(e.Proxies)+len(e.Groups) == 0
+}
+
+func (e RuleEdits) Count() int {
+	return len(e.Prepend) + len(e.Append) + len(e.Changes) + len(e.Remove)
 }
 
 func (e ListEdits) empty() bool {
@@ -130,7 +136,11 @@ func EncodeConfigEdits(edits ConfigEdits) ([]byte, error) {
 	if edits.Empty() {
 		return nil, nil
 	}
-	raw, err := yaml.Marshal(edits)
+	wire, err := newConfigEditsWire(edits)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := yaml.Marshal(wire)
 	if err != nil {
 		return nil, invalidConfigEditsEncoding()
 	}
@@ -149,18 +159,18 @@ func DecodeConfigEdits(raw []byte) (ConfigEdits, error) {
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
 	decoder.KnownFields(true)
-	var edits *ConfigEdits
-	if err := decoder.Decode(&edits); err != nil || edits == nil {
+	var wire *configEditsWire
+	if err := decoder.Decode(&wire); err != nil || wire == nil {
 		return ConfigEdits{}, invalidConfigEditsEncoding()
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return ConfigEdits{}, invalidConfigEditsEncoding()
 	}
-	return *edits, nil
+	return wire.configEdits()
 }
 
 func invalidConfigEditsEncoding() error {
-	return diagnostic.New("diagnostic.edits.encoding", "invalid saved configuration edits: expected one mapping with known fields and unique keys")
+	return diagnostic.New("diagnostic.edits.encoding", "invalid configuration edits: expected one YAML mapping with known fields and unique keys")
 }
 
 func configEditsSize() error {

@@ -132,6 +132,7 @@ func findRuleChange(changes []mihomo.RuleChange, target mihomo.RuleKey) int {
 
 func copyRuleEdits(draft mihomo.RuleEdits) mihomo.RuleEdits {
 	draft.Prepend, draft.Append = slices.Clone(draft.Prepend), slices.Clone(draft.Append)
+	draft.Remove = slices.Clone(draft.Remove)
 	draft.Changes = slices.Clone(draft.Changes)
 	for i := range draft.Changes {
 		draft.Changes[i].Before = slices.Clone(draft.Changes[i].Before)
@@ -144,8 +145,14 @@ func (m *Model) editCustomizationRules(operation string, values []string) tea.Cm
 	c := &m.profileDialogs.customization
 	edits := c.draft.Edits
 	draft := copyRuleEdits(edits.Rules)
-	if operation == "prepend" {
-		draft.Prepend = append(draft.Prepend, values...)
+	if operation == "restore" {
+		i := slices.Index(draft.Remove, c.rule.Text)
+		if i < 0 {
+			return nil
+		}
+		draft.Remove = slices.Delete(draft.Remove, i, i+1)
+	} else if operation == "prepend" {
+		draft.Prepend = append(slices.Clone(values), draft.Prepend...)
 	} else if operation == "append" {
 		draft.Append = append(draft.Append, values...)
 	} else if c.rule.Source == mihomo.EditSourceCustom {
@@ -159,6 +166,18 @@ func (m *Model) editCustomizationRules(operation string, values []string) tea.Cm
 			(*slot)[i] = values[0]
 		case "remove":
 			*slot = slices.Delete(*slot, i, i+1)
+		case "relocate":
+			value := (*slot)[i]
+			switch c.rule.Position {
+			case mihomo.RulePrepend:
+				draft.Prepend = slices.Delete(draft.Prepend, i, i+1)
+				draft.Append = append(draft.Append, value)
+			case mihomo.RuleAppend:
+				draft.Append = slices.Delete(draft.Append, i, i+1)
+				draft.Prepend = append([]string{value}, draft.Prepend...)
+			default:
+				return nil
+			}
 		case "up":
 			if i != 0 {
 				(*slot)[i], (*slot)[i-1] = (*slot)[i-1], (*slot)[i]
@@ -168,6 +187,11 @@ func (m *Model) editCustomizationRules(operation string, values []string) tea.Cm
 				(*slot)[i], (*slot)[i+1] = (*slot)[i+1], (*slot)[i]
 			}
 		}
+	} else if operation == "remove" {
+		if slices.Contains(draft.Remove, c.rule.Text) {
+			return nil
+		}
+		draft.Remove = append(draft.Remove, c.rule.Text)
 	} else {
 		i := findRuleChange(draft.Changes, c.rule.Target)
 		if i < 0 {
@@ -176,10 +200,8 @@ func (m *Model) editCustomizationRules(operation string, values []string) tea.Cm
 		}
 		change := &draft.Changes[i]
 		switch operation {
-		case "remove":
-			change.Remove, change.Replacement = true, nil
 		case "replace":
-			change.Remove, change.Replacement = false, &values[0]
+			change.Replacement = &values[0]
 		case "before":
 			change.Before = append(change.Before, values...)
 		case "after":
@@ -213,11 +235,15 @@ func customRuleSlot(draft *mihomo.RuleEdits, row mihomo.RuleRow) *[]string {
 func (m *Model) restoreCustomizationRule() tea.Cmd {
 	c := &m.profileDialogs.customization
 	edits := c.draft.Edits
-	changes := slices.Clone(edits.Rules.Changes)
-	if c.change < 0 || c.change >= len(changes) {
+	if c.change < 0 || c.change >= len(edits.Rules.Changes)+len(edits.Rules.Remove) {
 		return nil
 	}
-	edits.Rules.Changes = slices.Delete(changes, c.change, c.change+1)
+	if count := len(edits.Rules.Changes); c.change < count {
+		edits.Rules.Changes = slices.Delete(slices.Clone(edits.Rules.Changes), c.change, c.change+1)
+	} else {
+		i := c.change - count
+		edits.Rules.Remove = slices.Delete(slices.Clone(edits.Rules.Remove), i, i+1)
+	}
 	return m.updateCustomizationEdits(edits)
 }
 
