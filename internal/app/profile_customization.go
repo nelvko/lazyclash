@@ -30,7 +30,7 @@ type ProfileCustomization struct {
 }
 
 // GetProfileCustomization uses the current library snapshot, including edits
-// saved for profiles that are inactive. An empty ID selects the current recipe.
+// saved for profiles that are inactive. An empty ID selects the active subscription.
 func (a *App) GetProfileCustomization(ctx context.Context, id string) (ProfileCustomization, error) {
 	var out ProfileCustomization
 	err := a.locked(ctx, func() error {
@@ -44,9 +44,6 @@ func (a *App) GetProfileCustomization(ctx context.Context, id string) (ProfileCu
 		}
 		if id == "" {
 			id = m.Applied
-			if id == "" {
-				id = "default"
-			}
 		}
 		out, err = a.customizationDraft(lib, id, m, installed)
 		if err != nil {
@@ -75,6 +72,10 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 			return err
 		}
 		id := draft.ProfileID
+		entry, ok := lib.Profiles[id]
+		if !ok {
+			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+		}
 		record, err := recipeRecord(lib, id)
 		if err != nil {
 			return err
@@ -91,13 +92,8 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 			return err
 		}
 		previous := editState(lib, id)
-		if id == "default" {
-			lib.Default.Edits = string(raw)
-		} else {
-			entry := previous.Record
-			entry.Spec.Edits = string(raw)
-			lib.Profiles[id] = entry
-		}
+		entry.Spec.Edits = string(raw)
+		lib.Profiles[id] = entry
 		if save && editState(lib, id) != previous {
 			if err := a.commitCustomization(ctx, lib, old, id, previous, m, target); err != nil {
 				return err
@@ -140,6 +136,10 @@ func customizationToken(record buildRecord, m manifest) string {
 }
 
 func (a *App) customizationDraft(lib profile.Library, id string, m manifest, installed bool) (ProfileCustomization, error) {
+	entry, ok := lib.Profiles[id]
+	if !ok {
+		return ProfileCustomization{}, diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+	}
 	record, err := recipeRecord(lib, id)
 	if err != nil {
 		return ProfileCustomization{}, err
@@ -148,19 +148,12 @@ func (a *App) customizationDraft(lib profile.Library, id string, m manifest, ins
 	pending := applied && (m.Build == nil || m.Build.fingerprint() != record.fingerprint())
 	global, local := lib.Global, profileOverride(lib, id)
 	out := ProfileCustomization{
-		ProfileID: id, ProfileName: "No subscription", Token: customizationToken(record, m),
+		ProfileID: id, ProfileName: entry.Name, Token: customizationToken(record, m),
 		GlobalOverrideEnabled: global.Effective() != "", ProfileOverrideEnabled: local.Effective() != "",
 		HasGlobalOverride: global.Overrides != "", HasProfileOverride: local.Overrides != "",
-		Applied: applied, Pending: pending, Validated: applied && !pending,
+		Applied: applied, Pending: pending, Validated: applied && !pending || entry.Validated && entry.ValidatedGlobal == global.ValidationStamp(),
 	}
-	c := record.Default
-	if record.Recipe != nil {
-		entry := lib.Profiles[id]
-		c = entry.Spec.Customization
-		out.ProfileName = entry.Name
-		out.Validated = out.Validated || (entry.Validated && entry.ValidatedGlobal == lib.Global.ValidationStamp())
-	}
-	out.Edits, err = mihomo.DecodeConfigEdits([]byte(c.Edits))
+	out.Edits, err = mihomo.DecodeConfigEdits([]byte(entry.Spec.Edits))
 	if err != nil {
 		return out, err
 	}

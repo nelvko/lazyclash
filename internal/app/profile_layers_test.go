@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"path/filepath"
@@ -11,67 +12,74 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
-func TestProfileLayersApplyToDefaultFromFreshInstallAndRetainDisabledContent(t *testing.T) {
+func TestGlobalOverrideAppliesToBuiltinFromFreshInstallAndRetainsDisabledContent(t *testing.T) {
 	a, _ := testApp(t)
 	ctx := t.Context()
 	global := []byte("dns:\n  enable: false\n  ipv6: true\n  nameserver: [223.5.5.5]\n")
-	local := []byte("dns:\n  nameserver: [119.29.29.29]\n")
-	for _, scope := range []struct {
-		id  string
-		raw []byte
-	}{{"", global}, {"default", local}} {
-		if err := editProfileOverrides(t, a, scope.id, scope.raw); err != nil {
-			t.Fatal(err)
-		}
-	}
-	draft, err := a.GetProfileCustomization(ctx, "")
-	if err != nil || draft.ProfileID != "default" || draft.Validated || draft.Applied || draft.BuildError != nil {
-		t.Fatal("default customization not available before installation", err)
-	}
-	draft.Edits.Rules.Prepend = []string{"DOMAIN,custom.invalid,REJECT"}
-	preview, err := a.PreviewProfileCustomization(ctx, draft)
-	if err != nil || preview.BuildError != nil || preview.Token != draft.Token || !bytes.Contains(preview.Effective, []byte("custom.invalid")) {
-		t.Fatal("default preview failed", err, preview.BuildError)
-	}
-	saved, err := a.GetProfileCustomization(ctx, "default")
-	if err != nil || !saved.Edits.Empty() {
-		t.Fatal("preview committed draft", err)
-	}
-	if _, err := a.SaveProfileCustomization(ctx, preview); err != nil {
+	if err := editProfileOverrides(t, a, "", global); err != nil {
 		t.Fatal(err)
 	}
 	if err := installTestCore(ctx, a, ""); err != nil {
 		t.Fatal(err)
 	}
-	assertProfileLayerDNS(t, a, "119.29.29.29", true)
-	if want, got := []any{"DOMAIN,custom.invalid,REJECT"}, generatedDocument(t, a)["rules"]; !reflect.DeepEqual(want, got) {
-		t.Fatalf("default structured edits = %v, want %v", got, want)
-	}
-	if err := a.SetProfileOverrideEnabled(ctx, "default", false); err != nil {
-		t.Fatal(err)
-	}
 	assertProfileLayerDNS(t, a, "223.5.5.5", true)
-	doc, err := a.GetProfileDocument(ctx, "default", ProfileOverrides)
-	if err != nil || !bytes.Equal(doc.Bytes, local) {
-		t.Fatal("disabling the local override lost the source YAML", err)
-	}
-	if err := editProfileOverrides(t, a, "default", []byte("dns: {nameserver: [1.1.1.1]}\n")); err != nil {
-		t.Fatal(err)
-	}
-	assertProfileLayerDNS(t, a, "223.5.5.5", true)
-	if err := a.SetProfileOverrideEnabled(ctx, "default", true); err != nil {
-		t.Fatal(err)
+	m, _, err := a.load()
+	if err != nil || m.Applied != "default" || m.Build == nil || m.Build.Recipe != nil || m.Build.GlobalOverride != string(global) {
+		t.Fatal("global override did not pin a built-in runtime", err)
 	}
 	if err := a.SetProfileOverrideEnabled(ctx, "", false); err != nil {
 		t.Fatal(err)
 	}
-	assertProfileLayerDNS(t, a, "1.1.1.1", false)
+	globalDoc, err := a.GetProfileDocument(ctx, "", ProfileOverrides)
+	if err != nil || globalDoc.OverrideEnabled || !bytes.Equal(globalDoc.Bytes, global) {
+		t.Fatal("disabled global document did not retain the saved text and its status", err)
+	}
+	if got, err := a.ReadRuntimeConfig(ctx); err != nil || len(got) == 0 || bytes.Contains(got, []byte("223.5.5.5")) {
+		t.Fatal("built-in runtime preview was lost or still uses the disabled global override", err)
+	}
+	if err := a.SetProfileOverrideEnabled(ctx, "", true); err != nil {
+		t.Fatal(err)
+	}
+	assertProfileLayerDNS(t, a, "223.5.5.5", true)
 	if err := editProfileOverrides(t, a, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	draft, err = a.GetProfileCustomization(ctx, "default")
-	if err != nil || !draft.Applied || !draft.Validated || draft.HasGlobalOverride || draft.GlobalOverrideEnabled || !draft.ProfileOverrideEnabled {
-		t.Fatal("incorrect override status after deletion", err)
+	globalDoc, err = a.GetProfileDocument(ctx, "", ProfileOverrides)
+	if err != nil || globalDoc.OverrideEnabled || len(globalDoc.Bytes) != 0 {
+		t.Fatal("global override was not deleted", err)
+	}
+}
+
+func TestBuiltinProfileCannotBeCustomized(t *testing.T) {
+	a, _ := testApp(t)
+	ctx := t.Context()
+	global := []byte("rules: ['MATCH,DIRECT']\n")
+	if err := editProfileOverrides(t, a, "", global); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", "default"} {
+		_, err := a.GetProfileCustomization(ctx, id)
+		customRulesDiagnostic(t, err, "diagnostic.profile.missing")
+	}
+	_, err := a.GetProfileDocument(ctx, "default", ProfileOverrides)
+	customRulesDiagnostic(t, err, "diagnostic.profile.missing")
+	err = a.SetProfileOverrideEnabled(ctx, "default", true)
+	customRulesDiagnostic(t, err, "diagnostic.profile.missing")
+	err = a.SaveProfileDocument(ctx, ProfileDocument{ID: "default", Kind: ProfileOverrides}, global)
+	customRulesDiagnostic(t, err, "diagnostic.profile.missing")
+	draft := ProfileCustomization{ProfileID: "default", Token: "forged"}
+	draft.Edits.Rules.Prepend = []string{"DOMAIN,custom.invalid,REJECT"}
+	_, err = a.PreviewProfileCustomization(ctx, draft)
+	customRulesDiagnostic(t, err, "diagnostic.profile.missing")
+	_, err = a.SaveProfileCustomization(ctx, draft)
+	customRulesDiagnostic(t, err, "diagnostic.profile.missing")
+	_, raw, err := a.library().Load()
+	var stored map[string]json.RawMessage
+	if err != nil || json.Unmarshal(raw, &stored) != nil || len(stored["default"]) != 0 {
+		t.Fatal("removed scope was persisted", err)
+	}
+	if doc, err := a.GetProfileDocument(ctx, "", ProfileOverrides); err != nil || !doc.OverrideEnabled || !bytes.Equal(doc.Bytes, global) {
+		t.Fatal("rejecting built-in edits changed the global override", err)
 	}
 }
 
@@ -165,6 +173,19 @@ func TestGlobalOverridePreflightsInactiveRecipes(t *testing.T) {
 	}
 	if _, after, err := a.library().Load(); err != nil || !bytes.Equal(after, before) {
 		t.Fatal("rejected global override changed library", err)
+	}
+}
+
+func TestGlobalOverridePreflightsBuiltinWhenSubscriptionIsSelected(t *testing.T) {
+	a, _, _ := customRulesApp(t, true)
+	_, before, err := a.library().Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = editProfileOverrides(t, a, "", []byte("rules: ['MATCH,ROUTE']\n"))
+	customRulesDiagnostic(t, err, "diagnostic.profile.globalBuild")
+	if _, after, err := a.library().Load(); err != nil || !bytes.Equal(after, before) {
+		t.Fatal("global override requiring a subscription group changed the library", err)
 	}
 }
 

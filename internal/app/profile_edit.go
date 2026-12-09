@@ -24,9 +24,8 @@ type profileEditJournal struct {
 }
 
 type profileEditState struct {
-	Record  profile.Record        `json:"record,omitzero"`
-	Default profile.Customization `json:"default,omitzero"`
-	Global  profile.Override      `json:"global,omitzero"`
+	Record profile.Record   `json:"record,omitzero"`
+	Global profile.Override `json:"global,omitzero"`
 }
 
 func (a *App) saveProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record) error {
@@ -164,8 +163,6 @@ func editState(lib profile.Library, scope string) profileEditState {
 	switch scope {
 	case "":
 		return profileEditState{Global: lib.Global}
-	case "default":
-		return profileEditState{Default: lib.Default}
 	default:
 		return profileEditState{Record: lib.Profiles[scope]}
 	}
@@ -180,8 +177,6 @@ func (s profileEditState) restore(lib *profile.Library, scope string) {
 	switch scope {
 	case "":
 		lib.Global = s.Global
-	case "default":
-		lib.Default = s.Default
 	default:
 		lib.Profiles[scope] = s.Record
 	}
@@ -201,7 +196,7 @@ func (a *App) recoverProfileEdit() error {
 	var p profileEditJournal
 	conflict := diagnostic.New("diagnostic.profile.editRecovery", "profile edit recovery found unexpected data; preserving the saved files")
 	if json.Unmarshal(raw, &p) != nil || (p.Applied != "default" && !profile.ValidID(p.Applied)) ||
-		(p.Scope != "" && p.Scope != p.Applied) || p.OldBuild == p.NewBuild {
+		(p.Scope != "" && (!profile.ValidID(p.Scope) || p.Scope != p.Applied)) || p.OldBuild == p.NewBuild {
 		return conflict
 	}
 	m, _, err := a.load()

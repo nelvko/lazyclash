@@ -13,10 +13,9 @@ import (
 // buildRecord pins a profile's content and overrides for one generation.
 // Later downloads, renames and address edits cannot change its restart inputs.
 type buildRecord struct {
-	Profile        string                `json:"profile"`
-	Recipe         *profile.Spec         `json:"recipe,omitempty"`
-	GlobalOverride string                `json:"global_override,omitempty"`
-	Default        profile.Customization `json:"default,omitzero"`
+	Profile        string        `json:"profile"`
+	Recipe         *profile.Spec `json:"recipe,omitempty"`
+	GlobalOverride string        `json:"global_override,omitempty"`
 }
 
 func (r buildRecord) fingerprint() string { raw, _ := json.Marshal(r); return digest(raw) }
@@ -41,7 +40,6 @@ func (a *App) buildTarget() (manifest, string, error) {
 func recipeRecord(lib profile.Library, name string) (buildRecord, error) {
 	record := buildRecord{Profile: name, GlobalOverride: lib.Global.Effective()}
 	if name == "default" {
-		record.Default = effectiveCustomization(lib.Default)
 		return record, nil
 	}
 	entry, ok := lib.Profiles[name]
@@ -106,7 +104,6 @@ func (a *App) buildRecipeView(record buildRecord, m manifest, preview bool) ([]b
 		ProxyUsers: m.proxyUsers, AccessRules: &m.accessRules, General: m.CoreSettings,
 		Mode: m.Mode, TUN: m.TUN, ServiceName: a.Name, GlobalOverride: []byte(record.GlobalOverride),
 	}
-	customization := record.Default
 	if record.Profile == "default" {
 		opts.Base = []byte(mihomo.DefaultProfile)
 	} else {
@@ -118,14 +115,14 @@ func (a *App) buildRecipeView(record buildRecord, m manifest, preview bool) ([]b
 			return nil, nil, view, err
 		}
 		opts.Base = base
-		customization = record.Recipe.Customization
+		customization := record.Recipe.Customization
+		opts.Overrides = []byte(customization.Effective())
+		opts.Edits, err = mihomo.DecodeConfigEdits([]byte(customization.Edits))
+		if err != nil {
+			return nil, opts.Base, view, diagnostic.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
+		}
 	}
-	opts.Overrides = []byte(customization.Effective())
 	var err error
-	opts.Edits, err = mihomo.DecodeConfigEdits([]byte(customization.Edits))
-	if err != nil {
-		return nil, opts.Base, view, diagnostic.New("diagnostic.profile.build", "profile %s could not be built: %w", record.Profile, err)
-	}
 	var cfg []byte
 	if preview {
 		cfg, view, err = mihomo.BuildWithReport(opts)

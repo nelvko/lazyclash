@@ -89,16 +89,10 @@ func (m *Model) customizationTitle() string {
 	}
 	if c.page.name == "hub" {
 		name := layout.Clean(c.draft.ProfileName)
-		if c.id == "default" {
-			name = m.tr("customization.default")
-		}
 		if name != "" {
 			return m.tr("customization.title") + " · " + name
 		}
 		return m.tr("customization.title")
-	}
-	if c.page.name == "profile" && c.id == "default" {
-		return m.tr("customization.default_override")
 	}
 	if c.page.name == "members" || c.page.name == "providers" {
 		return m.tr("customization."+c.page.name) + " · " + layout.Clean(c.currentGroup().Name)
@@ -328,8 +322,5 @@ func (m *Model) customizationWheel(wheel tea.MouseWheelMsg) {
 
 func (m *Model) customizationProfileName() string {
 	c := &m.profileDialogs.customization
-	if c.id == "default" {
-		return m.tr("customization.default")
-	}
 	return layout.Clean(c.draft.ProfileName)
 }

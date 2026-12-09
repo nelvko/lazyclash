@@ -213,6 +213,17 @@ func TestLocalDocumentAllowsUserSubscriptionsInsideHome(t *testing.T) {
 	}
 }
 
+func TestProfileEditRecoveryRejectsRemovedBuiltinScope(t *testing.T) {
+	a, _ := testApp(t)
+	file := filepath.Join(a.Home, profileEditJournalName)
+	raw := []byte(`{"Installation":"current","Applied":"default","Scope":"default","OldBuild":"before","NewBuild":"after"}`)
+	write(t, file, raw)
+	customRulesDiagnostic(t, a.recoverProfileEdit(), "diagnostic.profile.editRecovery")
+	if !bytes.Equal(read(t, file), raw) {
+		t.Fatal("unsupported journal was not preserved")
+	}
+}
+
 func TestInterruptedProfileEditsReconcileIndexToConfirmedGeneration(t *testing.T) {
 	for _, step := range []string{"before-index", "after-index", "confirmed", "external-change"} {
 		t.Run(step, func(t *testing.T) {

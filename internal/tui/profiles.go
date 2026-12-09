@@ -283,9 +283,9 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	switch id {
 	case "profiles.create":
 		return true, m.openProfileCreate()
-	case "profiles.customize":
+	case profileGlobalOverrideAction:
 		if m.page == "profiles" && m.snapshotReady {
-			return true, m.openProfileCustomization("default", id)
+			return true, m.openGlobalOverride()
 		}
 		return true, nil
 	case "profiles.runtime":

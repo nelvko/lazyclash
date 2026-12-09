@@ -95,7 +95,6 @@ type Library struct {
 	Profiles     map[string]Record `json:"profiles"`
 	ProfileOrder []string          `json:"profile_order,omitempty"`
 	Global       Override          `json:"global,omitzero"`
-	Default      Customization     `json:"default,omitzero"`
 }
 
 type Repository struct{ Root string }
@@ -196,7 +195,7 @@ func (l Library) validate() error {
 	if l.Version != LibraryVersion || l.Profiles == nil {
 		return invalid
 	}
-	if len(l.Global.Overrides) > MaxDocumentSize || !validCustomization(l.Default) {
+	if len(l.Global.Overrides) > MaxDocumentSize {
 		return invalid
 	}
 	if len(l.ProfileOrder) > 0 && !slices.Equal(l.ProfileOrder, l.OrderedProfileIDs()) {

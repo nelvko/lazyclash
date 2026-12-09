@@ -31,16 +31,14 @@ type ProfileDocument struct {
 	LocalPath string `json:"-"`
 	Remote    bool
 	Bytes     []byte `json:"-"`
-	reviewed  string
+	// OverrideEnabled is set for a saved YAML override that participates in builds.
+	OverrideEnabled bool
+	reviewed        string
 }
 
 func documentToken(lib profile.Library, id string, kind ProfileDocumentKind) string {
 	entry := lib.Profiles[id]
-	scope := entry.Spec.Customization
-	if id == "default" {
-		scope = lib.Default
-	}
-	raw, _ := json.Marshal([]any{id, kind, entry.Spec.Revision, entry.Address, scope, lib.Global})
+	raw, _ := json.Marshal([]any{id, kind, entry.Spec.Revision, entry.Address, entry.Spec.Customization, lib.Global})
 	return digest(raw)
 }
 
@@ -83,7 +81,7 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 			return err
 		}
 		entry, ok := lib.Profiles[id]
-		if !ok && (kind != ProfileOverrides || (id != "" && id != "default")) {
+		if !ok && (kind != ProfileOverrides || id != "") {
 			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		doc = ProfileDocument{ID: id, Kind: kind, reviewed: documentToken(lib, id, kind)}
@@ -100,7 +98,9 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 				doc.Bytes, err = a.library().Read(entry.Spec.Revision)
 			}
 		case ProfileOverrides:
-			doc.Bytes = []byte(profileOverride(lib, id).Overrides)
+			override := profileOverride(lib, id)
+			doc.Bytes = []byte(override.Overrides)
+			doc.OverrideEnabled = override.Effective() != ""
 		default:
 			return invalidDocumentKind()
 		}
@@ -129,7 +129,7 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 			return err
 		}
 		entry, ok := lib.Profiles[doc.ID]
-		if !ok && (doc.Kind != ProfileOverrides || (doc.ID != "" && doc.ID != "default")) {
+		if !ok && (doc.Kind != ProfileOverrides || doc.ID != "") {
 			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		if doc.reviewed == "" || doc.reviewed != documentToken(lib, doc.ID, doc.Kind) {
@@ -202,8 +202,6 @@ func profileOverride(lib profile.Library, id string) profile.Override {
 	switch id {
 	case "":
 		return lib.Global
-	case "default":
-		return lib.Default.Override
 	default:
 		return lib.Profiles[id].Spec.Override
 	}
@@ -215,7 +213,7 @@ func (a *App) SetProfileOverrideEnabled(ctx context.Context, id string, enabled 
 		if err != nil {
 			return err
 		}
-		if _, ok := lib.Profiles[id]; !ok && id != "" && id != "default" {
+		if _, ok := lib.Profiles[id]; !ok && id != "" {
 			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
 		}
 		override := profileOverride(lib, id)
@@ -240,8 +238,6 @@ func (a *App) saveOverride(ctx context.Context, lib profile.Library, old []byte,
 	switch id {
 	case "":
 		lib.Global = override
-	case "default":
-		lib.Default.Override = override
 	default:
 		entry := lib.Profiles[id]
 		entry.Spec.Override = override

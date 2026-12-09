@@ -165,7 +165,7 @@ func (l Grid) Move(key, focus string) (layout.Region, bool) {
 	if !ok {
 		if key == "down" || key == "j" {
 			switch focus {
-			case "profiles.url", "profiles.add", "profiles.create", "add", "profiles.runtime", "profiles.customize", "profiles.update-all", "profiles.install":
+			case "profiles.url", "profiles.add", "profiles.create", "add", "profiles.runtime", "profiles.global-override", "profiles.update-all", "profiles.install":
 				card := l.Card(0)
 				return card, true
 			}

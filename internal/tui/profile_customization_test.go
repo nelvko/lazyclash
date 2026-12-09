@@ -598,12 +598,65 @@ func TestProfileCustomizationDropdownCommitsOnlyOnSelection(t *testing.T) {
 	}
 }
 
+func TestGlobalOverrideAvailableWithoutSubscription(t *testing.T) {
+	m, b := customizationFixtureModel(t)
+	b.snapshot.Profiles, b.snapshot.ProfileDetails = nil, nil
+	b.snapshot.Applied = "default"
+	m.snapshot = b.snapshot
+	raw := []byte("rules: ['MATCH,DIRECT']\n")
+	b.saved.GlobalOverrideEnabled = true
+	b.fakeBackend.getDocument = func(_ context.Context, id string, kind app.ProfileDocumentKind) (app.ProfileDocument, error) {
+		if id != "" || kind != app.ProfileOverrides {
+			t.Fatalf("global header loaded %q %q", id, kind)
+		}
+		return app.ProfileDocument{ID: id, Kind: kind, Bytes: raw, OverrideEnabled: len(raw) > 0 && b.saved.GlobalOverrideEnabled}, nil
+	}
+	b.fakeBackend.saveDocument = func(_ context.Context, doc app.ProfileDocument, edited []byte) error {
+		if doc.ID != "" || doc.Kind != app.ProfileOverrides {
+			t.Fatal("global header edited a subscription document")
+		}
+		raw = edited
+		return nil
+	}
+	m.layout()
+	if hasAction(m.targets, "profiles.customize") {
+		t.Fatal("the removed default customization action is still visible")
+	}
+	m, cmd := click(m, findTarget(t, m, profileGlobalOverrideAction))
+	m = acceptCustomizationFixture(t, m, cmd)
+	c := &m.profileDialogs.customization
+	if c.page.name != "global" || !c.draft.HasGlobalOverride || !c.draft.GlobalOverrideEnabled || b.lastReadID != "" {
+		t.Fatal("no-subscription access must read only the standalone global override")
+	}
+	m, cmd = clickCustomizationRow(t, m, "disable-override")
+	m = acceptCustomizationFixture(t, m, cmd)
+	if m.profileDialogs.customization.draft.GlobalOverrideEnabled || len(raw) == 0 {
+		t.Fatal("toggle lost the saved global document")
+	}
+	m, cmd = clickCustomizationRow(t, m, "enable-override")
+	m = acceptCustomizationFixture(t, m, cmd)
+	if !m.profileDialogs.customization.draft.GlobalOverrideEnabled {
+		t.Fatal("global document did not re-enable")
+	}
+	m, _ = clickCustomizationRow(t, m, "delete-override")
+	m, cmd = click(m, findTarget(t, m, customSave))
+	m = acceptCustomizationFixture(t, m, cmd)
+	if m.profileDialogs.customization.draft.HasGlobalOverride || len(raw) != 0 || b.saveCount != 0 {
+		t.Fatal("global delete modified a subscription draft or did not clear the global override")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.form != "" || m.focus != profileGlobalOverrideAction {
+		t.Fatal("closing the global-only page did not restore header focus")
+	}
+}
+
 func TestProfileCustomizationPreviewAndNarrowDiscard(t *testing.T) {
 	m, b := customizationFixtureModel(t)
-	m, cmd := click(m, findTarget(t, m, "profiles.customize"))
+	m = profileMenuRightClick(t, m, "profile.0")
+	m, cmd := chooseProfileMenuItem(t, m, "customize")
 	m = acceptCustomizationFixture(t, m, cmd)
-	if b.lastReadID != "default" {
-		t.Fatalf("direct configuration entry loaded %q", b.lastReadID)
+	if b.lastReadID != "p-stable-profile-id" {
+		t.Fatalf("subscription configuration entry loaded %q", b.lastReadID)
 	}
 	m, cmd = clickCustomizationRow(t, m, "source")
 	m, _ = update(m, profileJobMessage(t, cmd))
@@ -638,7 +691,7 @@ func TestProfileCustomizationPreviewAndNarrowDiscard(t *testing.T) {
 		t.Fatal("Shift+Tab did not restore focus to Cancel")
 	}
 	m, _ = click(m, findTarget(t, m, customSave))
-	if m.form != "" || m.focus != "profiles.customize" || b.saveCount != 0 {
+	if m.form != "" || m.focus != "profile.0" || b.saveCount != 0 {
 		t.Fatal("confirmed discard did not restore focus to its entry")
 	}
 }

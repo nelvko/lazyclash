@@ -17,7 +17,10 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
-const customizationForm = "profile-customization"
+const (
+	customizationForm           = "profile-customization"
+	profileGlobalOverrideAction = "profiles.global-override"
+)
 
 const (
 	customList = "customization.list"
@@ -76,8 +79,7 @@ func (m *Model) openProfileCustomization(id, origin string) tea.Cmd {
 }
 
 func (m *Model) openProfileCustomizationPage(id, origin, page string) tea.Cmd {
-	backend, ok := m.backend.(customizationBackend)
-	if !ok {
+	if _, ok := m.backend.(customizationBackend); !ok {
 		return nil
 	}
 	m.profilesUI.Blur()
@@ -86,14 +88,27 @@ func (m *Model) openProfileCustomizationPage(id, origin, page string) tea.Cmd {
 		id: id, origin: origin, page: customizationPage{name: page, focus: customList}, direct: page == "rules",
 	}
 	focus := m.beginIncrementalEditor()
-	cmd := m.runCustomizationJob("load", func(ctx context.Context) (app.ProfileCustomization, error) {
-		return backend.GetProfileCustomization(ctx, id)
-	})
-	return tea.Batch(cmd, focus)
+	return tea.Batch(m.reloadCustomization(), focus)
+}
+
+func (m *Model) openGlobalOverride() tea.Cmd {
+	if _, ok := m.backend.(customizationBackend); !ok {
+		return nil
+	}
+	m.profilesUI.Blur()
+	m.form, m.name = customizationForm, ""
+	m.profileDialogs.customization = customizationEditor{
+		origin: profileGlobalOverrideAction, page: customizationPage{name: "global", focus: customList},
+	}
+	return m.reloadCustomization()
 }
 
 func (m *Model) runCustomizationJob(operation string, work func(context.Context) (app.ProfileCustomization, error)) tea.Cmd {
-	ctx := m.newJob("profile.customization."+operation, m.profileNotification("customization."+operation, m.tr("customization.title"), m.profileDialogs.customization.id))
+	scope, title := m.profileDialogs.customization.id, m.tr("customization.title")
+	if scope == "" {
+		title = m.tr("customization.global")
+	}
+	ctx := m.newJob("profile.customization."+operation, m.profileNotification("customization."+operation, title, scope))
 	id, backend := m.id, m.backend
 	m.message = m.tr("customization.working")
 	return tea.Batch(func() tea.Msg {
@@ -213,7 +228,7 @@ func (c *customizationEditor) canSave() bool {
 
 func (m *Model) customizationSaveMessage(result customizationResult) string {
 	draft, snapshot := result.draft, result.snapshot
-	if !draft.Applied && draft.ProfileID != "default" {
+	if !draft.Applied {
 		return m.tr("customization.saved_inactive")
 	}
 	if result.hasSnapshot && draft.Applied && !draft.Pending && snapshot.Applied == draft.ProfileID && snapshot.ServiceError == "" {
@@ -262,7 +277,7 @@ func (m *Model) closeCustomization() {
 	c := m.profileDialogs.customization
 	m.profileDialogs.customization = customizationEditor{}
 	m.form, m.name, m.failure, m.message = "", "", "", ""
-	if c.origin == "profiles.customize" {
+	if c.origin == profileGlobalOverrideAction {
 		m.focus = c.origin
 	} else {
 		m.focusProfileByID(c.id)
@@ -338,7 +353,7 @@ func (m *Model) changeCustomizationOverride(remove bool) tea.Cmd {
 		if err != nil {
 			return app.ProfileCustomization{}, err
 		}
-		return backend.GetProfileCustomization(context.WithoutCancel(ctx), profileID)
+		return readCustomizationScope(context.WithoutCancel(ctx), documents, profileID)
 	})
 }
 
@@ -400,10 +415,18 @@ func (m *Model) customizationBackFromDocument() bool {
 
 func (m *Model) reloadCustomization() tea.Cmd {
 	c := &m.profileDialogs.customization
-	id, backend := c.id, m.backend.(customizationBackend)
+	id, backend := c.id, m.backend
 	return m.runCustomizationJob("load", func(ctx context.Context) (app.ProfileCustomization, error) {
-		return backend.GetProfileCustomization(ctx, id)
+		return readCustomizationScope(ctx, backend, id)
 	})
+}
+
+func readCustomizationScope(ctx context.Context, backend Backend, id string) (app.ProfileCustomization, error) {
+	if id != "" {
+		return backend.(customizationBackend).GetProfileCustomization(ctx, id)
+	}
+	doc, err := backend.GetProfileDocument(ctx, "", app.ProfileOverrides)
+	return app.ProfileCustomization{HasGlobalOverride: len(doc.Bytes) > 0, GlobalOverrideEnabled: doc.OverrideEnabled}, err
 }
 
 func customizationAction(i int) string { return fmt.Sprintf("customization.row.%d", i) }

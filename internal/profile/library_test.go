@@ -100,6 +100,29 @@ func TestRepositoryExternalIndexEditIsPreserved(t *testing.T) {
 	}
 }
 
+func TestRepositoryPreservesIndexWithRemovedBuiltinScope(t *testing.T) {
+	r, _, index, _ := publishedRepository(t)
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(index, &data); err != nil {
+		t.Fatal(err)
+	}
+	data["default"] = json.RawMessage(`{"edits":"prepend: [private-rule]"}`)
+	unsupported, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(r.Root, "library.json")
+	if err := os.WriteFile(path, unsupported, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.Load(); err == nil || strings.Contains(err.Error(), "private-rule") {
+		t.Fatal("the removed scope was accepted or its contents leaked", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, unsupported) {
+		t.Fatal("unsupported library was rewritten instead of preserved", err)
+	}
+}
+
 func TestUncommittedSnapshotDoesNotPublishAnUpdatedProfile(t *testing.T) {
 	r, lib, oldIndex, original := publishedRepository(t)
 	next := []byte("proxies: [{name: candidate, type: direct}]\n")

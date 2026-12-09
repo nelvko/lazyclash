@@ -39,9 +39,6 @@ func (m *Model) customizationRows() []customizationItem {
 			return nil
 		}
 		rows := items("profile", "global", "rules", "proxies", "groups", "source")
-		if c.id == "default" {
-			rows[0].label = m.tr("customization.default_override")
-		}
 		rows[0].note = m.customizationOverrideStatus(c.draft.HasProfileOverride, c.draft.ProfileOverrideEnabled)
 		rows[1].note = m.customizationOverrideStatus(c.draft.HasGlobalOverride, c.draft.GlobalOverrideEnabled)
 		if len(c.draft.Effective) != 0 {
