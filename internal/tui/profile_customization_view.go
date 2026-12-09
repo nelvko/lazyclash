@@ -66,6 +66,9 @@ func (m *Model) customizationButtons() []customizationButton {
 }
 
 func (m *Model) customizationFocusOrder(hasRows bool) []string {
+	if m.profileDialogs.customization.incrementalPage() {
+		return m.incrementalFocusOrder()
+	}
 	var focus []string
 	if hasRows {
 		focus = append(focus, customList)
@@ -129,9 +132,9 @@ func (m *Model) customizationStatus() (string, string) {
 		return m.message, theme.Muted
 	case m.failure != "":
 		return m.failure, theme.Error
-	case c.draft.BuildError != nil:
+	case c.draft.BuildError != nil && !c.hasUnstagedYAML():
 		return m.localizeError(c.draft.BuildError), theme.Error
-	case c.dirty:
+	case c.dirty || c.hasUnstagedYAML():
 		return m.tr("customization.dirty"), theme.Warning
 	case m.message != "":
 		return m.message, theme.Muted
@@ -144,6 +147,9 @@ func (m *Model) customizationStatus() (string, string) {
 
 func (m *Model) renderCustomization(base string) (string, []layout.Region) {
 	c := &m.profileDialogs.customization
+	if c.incrementalPage() {
+		return m.renderIncremental(base)
+	}
 	rows := m.customizationRows()
 	width, height := m.width, m.modalHeight()
 	if m.canFloatDocument() {
@@ -268,6 +274,15 @@ func (m *Model) paintCustomizationRows(surface components.Surface, row, inner, a
 
 func (m *Model) customizationHelp() string {
 	c := &m.profileDialogs.customization
+	if !m.busy && c.incrementalPage() {
+		if c.page.focus == incrementalYAMLText {
+			return m.incrementalLabel("yaml_keys")
+		}
+		if c.incrementalRuleActionsVisible() && c.page.focus == customList {
+			return m.incrementalLabel("rule_list_keys")
+		}
+		return m.incrementalLabel("keys")
+	}
 	if m.busy {
 		return m.tr("navigation.hints.busy")
 	}
@@ -289,6 +304,32 @@ func (m *Model) customizationWheel(wheel tea.MouseWheelMsg) {
 		key = "down"
 	}
 	if key != "" && !m.busy && !m.quitting && m.profileDialogs.customization.page.name != "input" {
+		c := &m.profileDialogs.customization
+		if c.incrementalPage() {
+			delta := 1
+			if key == "up" {
+				delta = -1
+			}
+			for _, target := range m.targets {
+				if wheel.X >= target.X && wheel.X < target.X+target.W && wheel.Y >= target.Y && wheel.Y < target.Y+target.H {
+					if strings.HasPrefix(target.ID, "customization.row.") || target.ID == customList {
+						m.focusIncremental(customList)
+						m.moveIncrementalSelection(key, delta)
+						return
+					}
+				}
+			}
+			m.scrollIncremental(delta * 3)
+			return
+		}
 		m.moveCustomizationRow(key, len(m.customizationRows()))
 	}
+}
+
+func (m *Model) customizationProfileName() string {
+	c := &m.profileDialogs.customization
+	if c.id == "default" {
+		return m.tr("customization.default")
+	}
+	return layout.Clean(c.draft.ProfileName)
 }

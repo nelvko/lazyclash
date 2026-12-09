@@ -28,6 +28,7 @@ type profileDialogs struct {
 	runtimeConfig     runtimeConfigViewer
 	expiryAt          int64
 	cancelExpiry      context.CancelFunc
+	textareaSelection string
 	menuProfile       string
 	deleteFocus       string
 	deleteCurrent     bool

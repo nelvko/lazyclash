@@ -2,6 +2,7 @@ package components
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -26,4 +27,11 @@ func SearchMatcher(query string, caseSensitive, wholeWord, regular bool) (func(s
 		return nil, err
 	}
 	return re.MatchString, nil
+}
+
+// MatchRuleFields evaluates each field independently. The displayed number is
+// one-based; index:<n> also accepts the zero-based position from Mihomo's API.
+func MatchRuleFields(match func(string) bool, kind, payload, target string, index int) bool {
+	return match(kind) || match(payload) || match(target) ||
+		match("#"+strconv.Itoa(index+1)) || match("index:"+strconv.Itoa(index))
 }

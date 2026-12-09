@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -42,6 +43,7 @@ type customizationPage struct {
 
 type customizationEditor struct {
 	draft         app.ProfileCustomization
+	savedEdits    *[sha256.Size]byte
 	dirty         bool
 	id, origin    string
 	page          customizationPage
@@ -55,18 +57,25 @@ type customizationEditor struct {
 	confirmation  string
 	viewerTitle   string
 	returnFromDoc bool
+	incremental   incrementalEditor
+	direct        bool
 }
 
 type customizationResult struct {
 	id          uint64
 	operation   string
 	draft       app.ProfileCustomization
+	editsHash   *[sha256.Size]byte
 	err         error
 	snapshot    app.Snapshot
 	hasSnapshot bool
 }
 
 func (m *Model) openProfileCustomization(id, origin string) tea.Cmd {
+	return m.openProfileCustomizationPage(id, origin, "hub")
+}
+
+func (m *Model) openProfileCustomizationPage(id, origin, page string) tea.Cmd {
 	backend, ok := m.backend.(customizationBackend)
 	if !ok {
 		return nil
@@ -74,11 +83,13 @@ func (m *Model) openProfileCustomization(id, origin string) tea.Cmd {
 	m.profilesUI.Blur()
 	m.form, m.name = customizationForm, id
 	m.profileDialogs.customization = customizationEditor{
-		id: id, origin: origin, page: customizationPage{name: "hub", focus: customList},
+		id: id, origin: origin, page: customizationPage{name: page, focus: customList}, direct: page == "rules",
 	}
-	return m.runCustomizationJob("load", func(ctx context.Context) (app.ProfileCustomization, error) {
+	focus := m.beginIncrementalEditor()
+	cmd := m.runCustomizationJob("load", func(ctx context.Context) (app.ProfileCustomization, error) {
 		return backend.GetProfileCustomization(ctx, id)
 	})
+	return tea.Batch(cmd, focus)
 }
 
 func (m *Model) runCustomizationJob(operation string, work func(context.Context) (app.ProfileCustomization, error)) tea.Cmd {
@@ -88,6 +99,13 @@ func (m *Model) runCustomizationJob(operation string, work func(context.Context)
 	return tea.Batch(func() tea.Msg {
 		draft, err := work(ctx)
 		result := customizationResult{id: id, operation: operation, draft: draft, err: err}
+		if err == nil {
+			// Compare the persisted format off the rendering path.
+			if raw, err := mihomo.EncodeConfigEdits(draft.Edits); err == nil {
+				hash := sha256.Sum256(raw)
+				result.editsHash = &hash
+			}
+		}
 		if err == nil && (operation == "save" || operation == "override") {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 			defer cancel()
@@ -108,6 +126,8 @@ func (m *Model) acceptCustomization(msg customizationResult) tea.Cmd {
 	m.message = ""
 	c := &m.profileDialogs.customization
 	if msg.err != nil {
+		c.incremental.addCount = 0
+		c.incremental.returnToVisual = false
 		if !errors.Is(msg.err, context.Canceled) {
 			m.failure = m.localizeError(msg.err)
 		}
@@ -118,17 +138,36 @@ func (m *Model) acceptCustomization(msg customizationResult) tea.Cmd {
 	}
 	c.draft = msg.draft
 	if msg.operation == "preview" {
-		c.page.focus = customList
+		c.dirty = c.savedEdits == nil || msg.editsHash == nil || *c.savedEdits != *msg.editsHash
+		if !c.incrementalPage() {
+			c.page.focus = customList
+		}
+	} else {
+		c.savedEdits, c.dirty = msg.editsHash, false
 	}
 	if msg.operation == "save" {
-		c.dirty = false
-		m.message = m.tr("customization.saved")
-		m.messageInformational = true
+		if c.incremental.mode == incrementalYAMLMode {
+			c.incremental.yamlOriginal = c.incremental.yaml.Value()
+			c.incremental.yamlDirty = false
+		}
+		m.message, m.messageInformational = m.tr("customization.saved"), true
+		if c.incrementalPage() {
+			m.message = m.customizationSaveMessage(msg)
+			if c.page.focus == customSave {
+				m.focusIncremental(customBack)
+			}
+		}
 	} else if msg.operation == "override" {
-		m.message = m.tr("customization.saved")
-		m.messageInformational = true
+		m.message, m.messageInformational = m.tr("customization.saved"), true
 	}
 	m.resolveNotificationIssue(m.notification.operation.Key)
+	if msg.operation == "preview" && c.incrementalPage() {
+		if c.incremental.returnToVisual {
+			c.incremental.returnToVisual = false
+			return m.setIncrementalMode(incrementalFormMode)
+		}
+		m.finishIncrementalAdd()
+	}
 	return nil
 }
 
@@ -136,9 +175,6 @@ func (m *Model) updateCustomizationEdits(edits mihomo.ConfigEdits) tea.Cmd {
 	c := &m.profileDialogs.customization
 	draft := c.draft
 	draft.Edits = edits
-	c.dirty = true
-	// Keep the last authoritative view until this candidate finishes building.
-	c.draft.Edits = edits
 	if c.page.name == "input" || c.page.name == "actions" {
 		c.backToList()
 	}
@@ -150,13 +186,45 @@ func (m *Model) updateCustomizationEdits(edits mihomo.ConfigEdits) tea.Cmd {
 
 func (m *Model) saveCustomization() tea.Cmd {
 	c := &m.profileDialogs.customization
-	if !c.dirty || c.draft.Token == "" || m.busy || m.quitting {
+	if !c.canSave() || m.busy || m.quitting {
 		return nil
 	}
-	backend, draft := m.backend.(customizationBackend), c.draft
+	draft := c.draft
+	if c.hasUnstagedYAML() {
+		edits, err := c.incremental.decodeYAML()
+		if err != nil {
+			m.failure = m.localizeError(err)
+			return m.focusIncremental(incrementalYAMLText)
+		}
+		draft.Edits = edits
+	}
+	if c.incrementalPage() {
+		m.focusIncremental(customSave)
+	}
+	backend := m.backend.(customizationBackend)
 	return m.runCustomizationJob("save", func(ctx context.Context) (app.ProfileCustomization, error) {
 		return backend.SaveProfileCustomization(ctx, draft)
 	})
+}
+
+func (c *customizationEditor) canSave() bool {
+	return c.draft.Token != "" && (c.hasUnstagedYAML() || c.dirty && c.draft.BuildError == nil)
+}
+
+func (m *Model) customizationSaveMessage(result customizationResult) string {
+	draft, snapshot := result.draft, result.snapshot
+	if !draft.Applied && draft.ProfileID != "default" {
+		return m.tr("customization.saved_inactive")
+	}
+	if result.hasSnapshot && draft.Applied && !draft.Pending && snapshot.Applied == draft.ProfileID && snapshot.ServiceError == "" {
+		switch {
+		case snapshot.Service.Active && snapshot.APIError == "":
+			return m.tr("customization.saved_applied")
+		case snapshot.Service.State == "inactive" || snapshot.Service.State == "failed":
+			return m.tr("customization.saved_for_start")
+		}
+	}
+	return m.tr("customization.saved")
 }
 
 func (c *customizationEditor) open(name string) {
@@ -208,6 +276,10 @@ func (m *Model) customizationBack() tea.Cmd {
 			return nil
 		}
 		m.cancelTask(false)
+		return nil
+	}
+	if c.incrementalPage() && c.direct {
+		m.closeCustomization()
 		return nil
 	}
 	if c.page.name == "input" {

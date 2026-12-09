@@ -101,22 +101,10 @@ func (m *Model) customizationRows() []customizationItem {
 		return m.customizationActionRows()
 	case "more":
 		switch c.category() {
-		case "rules", "proxies", "groups":
+		case "proxies", "groups":
 			return items("find", "changes")
 		}
 	case "changes":
-		if c.category() == "rules" {
-			changes := c.draft.Edits.Rules.Changes
-			rows := make([]customizationItem, 0, len(changes))
-			for _, change := range changes {
-				label := fmt.Sprintf("%s #%d", layout.Clean(change.Target.Text), change.Target.Occurrence)
-				rows = append(rows, customizationItem{"restore-rule", label, m.tr("customization.restore")})
-			}
-			for _, rule := range c.draft.Edits.Rules.Remove {
-				rows = append(rows, customizationItem{"restore-rule", layout.Clean(rule), m.tr("customization.restore")})
-			}
-			return rows
-		}
 		edits := c.outboundEdits()
 		rows := make([]customizationItem, 0, len(edits))
 		for _, edit := range edits {
@@ -208,6 +196,10 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 	if index < 0 || index >= len(rows) {
 		return nil
 	}
+	if c.incrementalPage() {
+		c.page.selected = index
+		return m.focusIncremental(customList)
+	}
 	c.page.selected, c.page.focus = index, customList
 	m.failure = ""
 	action := rows[index].action
@@ -216,7 +208,10 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 		return m.editCustomizationMembers("add", []string{name})
 	}
 	switch action {
-	case "rules", "proxies", "groups", "profile", "global", "changes":
+	case "rules":
+		c.open(action)
+		return m.beginIncrementalEditor()
+	case "proxies", "groups", "profile", "global", "changes":
 		c.open(action)
 	case "members", "providers":
 		c.group = c.outbound
@@ -243,9 +238,6 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 		c.confirmation = "delete"
 		c.open("confirm")
 		c.page.focus = customBack
-	case "rule-row":
-		c.rule = c.rules()[index]
-		c.open("actions")
 	case "outbound-row":
 		c.outbound = c.outbounds()[index]
 		c.open("actions")
@@ -273,12 +265,10 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 		switch c.history[len(c.history)-1].name {
 		case "members", "providers":
 			return m.editCustomizationMembers(action, nil)
-		case "rules":
-			return m.editCustomizationRules(action, nil)
 		case "proxies", "groups":
 			return m.changeCustomizationOutbound(action)
 		}
-	case "restore-rule", "restore-outbound":
+	case "restore-outbound":
 		c.change, c.confirmation = index, action
 		c.open("confirm")
 		c.page.focus = customBack
@@ -298,9 +288,6 @@ func (m *Model) customizationConfirm() tea.Cmd {
 	case "reset-members":
 		c.back()
 		return m.editCustomizationMembers("reset", nil)
-	case "restore-rule":
-		c.back()
-		return m.restoreCustomizationRule()
 	case "restore-outbound":
 		c.back()
 		return m.changeCustomizationOutbound("restore-outbound")
@@ -312,6 +299,9 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 	c := &m.profileDialogs.customization
 	if m.busy || m.quitting {
 		return nil
+	}
+	if handled, cmd := m.incrementalClick(id); handled {
+		return cmd
 	}
 	if row, ok := strings.CutPrefix(id, "customization.row."); ok {
 		i, err := strconv.Atoi(row)
@@ -325,6 +315,9 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 		c.page.focus = customText
 		return c.text.Focus()
 	case customBack:
+		if c.incrementalPage() && !c.direct && c.incremental.mode == incrementalYAMLMode {
+			return m.leaveIncrementalYAML()
+		}
 		return m.customizationBack()
 	case customSave:
 		switch c.page.name {
@@ -339,7 +332,7 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 			c.confirmation = "reset-members"
 			c.open("confirm")
 			c.page.focus = customBack
-		} else {
+		} else if !c.incrementalPage() {
 			c.open("more")
 		}
 	case customAdd:
@@ -363,6 +356,11 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 
 func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 	c := &m.profileDialogs.customization
+	if c.incrementalPage() && !m.busy && !m.quitting {
+		if handled, cmd := m.incrementalKey(key); handled {
+			return cmd
+		}
+	}
 	if key.String() == "esc" {
 		return m.customizationBack()
 	}

@@ -194,6 +194,52 @@ func TestProfileCardRefreshTooltipMatchesSource(t *testing.T) {
 	}
 }
 
+func TestIncrementalRuleActionTooltipsUseTheSameLabelsForAllRows(t *testing.T) {
+	for _, tc := range []struct {
+		lang, deleted, restored, prepend, append string
+	}{
+		{i18n.Chinese, "删除", "恢复", "移到前置", "移到后置"},
+		{i18n.English, "Delete", "Restore", "Move to front", "Move to end"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			m, backend := customizationFixtureModel(t)
+			m.locale = i18n.New(tc.lang)
+			backend.profileOverride = []byte(`rules:
+  - DOMAIN,single.example.invalid,DIRECT
+  - DOMAIN,duplicate.example.invalid,DIRECT
+  - DOMAIN,duplicate.example.invalid,DIRECT
+`)
+			backend.saved.Edits.Rules.Prepend = []string{"DOMAIN,added-before.example.invalid,DIRECT"}
+			backend.saved.Edits.Rules.Append = []string{"DOMAIN,added-after.example.invalid,DIRECT"}
+			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
+			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+			hover := func(action string, index int, label string) {
+				t.Helper()
+				id := incrementalRuleActionID(action, index)
+				hit := findTarget(t, m, id)
+				m, _ = update(m, tea.MouseMotionMsg{X: hit.X + 1, Y: hit.Y})
+				m, _ = update(m, m.tooltip.generation)
+				if got := m.tooltip.focused(id).Tooltip.Text; m.tooltip.open != id || got != label || !strings.Contains(ansi.Strip(m.View().Content), label) {
+					t.Fatalf("hovering %s showed %q (%s), want %q", id, got, m.tooltip.open, label)
+				}
+			}
+			hover("remove", 0, tc.deleted) // Custom.
+			hover("remove", 1, tc.deleted) // Single source row.
+			hover("remove", 2, tc.deleted) // Multiple identical source rows.
+			hover("relocate", 0, tc.append)
+			hover("relocate", 4, tc.prepend)
+			for _, index := range []int{1, 2} {
+				var cmd tea.Cmd
+				m, cmd = click(m, findTarget(t, m, incrementalRuleActionID("remove", index)))
+				m = acceptCustomizationFixture(t, m, cmd)
+			}
+			for _, index := range []int{1, 2, 3} {
+				hover("restore", index, tc.restored)
+			}
+		})
+	}
+}
+
 func TestProxyGroupArrowTooltipAndFooterUseTheirOwnLabels(t *testing.T) {
 	for _, lang := range []string{i18n.English, i18n.Chinese} {
 		t.Run(lang, func(t *testing.T) {

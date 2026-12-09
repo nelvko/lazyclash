@@ -195,6 +195,38 @@ func TestLightThemeUpdatesActiveSearchCursor(t *testing.T) {
 	}
 }
 
+func TestIncrementalDialogSurfaceMatchesInVisualAndAdvancedModes(t *testing.T) {
+	for _, size := range []struct {
+		name          string
+		width, height int
+	}{{"wide", 120, 32}, {"narrow", 80, 24}} {
+		for _, palette := range []struct {
+			name, dialog, editor string
+		}{
+			{preferences.ThemeDark, theme.ModalBackground, theme.YAMLEditorBackground},
+			{preferences.ThemeLight, "#f8fafb", theme.MistCard},
+		} {
+			t.Run(size.name+"/"+palette.name, func(t *testing.T) {
+				m, _ := customizationFixtureModel(t)
+				m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
+				m, _ = update(m, tea.WindowSizeMsg{Width: size.width, Height: size.height})
+				m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
+				mode := findTarget(t, m, incrementalMode)
+				visual := themeViewCells(m)
+				m, _ = click(m, mode)
+				editor := findTarget(t, m, incrementalYAMLText)
+				advanced := themeViewCells(m)
+				expectThemeColor(t, "visual dialog", visual.CellAt(editor.X, mode.Y).Style.Bg, palette.dialog)
+				expectThemeColor(t, "advanced dialog", advanced.CellAt(editor.X, mode.Y).Style.Bg, palette.dialog)
+				expectThemeColor(t, "advanced editor", advanced.CellAt(editor.X, editor.Y).Style.Bg, palette.editor)
+				if visual.CellAt(editor.X-1, mode.Y-1).Content != advanced.CellAt(editor.X-1, mode.Y-1).Content {
+					t.Fatal("switching modes changed the modal outline")
+				}
+			})
+		}
+	}
+}
+
 func TestLightThemeOutlinesFloatingProviderDialog(t *testing.T) {
 	for _, size := range []struct {
 		name          string

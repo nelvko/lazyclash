@@ -15,7 +15,7 @@ import (
 )
 
 func (c *customizationEditor) rules() []mihomo.RuleRow {
-	return c.draft.View.Rules
+	return c.draft.View.RuleEditorRows
 }
 
 func (c *customizationEditor) outbounds() []mihomo.OutboundRow {
@@ -55,6 +55,9 @@ func (m *Model) openCustomizationInput(operation, value, placeholder string) tea
 
 func (m *Model) customizationTextInput(msg tea.Msg) tea.Cmd {
 	c := &m.profileDialogs.customization
+	if c.incrementalPage() {
+		return m.incrementalTextInput(msg)
+	}
 	if c.page.name != "input" || c.page.focus != customText || m.busy || m.quitting {
 		return nil
 	}
@@ -230,21 +233,6 @@ func customRuleSlot(draft *mihomo.RuleEdits, row mihomo.RuleRow) *[]string {
 		return &draft.Changes[i].After
 	}
 	return nil
-}
-
-func (m *Model) restoreCustomizationRule() tea.Cmd {
-	c := &m.profileDialogs.customization
-	edits := c.draft.Edits
-	if c.change < 0 || c.change >= len(edits.Rules.Changes)+len(edits.Rules.Remove) {
-		return nil
-	}
-	if count := len(edits.Rules.Changes); c.change < count {
-		edits.Rules.Changes = slices.Delete(slices.Clone(edits.Rules.Changes), c.change, c.change+1)
-	} else {
-		i := c.change - count
-		edits.Rules.Remove = slices.Delete(slices.Clone(edits.Rules.Remove), i, i+1)
-	}
-	return m.updateCustomizationEdits(edits)
 }
 
 var invalidOutboundInput = errors.New("expected a Mihomo mapping or list")

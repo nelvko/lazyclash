@@ -7,5 +7,5 @@ func (m *Model) markDropdownFocus() bool {
 }
 
 func (m *Model) renderMenu(base string, contentBottom int) string {
-	return m.menu.View(base, m.width, m.height, contentBottom, m.markDropdownFocus())
+	return m.menu.View(base, m.width, m.height, contentBottom, m.markDropdownFocus() || m.ownsIncrementalMenu())
 }

@@ -12,12 +12,13 @@ import (
 // A dropdown describes a single-choice field. Its trigger and popup use the
 // same options, value and cell widths. actionMenu owns transient navigation.
 type Dropdown struct {
-	Items       []MenuItem
-	Value       string
-	Placeholder string
-	CenterPopup bool
-	ShowCursor  bool
-	FieldFace   bool // Paint the entire field column and anchor its menu to the painted edge.
+	Items           []MenuItem
+	Value           string
+	Placeholder     string
+	CenterPopup     bool
+	ShowCursor      bool
+	FieldFace       bool // Paint the entire field column and anchor its menu to the painted edge.
+	MatchFieldWidth bool // Keep the popup within the field column, wrapping long labels in the detail area.
 }
 
 const DropdownGutter = 2
@@ -114,6 +115,9 @@ func (d Dropdown) Render(id string, o ButtonOptions, expanded bool, width int) (
 func (d Dropdown) renderField(o ButtonOptions, arrow string, width int) string {
 	inactive := o.Disabled || o.Busy
 	surface := theme.FilledFieldSurface(o.Hovered, inactive)
+	if o.Surface != "" && !o.Hovered && !inactive {
+		surface = o.Surface
+	}
 	ink := theme.Foreground
 	left, right := " ", " "
 	if o.Plain && !inactive {
@@ -163,6 +167,9 @@ func (m Menu) DropdownOpen(id string) bool {
 func (d Dropdown) popupGeometry(anchor layout.Region, screenWidth int) (x, width, longest int) {
 	longest = d.longestLabelWidth()
 	width = min(screenWidth, d.naturalWidth(longest))
+	if d.MatchFieldWidth && anchor.W > 0 {
+		width = min(screenWidth, anchor.W)
+	}
 	// Regular trigger hits include a two-cell gutter. For a cropped trigger
 	// leave at least one visible cell as the point of attachment.
 	x = anchor.X
@@ -230,7 +237,7 @@ func (m *Menu) layoutDetail(inner, height, longest int) int {
 	if m.detail.inline && m.dropdown.labelColumns(inner) >= 2 {
 		width = m.dropdown.labelColumns(inner)
 	}
-	lines := strings.Split(ansi.Hardwrap(label, width, true), "\n")
+	lines := strings.Split(ansi.Wrap(label, width, ""), "\n")
 	// With one usable row, page through the full name in the selected row.
 	room := max(1, height-listRows)
 	m.detail.divider = room > 1

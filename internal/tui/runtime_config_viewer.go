@@ -36,7 +36,7 @@ func newRuntimeConfigViewer(source string) runtimeConfigViewer {
 	v.input.SetVirtualCursor(false)
 	v.digits = len(strconv.Itoa(len(v.lines)))
 	v.view.SetContentLines(v.lines)
-	v.styled = strings.Split(highlightRuntimeYAML(source), "\n")
+	v.styled = strings.Split(highlightYAML(source), "\n")
 	return v
 }
 

@@ -1,20 +1,25 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
 func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 	source := "# example\n'配置: 键': [true, -12, \"12\", null]\nurl: https://example.invalid:443/a#b  # note\ntext: |-\n  port: 8080 # literal\n  第二行\n\n"
-	styled := highlightRuntimeYAML(source)
+	styled := highlightYAML(source)
 	if ansi.Strip(styled) != source {
 		t.Fatal("highlighting changed the YAML source")
 	}
@@ -66,9 +71,108 @@ func TestRuntimeYAMLHighlightingPreservesSourceAndUsesTheme(t *testing.T) {
 	expectThemeColor(t, "scrolled block scalar", themeViewCells(m).CellAt(0, 0).Style.Fg, theme.Success)
 }
 
-func TestRuntimeYAMLHighlightingFallsBackToSource(t *testing.T) {
-	source := "port: 8080\ninvalid: @value"
-	if got := highlightRuntimeYAML(source); got != source {
-		t.Fatal("a lexer error must leave the whole configuration readable")
+func TestYAMLHighlightingSurvivesWhitespaceOnlyLinesAndUnfinishedValues(t *testing.T) {
+	rows := []string{"", "  ", "rules:", "  prepend: []", " ", "  append:", "    - \"DOMAIN,unsaved.example,DIRECT"}
+	source := strings.Join(rows, "\n")
+	styled := highlightYAML(source)
+	if got := ansi.Strip(styled); got != source {
+		t.Fatalf("highlighting changed draft text: %q", got)
+	}
+	screen := uv.NewScreenBuffer(80, len(rows))
+	uv.NewStyledString(styled).Draw(screen, screen.Bounds())
+	expectThemeColor(t, "top-level key after blank line", screen.CellAt(0, 2).Style.Fg, theme.Accent)
+	expectThemeColor(t, "nested key after blank line", screen.CellAt(2, 5).Style.Fg, theme.Accent)
+	if got := screen.CellAt(6, 6).Style.Fg; got != nil {
+		t.Fatalf("unfinished value got unexpected color: %v", got)
+	}
+}
+
+func TestYAMLHighlightingKeepsEscapedNamesAndFollowingKeys(t *testing.T) {
+	raw, err := mihomo.EncodeConfigEdits(mihomo.ConfigEdits{
+		Rules: mihomo.RuleEdits{
+			Prepend: []string{"DOMAIN-KEYWORD,🎯,DIRECT"},
+			Append:  []string{"DOMAIN,office.example,DIRECT"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(raw)
+	styled := highlightYAML(source)
+	if ansi.Strip(styled) != source {
+		t.Fatal("highlighting changed the escaped rule")
+	}
+	rows := strings.Split(source, "\n")
+	screen := uv.NewScreenBuffer(80, len(rows))
+	uv.NewStyledString(styled).Draw(screen, screen.Bounds())
+	for y, row := range rows {
+		escape := strings.Index(row, `\U0001F3AF`)
+		if escape < 0 {
+			continue
+		}
+		expectThemeColor(t, "escaped string", screen.CellAt(escape, y).Style.Fg, theme.Success)
+		if y+1 >= len(rows) || rows[y+1] != "append:" {
+			t.Fatalf("expected append after the escaped rule in %q", source)
+		}
+		expectThemeColor(t, "next mapping key", screen.CellAt(0, y+1).Style.Fg, theme.Accent)
+		return
+	}
+	t.Fatalf("expected an escaped name in %q", source)
+}
+
+func TestYAMLEditorHighlightsWrappedTextAndPreservesSelection(t *testing.T) {
+	const width = 25
+	const height = 8
+	source := "列表: \"" + strings.Repeat("香港", 15) + "\"\nport: 8080\n"
+	editor := newYAMLEditor(source)
+	editor.Focus()
+	render := func() uv.ScreenBuffer {
+		t.Helper()
+		screen := uv.NewScreenBuffer(width, height)
+		lines := editor.lines(width, height)
+		plain := profileTextareaLines(editor.Model, theme.YAMLEditorBackground, width, height)
+		if ansi.Strip(strings.Join(lines, "\n")) != ansi.Strip(strings.Join(plain, "\n")) {
+			t.Fatal("highlighting changed the visible text")
+		}
+		uv.NewStyledString(strings.Join(lines, "\n")).Draw(screen, screen.Bounds())
+		return screen
+	}
+	screen := render()
+	textX := width - editor.Width() - profileTextareaInset
+	expectThemeColor(t, "cursor over mapping key", screen.CellAt(textX, 0).Style.Fg, theme.Focus)
+	if got := screen.CellAt(textX, 2).Content; got != "香" && got != "港" {
+		t.Fatalf("test expected a visible continuation of the string, got %q", got)
+	}
+	expectThemeColor(t, "wrapped string", screen.CellAt(textX, 2).Style.Fg, theme.Success)
+	editor.BeginSelection(textX-profileTextareaInset, 2)
+	editor.ExtendSelection(textX-profileTextareaInset+4, 2)
+	editor.EndSelection()
+	screen = render()
+	expectThemeColor(t, "wrapped selection", screen.CellAt(textX, 2).Style.Bg, theme.SelectionBackground)
+	if editor.Value() != source || utf8.RuneCountInString(editor.SelectedText()) != 2 {
+		t.Fatal("syntax display changed Bubbles' buffer or selection")
+	}
+}
+
+func TestYAMLEditorRejectsTruncatingPasteBeforeReplacingSelection(t *testing.T) {
+	editor := newYAMLEditor("port: 8080\n")
+	editor.Focus()
+	editor.SelectAll()
+	before := editor.Value()
+	tooManyLines := strings.Repeat("# note\r\n", yamlEditorMaxLines)
+	for _, msg := range []tea.Msg{
+		tea.PasteMsg{Content: tooManyLines},
+		yamlClipboardMsg{editor: editor.Model, content: tooManyLines},
+		yamlClipboardMsg{editor: editor.Model, err: errors.New("unavailable")},
+	} {
+		if _, failure := editor.update(msg, before); failure == "" {
+			t.Fatal("expected a paste error")
+		}
+		if editor.Value() != before || editor.SelectedText() != before {
+			t.Fatal("paste changed the buffer or selection before it was accepted")
+		}
+	}
+	if _, failure := editor.update(tea.PasteMsg{Content: "port: 9090\r\n"}, before); failure != "" || editor.Value() != "port: 9090\n" {
+		t.Fatalf("valid paste did not replace the selection: %q", editor.Value())
 	}
 }

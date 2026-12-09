@@ -1,6 +1,8 @@
 package components
 
 import (
+	"cmp"
+
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/layout"
@@ -13,6 +15,7 @@ type SearchToolbar struct {
 	Scope, Functions          layout.Block
 	CountWidth, MatchingWidth int
 	Stacked                   bool
+	Surface, CountID          string
 }
 
 func (bar SearchToolbar) SearchGeometry(width int) (fieldWidth, offset int) {
@@ -70,11 +73,26 @@ func (bar SearchToolbar) Rows(width int) int {
 func (bar SearchToolbar) Render(search layout.Block, width int, count string) layout.Block {
 	width = max(1, width)
 	fieldWidth, offset := bar.SearchGeometry(width)
+	surface := cmp.Or(bar.Surface, theme.Background)
+	countBlock := func(room int) layout.Block {
+		text := layout.Crop(count, room)
+		block := layout.Block{Lines: []string{theme.Render(text, theme.Muted, surface, false)}}
+		if bar.CountID != "" && text != "" {
+			block.Targets = []layout.Region{{ID: bar.CountID, W: ansi.StringWidth(text), H: 1}}
+		}
+		return block
+	}
 	if bar.CountWidth > 0 && offset == 0 {
 		if fieldWidth+2+bar.CountWidth > width {
-			search.Lines = append(search.Lines, theme.Render(layout.Crop(count, width), theme.Muted, theme.Background, false))
+			search.Append(countBlock(width))
 		} else if count != "" {
-			search.Lines[1] += theme.Render("  "+count, theme.Muted, theme.Background, false)
+			x := fieldWidth + 2
+			block := countBlock(width - x)
+			search.Lines[1] += theme.Render("  ", theme.Muted, surface, false) + block.Lines[0]
+			for _, target := range block.Targets {
+				target.X, target.Y = x, 1
+				search.Targets = append(search.Targets, target)
+			}
 		}
 	}
 	var b layout.Block
@@ -83,7 +101,7 @@ func (bar SearchToolbar) Render(search layout.Block, width int, count string) la
 			for len(b.Lines) <= y+i {
 				b.Lines = append(b.Lines, "")
 			}
-			b.Lines[y+i] = theme.Render(layout.Pad(b.Lines[y+i], x), theme.Foreground, theme.Background, false) + line
+			b.Lines[y+i] = theme.Render(layout.Pad(b.Lines[y+i], x), theme.Foreground, surface, false) + line
 		}
 		for _, target := range block.Targets {
 			target.X += x
@@ -100,7 +118,7 @@ func (bar SearchToolbar) Render(search layout.Block, width int, count string) la
 			x += SearchControlWidth(bar.Functions) + 2
 		}
 		if count != "" {
-			place(layout.Block{Lines: []string{theme.Render(count, theme.Muted, theme.Background, false)}}, x, 1)
+			place(countBlock(width-x), x, 1)
 		}
 	} else {
 		place(bar.Scope, 0, 0)

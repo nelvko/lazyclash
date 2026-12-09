@@ -22,6 +22,9 @@ func (m *Model) applyMenuResult(result components.MenuResult) tea.Cmd {
 			m.profileDialogs.deleteReplacement = result.Action
 		}
 		return nil
+	case m.ownsIncrementalMenu():
+		m.applyIncrementalChoice(result)
+		return nil
 	case m.ownsLogMenu():
 		return m.logsLevelMenuResult(result)
 	case m.menu.Anchor().ID == replacementSourceID:
@@ -76,6 +79,11 @@ func (m *Model) reconcileMenu() {
 		if m.menu.IsOpen() {
 			m.profileReplacementDropdown().Sync(&m.menu)
 		}
+	case m.menu.IsOpen() && m.ownsIncrementalMenu():
+		value, _ := m.profileDialogs.customization.incrementalChoice(m.menu.Anchor().ID)
+		if m.form != customizationForm || value == nil || m.busy || m.quitting {
+			m.dismissMenu()
+		}
 	case m.ownsLogMenu():
 		m.reconcileLogsLevelMenu()
 	case m.menu.DropdownOpen(replacementSourceID):
@@ -106,6 +114,11 @@ func (m *Model) reconcileMenu() {
 func (m *Model) dismissMenu() {
 	if m.websiteMenu.URL != "" {
 		m.dismissWebsiteMenu()
+		return
+	}
+	if m.ownsIncrementalMenu() {
+		m.menu.Dismiss()
+		m.hover = ""
 		return
 	}
 	if m.form == "profile-delete" || m.page == "settings" || m.menu.DropdownOpen(overview.RouteGroupID) || m.menu.DropdownOpen(replacementSourceID) {

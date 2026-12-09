@@ -13,6 +13,7 @@ const (
 	Background              = "#2e3842"
 	ShellBackground         = "#303841"
 	Panel                   = "#262d34"
+	YAMLEditorBackground    = "#2d3842"
 	GridCardBackground      = "#29323a"
 	Raised                  = "#3a424a"
 	ModalBackground         = "#313b46"
@@ -104,3 +105,8 @@ func Backdrop(screen string) string {
 }
 
 const SettingsRowHighlight = "#353d45"
+
+const (
+	IncrementalRuleAddedBackground   = "#2c473c"
+	IncrementalRuleRemovedBackground = "#53393f"
+)

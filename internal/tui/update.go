@@ -19,6 +19,10 @@ import (
 )
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg.(type) {
+	case tea.BlurMsg, tea.WindowSizeMsg, tea.KeyPressMsg, tea.PasteMsg:
+		m.endProfileTextareaSelection()
+	}
 	if mouse, ok := msg.(tea.MouseMsg); ok && m.page == "overview" && (m.form == "" || m.form == "website-list") {
 		wasDragging := m.overview.Dragging()
 		if handled, cmd := m.overviewWebsiteDragMouse(mouse); handled {

@@ -1,6 +1,7 @@
 package components
 
 import (
+	"cmp"
 	"strconv"
 
 	"charm.land/bubbles/v2/textinput"
@@ -54,11 +55,12 @@ func SearchControlWidth(controls layout.Block) int {
 
 type ControlState struct {
 	Focus, Hover         string
+	Surface              string
 	Plain, Dim, Disabled bool
 }
 
 func (s ControlState) Button(id string) ButtonOptions {
-	return ButtonOptions{Surface: theme.Background, Focused: s.Focus == id, Hovered: s.Hover == id, Plain: s.Plain, Dim: s.Dim}
+	return ButtonOptions{Surface: cmp.Or(s.Surface, theme.Background), Focused: s.Focus == id, Hovered: s.Hover == id, Plain: s.Plain, Dim: s.Dim}
 }
 
 func MatchingButtons(state ControlState, prefix string, caseSensitive, wholeWord, regular bool) layout.Block {
@@ -111,5 +113,6 @@ func renderSearchToggle(label string, o ButtonOptions) string {
 		}
 	}
 	face := lipgloss.NewStyle().Bold(o.Selected).Underline(label == "ab").Render(label)
-	return theme.Render(marker, theme.Focus, theme.Background, o.Dim) + theme.Render(face, foreground, theme.Background, o.Dim)
+	surface := cmp.Or(o.Surface, theme.Background)
+	return theme.Render(marker, theme.Focus, surface, o.Dim) + theme.Render(face, foreground, surface, o.Dim)
 }

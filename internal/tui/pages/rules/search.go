@@ -51,7 +51,7 @@ func (m *Model) List(idle bool) *List {
 		}
 		for _, rule := range source {
 			list.NumberWidth = max(list.NumberWidth, len(strconv.Itoa(rule.Index+1)))
-			if search.query != "" && matchesRule(rule, match) {
+			if search.query != "" && components.MatchRuleFields(match, rule.Type, rule.Payload, rule.Proxy, rule.Index) {
 				list.Rows = append(list.Rows, rule)
 			}
 		}
@@ -78,10 +78,4 @@ func (list *List) Position(identity string) (int, bool) {
 		return 0, false
 	}
 	return position, true
-}
-
-// Each field is matched independently. A pattern cannot span field boundaries.
-func matchesRule(rule controller.Rule, match func(string) bool) bool {
-	return match(rule.Type) || match(rule.Payload) || match(rule.Proxy) ||
-		match("#"+strconv.Itoa(rule.Index+1)) || match("index:"+strconv.Itoa(rule.Index))
 }
