@@ -67,15 +67,22 @@ func TestCustomRulesSaveLoadsOrderedRulesOnceWithoutRestart(t *testing.T) {
 	}
 	draft.Edits.Rules.Prepend = []string{"DOMAIN,z.invalid,ROUTE", "DOMAIN,a.invalid,DIRECT", "DOMAIN,z.invalid,ROUTE"}
 	saved, err := a.SaveProfileCustomization(t.Context(), draft)
-	if err != nil || saved.Pending || !saved.Validated || !saved.Applied || saved.Token == draft.Token || *reloads != 1 || len(svc.actions) > 0 {
+	if err != nil || !saved.Reloaded || saved.Pending || !saved.Validated || !saved.Applied || saved.Token == draft.Token || *reloads != 1 || len(svc.actions) > 0 {
 		t.Fatal("saving selected rules did not hot load", err)
 	}
 	expected := []any{"DOMAIN,z.invalid,ROUTE", "DOMAIN,a.invalid,DIRECT", "DOMAIN,z.invalid,ROUTE", "MATCH,ROUTE"}
 	if got := generatedDocument(t, a)["rules"]; !reflect.DeepEqual(got, expected) {
 		t.Fatal("saved rule order lost", got)
 	}
-	if _, err := a.SaveProfileCustomization(t.Context(), saved); err != nil || *reloads != 1 {
-		t.Fatal("repeated save reloaded", err)
+	if unchanged, err := a.SaveProfileCustomization(t.Context(), saved); err != nil || unchanged.Reloaded || *reloads != 1 {
+		t.Fatal("repeated save reloaded or reported a reload", err)
+	}
+	// Store a new edit that targets an absent source rule. It changes the
+	// saved recipe without changing the effective YAML used by Mihomo.
+	saved.Edits.Rules.Remove = []string{"DOMAIN,absent.invalid,DIRECT"}
+	recorded, err := a.SaveProfileCustomization(t.Context(), saved)
+	if err != nil || recorded.Reloaded || *reloads != 1 || !reflect.DeepEqual(recorded.Edits.Rules.Remove, saved.Edits.Rules.Remove) {
+		t.Fatal("saving an unchanged effective config should persist edits without reporting a reload", err)
 	}
 }
 

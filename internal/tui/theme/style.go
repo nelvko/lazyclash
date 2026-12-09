@@ -58,6 +58,10 @@ const (
 	ModalButtonSecondaryBackground      = "#4e5b67"
 	ModalButtonSecondaryHoverBackground = "#54616d"
 
+	ModalButtonAccentBackground      = "#3c536a"
+	ModalButtonAccentHoverBackground = "#455e77"
+	ModalButtonAccentForeground      = "#cee2fa"
+
 	ProxyNodeSelectedBackground = "#3d546b"
 	ProxyCurrentMember          = "#c0c7d2"
 	ProxyNodeEmphasizedBlue     = "#b8cfec"

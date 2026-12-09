@@ -28,19 +28,23 @@ type profileEditState struct {
 	Global profile.Override `json:"global,omitzero"`
 }
 
-func (a *App) saveProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record) error {
+func (a *App) saveProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record, source *profileSourceEdit) error {
 	m, target, err := a.buildTarget()
 	if err != nil {
 		return err
 	}
-	return a.commitProfileEdit(ctx, lib, old, id, previous, m, target)
+	return a.commitCustomization(ctx, lib, old, id, profileEditState{Record: previous}, m, target, source)
 }
 
 func (a *App) commitProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record, m manifest, target string) error {
-	return a.commitCustomization(ctx, lib, old, id, profileEditState{Record: previous}, m, target)
+	return a.commitCustomization(ctx, lib, old, id, profileEditState{Record: previous}, m, target, nil)
 }
 
-func (a *App) commitCustomization(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string) error {
+func (a *App) commitCustomization(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, source *profileSourceEdit) error {
+	return a.commitCustomizationWithReload(ctx, lib, old, scope, previous, m, target, source, controller.Client.Reload)
+}
+
+func (a *App) commitCustomizationWithReload(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, source *profileSourceEdit, reload controller.ConfigUpdate) error {
 	id := scope
 	selected := target != "" && (scope == "" || m.Applied == id)
 	var built profileBuild
@@ -85,13 +89,23 @@ func (a *App) commitCustomization(ctx context.Context, lib profile.Library, old 
 		next.EditNotices = built.notices
 		lib.Profiles[scope] = next
 	}
-	if !selected || (m.Build != nil && m.Build.fingerprint() == built.recipe.fingerprint()) {
-		return a.library().Save(lib, old)
-	}
-	if m.Build == nil {
+	activeChange := selected && (m.Build == nil || m.Build.fingerprint() != built.recipe.fingerprint())
+	if activeChange && m.Build == nil {
 		return missingPinnedRecipe()
 	}
-	return a.publishProfileEdit(ctx, lib, old, scope, previous, m, target, built, candidate)
+	commit := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if activeChange {
+			return a.publishProfileEdit(ctx, lib, old, scope, previous, m, target, built, candidate, reload)
+		}
+		return a.library().Save(lib, old)
+	}
+	if source != nil {
+		return a.commitProfileSourceEdit(source, commit)
+	}
+	return commit()
 }
 
 func (a *App) checkGlobalOverride(ctx context.Context, lib profile.Library, previous profile.Override, m manifest) error {
@@ -128,7 +142,7 @@ func missingPinnedRecipe() error {
 	return diagnostic.New("diagnostic.profile.pinnedRecipeMissing", "could not identify the applied profile recipe")
 }
 
-func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, built profileBuild, candidate *geoCandidate) error {
+func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old []byte, scope string, previous profileEditState, m manifest, target string, built profileBuild, candidate *geoCandidate, reload controller.ConfigUpdate) error {
 	journal := profileEditJournal{
 		Installation: m.ID, Applied: m.Applied, Scope: scope,
 		OldBuild: m.Build.fingerprint(), NewBuild: built.recipe.fingerprint(), Previous: previous, NewState: editState(lib, scope).fingerprint(),
@@ -149,7 +163,7 @@ func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old [
 		return errors.Join(err, a.recoverProfileEdit())
 	}
 	m.Build, m.EditNotices = &built.recipe, built.notices
-	if err = a.publishProfileRefreshCandidate(ctx, target, m, built.config, candidate, controller.Client.Reload); err != nil {
+	if err = a.publishProfileRefreshCandidate(ctx, target, m, built.config, candidate, reload); err != nil {
 		// Generation recovery must finish first while its journal exists.
 		if _, journalErr := os.Lstat(filepath.Join(a.Home, "apply-pending.json")); !errors.Is(journalErr, os.ErrNotExist) {
 			return err
@@ -160,12 +174,10 @@ func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old [
 }
 
 func editState(lib profile.Library, scope string) profileEditState {
-	switch scope {
-	case "":
+	if scope == "" {
 		return profileEditState{Global: lib.Global}
-	default:
-		return profileEditState{Record: lib.Profiles[scope]}
 	}
+	return profileEditState{Record: lib.Profiles[scope]}
 }
 
 func (s profileEditState) fingerprint() string {
@@ -174,10 +186,9 @@ func (s profileEditState) fingerprint() string {
 }
 
 func (s profileEditState) restore(lib *profile.Library, scope string) {
-	switch scope {
-	case "":
+	if scope == "" {
 		lib.Global = s.Global
-	default:
+	} else {
 		lib.Profiles[scope] = s.Record
 	}
 }

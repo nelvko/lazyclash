@@ -13,12 +13,11 @@ import (
 func TestConfigEditsRoundTripsOnlyTheFlatSchema(t *testing.T) {
 	const text = "DOMAIN,example.invalid,DIRECT"
 	const spaced = "DOMAIN, example.invalid,DIRECT  "
-	replacement := "DOMAIN,replaced.example.invalid,REJECT"
+
 	edits := ConfigEdits{
 		Rules: RuleEdits{
 			Prepend: []string{"DOMAIN,front.example.invalid,DIRECT"}, Append: []string{"MATCH,DIRECT"},
-			Changes: []RuleChange{{Target: RuleKey{Text: text, Occurrence: 2}, Replacement: &replacement, Before: []string{spaced}}},
-			Remove:  []string{text, spaced},
+			Remove: []string{text, spaced},
 		},
 		Proxies: []OutboundEdit{{Name: "test-node", Action: OutboundAdd, Fields: map[string]any{"type": "direct"}}},
 		Groups:  []OutboundEdit{{Name: "test-group", Action: OutboundAdd, Fields: map[string]any{"type": "select", "proxies": []any{"test-node"}}}},
@@ -28,7 +27,7 @@ func TestConfigEditsRoundTripsOnlyTheFlatSchema(t *testing.T) {
 		t.Fatalf("must use only the flat schema: %v %q", err, raw)
 	}
 	var fields map[string]yaml.Node
-	if err := yaml.Unmarshal(raw, &fields); err != nil || len(fields) != 6 {
+	if err := yaml.Unmarshal(raw, &fields); err != nil || len(fields) != 5 {
 		t.Fatalf("missing flat operations: %v %q", err, raw)
 	}
 	remove := fields["remove"]
@@ -60,7 +59,10 @@ func TestConfigEditsRejectsFormerSchemasAndInvalidRemovals(t *testing.T) {
 		{"mixed wrapper", fmt.Sprintf("prepend: [%q]\nrules: {append: [%q]}", private, private)},
 		{"old occurrence removal", "remove: [" + target + "]"},
 		{"old inline removal", "changes: [{target: " + target + ", remove: true}]"},
-		{"duplicate relative target", "changes: [{target: " + target + "}, {target: " + target + "}]"},
+		{"removed changes", "changes: [{target: " + target + "}]"},
+		{"removed outbound update", "proxies: [{name: private-value, action: update, fields: {type: direct}}]"},
+		{"removed group list patch", "groups: [{name: private-value, action: add, fields: {type: select}, members: {add: [DIRECT]}}]"},
+		{"removed dormant patch", "groups: [{name: private-value, action: remove, fields: {proxies: [DIRECT]}}]"},
 		{"duplicate field", fmt.Sprintf("remove: [%q]\nremove: []", private)},
 		{"duplicate text", fmt.Sprintf("remove: [%q, %q]", private, private)},
 		{"empty text", "remove: ['   ']"},

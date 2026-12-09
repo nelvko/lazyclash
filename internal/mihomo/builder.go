@@ -57,6 +57,9 @@ func build(opts BuildOptions, report *ConfigEditView) ([]byte, error) {
 	if err := applyConfigEdits(cfg, opts.Edits, report); err != nil {
 		return nil, err
 	}
+	if report != nil {
+		collectOutboundReferences(cfg, report)
+	}
 	// Validate the supplied mode before materializing the instance setting.
 	if _, err := configMode(cfg); err != nil {
 		return nil, err

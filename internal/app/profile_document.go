@@ -59,7 +59,7 @@ func (a *App) editableOriginal(path string) error {
 		name := strings.ToLower(filepath.Base(item))
 		switch name {
 		case "configuration", "installation", "builtin-service", ".lock", "preferences.json", "runtime-state.json", "stop-intent.json",
-			"apply-pending.json", "core-pending.json", "install-pending.json", profileEditJournalName:
+			"apply-pending.json", "core-pending.json", "install-pending.json", profileEditJournalName, profileSourceEditJournalName:
 			managed, err := os.Stat(filepath.Join(a.Home, name))
 			if errors.Is(err, os.ErrNotExist) {
 				continue
@@ -123,6 +123,16 @@ func documentConflict() error {
 }
 
 func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edited []byte) error {
+	return a.saveProfileDocument(ctx, doc, edited, false)
+}
+
+// WriteProfileDocument saves a draft held in memory. For a local subscription,
+// the source still contains the bytes that were read when the editor opened.
+func (a *App) WriteProfileDocument(ctx context.Context, doc ProfileDocument, edited []byte) error {
+	return a.saveProfileDocument(ctx, doc, edited, true)
+}
+
+func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edited []byte, writeSource bool) error {
 	return a.locked(ctx, func() error {
 		lib, old, err := a.library().Load()
 		if err != nil {
@@ -139,6 +149,7 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 		if bytes.Equal(edited, doc.Bytes) {
 			return nil
 		}
+		var source *profileSourceEdit
 		switch doc.Kind {
 		case ProfileConfiguration:
 			if len(edited) > profile.MaxDocumentSize {
@@ -152,8 +163,18 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 				if err != nil {
 					return err
 				}
-				if !bytes.Equal(disk, edited) {
+				expected := edited
+				if writeSource {
+					expected = doc.Bytes
+				}
+				if !bytes.Equal(disk, expected) {
 					return documentConflict()
+				}
+				if writeSource {
+					source = &profileSourceEdit{
+						ID: doc.ID, Path: entry.Address, PreviousRevision: entry.Spec.Revision,
+						Original: disk, edited: edited,
+					}
 				}
 			}
 			if err := mihomo.ValidateSource(edited); err != nil {
@@ -164,6 +185,9 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 				return err
 			}
 			entry.Spec.Revision = revision
+			if source != nil {
+				source.Revision = revision
+			}
 		case ProfileOverrides:
 			if len(edited) > profile.MaxDocumentSize {
 				return diagnostic.New("diagnostic.profile.overridesSize", "overrides exceed 8 MiB")
@@ -184,7 +208,7 @@ func (a *App) SaveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 			return invalidDocumentKind()
 		}
 		lib.Profiles[doc.ID] = entry
-		return a.saveProfileEdit(ctx, lib, old, doc.ID, previous)
+		return a.saveProfileEdit(ctx, lib, old, doc.ID, previous, source)
 	})
 }
 
@@ -199,12 +223,10 @@ func checkOverrideDocument(id string, raw []byte) error {
 }
 
 func profileOverride(lib profile.Library, id string) profile.Override {
-	switch id {
-	case "":
+	if id == "" {
 		return lib.Global
-	default:
-		return lib.Profiles[id].Spec.Override
 	}
+	return lib.Profiles[id].Spec.Override
 }
 
 func (a *App) SetProfileOverrideEnabled(ctx context.Context, id string, enabled bool) error {
@@ -235,10 +257,9 @@ func (a *App) saveOverride(ctx context.Context, lib profile.Library, old []byte,
 		return nil
 	}
 	previous := editState(lib, id)
-	switch id {
-	case "":
+	if id == "" {
 		lib.Global = override
-	default:
+	} else {
 		entry := lib.Profiles[id]
 		entry.Spec.Override = override
 		lib.Profiles[id] = entry
@@ -247,5 +268,5 @@ func (a *App) saveOverride(ctx context.Context, lib profile.Library, old []byte,
 	if err != nil {
 		return err
 	}
-	return a.commitCustomization(ctx, lib, old, id, previous, m, target)
+	return a.commitCustomization(ctx, lib, old, id, previous, m, target, nil)
 }

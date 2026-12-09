@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
@@ -28,44 +31,79 @@ type customizationFixtureBackend struct {
 	*fakeBackend
 	saved           app.ProfileCustomization
 	lastReadID      string
-	profileOverride []byte
 	saveCount       int
+	saveReloaded    bool
+	overrideWrites  int
+	failProfileRead bool
 }
 
-func (b *customizationFixtureBackend) buildCustomizationFixture(draft app.ProfileCustomization) app.ProfileCustomization {
+func buildCustomizationFixture(draft app.ProfileCustomization) app.ProfileCustomization {
 	source := strings.Replace(customizationFixture, "rules: [MATCH, DIRECT]", "rules: ['MATCH,DIRECT']", 1)
 	draft.Source = []byte(source)
-	draft.Effective, draft.View, draft.BuildError = mihomo.BuildWithReport(mihomo.BuildOptions{
-		Base: draft.Source, Overrides: b.profileOverride, Edits: draft.Edits, Controller: "127.0.0.1:9091", MixedPort: 7901, Secret: "fixture",
-	})
+	opts := mihomo.BuildOptions{
+		Base: draft.Source, Edits: draft.Edits, Controller: "127.0.0.1:9091", MixedPort: 7901, Secret: "fixture",
+	}
+	if draft.GlobalOverrideEnabled {
+		opts.GlobalOverride = draft.GlobalOverride
+	}
+	if draft.ProfileOverrideEnabled {
+		opts.Overrides = draft.ProfileOverride
+	}
+	draft.Effective, draft.View, draft.BuildError = mihomo.BuildWithReport(opts)
 	return draft
 }
 
 func (b *customizationFixtureBackend) GetProfileCustomization(_ context.Context, id string) (app.ProfileCustomization, error) {
 	b.lastReadID = id
+	if b.failProfileRead {
+		return app.ProfileCustomization{}, errors.New("profile unavailable")
+	}
 	draft := b.saved
 	draft.ProfileID, draft.ProfileName, draft.Token = id, "Office", "test-token"
 	draft.Applied = id == b.snapshot.Applied
-	return b.buildCustomizationFixture(draft), nil
+	return buildCustomizationFixture(draft), nil
 }
 
 func (b *customizationFixtureBackend) PreviewProfileCustomization(_ context.Context, draft app.ProfileCustomization) (app.ProfileCustomization, error) {
-	return b.buildCustomizationFixture(draft), nil
+	return buildCustomizationFixture(draft), nil
 }
 
 func (b *customizationFixtureBackend) SaveProfileCustomization(_ context.Context, draft app.ProfileCustomization) (app.ProfileCustomization, error) {
 	b.saveCount++
-	b.saved = b.buildCustomizationFixture(draft)
-	return b.saved, b.saved.BuildError
+	b.saved = buildCustomizationFixture(draft)
+	saved := b.saved
+	saved.Reloaded = b.saveReloaded
+	return saved, saved.BuildError
 }
 
 func (b *customizationFixtureBackend) SetProfileOverrideEnabled(_ context.Context, id string, enabled bool) error {
+	b.overrideWrites++
 	if id == "" {
 		b.saved.GlobalOverrideEnabled = enabled
 	} else {
 		b.saved.ProfileOverrideEnabled = enabled
 	}
 	return nil
+}
+
+func (b *customizationFixtureBackend) GetProfileDocument(ctx context.Context, id string, kind app.ProfileDocumentKind) (app.ProfileDocument, error) {
+	if id != "" || kind != app.ProfileOverrides {
+		return b.fakeBackend.GetProfileDocument(ctx, id, kind)
+	}
+	return app.ProfileDocument{ID: id, Kind: kind, Bytes: b.saved.GlobalOverride, OverrideEnabled: b.saved.GlobalOverrideEnabled}, ctx.Err()
+}
+
+func (b *customizationFixtureBackend) SaveProfileDocument(ctx context.Context, doc app.ProfileDocument, raw []byte) error {
+	if doc.ID != "" || doc.Kind != app.ProfileOverrides {
+		return b.fakeBackend.SaveProfileDocument(ctx, doc, raw)
+	}
+	b.overrideWrites++
+	b.saved.GlobalOverride = raw
+	b.saved.HasGlobalOverride = len(raw) != 0
+	if !b.saved.HasGlobalOverride {
+		b.saved.GlobalOverrideEnabled = false
+	}
+	return ctx.Err()
 }
 
 func customizationFixtureModel(t *testing.T) (Model, *customizationFixtureBackend) {
@@ -102,88 +140,106 @@ func clickCustomizationRow(t *testing.T, m Model, action string) (Model, tea.Cmd
 	return m, nil
 }
 
-func TestProfileCustomizationStagesRulesAndRepairsGroupReferenceBeforeSave(t *testing.T) {
-	m, b := customizationFixtureModel(t)
+func TestProfileCustomizationBlocksReferencedSourceNodeAndShowsTheGroup(t *testing.T) {
+	m, backend := customizationFixtureModel(t)
+	m = profileMenuRightClick(t, m, "profile.0")
+	m, cmd := chooseProfileMenuItem(t, m, "edit-proxies")
+	m = acceptCustomizationFixture(t, m, cmd)
+	m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
+	c := &m.profileDialogs.customization
+	if cmd != nil || m.busy || c.draft.BuildError != nil || c.dirty || c.canSave() || len(c.draft.View.Proxies) != 2 {
+		t.Fatal("blocked deletion must not start preview, change a clean draft, or alter Save")
+	}
+	if warning := m.incrementalDeleteWarning(); warning != "Cannot delete: 1 references to node first" {
+		t.Fatalf("missing reference count: %q", warning)
+	}
+	m, _ = click(m, findTarget(t, m, incrementalReferences))
+	if m.form != "runtime-config" || !slices.Equal(m.profileDialogs.runtimeConfig.lines, []string{"Proxy group choice · member 1"}) {
+		t.Fatal("the read-only view did not show the referencing group and member")
+	}
+	m, _ = click(m, findTarget(t, m, runtimeCloseID))
+	if c = &m.profileDialogs.customization; m.form != customizationForm || c.page.name != "proxies" ||
+		c.page.focus != incrementalReferences || c.dirty || backend.saveCount != 0 {
+		t.Fatal("closing references did not return to the unmodified editor")
+	}
+}
+
+func TestProfileCustomizationVisualEditorsHaveNoHistoryControl(t *testing.T) {
+	for _, page := range []string{"rules", "proxies", "groups"} {
+		t.Run(page, func(t *testing.T) {
+			m, backend := customizationFixtureModel(t)
+			backend.saved.Edits.Rules.Remove = []string{"MATCH,DIRECT"}
+			backend.saved.Edits.Proxies = []mihomo.OutboundEdit{{
+				Name: "added-node", Action: mihomo.OutboundAdd, Fields: map[string]any{"type": "direct"},
+			}}
+			backend.saved.Edits.Groups = []mihomo.OutboundEdit{{
+				Name: "added-group", Action: mihomo.OutboundAdd, Fields: map[string]any{"type": "select", "proxies": []any{"DIRECT"}},
+			}}
+			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
+			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", page))
+			findTarget(t, m, incrementalYAMLTab)
+			if strings.Contains(ansi.Strip(m.View().Content), "Review and restore changes") {
+				t.Fatal("saved edits must not add a history button")
+			}
+		})
+	}
+}
+
+func TestProfileCustomizationWorkspaceCancelRetainsParentDraft(t *testing.T) {
+	m, backend := customizationFixtureModel(t)
 	m = profileMenuRightClick(t, m, "profile.0")
 	m, cmd := chooseProfileMenuItem(t, m, "customize")
 	m = acceptCustomizationFixture(t, m, cmd)
-	if b.lastReadID != "p-stable-profile-id" || m.profileDialogs.customization.draft.BuildError != nil {
-		t.Fatalf("did not load the selected recipe: %s", m.customizationDiagnostics())
+	parent := m.profileDialogs.customization.draft.Edits
+	const retained = "DOMAIN,retained.example,DIRECT"
+	parent.Rules.Prepend = []string{retained}
+	m = acceptCustomizationFixture(t, m, m.updateCustomizationEdits(parent))
+	act := func(id string) tea.Cmd {
+		var command tea.Cmd
+		m, command = click(m, findTarget(t, m, id))
+		return command
 	}
-	m, _ = clickCustomizationRow(t, m, "rules")
-	m, _ = update(m, key("a"))
-	m, _ = clickCustomizationRow(t, m, "prepend")
-	m, _ = update(m, tea.PasteMsg{Content: "DOMAIN,a.example,DIRECT\nDOMAIN,b.example,DIRECT"})
-	m, cmd = update(m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
-	m = acceptCustomizationFixture(t, m, cmd)
-	if b.saveCount != 0 || len(m.profileDialogs.customization.rules()) != 3 {
-		t.Fatal("the rule batch persisted before Save or did not preview")
-	}
-	m, cmd = click(m, findTarget(t, m, incrementalRuleActionID("relocate", 0)))
-	m = acceptCustomizationFixture(t, m, cmd)
-	if got := m.profileDialogs.customization.rules()[0].Text; got != "DOMAIN,b.example,DIRECT" {
-		t.Fatalf("move did not change effective rule order: %s", got)
-	}
-	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = clickCustomizationRow(t, m, "proxies")
-	m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
-	m = acceptCustomizationFixture(t, m, cmd)
-	if m.profileDialogs.customization.draft.BuildError == nil ||
-		hasAction(m.targets, customSave) {
-		t.Fatal("removing a still-referenced node should produce a draft error")
+	act(customBack)
+	if c := m.profileDialogs.customization; c.page.name != "hub" || !c.dirty {
+		t.Fatal("closing an untouched editor should keep the earlier workspace draft without a prompt")
 	}
-	m, _ = update(m, special(tea.KeyEscape))
+	m, _ = clickCustomizationRow(t, m, "proxies")
+	m.profileDialogs.customization.incremental.links.SetValue("socks5://127.0.0.1:1082#discard")
+	m.layout()
+	cmd = act(incrementalPrepend)
+	m = acceptCustomizationFixture(t, m, cmd)
+	act(customBack)
+	if m.profileDialogs.customization.page.name != "confirm" {
+		t.Fatal("modified workspace editor should ask before discarding")
+	}
+	act(customSave)
+	if c := m.profileDialogs.customization; c.page.name != "hub" || !c.dirty || !slices.Equal(c.draft.Edits.Rules.Prepend, []string{retained}) || len(c.draft.Edits.Proxies) != 0 {
+		t.Fatal("discard should restore the earlier workspace draft only")
+	}
 	m, _ = clickCustomizationRow(t, m, "groups")
-	m, _ = click(m, findTarget(t, m, incrementalOutboundActionID("manage", 0)))
-	m, _ = clickCustomizationRow(t, m, "members")
-	m, _ = clickCustomizationRow(t, m, "member-row")
-	m, cmd = clickCustomizationRow(t, m, "remove")
+	m.profileDialogs.customization.incremental.name.SetValue("new group")
+	m.profileDialogs.customization.incremental.picked = []string{"first"}
+	m.layout()
+	cmd = act(incrementalAppend)
 	m = acceptCustomizationFixture(t, m, cmd)
-	if m.profileDialogs.customization.draft.BuildError != nil {
-		t.Fatalf("group edit did not repair the draft: %v", m.profileDialogs.customization.draft.BuildError)
-	}
-	m, cmd = click(m, findTarget(t, m, customSave))
+	cmd = act(customSave)
 	m = acceptCustomizationFixture(t, m, cmd)
-	if b.saveCount != 1 || m.profileDialogs.customization.dirty ||
-		len(b.saved.Edits.Proxies) != 1 || len(b.saved.Edits.Groups) != 1 || len(b.saved.Edits.Rules.Prepend) != 1 || len(b.saved.Edits.Rules.Append) != 1 {
-		t.Fatalf("Save did not commit all three editing categories: %+v", b.saved.Edits)
+	got := backend.saved.Edits
+	if backend.saveCount != 1 || m.form != "" || !slices.Equal(got.Rules.Prepend, []string{retained}) || len(got.Groups) != 1 {
+		t.Fatalf("editor Save should commit the full workspace draft and close it: %+v", got)
 	}
-}
-
-func TestProfileCustomizationRuleEditorOmitsHistory(t *testing.T) {
-	m, backend := customizationFixtureModel(t)
-	backend.saved.Edits.Rules.Remove = []string{"MATCH,DIRECT"}
-	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
-	findTarget(t, m, incrementalMode)
-	findTarget(t, m, incrementalRuleActionID("restore", 0))
-	if hasAction(m.targets, customMore) || slices.Contains(m.incrementalFocusOrder(), customMore) {
-		t.Fatal("restorable rules must not add a history button or focus stop")
-	}
-}
-
-func TestProfileCustomizationRuleEditorOpensFromProfileMenu(t *testing.T) {
-	m, backend := customizationFixtureModel(t)
-	m = profileMenuRightClick(t, m, "profile.0")
-	m, cmd := chooseProfileMenuItem(t, m, "edit-rules")
-	m = acceptCustomizationFixture(t, m, cmd)
-	c := &m.profileDialogs.customization
-	if c.page.name != "rules" || !c.direct || backend.lastReadID != "p-stable-profile-id" {
-		t.Fatalf("the profile menu did not open its rule editor: %q direct=%v", c.page.name, c.direct)
-	}
-	findTarget(t, m, incrementalRuleType)
-	m, _ = click(m, findTarget(t, m, incrementalMode))
-	findTarget(t, m, incrementalYAMLText)
 }
 
 func TestProfileCustomizationDirectSaveReportsWhenChangesApply(t *testing.T) {
 	for _, tc := range []struct {
-		name, state, message string
-		applied, active      bool
+		name, state, message      string
+		applied, active, reloaded bool
 	}{
-		{"running", "active", "Saved and applied to the running configuration", true, true},
-		{"stopped", "inactive", "Saved. Changes take effect when Mihomo starts.", true, false},
-		{"unused", "active", "Saved. Select this subscription to use its changes.", false, true},
+		{"confirmed reload", "active", "Saved and applied", true, true, true},
+		{"running unchanged", "active", "Saved", true, true, false},
+		{"stopped", "inactive", "Saved", true, false, false},
+		{"unused", "active", "Saved", false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
@@ -191,6 +247,7 @@ func TestProfileCustomizationDirectSaveReportsWhenChangesApply(t *testing.T) {
 				backend.snapshot.Applied = "default"
 			}
 			backend.snapshot.Service.Active, backend.snapshot.Service.State = tc.active, tc.state
+			backend.saveReloaded = tc.reloaded
 			m.adoptSnapshot(backend.snapshot)
 			cmd := m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules")
 			m = acceptCustomizationFixture(t, m, cmd)
@@ -199,6 +256,7 @@ func TestProfileCustomizationDirectSaveReportsWhenChangesApply(t *testing.T) {
 			}
 
 			m.profileDialogs.customization.incremental.rule.SetValue("save.example")
+			m.layout()
 			m, cmd = click(m, findTarget(t, m, incrementalPrepend))
 			m = acceptCustomizationFixture(t, m, cmd)
 			if backend.saveCount != 0 {
@@ -209,7 +267,7 @@ func TestProfileCustomizationDirectSaveReportsWhenChangesApply(t *testing.T) {
 				m, _ = update(m, size)
 				back, save := findTarget(t, m, customBack), findTarget(t, m, customSave)
 				buttons := m.incrementalFooterButtons()
-				if len(buttons) != 2 || buttons[1].Label != "Save" || back.Y != save.Y || back.X >= save.X {
+				if len(buttons) != 2 || buttons[0].Label != "Cancel" || buttons[1].Label != "Save" || back.Y != save.Y || back.X >= save.X {
 					t.Fatalf("width %d: unexpected action order: %v, %v", size.Width, back, save)
 				}
 				m.focusIncremental(customBack)
@@ -219,10 +277,18 @@ func TestProfileCustomizationDirectSaveReportsWhenChangesApply(t *testing.T) {
 				}
 			}
 			m, cmd = update(m, special(tea.KeyEnter))
+			m, _ = update(m, special(tea.KeyEscape))
+			if !m.busy || m.opCtx.Err() != nil || m.form != customizationForm || backend.saveCount != 0 ||
+				len(m.notification.items) != 0 || slices.ContainsFunc(m.incrementalFooterButtons(), func(b components.FooterButton) bool { return !b.Options.Disabled }) {
+				t.Fatal("editor allowed input, dismissal or a notice before save acknowledgment")
+			}
 			m = acceptCustomizationFixture(t, m, cmd)
-			c := &m.profileDialogs.customization
-			if c.dirty || c.page.focus != customBack || m.message != tc.message {
-				t.Fatalf("save left dirty=%v, focus=%q, status=%q", c.dirty, c.page.focus, m.message)
+			if m.form != "" || m.message != tc.message || len(m.notification.items) != 1 {
+				t.Fatalf("save did not close with one notice: form=%q message=%q notices=%+v", m.form, m.message, m.notification.items)
+			}
+			notice := m.notification.items[0]
+			if notice.Silent || notice.Page != "profiles" || notice.Context != "" || notice.Message != tc.message {
+				t.Fatalf("unexpected subscription notice: %+v", notice)
 			}
 			rules := backend.saved.Edits.Rules.Prepend
 			if backend.saveCount != 1 || len(rules) != 1 || rules[0] != "DOMAIN,save.example,DIRECT" {
@@ -246,9 +312,10 @@ func TestProfileCustomizationVisualPreviewShowsMostRecentRuleAfterAdvanced(t *te
 			cmd := m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules")
 			m = acceptCustomizationFixture(t, m, cmd)
 			m.profileDialogs.customization.incremental.rule.SetValue("preview-new.example")
+			m.layout()
 			m, cmd = click(m, findTarget(t, m, tc.placement))
 			m = acceptCustomizationFixture(t, m, cmd)
-			m, _ = click(m, findTarget(t, m, incrementalMode))
+			m, _ = click(m, otherIncrementalModeTab(t, m))
 			findTarget(t, m, incrementalYAMLText)
 			c := &m.profileDialogs.customization
 			if !strings.Contains(c.incremental.yaml.Value(), "DOMAIN,preview-new.example,DIRECT") {
@@ -257,14 +324,18 @@ func TestProfileCustomizationVisualPreviewShowsMostRecentRuleAfterAdvanced(t *te
 			if hasAction(m.targets, customizationAction(c.page.selected)) || hasAction(m.targets, incrementalFilter) {
 				t.Fatal("the advanced editor should not contain a second list or filter")
 			}
-			m, _ = click(m, findTarget(t, m, incrementalMode))
+			m, _ = click(m, otherIncrementalModeTab(t, m))
 			selected := m.profileDialogs.customization.page.selected
 			findTarget(t, m, customizationAction(selected))
 			if got := m.profileDialogs.customization.rules()[selected].Text; got != "DOMAIN,preview-new.example,DIRECT" {
 				t.Fatalf("returning to Visual should reveal the most recent edit, got %q", got)
 			}
-			m, _ = click(m, findTarget(t, m, incrementalMode))
+			m, _ = click(m, otherIncrementalModeTab(t, m))
 			m, _ = click(m, findTarget(t, m, customBack))
+			if m.profileDialogs.customization.page.name != "confirm" {
+				t.Fatal("Cancel in dirty Advanced should ask before discarding")
+			}
+			m, _ = click(m, findTarget(t, m, customSave))
 			if backend.saveCount != 0 || m.form != "" {
 				t.Fatal("canceling from Advanced did not discard changes and close the editor")
 			}
@@ -278,16 +349,16 @@ func TestProfileCustomizationAdvancedYAMLFillsTheBodyWithoutACaption(t *testing.
 		width, height  int
 	}{
 		{"rules", "prepend", 128, 36}, {"rules", "prepend", 80, 24},
-		{"proxies", "proxies", 128, 36}, {"groups", "groups", 128, 36},
+		{"proxies", "prepend", 128, 36}, {"groups", "prepend", 128, 36},
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
 			m.locale = i18n.New(i18n.Chinese)
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
 			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", tc.page))
-			m, _ = click(m, findTarget(t, m, incrementalMode))
+			m, _ = click(m, otherIncrementalModeTab(t, m))
 			area := findTarget(t, m, incrementalYAMLText)
-			mode := findTarget(t, m, incrementalMode)
+			mode := findTarget(t, m, incrementalYAMLTab)
 			back := findTarget(t, m, customBack)
 			screen := ansi.Strip(m.View().Content)
 			line := layout.Slice(strings.Split(screen, "\n")[area.Y], area.X, area.X+area.W)
@@ -295,7 +366,7 @@ func TestProfileCustomizationAdvancedYAMLFillsTheBodyWithoutACaption(t *testing.
 				!strings.HasPrefix(strings.TrimSpace(line), "1 "+tc.firstKey+":") || strings.Contains(screen, "增量配置 / YAML") {
 				t.Fatalf("expected full-width numbered YAML starting on the first row with no caption: %q, YAML %+v, mode %+v", line, area, mode)
 			}
-			if ids := m.incrementalFocusOrder(); !slices.Equal(ids, []string{incrementalMode, incrementalYAMLText, customBack}) ||
+			if ids := m.incrementalFocusOrder(); !slices.Equal(ids, []string{incrementalFormTab, incrementalYAMLTab, incrementalYAMLText, customBack}) ||
 				hasAction(m.targets, "customization.editor.import") || hasAction(m.targets, incrementalFilter) || hasAction(m.targets, customList) {
 				t.Fatalf("advanced mode left a hidden import button, list or filter in its navigation: %v", ids)
 			}
@@ -315,11 +386,15 @@ func TestProfileCustomizationAdvancedYAMLFillsTheBodyWithoutACaption(t *testing.
 
 func TestProfileCustomizationEditsAndSavesUnderlyingYAML(t *testing.T) {
 	m, backend := customizationFixtureModel(t)
-	cmd := m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules")
+	initialProxies := []mihomo.OutboundEdit{{Name: "FlatNode", Action: mihomo.OutboundAdd, Fields: map[string]any{"type": "direct"}}}
+	initialGroups := []mihomo.OutboundEdit{{Name: "FlatGroup", Action: mihomo.OutboundAdd, Fields: map[string]any{"type": "select", "proxies": []any{"FlatNode"}}}}
+	backend.saved.Edits.Proxies, backend.saved.Edits.Groups = initialProxies, initialGroups
+	m = profileMenuRightClick(t, m, "profile.0")
+	m, cmd := chooseProfileMenuItem(t, m, "edit-rules")
 	m = acceptCustomizationFixture(t, m, cmd)
 	openYAML := func() {
 		t.Helper()
-		m, _ = click(m, findTarget(t, m, incrementalMode))
+		m, _ = click(m, otherIncrementalModeTab(t, m))
 		findTarget(t, m, incrementalYAMLText)
 	}
 	replaceYAML := func(value string) {
@@ -331,40 +406,45 @@ func TestProfileCustomizationEditsAndSavesUnderlyingYAML(t *testing.T) {
 		}
 	}
 	openYAML()
-	if got := m.profileDialogs.customization.incremental.yaml.Value(); got != "prepend: []\nappend: []\n" {
-		t.Fatalf("empty advanced rule editor should start with the flat template: %q", got)
+	if got := m.profileDialogs.customization.incremental.yaml.Value(); got != "prepend: []\nappend: []\nremove: []\n" {
+		t.Fatalf("empty scoped rule editor should start with the three operations, not other categories: %q", got)
 	}
-	const unsupported = "rules:\n  prepend:\n    - DOMAIN,unsupported.example,DIRECT\n"
-	replaceYAML(unsupported)
-	m, _ = click(m, findTarget(t, m, customSave))
-	c := &m.profileDialogs.customization
-	if m.busy || backend.saveCount != 0 || m.failure == "" || c.page.focus != incrementalYAMLText || c.incremental.yaml.Value() != unsupported {
-		t.Fatal("invalid YAML was saved, lost, or failed to report an error")
+	for _, unsupported := range []string{"rules: {}\n", "changes: []\n", "proxies: []\n", "groups: []\n"} {
+		replaceYAML(unsupported)
+		m, _ = click(m, findTarget(t, m, customSave))
+		c := &m.profileDialogs.customization
+		if m.busy || backend.saveCount != 0 || m.failure == "" || c.page.focus != incrementalYAMLText || c.incremental.yaml.Value() != unsupported {
+			t.Fatalf("invalid YAML %q was saved, lost, or failed to report an error", unsupported)
+		}
 	}
 
-	replaceYAML("prepend:\n    - DOMAIN,updated.example,DIRECT\n")
-	m, cmd = click(m, findTarget(t, m, incrementalMode))
+	replaceYAML("prepend: ['DOMAIN,updated.example,FlatGroup']\n")
+	m, cmd = click(m, otherIncrementalModeTab(t, m))
 	m = acceptCustomizationFixture(t, m, cmd)
-	c = &m.profileDialogs.customization
-	if c.incremental.mode != incrementalFormMode || c.rules()[0].Text != "DOMAIN,updated.example,DIRECT" || backend.saveCount != 0 {
+	c := &m.profileDialogs.customization
+	if c.incremental.mode != incrementalFormMode || c.rules()[0].Text != "DOMAIN,updated.example,FlatGroup" || backend.saveCount != 0 {
 		t.Fatal("switching back did not update the visual draft without saving")
 	}
-
 	openYAML()
-	if got := m.profileDialogs.customization.incremental.yaml.Value(); !strings.HasPrefix(got, "prepend:\n") || strings.Contains(got, "rules:") {
-		t.Fatalf("reopening a draft should show canonical flat YAML: %q", got)
+	if got := m.profileDialogs.customization.incremental.yaml.Value(); !strings.HasPrefix(got, "prepend:\n") || strings.Contains(got, "proxies:") || strings.Contains(got, "groups:") {
+		t.Fatalf("reopening the draft should show only canonical rule YAML: %q", got)
 	}
-	replaceYAML("prepend: ['DOMAIN,updated.example,FlatGroup']\n" +
-		"proxies: [{name: FlatNode, action: add, fields: {type: direct}}]\n" +
-		"groups: [{name: FlatGroup, action: add, fields: {type: select, proxies: [FlatNode]}}]\n")
 	m, cmd = click(m, findTarget(t, m, customSave))
 	m = acceptCustomizationFixture(t, m, cmd)
 	saved := backend.saved.Edits
-	rules := saved.Rules.Prepend
-	if backend.saveCount != 1 || len(rules) != 1 || rules[0] != "DOMAIN,updated.example,FlatGroup" ||
-		len(saved.Proxies) != 1 || saved.Proxies[0].Name != "FlatNode" || len(saved.Groups) != 1 || saved.Groups[0].Name != "FlatGroup" ||
-		m.profileDialogs.customization.hasUnstagedYAML() || hasAction(m.targets, customSave) {
-		t.Fatalf("Save did not persist the unified YAML or clear its dirty state: %+v", saved)
+	if backend.saveCount != 1 || !slices.Equal(saved.Rules.Prepend, []string{"DOMAIN,updated.example,FlatGroup"}) ||
+		!reflect.DeepEqual(initialProxies, saved.Proxies) || !reflect.DeepEqual(initialGroups, saved.Groups) || m.form != "" {
+		t.Fatalf("Save affected another category or failed to persist the scoped rule YAML: %+v", saved)
+	}
+
+	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+	openYAML()
+	replaceYAML("prepend: []\nappend: []\nremove: []\n")
+	m, cmd = click(m, findTarget(t, m, customSave))
+	m = acceptCustomizationFixture(t, m, cmd)
+	saved = backend.saved.Edits
+	if backend.saveCount != 2 || saved.Rules.Count() != 0 || !reflect.DeepEqual(initialProxies, saved.Proxies) || !reflect.DeepEqual(initialGroups, saved.Groups) {
+		t.Fatalf("Clearing rules affected another category: %+v", saved)
 	}
 }
 
@@ -381,7 +461,7 @@ func TestProfileCustomizationYAMLClickAndDrag(t *testing.T) {
 			m, _ = update(m, tea.WindowSizeMsg{Width: size.width, Height: size.height})
 			cmd := m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules")
 			m = acceptCustomizationFixture(t, m, cmd)
-			m, _ = click(m, findTarget(t, m, incrementalMode))
+			m, _ = click(m, otherIncrementalModeTab(t, m))
 
 			value := strings.Repeat("# note\n", 100) + "prepend:\n        # wrapped item\n        - DOMAIN," + strings.Repeat("a", 70) + "亚太.example,DIRECT\n"
 			m, _ = update(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
@@ -400,8 +480,9 @@ func TestProfileCustomizationYAMLClickAndDrag(t *testing.T) {
 				return 0, 0
 			}
 
-			// A narrow terminal wraps the rule. Check the mapping's line
-			// number before scrolling back to the wrapped text.
+			// The complete search toolbar leaves fewer YAML rows visible on a
+			// narrow terminal. Scroll to the mapping header before checking its
+			// line number, then return to the wrapped rule for the pointer test.
 			area := findTarget(t, m, incrementalYAMLText)
 			wheel := tea.MouseWheelMsg{X: area.X + 4, Y: area.Y, Button: tea.MouseWheelUp}
 			if size.width < 100 {
@@ -452,7 +533,7 @@ func TestProfileCustomizationYAMLWheelScrollsWithoutMovingCaretOrSelection(t *te
 		}
 		m, _ = update(m, tea.WindowSizeMsg{Width: width, Height: height})
 		m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
-		m, _ = click(m, findTarget(t, m, incrementalMode))
+		m, _ = click(m, otherIncrementalModeTab(t, m))
 		editor := &m.profileDialogs.customization.incremental.yaml
 		source := "prepend:\n    # rule list\n" + strings.Repeat("    - DOMAIN,test.example,DIRECT\n", 64)
 		editor.SetValue(source)
@@ -539,6 +620,7 @@ func TestProfileCustomizationDropdownCommitsOnlyOnSelection(t *testing.T) {
 	}{
 		{"rules", incrementalRuleType, "DOMAIN", "DOMAIN-SUFFIX", 0},
 		{"rules", incrementalPolicy, "DIRECT", "PASS", 2},
+		{"groups", incrementalGroupType, "select", "url-test", 0},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			m, _ := customizationFixtureModel(t)
@@ -598,74 +680,27 @@ func TestProfileCustomizationDropdownCommitsOnlyOnSelection(t *testing.T) {
 	}
 }
 
-func TestGlobalOverrideAvailableWithoutSubscription(t *testing.T) {
-	m, b := customizationFixtureModel(t)
-	b.snapshot.Profiles, b.snapshot.ProfileDetails = nil, nil
-	b.snapshot.Applied = "default"
-	m.snapshot = b.snapshot
-	raw := []byte("rules: ['MATCH,DIRECT']\n")
-	b.saved.GlobalOverrideEnabled = true
-	b.fakeBackend.getDocument = func(_ context.Context, id string, kind app.ProfileDocumentKind) (app.ProfileDocument, error) {
-		if id != "" || kind != app.ProfileOverrides {
-			t.Fatalf("global header loaded %q %q", id, kind)
-		}
-		return app.ProfileDocument{ID: id, Kind: kind, Bytes: raw, OverrideEnabled: len(raw) > 0 && b.saved.GlobalOverrideEnabled}, nil
-	}
-	b.fakeBackend.saveDocument = func(_ context.Context, doc app.ProfileDocument, edited []byte) error {
-		if doc.ID != "" || doc.Kind != app.ProfileOverrides {
-			t.Fatal("global header edited a subscription document")
-		}
-		raw = edited
-		return nil
-	}
-	m.layout()
-	if hasAction(m.targets, "profiles.customize") {
-		t.Fatal("the removed default customization action is still visible")
-	}
-	m, cmd := click(m, findTarget(t, m, profileGlobalOverrideAction))
-	m = acceptCustomizationFixture(t, m, cmd)
-	c := &m.profileDialogs.customization
-	if c.page.name != "global" || !c.draft.HasGlobalOverride || !c.draft.GlobalOverrideEnabled || b.lastReadID != "" {
-		t.Fatal("no-subscription access must read only the standalone global override")
-	}
-	m, cmd = clickCustomizationRow(t, m, "disable-override")
-	m = acceptCustomizationFixture(t, m, cmd)
-	if m.profileDialogs.customization.draft.GlobalOverrideEnabled || len(raw) == 0 {
-		t.Fatal("toggle lost the saved global document")
-	}
-	m, cmd = clickCustomizationRow(t, m, "enable-override")
-	m = acceptCustomizationFixture(t, m, cmd)
-	if !m.profileDialogs.customization.draft.GlobalOverrideEnabled {
-		t.Fatal("global document did not re-enable")
-	}
-	m, _ = clickCustomizationRow(t, m, "delete-override")
-	m, cmd = click(m, findTarget(t, m, customSave))
-	m = acceptCustomizationFixture(t, m, cmd)
-	if m.profileDialogs.customization.draft.HasGlobalOverride || len(raw) != 0 || b.saveCount != 0 {
-		t.Fatal("global delete modified a subscription draft or did not clear the global override")
-	}
-	m, _ = update(m, special(tea.KeyEscape))
-	if m.form != "" || m.focus != profileGlobalOverrideAction {
-		t.Fatal("closing the global-only page did not restore header focus")
-	}
-}
-
 func TestProfileCustomizationPreviewAndNarrowDiscard(t *testing.T) {
 	m, b := customizationFixtureModel(t)
 	m = profileMenuRightClick(t, m, "profile.0")
 	m, cmd := chooseProfileMenuItem(t, m, "customize")
 	m = acceptCustomizationFixture(t, m, cmd)
 	if b.lastReadID != "p-stable-profile-id" {
-		t.Fatalf("subscription configuration entry loaded %q", b.lastReadID)
+		t.Fatalf("subscription editor loaded %q", b.lastReadID)
 	}
-	m, cmd = clickCustomizationRow(t, m, "source")
+	m, _ = click(m, findTarget(t, m, customizationPreviewPrefix+"source"))
+	if m.form != customizationForm || !strings.Contains(ansi.Strip(m.View().Content), "proxy-groups:") {
+		t.Fatal("selecting the original YAML should update the inline preview")
+	}
+	m, cmd = click(m, findTarget(t, m, customOpenDocument))
 	m, _ = update(m, profileJobMessage(t, cmd))
 	if m.form != "runtime-config" || !strings.Contains(ansi.Strip(m.View().Content), "Original configuration") {
 		t.Fatal("selected source preview did not use the shared viewer")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
-	if m.form != customizationForm || m.profileDialogs.customization.page.name != "hub" {
-		t.Fatal("closing preview should return to the customization hub")
+	if m.form != customizationForm || m.profileDialogs.customization.page.name != "hub" ||
+		m.profileDialogs.customization.page.focus != customOpenDocument {
+		t.Fatal("closing the full viewer should return focus to its workspace button")
 	}
 
 	m.width, m.height = 24, 12
@@ -696,6 +731,272 @@ func TestProfileCustomizationPreviewAndNarrowDiscard(t *testing.T) {
 	}
 }
 
+func TestProfileCustomizationWorkspaceLayoutAndFocus(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		wide          bool
+	}{
+		{name: "split", width: 120, height: 32, wide: true},
+		{name: "stacked", width: 80, height: 24},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, b := customizationFixtureModel(t)
+			b.saved = app.ProfileCustomization{
+				GlobalOverride:    []byte("dns:\n  nameserver: [223.5.5.5]\n"),
+				ProfileOverride:   []byte("dns:\n  nameserver: [1.1.1.1]\n"),
+				HasGlobalOverride: true, GlobalOverrideEnabled: true, HasProfileOverride: true,
+				Edits: mihomo.ConfigEdits{Rules: mihomo.RuleEdits{
+					Prepend: []string{"DOMAIN,work.example,DIRECT"},
+					Append:  []string{"DOMAIN,after-match.example,DIRECT"},
+				}},
+			}
+			m = profileMenuRightClick(t, m, "profile.0")
+			m, cmd := chooseProfileMenuItem(t, m, "customize")
+			m = acceptCustomizationFixture(t, m, cmd)
+			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+			assertCanvas(t, m.View().Content, tc.width, tc.height)
+
+			global := findTarget(t, m, customizationAction(0))
+			groups := findTarget(t, m, customizationAction(4))
+			preview := findTarget(t, m, customizationPreviewPrefix+"rules")
+			if tc.wide && (preview.X < global.X+global.W || preview.Y >= groups.Y) {
+				t.Fatalf("wide preview should sit beside the navigation: global=%+v groups=%+v preview=%+v", global, groups, preview)
+			}
+			if !tc.wide && preview.Y < groups.Y+groups.H {
+				t.Fatalf("narrow preview should follow the routing entries: groups=%+v preview=%+v", groups, preview)
+			}
+			if screen := ansi.Strip(m.View().Content); !strings.Contains(screen, "work.example") || !strings.Contains(screen, "MATCH,DIRECT") {
+				t.Fatalf("subscription preview did not show effective rule order:\n%s", screen)
+			}
+
+			focus := []string{
+				customizationAction(0), customizationAction(1), customizationAction(2), customizationAction(3), customizationAction(4),
+				customizationPreviewPrefix + "rules", customizationPreviewPrefix + "source", customizationPreviewPrefix + "effective",
+				customizationPreviewPrefix + "diff", customizationPreviewPrefix + "diagnostics", customDocument, customBack,
+			}
+			assertCustomizationTabs(t, &m, focus)
+			for range 2 {
+				m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			}
+			m, _ = update(m, special(tea.KeyEnter))
+			if screen := ansi.Strip(m.View().Content); m.form != customizationForm || !strings.Contains(screen, "An earlier MATCH rule") {
+				t.Fatalf("diagnostics should open in the preview panel:\n%s", screen)
+			}
+
+			// Open the saved global document without leaving the workspace.
+			m, _ = click(m, global)
+			if screen := ansi.Strip(m.View().Content); !strings.Contains(screen, "223.5.5.5") || strings.Contains(screen, "1.1.1.1") {
+				t.Fatalf("global detail should show the global YAML only:\n%s", screen)
+			}
+			heading := m.tr("customization.workspace.edits")
+			if rail := strings.Contains(ansi.Strip(m.View().Content), heading); rail != tc.wide {
+				t.Fatalf("expected navigation beside the scope only in the split layout. Navigation visible: %v", rail)
+			}
+			if !tc.wide {
+				m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
+				assertCanvas(t, m.View().Content, 40, 16)
+			}
+			readActions := []string{customBack, customOpenDocument, customManageGlobal}
+			assertCustomizationReadingOrder(t, m, readActions)
+			assertCustomizationTabs(t, &m, append(readActions, customDocument, customBack))
+			for _, id := range []string{customOverrideToggle, customOverrideDelete, customOverrideEdit} {
+				if hasAction(m.targets, id) {
+					t.Fatalf("inherited scope exposes write action %q", id)
+				}
+				if cmd := m.customizationClick(id); cmd != nil {
+					t.Fatalf("inherited scope dispatched write action %q", id)
+				}
+			}
+			assertCustomizationTabs(t, &m, readActions[:2])
+			m, cmd = update(m, special(tea.KeyEnter))
+			m, _ = update(m, profileJobMessage(t, cmd))
+			if m.form != "runtime-config" || !strings.Contains(ansi.Strip(m.View().Content), "223.5.5.5") {
+				t.Fatal("inherited YAML could not be opened in the full viewer")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			assertCustomizationTabs(t, &m, readActions[1:])
+			m.profileDialogs.customization.dirty = true
+			m, cmd = update(m, special(tea.KeyEnter))
+			if cmd != nil || m.profileDialogs.customization.page.name != inheritedGlobalPage ||
+				!m.profileDialogs.customization.dirty || m.failure != m.tr("customization.finish_draft") {
+				t.Fatal("global management did not protect the unsaved profile draft")
+			}
+			m.profileDialogs.customization.dirty = false
+			m, cmd = update(m, special(tea.KeyEnter))
+			m = acceptCustomizationFixture(t, m, cmd)
+			if got := m.profileDialogs.customization.page.name; got != globalOverridePage || hasAction(m.targets, customizationRailAction(false, 0)) {
+				t.Fatalf("manage action did not open standalone global management: %q", got)
+			}
+			actions := []string{customBack, customOverrideToggle, customOverrideDelete, customOverrideEdit}
+			assertCustomizationReadingOrder(t, m, actions)
+			assertCustomizationTabs(t, &m, append(actions, customDocument, customBack))
+			assertCustomizationTabs(t, &m, actions[:3])
+			m, _ = update(m, special(tea.KeyEnter))
+			if m.profileDialogs.customization.page.name != "confirm" || m.profileDialogs.customization.page.focus != customBack {
+				t.Fatal("deleting an override must open a confirmation focused on Cancel")
+			}
+			m, _ = update(m, special(tea.KeyEnter))
+			if !b.saved.HasGlobalOverride || b.overrideWrites != 0 || m.profileDialogs.customization.page.name != globalOverridePage {
+				t.Fatal("the default action deleted the saved override")
+			}
+			m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+			m, cmd = update(m, special(tea.KeyEnter))
+			m = acceptCustomizationFixture(t, m, cmd)
+			m, cmd = update(m, special(tea.KeyEscape))
+			m = acceptCustomizationFixture(t, m, cmd)
+			c := &m.profileDialogs.customization
+			if b.overrideWrites != 1 || c.page.name != inheritedGlobalPage || c.page.focus != customManageGlobal || c.draft.GlobalOverrideEnabled {
+				t.Fatal("return from management did not refresh the inherited status and restore focus")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if got := m.profileDialogs.customization.page.focus; got != customizationAction(0) {
+				t.Fatalf("return from the scope focused %q, want the Global entry", got)
+			}
+
+			m, _ = update(m, special(tea.KeyTab))
+			m, _ = update(m, special(tea.KeyEnter))
+			if screen := ansi.Strip(m.View().Content); !strings.Contains(screen, "1.1.1.1") || strings.Contains(screen, "223.5.5.5") {
+				t.Fatalf("the disabled scope should retain and show its saved YAML:\n%s", screen)
+			}
+			m, _ = update(m, special(tea.KeyTab))
+			m, cmd = update(m, special(tea.KeyEnter))
+			m = acceptCustomizationFixture(t, m, cmd)
+			if !b.saved.ProfileOverrideEnabled || !strings.Contains(string(m.profileDialogs.customization.draft.Effective), "1.1.1.1") {
+				t.Fatal("enabling the saved scope did not rebuild the effective preview")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if got := m.profileDialogs.customization.page.focus; got != customizationAction(1) {
+				t.Fatalf("return from the scope focused %q, want the profile override entry", got)
+			}
+		})
+	}
+}
+
+func TestGlobalOverrideCardWorksWithoutProfiles(t *testing.T) {
+	m, original := profileClickModel(t, false, false, true, false)
+	b := &customizationFixtureBackend{fakeBackend: original.fakeBackend, failProfileRead: true}
+	b.snapshot.Applied, b.snapshot.Profiles, b.snapshot.ProfileDetails = "", nil, nil
+	m.adoptSnapshot(b.snapshot)
+	m.backend = b
+	for _, size := range [][2]int{{120, 32}, {40, 16}, {24, 16}} {
+		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		findTarget(t, m, profileGlobalOverrideAction)
+		grid := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions()))
+		if len(grid.Intro.Targets) != 1 || grid.Intro.Targets[0].ID != profileGlobalOverrideAction {
+			t.Fatalf("an empty library should offer only the global override in its configuration area: %v", grid.Intro.Targets)
+		}
+		m.focus = profileGlobalOverrideAction
+		m, _ = update(m, special(tea.KeyTab))
+		if m.focus == profileGlobalOverrideAction {
+			t.Fatal("Tab should move past global override without focusing another configuration entry")
+		}
+		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		if m.focus != profileGlobalOverrideAction {
+			t.Fatal("Shift+Tab did not return to global override")
+		}
+	}
+	m.focus = profileGlobalOverrideAction
+	m, cmd := update(m, special(tea.KeyEnter))
+	m = acceptCustomizationFixture(t, m, cmd)
+	if b.lastReadID != "" || !hasAction(m.targets, customOverrideEdit) || hasAction(m.targets, customOverrideToggle) {
+		t.Fatal("empty global scope requires a profile or exposes an enable action")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.form != "" || m.focus != profileGlobalOverrideAction {
+		t.Fatal("closing global management did not return focus to the configuration card")
+	}
+}
+
+func TestGlobalOverrideManagerDeletesTheDisplayedDocument(t *testing.T) {
+	m, b := customizationFixtureModel(t)
+	b.saved = app.ProfileCustomization{
+		GlobalOverride:        []byte("dns: {enable: false}\n"),
+		GlobalOverrideEnabled: true,
+		HasGlobalOverride:     true,
+	}
+	m, cmd := click(m, findTarget(t, m, profileGlobalOverrideAction))
+	m = acceptCustomizationFixture(t, m, cmd)
+	m, _ = click(m, findTarget(t, m, customOverrideDelete))
+	if !strings.Contains(ansi.Strip(m.View().Content), "both with and without a selected subscription") {
+		t.Fatal("delete confirmation did not identify the instance-wide effect")
+	}
+	m, cmd = click(m, findTarget(t, m, customSave))
+	m = acceptCustomizationFixture(t, m, cmd)
+	if b.overrideWrites != 1 || b.saved.HasGlobalOverride || hasAction(m.targets, customOverrideDelete) ||
+		m.profileDialogs.customization.page.focus != customOverrideEdit {
+		t.Fatal("confirmed global deletion did not update the manager")
+	}
+}
+
+func assertCustomizationTabs(t *testing.T, m *Model, ids []string) {
+	t.Helper()
+	for i, id := range ids {
+		if i != 0 {
+			*m, _ = update(*m, special(tea.KeyTab))
+		}
+		if got := m.profileDialogs.customization.page.focus; got != id {
+			t.Fatalf("Tab focus = %q, want %q", got, id)
+		}
+	}
+	for i := len(ids) - 2; i >= 0; i-- {
+		*m, _ = update(*m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+		if got := m.profileDialogs.customization.page.focus; got != ids[i] {
+			t.Fatalf("Shift+Tab focus = %q, want %q", got, ids[i])
+		}
+	}
+	for range len(ids) - 1 {
+		*m, _ = update(*m, special(tea.KeyTab))
+	}
+}
+
+func assertCustomizationReadingOrder(t *testing.T, m Model, ids []string) {
+	t.Helper()
+	var last layout.Region
+	for i, id := range ids {
+		target := findTarget(t, m, id)
+		if i != 0 && (target.Y < last.Y || target.Y == last.Y && target.X < last.X+last.W) {
+			t.Fatalf("targets are not in visual order: %+v, %+v", last, target)
+		}
+		last = target
+	}
+}
+
+func TestProfileCustomizationWorkspaceVisibleFocusAtCompactSizes(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		draft         bool
+	}{
+		{name: "wide", width: 120, height: 24},
+		{name: "narrow", width: 40, height: 16},
+		{name: "compact", width: 24, height: 16},
+		{name: "compact draft", width: 24, height: 16, draft: true},
+	} {
+		for _, lang := range []string{i18n.English, i18n.Chinese} {
+			t.Run(lang+"/"+tc.name, func(t *testing.T) {
+				m, _ := customizationFixtureModel(t)
+				m.locale = i18n.New(lang)
+				cmd := m.openProfileCustomization("p-stable-profile-id", "profile-card")
+				m = acceptCustomizationFixture(t, m, cmd)
+				if tc.draft {
+					c := &m.profileDialogs.customization
+					c.dirty, c.previewTab = true, "source"
+				}
+				m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+				ids := m.customizationFocusOrder(true)
+				for _, id := range ids {
+					if got := m.profileDialogs.customization.page.focus; got != id {
+						t.Fatalf("focus = %q, want %q", got, id)
+					}
+					findTarget(t, m, id)
+					m, _ = update(m, special(tea.KeyTab))
+				}
+			})
+		}
+	}
+}
+
 func TestCustomizationOutboundInputAndPreviewDiff(t *testing.T) {
 	for _, tc := range []struct {
 		name, value string
@@ -708,7 +1009,7 @@ func TestCustomizationOutboundInputAndPreviewDiff(t *testing.T) {
 		{"multiple documents", "{name: A}\n---\n{name: B}", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, err := parseOutboundInput(tc.value, "proxies", true)
+			rows, err := parseOutboundInput(tc.value, "proxies")
 			if tc.want == 0 && err == nil || tc.want != len(rows) {
 				t.Fatalf("invalid YAML parse result: count=%d err=%v", len(rows), err)
 			}
@@ -717,49 +1018,5 @@ func TestCustomizationOutboundInputAndPreviewDiff(t *testing.T) {
 	diff := customizationDiff([]byte("rules: [A, B, C]\nmode: rule\n"), []byte("rules: [A, D, C]\nmode: rule\n"), "unchanged")
 	if diff != "@@ rules @@\n-   - B\n+   - D\n" {
 		t.Fatalf("diff did not isolate the changed rule: %q", diff)
-	}
-}
-
-func TestProfileCustomizationVisualEditorsHaveNoHistoryControl(t *testing.T) {
-	for _, page := range []string{"rules", "proxies", "groups"} {
-		t.Run(page, func(t *testing.T) {
-			m, backend := customizationFixtureModel(t)
-			backend.saved.Edits.Rules.Remove = []string{"MATCH,DIRECT"}
-			backend.saved.Edits.Proxies = []mihomo.OutboundEdit{{
-				Name: "first", Action: mihomo.OutboundUpdate, Fields: map[string]any{"port": 1082},
-			}}
-			backend.saved.Edits.Groups = []mihomo.OutboundEdit{{
-				Name: "choice", Action: mihomo.OutboundUpdate, Members: mihomo.ListEdits{Remove: []string{"first"}},
-			}}
-			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", page))
-			findTarget(t, m, incrementalMode)
-			if hasAction(m.targets, customMore) || slices.Contains(m.incrementalFocusOrder(), customMore) {
-				t.Fatal("saved edits must not add a history button or focus stop")
-			}
-			if cmd := m.customizationClick(customMore); cmd != nil || m.profileDialogs.customization.page.name != page {
-				t.Fatal("the old editor action must not open another page")
-			}
-		})
-	}
-}
-
-func TestProfileCustomizationGroupMembersCanStillBeReset(t *testing.T) {
-	m, backend := customizationFixtureModel(t)
-	backend.saved.Edits.Groups = []mihomo.OutboundEdit{{
-		Name: "choice", Action: mihomo.OutboundUpdate, Members: mihomo.ListEdits{Remove: []string{"first"}},
-	}}
-	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "groups"))
-	m, _ = click(m, findTarget(t, m, incrementalOutboundActionID("manage", 0)))
-	m, _ = clickCustomizationRow(t, m, "members")
-	if got := m.profileDialogs.customization.groupList(); !slices.Equal(got, []string{"second"}) {
-		t.Fatalf("expected the edited members before reset, got %v", got)
-	}
-	m, _ = click(m, findTarget(t, m, customMore))
-	m, cmd := click(m, findTarget(t, m, customSave))
-	m = acceptCustomizationFixture(t, m, cmd)
-	if got := m.profileDialogs.customization.groupList(); !slices.Equal(got, []string{"first", "second"}) || backend.saveCount != 0 {
-		t.Fatalf("membership reset should restore the source members in the draft: %v", got)
 	}
 }

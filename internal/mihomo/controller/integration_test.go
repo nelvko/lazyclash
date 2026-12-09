@@ -82,8 +82,8 @@ rules: ["MATCH,PROXY"]
 		Rules: mihomo.RuleEdits{Prepend: []string{"DOMAIN,integration.invalid,REJECT"}},
 		Proxies: []mihomo.OutboundEdit{{Name: "custom-node", Action: mihomo.OutboundAdd,
 			Fields: map[string]any{"type": "socks5", "server": "127.0.0.1", "port": 2}}},
-		Groups: []mihomo.OutboundEdit{{Name: "PROXY", Action: mihomo.OutboundUpdate,
-			Members: mihomo.ListEdits{Add: []string{"custom-node"}}}},
+		Groups: []mihomo.OutboundEdit{{Name: "CUSTOM-ROUTE", Action: mihomo.OutboundAdd,
+			Fields: map[string]any{"type": "select", "proxies": []any{"custom-node", "DIRECT"}}}},
 	}
 	patched, err := mihomo.Build(opts)
 	if err != nil {

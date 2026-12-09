@@ -84,9 +84,6 @@ func (m *Model) pageHeader() pageHeader {
 		}
 		h.actions = append(h.actions, headerAction{"proxies.providers", tr("providers.title.proxies"), "≡", m.canOpenProviders(providers.Proxies)})
 	case "profiles":
-		if _, ok := m.backend.(customizationBackend); ok && m.snapshotReady {
-			h.actions = append(h.actions, headerAction{profileGlobalOverrideAction, tr("customization.global"), "⚙", !m.quitting})
-		}
 		if m.snapshot.ConfigReady {
 			h.actions = append(h.actions, headerAction{"profiles.runtime", tr("profiles.runtime_title"), profileRuntimeIcon, !m.quitting})
 		}

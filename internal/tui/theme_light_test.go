@@ -211,7 +211,7 @@ func TestIncrementalDialogSurfaceMatchesInVisualAndAdvancedModes(t *testing.T) {
 				m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
 				m, _ = update(m, tea.WindowSizeMsg{Width: size.width, Height: size.height})
 				m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
-				mode := findTarget(t, m, incrementalMode)
+				mode := findTarget(t, m, incrementalYAMLTab)
 				visual := themeViewCells(m)
 				m, _ = click(m, mode)
 				editor := findTarget(t, m, incrementalYAMLText)

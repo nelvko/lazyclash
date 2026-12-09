@@ -13,13 +13,14 @@ import (
 
 func TestIncrementalRuleSearchControlsFilterAndKeepOriginalNumbers(t *testing.T) {
 	m, backend := customizationFixtureModel(t)
-	backend.profileOverride = []byte(`rules:
+	backend.saved.ProfileOverride = []byte(`rules:
   - DOMAIN,Cased.example.invalid,DIRECT
   - DOMAIN-SUFFIX,uncased.example.invalid,REJECT
   - PROCESS-NAME,Alpha,DIRECT
   - AND,((DOMAIN,compound.example.invalid),(NETWORK,tcp)),REJECT
   - MATCH,DIRECT
 `)
+	backend.saved.HasProfileOverride, backend.saved.ProfileOverrideEnabled = true, true
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
 	check := func(want ...int) {

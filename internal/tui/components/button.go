@@ -20,6 +20,7 @@ type ButtonKind uint8
 const (
 	ButtonSecondary ButtonKind = iota
 	ButtonModalSecondary
+	ButtonModalAccent
 	ButtonPrimary
 	ButtonText
 	ButtonIcon
@@ -33,7 +34,7 @@ const (
 type ButtonOptions struct {
 	Kind                 ButtonKind
 	Surface              string
-	TextColor            string // Optional foreground for text and icon actions on colored surfaces.
+	TextColor            string // Optional foreground for modal secondary, text and icon actions.
 	InlineIconHoverColor string // Optional foreground for inline icons on hover.
 	Focused, Hovered     bool
 	Disabled, Busy       bool
@@ -77,7 +78,9 @@ func Button(label string, o ButtonOptions) string {
 	case ButtonSecondary:
 		background = theme.ButtonSecondaryBackground
 	case ButtonModalSecondary:
-		background = theme.ModalButtonSecondaryBackground
+		foreground, background = cmp.Or(o.TextColor, foreground), theme.ModalButtonSecondaryBackground
+	case ButtonModalAccent:
+		foreground, background = theme.ModalButtonAccentForeground, theme.ModalButtonAccentBackground
 	case ButtonPrimary:
 		foreground, background, bold = theme.PrimaryButtonForeground, theme.PrimaryButtonBackground, true
 	case ButtonText, ButtonIcon, ButtonFlatLabel, ButtonInlineIcon:
@@ -107,6 +110,8 @@ func Button(label string, o ButtonOptions) string {
 			background = theme.ButtonSecondaryHoverBackground
 		case o.Kind == ButtonModalSecondary:
 			background = theme.ModalButtonSecondaryHoverBackground
+		case o.Kind == ButtonModalAccent:
+			background = theme.ModalButtonAccentHoverBackground
 		case o.Kind == ButtonFlatLabel:
 			label = lipgloss.NewStyle().Bold(true).Render(label)
 		case o.Kind == ButtonIcon:

@@ -1,54 +1,106 @@
 package mihomo
 
 import (
+	"bytes"
 	"slices"
 
 	"gopkg.in/yaml.v3"
 )
 
-// Persist edits in one flat mapping; RuleEdits is only an in-memory grouping.
+// Only aggregate storage combines rules and outbounds. Each Advanced editor
+// uses a document scoped to its own category.
 type configEditsWire struct {
-	Prepend []string       `yaml:"prepend,omitempty"`
-	Append  []string       `yaml:"append,omitempty"`
-	Changes []RuleChange   `yaml:"changes,omitempty"`
-	Remove  yaml.Node      `yaml:"remove,omitempty"`
+	Rules   ruleEditsWire  `yaml:",inline"`
 	Proxies []OutboundEdit `yaml:"proxies,omitempty"`
 	Groups  []OutboundEdit `yaml:"groups,omitempty"`
 }
 
+type ruleEditsWire struct {
+	Prepend []string  `yaml:"prepend,omitempty"`
+	Append  []string  `yaml:"append,omitempty"`
+	Remove  yaml.Node `yaml:"remove,omitempty"`
+}
+
 func newConfigEditsWire(edits ConfigEdits) (configEditsWire, error) {
-	wire := configEditsWire{
-		Prepend: edits.Rules.Prepend, Append: edits.Rules.Append, Changes: edits.Rules.Changes,
-		Proxies: edits.Proxies, Groups: edits.Groups,
-	}
-	if _, err := indexRuleChanges(wire.Changes); err != nil {
+	if err := validateAggregateOutboundOperations(edits.Proxies, edits.Groups); err != nil {
 		return configEditsWire{}, err
 	}
-	if _, err := ruleTextRemovals(edits.Rules.Remove); err != nil {
-		return configEditsWire{}, err
+	rules, err := newRuleEditsWire(edits.Rules)
+	return configEditsWire{Rules: rules, Proxies: edits.Proxies, Groups: edits.Groups}, err
+}
+
+func (wire configEditsWire) configEdits() (ConfigEdits, error) {
+	if err := validateAggregateOutboundOperations(wire.Proxies, wire.Groups); err != nil {
+		return ConfigEdits{}, err
 	}
-	if len(edits.Rules.Remove) > 0 {
-		if err := wire.Remove.Encode(slices.Sorted(slices.Values(edits.Rules.Remove))); err != nil {
-			return configEditsWire{}, invalidConfigEditsEncoding()
+	rules, err := wire.Rules.ruleEdits()
+	if err != nil {
+		return ConfigEdits{}, err
+	}
+	return ConfigEdits{Rules: rules, Proxies: wire.Proxies, Groups: wire.Groups}, nil
+}
+
+func validateAggregateOutboundOperations(proxies, groups []OutboundEdit) error {
+	for _, category := range []struct {
+		path  string
+		edits []OutboundEdit
+	}{{"edits.proxies", proxies}, {"edits.groups", groups}} {
+		for i, edit := range category.edits {
+			if err := validateOutboundOperation(editPath(category.path, i), edit); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeRuleEditorYAML shows every operation in the editor, even when the
+// persisted document has no entries for it.
+func EncodeRuleEditorYAML(edits RuleEdits) ([]byte, error) {
+	if _, err := ruleTextRemovals(edits.Remove); err != nil {
+		return nil, err
+	}
+	return encodeEditsYAML(struct {
+		Prepend []string `yaml:"prepend"`
+		Append  []string `yaml:"append"`
+		Remove  []string `yaml:"remove"`
+	}{edits.Prepend, edits.Append, slices.Sorted(slices.Values(edits.Remove))})
+}
+
+func DecodeRuleEditorYAML(raw []byte) (RuleEdits, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return RuleEdits{}, nil
+	}
+	var wire *ruleEditsWire
+	if err := decodeEditsYAML(raw, &wire); err != nil {
+		return RuleEdits{}, err
+	}
+	if wire == nil {
+		return RuleEdits{}, invalidConfigEditsEncoding()
+	}
+	return wire.ruleEdits()
+}
+
+func newRuleEditsWire(edits RuleEdits) (ruleEditsWire, error) {
+	wire := ruleEditsWire{Prepend: edits.Prepend, Append: edits.Append}
+	if _, err := ruleTextRemovals(edits.Remove); err != nil {
+		return ruleEditsWire{}, err
+	}
+	if len(edits.Remove) > 0 {
+		if err := wire.Remove.Encode(slices.Sorted(slices.Values(edits.Remove))); err != nil {
+			return ruleEditsWire{}, invalidConfigEditsEncoding()
 		}
 	}
 	return wire, nil
 }
 
-func (wire configEditsWire) configEdits() (ConfigEdits, error) {
-	if _, err := indexRuleChanges(wire.Changes); err != nil {
-		return ConfigEdits{}, err
-	}
+func (wire ruleEditsWire) ruleEdits() (RuleEdits, error) {
 	remove, err := decodeRuleTextRemovals(&wire.Remove)
 	if err != nil {
-		return ConfigEdits{}, err
+		return RuleEdits{}, err
 	}
-	return ConfigEdits{
-		Rules:   RuleEdits{Prepend: wire.Prepend, Append: wire.Append, Changes: wire.Changes, Remove: remove},
-		Proxies: wire.Proxies, Groups: wire.Groups,
-	}, nil
+	return RuleEdits{Prepend: wire.Prepend, Append: wire.Append, Remove: remove}, nil
 }
-
 func decodeRuleTextRemovals(node *yaml.Node) ([]string, error) {
 	if node.Kind == 0 {
 		return nil, nil

@@ -43,7 +43,7 @@ func cleanupContext() (context.Context, context.CancelFunc) {
 
 // Read-only observers must leave an interrupted generation for a managing process.
 func (a *App) hasRecoveryJournal() (bool, error) {
-	for _, name := range []string{"core-pending.json", "apply-pending.json", "install-pending.json", profileEditJournalName} {
+	for _, name := range []string{"core-pending.json", "apply-pending.json", "install-pending.json", profileEditJournalName, profileSourceEditJournalName} {
 		if _, err := os.Lstat(filepath.Join(a.Home, name)); err == nil {
 			return true, nil
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -62,7 +62,10 @@ func (a *App) recover(ctx context.Context) error {
 	if err := a.recoverGenerations(ctx); err != nil {
 		return err
 	}
-	return a.recoverProfileEdit()
+	if err := a.recoverProfileEdit(); err != nil {
+		return err
+	}
+	return a.recoverProfileSourceEdit()
 }
 
 func (a *App) recoverGenerations(ctx context.Context) error {

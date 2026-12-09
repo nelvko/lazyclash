@@ -111,7 +111,7 @@ func TestRuntimeConfigSearchKeepsYAMLColorsAndMovesBetweenOccurrences(t *testing
 		}
 	}
 	expectThemeColor(t, "other hit", screen.CellAt(col+2, row+1).Style.Bg, theme.SelectionBackground)
-	expectThemeColor(t, "gap between matches", screen.CellAt(col+12, row+1).Style.Bg, modalBackground)
+	expectThemeColor(t, "gap between matches", screen.CellAt(col+12, row+1).Style.Bg, theme.YAMLEditorBackground)
 	m, _ = update(m, key("n"))
 	checkHit(1, "2/3 · Ln 2, Col 3")
 	m, _ = update(m, key("n"))

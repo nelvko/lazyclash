@@ -52,7 +52,7 @@ func (m *Model) profilesContextHelp() string {
 	case "profiles.create":
 		action = m.tr("profiles.create")
 	case profileGlobalOverrideAction:
-		return m.tr("navigation.hints.control", m.tr("customization.global"))
+		action = m.tr("customization.global_menu")
 	case "profiles.runtime":
 		action = m.tr("profiles.view_runtime")
 	case "profiles.update-all":

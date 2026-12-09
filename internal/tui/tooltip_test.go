@@ -183,7 +183,7 @@ func TestProfileCardRefreshTooltipMatchesSource(t *testing.T) {
 			m.layout()
 			for _, tc := range []struct{ id, labelKey string }{
 				{"profiles.refresh.0", "profile_menu.update"},
-				{"profiles.refresh.1", "profile_menu.reload_file"},
+				{"profiles.refresh.1", "profile_menu.update"},
 			} {
 				tip := m.tooltip.focused(tc.id).Tooltip
 				if tip.Text != m.tr(tc.labelKey) || !tip.OnFocus {
@@ -204,11 +204,12 @@ func TestIncrementalRuleActionTooltipsUseTheSameLabelsForAllRows(t *testing.T) {
 		t.Run(tc.lang, func(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
 			m.locale = i18n.New(tc.lang)
-			backend.profileOverride = []byte(`rules:
+			backend.saved.ProfileOverride = []byte(`rules:
   - DOMAIN,single.example.invalid,DIRECT
   - DOMAIN,duplicate.example.invalid,DIRECT
   - DOMAIN,duplicate.example.invalid,DIRECT
 `)
+			backend.saved.HasProfileOverride, backend.saved.ProfileOverrideEnabled = true, true
 			backend.saved.Edits.Rules.Prepend = []string{"DOMAIN,added-before.example.invalid,DIRECT"}
 			backend.saved.Edits.Rules.Append = []string{"DOMAIN,added-after.example.invalid,DIRECT"}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})

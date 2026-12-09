@@ -243,8 +243,11 @@ func (m *Model) contextHelp() string {
 		return m.providerFrame().ContextHelp()
 	}
 	if m.menu.IsOpen() {
-		if m.profileDialogs.menuProfile != "" && m.menu.SelectedIndex() >= 0 && m.menu.SelectedItem().ID == "edit-config" && profileview.Info(&m.snapshot, m.profileDialogs.menuProfile).Kind == "remote" {
-			return m.tr("profile_editor.replaced")
+		if m.profileDialogs.menuProfile != "" && m.menu.SelectedIndex() >= 0 && profileview.Info(&m.snapshot, m.profileDialogs.menuProfile).Kind == "remote" {
+			switch m.menu.SelectedItem().ID {
+			case "edit-config", "edit-config-external":
+				return m.tr("profile_editor.replaced")
+			}
 		}
 		if m.menu.SelectedIndex() < 0 {
 			return m.tr("navigation.hints.menuClose")
@@ -269,6 +272,12 @@ func (m *Model) contextHelp() string {
 				return m.tr("navigation.hints.quit")
 			}
 			return m.tr("websiteEditor.cancelSave")
+		}
+		if inline := m.profileDialogs.editor.inline; inline != nil {
+			if inline.area != nil {
+				return m.tr("customization.editor.yaml_keys")
+			}
+			return m.tr("navigation.hints.dialogBack")
 		}
 		close := m.profileEditorAction(editorRecoveryClose)
 		action := m.profileEditorAction(m.profileDialogs.editor.action)

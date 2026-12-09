@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 func TestIncrementalRuleListDoesNotJumpWhenPreviewAddsStatus(t *testing.T) {
@@ -18,7 +20,8 @@ func TestIncrementalRuleListDoesNotJumpWhenPreviewAddsStatus(t *testing.T) {
 			for i := range 18 {
 				fmt.Fprintf(&raw, "  - DOMAIN,tail-%02d.example.invalid,DIRECT\n", i)
 			}
-			backend.profileOverride = []byte(raw.String())
+			backend.saved.ProfileOverride = []byte(raw.String())
+			backend.saved.HasProfileOverride, backend.saved.ProfileOverrideEnabled = true, true
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: height})
 			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
 			row := func() int {
@@ -44,5 +47,28 @@ func TestIncrementalRuleListDoesNotJumpWhenPreviewAddsStatus(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestIncrementalAddButtonsUseBoundaryArrows(t *testing.T) {
+	for _, lang := range []string{i18n.Chinese, i18n.English} {
+		for _, category := range []string{"rules", "proxies", "groups"} {
+			t.Run(lang+"/"+category, func(t *testing.T) {
+				m, backend := customizationFixtureModel(t)
+				m.locale = i18n.New(lang)
+				m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", category))
+				fillIncrementalAddLayoutFixture(&m, category)
+				block := m.incrementalAddButtons(40)
+				if len(block.Targets) != 2 || block.Targets[0].ID != incrementalPrepend || block.Targets[1].ID != incrementalAppend {
+					t.Fatalf("unexpected add button targets: %+v", block.Targets)
+				}
+				for i, want := range []string{"⤒ ", "⤓ "} {
+					line := ansi.Strip(block.Lines[block.Targets[i].Y])
+					if !strings.Contains(line, want) || strings.ContainsAny(line, "↑↓") {
+						t.Fatalf("button %d does not use %q: %q", i, want, line)
+					}
+				}
+			})
+		}
 	}
 }

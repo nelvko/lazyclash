@@ -32,11 +32,17 @@ type runtimeConfigViewer struct {
 type runtimeConfigMatch struct{ line, start, end int }
 
 func newRuntimeConfigViewer(source string) runtimeConfigViewer {
+	v := newPlainRuntimeConfigViewer(source)
+	v.styled = strings.Split(highlightYAML(source), "\n")
+	return v
+}
+
+func newPlainRuntimeConfigViewer(source string) runtimeConfigViewer {
 	v := runtimeConfigViewer{view: viewport.New(), lines: strings.Split(source, "\n"), input: textinput.New()}
 	v.input.SetVirtualCursor(false)
 	v.digits = len(strconv.Itoa(len(v.lines)))
 	v.view.SetContentLines(v.lines)
-	v.styled = strings.Split(highlightYAML(source), "\n")
+	v.styled = v.lines
 	return v
 }
 
@@ -61,7 +67,7 @@ func runtimeLineNumbers(digits, selectedLine int) viewport.GutterFunc {
 		if g.Index == selectedLine {
 			mark, ink = "›", theme.Focus
 		}
-		return theme.Render(fmt.Sprintf("%*d %s ", digits, g.Index+1, mark), ink, modalBackground, false)
+		return theme.Render(fmt.Sprintf("%*d %s ", digits, g.Index+1, mark), ink, theme.YAMLEditorBackground, false)
 	}
 }
 
@@ -178,7 +184,7 @@ func (v *runtimeConfigViewer) documentView() string {
 	view.SetWidth(view.Width() + v.digits + 3)
 	view.SetXOffset(0)
 	view.StyleLineFunc = v.lineStyle
-	return view.View()
+	return theme.Render(view.View(), theme.Foreground, theme.YAMLEditorBackground, false)
 }
 
 func (v *runtimeConfigViewer) lineStyle(row int) lipgloss.Style {
@@ -227,7 +233,7 @@ func (v *runtimeConfigViewer) lineStyle(row int) lipgloss.Style {
 
 var (
 	runtimeTextColor    = lipgloss.Color(theme.Foreground)
-	runtimeSurfaceColor = lipgloss.Color(modalBackground)
+	runtimeSurfaceColor = lipgloss.Color(theme.YAMLEditorBackground)
 	runtimeMatchColor   = lipgloss.Color(theme.SelectionBackground)
 	runtimeCurrentColor = lipgloss.Color(theme.ButtonSelectedBackground)
 )

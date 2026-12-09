@@ -108,7 +108,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) {
 		return m.connectionDialogMouse(event)
 	}
-	if m.form == customizationForm && !m.wizard.open && !m.wizard.networkOpen {
+	if (m.form == customizationForm || m.form == "profile-document") && !m.wizard.open && !m.wizard.networkOpen {
 		if handled, cmd := m.profileTextareaMouse(event); handled {
 			return cmd
 		}

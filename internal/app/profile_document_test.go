@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/nelvko/lazyclash/internal/profile"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func editProfileOverrides(t *testing.T, a *App, id string, edited []byte) error {
@@ -124,6 +125,108 @@ func TestDocumentSaveRestoresRuntimeAndLibraryAndRetriesOriginalEdit(t *testing.
 		t.Fatal("stale editor overwrote later revision")
 	}
 	assertMissing(t, filepath.Join(a.Home, "profile-edit-pending.json"))
+}
+
+func TestWriteLocalProfileDocumentRollsBackAndCanRetry(t *testing.T) {
+	a, svc := installedApp(t)
+	path := filepath.Join(t.TempDir(), "office.yaml")
+	original := []byte("rules: ['MATCH,DIRECT']\n")
+	edited := []byte("rules: ['DOMAIN,office.example,REJECT', 'MATCH,DIRECT']\n")
+	write(t, path, original)
+	if err := addTestSubscription(t.Context(), a, "work", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply(t.Context(), "work"); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := a.GetProfileDocument(t.Context(), "work", ProfileConfiguration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, oldTarget, _ := a.load()
+	_, oldIndex, _ := a.library().Load()
+	unchanged := func(want []byte) {
+		t.Helper()
+		_, index, err := a.library().Load()
+		if _, target, loadErr := a.load(); err != nil || loadErr != nil || target != oldTarget || !bytes.Equal(index, oldIndex) {
+			t.Fatal("failed save changed the runtime or library", err, loadErr)
+		}
+		if !bytes.Equal(read(t, path), want) {
+			t.Fatal("failed save changed the source")
+		}
+		assertMissing(t, filepath.Join(a.Home, profileSourceEditJournalName))
+	}
+	if err := a.WriteProfileDocument(t.Context(), doc, []byte("rules: [broken")); err == nil {
+		t.Fatal("invalid source was accepted")
+	}
+	unchanged(original)
+	concurrent := []byte("# other editor\n" + string(original))
+	write(t, path, concurrent)
+	customRulesDiagnostic(t, a.WriteProfileDocument(t.Context(), doc, edited), "diagnostic.profile.documentConflict")
+	unchanged(concurrent)
+	write(t, path, original)
+
+	svc.active = true
+	puts := 0
+	a.HTTP = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		resp := proxyTestResponse(r, `{"version":"v1.19.33"}`)
+		if r.Method == http.MethodPut {
+			puts++
+			resp.StatusCode = http.StatusNoContent
+			if puts == 1 {
+				resp.StatusCode = http.StatusBadRequest
+			}
+		}
+		return resp, nil
+	})}
+	if err := a.WriteProfileDocument(t.Context(), doc, edited); err == nil || puts != 2 {
+		t.Fatalf("failed reload = %v, PUTs = %d", err, puts)
+	}
+	unchanged(original)
+	if err := a.WriteProfileDocument(t.Context(), doc, edited); err != nil || puts != 3 {
+		t.Fatalf("retry = %v, PUTs = %d", err, puts)
+	}
+	next, _, err := a.load()
+	if err != nil || next.Build.Recipe.Revision != digest(edited) || !bytes.Equal(read(t, path), edited) {
+		t.Fatal("retry should publish the same source and runtime revision", err)
+	}
+	assertMissing(t, filepath.Join(a.Home, profileSourceEditJournalName))
+}
+
+func TestInterruptedLocalProfileDocumentWriteRestoresOnlyItsOwnChanges(t *testing.T) {
+	for _, laterEdit := range []bool{false, true} {
+		a, _ := installedApp(t)
+		path := filepath.Join(t.TempDir(), "office.yaml")
+		original := []byte("rules: ['MATCH,DIRECT']\n")
+		edited := []byte("rules: ['MATCH,REJECT']\n")
+		write(t, path, original)
+		if err := addTestSubscription(t.Context(), a, "work", path); err != nil {
+			t.Fatal(err)
+		}
+		journal := profileSourceEdit{
+			ID: "work", Path: path, PreviousRevision: digest(original), Revision: digest(edited),
+			Original: original, Mode: 0600,
+		}
+		raw, err := json.Marshal(journal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(a.Home, profileSourceEditJournalName)
+		write(t, file, raw)
+		want, disk := original, edited
+		if laterEdit {
+			disk = []byte("# unsaved by another editor\n" + string(edited))
+			want = disk
+		}
+		write(t, path, disk)
+		if err := a.locked(t.Context(), func() error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(read(t, path), want) {
+			t.Fatalf("unexpected source after recovery with later edit = %t", laterEdit)
+		}
+		assertMissing(t, file)
+	}
 }
 
 func TestDocumentEffectiveEqualityDoesNotContactService(t *testing.T) {
@@ -376,7 +479,7 @@ func TestProfileEditRejectsUnreadableUndoRecordBeforePublishing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = a.saveProfileEdit(t.Context(), lib, old, "work", previous)
+	err = a.saveProfileEdit(t.Context(), lib, old, "work", previous, nil)
 	customRulesDiagnostic(t, err, "diagnostic.store.fileSize")
 	assertMissing(t, filepath.Join(a.Home, profileEditJournalName))
 	if _, current, err := a.load(); err != nil || current != before {

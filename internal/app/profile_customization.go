@@ -6,11 +6,12 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 // ProfileCustomization is a private editor snapshot. Only Edits is written
-// back; source and preview bytes may contain credentials.
+// back. Source, overrides and preview bytes may contain credentials.
 type ProfileCustomization struct {
 	ProfileID              string
 	ProfileName            string
@@ -19,6 +20,8 @@ type ProfileCustomization struct {
 	View                   mihomo.ConfigEditView `json:"-"`
 	Source                 []byte                `json:"-"`
 	Effective              []byte                `json:"-"`
+	GlobalOverride         []byte                `json:"-"`
+	ProfileOverride        []byte                `json:"-"`
 	BuildError             error                 `json:"-"`
 	GlobalOverrideEnabled  bool
 	ProfileOverrideEnabled bool
@@ -27,6 +30,7 @@ type ProfileCustomization struct {
 	Applied                bool
 	Pending                bool
 	Validated              bool
+	Reloaded               bool `json:"-"` // Only set on a Save that commits a confirmed hot reload.
 }
 
 // GetProfileCustomization uses the current library snapshot, including edits
@@ -95,10 +99,20 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 		entry.Spec.Edits = string(raw)
 		lib.Profiles[id] = entry
 		if save && editState(lib, id) != previous {
-			if err := a.commitCustomization(ctx, lib, old, id, previous, m, target); err != nil {
+			reloaded := false
+			reload := func(client controller.Client, ctx context.Context) (bool, error) {
+				replied, err := client.Reload(ctx)
+				reloaded = replied && err == nil
+				return replied, err
+			}
+			if err := a.commitCustomizationWithReload(ctx, lib, old, id, previous, m, target, nil, reload); err != nil {
 				return err
 			}
-			return a.readSavedCustomization(&out, id)
+			if err := a.readSavedCustomization(&out, id); err != nil {
+				return err
+			}
+			out.Reloaded = reloaded
+			return nil
 		}
 		out, err = a.customizationDraft(lib, id, m, target != "")
 		if err == nil && !save {
@@ -149,6 +163,7 @@ func (a *App) customizationDraft(lib profile.Library, id string, m manifest, ins
 	global, local := lib.Global, profileOverride(lib, id)
 	out := ProfileCustomization{
 		ProfileID: id, ProfileName: entry.Name, Token: customizationToken(record, m),
+		GlobalOverride: []byte(global.Overrides), ProfileOverride: []byte(local.Overrides),
 		GlobalOverrideEnabled: global.Effective() != "", ProfileOverrideEnabled: local.Effective() != "",
 		HasGlobalOverride: global.Overrides != "", HasProfileOverride: local.Overrides != "",
 		Applied: applied, Pending: pending, Validated: applied && !pending || entry.Validated && entry.ValidatedGlobal == global.ValidationStamp(),

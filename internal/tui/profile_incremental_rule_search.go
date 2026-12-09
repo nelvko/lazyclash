@@ -53,7 +53,7 @@ func (m *Model) incrementalMatches() ([]int, error) {
 	} else {
 		for i, row := range c.outbounds() {
 			kind, _ := row.Fields["type"].(string)
-			if components.MatchRuleFields(match, layout.Clean(kind), layout.Clean(row.Name), layout.Clean(row.Target), i) {
+			if components.MatchRuleFields(match, layout.Clean(kind), layout.Clean(row.Name), "", i) {
 				filtered = append(filtered, i)
 			}
 		}
@@ -117,7 +117,7 @@ func (m *Model) incrementalSearchBar(width, count, total int, matchErr error) la
 	})
 	prefix := "  "
 	if c.page.focus == customList {
-		prefix = "› "
+		prefix = theme.Render(components.IconFocus+" ", theme.Focus, modalBackground, false)
 	}
 	countLabel := m.tr("rules.count", total)
 	if strings.TrimSpace(e.filter.Value()) != "" {

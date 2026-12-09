@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-
-	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
 func TestGlobalOverrideAppliesToBuiltinFromFreshInstallAndRetainsDisabledContent(t *testing.T) {
@@ -189,27 +187,24 @@ func TestGlobalOverridePreflightsBuiltinWhenSubscriptionIsSelected(t *testing.T)
 	}
 }
 
-func TestProfileCustomizationReappliesAnchorsToRefreshedSource(t *testing.T) {
+func TestProfileCustomizationReappliesIncrementalRulesToRefreshedSource(t *testing.T) {
 	a, _, path := customRulesApp(t, true)
 	ctx := t.Context()
 	draft, err := a.GetProfileCustomization(ctx, "saved")
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.Edits.Rules.Changes = []mihomo.RuleChange{{
-		Target: mihomo.RuleKey{Text: "MATCH,ROUTE", Occurrence: 1},
-		Before: []string{"DOMAIN,office.invalid,DIRECT"},
-	}}
+	draft.Edits.Rules.Prepend = []string{"DOMAIN,office.invalid,DIRECT"}
+	draft.Edits.Rules.Remove = []string{"MATCH,ROUTE"}
 	if _, err = a.SaveProfileCustomization(ctx, draft); err != nil {
 		t.Fatal(err)
 	}
 	for _, item := range []struct {
-		rules  string
-		want   []any
-		notice bool
+		rules string
+		want  []any
 	}{
-		{"['DOMAIN,new.invalid,ROUTE', 'MATCH,ROUTE']", []any{"DOMAIN,new.invalid,ROUTE", "DOMAIN,office.invalid,DIRECT", "MATCH,ROUTE"}, false},
-		{"['DOMAIN,new.invalid,ROUTE', 'MATCH,DIRECT']", []any{"DOMAIN,new.invalid,ROUTE", "MATCH,DIRECT"}, true},
+		{"['DOMAIN,new.invalid,ROUTE', 'MATCH,ROUTE']", []any{"DOMAIN,office.invalid,DIRECT", "DOMAIN,new.invalid,ROUTE"}},
+		{"['DOMAIN,new.invalid,ROUTE', 'MATCH,DIRECT']", []any{"DOMAIN,office.invalid,DIRECT", "DOMAIN,new.invalid,ROUTE", "MATCH,DIRECT"}},
 	} {
 		raw := []byte("proxy-groups: [{name: ROUTE, type: select, proxies: [DIRECT, REJECT]}]\nrules: " + item.rules + "\n")
 		write(t, path, raw)
@@ -220,11 +215,11 @@ func TestProfileCustomizationReappliesAnchorsToRefreshedSource(t *testing.T) {
 			t.Fatalf("rules = %v, want %v", got, item.want)
 		}
 		fresh, err := a.GetProfileCustomization(ctx, "saved")
-		if err != nil || len(fresh.Edits.Rules.Changes) != 1 || (len(fresh.View.Notices) != 0) != item.notice || !bytes.Equal(fresh.Source, raw) {
+		if err != nil || len(fresh.Edits.Rules.Remove) != 1 || len(fresh.View.Notices) != 0 || !bytes.Equal(fresh.Source, raw) {
 			t.Fatal("refresh lost source bytes, edit intent or diagnostics", err)
 		}
 		info, err := a.ProfileDetails(ctx, "saved")
-		if err != nil || (info.EditNotices != 0) != item.notice {
+		if err != nil || info.EditNotices != 0 {
 			t.Fatal("refresh did not expose the notice on the subscription", err, info.EditNotices)
 		}
 		snapshot, err := a.Snapshot(ctx)

@@ -187,7 +187,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		if customDocumentSaved {
-			cmd = tea.Batch(cmd, m.reloadCustomization())
+			cmd = tea.Batch(cmd, m.refreshCustomizationDocument())
 		}
 	case wizardMsg:
 		if !m.finishJob(v.id) {

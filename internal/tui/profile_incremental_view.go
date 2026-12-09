@@ -14,8 +14,29 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
+const (
+	incrementalPrependGlyph = "⤒"
+	incrementalAppendGlyph  = "⤓"
+)
+
 func (m *Model) incrementalButton(id, label string, kind components.ButtonKind) components.FooterButton {
 	return m.modalButton(id, label, kind, m.profileDialogs.customization.page.focus)
+}
+
+func (m *Model) incrementalModeTabs() components.SegmentedControl {
+	c := &m.profileDialogs.customization
+	selected := incrementalFormTab
+	if c.incremental.mode == incrementalYAMLMode {
+		selected = incrementalYAMLTab
+	}
+	return components.SegmentedControl{
+		Items: []components.Segment{
+			{ID: incrementalFormTab, Label: m.incrementalLabel("form_tab")},
+			{ID: incrementalYAMLTab, Label: m.incrementalLabel("yaml_tab")},
+		},
+		Selected: selected, Focused: c.page.focus, Hovered: m.hover,
+		Disabled: m.busy || m.quitting || c.draft.Token == "", Plain: m.buttonPlain(),
+	}
 }
 
 func (m *Model) renderIncremental(base string) (string, []layout.Region) {
@@ -44,11 +65,8 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 		left = (inner - 3) / 2
 		right = inner - left - 3
 	}
-	modeKey := "advanced"
-	if e.mode != incrementalFormMode {
-		modeKey = "visual"
-	}
-	mode := components.FooterButtons(inner, m.incrementalButton(incrementalMode, m.incrementalLabel(modeKey), components.ButtonSecondary))
+	mode := m.incrementalModeTabs().Layout(inner)
+	tabWidth := lipgloss.Width(mode.Lines[0])
 	actions := components.FooterButtons(inner, m.incrementalFooterButtons()...)
 	footerRow := height - max(1, len(actions.Lines)) - 1
 	bodyTop := 2 + len(mode.Lines)
@@ -56,6 +74,11 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 	if !m.busy && m.failure == "" && c.draft.BuildError == nil && !c.hasUnstagedYAML() && (c.dirty || m.message == "") && c.page.name == "rules" &&
 		slices.ContainsFunc(c.draft.View.Notices, func(notice mihomo.EditNotice) bool { return notice.Code == "diagnostic.edits.afterMatch" }) {
 		status, statusColor = m.tr("diagnostic.edits.afterMatch"), theme.Warning
+	}
+	if !m.busy {
+		if warning := m.incrementalDeleteWarning(); warning != "" {
+			status, statusColor = warning, theme.Warning
+		}
 	}
 	// Keep the editor viewport stable while a preview starts or finishes.
 	reserveStatus := status != "" || showList
@@ -74,17 +97,12 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 	}
 
 	var hits []layout.Region
-	if !m.busy {
-		hits = append(hits, surface.PutBlock(pad, 1, mode)...)
-	}
+	hits = append(hits, surface.PutBlock(pad+inner-tabWidth, 1, mode)...)
 	caption := m.incrementalLabel(c.page.name)
 	if name := m.customizationProfileName(); name != "" {
 		caption += "  ·  " + name
 	}
-	captionWidth := inner
-	if len(mode.Targets) != 0 {
-		captionWidth = max(1, mode.Targets[0].X-1)
-	}
+	captionWidth := max(1, inner-tabWidth-1)
 	surface.Put(pad, 1, lipgloss.NewStyle().Bold(true).Render(layout.Crop(caption, captionWidth)))
 
 	if c.draft.Token != "" {
@@ -141,24 +159,19 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 }
 
 func (m *Model) incrementalFooterButtons() []components.FooterButton {
-	if m.busy {
+	saving := m.busy && m.job == "profile.customization.save"
+	if m.busy && !saving {
 		return nil
 	}
-	c := &m.profileDialogs.customization
-	back := "customization.back"
-	if c.direct {
-		back = "customization.close"
-		if c.dirty || c.hasUnstagedYAML() {
-			back = "customization.cancel"
-		}
+	cancel := m.incrementalButton(customBack, m.tr("customization.cancel"), components.ButtonSecondary)
+	cancel.Options.Disabled = saving
+	save := m.incrementalButton(customSave, m.tr("customization.save"), components.ButtonPrimary)
+	save.Options.Disabled = saving || !m.profileDialogs.customization.canSave()
+	if !saving && m.profileDialogs.customization.incremental.blockedDelete != nil {
+		references := m.incrementalButton(incrementalReferences, m.incrementalLabel("view_references"), components.ButtonModalAccent)
+		return []components.FooterButton{references, cancel, save}
 	}
-	buttons := []components.FooterButton{m.incrementalButton(customBack, m.tr(back), components.ButtonSecondary)}
-	if canSave := c.canSave(); c.direct || canSave {
-		save := m.incrementalButton(customSave, m.tr("customization.save"), components.ButtonPrimary)
-		save.Options.Disabled = !canSave
-		buttons = append(buttons, save)
-	}
-	return buttons
+	return []components.FooterButton{cancel, save}
 }
 
 func sliceIncrementalBlock(block layout.Block, width, offset, height int) layout.Block {
@@ -223,15 +236,11 @@ func (m *Model) incrementalEditorBlock(width, depth int, roomy bool) layout.Bloc
 		if roomy {
 			rows = min(7, max(3, depth-8))
 		}
-		form.Append(m.incrementalArea(incrementalLinks, "node_links", width, rows))
-		if roomy {
-			for _, hint := range strings.Split(layout.Wrap(m.incrementalLabel("links_hint"), width), "\n") {
-				form.Lines = append(form.Lines, theme.Render(hint, theme.Muted, modalBackground, false))
-			}
-			for len(form.Lines) < depth-4 {
-				form.Blank()
-			}
-		}
+		lines := profileTextareaLines(&e.links, theme.Panel, width, rows)
+		form.Append(layout.Block{
+			Lines:   lines,
+			Targets: []layout.Region{{ID: incrementalLinks, W: width, H: len(lines)}},
+		})
 	case "groups":
 		addField(m.incrementalField(incrementalGroupType, "group_type", "", width))
 		addField(m.incrementalField(incrementalGroupName, "group_name", "", width))
@@ -245,10 +254,16 @@ func (m *Model) incrementalEditorBlock(width, depth int, roomy bool) layout.Bloc
 			return form
 		}
 	}
-	if !roomy {
+	if !roomy || c.page.name == "proxies" {
 		form.Blank()
 	}
 	form.Append(m.incrementalAddButtons(width))
+	if roomy && c.page.name == "proxies" {
+		form.Blank()
+		for _, hint := range strings.Split(layout.Wrap(m.incrementalLabel("links_hint"), width), "\n") {
+			form.Lines = append(form.Lines, theme.Render(hint, theme.Muted, modalBackground, false))
+		}
+	}
 	return form
 }
 
@@ -286,31 +301,23 @@ func (m *Model) incrementalField(id, key, value string, width int) layout.Block 
 	return layout.Block{Lines: []string{head + face}, Targets: []layout.Region{{ID: id, W: width, H: 1}}}
 }
 
-func (m *Model) incrementalArea(id, key string, width, rows int) layout.Block {
-	c := &m.profileDialogs.customization
-	marker := "  "
-	if c.page.focus == id && !m.busy {
-		marker = theme.Render("› ", theme.Focus, modalBackground, false)
-	}
-	block := layout.Block{Lines: []string{marker + m.incrementalLabel(key)}}
-	block.Lines = append(block.Lines, profileTextareaLines(c.incremental.area(id), theme.Panel, width, rows)...)
-	block.Targets = []layout.Region{{ID: id, Y: 1, W: width, H: len(block.Lines) - 1}}
-	return block
-}
-
 func (m *Model) incrementalAddButtons(width int) layout.Block {
-	c := &m.profileDialogs.customization
+	page := m.profileDialogs.customization.page.name
+	prepend := m.incrementalButton(incrementalPrepend, incrementalPrependGlyph+" "+m.incrementalLabel("prepend_"+page), components.ButtonModalAccent)
+	appendButton := m.incrementalButton(incrementalAppend, incrementalAppendGlyph+" "+m.incrementalLabel("append_"+page), components.ButtonModalAccent)
+	disabled := !m.canAddIncremental()
+	for _, button := range []*components.FooterButton{&prepend, &appendButton} {
+		button.Options.Compact = true
+		button.Options.Disabled = disabled
+	}
+	// Compact footer buttons leave one cell between faces. Give the group
+	// just that much space so the existing trailing layout starts at column 0.
+	if pairWidth := prepend.Width() + 1 + appendButton.Width(); pairWidth <= width {
+		return components.FooterButtons(pairWidth, prepend, appendButton)
+	}
 	var block layout.Block
-	for i, id := range []string{incrementalPrepend, incrementalAppend} {
-		direction := "prepend"
-		if i != 0 {
-			direction = "append"
-			block.Blank()
-		}
-		button := m.incrementalButton(id, m.incrementalLabel(direction+"_"+c.page.name), components.ButtonPrimary)
-		button.Options.Disabled = m.ownsIncrementalMenu() && m.menu.IsOpen()
-		button.Options.Width = max(1, width-button.Width()+ansi.StringWidth(button.Label))
-		block.Append(components.FooterButtons(width, button))
+	for _, button := range []components.FooterButton{prepend, appendButton} {
+		block.Append(components.FooterButtons(min(width, button.Width()), button))
 	}
 	return block
 }
@@ -333,7 +340,8 @@ func (m *Model) incrementalPicker(width int) layout.Block {
 		}
 		bg, prefix := theme.Panel, "  "
 		if c.page.focus == incrementalMemberRows && e.memberIndex == i {
-			bg, prefix = theme.SelectionBackground, "› "
+			bg = theme.SelectionBackground
+			prefix = theme.Render(components.IconFocus+" ", theme.Focus, bg, false)
 		}
 		block.Append(layout.Block{
 			Lines:   []string{theme.Render(layout.Pad(prefix+check+layout.Clean(name), width), theme.Foreground, bg, false)},
@@ -448,9 +456,9 @@ func (m *Model) incrementalRuleResult(index, width, indent int, number string) l
 		if rule.Source == mihomo.EditSourceCustom {
 			switch rule.Position {
 			case mihomo.RulePrepend:
-				moveButton = button(move, "⤓", "move_rule_to_end", theme.Accent, actionX)
+				moveButton = button(move, incrementalAppendGlyph, "move_rule_to_end", theme.Accent, actionX)
 			case mihomo.RuleAppend:
-				moveButton = button(move, "⤒", "move_rule_to_start", theme.Accent, actionX)
+				moveButton = button(move, incrementalPrependGlyph, "move_rule_to_start", theme.Accent, actionX)
 			}
 		}
 		trailingButton = button(remove, "×", "remove_rule", theme.Error, actionX+actionWidth)
@@ -486,20 +494,24 @@ func (m *Model) incrementalRuleColumns(raw string) (title, detail, policy string
 	return strings.TrimSpace(parts[1]), kind, strings.TrimSpace(parts[2])
 }
 
-// A removed row keeps its color even while the row or its action has focus.
+// Added and removed rows keep their status color when the row or an action has focus.
 func (c customizationEditor) incrementalResultColors(index int, added, removed bool, controls ...string) (background, secondary, marker string) {
 	background, secondary, marker = modalBackground, theme.Muted, "  "
 	selected := c.page.focus == customList && c.page.selected == index
-	if selected {
-		marker = "› "
+	focused := selected || slices.Contains(controls, c.page.focus)
+	if focused {
+		secondary = theme.SelectionForeground
 	}
-	if selected || slices.Contains(controls, c.page.focus) {
-		background, secondary = theme.SelectionBackground, theme.SelectionForeground
-	} else if added {
-		background = theme.IncrementalRuleAddedBackground
-	}
-	if removed {
+	switch {
+	case removed:
 		background = theme.IncrementalRuleRemovedBackground
+	case added:
+		background = theme.IncrementalRuleAddedBackground
+	case focused:
+		background = theme.SelectionBackground
+	}
+	if selected {
+		marker = theme.Render(components.IconFocus+" ", theme.Focus, background, false)
 	}
 	return
 }
@@ -515,10 +527,10 @@ func (m *Model) incrementalResultButton(hits *[]layout.Region, id, glyph, toolti
 func (m *Model) incrementalOutboundResult(index, width, indent int, number string) layout.Block {
 	c := &m.profileDialogs.customization
 	row := c.outbounds()[index]
-	manage, move := incrementalOutboundActionID("manage", index), incrementalOutboundActionID("relocate", index)
+	move := incrementalOutboundActionID("relocate", index)
 	remove, restore := incrementalOutboundActionID("remove", index), incrementalOutboundActionID("restore", index)
 	added := row.Source == mihomo.EditSourceCustom
-	bg, secondary, marker := c.incrementalResultColors(index, added, row.Removed, manage, move, remove, restore)
+	bg, secondary, marker := c.incrementalResultColors(index, added, row.Removed, move, remove, restore)
 	kind, _ := row.Fields["type"].(string)
 	detail := layout.Clean(kind)
 	if c.page.name == "groups" {
@@ -531,25 +543,24 @@ func (m *Model) incrementalOutboundResult(index, width, indent int, number strin
 	}
 	var hits []layout.Region
 	const actionWidth = 3
-	actionX := max(0, width-3*actionWidth)
-	actions := strings.Repeat(" ", 3*actionWidth)
+	actionX := max(0, width-2*actionWidth)
+	actions := strings.Repeat(" ", 2*actionWidth)
 	button := func(id, glyph, tooltip, hoverColor string, slot int) string {
 		return m.incrementalResultButton(&hits, id, glyph, tooltip, hoverColor, bg, secondary, actionX+slot*actionWidth)
 	}
-	if c.incrementalOutboundActionsVisible() && width >= 3*actionWidth {
+	if c.incrementalOutboundActionsVisible() && width >= 2*actionWidth {
 		if row.Removed {
-			actions = "      " + button(restore, "↶", "restore_rule", theme.Accent, 2)
+			actions = "   " + button(restore, "↶", "restore_rule", theme.Accent, 1)
 		} else {
-			actions = button(manage, "⋯", "outbound_actions", theme.Accent, 0)
 			switch {
 			case added && row.Prepend:
-				actions += button(move, "⤓", "move_rule_to_end", theme.Accent, 1)
+				actions = button(move, incrementalAppendGlyph, "move_rule_to_end", theme.Accent, 0)
 			case added:
-				actions += button(move, "⤒", "move_rule_to_start", theme.Accent, 1)
+				actions = button(move, incrementalPrependGlyph, "move_rule_to_start", theme.Accent, 0)
 			default:
-				actions += "   "
+				actions = "   "
 			}
-			actions += button(remove, "×", "remove_rule", theme.Error, 2)
+			actions += button(remove, "×", "remove_rule", theme.Error, 1)
 		}
 	}
 	bodyWidth := max(0, actionX-indent)

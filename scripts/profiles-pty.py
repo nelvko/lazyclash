@@ -306,6 +306,7 @@ def run_suite(args, parser, preview):
             terminals.append(uninstalled)
             uninstalled.wait("No saved profiles")
             uninstalled.wait("Go to installation")
+            uninstalled.wait("Global override")
             assert all(smoke.PROFILE_UPDATE_ICON not in "".join(row) for row in uninstalled.screen.cells[:3])
             (output / "profiles-before-install.txt").write_text(uninstalled.screen.text())
             uninstalled.exit()
@@ -317,6 +318,7 @@ def run_suite(args, parser, preview):
             terminal.wait("No saved profiles")
             terminal.resize(160, 40)
             assert_saved_cards(terminal, 0)
+            terminal.wait("Global override")
             assert all(smoke.PROFILE_UPDATE_ICON not in "".join(row) for row in terminal.screen.cells[:3])
             (output / "profiles-empty.txt").write_text(terminal.screen.text())
             assert "Sources (" not in terminal.screen.text(), "source management remained in the Profiles header"
@@ -363,12 +365,13 @@ def run_suite(args, parser, preview):
             before = len(requests)
             mouse_text(terminal, "pty-airport", button=2)
             terminal.wait("Settings…")
-            terminal.wait("Edit configuration…")
+            terminal.wait("Edit profile…")
             menu_rows = [line.split("│")[1].strip(" ›") for line in terminal.screen.text().splitlines() if line.count("│") == 2]
             assert "Use" not in menu_rows, "current profile was offered for selection again"
-            first = menu_rows.index("Edit configuration…")
-            assert menu_rows[first:first + 5] == [
-                "Edit configuration…", "Edit overrides…",
+            first = menu_rows.index("Edit profile…")
+            assert menu_rows[first:] == [
+                "Edit profile…", "Edit profile externally…",
+                "Edit rules…", "Edit nodes…", "Edit proxy groups…", "Configure overrides…",
                 "Update", "Settings…", "Delete…",
             ], "remote profile actions were missing, separated, or out of order"
             (output / "profiles-menu-160x40.txt").write_text(terminal.screen.text())
@@ -577,7 +580,7 @@ def run_suite(args, parser, preview):
             local.write_text("rules: ['DOMAIN,local.invalid,REJECT', 'MATCH,DIRECT']\n")
             mouse_text(terminal, "pty-local", button=2)
             terminal.wait("Settings…")
-            mouse_text(terminal, "Reload from file")
+            mouse_text(terminal, "Update")
             wait_until(terminal, lambda: library()["profiles"][local_id]["spec"]["revision"] == hashlib.sha256(local.read_bytes()).hexdigest(), "local menu Update did not reread the retained path")
             terminal.wait_absent("Updating profile")
             terminal.wait_absent("Settings…")
@@ -721,7 +724,7 @@ def run_suite(args, parser, preview):
             before = len(requests)
             mouse_text(terminal, "pty-delete", button=2)
             terminal.wait("Settings…")
-            assert "Reload from file" in terminal.screen.text(), "local profile omitted its reload action"
+            assert "Update" in terminal.screen.text(), "local profile omitted its update action"
             assert len(requests) == before, "opening the local profile menu sent a download request"
             assert_still_stopped(instance, primary_id[0])
             terminal.key(b"\x1b")
@@ -820,7 +823,7 @@ def run_activation_suite(binary, output, preview, args):
             # A notification may cover the right-hand card or contain its name.
             dismiss_notifications(terminal)
             mouse_text(terminal, name, button=2, first_row=4)
-            terminal.wait("Edit configuration…")
+            terminal.wait("Edit profile…")
             terminal.key(b"\r")  # Use is the first action for an inactive card.
             terminal.wait(f"Selected subscription “{name}”")
             assert_still_stopped(instance, saved(name)[0])

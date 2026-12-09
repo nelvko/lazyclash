@@ -47,6 +47,7 @@ type Backend interface {
 	GetProfileDocument(context.Context, string, app.ProfileDocumentKind) (app.ProfileDocument, error)
 	ReadRuntimeConfig(context.Context) ([]byte, error)
 	SaveProfileDocument(context.Context, app.ProfileDocument, []byte) error
+	WriteProfileDocument(context.Context, app.ProfileDocument, []byte) error
 	GetProfileSettings(context.Context, string) (app.ProfileSettings, error)
 	SaveProfileSettings(context.Context, app.ProfileSettings) error
 	RelocateProfile(context.Context, string, string, bool) error

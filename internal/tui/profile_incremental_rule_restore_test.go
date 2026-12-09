@@ -13,31 +13,27 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func TestIncrementalRuleRestoresAllMatchingTextWithoutClearingAnchoredEdits(t *testing.T) {
+func TestIncrementalRuleRestoresAllMatchingTextWithoutChangingOtherEdits(t *testing.T) {
 	const repeated = "DOMAIN,duplicate.example.invalid,DIRECT"
-	const before = "DOMAIN,before.example.invalid,REJECT"
-	const after = "DOMAIN,after.example.invalid,DIRECT"
+	const head = "DOMAIN,added.example.invalid,DIRECT"
+	const tail = "DOMAIN,tail.example.invalid,REJECT"
 	const source = "rules:\n  - " + repeated + "\n  - DOMAIN,other.example.invalid,DIRECT\n  - " + repeated + "\n  - " + repeated + "\n  - MATCH,DIRECT\n"
-	first := mihomo.RuleKey{Text: repeated, Occurrence: 1}
-	second := mihomo.RuleKey{Text: repeated, Occurrence: 2}
 	m, backend := customizationFixtureModel(t)
-	backend.profileOverride = []byte(source)
+	backend.saved.ProfileOverride = []byte(source)
+	backend.saved.HasProfileOverride, backend.saved.ProfileOverrideEnabled = true, true
 	backend.saved.Edits.Rules = mihomo.RuleEdits{
-		Prepend: []string{"DOMAIN,added.example.invalid,DIRECT"},
-		Changes: []mihomo.RuleChange{
-			{Target: second, Before: []string{before}, After: []string{after}},
-		},
+		Prepend: []string{head}, Append: []string{tail},
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
 	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
-	const firstIndex, secondIndex, thirdIndex = 1, 4, 6
+	const firstIndex, secondIndex, thirdIndex = 1, 3, 4
 	assertRows := func(removed bool) {
 		t.Helper()
 		c := &m.profileDialogs.customization
 		rows := c.rules()
-		if len(rows) != 8 || rows[firstIndex].Target != first || rows[secondIndex].Target != second ||
-			rows[firstIndex].Removed != removed || rows[secondIndex].Removed != removed || rows[thirdIndex].Removed != removed ||
-			rows[secondIndex-1].Text != before || rows[secondIndex+1].Text != after {
+		if len(rows) != 7 || rows[0].Text != head || rows[len(rows)-1].Text != tail ||
+			rows[firstIndex].Text != repeated || rows[secondIndex].Text != repeated || rows[thirdIndex].Text != repeated ||
+			rows[firstIndex].Removed != removed || rows[secondIndex].Removed != removed || rows[thirdIndex].Removed != removed {
 			t.Fatalf("editor lost original placement, neighbors or occurrence: %+v", rows)
 		}
 		count := 3
@@ -83,9 +79,7 @@ func TestIncrementalRuleRestoresAllMatchingTextWithoutClearingAnchoredEdits(t *t
 	m = acceptCustomizationFixture(t, m, cmd)
 	assertRows(false)
 	staged := m.profileDialogs.customization.draft.Edits.Rules
-	changes := staged.Changes
-	if len(staged.Remove) != 0 || len(changes) != 1 || changes[0].Target != second ||
-		!slices.Equal(changes[0].Before, []string{before}) || !slices.Equal(changes[0].After, []string{after}) {
+	if len(staged.Remove) != 0 || !slices.Equal(staged.Prepend, []string{head}) || !slices.Equal(staged.Append, []string{tail}) {
 		t.Fatalf("restoring the text group disturbed its surrounding edits: %+v", staged)
 	}
 	if backend.saveCount != 0 || len(backend.saved.Edits.Rules.Remove) != 0 {
@@ -189,16 +183,16 @@ func TestIncrementalRuleRemovedStatusUsesYAMLInAdvancedAndRemainsRestorableInVis
 				t.Fatal("removed row is not identifiable without color")
 			}
 			m.noColor = false
-			m, _ = click(m, findTarget(t, m, incrementalMode))
+			m, _ = click(m, otherIncrementalModeTab(t, m))
 			yaml := m.profileDialogs.customization.incremental.yaml.Value()
-			decoded, err := mihomo.DecodeConfigEdits([]byte(yaml))
-			if err != nil || !strings.Contains(yaml, "\nremove:\n") || !slices.Equal(decoded.Rules.Remove, []string{"MATCH,DIRECT"}) || strings.Contains(yaml, "occurrence:") {
+			decoded, err := mihomo.DecodeRuleEditorYAML([]byte(yaml))
+			if err != nil || !strings.Contains(yaml, "\nremove:\n") || !slices.Equal(decoded.Remove, []string{"MATCH,DIRECT"}) || strings.Contains(yaml, "occurrence:") {
 				t.Fatalf("advanced editor should expose the root removal entry: %q", yaml)
 			}
 			if hasAction(m.targets, customizationAction(1)) || hasAction(m.targets, restore.ID) {
 				t.Fatal("advanced mode should show only the YAML, not removal rows or actions")
 			}
-			m, _ = click(m, findTarget(t, m, incrementalMode))
+			m, _ = click(m, otherIncrementalModeTab(t, m))
 			preview := themeViewCells(m)
 			row = findTarget(t, m, customizationAction(1))
 			restore = findTarget(t, m, restore.ID)

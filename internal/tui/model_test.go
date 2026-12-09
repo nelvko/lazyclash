@@ -396,6 +396,10 @@ func (f *fakeBackend) SaveProfileDocument(ctx context.Context, d app.ProfileDocu
 	return ctx.Err()
 }
 
+func (f *fakeBackend) WriteProfileDocument(ctx context.Context, d app.ProfileDocument, b []byte) error {
+	return f.SaveProfileDocument(ctx, d, b)
+}
+
 func (f *fakeBackend) GetProfileSettings(ctx context.Context, id string) (app.ProfileSettings, error) {
 	if f.getProfileSettings != nil {
 		return f.getProfileSettings(ctx, id)

@@ -135,13 +135,6 @@ func Origin(info app.ProfileInfo, locale i18n.Localizer) string {
 	return strings.TrimSpace(layout.Clean(info.Origin))
 }
 
-func RefreshLabelKey(kind string) string {
-	if kind == "local" {
-		return "profile_menu.reload_file"
-	}
-	return "profile_menu.update"
-}
-
 func Find(s *app.Snapshot, id string) *app.ProfileInfo {
 	if id == "" {
 		return nil

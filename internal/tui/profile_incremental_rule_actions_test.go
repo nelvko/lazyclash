@@ -31,7 +31,7 @@ func TestIncrementalRuleRowActionsStayInDraft(t *testing.T) {
 		t.Helper()
 		got := backend.saved.Edits.Rules
 		if !slices.Equal(got.Prepend, prepend) || !slices.Equal(got.Append, appendRules) ||
-			len(got.Remove) != removed || len(got.Changes) != 0 {
+			len(got.Remove) != removed {
 			t.Fatalf("unexpected persisted rules: %+v", got)
 		}
 	}
@@ -40,7 +40,7 @@ func TestIncrementalRuleRowActionsStayInDraft(t *testing.T) {
 		c := &m.profileDialogs.customization
 		got := c.draft.Edits.Rules
 		if !slices.Equal(got.Prepend, prepend) || !slices.Equal(got.Append, appendRules) ||
-			len(got.Remove) != removed || len(got.Changes) != 0 || c.page.name != "rules" {
+			len(got.Remove) != removed || c.page.name != "rules" {
 			t.Fatalf("unexpected rules draft: %+v (page %q)", got, c.page.name)
 		}
 		if backend.saveCount != 0 {
@@ -141,6 +141,7 @@ func TestIncrementalRuleRowActionsKeepFilteredDuplicateIdentity(t *testing.T) {
 		t.Fatal("remove changed the wrong duplicate")
 	}
 	m, _ = click(m, findTarget(t, m, customBack))
+	m, _ = click(m, findTarget(t, m, customSave)) // Confirm the discard.
 	if m.form != "" || backend.saveCount != 0 || !slices.Equal(backend.saved.Edits.Rules.Prepend, original) {
 		t.Fatal("cancel did not preserve saved rules")
 	}

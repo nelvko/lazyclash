@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/i18n"
@@ -18,6 +19,32 @@ import (
 // Synthetic inputs only: nothing in these tests connects to the node.
 const realityFixtureKey = "hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"
 const realityFixtureLink = "vless://00000000-0000-4000-8000-000000000001@node.example.invalid:443?type=tcp&security=reality&sni=peer.example.invalid&fp=chrome&flow=xtls-rprx-vision&pbk=" + realityFixtureKey + "&sid=0123456789abcdef&packetEncoding=none#Reality%20fixture"
+
+func TestNodeShareLinksStartWithoutTitle(t *testing.T) {
+	for _, tc := range []struct {
+		lang, title   string
+		width, height int
+		roomy         bool
+	}{
+		{i18n.Chinese, "节点链接", 40, 18, false},
+		{i18n.English, "Node URIs", 50, 24, true},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			m, backend := customizationFixtureModel(t)
+			m.locale = i18n.New(tc.lang)
+			cmd := m.openProfileCustomizationPage(backend.snapshot.Applied, "", "proxies")
+			m = acceptCustomizationFixture(t, m, cmd)
+			m.profileDialogs.customization.incremental.links.SetValue("socks5://127.0.0.1:1080#Fixture")
+			block := m.incrementalEditorBlock(tc.width, tc.height, tc.roomy)
+			if len(block.Targets) == 0 || block.Targets[0].ID != incrementalLinks || block.Targets[0].Y != 0 {
+				t.Fatalf("node link input must start on the first line: %#v", block.Targets)
+			}
+			if line := ansi.Strip(block.Lines[0]); !strings.Contains(line, "socks5://") || strings.Contains(line, tc.title) {
+				t.Fatalf("first line must contain the link, not a title: %q", line)
+			}
+		})
+	}
+}
 
 func TestNodeShareLinksPreviewThenSave(t *testing.T) {
 	for _, tc := range []struct {
@@ -106,8 +133,7 @@ func TestNodeShareLinkMihomoIntegration(t *testing.T) {
 			if node["type"] != tc.kind || name == "" {
 				t.Fatal("converter did not produce the expected Mihomo node")
 			}
-			backend := customizationFixtureBackend{}
-			draft := backend.buildCustomizationFixture(app.ProfileCustomization{Edits: mihomo.ConfigEdits{
+			draft := buildCustomizationFixture(app.ProfileCustomization{Edits: mihomo.ConfigEdits{
 				Proxies: []mihomo.OutboundEdit{{Name: name, Action: mihomo.OutboundAdd, Fields: node}},
 			}})
 			if draft.BuildError != nil {

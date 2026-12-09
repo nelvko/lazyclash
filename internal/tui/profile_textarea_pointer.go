@@ -18,6 +18,10 @@ func (m *Model) profileTextarea(id string) *textarea.Model {
 
 func (m *Model) profileYAMLEditor(id string) *yamlEditor {
 	switch id {
+	case profileEditorText:
+		if editor := m.profileDialogs.editor.inline; editor != nil && editor.area != nil {
+			return editor.area
+		}
 	case incrementalYAMLText:
 		if editor := &m.profileDialogs.customization.incremental.yaml; editor.Model != nil {
 			return editor
@@ -26,7 +30,10 @@ func (m *Model) profileYAMLEditor(id string) *yamlEditor {
 	return nil
 }
 
-func (m *Model) profileTextareaOrigin() image.Point {
+func (m *Model) profileTextareaOrigin(hit layout.Region) image.Point {
+	if hit.ID == profileEditorText {
+		return image.Pt(hit.X+profileTextareaInset, hit.Y)
+	}
 	return m.profileDialogs.customization.incremental.areaOrigin
 }
 
@@ -53,11 +60,17 @@ func (m *Model) profileTextareaMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 				continue
 			}
 			if area := m.profileTextarea(hit.ID); area != nil {
-				cmd := m.focusIncremental(hit.ID)
-				m.profileDialogs.customization.incremental.followFocus = false
+				var cmd tea.Cmd
+				if hit.ID == profileEditorText {
+					cmd = m.focusInlineProfileEditor(hit.ID)
+				} else {
+					cmd = m.focusIncremental(hit.ID)
+					// Keep the clicked row under the pointer if the body was scrolled.
+					m.profileDialogs.customization.incremental.followFocus = false
+				}
 				m.profileDialogs.textareaSelection = hit.ID
 				m.hover = hit.ID
-				origin := m.profileTextareaOrigin()
+				origin := m.profileTextareaOrigin(hit)
 				area.BeginSelection(mouse.X-origin.X, mouse.Y-origin.Y)
 				return true, cmd
 			}
@@ -70,7 +83,7 @@ func (m *Model) profileTextareaMouse(event tea.MouseMsg) (bool, tea.Cmd) {
 			for _, hit := range m.targets {
 				if hit.ID == m.profileDialogs.textareaSelection {
 					y := min(max(mouse.Y, hit.Y), hit.Y+hit.H-1)
-					origin := m.profileTextareaOrigin()
+					origin := m.profileTextareaOrigin(hit)
 					m.profileTextarea(hit.ID).ExtendSelection(mouse.X-origin.X, y-origin.Y)
 					if _, released := event.(tea.MouseReleaseMsg); released {
 						m.endProfileTextareaSelection()

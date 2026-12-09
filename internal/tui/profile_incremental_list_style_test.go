@@ -20,15 +20,19 @@ import (
 
 func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
 	for _, palette := range []struct {
-		name, surface, selection, addedRule, ruleText, ruleDelete string
+		name, surface, selection, addedRule, removed, ruleText, ruleDelete, restoreHover string
 	}{
-		{preferences.ThemeDark, modalBackground, theme.SelectionBackground, "#2c473c", theme.Foreground, theme.Error},
-		{preferences.ThemeLight, "#f8fafb", theme.MistSelection, "#d8ecdd", theme.MistBody, theme.MistRed},
+		{preferences.ThemeDark, modalBackground, theme.SelectionBackground, "#2c473c", "#53393f", theme.Foreground, theme.Error, theme.Accent},
+		{preferences.ThemeLight, "#f8fafb", theme.MistSelection, "#d8ecdd", "#f6dadd", theme.MistBody, theme.MistRed, theme.MistBlue},
 	} {
 		for _, category := range []string{"rules", "proxies", "groups"} {
 			t.Run(palette.name+"/"+category, func(t *testing.T) {
 				m, b := customizationFixtureModel(t)
 				m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
+				// Leave the first source node unreferenced so this case exercises
+				// the red deleted row rather than the reference guard.
+				b.saved.ProfileOverrideEnabled = true
+				b.saved.ProfileOverride = []byte("proxy-groups: [{name: choice, type: select, proxies: [DIRECT]}]\n")
 				b.saved.Edits.Rules.Prepend = []string{"DOMAIN,before.example.invalid,DIRECT"}
 				b.saved.Edits.Rules.Append = []string{"DOMAIN,after.example.invalid,REJECT"}
 				for _, prepend := range []bool{true, false} {
@@ -46,7 +50,9 @@ func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
 					})
 				}
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 34})
-				m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", category))
+				m = profileMenuRightClick(t, m, "profile.0")
+				m, cmd := chooseProfileMenuItem(t, m, "edit-"+category)
+				m = acceptCustomizationFixture(t, m, cmd)
 				m.focusIncremental(customList)
 				m.layout()
 				first := findTarget(t, m, customizationAction(0))
@@ -68,7 +74,7 @@ func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
 				m, _ = update(m, tea.MouseMotionMsg{X: last.X + titleColumn, Y: last.Y})
 				screen := themeViewCells(m)
 				for y := range 2 {
-					expectThemeColor(t, "selected item background", screen.CellAt(first.X+2, first.Y+y).Style.Bg, palette.selection)
+					expectThemeColor(t, "selected added item stays green", screen.CellAt(first.X+2, first.Y+y).Style.Bg, palette.addedRule)
 					expectThemeColor(t, "original item background", screen.CellAt(second.X+2, second.Y+y).Style.Bg, palette.surface)
 					expectThemeColor(t, "hovered custom item background", screen.CellAt(last.X+2, last.Y+y).Style.Bg, palette.addedRule)
 				}
@@ -100,17 +106,58 @@ func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
 					if selected.CellAt(second.X, second.Y).Content != "›" {
 						t.Fatal("scroll selection lost its marker")
 					}
+					m, _ = click(m, last)
+					clicked := themeViewCells(m)
+					for y := range 2 {
+						expectThemeColor(t, "clicked added row stays green", clicked.CellAt(last.X+titleColumn, last.Y+y).Style.Bg, palette.addedRule)
+					}
+					if clicked.CellAt(last.X, last.Y).Content != "›" || clicked.CellAt(second.X, second.Y).Content == "›" {
+						t.Fatal("clicking an added row did not move the selection marker")
+					}
+
 					remove := findTarget(t, m, actionID("remove", lastIndex))
 					m, _ = update(m, tea.MouseMotionMsg{X: remove.X + 1, Y: remove.Y})
 					action := themeViewCells(m)
 					expectThemeColor(t, "added background remains under the hovered delete button", action.CellAt(last.X+titleColumn, last.Y).Style.Bg, palette.addedRule)
 					expectThemeColor(t, "delete icon retains its hover color", action.CellAt(remove.X+1, remove.Y).Style.Fg, palette.ruleDelete)
-					m.focusIncremental(remove.ID)
-					m.layout()
-					focused := themeViewCells(m)
-					expectThemeColor(t, "button keyboard focus wins over hover", focused.CellAt(last.X+titleColumn, last.Y).Style.Bg, palette.selection)
-					if focused.CellAt(remove.X, remove.Y).Content != "›" {
-						t.Fatal("the focused delete button lost its marker")
+
+					for _, id := range []string{actionID("relocate", lastIndex), remove.ID} {
+						m, _ = update(m, special(tea.KeyTab))
+						button := findTarget(t, m, id)
+						focused := themeViewCells(m)
+						expectThemeColor(t, "focused added row stays green", focused.CellAt(last.X+titleColumn, last.Y).Style.Bg, palette.addedRule)
+						expectThemeColor(t, "focused added action keeps the green surface", focused.CellAt(button.X+1, button.Y).Style.Bg, palette.addedRule)
+						if focused.CellAt(button.X, button.Y).Content != "›" {
+							t.Fatalf("the focused action %s lost its marker", id)
+						}
+					}
+
+					m, cmd = click(m, findTarget(t, m, actionID("remove", 1)))
+					m = acceptCustomizationFixture(t, m, cmd)
+					second = findTarget(t, m, customizationAction(1))
+					deleted := themeViewCells(m)
+					for y := range 2 {
+						expectThemeColor(t, "selected deleted row stays red", deleted.CellAt(second.X+titleColumn, second.Y+y).Style.Bg, palette.removed)
+					}
+					if deleted.CellAt(second.X, second.Y).Content != "›" {
+						t.Fatal("the selected deleted row lost its marker")
+					}
+					restore := findTarget(t, m, actionID("restore", 1))
+					m, _ = update(m, special(tea.KeyTab))
+					m, _ = update(m, tea.MouseMotionMsg{X: restore.X + 1, Y: restore.Y})
+					restoring := themeViewCells(m)
+					expectThemeColor(t, "focused restore keeps the red surface", restoring.CellAt(restore.X+1, restore.Y).Style.Bg, palette.removed)
+					expectThemeColor(t, "restore hover ink remains visible", restoring.CellAt(restore.X+1, restore.Y).Style.Fg, palette.restoreHover)
+					if restoring.CellAt(restore.X, restore.Y).Content != "›" {
+						t.Fatal("the focused restore action lost its marker")
+					}
+					m, cmd = update(m, special(tea.KeyEnter))
+					m = acceptCustomizationFixture(t, m, cmd)
+					second = findTarget(t, m, customizationAction(1))
+					restored := themeViewCells(m)
+					expectThemeColor(t, "restored source row uses ordinary selection", restored.CellAt(second.X+titleColumn, second.Y).Style.Bg, palette.selection)
+					if restored.CellAt(second.X, second.Y).Content != "›" {
+						t.Fatal("the restored row lost its selection marker")
 					}
 				}
 			})
@@ -148,6 +195,12 @@ func TestIncrementalRuleAddedColorsRespectTerminalProfile(t *testing.T) {
 			hovered := themeViewCells(m)
 			if got := hovered.CellAt(added.X+2, added.Y).Style.Bg; got != tc.background {
 				t.Fatalf("hover added-rule swatch got %v (%T), want %v", got, got, tc.background)
+			}
+			m, _ = click(m, added)
+			selected := themeViewCells(m)
+			if got := selected.CellAt(added.X+2, added.Y).Style.Bg; got != tc.background ||
+				selected.CellAt(added.X, added.Y).Content != "›" {
+				t.Fatalf("selection replaced the added background or marker, got %v (%T), want %v", got, got, tc.background)
 			}
 		})
 	}
@@ -276,7 +329,8 @@ func TestIncrementalRulePoliciesShareTheRowCenter(t *testing.T) {
 		removed       = "DOMAIN," + removedTitle + ",REJECT"
 	)
 	m, b := customizationFixtureModel(t)
-	b.profileOverride = []byte("rules:\n  - DOMAIN," + originalTitle + ",代理\n  - " + removed + "\n")
+	b.saved.ProfileOverride = []byte("rules:\n  - DOMAIN," + originalTitle + ",代理\n  - " + removed + "\n")
+	b.saved.HasProfileOverride, b.saved.ProfileOverrideEnabled = true, true
 	b.saved.Edits.Rules = mihomo.RuleEdits{
 		Prepend: []string{"DOMAIN," + addedTitle + "," + longPolicy},
 		Remove:  []string{removed},

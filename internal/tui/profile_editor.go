@@ -25,6 +25,7 @@ type profileEditorState struct {
 	path     string
 	tempDir  string
 	action   int
+	inline   *inlineProfileEditor
 }
 
 type profileEditorOpenedMsg struct {
@@ -66,14 +67,29 @@ func (s profileEditorState) cleanup() {
 }
 
 func (m *Model) openProfileEditor(id string, kind app.ProfileDocumentKind) tea.Cmd {
+	return m.readProfileEditor(id, kind, false)
+}
+
+func (m *Model) openInlineProfileEditor(id string) tea.Cmd {
+	return m.readProfileEditor(id, app.ProfileConfiguration, true)
+}
+
+func (m *Model) readProfileEditor(id string, kind app.ProfileDocumentKind, inline bool) tea.Cmd {
 	m.form, m.name = "profile-document", id
 	m.message = m.tr("profile_editor.opening")
+	if inline {
+		m.message = m.tr("profile_editor.loading")
+	}
 	ctx := m.newJob("profile.document.read", m.profileNotification("document.read."+string(kind), m.tr("settings.editor"), id))
 	request, backend := m.id, m.backend
 	return func() tea.Msg {
 		doc, err := backend.GetProfileDocument(ctx, id, kind)
 		if err != nil {
 			return profileEditorOpenedMsg{request: request, err: err}
+		}
+		if inline {
+			state := profileEditorState{document: doc, inline: newInlineProfileEditor(doc.Bytes)}
+			return profileEditorOpenedMsg{request, state, ctx.Err()}
 		}
 		state, err := prepareEditorFile(doc)
 		if err == nil {
@@ -104,6 +120,10 @@ func (m *Model) acceptProfileEditor(msg profileEditorOpenedMsg) tea.Cmd {
 	}
 	m.resolveNotificationIssue(m.notification.operation.Key)
 	m.profileDialogs.editor = msg.state
+	if msg.state.inline != nil {
+		m.message = ""
+		return m.focusInlineProfileEditor(msg.state.inline.focus)
+	}
 	return m.launchProfileEditor()
 }
 
@@ -156,23 +176,32 @@ func (m *Model) finishProfileEditor(msg profileEditorExitedMsg) tea.Cmd {
 		m.failure = m.localizeError(msg.err)
 		return nil
 	}
-	state, raw := m.profileDialogs.editor, msg.edited
-	if bytes.Equal(raw, state.document.Bytes) {
+	if bytes.Equal(msg.edited, m.profileDialogs.editor.document.Bytes) {
 		m.closeProfileEditor()
 		return nil
 	}
+	return m.saveProfileEditor(msg.edited)
+}
+
+func (m *Model) saveProfileEditor(raw []byte) tea.Cmd {
+	state := m.profileDialogs.editor
 	label := m.tr("profile_editor.saving")
 	success := m.tr("profile_editor.saved")
 	if state.document.Remote {
 		success += " · " + m.tr("profile_editor.replaced")
 	}
+	save := m.backend.SaveProfileDocument
+	if state.inline != nil {
+		save = m.backend.WriteProfileDocument
+	}
 	return m.begin(label, success, func(ctx context.Context) error {
-		return m.backend.SaveProfileDocument(ctx, state.document, raw)
+		return save(ctx, state.document, raw)
 	}, m.profileNotification("document.save."+string(state.document.Kind), m.tr("profile_settings.save"), state.document.ID))
 }
 
 func (m *Model) closeProfileEditor() {
 	id := m.name
+	m.endProfileTextareaSelection()
 	m.profileDialogs.editor.cleanup()
 	m.profileDialogs.editor = profileEditorState{}
 	m.form, m.name, m.failure, m.message = "", "", "", ""
@@ -211,6 +240,9 @@ func (m *Model) profileEditorActivate(id string) tea.Cmd {
 	if m.busy || m.quitting {
 		return nil
 	}
+	if m.profileDialogs.editor.inline != nil {
+		return m.inlineProfileEditorActivate(id)
+	}
 	switch id {
 	case "profile-editor.edit":
 		return m.launchProfileEditor()
@@ -232,6 +264,9 @@ func (m *Model) profileEditorKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if m.profileDialogs.editor.inline != nil {
+		return m.inlineProfileEditorKey(k)
+	}
 	switch k.String() {
 	case "tab", "right", "down":
 		m.profileDialogs.editor.action = (m.profileDialogs.editor.action + 1) % len(profileEditorActions)
@@ -251,14 +286,17 @@ func (m *Model) profileEditorKey(k tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) renderProfileEditor(base string) (string, []layout.Region) {
+	if m.profileDialogs.editor.inline != nil {
+		return m.renderInlineProfileEditor(base)
+	}
 	w := min(72, m.width)
 	if w < 10 || m.modalHeight() < 5 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	inner := w - 2*components.DialogPadding
 	title := m.tr("profile_editor.title", layout.Clean(profileview.Info(&m.snapshot, m.name).Name))
-	if c := m.profileDialogs.customization; c.returnFromDoc {
-		title = m.tr("customization." + c.page.name)
+	if m.profileDialogs.customization.returnFromDoc {
+		title = m.customizationTitle()
 	}
 	lines := []string{theme.Render(layout.Crop(title, inner), theme.Foreground, modalBackground, false)}
 	if m.busy {

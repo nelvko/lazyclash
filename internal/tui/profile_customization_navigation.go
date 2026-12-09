@@ -32,35 +32,12 @@ func (m *Model) customizationItems(actions ...string) []customizationItem {
 
 func (m *Model) customizationRows() []customizationItem {
 	c := &m.profileDialogs.customization
-	item, items := m.customizationItem, m.customizationItems
+	items := m.customizationItems
 	switch c.page.name {
 	case "hub":
-		if c.draft.Token == "" {
-			return nil
-		}
-		rows := items("profile", "global", "rules", "proxies", "groups", "source")
-		rows[0].note = m.customizationOverrideStatus(c.draft.HasProfileOverride, c.draft.ProfileOverrideEnabled)
-		rows[1].note = m.customizationOverrideStatus(c.draft.HasGlobalOverride, c.draft.GlobalOverrideEnabled)
-		if len(c.draft.Effective) != 0 {
-			rows = append(rows, items("effective", "diff")...)
-		}
-		if len(c.draft.View.Notices) != 0 || len(c.draft.View.Managed) != 0 || c.draft.BuildError != nil {
-			rows = append(rows, item("diagnostics"))
-		}
-		return rows
-	case "profile", "global":
-		has, enabled := c.draft.HasProfileOverride, c.draft.ProfileOverrideEnabled
-		if c.page.name == "global" {
-			has, enabled = c.draft.HasGlobalOverride, c.draft.GlobalOverrideEnabled
-		}
-		if !has {
-			return items("create-override")
-		}
-		toggle := "enable-override"
-		if enabled {
-			toggle = "disable-override"
-		}
-		return items("edit-override", toggle, "delete-override")
+		return m.customizationRail()
+	case "profile", inheritedGlobalPage:
+		return nil
 	case "rules":
 		rows := make([]customizationItem, 0, len(c.rules()))
 		for i, rule := range c.rules() {
@@ -76,52 +53,6 @@ func (m *Model) customizationRows() []customizationItem {
 		return rows
 	case "rule-placement":
 		return items("prepend", "append")
-	case "members", "providers":
-		names := c.groupList()
-		rows := make([]customizationItem, 0, len(names))
-		for _, name := range names {
-			rows = append(rows, customizationItem{"member-row", layout.Clean(name), ""})
-		}
-		return rows
-	case "choose-member":
-		current := c.groupList()
-		var rows []customizationItem
-		for _, name := range c.possibleGroupMembers() {
-			// Use the display name only for presentation. The action carries
-			// the original stable identity, including whitespace.
-			if name != c.currentGroup().Name && !slices.Contains(current, name) {
-				rows = append(rows, customizationItem{"choose:" + name, layout.Clean(name), ""})
-			}
-		}
-		return rows
-	case "actions":
-		return m.customizationActionRows()
-	}
-	return nil
-}
-
-func (m *Model) customizationActionRows() []customizationItem {
-	c := &m.profileDialogs.customization
-	if len(c.history) == 0 {
-		return nil
-	}
-	parent := c.history[len(c.history)-1]
-	switch parent.name {
-	case "proxies", "groups":
-		rows := m.customizationItems("inspect", "edit-outbound")
-		if parent.name == "groups" {
-			rows = append(rows, m.customizationItems("members", "providers")...)
-		}
-		return rows
-	case "members", "providers":
-		var rows []customizationItem
-		if parent.selected > 0 {
-			rows = append(rows, m.customizationItem("up"))
-		}
-		if parent.selected+1 < len(c.groupList()) {
-			rows = append(rows, m.customizationItem("down"))
-		}
-		return append(rows, m.customizationItem("remove"))
 	}
 	return nil
 }
@@ -135,8 +66,6 @@ func (m *Model) customizationSource(source mihomo.EditSource) string {
 		key = "global"
 	case mihomo.EditSourceCustom:
 		key = "custom"
-	case mihomo.EditSourceModified:
-		key = "modified"
 	}
 	return m.tr("customization.origin." + key)
 }
@@ -162,68 +91,20 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 		return m.focusIncremental(customList)
 	}
 	c.page.selected, c.page.focus = index, customList
+	if c.page.name == "hub" {
+		c.page.focus = customizationAction(index)
+	}
 	m.failure = ""
 	action := rows[index].action
-	if name, ok := strings.CutPrefix(action, "choose:"); ok {
-		c.back()
-		return m.editCustomizationMembers("add", []string{name})
-	}
 	switch action {
 	case "rules", "proxies", "groups":
 		c.open(action)
 		return m.beginIncrementalEditor()
 	case "profile", "global":
 		c.open(action)
-	case "members", "providers":
-		c.group = c.outbound
-		// Member edits return directly to the group list when finished.
-		c.back()
-		c.open(action)
-	case "effective", "source":
-		content := c.draft.Effective
-		if action == "source" {
-			content = c.draft.Source
-		}
-		return m.openCustomizationPreview(action, content)
-	case "diff":
-		return m.openCustomizationPreview("diff", nil)
-	case "diagnostics":
-		return m.openCustomizationPreview("diagnostics", []byte(m.customizationDiagnostics()))
-	case "inspect":
-		return m.openCustomizationPreview("inspect", []byte(yamlDocument(c.outbound.Fields)))
-	case "create-override", "edit-override":
-		return m.editCustomizationOverride()
-	case "enable-override", "disable-override":
-		return m.changeCustomizationOverride(false)
-	case "delete-override":
-		c.confirmation = "delete"
-		c.open("confirm")
 		c.page.focus = customBack
-	case "member-row":
-		c.open("actions")
-	case "prepend", "append", "before", "after":
+	case "prepend", "append":
 		return m.openCustomizationInput(action, "", m.tr("customization.rule_placeholder"))
-	case "replace":
-		return m.openCustomizationInput(action, c.rule.Text, m.tr("customization.rule_placeholder"))
-	case "edit-outbound":
-		i := findOutboundEdit(c.outboundEdits(), c.outbound.Target)
-		var initial string
-		if i >= 0 {
-			initial = yamlDocument(c.outboundEdits()[i].Fields)
-		}
-		if initial == "" || initial == "{}" || initial == "null" {
-			initial = ""
-		}
-		placeholder := "port: 1080"
-		if c.category() == "groups" {
-			placeholder = "type: select"
-		}
-		return m.openCustomizationInput(action, initial, placeholder)
-	case "up", "down", "remove":
-		switch c.history[len(c.history)-1].name {
-		case "members", "providers":
-			return m.editCustomizationMembers(action, nil)
-		}
 	}
 	return nil
 }
@@ -232,12 +113,14 @@ func (m *Model) customizationConfirm() tea.Cmd {
 	c := &m.profileDialogs.customization
 	switch c.confirmation {
 	case "discard":
-		m.closeCustomization()
+		if len(c.history) > 0 && isIncrementalPage(c.history[len(c.history)-1].name) {
+			c.back()
+			m.closeIncrementalEditor()
+		} else {
+			m.closeCustomization()
+		}
 	case "delete":
 		return m.changeCustomizationOverride(true)
-	case "reset-members":
-		c.back()
-		return m.editCustomizationMembers("reset", nil)
 	}
 	return nil
 }
@@ -250,6 +133,13 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 	if handled, cmd := m.incrementalClick(id); handled {
 		return cmd
 	}
+	if raw, ok := strings.CutPrefix(id, customizationRailPrefix); ok {
+		if index, err := strconv.Atoi(raw); err == nil && c.railVisible(m.width >= customizationWideWidth) && len(c.history) == 1 {
+			c.back()
+			return m.activateCustomizationRow(index)
+		}
+		return nil
+	}
 	if row, ok := strings.CutPrefix(id, "customization.row."); ok {
 		i, err := strconv.Atoi(row)
 		if err == nil {
@@ -257,14 +147,50 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 		}
 		return nil
 	}
+	if tab, ok := strings.CutPrefix(id, customizationPreviewPrefix); ok && c.page.name == "hub" {
+		c.previewTab, c.page.focus = tab, id
+		return nil
+	}
 	switch id {
+	case customDocument:
+		c.page.focus = customDocument
+	case customOpenDocument:
+		c.page.focus = customOpenDocument
+		return m.openWorkspaceDocument()
+	case customManageGlobal:
+		if c.page.name == inheritedGlobalPage {
+			if c.dirty {
+				m.failure = m.tr("customization.finish_draft")
+				return nil
+			}
+			return m.openGlobalOverride()
+		}
+	case customOverrideToggle:
+		if _, editable := c.editableOverrideID(); !editable {
+			return nil
+		}
+		c.page.focus = customOverrideToggle
+		return m.changeCustomizationOverride(false)
+	case customOverrideDelete:
+		if _, editable := c.editableOverrideID(); !editable {
+			return nil
+		}
+		if c.dirty {
+			m.failure = m.tr("customization.finish_draft")
+			return nil
+		}
+		c.page.focus = customOverrideDelete
+		c.confirmation = "delete"
+		c.open("confirm")
+		c.page.focus = customBack
+	case customOverrideEdit:
+		return m.editCustomizationOverride()
 	case customText:
 		c.page.focus = customText
 		return c.text.Focus()
+	case incrementalReferences:
+		m.openIncrementalReferences()
 	case customBack:
-		if c.incrementalPage() && !c.direct && c.incremental.mode == incrementalYAMLMode {
-			return m.leaveIncrementalYAML()
-		}
 		return m.customizationBack()
 	case customSave:
 		switch c.page.name {
@@ -274,20 +200,16 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 			return m.submitCustomizationText()
 		}
 		return m.saveCustomization()
-	case customMore:
-		if c.page.name == "members" || c.page.name == "providers" {
-			c.confirmation = "reset-members"
-			c.open("confirm")
-			c.page.focus = customBack
-		}
 	case customAdd:
 		switch c.page.name {
 		case "rules":
 			c.open("rule-placement")
-		case "members", "providers":
-			c.open("choose-member")
-		case "choose-member":
-			return m.openCustomizationInput("add-member", "", m.tr("customization.member_placeholder"))
+		case "proxies", "groups":
+			key := "proxy_placeholder"
+			if c.page.name == "groups" {
+				key = "group_placeholder"
+			}
+			return m.openCustomizationInput("add-outbound", "", m.tr("customization."+key))
 		}
 	}
 	return nil
@@ -313,6 +235,17 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 		return m.customizationTextInput(key)
 	}
 	rows := m.customizationRows()
+	if c.page.focus == customDocument {
+		switch key.String() {
+		case "up", "down", "left", "right", "h", "j", "k", "l", "pgup", "pgdown", "home", "end":
+			return c.inline.scroll(key)
+		}
+	}
+	if c.page.name == "hub" {
+		if handled := m.customizationHomeDirection(key.String()); handled {
+			return nil
+		}
+	}
 	switch key.String() {
 	case "tab", "shift+tab":
 		focus := m.customizationFocusOrder(len(rows) != 0)
@@ -325,6 +258,9 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 			}
 		}
 		c.page.focus = focus[(i+delta+len(focus))%len(focus)]
+		if c.page.name == "hub" {
+			c.syncRailFocus()
+		}
 		if c.page.focus == customText {
 			return c.text.Focus()
 		}
@@ -334,6 +270,9 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
 		m.moveCustomizationRow(key.String(), len(rows))
 	case "enter", "space":
+		if c.page.focus == customDocument {
+			return m.openWorkspaceDocument()
+		}
 		if c.page.focus == customList {
 			return m.activateCustomizationRow(c.page.selected)
 		}

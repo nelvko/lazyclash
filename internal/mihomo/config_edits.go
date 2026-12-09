@@ -21,45 +21,21 @@ type ConfigEdits struct {
 type RuleEdits struct {
 	Prepend []string
 	Append  []string
-	Changes []RuleChange
 	Remove  []string // Suppress all source rows with the exact text.
-}
-
-type RuleKey struct {
-	Text       string `yaml:"text"`
-	Occurrence int    `yaml:"occurrence"` // One-based among rules with the same exact text.
-}
-
-type RuleChange struct {
-	Target      RuleKey  `yaml:"target"`
-	Replacement *string  `yaml:"replacement,omitempty"`
-	Before      []string `yaml:"before,omitempty"`
-	After       []string `yaml:"after,omitempty"`
 }
 
 type OutboundAction string
 
 const (
 	OutboundAdd    OutboundAction = "add"
-	OutboundUpdate OutboundAction = "update"
-	OutboundRemove OutboundAction = "remove" // Suppress the source row; any saved patch stays dormant.
+	OutboundRemove OutboundAction = "remove" // Suppress the source row.
 )
 
 type OutboundEdit struct {
-	Name      string         `yaml:"name"`
-	Action    OutboundAction `yaml:"action"`
-	Prepend   bool           `yaml:"prepend,omitempty"`
-	Fields    map[string]any `yaml:"fields,omitempty"`
-	Members   ListEdits      `yaml:"members,omitempty"`
-	Providers ListEdits      `yaml:"providers,omitempty"`
-}
-
-// ListEdits removes, adds, and then reorders references by name. Order replaces
-// the slots occupied by its listed names and leaves unlisted members where they are.
-type ListEdits struct {
-	Add    []string `yaml:"add,omitempty"`
-	Remove []string `yaml:"remove,omitempty"`
-	Order  []string `yaml:"order,omitempty"`
+	Name    string         `yaml:"name"`
+	Action  OutboundAction `yaml:"action"`
+	Prepend bool           `yaml:"prepend,omitempty"`
+	Fields  map[string]any `yaml:"fields,omitempty"`
 }
 
 type EditSource string
@@ -69,7 +45,6 @@ const (
 	EditSourceOverlay       EditSource = "profile-override"
 	EditSourceGlobalOverlay EditSource = "global-override"
 	EditSourceCustom        EditSource = "custom"
-	EditSourceModified      EditSource = "modified"
 )
 
 type RulePosition string
@@ -77,14 +52,11 @@ type RulePosition string
 const (
 	RulePrepend RulePosition = "prepend"
 	RuleAppend  RulePosition = "append"
-	RuleBefore  RulePosition = "before"
-	RuleAfter   RulePosition = "after"
 )
 
 type RuleRow struct {
 	Text     string
 	Source   EditSource
-	Target   RuleKey // Anchor in the post-override rules, if applicable.
 	Position RulePosition
 	Index    int  // Zero-based within Position for custom rules.
 	Removed  bool // Only set on editor rows for suppressed source rules.
@@ -92,7 +64,6 @@ type RuleRow struct {
 
 type OutboundRow struct {
 	Name    string
-	Target  string // Identity before editing, including before a rename.
 	Fields  map[string]any
 	Source  EditSource
 	Prepend bool // Only set on custom rows placed before the source rows.
@@ -117,12 +88,12 @@ type ConfigEditView struct {
 	BaseGroups       []OutboundRow
 	Groups           []OutboundRow
 	GroupEditorRows  []OutboundRow // Effective order with suppressed source anchors retained.
-	ProxyProviders   []string
 	GroupMemberNames []string
 	Notices          []EditNotice
 	Managed          []string
 
-	overlay map[string]EditSource
+	overlay            map[string]EditSource
+	outboundReferences map[string][]OutboundReference
 }
 
 func (e ConfigEdits) Empty() bool {
@@ -130,11 +101,7 @@ func (e ConfigEdits) Empty() bool {
 }
 
 func (e RuleEdits) Count() int {
-	return len(e.Prepend) + len(e.Append) + len(e.Changes) + len(e.Remove)
-}
-
-func (e ListEdits) empty() bool {
-	return len(e.Add)+len(e.Remove)+len(e.Order) == 0
+	return len(e.Prepend) + len(e.Append) + len(e.Remove)
 }
 
 func EncodeConfigEdits(edits ConfigEdits) ([]byte, error) {
@@ -145,6 +112,24 @@ func EncodeConfigEdits(edits ConfigEdits) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return encodeEditsYAML(wire)
+}
+
+func DecodeConfigEdits(raw []byte) (ConfigEdits, error) {
+	if len(raw) == 0 {
+		return ConfigEdits{}, nil
+	}
+	var wire *configEditsWire
+	if err := decodeEditsYAML(raw, &wire); err != nil {
+		return ConfigEdits{}, err
+	}
+	if wire == nil {
+		return ConfigEdits{}, invalidConfigEditsEncoding()
+	}
+	return wire.configEdits()
+}
+
+func encodeEditsYAML(wire any) ([]byte, error) {
 	raw, err := yaml.Marshal(wire)
 	if err != nil {
 		return nil, invalidConfigEditsEncoding()
@@ -155,23 +140,19 @@ func EncodeConfigEdits(edits ConfigEdits) ([]byte, error) {
 	return raw, nil
 }
 
-func DecodeConfigEdits(raw []byte) (ConfigEdits, error) {
-	if len(raw) == 0 {
-		return ConfigEdits{}, nil
-	}
+func decodeEditsYAML(raw []byte, wire any) error {
 	if len(raw) > MaxConfigSize {
-		return ConfigEdits{}, configEditsSize()
+		return configEditsSize()
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
 	decoder.KnownFields(true)
-	var wire *configEditsWire
-	if err := decoder.Decode(&wire); err != nil || wire == nil {
-		return ConfigEdits{}, invalidConfigEditsEncoding()
+	if err := decoder.Decode(wire); err != nil {
+		return invalidConfigEditsEncoding()
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		return ConfigEdits{}, invalidConfigEditsEncoding()
+		return invalidConfigEditsEncoding()
 	}
-	return wire.configEdits()
+	return nil
 }
 
 func invalidConfigEditsEncoding() error {

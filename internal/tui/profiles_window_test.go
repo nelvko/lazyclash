@@ -33,6 +33,7 @@ func TestProfileWindowMatchesFullGrid(t *testing.T) {
 	for _, size := range [][2]int{{240, 21}, {200, 24}, {160, 45}, {120, 22}, {80, 24}, {30, 10}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m := profileNavigationModel(size[0], size[1])
+			m.backend = &customizationFixtureBackend{fakeBackend: m.backend.(*fakeBackend)}
 			for i := range 12 {
 				m.snapshot.Profiles = append(m.snapshot.Profiles, fmt.Sprintf("p-%02d", i))
 			}
