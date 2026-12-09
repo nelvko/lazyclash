@@ -20,9 +20,9 @@ func (c *customizationEditor) rules() []mihomo.RuleRow {
 
 func (c *customizationEditor) outbounds() []mihomo.OutboundRow {
 	if c.category() == "groups" {
-		return c.draft.View.Groups
+		return c.draft.View.GroupEditorRows
 	}
-	return c.draft.View.Proxies
+	return c.draft.View.ProxyEditorRows
 }
 
 func (c *customizationEditor) outboundEdits() []mihomo.OutboundEdit {
@@ -74,8 +74,6 @@ func (m *Model) submitCustomizationText() tea.Cmd {
 	c := &m.profileDialogs.customization
 	text := c.text.Value()
 	switch c.operation {
-	case "find":
-		return m.findCustomizationRow(text)
 	case "prepend", "append", "before", "after", "replace":
 		rows := textLines(text)
 		if len(rows) == 0 || c.operation == "replace" && len(rows) != 1 {
@@ -100,7 +98,7 @@ func (m *Model) submitCustomizationText() tea.Cmd {
 			m.failure = m.tr("customization.outbound_input_error")
 			return nil
 		}
-		return m.editCustomizationOutbounds(values, add)
+		return m.editCustomizationOutbounds(values, add, false)
 	case "add-member":
 		values := strings.Split(strings.TrimRight(text, "\n"), "\n")
 		values = slices.DeleteFunc(values, func(value string) bool { return strings.TrimSpace(value) == "" })
@@ -269,11 +267,13 @@ func parseOutboundInput(text, field string, batch bool) ([]map[string]any, error
 	return nil, invalidOutboundInput
 }
 
-func (m *Model) editCustomizationOutbounds(values []map[string]any, add bool) tea.Cmd {
+func (m *Model) editCustomizationOutbounds(values []map[string]any, add, prepend bool) tea.Cmd {
 	c := &m.profileDialogs.customization
 	edits := slices.Clone(c.outboundEdits())
+	selection := c.outbound.Target
 	if add {
 		names := make(map[string]bool, len(values))
+		var additions []mihomo.OutboundEdit
 		for _, fields := range values {
 			name, _ := fields["name"].(string)
 			if !validOutboundName(name) || names[name] || findOutboundEdit(edits, name) >= 0 ||
@@ -286,7 +286,16 @@ func (m *Model) editCustomizationOutbounds(values []map[string]any, add bool) te
 				return nil
 			}
 			names[name] = true
-			edits = append(edits, mihomo.OutboundEdit{Name: name, Action: mihomo.OutboundAdd, Fields: fields})
+			additions = append(additions, mihomo.OutboundEdit{Name: name, Action: mihomo.OutboundAdd, Prepend: prepend, Fields: fields})
+		}
+		if len(additions) == 0 {
+			return nil
+		}
+		selection = additions[0].Name
+		if prepend {
+			edits = append(additions, edits...)
+		} else {
+			edits = append(edits, additions...)
 		}
 	} else {
 		i := findOutboundEdit(edits, c.outbound.Target)
@@ -309,6 +318,7 @@ func (m *Model) editCustomizationOutbounds(values []map[string]any, add bool) te
 					return nil
 				}
 				edits[i].Name = value
+				selection = value
 			}
 		}
 		if kind, exists := fields["type"]; exists || edits[i].Action == mihomo.OutboundAdd {
@@ -320,7 +330,11 @@ func (m *Model) editCustomizationOutbounds(values []map[string]any, add bool) te
 		edits[i].Fields = fields
 		edits = dropEmptyOutboundEdit(edits, i)
 	}
-	return m.applyCustomizationOutbounds(edits)
+	cmd := m.applyCustomizationOutbounds(edits)
+	if cmd != nil {
+		c.incremental.outboundSelection = selection
+	}
+	return cmd
 }
 
 func dropEmptyOutboundEdit(edits []mihomo.OutboundEdit, index int) []mihomo.OutboundEdit {
@@ -348,43 +362,37 @@ func (m *Model) changeCustomizationOutbound(operation string) tea.Cmd {
 	edits := slices.Clone(c.outboundEdits())
 	i := findOutboundEdit(edits, c.outbound.Target)
 	switch operation {
-	case "restore-outbound":
-		if c.change < 0 || c.change >= len(edits) {
-			return nil
-		}
-		edits = slices.Delete(edits, c.change, c.change+1)
 	case "remove":
 		if i < 0 {
 			edits = append(edits, mihomo.OutboundEdit{Name: c.outbound.Target, Action: mihomo.OutboundRemove})
 		} else if edits[i].Action == mihomo.OutboundAdd {
 			edits = slices.Delete(edits, i, i+1)
 		} else {
-			edits[i] = mihomo.OutboundEdit{Name: c.outbound.Target, Action: mihomo.OutboundRemove}
+			// The patch remains stored but inactive for as long as this row is removed.
+			edits[i].Action = mihomo.OutboundRemove
 		}
-	case "up", "down":
-		other := adjacentCustomOutbound(edits, i, operation == "up")
-		if other < 0 {
+	case "restore":
+		if i < 0 || edits[i].Action != mihomo.OutboundRemove {
 			return nil
 		}
-		edits[i], edits[other] = edits[other], edits[i]
+		edits[i].Action = mihomo.OutboundUpdate
+		edits = dropEmptyOutboundEdit(edits, i)
+	case "relocate":
+		if i < 0 || edits[i].Action != mihomo.OutboundAdd {
+			return nil
+		}
+		edit := edits[i]
+		edit.Prepend = !edit.Prepend
+		edits = slices.Delete(edits, i, i+1)
+		if edit.Prepend {
+			edits = slices.Insert(edits, 0, edit)
+		} else {
+			edits = append(edits, edit)
+		}
+	default:
+		return nil
 	}
 	return m.applyCustomizationOutbounds(edits)
-}
-
-func adjacentCustomOutbound(edits []mihomo.OutboundEdit, index int, up bool) int {
-	if index < 0 {
-		return -1
-	}
-	delta := 1
-	if up {
-		delta = -1
-	}
-	for i := index + delta; i >= 0 && i < len(edits); i += delta {
-		if edits[i].Action == mihomo.OutboundAdd {
-			return i
-		}
-	}
-	return -1
 }
 
 func (c *customizationEditor) groupListField() string {

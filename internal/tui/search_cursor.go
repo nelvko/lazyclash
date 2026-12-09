@@ -64,7 +64,7 @@ func (m *Model) activeInputField() (textinput.Model, string, bool) {
 		input := m.profileDialogs.runtimeConfig.input
 		return input, runtimeSearchID, input.Focused()
 	}
-	if c := &m.profileDialogs.customization; m.form == customizationForm && c.page.name == "rules" && c.page.focus == incrementalFilter {
+	if c := &m.profileDialogs.customization; m.form == customizationForm && c.incrementalPage() && c.page.focus == incrementalFilter {
 		input := c.incremental.filter
 		return input, incrementalFilter, input.Focused()
 	}

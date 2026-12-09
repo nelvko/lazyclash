@@ -126,16 +126,15 @@ func TestProfileCustomizationStagesRulesAndRepairsGroupReferenceBeforeSave(t *te
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = clickCustomizationRow(t, m, "proxies")
-	m, _ = clickCustomizationRow(t, m, "outbound-row")
-	m, cmd = clickCustomizationRow(t, m, "remove")
+	m, cmd = click(m, findTarget(t, m, incrementalOutboundActionID("remove", 0)))
 	m = acceptCustomizationFixture(t, m, cmd)
 	if m.profileDialogs.customization.draft.BuildError == nil ||
-		strings.Contains(ansi.Strip(m.View().Content), "Save & apply") {
+		hasAction(m.targets, customSave) {
 		t.Fatal("removing a still-referenced node should produce a draft error")
 	}
 	m, _ = update(m, special(tea.KeyEscape))
 	m, _ = clickCustomizationRow(t, m, "groups")
-	m, _ = clickCustomizationRow(t, m, "outbound-row")
+	m, _ = click(m, findTarget(t, m, incrementalOutboundActionID("manage", 0)))
 	m, _ = clickCustomizationRow(t, m, "members")
 	m, _ = clickCustomizationRow(t, m, "member-row")
 	m, cmd = clickCustomizationRow(t, m, "remove")
@@ -279,6 +278,7 @@ func TestProfileCustomizationAdvancedYAMLFillsTheBodyWithoutACaption(t *testing.
 		width, height  int
 	}{
 		{"rules", "prepend", 128, 36}, {"rules", "prepend", 80, 24},
+		{"proxies", "proxies", 128, 36}, {"groups", "groups", 128, 36},
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
@@ -717,5 +717,49 @@ func TestCustomizationOutboundInputAndPreviewDiff(t *testing.T) {
 	diff := customizationDiff([]byte("rules: [A, B, C]\nmode: rule\n"), []byte("rules: [A, D, C]\nmode: rule\n"), "unchanged")
 	if diff != "@@ rules @@\n-   - B\n+   - D\n" {
 		t.Fatalf("diff did not isolate the changed rule: %q", diff)
+	}
+}
+
+func TestProfileCustomizationVisualEditorsHaveNoHistoryControl(t *testing.T) {
+	for _, page := range []string{"rules", "proxies", "groups"} {
+		t.Run(page, func(t *testing.T) {
+			m, backend := customizationFixtureModel(t)
+			backend.saved.Edits.Rules.Remove = []string{"MATCH,DIRECT"}
+			backend.saved.Edits.Proxies = []mihomo.OutboundEdit{{
+				Name: "first", Action: mihomo.OutboundUpdate, Fields: map[string]any{"port": 1082},
+			}}
+			backend.saved.Edits.Groups = []mihomo.OutboundEdit{{
+				Name: "choice", Action: mihomo.OutboundUpdate, Members: mihomo.ListEdits{Remove: []string{"first"}},
+			}}
+			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
+			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", page))
+			findTarget(t, m, incrementalMode)
+			if hasAction(m.targets, customMore) || slices.Contains(m.incrementalFocusOrder(), customMore) {
+				t.Fatal("saved edits must not add a history button or focus stop")
+			}
+			if cmd := m.customizationClick(customMore); cmd != nil || m.profileDialogs.customization.page.name != page {
+				t.Fatal("the old editor action must not open another page")
+			}
+		})
+	}
+}
+
+func TestProfileCustomizationGroupMembersCanStillBeReset(t *testing.T) {
+	m, backend := customizationFixtureModel(t)
+	backend.saved.Edits.Groups = []mihomo.OutboundEdit{{
+		Name: "choice", Action: mihomo.OutboundUpdate, Members: mihomo.ListEdits{Remove: []string{"first"}},
+	}}
+	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
+	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "groups"))
+	m, _ = click(m, findTarget(t, m, incrementalOutboundActionID("manage", 0)))
+	m, _ = clickCustomizationRow(t, m, "members")
+	if got := m.profileDialogs.customization.groupList(); !slices.Equal(got, []string{"second"}) {
+		t.Fatalf("expected the edited members before reset, got %v", got)
+	}
+	m, _ = click(m, findTarget(t, m, customMore))
+	m, cmd := click(m, findTarget(t, m, customSave))
+	m = acceptCustomizationFixture(t, m, cmd)
+	if got := m.profileDialogs.customization.groupList(); !slices.Equal(got, []string{"first", "second"}) || backend.saveCount != 0 {
+		t.Fatalf("membership reset should restore the source members in the draft: %v", got)
 	}
 }

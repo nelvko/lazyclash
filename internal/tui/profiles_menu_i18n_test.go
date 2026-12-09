@@ -29,7 +29,7 @@ func TestProfileMenuLanguagesKeepActionsAndDisabledState(t *testing.T) {
 		m, _ := profileClickModel(t, true, true, false, false)
 		m.locale = i18n.New(language)
 		items := m.profileMenuItems("p-stable-profile-id")
-		want := []string{"apply", "edit-config", "edit-rules", "customize", "refresh", "settings", "delete"}
+		want := []string{"apply", "edit-config", "edit-rules", "edit-proxies", "edit-groups", "customize", "refresh", "settings", "delete"}
 		if len(items) != len(want) {
 			t.Fatalf("%s: actions=%+v", language, items)
 		}

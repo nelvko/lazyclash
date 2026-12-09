@@ -18,78 +18,103 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func TestIncrementalRuleListUsesContinuousModalSurface(t *testing.T) {
+func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
 	for _, palette := range []struct {
-		name, surface, selection, added, text, remove string
+		name, surface, selection, addedRule, ruleText, ruleDelete string
 	}{
 		{preferences.ThemeDark, modalBackground, theme.SelectionBackground, "#2c473c", theme.Foreground, theme.Error},
 		{preferences.ThemeLight, "#f8fafb", theme.MistSelection, "#d8ecdd", theme.MistBody, theme.MistRed},
 	} {
-		t.Run(palette.name, func(t *testing.T) {
-			m, b := customizationFixtureModel(t)
-			m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
-			b.saved.Edits.Rules.Prepend = []string{"DOMAIN,before.example.invalid,DIRECT"}
-			b.saved.Edits.Rules.Append = []string{"DOMAIN,after.example.invalid,REJECT"}
-			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 34})
-			m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", "rules"))
-			m.focusIncremental(customList)
-			m.layout()
-			first := findTarget(t, m, customizationAction(0))
-			second := findTarget(t, m, customizationAction(1))
-			last := findTarget(t, m, customizationAction(2))
-			if first.H != 2 || second.H != 2 || second.Y != first.Y+first.H+1 || second.X != first.X || second.W != first.W {
-				t.Fatalf("expected two-line items with one non-item row between them: %+v %+v", first, second)
-			}
-			gapY := first.Y + first.H
-			for _, target := range m.targets {
-				if target.X <= first.X+2 && first.X+2 < target.X+target.W && target.Y <= gapY && gapY < target.Y+target.H {
-					t.Fatalf("list gap unexpectedly hits %+v", target)
+		for _, category := range []string{"rules", "proxies", "groups"} {
+			t.Run(palette.name+"/"+category, func(t *testing.T) {
+				m, b := customizationFixtureModel(t)
+				m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
+				b.saved.Edits.Rules.Prepend = []string{"DOMAIN,before.example.invalid,DIRECT"}
+				b.saved.Edits.Rules.Append = []string{"DOMAIN,after.example.invalid,REJECT"}
+				for _, prepend := range []bool{true, false} {
+					name := "after"
+					if prepend {
+						name = "before"
+					}
+					b.saved.Edits.Proxies = append(b.saved.Edits.Proxies, mihomo.OutboundEdit{
+						Name: name, Action: mihomo.OutboundAdd, Prepend: prepend,
+						Fields: map[string]any{"type": "socks5", "server": "192.0.2.1", "port": 1080},
+					})
+					b.saved.Edits.Groups = append(b.saved.Edits.Groups, mihomo.OutboundEdit{
+						Name: name + "-group", Action: mihomo.OutboundAdd, Prepend: prepend,
+						Fields: map[string]any{"type": "select", "proxies": []any{"DIRECT"}},
+					})
 				}
-			}
-			const titleColumn = 5
-			m, _ = update(m, tea.MouseMotionMsg{X: last.X + titleColumn, Y: last.Y})
-			screen := themeViewCells(m)
-			for y := range 2 {
-				expectThemeColor(t, "selected item background", screen.CellAt(first.X+2, first.Y+y).Style.Bg, palette.selection)
-				expectThemeColor(t, "original item background", screen.CellAt(second.X+2, second.Y+y).Style.Bg, palette.surface)
-				expectThemeColor(t, "hovered custom item background", screen.CellAt(last.X+2, last.Y+y).Style.Bg, palette.added)
-			}
-			expectThemeColor(t, "gap background", screen.CellAt(first.X+2, gapY).Style.Bg, palette.surface)
-			expectThemeColor(t, "selected entry number", screen.CellAt(first.X+2, first.Y).Style.Fg, palette.text)
-			expectThemeColor(t, "hovered title", screen.CellAt(last.X+titleColumn, last.Y).Style.Fg, palette.text)
-			if screen.CellAt(first.X, first.Y).Content != "›" || screen.CellAt(last.X, last.Y).Content == "›" {
-				t.Fatal("only the focused selection should show the selection marker")
-			}
-			m, _ = update(m, tea.MouseMotionMsg{X: second.X + titleColumn, Y: second.Y})
-			ordinary := themeViewCells(m)
-			for y := range 2 {
-				expectThemeColor(t, "ordinary item background stays neutral on hover", ordinary.CellAt(second.X+titleColumn, second.Y+y).Style.Bg, palette.surface)
-			}
-			ordinaryRemove := findTarget(t, m, incrementalRuleActionID("remove", 1))
-			m, _ = update(m, tea.MouseMotionMsg{X: ordinaryRemove.X + 1, Y: ordinaryRemove.Y})
-			ordinaryButton := themeViewCells(m)
-			expectThemeColor(t, "ordinary row stays neutral under icon hover", ordinaryButton.CellAt(second.X+titleColumn, second.Y).Style.Bg, palette.surface)
-			expectThemeColor(t, "ordinary delete icon hover still changes ink", ordinaryButton.CellAt(ordinaryRemove.X+1, ordinaryRemove.Y).Style.Fg, palette.remove)
-			m, _ = update(m, tea.MouseWheelMsg{X: second.X + titleColumn, Y: second.Y, Button: tea.MouseWheelDown})
-			selected := themeViewCells(m)
-			expectThemeColor(t, "ordinary item uses the same selection background", selected.CellAt(second.X+titleColumn, second.Y).Style.Bg, palette.selection)
-			expectThemeColor(t, "selected rule detail remains readable", selected.CellAt(second.X+titleColumn, second.Y+1).Style.Fg, palette.text)
-			if selected.CellAt(second.X, second.Y).Content != "›" {
-				t.Fatal("scroll selection lost its marker")
-			}
-			remove := findTarget(t, m, incrementalRuleActionID("remove", 2))
-			m, _ = update(m, tea.MouseMotionMsg{X: remove.X + 1, Y: remove.Y})
-			action := themeViewCells(m)
-			expectThemeColor(t, "added background remains under the hovered delete button", action.CellAt(last.X+titleColumn, last.Y).Style.Bg, palette.added)
-			expectThemeColor(t, "delete icon retains its hover color", action.CellAt(remove.X+1, remove.Y).Style.Fg, palette.remove)
-			m.focusIncremental(remove.ID)
-			m.layout()
-			focused := themeViewCells(m)
-			expectThemeColor(t, "button keyboard focus wins over hover", focused.CellAt(last.X+titleColumn, last.Y).Style.Bg, palette.selection)
-			if focused.CellAt(remove.X, remove.Y).Content != "›" {
-				t.Fatal("the focused delete button lost its marker")
-			}
-		})
+				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 34})
+				m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage("p-stable-profile-id", "profile-card", category))
+				m.focusIncremental(customList)
+				m.layout()
+				first := findTarget(t, m, customizationAction(0))
+				second := findTarget(t, m, customizationAction(1))
+				if first.H != 2 || second.H != 2 || second.Y != first.Y+first.H+1 || second.X != first.X || second.W != first.W {
+					t.Fatalf("expected two-line items with one non-item row between them: %+v %+v", first, second)
+				}
+				gapY := first.Y + first.H
+				for _, target := range m.targets {
+					if target.X <= first.X+2 && first.X+2 < target.X+target.W && target.Y <= gapY && gapY < target.Y+target.H {
+						t.Fatalf("list gap unexpectedly hits %+v", target)
+					}
+				}
+				lastIndex := len(m.customizationRows()) - 1
+				last := findTarget(t, m, customizationAction(lastIndex))
+				const titleColumn = 5
+				initial := themeViewCells(m)
+				expectThemeColor(t, "added item background", initial.CellAt(last.X+2, last.Y).Style.Bg, palette.addedRule)
+				m, _ = update(m, tea.MouseMotionMsg{X: last.X + titleColumn, Y: last.Y})
+				screen := themeViewCells(m)
+				for y := range 2 {
+					expectThemeColor(t, "selected item background", screen.CellAt(first.X+2, first.Y+y).Style.Bg, palette.selection)
+					expectThemeColor(t, "original item background", screen.CellAt(second.X+2, second.Y+y).Style.Bg, palette.surface)
+					expectThemeColor(t, "hovered custom item background", screen.CellAt(last.X+2, last.Y+y).Style.Bg, palette.addedRule)
+				}
+				expectThemeColor(t, "gap background", screen.CellAt(first.X+2, gapY).Style.Bg, palette.surface)
+				expectThemeColor(t, "selected entry number", screen.CellAt(first.X+2, first.Y).Style.Fg, palette.ruleText)
+				expectThemeColor(t, "hovered title", screen.CellAt(last.X+titleColumn, last.Y).Style.Fg, palette.ruleText)
+				if screen.CellAt(first.X, first.Y).Content != "›" || screen.CellAt(last.X, last.Y).Content == "›" {
+					t.Fatal("only the focused selection should show the selection marker")
+				}
+				actionID := incrementalOutboundActionID
+				if category == "rules" {
+					actionID = incrementalRuleActionID
+				}
+				{
+					m, _ = update(m, tea.MouseMotionMsg{X: second.X + titleColumn, Y: second.Y})
+					ordinary := themeViewCells(m)
+					for y := range 2 {
+						expectThemeColor(t, "ordinary item background stays neutral on hover", ordinary.CellAt(second.X+titleColumn, second.Y+y).Style.Bg, palette.surface)
+					}
+					ordinaryRemove := findTarget(t, m, actionID("remove", 1))
+					m, _ = update(m, tea.MouseMotionMsg{X: ordinaryRemove.X + 1, Y: ordinaryRemove.Y})
+					ordinaryButton := themeViewCells(m)
+					expectThemeColor(t, "ordinary row stays neutral under icon hover", ordinaryButton.CellAt(second.X+titleColumn, second.Y).Style.Bg, palette.surface)
+					expectThemeColor(t, "ordinary delete icon hover still changes ink", ordinaryButton.CellAt(ordinaryRemove.X+1, ordinaryRemove.Y).Style.Fg, palette.ruleDelete)
+					m, _ = update(m, tea.MouseWheelMsg{X: second.X + titleColumn, Y: second.Y, Button: tea.MouseWheelDown})
+					selected := themeViewCells(m)
+					expectThemeColor(t, "ordinary item uses the same selection background", selected.CellAt(second.X+titleColumn, second.Y).Style.Bg, palette.selection)
+					expectThemeColor(t, "selected rule detail remains readable", selected.CellAt(second.X+titleColumn, second.Y+1).Style.Fg, palette.ruleText)
+					if selected.CellAt(second.X, second.Y).Content != "›" {
+						t.Fatal("scroll selection lost its marker")
+					}
+					remove := findTarget(t, m, actionID("remove", lastIndex))
+					m, _ = update(m, tea.MouseMotionMsg{X: remove.X + 1, Y: remove.Y})
+					action := themeViewCells(m)
+					expectThemeColor(t, "added background remains under the hovered delete button", action.CellAt(last.X+titleColumn, last.Y).Style.Bg, palette.addedRule)
+					expectThemeColor(t, "delete icon retains its hover color", action.CellAt(remove.X+1, remove.Y).Style.Fg, palette.ruleDelete)
+					m.focusIncremental(remove.ID)
+					m.layout()
+					focused := themeViewCells(m)
+					expectThemeColor(t, "button keyboard focus wins over hover", focused.CellAt(last.X+titleColumn, last.Y).Style.Bg, palette.selection)
+					if focused.CellAt(remove.X, remove.Y).Content != "›" {
+						t.Fatal("the focused delete button lost its marker")
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -187,7 +212,7 @@ func TestIncrementalRuleFilterUsesUnlabeledSharedInput(t *testing.T) {
 			if field.H != 3 || field.W > components.MaxInputWidth || field.InputWidth != components.InputFieldTextWidth(field.W, 9, true) ||
 				!strings.HasPrefix(layout.Slice(lines[field.Y], field.X, field.X+1), "╭") || !strings.HasPrefix(line, "│ 筛选条件") ||
 				!strings.Contains(line, " Aa ab .*") || m.profileDialogs.customization.incremental.filter.Placeholder != m.tr("rules.search_placeholder") ||
-				strings.Contains(body, "过滤条件") {
+				strings.Contains(body, m.incrementalLabel("filter")) {
 				t.Fatalf("expected the full shared search input without a caption: %+v, %q", field, line)
 			}
 			count := findTarget(t, m, customList)

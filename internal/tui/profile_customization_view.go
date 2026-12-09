@@ -28,12 +28,8 @@ func (m *Model) customizationButtons() []customizationButton {
 			{customBack, "cancel", components.ButtonSecondary}, {customSave, c.confirmation, components.ButtonDanger},
 		}
 	case "input":
-		label := "stage"
-		if c.operation == "find" {
-			label = "browse"
-		}
 		return []customizationButton{
-			{customBack, "cancel", components.ButtonSecondary}, {customSave, label, components.ButtonPrimary},
+			{customBack, "cancel", components.ButtonSecondary}, {customSave, "stage", components.ButtonPrimary},
 		}
 	case "hub":
 		back.label = "close"
@@ -41,7 +37,6 @@ func (m *Model) customizationButtons() []customizationButton {
 	buttons := []customizationButton{back}
 	switch c.page.name {
 	case "rules", "proxies", "groups":
-		buttons = append(buttons, customizationButton{customMore, "more", components.ButtonSecondary})
 		buttons = append(buttons, customizationButton{customAdd, "add", components.ButtonSecondary})
 	case "members", "providers":
 		if c.hasGroupListEdits() {
@@ -52,7 +47,7 @@ func (m *Model) customizationButtons() []customizationButton {
 	if c.page.name == "choose-member" {
 		buttons = append(buttons, customizationButton{customAdd, "paste-names", components.ButtonSecondary})
 	}
-	if c.dirty && c.draft.BuildError == nil {
+	if c.dirty && c.draft.BuildError == nil && !c.direct {
 		switch c.page.name {
 		case "hub", "rules", "proxies", "groups", "members", "providers":
 			label := "save"
@@ -269,11 +264,19 @@ func (m *Model) paintCustomizationRows(surface components.Surface, row, inner, a
 func (m *Model) customizationHelp() string {
 	c := &m.profileDialogs.customization
 	if !m.busy && c.incrementalPage() {
+		if c.page.focus == incrementalMemberRows {
+			return m.incrementalLabel("member_keys")
+		}
 		if c.page.focus == incrementalYAMLText {
 			return m.incrementalLabel("yaml_keys")
 		}
-		if c.incrementalRuleActionsVisible() && c.page.focus == customList {
-			return m.incrementalLabel("rule_list_keys")
+		if c.page.focus == customList {
+			if c.incrementalRuleActionsVisible() {
+				return m.incrementalLabel("rule_list_keys")
+			}
+			if c.incrementalOutboundActionsVisible() {
+				return m.incrementalLabel("outbound_list_keys")
+			}
 		}
 		return m.incrementalLabel("keys")
 	}
@@ -308,6 +311,11 @@ func (m *Model) customizationWheel(wheel tea.MouseWheelMsg) {
 				if wheel.X >= target.X && wheel.X < target.X+target.W && wheel.Y >= target.Y && wheel.Y < target.Y+target.H {
 					if strings.HasPrefix(target.ID, "customization.row.") || target.ID == customList {
 						m.focusIncremental(customList)
+						m.moveIncrementalSelection(key, delta)
+						return
+					}
+					if strings.HasPrefix(target.ID, incrementalMemberPrefix) {
+						m.focusIncremental(incrementalMemberRows)
 						m.moveIncrementalSelection(key, delta)
 						return
 					}

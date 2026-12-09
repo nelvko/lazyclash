@@ -54,7 +54,6 @@ type customizationEditor struct {
 	group         mihomo.OutboundRow
 	rule          mihomo.RuleRow
 	outbound      mihomo.OutboundRow
-	change        int
 	text          textarea.Model
 	operation     string
 	confirmation  string
@@ -85,7 +84,7 @@ func (m *Model) openProfileCustomizationPage(id, origin, page string) tea.Cmd {
 	m.profilesUI.Blur()
 	m.form, m.name = customizationForm, id
 	m.profileDialogs.customization = customizationEditor{
-		id: id, origin: origin, page: customizationPage{name: page, focus: customList}, direct: page == "rules",
+		id: id, origin: origin, page: customizationPage{name: page, focus: customList}, direct: page != "hub",
 	}
 	focus := m.beginIncrementalEditor()
 	return tea.Batch(m.reloadCustomization(), focus)
@@ -142,6 +141,7 @@ func (m *Model) acceptCustomization(msg customizationResult) tea.Cmd {
 	c := &m.profileDialogs.customization
 	if msg.err != nil {
 		c.incremental.addCount = 0
+		c.incremental.outboundSelection = ""
 		c.incremental.returnToVisual = false
 		if !errors.Is(msg.err, context.Canceled) {
 			m.failure = m.localizeError(msg.err)

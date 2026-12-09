@@ -53,11 +53,11 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 	footerRow := height - max(1, len(actions.Lines)) - 1
 	bodyTop := 2 + len(mode.Lines)
 	status, statusColor := m.customizationStatus()
-	if !m.busy && m.failure == "" && c.draft.BuildError == nil && !c.hasUnstagedYAML() && (c.dirty || m.message == "") &&
+	if !m.busy && m.failure == "" && c.draft.BuildError == nil && !c.hasUnstagedYAML() && (c.dirty || m.message == "") && c.page.name == "rules" &&
 		slices.ContainsFunc(c.draft.View.Notices, func(notice mihomo.EditNotice) bool { return notice.Code == "diagnostic.edits.afterMatch" }) {
 		status, statusColor = m.tr("diagnostic.edits.afterMatch"), theme.Warning
 	}
-	// Keep the rule viewport the same size while a preview starts or finishes.
+	// Keep the editor viewport stable while a preview starts or finishes.
 	reserveStatus := status != "" || showList
 	if reserveStatus {
 		footerRow--
@@ -180,6 +180,12 @@ func (m *Model) revealIncrementalFocus(block layout.Block, height int) {
 	c := &m.profileDialogs.customization
 	e := &c.incremental
 	id := c.page.focus
+	if id == incrementalMemberRows {
+		names := c.incrementalCandidates()
+		if e.memberIndex < len(names) {
+			id = incrementalMemberPrefix + names[e.memberIndex]
+		}
+	}
 	if id == customList {
 		row := customizationAction(c.page.selected)
 		if slices.ContainsFunc(block.Targets, func(target layout.Region) bool { return target.ID == row }) {
@@ -195,14 +201,48 @@ func (m *Model) revealIncrementalFocus(block layout.Block, height int) {
 }
 
 func (m *Model) incrementalEditorBlock(width, depth int, roomy bool) layout.Block {
-	if m.profileDialogs.customization.incremental.mode == incrementalYAMLMode {
+	c := &m.profileDialogs.customization
+	e := &c.incremental
+	if e.mode == incrementalYAMLMode {
 		return m.incrementalYAMLBlock(width, depth)
 	}
 	var form layout.Block
-	for _, field := range []struct{ id, key string }{{incrementalRuleType, "rule_type"}, {incrementalRuleContent, "rule_content"}, {incrementalPolicy, "policy"}} {
-		form.Append(m.incrementalField(field.id, field.key, "", width))
+	addField := func(field layout.Block) {
+		form.Append(field)
 		if roomy {
 			form.Blank()
+		}
+	}
+	switch c.page.name {
+	case "rules":
+		addField(m.incrementalField(incrementalRuleType, "rule_type", "", width))
+		addField(m.incrementalField(incrementalRuleContent, "rule_content", "", width))
+		addField(m.incrementalField(incrementalPolicy, "policy", "", width))
+	case "proxies":
+		rows := 3
+		if roomy {
+			rows = min(7, max(3, depth-8))
+		}
+		form.Append(m.incrementalArea(incrementalLinks, "node_links", width, rows))
+		if roomy {
+			for _, hint := range strings.Split(layout.Wrap(m.incrementalLabel("links_hint"), width), "\n") {
+				form.Lines = append(form.Lines, theme.Render(hint, theme.Muted, modalBackground, false))
+			}
+			for len(form.Lines) < depth-4 {
+				form.Blank()
+			}
+		}
+	case "groups":
+		addField(m.incrementalField(incrementalGroupType, "group_type", "", width))
+		addField(m.incrementalField(incrementalGroupName, "group_name", "", width))
+		members := strings.Join(e.picked, "、")
+		if members == "" {
+			members = m.incrementalLabel("choose_members")
+		}
+		addField(m.incrementalField(incrementalMembers, "members", members+"  ▾", width))
+		if e.picking {
+			form.Append(m.incrementalPicker(width))
+			return form
 		}
 	}
 	if !roomy {
@@ -246,7 +286,20 @@ func (m *Model) incrementalField(id, key, value string, width int) layout.Block 
 	return layout.Block{Lines: []string{head + face}, Targets: []layout.Region{{ID: id, W: width, H: 1}}}
 }
 
+func (m *Model) incrementalArea(id, key string, width, rows int) layout.Block {
+	c := &m.profileDialogs.customization
+	marker := "  "
+	if c.page.focus == id && !m.busy {
+		marker = theme.Render("› ", theme.Focus, modalBackground, false)
+	}
+	block := layout.Block{Lines: []string{marker + m.incrementalLabel(key)}}
+	block.Lines = append(block.Lines, profileTextareaLines(c.incremental.area(id), theme.Panel, width, rows)...)
+	block.Targets = []layout.Region{{ID: id, Y: 1, W: width, H: len(block.Lines) - 1}}
+	return block
+}
+
 func (m *Model) incrementalAddButtons(width int) layout.Block {
+	c := &m.profileDialogs.customization
 	var block layout.Block
 	for i, id := range []string{incrementalPrepend, incrementalAppend} {
 		direction := "prepend"
@@ -254,11 +307,40 @@ func (m *Model) incrementalAddButtons(width int) layout.Block {
 			direction = "append"
 			block.Blank()
 		}
-		button := m.incrementalButton(id, m.incrementalLabel(direction+"_rules"), components.ButtonPrimary)
+		button := m.incrementalButton(id, m.incrementalLabel(direction+"_"+c.page.name), components.ButtonPrimary)
 		button.Options.Disabled = m.ownsIncrementalMenu() && m.menu.IsOpen()
 		button.Options.Width = max(1, width-button.Width()+ansi.StringWidth(button.Label))
 		block.Append(components.FooterButtons(width, button))
 	}
+	return block
+}
+
+func (m *Model) incrementalPicker(width int) layout.Block {
+	c := &m.profileDialogs.customization
+	e := &c.incremental
+	block := m.incrementalField(incrementalMemberQuery, "filter", "", width)
+	names := c.incrementalCandidates()
+	if len(names) == 0 {
+		block.Lines = append(block.Lines, m.tr("customization.empty"))
+	}
+	e.memberIndex = min(e.memberIndex, max(0, len(names)-1))
+	e.memberTop = min(max(0, e.memberIndex-4, e.memberTop), e.memberIndex)
+	for i := e.memberTop; i < min(len(names), e.memberTop+5); i++ {
+		name := names[i]
+		check := "[ ] "
+		if slices.Contains(e.picked, name) {
+			check = "[x] "
+		}
+		bg, prefix := theme.Panel, "  "
+		if c.page.focus == incrementalMemberRows && e.memberIndex == i {
+			bg, prefix = theme.SelectionBackground, "› "
+		}
+		block.Append(layout.Block{
+			Lines:   []string{theme.Render(layout.Pad(prefix+check+layout.Clean(name), width), theme.Foreground, bg, false)},
+			Targets: []layout.Region{{ID: incrementalMemberPrefix + name, W: width, H: 1}},
+		})
+	}
+	block.Append(components.FooterButtons(width, m.incrementalButton(incrementalMemberDone, m.incrementalLabel("members_done"), components.ButtonPrimary)))
 	return block
 }
 
@@ -272,9 +354,13 @@ func (m *Model) incrementalYAMLBlock(width, depth int) layout.Block {
 }
 
 func (m *Model) incrementalListHeader(width int) (layout.Block, []int, int) {
-	filtered, err := m.incrementalRuleMatches()
-	total := len(m.profileDialogs.customization.rules())
-	return m.incrementalRuleSearchBar(width, len(filtered), total, err), filtered, total
+	c := &m.profileDialogs.customization
+	filtered, err := m.incrementalMatches()
+	total := len(c.outbounds())
+	if c.page.name == "rules" {
+		total = len(c.rules())
+	}
+	return m.incrementalSearchBar(width, len(filtered), total, err), filtered, total
 }
 
 func (m *Model) incrementalListBlock(width, limit int, roomy bool) layout.Block {
@@ -304,7 +390,7 @@ func (m *Model) incrementalListBlock(width, limit int, roomy bool) layout.Block 
 	titleIndent := 2 + numberWidth + 2
 	rowsStart := len(block.Lines)
 	rowWidth := width
-	if c.incrementalRuleActionsVisible() && len(filtered) > maxItems && width >= 2 {
+	if len(filtered) > maxItems && width >= 2 {
 		rowWidth--
 	}
 	for offset, index := range filtered[c.page.top:min(len(filtered), c.page.top+maxItems)] {
@@ -313,7 +399,11 @@ func (m *Model) incrementalListBlock(width, limit int, roomy bool) layout.Block 
 		}
 		number := strconv.Itoa(index + 1)
 		number = strings.Repeat(" ", numberWidth-len(number)) + number + "  "
-		block.Append(m.incrementalRuleResult(index, rowWidth, titleIndent, number))
+		if c.page.name == "rules" {
+			block.Append(m.incrementalRuleResult(index, rowWidth, titleIndent, number))
+			continue
+		}
+		block.Append(m.incrementalOutboundResult(index, rowWidth, titleIndent, number))
 	}
 	if rowWidth < width {
 		drawIncrementalRuleScrollbar(block.Lines[rowsStart:], rowWidth, c.page.top, maxItems, len(filtered))
@@ -328,20 +418,7 @@ func (m *Model) incrementalRuleResult(index, width, indent int, number string) l
 	move := incrementalRuleActionID("relocate", index)
 	remove := incrementalRuleActionID("remove", index)
 	restore := incrementalRuleActionID("restore", index)
-	bg, secondary, marker := modalBackground, theme.Muted, "  "
-	selected := c.page.focus == customList && c.page.selected == index
-	if selected {
-		marker = "› "
-	}
-	if selected || c.page.focus == move || c.page.focus == remove || c.page.focus == restore {
-		bg, secondary = theme.SelectionBackground, theme.SelectionForeground
-	} else if rule.Source == mihomo.EditSourceCustom {
-		bg = theme.IncrementalRuleAddedBackground
-	}
-	// Keep removal visible independently of the row or restore button's focus.
-	if rule.Removed {
-		bg = theme.IncrementalRuleRemovedBackground
-	}
+	bg, secondary, marker := c.incrementalResultColors(index, rule.Source == mihomo.EditSourceCustom, rule.Removed, move, remove, restore)
 	title, detail, policy := m.incrementalRuleColumns(rule.Text)
 	const actionWidth = 3 // ButtonInlineIcon: one glyph and two padding cells.
 	actionX := max(0, width-2*actionWidth)
@@ -361,26 +438,22 @@ func (m *Model) incrementalRuleResult(index, width, indent int, number string) l
 	}
 	var hits []layout.Region
 	button := func(id, glyph, tooltip, hoverColor string, x int) string {
-		hits = append(hits, (layout.Region{ID: id, X: x, W: actionWidth, H: 1}).WithTooltip(tooltip))
-		return components.Button(glyph, components.ButtonOptions{
-			Kind: components.ButtonInlineIcon, Surface: bg, TextColor: secondary, InlineIconHoverColor: hoverColor,
-			Focused: c.page.focus == id, Hovered: m.hover == id, Plain: m.buttonPlain(),
-		})
+		return m.incrementalResultButton(&hits, id, glyph, tooltip, hoverColor, bg, secondary, x)
 	}
 	moveButton, trailingButton := "   ", "   "
 	actionsVisible := c.incrementalRuleActionsVisible() && width >= 2*actionWidth
 	if actionsVisible && rule.Removed {
-		trailingButton = button(restore, "↶", "customization.editor.restore_rule", theme.Accent, actionX+actionWidth)
+		trailingButton = button(restore, "↶", "restore_rule", theme.Accent, actionX+actionWidth)
 	} else if actionsVisible {
 		if rule.Source == mihomo.EditSourceCustom {
 			switch rule.Position {
 			case mihomo.RulePrepend:
-				moveButton = button(move, "⤓", "customization.editor.move_rule_to_end", theme.Accent, actionX)
+				moveButton = button(move, "⤓", "move_rule_to_end", theme.Accent, actionX)
 			case mihomo.RuleAppend:
-				moveButton = button(move, "⤒", "customization.editor.move_rule_to_start", theme.Accent, actionX)
+				moveButton = button(move, "⤒", "move_rule_to_start", theme.Accent, actionX)
 			}
 		}
-		trailingButton = button(remove, "×", "customization.editor.remove_rule", theme.Error, actionX+actionWidth)
+		trailingButton = button(remove, "×", "remove_rule", theme.Error, actionX+actionWidth)
 	}
 	gutter := marker + theme.Render(number, secondary, bg, false)
 	titleLine := layout.Pad(gutter+body, actionX) + moveButton + trailingButton
@@ -413,6 +486,103 @@ func (m *Model) incrementalRuleColumns(raw string) (title, detail, policy string
 	return strings.TrimSpace(parts[1]), kind, strings.TrimSpace(parts[2])
 }
 
+// A removed row keeps its color even while the row or its action has focus.
+func (c customizationEditor) incrementalResultColors(index int, added, removed bool, controls ...string) (background, secondary, marker string) {
+	background, secondary, marker = modalBackground, theme.Muted, "  "
+	selected := c.page.focus == customList && c.page.selected == index
+	if selected {
+		marker = "› "
+	}
+	if selected || slices.Contains(controls, c.page.focus) {
+		background, secondary = theme.SelectionBackground, theme.SelectionForeground
+	} else if added {
+		background = theme.IncrementalRuleAddedBackground
+	}
+	if removed {
+		background = theme.IncrementalRuleRemovedBackground
+	}
+	return
+}
+
+func (m *Model) incrementalResultButton(hits *[]layout.Region, id, glyph, tooltip, hoverColor, background, secondary string, x int) string {
+	*hits = append(*hits, (layout.Region{ID: id, X: x, W: 3, H: 1}).WithTooltip("customization.editor."+tooltip))
+	return components.Button(glyph, components.ButtonOptions{
+		Kind: components.ButtonInlineIcon, Surface: background, TextColor: secondary, InlineIconHoverColor: hoverColor,
+		Focused: m.profileDialogs.customization.page.focus == id, Hovered: m.hover == id, Plain: m.buttonPlain(),
+	})
+}
+
+func (m *Model) incrementalOutboundResult(index, width, indent int, number string) layout.Block {
+	c := &m.profileDialogs.customization
+	row := c.outbounds()[index]
+	manage, move := incrementalOutboundActionID("manage", index), incrementalOutboundActionID("relocate", index)
+	remove, restore := incrementalOutboundActionID("remove", index), incrementalOutboundActionID("restore", index)
+	added := row.Source == mihomo.EditSourceCustom
+	bg, secondary, marker := c.incrementalResultColors(index, added, row.Removed, manage, move, remove, restore)
+	kind, _ := row.Fields["type"].(string)
+	detail := layout.Clean(kind)
+	if c.page.name == "groups" {
+		if members := outboundNames(row.Fields["proxies"]); len(members) != 0 {
+			detail += "  ·  " + layout.Clean(strings.Join(members, "、"))
+		}
+		if providers := outboundNames(row.Fields["use"]); len(providers) != 0 {
+			detail += "  ·  " + layout.Clean(strings.Join(providers, "、"))
+		}
+	}
+	var hits []layout.Region
+	const actionWidth = 3
+	actionX := max(0, width-3*actionWidth)
+	actions := strings.Repeat(" ", 3*actionWidth)
+	button := func(id, glyph, tooltip, hoverColor string, slot int) string {
+		return m.incrementalResultButton(&hits, id, glyph, tooltip, hoverColor, bg, secondary, actionX+slot*actionWidth)
+	}
+	if c.incrementalOutboundActionsVisible() && width >= 3*actionWidth {
+		if row.Removed {
+			actions = "      " + button(restore, "↶", "restore_rule", theme.Accent, 2)
+		} else {
+			actions = button(manage, "⋯", "outbound_actions", theme.Accent, 0)
+			switch {
+			case added && row.Prepend:
+				actions += button(move, "⤓", "move_rule_to_end", theme.Accent, 1)
+			case added:
+				actions += button(move, "⤒", "move_rule_to_start", theme.Accent, 1)
+			default:
+				actions += "   "
+			}
+			actions += button(remove, "×", "remove_rule", theme.Error, 2)
+		}
+	}
+	bodyWidth := max(0, actionX-indent)
+	gutter := marker + theme.Render(number, secondary, bg, false)
+	top := layout.Pad(gutter+layout.Pad(layout.Clean(row.Name), bodyWidth), actionX) + actions
+	return layout.Block{
+		Lines: []string{
+			theme.Render(layout.Pad(top, width), theme.Foreground, bg, false),
+			theme.Render(layout.Pad(strings.Repeat(" ", indent)+layout.Crop(detail, bodyWidth), width), secondary, bg, false),
+		},
+		Targets: append(hits, layout.Region{ID: customizationAction(index), W: width, H: 2}),
+	}
+}
+
+func outboundNames(value any) []string {
+	switch values := value.(type) {
+	case []string:
+		return values
+	case []any:
+		var names []string
+		for _, value := range values {
+			if name, ok := value.(string); ok {
+				names = append(names, name)
+			}
+		}
+		return names
+	default:
+		return nil
+	}
+}
+
+// The visual editor can create fewer rule types than Mihomo can read from YAML.
+// Only decompose known single-payload types; nested or unknown syntax stays raw.
 func incrementalSimpleRuleType(kind string) bool {
 	switch kind {
 	case "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-REGEX", "DOMAIN-WILDCARD", "GEOSITE",

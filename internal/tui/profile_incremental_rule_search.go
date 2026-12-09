@@ -23,7 +23,7 @@ type incrementalRuleSearch struct {
 	caseSensitive, wholeWord, regex bool
 }
 
-func (m *Model) incrementalRuleMatches() ([]int, error) {
+func (m *Model) incrementalMatches() ([]int, error) {
 	c := &m.profileDialogs.customization
 	search := c.incremental.ruleSearch
 	query := strings.TrimSpace(c.incremental.filter.Value())
@@ -32,14 +32,30 @@ func (m *Model) incrementalRuleMatches() ([]int, error) {
 		return nil, err
 	}
 	var filtered []int
-	for i, row := range c.rules() {
-		if query == "" {
-			filtered = append(filtered, i)
-			continue
+	if query == "" {
+		total := len(c.outbounds())
+		if c.page.name == "rules" {
+			total = len(c.rules())
 		}
-		kind, payload, target := mihomo.RuleFields(layout.Clean(row.Text))
-		if components.MatchRuleFields(match, kind, payload, target, i) {
-			filtered = append(filtered, i)
+		filtered = make([]int, total)
+		for i := range filtered {
+			filtered[i] = i
+		}
+		return filtered, nil
+	}
+	if c.page.name == "rules" {
+		for i, row := range c.rules() {
+			kind, payload, target := mihomo.RuleFields(layout.Clean(row.Text))
+			if components.MatchRuleFields(match, kind, payload, target, i) {
+				filtered = append(filtered, i)
+			}
+		}
+	} else {
+		for i, row := range c.outbounds() {
+			kind, _ := row.Fields["type"].(string)
+			if components.MatchRuleFields(match, layout.Clean(kind), layout.Clean(row.Name), layout.Clean(row.Target), i) {
+				filtered = append(filtered, i)
+			}
 		}
 	}
 	return filtered, nil
@@ -55,7 +71,7 @@ func (m *Model) incrementalFilterEdited() {
 
 func (m *Model) incrementalFilterClick(id string) (bool, tea.Cmd) {
 	c := &m.profileDialogs.customization
-	if c.page.name != "rules" {
+	if !c.incrementalPage() {
 		return false, nil
 	}
 	e := &c.incremental
@@ -77,7 +93,7 @@ func (m *Model) incrementalFilterClick(id string) (bool, tea.Cmd) {
 	return true, m.focusIncremental(id)
 }
 
-func (m *Model) incrementalRuleSearchBar(width, count, total int, matchErr error) layout.Block {
+func (m *Model) incrementalSearchBar(width, count, total int, matchErr error) layout.Block {
 	c := &m.profileDialogs.customization
 	state := components.ControlState{
 		Focus: c.page.focus, Hover: m.hover, Surface: modalBackground,

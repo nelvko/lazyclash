@@ -34,6 +34,8 @@ func (m *Model) profileMenuItems(id string) []components.MenuItem {
 	items = append(items,
 		components.MenuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config")},
 		components.MenuItem{ID: "edit-rules", Label: m.tr("profile_menu.edit_rules")},
+		components.MenuItem{ID: "edit-proxies", Label: m.tr("profile_menu.edit_nodes")},
+		components.MenuItem{ID: "edit-groups", Label: m.tr("profile_menu.edit_groups")},
 		components.MenuItem{ID: "customize", Label: m.tr("customization.menu")},
 	)
 	refresh := components.MenuItem{ID: "refresh", Label: m.tr(profileview.RefreshLabelKey(info.Kind))}
@@ -175,8 +177,8 @@ func (m *Model) profileMenuResult(result components.MenuResult) tea.Cmd {
 			switch result.Action {
 			case "edit-config":
 				return m.openProfileEditor(id, app.ProfileConfiguration)
-			case "edit-rules":
-				return m.openProfileCustomizationPage(id, "profile-card", "rules")
+			case "edit-rules", "edit-proxies", "edit-groups":
+				return m.openProfileCustomizationPage(id, "profile-card", result.Action[len("edit-"):])
 			case "customize":
 				return m.openProfileCustomization(id, "profile-card")
 			}

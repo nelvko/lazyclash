@@ -96,18 +96,6 @@ func (m *Model) customizationRows() []customizationItem {
 		return rows
 	case "actions":
 		return m.customizationActionRows()
-	case "more":
-		switch c.category() {
-		case "proxies", "groups":
-			return items("find", "changes")
-		}
-	case "changes":
-		edits := c.outboundEdits()
-		rows := make([]customizationItem, 0, len(edits))
-		for _, edit := range edits {
-			rows = append(rows, customizationItem{"restore-outbound", layout.Clean(edit.Name), m.tr("customization.restore")})
-		}
-		return rows
 	}
 	return nil
 }
@@ -119,36 +107,12 @@ func (m *Model) customizationActionRows() []customizationItem {
 	}
 	parent := c.history[len(c.history)-1]
 	switch parent.name {
-	case "rules":
-		rows := m.customizationItems("replace")
-		if c.rule.Source == mihomo.EditSourceCustom {
-			slot := customRuleSlot(&c.draft.Edits.Rules, c.rule)
-			if c.rule.Index > 0 {
-				rows = append(rows, m.customizationItem("up"))
-			}
-			if slot != nil && c.rule.Index+1 < len(*slot) {
-				rows = append(rows, m.customizationItem("down"))
-			}
-		} else {
-			rows = append(rows, m.customizationItems("before", "after")...)
-		}
-		return append(rows, m.customizationItem("remove"))
 	case "proxies", "groups":
 		rows := m.customizationItems("inspect", "edit-outbound")
 		if parent.name == "groups" {
 			rows = append(rows, m.customizationItems("members", "providers")...)
 		}
-		if c.outbound.Source == mihomo.EditSourceCustom {
-			edits := c.outboundEdits()
-			i := findOutboundEdit(edits, c.outbound.Target)
-			if adjacentCustomOutbound(edits, i, true) >= 0 {
-				rows = append(rows, m.customizationItem("up"))
-			}
-			if adjacentCustomOutbound(edits, i, false) >= 0 {
-				rows = append(rows, m.customizationItem("down"))
-			}
-		}
-		return append(rows, m.customizationItem("remove"))
+		return rows
 	case "members", "providers":
 		var rows []customizationItem
 		if parent.selected > 0 {
@@ -205,10 +169,10 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 		return m.editCustomizationMembers("add", []string{name})
 	}
 	switch action {
-	case "rules":
+	case "rules", "proxies", "groups":
 		c.open(action)
 		return m.beginIncrementalEditor()
-	case "proxies", "groups", "profile", "global", "changes":
+	case "profile", "global":
 		c.open(action)
 	case "members", "providers":
 		c.group = c.outbound
@@ -235,9 +199,6 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 		c.confirmation = "delete"
 		c.open("confirm")
 		c.page.focus = customBack
-	case "outbound-row":
-		c.outbound = c.outbounds()[index]
-		c.open("actions")
 	case "member-row":
 		c.open("actions")
 	case "prepend", "append", "before", "after":
@@ -262,15 +223,7 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 		switch c.history[len(c.history)-1].name {
 		case "members", "providers":
 			return m.editCustomizationMembers(action, nil)
-		case "proxies", "groups":
-			return m.changeCustomizationOutbound(action)
 		}
-	case "restore-outbound":
-		c.change, c.confirmation = index, action
-		c.open("confirm")
-		c.page.focus = customBack
-	case "find":
-		return m.openCustomizationInput("find", "", m.tr("customization.find_placeholder"))
 	}
 	return nil
 }
@@ -285,9 +238,6 @@ func (m *Model) customizationConfirm() tea.Cmd {
 	case "reset-members":
 		c.back()
 		return m.editCustomizationMembers("reset", nil)
-	case "restore-outbound":
-		c.back()
-		return m.changeCustomizationOutbound("restore-outbound")
 	}
 	return nil
 }
@@ -329,19 +279,11 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 			c.confirmation = "reset-members"
 			c.open("confirm")
 			c.page.focus = customBack
-		} else if !c.incrementalPage() {
-			c.open("more")
 		}
 	case customAdd:
 		switch c.page.name {
 		case "rules":
 			c.open("rule-placement")
-		case "proxies", "groups":
-			key := "proxy_placeholder"
-			if c.page.name == "groups" {
-				key = "group_placeholder"
-			}
-			return m.openCustomizationInput("add-outbound", "", m.tr("customization."+key))
 		case "members", "providers":
 			c.open("choose-member")
 		case "choose-member":
@@ -398,11 +340,6 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 		return m.customizationClick(c.page.focus)
 	case "a":
 		return m.customizationClick(customAdd)
-	case "/":
-		switch c.page.name {
-		case "rules", "proxies", "groups":
-			return m.openCustomizationInput("find", "", m.tr("customization.find_placeholder"))
-		}
 	}
 	return nil
 }
@@ -428,23 +365,4 @@ func (m *Model) moveCustomizationRow(key string, count int) {
 	}
 	c.page.selected = min(max(c.page.selected, 0), count-1)
 	c.page.focus = customList
-}
-
-func (m *Model) findCustomizationRow(needle string) tea.Cmd {
-	c := &m.profileDialogs.customization
-	c.backToList()
-	if c.page.name == "more" {
-		c.back()
-	}
-	rows := m.customizationRows()
-	needle = strings.ToLower(strings.TrimSpace(needle))
-	for offset := 1; needle != "" && offset <= len(rows); offset++ {
-		i := (c.page.selected + offset) % len(rows)
-		if strings.Contains(strings.ToLower(rows[i].label), needle) {
-			c.page.selected, c.page.focus = i, customList
-			return nil
-		}
-	}
-	m.failure = m.tr("customization.find_empty")
-	return nil
 }

@@ -1,5 +1,7 @@
 {
   "profile_menu.edit_rules": "编辑规则…",
+  "profile_menu.edit_nodes": "编辑节点…",
+  "profile_menu.edit_groups": "编辑代理组…",
   "profile_editor.inline_paste_limit": "粘贴后将超出内置编辑器的容量。",
   "profile_menu.use": "使用",
   "profile_menu.install_first": "请先安装内核",

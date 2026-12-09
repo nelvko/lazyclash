@@ -31,7 +31,10 @@ func (m *Model) setIncrementalMode(mode incrementalEditMode) tea.Cmd {
 		}
 		value := string(raw)
 		if value == "" {
-			value = "prepend: []\nappend: []\n"
+			value = c.page.name + ": []\n"
+			if c.page.name == "rules" {
+				value = "prepend: []\nappend: []\n"
+			}
 		}
 		e.yaml.SetValue(value)
 		if e.yaml.Value() != value {
@@ -41,7 +44,7 @@ func (m *Model) setIncrementalMode(mode incrementalEditMode) tea.Cmd {
 		e.yaml.MoveToBegin()
 		e.yamlOriginal = value
 	}
-	e.mode, e.scroll = mode, 0
+	e.mode, e.picking, e.scroll = mode, false, 0
 	e.yamlDirty = false
 	m.failure = ""
 	return m.focusIncremental(m.incrementalBodyControls()[0])
