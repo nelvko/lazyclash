@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
@@ -192,6 +193,7 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
 			m := profilesPreview(false)
 			m.width, m.height, m.focus = size.width, size.height, "profiles.url"
+			m.colorProfile, m.noColor = colorprofile.TrueColor, false
 			info := &m.snapshot.ProfileDetails[1]
 			info.Pending, m.snapshot.ProfilePending = false, false
 			info.Quota = &profile.Quota{TotalBytes: 100}
@@ -210,8 +212,8 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 				}
 			}
 			rows := strings.Split(ansi.Strip(m.screen), "\n")
-			if size.titleRow == 1 && ansi.Cut(rows[first.Y], first.X, first.X+first.W) != "▌"+strings.Repeat(" ", first.W-1) {
-				t.Fatal("top padding must contain only the selection stripe")
+			if size.titleRow == 1 && ansi.Cut(rows[first.Y], first.X, first.X+first.W) != "▖"+strings.Repeat("▄", first.W-1) {
+				t.Fatal("top padding should paint the half-height selection stripe and card surface")
 			}
 			title := ansi.Cut(rows[first.Y+size.titleRow], first.X, first.X+first.W)
 			if !strings.HasPrefix(title, "▌  "+info.Name) {
@@ -241,6 +243,60 @@ func TestProfileGridEndsEachCardAtItsQuotaBar(t *testing.T) {
 				t.Fatal("right-click on the progress bar did not open its card menu")
 			}
 		})
+	}
+}
+
+func TestProfileCardHalfTopUsesPageAndCurrentCardColors(t *testing.T) {
+	for _, palette := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+		t.Run(palette, func(t *testing.T) {
+			m := profilesPreview(false)
+			m.width, m.height, m.focus, m.hover = 160, 40, "profiles.url", "profiles.menu.1"
+			m.theme, m.colorProfile, m.noColor = palette, colorprofile.TrueColor, false
+			m.layout()
+			screen := themeViewCells(m)
+			first := findTarget(t, m, "profile.0")
+			gutter := screen.CellAt(first.X+first.W, first.Y)
+			for _, id := range []string{"profile.0", "profile.1"} {
+				card := findTarget(t, m, id)
+				edge := screen.CellAt(card.X+card.W-1, card.Y)
+				inside := screen.CellAt(card.X+card.W-1, card.Y+1)
+				if edge.Content != "▄" || edge.Style.Fg == nil || edge.Style.Fg != inside.Style.Bg ||
+					edge.Style.Bg == nil || edge.Style.Bg != gutter.Style.Bg || edge.Style.Fg == edge.Style.Bg {
+					t.Fatalf("%s: edge should join the page and card colors: edge %+v card %+v gutter %+v", id, edge, inside, gutter)
+				}
+			}
+			marker := screen.CellAt(first.X, first.Y)
+			body := screen.CellAt(first.X, first.Y+1)
+			if marker.Content != "▖" || body.Content != "▌" || marker.Style.Fg != body.Style.Fg || marker.Style.Bg != gutter.Style.Bg {
+				t.Fatalf("selection stripe does not follow the half-height edge: top %+v body %+v", marker, body)
+			}
+			// Decoration still occupies the same card hit row.
+			m, _ = update(m, tea.MouseClickMsg{X: first.X + 4, Y: first.Y, Button: tea.MouseRight})
+			if !m.menu.IsOpen() || m.profileDialogs.menuProfile != m.snapshot.Applied {
+				t.Fatal("right-click on the top half-cell row no longer targets the card")
+			}
+		})
+	}
+}
+
+func TestProfileCardHalfTopFallsBackWithoutSurfaceContrast(t *testing.T) {
+	m := profilesPreview(false)
+	m.width, m.height = 160, 40
+	for _, tc := range []struct {
+		profile      colorprofile.Profile
+		noColor, dim bool
+	}{
+		{profile: colorprofile.ANSI},
+		{profile: colorprofile.TrueColor, noColor: true},
+		{profile: colorprofile.TrueColor, dim: true},
+	} {
+		m.colorProfile, m.noColor = tc.profile, tc.noColor
+		view := m.profileView()
+		view.Dim = tc.dim
+		row := view.Card(0, 52).Lines[0]
+		if ansi.Strip(row) != "▌"+strings.Repeat(" ", 51) {
+			t.Fatalf("decorative blocks would show without contrasting surfaces: %q", ansi.Strip(row))
+		}
 	}
 }
 
@@ -440,6 +496,7 @@ func TestExpiredProfileCardKeepsActualDateInDetails(t *testing.T) {
 
 func TestProfileCardSelectionSpansEveryRowWithOrWithoutFocus(t *testing.T) {
 	m := profilesPreview(false)
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
 	for _, size := range []struct{ width, height, titleRow int }{{160, 40, 1}, {80, 24, 0}} {
 		m.width, m.height = size.width, size.height
 		for _, width := range []int{1, 12, 16, 32, 55} {
@@ -457,7 +514,14 @@ func TestProfileCardSelectionSpansEveryRowWithOrWithoutFocus(t *testing.T) {
 				card := m.profileView().Card(tc.index, width)
 				for y, row := range card.Lines {
 					line := ansi.Strip(row)
-					if !strings.HasPrefix(line, tc.edge) || ansi.StringWidth(line) != width || strings.Contains(line, "IN USE") {
+					edge := tc.edge
+					if y == 0 && size.titleRow > 0 {
+						edge = "▄"
+						if tc.edge == "▌" {
+							edge = "▖"
+						}
+					}
+					if !strings.HasPrefix(line, edge) || ansi.StringWidth(line) != width || strings.Contains(line, "IN USE") {
 						t.Fatalf("incorrect left edge at %v/%d: %q", size, width, line)
 					}
 					wantFocus := y == size.titleRow && width > 1 && tc.focus == fmt.Sprintf("profile.%d", tc.index)

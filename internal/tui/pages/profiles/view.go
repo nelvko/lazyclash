@@ -341,7 +341,7 @@ func (m View) paintProfileCard(name string, index, width int, reorderable bool, 
 	for len(lines) < height {
 		lines = append(lines, "")
 	}
-	picture := profileCardSurface(lines, width, surface, selected)
+	picture := profileCardSurface(lines, width, surface, selected, titleRow > 0 && !m.Plain && !m.Dim)
 	parent := layout.Region{ID: id, W: width, H: len(picture)}
 	var targets []layout.Region
 	if draggable && ansi.StringWidth(label) > 0 {
@@ -399,13 +399,22 @@ func (m View) profileCardTargets(card layout.Region, controls []Button, widths m
 	return append(hits, card)
 }
 
-func profileCardSurface(lines []string, width int, surface string, selected bool) []string {
+func profileCardSurface(lines []string, width int, surface string, selected, halfTop bool) []string {
 	marker := " "
 	if selected {
 		marker = theme.Render("▌", theme.Accent, surface, false)
 	}
 	rows := make([]string, len(lines))
 	for i, line := range lines {
+		if i == 0 && halfTop {
+			// Keep the layout row, but only paint its lower half as part of the card.
+			start := ""
+			if selected {
+				start = theme.Render("▖", theme.Accent, theme.Background, false)
+			}
+			rows[i] = start + theme.Render(strings.Repeat("▄", width-ansi.StringWidth(start)), surface, theme.Background, false)
+			continue
+		}
 		rows[i] = theme.Render(layout.Pad(marker+layout.Crop(line, max(0, width-3)), width), theme.Foreground, surface, false)
 	}
 	return rows
