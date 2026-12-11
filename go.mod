@@ -3,10 +3,10 @@ module github.com/nelvko/lazyclash
 go 1.26.0
 
 // Keep Bubble Tea and the TUI on the same patched renderer.
-replace github.com/charmbracelet/ultraviolet => github.com/nelvko/ultraviolet v0.0.0-20261201093829-9e1ad5955d41
+replace github.com/charmbracelet/ultraviolet => github.com/nelvko/ultraviolet v0.0.0-20261210170445-dd1245f28624
 
 require (
-	github.com/charmbracelet/x/ansi v0.11.10
+	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/coder/websocket v1.8.15
 	github.com/goccy/go-yaml v1.19.2
@@ -20,15 +20,18 @@ require (
 
 require github.com/nicksnyder/go-i18n/v2 v2.7.0
 
-require github.com/charmbracelet/harmonica v0.2.0 // indirect
+require (
+	github.com/bits-and-blooms/bitset v1.24.6 // indirect
+	github.com/charmbracelet/harmonica v0.2.0 // indirect
+)
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.1.2
+	charm.land/bubbletea/v2 v2.3.0
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/atotto/clipboard v0.1.4
 	github.com/charmbracelet/colorprofile v0.4.3
-	github.com/charmbracelet/ultraviolet v0.0.0-20261008173134-6b8d4baf91b4
+	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
 	github.com/charmbracelet/x/windows v0.2.2 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
