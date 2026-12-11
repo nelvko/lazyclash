@@ -34,8 +34,8 @@ func localizedInstanceCLI(t *testing.T, home string, args ...string) (string, st
 func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	for _, test := range []struct{ language, usage, description string }{
-		{"en", "Usage:", "Manage Mihomo from a terminal UI"},
-		{"zh-Hans", "用法：", "通过终端界面管理 Mihomo"},
+		{"en", "USAGE", "Manage Mihomo from a terminal UI"},
+		{"zh-Hans", "USAGE", "通过终端界面管理 Mihomo"},
 	} {
 		t.Run(test.language, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "not-created")
@@ -57,7 +57,7 @@ func TestCLIHelpRestoresSavedLanguageAndSupportsExplicitOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _, err := localizedInstanceCLI(t, home, "help", "install")
-	if err != nil || !strings.Contains(out, "用法：") || !strings.Contains(out, "下载方式") {
+	if err != nil || !strings.Contains(out, "USAGE") || !strings.Contains(out, "下载方式") {
 		t.Fatalf("out=%s err=%v", out, err)
 	}
 	out, _, err = localizedInstanceCLI(t, home, "upgrade", "--help")
@@ -65,7 +65,7 @@ func TestCLIHelpRestoresSavedLanguageAndSupportsExplicitOverride(t *testing.T) {
 		t.Fatalf("upgrade help lost shared network translations: out=%s err=%v", out, err)
 	}
 	out, _, err = localizedInstanceCLI(t, home, "--lang", "en", "install", "--help")
-	if err != nil || !strings.Contains(out, "Usage:") || strings.Contains(out, "用法：") {
+	if err != nil || !strings.Contains(out, "USAGE") || strings.Contains(out, "下载方式") {
 		t.Fatalf("out=%s err=%v", out, err)
 	}
 }

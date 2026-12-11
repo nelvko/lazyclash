@@ -217,8 +217,12 @@ func configurePresentation(root *cobra.Command, args []string, home, name string
 		},
 	})
 	root.Annotations = map[string]string{"i18n.explicit": bootstrapLanguage(root, args), "instance.home": home, "instance.name": name}
-	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) { renderHelp(cmd, commandLocale(cmd)) })
-	root.SetUsageFunc(func(cmd *cobra.Command) error { renderHelp(cmd, commandLocale(cmd)); return nil })
+	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
+		if err := renderHelp(cmd, commandLocale(cmd)); err != nil {
+			printCommandError(cmd, err)
+		}
+	})
+	root.SetUsageFunc(func(cmd *cobra.Command) error { return renderHelp(cmd, commandLocale(cmd)) })
 	localizeCommandTree(root, commandLocale(root))
 }
 
