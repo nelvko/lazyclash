@@ -150,7 +150,7 @@ func TestSlowRefreshPreservesConcurrentStopOrSelection(t *testing.T) {
 			}
 			lib, _, err := a.library().Load()
 			revision := digest([]byte(secondSubscription))
-			if err != nil || lib.Profiles["remote"].Spec.Revision != revision {
+			if err != nil || lib.Profiles[fixtureProfileID(lib, "remote")].Spec.Revision != revision {
 				t.Fatal("finished download did not update its saved profile", err)
 			}
 			m, current, err := a.load()
@@ -158,10 +158,10 @@ func TestSlowRefreshPreservesConcurrentStopOrSelection(t *testing.T) {
 				t.Fatal("finishing the download contacted the controller again", err)
 			}
 			if action == "stop" {
-				if svc.active || !slices.Equal(svc.actions, []string{"stop"}) || m.Applied != "remote" || m.Build == nil || m.Build.Recipe == nil || m.Build.Recipe.Revision != revision {
+				if svc.active || !slices.Equal(svc.actions, []string{"stop"}) || m.Applied != testProfileID(t, a, "remote") || m.Build == nil || m.Build.Recipe == nil || m.Build.Recipe.Revision != revision {
 					t.Fatalf("stopped refresh failed to prepare next start: selected=%q actions=%v", m.Applied, svc.actions)
 				}
-			} else if !svc.active || len(svc.actions) != 0 || m.Applied != "other" || current != generation {
+			} else if !svc.active || len(svc.actions) != 0 || m.Applied != testProfileID(t, a, "other") || current != generation {
 				t.Fatalf("finished download displaced the user's selection: selected=%q generation=%q actions=%v", m.Applied, current, svc.actions)
 			}
 		})
@@ -188,10 +188,10 @@ func TestLateRefreshCannotOverwriteNewerRefresh(t *testing.T) {
 		t.Fatalf("stale refresh returned %v", err)
 	}
 	lib, _, err := a.library().Load()
-	if err != nil || lib.Profiles["remote"].Spec.Revision != digest([]byte(thirdSubscription)) {
+	if err != nil || lib.Profiles[fixtureProfileID(lib, "remote")].Spec.Revision != digest([]byte(thirdSubscription)) {
 		t.Fatal("late download replaced the newer saved profile", err)
 	}
-	if m, current, err := a.load(); err != nil || current != latest || m.Build == nil || m.Build.Recipe == nil || m.Build.Recipe.Revision != lib.Profiles["remote"].Spec.Revision {
+	if m, current, err := a.load(); err != nil || current != latest || m.Build == nil || m.Build.Recipe == nil || m.Build.Recipe.Revision != lib.Profiles[fixtureProfileID(lib, "remote")].Spec.Revision {
 		t.Fatal("late download changed the newer applied profile", err)
 	}
 }

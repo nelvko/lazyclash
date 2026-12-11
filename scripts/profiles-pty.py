@@ -207,8 +207,9 @@ def assert_still_stopped(instance, profile_id):
     assert current["Installed"] and not current["Service"]["Active"], "subscription operation changed service state"
     assert current["Applied"] == profile_id and not current["ProfilePending"], "unexpected prepared subscription"
     manifest = json.loads((instance.home / "installation/current/manifest.json").read_text())
-    saved = json.loads((instance.home / "configuration/library.json").read_text())["profiles"][profile_id]
+    saved = json.loads((instance.home / "profiles.json").read_text())["profiles"][profile_id]
     assert manifest["build"]["recipe"]["revision"] == saved["spec"]["revision"], "next startup would load a stale revision"
+    assert (instance.home / "profiles" / profile_id / "source.yaml").read_bytes() == (instance.home / "installation/current/recipe-source.yaml").read_bytes(), "stopped generation did not pin the accepted source"
 
 
 def main():
@@ -285,7 +286,7 @@ def run_suite(args, parser, preview):
             }))
             instance = UserInstance(binary, home, "lazyclash-profiles-pty-" + uuid.uuid4().hex[:12])
             command = instance.product("--lang", "en")
-            library_path = home / "configuration" / "library.json"
+            library_path = home / "profiles.json"
 
             def library():
                 return json.loads(library_path.read_text()) if library_path.exists() else {}
@@ -555,6 +556,8 @@ def run_suite(args, parser, preview):
             terminal.header_icon(smoke.PROFILE_UPDATE_ICON)
             local_id = profile_id("pty-local")
             local_record = library()["profiles"][local_id]
+            local_source = home / "profiles" / local_id / "source.yaml"
+            assert local_source.read_bytes() == local.read_bytes(), "managed source does not match the accepted local configuration"
             assert local_record["address"] == str(local), "new local profile did not retain its source for updates"
             assert local_record["name_source"] == "url", "empty optional name was treated as a custom name"
             assert not local_record.get("description"), "empty optional description was not left empty"
@@ -759,6 +762,8 @@ def run_suite(args, parser, preview):
             terminal.click_text("[Confirm delete]")
             wait_until(terminal, lambda: profile_id("pty-delete") is None, "confirmed deletion did not remove the selected profile")
             terminal.wait_absent("Deleting profile")
+            assert not (home / "profiles" / delete_id).exists(), "confirmed deletion left its managed profile directory"
+            assert local.exists() and local_source.exists(), "deletion removed an external file or a different subscription"
             assert len(requests) == before, "deletion requested a subscription download"
             (output / "profiles-delete-confirmed.txt").write_text(terminal.screen.text())
             terminal.exit()
@@ -816,7 +821,7 @@ def run_activation_suite(binary, output, preview, args):
             terminal.key(b"\r")
 
         def saved(name):
-            library = json.loads((home / "configuration/library.json").read_text())
+            library = json.loads((home / "profiles.json").read_text())
             return next((pid, record) for pid, record in library["profiles"].items() if record["name"] == name)
 
         def use(name):
@@ -948,7 +953,7 @@ def run_drag_suite(binary, output, preview, args):
             source.write_text("rules: ['MATCH,DIRECT']\n")
             subprocess.run(instance.fixture("profile", "add", str(source), "--name", name),
                            check=True, capture_output=True, timeout=15)
-        library = home / "configuration" / "library.json"
+        library = home / "profiles.json"
         original = json.loads(library.read_text())
         ids = {record["name"]: profile_id for profile_id, record in original["profiles"].items()}
 

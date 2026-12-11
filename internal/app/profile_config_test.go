@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"net/http"
 	"path/filepath"
 	"reflect"
@@ -57,13 +58,13 @@ func TestUpdateProfileDescriptionOnlyChangesMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	revision := lib.Profiles["Work"].Spec.Revision
+	revision := lib.Profiles[fixtureProfileID(lib, "Work")].Spec.Revision
 	if err := setTestProfileDescription(t.Context(), a, "Work", "  office\nroute  "); err != nil {
 		t.Fatal(err)
 	}
 	updated, _, err := a.library().Load()
-	if err != nil || updated.Profiles["Work"].Spec.Revision != revision || updated.Profiles["Work"].Description != "office route" {
-		t.Fatalf("description update changed recipe or was not saved: %+v %v", updated.Profiles["Work"], err)
+	if err != nil || updated.Profiles[fixtureProfileID(updated, "Work")].Spec.Revision != revision || updated.Profiles[fixtureProfileID(updated, "Work")].Description != "office route" {
+		t.Fatalf("description update changed recipe or was not saved: %+v %v", updated.Profiles[fixtureProfileID(updated, "Work")], err)
 	}
 }
 
@@ -84,7 +85,7 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 		t.Fatalf("unexpected saved profile: %+v %v", info, err)
 	}
 	m, old, err := a.load()
-	if err != nil || m.Applied != "current" || len(svc.actions) != 0 {
+	if err != nil || m.Applied != testProfileID(t, a, "current") || len(svc.actions) != 0 {
 		t.Fatal("adding or editing another profile changed selection or started the core", err)
 	}
 	if err := a.Apply(t.Context(), "saved"); err != nil {
@@ -116,11 +117,11 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 		t.Fatal("stopped refresh left a pending subscription revision", err)
 	}
 	lib, _, err := a.library().Load()
-	if err != nil || lib.Profiles["saved"].Spec.Overrides != overrides {
+	if err != nil || lib.Profiles[fixtureProfileID(lib, "saved")].Spec.Overrides != overrides {
 		t.Fatal("refresh replaced the user's rules", err)
 	}
 	nextManifest, current, err := a.load()
-	if err != nil || current == applied || nextManifest.Build.Recipe.Revision != lib.Profiles["saved"].Spec.Revision || !strings.Contains(string(read(t, appliedPath)), "updated.invalid") || len(svc.actions) != 0 {
+	if err != nil || current == applied || nextManifest.Build.Recipe.Revision != lib.Profiles[fixtureProfileID(lib, "saved")].Spec.Revision || !strings.Contains(string(read(t, appliedPath)), "updated.invalid") || len(svc.actions) != 0 {
 		t.Fatal("stopped refresh failed to commit the next-start configuration", err)
 	}
 	after, err := a.Snapshot(t.Context())
@@ -132,7 +133,7 @@ func TestFullProfilePinsAppliedContentAndCustomRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, updated, err := a.load()
-	if err != nil || updated == current || next.Build.Recipe.Revision != lib.Profiles["saved"].Spec.Revision ||
+	if err != nil || updated == current || next.Build.Recipe.Revision != lib.Profiles[fixtureProfileID(lib, "saved")].Spec.Revision ||
 		next.Build.Recipe.Overrides != string(changed) || !strings.Contains(string(read(t, appliedPath)), "new-rule.invalid") || svc.active || len(svc.actions) != 0 {
 		t.Fatal("override save did not pin a complete next-start recipe", err)
 	}
@@ -143,7 +144,7 @@ func TestFirstProfileSavesDanglingRoutingButRejectsActivation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "invalid.yaml")
 	write(t, path, []byte("proxies: [{name: node, type: direct}]\nproxy-groups: [{name: supplier, type: select, proxies: [absent]}]\nrules: ['MATCH,supplier']\n"))
 	result, err := a.ImportProfile(t.Context(), ProfileDraft{Name: "invalid", Address: path})
-	if err == nil || result.ID != "invalid" || result.Selected {
+	if err == nil || result.Name != "invalid" || !profile.ValidID(result.ID) || result.Selected {
 		t.Fatalf("expected a saved profile with a failed selection: %+v, %v", result, err)
 	}
 	info, err := a.ProfileDetails(t.Context(), result.ID)
@@ -173,7 +174,7 @@ func TestProfileOverrideEditsValidateBeforeChangingTheNextStart(t *testing.T) {
 	if err != nil || info.Pending || bytes.Equal(before, read(t, appliedPath)) || len(svc.actions) != 0 {
 		t.Fatal("override save failed to update the stopped instance", err)
 	}
-	libraryPath := filepath.Join(a.Home, "configuration", "library.json")
+	libraryPath := filepath.Join(a.Home, "profiles.json")
 	beforeLibrary := read(t, libraryPath)
 	for _, invalid := range [][]byte{[]byte("rules: ['MATCH,DIRECT']\nrules: ['DOMAIN,hidden.invalid,DIRECT']"), []byte("dns: [bad]"), []byte("rules: [17]")} {
 		if err := editProfileOverrides(t, a, "custom", invalid); err == nil {
@@ -203,18 +204,23 @@ func TestProfileDeletionProtectsSelectionAndHistoricalInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshotPath := savedSourcePath(t, a, "primary")
-	snapshot := read(t, snapshotPath)
-	if err := a.DeleteProfileWithReplacement(t.Context(), "primary", ""); err == nil {
+	_, selectedGeneration, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := filepath.Join(a.Home, "installation", selectedGeneration, "recipe-source.yaml")
+	selectedSource := read(t, pinned)
+	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "primary"), ""); err == nil {
 		t.Fatal("deleted selected profile")
 	}
-	if err := a.DeleteProfileWithReplacement(t.Context(), "primary", "secondary"); err != nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "primary"), testProfileID(t, a, "secondary")); err != nil {
 		t.Fatal(err)
 	}
 	lib, _, err := a.library().Load()
-	if err != nil || len(lib.Profiles) != 1 || lib.Profiles["secondary"].Name != "secondary" {
+	if err != nil || len(lib.Profiles) != 1 || lib.Profiles[fixtureProfileID(lib, "secondary")].Name != "secondary" {
 		t.Fatal("deleting one profile changed another profile", err)
 	}
-	if err := a.DeleteProfileWithReplacement(t.Context(), "secondary", "default"); err != nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "secondary"), "default"); err != nil {
 		t.Fatal(err)
 	}
 	m, _, err := a.load()
@@ -222,8 +228,12 @@ func TestProfileDeletionProtectsSelectionAndHistoricalInputs(t *testing.T) {
 		t.Fatal("deleting the last selected profile left a dangling selection", err)
 	}
 	lib, raw, err := a.library().Load()
-	if err != nil || len(lib.Profiles) != 0 || bytes.Contains(raw, []byte("\"subscriptions\"")) || !bytes.Equal(snapshot, read(t, snapshotPath)) || len(svc.actions) != 0 {
-		t.Fatal("deletion left source metadata or changed historical snapshots or service state", err)
+	if err != nil || len(lib.Profiles) != 0 || bytes.Contains(raw, []byte("\"subscriptions\"")) || len(svc.actions) != 0 {
+		t.Fatal("deletion left source metadata or changed service state", err)
+	}
+	assertMissing(t, filepath.Dir(snapshotPath))
+	if !bytes.Equal(read(t, pinned), selectedSource) {
+		t.Fatal("profile deletion changed the independent generation recovery input")
 	}
 	if err := a.DeleteProfileWithReplacement(t.Context(), "default", ""); err == nil {
 		t.Fatal("deleted the reserved default profile")
@@ -242,7 +252,8 @@ func TestDeleteSelectedProfileUsesReviewedTargetAndReplacement(t *testing.T) {
 	if err := setTestProfileName(t.Context(), a, "other", "vanished"); err != nil {
 		t.Fatal(err)
 	}
-	for _, pair := range [][2]string{{"current", "current"}, {"current", "vanished"}, {"vanished", ""}, {"next", "default"}, {"current", ""}} {
+	current, replacement := testProfileID(t, a, "current"), testProfileID(t, a, "next")
+	for _, pair := range [][2]string{{current, current}, {current, "vanished"}, {"vanished", ""}, {replacement, "default"}, {current, ""}} {
 		if err := a.DeleteProfileWithReplacement(t.Context(), pair[0], pair[1]); err == nil {
 			t.Fatalf("accepted stale or incomplete delete %q", pair)
 		}
@@ -255,16 +266,16 @@ func TestDeleteSelectedProfileUsesReviewedTargetAndReplacement(t *testing.T) {
 	onProfileReload(t, a, func() int {
 		reloads++
 		lib, _, err := a.library().Load()
-		if _, ok := lib.Profiles["current"]; err != nil || !ok {
+		if _, ok := lib.Profiles[fixtureProfileID(lib, "current")]; err != nil || !ok {
 			t.Fatal("deleted current profile before the replacement was ready", err)
 		}
 		return http.StatusNoContent
 	})
-	if err := a.DeleteProfileWithReplacement(t.Context(), "current", "next"); err != nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "current"), testProfileID(t, a, "next")); err != nil {
 		t.Fatal(err)
 	}
 	status, err := a.Snapshot(t.Context())
-	if err != nil || status.Applied != "next" || !status.Service.Active || len(status.Profiles) != 2 || len(svc.actions) != 0 || reloads != 1 {
+	if err != nil || status.Applied != testProfileID(t, a, "next") || !status.Service.Active || len(status.Profiles) != 2 || len(svc.actions) != 0 || reloads != 1 {
 		t.Fatalf("unexpected state after replacement: %+v, %v", status, err)
 	}
 	_, cfg, _ := a.paths()
@@ -300,25 +311,25 @@ func TestDeleteSelectedProfileFailurePreservesRecord(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					profile := lib.Profiles["current"]
+					profile := lib.Profiles[fixtureProfileID(lib, "current")]
 					profile.Description = "external change"
-					lib.Profiles["current"] = profile
+					lib.Profiles[fixtureProfileID(lib, "current")] = profile
 					return a.library().Save(lib, previous)
 				}
 			}
-			err := a.DeleteProfileWithReplacement(t.Context(), "current", "default")
+			err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "current"), "default")
 			if err == nil {
 				t.Fatal("unexpected deletion")
 			}
 			status, readErr := a.Snapshot(t.Context())
-			if readErr != nil || !status.Service.Active || len(status.Profiles) != 1 || status.Profiles[0] != "current" {
+			if readErr != nil || !status.Service.Active || len(status.Profiles) != 1 || status.Profiles[0] != testProfileID(t, a, "current") {
 				t.Fatalf("failed delete lost the profile or stopped the service: %+v, %v", status, readErr)
 			}
 			if failure == "external-edit" {
 				if status.Applied != "" || status.ProfileDetails[0].Description != "external change" || !strings.Contains(err.Error(), "selection changed") {
 					t.Fatal("partial success hid the new selection or discarded the updated record", status, err)
 				}
-			} else if status.Applied != "current" {
+			} else if status.Applied != testProfileID(t, a, "current") {
 				t.Fatal("failed replacement changed the selected profile")
 			}
 		})
@@ -339,17 +350,17 @@ func TestDeactivateProfileOnlyChangesTheExpectedSelection(t *testing.T) {
 		t.Fatal("a stale card deactivated another profile")
 	}
 	m, target, err := a.load()
-	if err != nil || m.Applied != "selected" || target != selectedGeneration {
+	if err != nil || m.Applied != testProfileID(t, a, "selected") || target != selectedGeneration {
 		t.Fatal("stale deactivation changed the generation", err)
 	}
-	if err := a.DeactivateProfile(t.Context(), "selected"); err != nil {
+	if err := a.DeactivateProfile(t.Context(), testProfileID(t, a, "selected")); err != nil {
 		t.Fatal(err)
 	}
 	m, target, err = a.load()
 	if err != nil || m.selectedProfile() != "" || selectedGeneration == target || len(svc.actions) != 0 {
 		t.Fatal("deactivation did not preserve the stopped instance", err)
 	}
-	if err := a.DeactivateProfile(t.Context(), "selected"); err != nil {
+	if err := a.DeactivateProfile(t.Context(), testProfileID(t, a, "selected")); err != nil {
 		t.Fatal(err)
 	}
 	_, retriedTarget, err := a.load()

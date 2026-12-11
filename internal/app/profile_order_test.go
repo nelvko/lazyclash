@@ -18,7 +18,9 @@ func TestRelocateProfilePersistsOrderWithoutChangingSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, err := a.Snapshot(t.Context())
-	if err != nil || !slices.Equal(before.Profiles, []string{"alpha", "beta", "gamma"}) {
+	ids := testProfileIDs(t, a, "alpha", "beta", "gamma")
+	slices.Sort(ids)
+	if err != nil || !slices.Equal(before.Profiles, ids) {
 		t.Fatalf("initial profile order = %v, error = %v", before.Profiles, err)
 	}
 	libraryBefore, _, err := a.library().Load()
@@ -26,20 +28,22 @@ func TestRelocateProfilePersistsOrderWithoutChangingSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	actionsBefore := len(svc.actions)
+	alpha, beta, gamma := testProfileID(t, a, "alpha"), testProfileID(t, a, "beta"), testProfileID(t, a, "gamma")
 	for _, move := range []struct {
 		id, neighbor string
 		after        bool
 	}{
-		{"gamma", "alpha", false},
-		{"alpha", "beta", true},
-		{"alpha", "beta", true}, // Retrying the same move keeps the saved order.
+		{gamma, alpha, false},
+		{alpha, beta, true},
+		{alpha, beta, true}, // Retrying the same move keeps the saved order.
+		{gamma, beta, false},
 	} {
 		if err := a.RelocateProfile(t.Context(), move.id, move.neighbor, move.after); err != nil {
 			t.Fatal(err)
 		}
 	}
 	after, err := a.Snapshot(t.Context())
-	if err != nil || !slices.Equal(after.Profiles, []string{"gamma", "beta", "alpha"}) {
+	if err != nil || !slices.Equal(after.Profiles, []string{gamma, beta, alpha}) {
 		t.Fatalf("saved profile order = %v, error = %v", after.Profiles, err)
 	}
 	if len(svc.actions) != actionsBefore || after.Generation != before.Generation || after.Applied != before.Applied {
@@ -65,22 +69,31 @@ func TestRelocateProfileOrderFollowsImportsAndDeletes(t *testing.T) {
 	for _, id := range []string{"a", "b", "c"} {
 		addFixtureProfile(t, a, id)
 	}
-	if err := a.RelocateProfile(t.Context(), "c", "a", false); err != nil {
+	if err := a.RelocateProfile(t.Context(), testProfileID(t, a, "c"), testProfileID(t, a, "a"), false); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.DeleteProfileWithReplacement(t.Context(), "a", "b"); err != nil {
+	oldA := testProfileID(t, a, "a")
+	c, b := testProfileID(t, a, "c"), testProfileID(t, a, "b")
+	// Guarantee we exercise an explicit saved order, even if the random
+	// IDs happened to put C directly ahead of B by default.
+	for _, after := range []bool{true, false} {
+		if err := a.RelocateProfile(t.Context(), c, b, after); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.DeleteProfileWithReplacement(t.Context(), oldA, testProfileID(t, a, "b")); err != nil {
 		t.Fatal(err)
 	}
 	_, before, err := a.library().Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.RelocateProfile(t.Context(), "b", "a", false); err == nil {
+	if err := a.RelocateProfile(t.Context(), testProfileID(t, a, "b"), oldA, false); err == nil {
 		t.Fatal("reorder accepted a deleted neighbor")
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := a.RelocateProfile(canceled, "b", "c", false); !errors.Is(err, context.Canceled) {
+	if err := a.RelocateProfile(canceled, testProfileID(t, a, "b"), testProfileID(t, a, "c"), false); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled reorder returned %v", err)
 	}
 	_, after, err := a.library().Load()
@@ -89,7 +102,7 @@ func TestRelocateProfileOrderFollowsImportsAndDeletes(t *testing.T) {
 	}
 	addFixtureProfile(t, a, "a")
 	snapshot, err := a.Snapshot(t.Context())
-	if err != nil || !slices.Equal(snapshot.Profiles, []string{"c", "b", "a"}) {
+	if err != nil || !slices.Equal(snapshot.Profiles, testProfileIDs(t, a, "c", "b", "a")) {
 		t.Fatalf("profile order after importing a new subscription = %v, error = %v", snapshot.Profiles, err)
 	}
 }

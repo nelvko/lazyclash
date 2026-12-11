@@ -16,6 +16,9 @@ import (
 
 func editProfileOverrides(t *testing.T, a *App, id string, edited []byte) error {
 	t.Helper()
+	if id != "" {
+		id = testProfileID(t, a, id)
+	}
 	doc, err := a.GetProfileDocument(t.Context(), id, ProfileOverrides)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +48,7 @@ func TestDocumentSourceEditingUsesOriginalOrPrivateRevision(t *testing.T) {
 				initial = []byte("# latest disk contents\n" + source)
 				write(t, path, initial)
 			}
-			doc, err := a.GetProfileDocument(t.Context(), "work", ProfileConfiguration)
+			doc, err := a.GetProfileDocument(t.Context(), testProfileID(t, a, "work"), ProfileConfiguration)
 			if err != nil || !bytes.Equal(doc.Bytes, initial) || doc.Remote != (kind == "remote") || (doc.LocalPath == path) != (kind == "local") {
 				t.Fatal("incorrect editor source", err)
 			}
@@ -66,17 +69,17 @@ func TestDocumentSourceEditingUsesOriginalOrPrivateRevision(t *testing.T) {
 				t.Fatal(err)
 			}
 			lib, _, err := a.library().Load()
-			if err != nil || lib.Profiles["work"].Spec.Revision != digest([]byte(updated)) || len(svc.actions) != 0 {
+			if err != nil || lib.Profiles[fixtureProfileID(lib, "work")].Spec.Revision != digest([]byte(updated)) || len(svc.actions) != 0 {
 				t.Fatal("edit not saved independently", err)
 			}
-			if old, err := a.library().Read(digest([]byte(source))); err != nil || string(old) != source {
-				t.Fatal("prior snapshot was edited", err)
+			if old, err := a.library().ReadSource(testProfileID(t, a, "work"), digest([]byte(source))); err == nil || old != nil {
+				t.Fatal("managed current source unexpectedly retained the previous revision", err)
 			}
 			if kind == "remote" {
 				if err := a.Refresh(t.Context(), "work"); err != nil {
 					t.Fatal(err)
 				}
-				if got, e := a.GetProfileDocument(t.Context(), "work", ProfileConfiguration); e != nil || string(got.Bytes) != source {
+				if got, e := a.GetProfileDocument(t.Context(), testProfileID(t, a, "work"), ProfileConfiguration); e != nil || string(got.Bytes) != source {
 					t.Fatal("provider did not replace edited subscription", e)
 				}
 			}
@@ -91,7 +94,7 @@ func TestDocumentSaveRestoresRuntimeAndLibraryAndRetriesOriginalEdit(t *testing.
 		t.Fatal(err)
 	}
 	svc.active = true
-	doc, err := a.GetProfileDocument(t.Context(), "work", ProfileOverrides)
+	doc, err := a.GetProfileDocument(t.Context(), testProfileID(t, a, "work"), ProfileOverrides)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +142,7 @@ func TestWriteLocalProfileDocumentRollsBackAndCanRetry(t *testing.T) {
 	if err := a.Apply(t.Context(), "work"); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := a.GetProfileDocument(t.Context(), "work", ProfileConfiguration)
+	doc, err := a.GetProfileDocument(t.Context(), testProfileID(t, a, "work"), ProfileConfiguration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +207,7 @@ func TestInterruptedLocalProfileDocumentWriteRestoresOnlyItsOwnChanges(t *testin
 			t.Fatal(err)
 		}
 		journal := profileSourceEdit{
-			ID: "work", Path: path, PreviousRevision: digest(original), Revision: digest(edited),
+			ID: testProfileID(t, a, "work"), Path: path, PreviousRevision: digest(original), Revision: digest(edited),
 			Original: original, Mode: 0600,
 		}
 		raw, err := json.Marshal(journal)
@@ -239,7 +242,7 @@ func TestDocumentEffectiveEqualityDoesNotContactService(t *testing.T) {
 	if err := a.Apply(t.Context(), "work"); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := a.GetProfileDocument(t.Context(), "work", ProfileConfiguration)
+	doc, err := a.GetProfileDocument(t.Context(), testProfileID(t, a, "work"), ProfileConfiguration)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,8 +268,7 @@ func TestLocalDocumentRejectsManagedAliasesAndHardLinks(t *testing.T) {
 	if err := addTestSubscription(t.Context(), a, "work", path); err != nil {
 		t.Fatal(err)
 	}
-	lib, _, _ := a.library().Load()
-	snapshot := filepath.Join(a.library().Root, "snapshots", lib.Profiles["work"].Spec.Revision+".yaml")
+	snapshot := savedSourcePath(t, a, "work")
 	links := t.TempDir()
 	if err := os.Symlink(filepath.Dir(snapshot), filepath.Join(links, "dir")); err != nil {
 		t.Fatal(err)
@@ -279,7 +281,7 @@ func TestLocalDocumentRejectsManagedAliasesAndHardLinks(t *testing.T) {
 		if err := setTestProfileAddress(t.Context(), a, "work", addr); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.GetProfileDocument(t.Context(), "work", ProfileConfiguration); err == nil {
+		if _, err := a.GetProfileDocument(t.Context(), testProfileID(t, a, "work"), ProfileConfiguration); err == nil {
 			t.Fatal("exposed managed input for in-place editing")
 		}
 	}
@@ -296,7 +298,7 @@ func TestLocalDocumentAllowsUserSubscriptionsInsideHome(t *testing.T) {
 	if err := addTestSubscription(t.Context(), a, "work", path); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := a.GetProfileDocument(t.Context(), "work", ProfileConfiguration)
+	doc, err := a.GetProfileDocument(t.Context(), testProfileID(t, a, "work"), ProfileConfiguration)
 	if err != nil || doc.LocalPath != path {
 		t.Fatal("user source was not editable", err)
 	}
@@ -337,19 +339,20 @@ func TestInterruptedProfileEditsReconcileIndexToConfirmedGeneration(t *testing.T
 			}
 			m, target, _ := a.load()
 			lib, old, _ := a.library().Load()
-			prev := lib.Profiles["work"]
+			id := fixtureProfileID(lib, "work")
+			prev := lib.Profiles[id]
 			next := prev
 			next.Spec.Overrides = "log-level: debug"
-			lib.Profiles["work"] = next
-			built, err := a.buildProfile(t.Context(), lib, "work", m, false)
+			lib.Profiles[fixtureProfileID(lib, "work")] = next
+			built, err := a.buildProfile(t.Context(), lib, id, m, false)
 			if err != nil {
 				t.Fatal(err)
 			}
 			cfg, record := built.config, built.recipe
 			p := profileEditJournal{
-				Installation: m.ID, Applied: "work", Scope: "work",
+				Installation: m.ID, Applied: id, Scope: id,
 				OldBuild: m.Build.fingerprint(), NewBuild: record.fingerprint(),
-				Previous: profileEditState{Record: prev}, NewState: editState(lib, "work").fingerprint(),
+				Previous: profileEditState{Record: prev}, NewState: editState(lib, id).fingerprint(),
 			}
 			raw, _ := json.Marshal(p)
 			file := filepath.Join(a.Home, "profile-edit-pending.json")
@@ -357,7 +360,7 @@ func TestInterruptedProfileEditsReconcileIndexToConfirmedGeneration(t *testing.T
 			if step != "before-index" {
 				if step == "external-change" {
 					next.Description = "independent edit"
-					lib.Profiles["work"] = next
+					lib.Profiles[fixtureProfileID(lib, "work")] = next
 				}
 				if err := a.library().Save(lib, old); err != nil {
 					t.Fatal(err)
@@ -380,7 +383,7 @@ func TestInterruptedProfileEditsReconcileIndexToConfirmedGeneration(t *testing.T
 			if step == "confirmed" || step == "external-change" {
 				want = next
 			}
-			if current.Profiles["work"] != want {
+			if current.Profiles[fixtureProfileID(current, "work")] != want {
 				t.Fatal("unexpected record after recovery")
 			}
 			if step != "external-change" {
@@ -394,7 +397,7 @@ func TestEditorRejectsInvalidAndOversizedEditsWithoutPublishing(t *testing.T) {
 	a, _ := installedApp(t)
 	addFixtureProfile(t, a, "work")
 	for _, kind := range []ProfileDocumentKind{ProfileConfiguration, ProfileOverrides} {
-		doc, err := a.GetProfileDocument(t.Context(), "work", kind)
+		doc, err := a.GetProfileDocument(t.Context(), testProfileID(t, a, "work"), kind)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -418,7 +421,7 @@ func TestDocumentBindsSavedRecipeAndChecksSelectionAtSave(t *testing.T) {
 	if err := a.Apply(t.Context(), "first"); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := a.GetProfileDocument(t.Context(), "first", ProfileOverrides)
+	doc, err := a.GetProfileDocument(t.Context(), testProfileID(t, a, "first"), ProfileOverrides)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +437,7 @@ func TestDocumentBindsSavedRecipeAndChecksSelectionAtSave(t *testing.T) {
 	if after, current, err := a.load(); err != nil || target != current || after.Applied != before.Applied || *reloads != 0 || len(svc.actions) > 0 {
 		t.Fatal("saving noncurrent item disturbed active service", err)
 	}
-	got, err := a.GetProfileDocument(t.Context(), "first", ProfileOverrides)
+	got, err := a.GetProfileDocument(t.Context(), testProfileID(t, a, "first"), ProfileOverrides)
 	if err != nil || !bytes.Equal(got.Bytes, raw) {
 		t.Fatal("noncurrent item not saved", err)
 	}
@@ -455,15 +458,15 @@ func TestProfileEditRejectsUnreadableUndoRecordBeforePublishing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := lib.Profiles["work"]
+	previous := lib.Profiles[fixtureProfileID(lib, "work")]
 	previous.Address = "https://example.invalid/"
-	lib.Profiles["work"] = previous
+	lib.Profiles[fixtureProfileID(lib, "work")] = previous
 	raw, err := json.MarshalIndent(lib, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	previous.Address += strings.Repeat("x", (16<<20)-len(raw))
-	lib.Profiles["work"] = previous
+	lib.Profiles[fixtureProfileID(lib, "work")] = previous
 	if err := a.library().Save(lib, old); err != nil {
 		t.Fatal(err)
 	}
@@ -474,18 +477,18 @@ func TestProfileEditRejectsUnreadableUndoRecordBeforePublishing(t *testing.T) {
 	next := previous
 	next.Address = "https://example.invalid/new"
 	next.Spec.Overrides = "log-level: debug"
-	lib.Profiles["work"] = next
+	lib.Profiles[fixtureProfileID(lib, "work")] = next
 	_, before, err := a.load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = a.saveProfileEdit(t.Context(), lib, old, "work", previous, nil)
+	err = a.saveProfileEdit(t.Context(), lib, old, testProfileID(t, a, "work"), previous, nil)
 	customRulesDiagnostic(t, err, "diagnostic.store.fileSize")
 	assertMissing(t, filepath.Join(a.Home, profileEditJournalName))
 	if _, current, err := a.load(); err != nil || current != before {
 		t.Fatal("rejected edit changed runtime", err)
 	}
-	if lib, _, err := a.library().Load(); err != nil || lib.Profiles["work"] != previous {
+	if lib, _, err := a.library().Load(); err != nil || lib.Profiles[fixtureProfileID(lib, "work")] != previous {
 		t.Fatal("rejected edit changed library", err)
 	}
 }

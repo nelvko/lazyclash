@@ -140,41 +140,41 @@ func TestUniqueNameKeepsIdentityAndAvoidsAccumulatingSuffixes(t *testing.T) {
 	}
 }
 
-func TestProfileMetadataRoundTripKeepsIDsBlobsAndCAS(t *testing.T) {
+func TestProfileMetadataRoundTripKeepsIDsSourceAndCAS(t *testing.T) {
 	r := Repository{Root: filepath.Join(t.TempDir(), "configuration")}
-	revision, err := r.Put([]byte("rules: ['MATCH,DIRECT']\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := []byte("rules: ['MATCH,DIRECT']\n")
+	revision := Hash(source)
 	lib := Library{Version: LibraryVersion,
 		Profiles: map[string]Record{
-			"stable-id": {Spec: Spec{Core: "mihomo", Revision: revision}, Name: "机场 A (1)", NameSource: NameProvider, NameBase: "机场 A", Address: "https://example.invalid/feed"},
+			primaryID: {Spec: Spec{Core: "mihomo", Revision: revision, Source: string(source)}, Name: "机场 A (1)", NameSource: NameProvider, NameBase: "机场 A", Address: "https://example.invalid/feed"},
 		},
 	}
 	if err := r.Save(lib, nil); err != nil {
 		t.Fatal(err)
 	}
 	reopened, expected, err := r.Load()
-	if err != nil || reopened.Version != LibraryVersion || !reflect.DeepEqual(reopened.Profiles["stable-id"], lib.Profiles["stable-id"]) {
+	baseline := lib.Profiles[primaryID]
+	baseline.Spec.Source = ""
+	if err != nil || reopened.Version != LibraryVersion || !reflect.DeepEqual(reopened.Profiles[primaryID], baseline) {
 		t.Fatal("current metadata did not round-trip", err)
 	}
-	path := filepath.Join(r.Root, "library.json")
+	path := filepath.Join(r.Root, IndexFile)
 	onDisk, _ := os.ReadFile(path)
 	if !bytes.Equal(onDisk, expected) {
 		t.Fatal("loaded CAS bytes differ from the stored index")
 	}
-	entry := reopened.Profiles["stable-id"]
+	entry := reopened.Profiles[primaryID]
 	entry.Name, entry.NameSource, entry.NameBase = "用户名称", NameCustom, "用户名称"
-	reopened.Profiles["stable-id"] = entry
+	reopened.Profiles[primaryID] = entry
 	if err := r.Save(reopened, expected); err != nil {
 		t.Fatal(err)
 	}
 	published, _, err := r.Load()
-	if err != nil || len(published.Profiles) != 1 || published.Profiles["stable-id"].Name != "用户名称" || published.Profiles["stable-id"].Spec.Revision != revision {
+	if err != nil || len(published.Profiles) != 1 || published.Profiles[primaryID].Name != "用户名称" || published.Profiles[primaryID].Spec.Revision != revision {
 		t.Fatal("display metadata change affected stable IDs or recipe relationships", err)
 	}
-	if _, err := r.Read(revision); err != nil {
-		t.Fatal("display metadata change moved immutable configuration files", err)
+	if _, err := r.ReadSource(primaryID, revision); err != nil {
+		t.Fatal("display metadata change moved managed configuration files", err)
 	}
 	if err := r.Save(lib, expected); err == nil {
 		t.Fatal("metadata save bypassed the compare-and-swap guard")
@@ -189,24 +189,24 @@ func TestRepositoryRejectsUnsupportedSchemaAndMissingNameMetadata(t *testing.T) 
 		{"outdated version", func(lib *Library) { lib.Version = LibraryVersion - 1 }},
 		{"future version", func(lib *Library) { lib.Version = LibraryVersion + 1 }},
 		{"missing display name", func(lib *Library) {
-			entry := lib.Profiles["primary"]
+			entry := lib.Profiles[primaryID]
 			entry.Name = ""
-			lib.Profiles["primary"] = entry
+			lib.Profiles[primaryID] = entry
 		}},
 		{"missing name source", func(lib *Library) {
-			entry := lib.Profiles["primary"]
+			entry := lib.Profiles[primaryID]
 			entry.NameSource = ""
-			lib.Profiles["primary"] = entry
+			lib.Profiles[primaryID] = entry
 		}},
 		{"missing candidate name", func(lib *Library) {
-			entry := lib.Profiles["primary"]
+			entry := lib.Profiles[primaryID]
 			entry.NameBase = ""
-			lib.Profiles["primary"] = entry
+			lib.Profiles[primaryID] = entry
 		}},
 		{"missing all name metadata", func(lib *Library) {
-			entry := lib.Profiles["primary"]
+			entry := lib.Profiles[primaryID]
 			entry.Name, entry.NameSource, entry.NameBase = "", "", ""
-			lib.Profiles["primary"] = entry
+			lib.Profiles[primaryID] = entry
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -215,7 +215,7 @@ func TestRepositoryRejectsUnsupportedSchemaAndMissingNameMetadata(t *testing.T) 
 			if err := r.Save(lib, original); err == nil {
 				t.Fatal("unsupported schema or incomplete metadata was saved")
 			}
-			path := filepath.Join(r.Root, "library.json")
+			path := filepath.Join(r.Root, IndexFile)
 			onDisk, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(onDisk, original) {
 				t.Fatal("rejected save changed the committed index", err)

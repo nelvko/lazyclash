@@ -39,7 +39,11 @@ type ProfileDocument struct {
 
 func documentToken(lib profile.Library, id string, kind ProfileDocumentKind) string {
 	entry := lib.Profiles[id]
-	raw, _ := json.Marshal([]any{id, kind, entry.Spec.Revision, entry.Address, entry.Spec.Customization, lib.Global})
+	docs := entry.Spec.Customization
+	raw, _ := json.Marshal([]any{id, kind, entry.Spec.Revision, entry.Address,
+		digest([]byte(docs.Overrides)), docs.OverridesDisabled,
+		digest([]byte(docs.Rules)), digest([]byte(docs.Proxies)), digest([]byte(docs.Groups)),
+		digest([]byte(lib.Global.Overrides)), lib.Global.OverridesDisabled})
 	return digest(raw)
 }
 
@@ -62,7 +66,7 @@ func (a *App) editableOriginal(path string) error {
 		switch name {
 		case preferences.Filename, preferences.LockFilename:
 			dir = a.SettingsDir
-		case "configuration", "installation", "builtin-service", ".lock", "runtime-state.json", "stop-intent.json",
+		case "profiles", "profiles.json", "installation", "builtin-service", ".lock", "runtime-state.json", "stop-intent.json",
 			"apply-pending.json", "core-pending.json", "install-pending.json", profileEditJournalName, profileSourceEditJournalName:
 		default:
 			continue
@@ -101,9 +105,12 @@ func (a *App) GetProfileDocument(ctx context.Context, id string, kind ProfileDoc
 				doc.LocalPath = entry.Address
 				doc.Bytes, err = store.Read(doc.LocalPath)
 			} else {
-				doc.Bytes, err = a.library().Read(entry.Spec.Revision)
+				doc.Bytes, err = a.library().ReadSource(id, entry.Spec.Revision)
 			}
 		case ProfileOverrides:
+			if err := lib.DocumentError(id); err != nil {
+				return err
+			}
 			override := profileOverride(lib, id)
 			doc.Bytes = []byte(override.Overrides)
 			doc.OverrideEnabled = override.Effective() != ""
@@ -186,11 +193,8 @@ func (a *App) saveProfileDocument(ctx context.Context, doc ProfileDocument, edit
 			if err := mihomo.ValidateSource(edited); err != nil {
 				return err
 			}
-			revision, err := a.library().Put(edited)
-			if err != nil {
-				return err
-			}
-			entry.Spec.Revision = revision
+			revision := profile.Hash(edited)
+			entry.Spec.Revision, entry.Spec.Source = revision, string(edited)
 			if source != nil {
 				source.Revision = revision
 			}
@@ -243,6 +247,9 @@ func (a *App) SetProfileOverrideEnabled(ctx context.Context, id string, enabled 
 		}
 		if _, ok := lib.Profiles[id]; !ok && id != "" {
 			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
+		}
+		if err := lib.DocumentError(id); err != nil {
+			return err
 		}
 		override := profileOverride(lib, id)
 		if override.Overrides == "" || enabled == !override.OverridesDisabled {

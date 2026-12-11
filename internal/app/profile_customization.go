@@ -10,13 +10,17 @@ import (
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
-// ProfileCustomization is a private editor snapshot. Only Edits is written
-// back. Source, overrides and preview bytes may contain credentials.
+// ProfileCustomization is a private editor snapshot. The three scoped
+// documents, drafts and preview bytes may contain credentials.
 type ProfileCustomization struct {
 	ProfileID              string
 	ProfileName            string
 	Token                  string                `json:"-"`
 	Edits                  mihomo.ConfigEdits    `json:"-"`
+	Documents              profile.Customization `json:"-"`
+	YAMLKind               string                `json:"-"`
+	YAMLText               string                `json:"-"`
+	documentEdits          uint8
 	View                   mihomo.ConfigEditView `json:"-"`
 	Source                 []byte                `json:"-"`
 	Effective              []byte                `json:"-"`
@@ -58,8 +62,6 @@ func (a *App) GetProfileCustomization(ctx context.Context, id string) (ProfileCu
 	return out, err
 }
 
-// PreviewProfileCustomization builds the edited draft from the same source and
-// YAML layers as Save. It leaves the library, generation and core untouched.
 func (a *App) PreviewProfileCustomization(ctx context.Context, draft ProfileCustomization) (ProfileCustomization, error) {
 	return a.reviewProfileCustomization(ctx, draft, false)
 }
@@ -80,7 +82,7 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 		if !ok {
 			return diagnostic.New("diagnostic.profile.missing", "profile does not exist")
 		}
-		record, err := recipeRecord(lib, id)
+		record, err := a.recipeRecord(lib, id)
 		if err != nil {
 			return err
 		}
@@ -88,15 +90,15 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 		if err != nil {
 			return err
 		}
-		if draft.Token == "" || draft.Token != customizationToken(record, m) {
+		if draft.Token == "" || draft.Token != customizationToken(record, m, entry.Spec.Customization) {
 			return diagnostic.New("diagnostic.profile.customizationConflict", "profile configuration changed while editing. Reopen customization to review its latest content")
 		}
-		raw, err := mihomo.EncodeConfigEdits(draft.Edits)
+		docs, touched, err := mergeCustomizationDocuments(entry.Spec.Customization, draft)
 		if err != nil {
 			return err
 		}
 		previous := editState(lib, id)
-		entry.Spec.Edits = string(raw)
+		entry.Spec.Customization = docs
 		lib.Profiles[id] = entry
 		if save && editState(lib, id) != previous {
 			reloaded := false
@@ -117,7 +119,7 @@ func (a *App) reviewProfileCustomization(ctx context.Context, draft ProfileCusto
 		out, err = a.customizationDraft(lib, id, m, target != "")
 		if err == nil && !save {
 			// Each keystroke still reviews the same saved snapshot.
-			out.Token = draft.Token
+			out.Token, out.documentEdits = draft.Token, touched
 		}
 		if err == nil && save {
 			err = out.BuildError
@@ -144,8 +146,12 @@ func (a *App) readSavedCustomization(out *ProfileCustomization, id string) error
 	return err
 }
 
-func customizationToken(record buildRecord, m manifest) string {
-	raw, _ := json.Marshal([]string{m.ID, m.Applied, record.fingerprint()})
+func customizationToken(record buildRecord, m manifest, docs profile.Customization) string {
+	// Exact recipe bytes participate in optimistic editor concurrency even
+	// when the applied recipe fingerprint ignores comments and formatting.
+	raw, _ := json.Marshal([]any{m.ID, m.Applied, record.fingerprint(),
+		digest([]byte(docs.Rules)), digest([]byte(docs.Proxies)), digest([]byte(docs.Groups)),
+		digest([]byte(docs.Overrides)), docs.OverridesDisabled})
 	return digest(raw)
 }
 
@@ -154,7 +160,7 @@ func (a *App) customizationDraft(lib profile.Library, id string, m manifest, ins
 	if !ok {
 		return ProfileCustomization{}, diagnostic.New("diagnostic.profile.missing", "profile does not exist")
 	}
-	record, err := recipeRecord(lib, id)
+	record, err := a.recipeRecord(lib, id)
 	if err != nil {
 		return ProfileCustomization{}, err
 	}
@@ -162,19 +168,17 @@ func (a *App) customizationDraft(lib profile.Library, id string, m manifest, ins
 	pending := applied && (m.Build == nil || m.Build.fingerprint() != record.fingerprint())
 	global, local := lib.Global, profileOverride(lib, id)
 	out := ProfileCustomization{
-		ProfileID: id, ProfileName: entry.Name, Token: customizationToken(record, m),
+		ProfileID: id, ProfileName: entry.Name, Token: customizationToken(record, m, entry.Spec.Customization),
 		GlobalOverride: []byte(global.Overrides), ProfileOverride: []byte(local.Overrides),
+		Documents:             entry.Spec.Customization,
 		GlobalOverrideEnabled: global.Effective() != "", ProfileOverrideEnabled: local.Effective() != "",
 		HasGlobalOverride: global.Overrides != "", HasProfileOverride: local.Overrides != "",
 		Applied: applied, Pending: pending, Validated: applied && !pending || entry.Validated && entry.ValidatedGlobal == global.ValidationStamp(),
 	}
-	out.Edits, err = mihomo.DecodeConfigEdits([]byte(entry.Spec.Edits))
+	out.Edits, err = decodeProfileEdits(entry.Spec.Customization)
 	if err != nil {
 		return out, err
 	}
 	out.Effective, out.Source, out.View, out.BuildError = a.buildRecipeView(record, m, true)
-	if out.Source == nil && out.BuildError != nil {
-		return out, out.BuildError
-	}
 	return out, nil
 }

@@ -119,7 +119,7 @@ def main():
             terminal.settle()
             if "Subscription URL or local YAML path" in terminal.screen.text():
                 raise AssertionError("overview shortcut opened import without a core")
-            if (home / "configuration" / "library.json").exists() or (home / "installation").exists():
+            if (home / "profiles.json").exists() or (home / "installation").exists():
                 raise AssertionError("installation navigation created a subscription or installed Mihomo")
 
             # Download method is one choice. The acceleration prefix is visible

@@ -115,7 +115,7 @@ func TestProfileSettingsInvalidSourcePreservesAllFieldsAndAllowsRetry(t *testing
 func TestReplacementSourceDoesNotOverwriteSettingsEditedDuringDownload(t *testing.T) {
 	a, _ := installedApp(t)
 	addFixtureProfile(t, a, "work")
-	current, err := a.GetProfileSettings(t.Context(), "work")
+	current, err := a.GetProfileSettings(t.Context(), testProfileID(t, a, "work"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestReplacementSourceDoesNotOverwriteSettingsEditedDuringDownload(t *testin
 	if err := a.SaveProfileSettings(t.Context(), edited); err == nil {
 		t.Fatal("stale edit accepted")
 	}
-	saved, err := a.GetProfileSettings(t.Context(), "work")
+	saved, err := a.GetProfileSettings(t.Context(), testProfileID(t, a, "work"))
 	if err != nil || saved.Description != current.Description || saved.Address != current.Address {
 		t.Fatalf("concurrent edit lost: description=%q addressChanged=%t error=%v", saved.Description, saved.Address != current.Address, err)
 	}

@@ -151,10 +151,6 @@ type ProfileInfo struct {
 }
 
 func (a *App) profileInfo(lib profile.Library, name string, m manifest, installed bool) (ProfileInfo, error) {
-	record, err := recipeRecord(lib, name)
-	if err != nil {
-		return ProfileInfo{}, err
-	}
 	entry, ok := lib.Profiles[name]
 	if !ok {
 		return ProfileInfo{}, diagnostic.New("diagnostic.profile.missing", "profile does not exist")
@@ -176,9 +172,12 @@ func (a *App) profileInfo(lib profile.Library, name string, m manifest, installe
 	if address, err := url.Parse(entry.Address); err == nil && (address.Scheme == "http" || address.Scheme == "https") {
 		info.Kind, info.Origin = "remote", address.Hostname()
 	}
-	info.Pending = installed && m.Applied == name && (m.Build == nil || m.Build.fingerprint() != record.fingerprint())
-	if installed && m.Applied == name && !info.Pending && entry.ValidatedGlobal != lib.Global.ValidationStamp() {
-		info.Validated, info.EditNotices = true, m.EditNotices
+	if installed && m.Applied == name {
+		record, err := a.recipeRecord(lib, name)
+		info.Pending = err != nil || m.Build == nil || m.Build.fingerprint() != record.fingerprint()
+		if !info.Pending && entry.ValidatedGlobal != lib.Global.ValidationStamp() {
+			info.Validated, info.EditNotices = true, m.EditNotices
+		}
 	}
 	return info, nil
 }

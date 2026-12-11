@@ -21,11 +21,45 @@ const profileEditJournalName = "profile-edit-pending.json"
 type profileEditJournal struct {
 	Installation, Applied, Scope, OldBuild, NewBuild, NewState string
 	Previous                                                   profileEditState
+	PreviousSource                                             []byte `json:"previous_source,omitempty"`
 }
 
 type profileEditState struct {
-	Record profile.Record   `json:"record,omitzero"`
-	Global profile.Override `json:"global,omitzero"`
+	Record profile.Record
+	Global profile.Override
+}
+
+// The pending operation is not the YAML source of truth. Byte fields keep
+// rollback exact even for a source encoding that is not UTF-8; JSON strings
+// would silently replace invalid bytes in an otherwise accepted document.
+type profileEditStateWire struct {
+	Record      profile.Record   `json:"record,omitzero"`
+	Global      profile.Override `json:"global,omitzero"`
+	ProfileYAML []byte           `json:"profile_yaml,omitempty"`
+	GlobalYAML  []byte           `json:"global_yaml,omitempty"`
+	Rules       []byte           `json:"rules_yaml,omitempty"`
+	Proxies     []byte           `json:"proxies_yaml,omitempty"`
+	Groups      []byte           `json:"groups_yaml,omitempty"`
+}
+
+func (s profileEditState) MarshalJSON() ([]byte, error) {
+	wire := profileEditStateWire{Record: s.Record, Global: s.Global,
+		ProfileYAML: []byte(s.Record.Spec.Overrides), GlobalYAML: []byte(s.Global.Overrides),
+		Rules: []byte(s.Record.Spec.Rules), Proxies: []byte(s.Record.Spec.Proxies), Groups: []byte(s.Record.Spec.Groups)}
+	wire.Record.Spec.Rules, wire.Record.Spec.Proxies, wire.Record.Spec.Groups = "", "", ""
+	wire.Record.Spec.Overrides, wire.Global.Overrides = "", ""
+	return json.Marshal(wire)
+}
+
+func (s *profileEditState) UnmarshalJSON(raw []byte) error {
+	var wire profileEditStateWire
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return err
+	}
+	s.Record, s.Global = wire.Record, wire.Global
+	s.Record.Spec.Rules, s.Record.Spec.Proxies, s.Record.Spec.Groups = string(wire.Rules), string(wire.Proxies), string(wire.Groups)
+	s.Record.Spec.Overrides, s.Global.Overrides = string(wire.ProfileYAML), string(wire.GlobalYAML)
+	return nil
 }
 
 func (a *App) saveProfileEdit(ctx context.Context, lib profile.Library, old []byte, id string, previous profile.Record, source *profileSourceEdit) error {
@@ -130,7 +164,7 @@ func (a *App) checkGlobalOverride(ctx context.Context, lib profile.Library, prev
 }
 
 func (a *App) checkRecipeStructure(lib profile.Library, id string, m manifest) error {
-	recipe, err := recipeRecord(lib, id)
+	recipe, err := a.recipeRecord(lib, id)
 	if err != nil {
 		return err
 	}
@@ -146,6 +180,13 @@ func (a *App) publishProfileEdit(ctx context.Context, lib profile.Library, old [
 	journal := profileEditJournal{
 		Installation: m.ID, Applied: m.Applied, Scope: scope,
 		OldBuild: m.Build.fingerprint(), NewBuild: built.recipe.fingerprint(), Previous: previous, NewState: editState(lib, scope).fingerprint(),
+	}
+	if scope != "" && previous.Record.Spec.Revision != lib.Profiles[scope].Spec.Revision {
+		source, err := a.library().ReadSource(scope, previous.Record.Spec.Revision)
+		if err != nil {
+			return err
+		}
+		journal.PreviousSource = source
 	}
 	raw, err := json.Marshal(journal)
 	if err != nil {
@@ -231,6 +272,12 @@ func (a *App) recoverProfileEdit() error {
 		if current != p.Previous {
 			if current.fingerprint() != p.NewState {
 				return conflict
+			}
+			if p.Scope != "" && p.Previous.Record.Spec.Revision != current.Record.Spec.Revision {
+				if len(p.PreviousSource) == 0 || profile.Hash(p.PreviousSource) != p.Previous.Record.Spec.Revision {
+					return conflict
+				}
+				p.Previous.Record.Spec.Source = string(p.PreviousSource)
 			}
 			p.Previous.restore(&lib, p.Scope)
 			if err := a.library().Save(lib, old); err != nil {

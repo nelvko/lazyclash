@@ -7,10 +7,10 @@ import (
 )
 
 func TestObsoleteCustomizationSyntaxDoesNotRewriteStoredEdits(t *testing.T) {
-	for _, tc := range []struct{ name, stored, code string }{
-		{"relative rule", "changes: [{target: {text: 'MATCH,ROUTE', occurrence: 1}, before: ['DOMAIN,fixture.invalid,DIRECT']}]\n", "diagnostic.edits.encoding"},
-		{"node patch", "proxies: [{name: Original, action: update, fields: {udp: true}}]\n", "diagnostic.edits.outboundAction"},
-		{"group member patch", "groups: [{name: ROUTE, action: update, members: {add: [DIRECT]}}]\n", "diagnostic.edits.encoding"},
+	for _, tc := range []struct{ name, category, stored, code string }{
+		{"relative rule", "rules", "changes: [{target: {text: 'MATCH,ROUTE', occurrence: 1}, before: ['DOMAIN,fixture.invalid,DIRECT']}]\n", "diagnostic.edits.encoding"},
+		{"node patch", "proxies", "proxies: [{name: Original, action: update, fields: {udp: true}}]\n", "diagnostic.edits.encoding"},
+		{"group member patch", "groups", "groups: [{name: ROUTE, action: update, members: {add: [DIRECT]}}]\n", "diagnostic.edits.encoding"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, _, _ := customRulesApp(t, false)
@@ -18,15 +18,23 @@ func TestObsoleteCustomizationSyntaxDoesNotRewriteStoredEdits(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			record := lib.Profiles["saved"]
-			record.Spec.Edits = tc.stored
-			lib.Profiles["saved"] = record
+			id := fixtureProfileID(lib, "saved")
+			record := lib.Profiles[id]
+			switch tc.category {
+			case "rules":
+				record.Spec.Rules = tc.stored
+			case "proxies":
+				record.Spec.Proxies = tc.stored
+			case "groups":
+				record.Spec.Groups = tc.stored
+			}
+			lib.Profiles[id] = record
 			if err := a.library().Save(lib, raw); err != nil {
 				t.Fatal(err)
 			}
-			path := filepath.Join(a.Home, "configuration", "library.json")
+			path := filepath.Join(a.Home, "profiles", id, tc.category+".yaml")
 			before := read(t, path)
-			_, err = a.GetProfileCustomization(t.Context(), "saved")
+			_, err = a.GetProfileCustomization(t.Context(), id)
 			customRulesDiagnostic(t, err, tc.code)
 			if got := read(t, path); !bytes.Equal(got, before) {
 				t.Fatal("reading obsolete edits must not rewrite the library")

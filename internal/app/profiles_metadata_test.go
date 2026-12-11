@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
 func TestProfileSnapshotProvidesSafeCardMetadata(t *testing.T) {
@@ -63,7 +61,7 @@ func TestProfileSnapshotProvidesSafeCardMetadata(t *testing.T) {
 		}
 	}
 	for _, profile := range profiles {
-		switch profile.ID {
+		switch profile.Name {
 		case "remote":
 			if profile.Kind != "remote" || profile.Origin != address.Hostname() {
 				t.Fatal("remote card metadata is inaccurate", profile)
@@ -135,13 +133,13 @@ func TestRefreshAllProfilesPreservesIndependentSuccessesAndReloadsOnlyTheCurrent
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Profiles["a-broken"].Spec.Revision != before.Profiles["a-broken"].Spec.Revision {
+	if after.Profiles[fixtureProfileID(after, "a-broken")].Spec.Revision != before.Profiles[fixtureProfileID(before, "a-broken")].Spec.Revision {
 		t.Fatal("batch refresh replaced a failed source")
 	}
-	if after.Profiles["local"].Spec.Revision != digest([]byte(good)) {
+	if after.Profiles[fixtureProfileID(after, "local")].Spec.Revision != digest([]byte(good)) {
 		t.Fatal("batch refresh did not reread the local file")
 	}
-	if after.Profiles["z-updated"].Spec.Revision != digest([]byte(good)) {
+	if after.Profiles[fixtureProfileID(after, "z-updated")].Spec.Revision != digest([]byte(good)) {
 		t.Fatal("failure in an earlier source prevented an independent successful update")
 	}
 	if *reloads != 1 || !svc.active || len(svc.actions) != 0 {
@@ -163,7 +161,7 @@ func TestRefreshAllProfilesStopsAfterCancellation(t *testing.T) {
 		}
 		write(t, path, []byte("rules: ['MATCH,REJECT']\n"))
 	}
-	index := filepath.Join(a.Home, "configuration", "library.json")
+	index := filepath.Join(a.Home, "profiles.json")
 	before := read(t, index)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -181,7 +179,7 @@ func TestRefreshAllProfilesStopsAfterCancellation(t *testing.T) {
 	}
 }
 
-func TestRefreshAllProfilesPreservesCancellationAfterSourceWasSaved(t *testing.T) {
+func TestRefreshAllProfilesRollsBackSourceWhenServiceReturnsCancellation(t *testing.T) {
 	a, svc := installedApp(t)
 	path := filepath.Join(t.TempDir(), "work.yaml")
 	write(t, path, []byte("rules: ['MATCH,DIRECT']\n"))
@@ -191,16 +189,24 @@ func TestRefreshAllProfilesPreservesCancellationAfterSourceWasSaved(t *testing.T
 	if err := a.Apply(t.Context(), "work"); err != nil {
 		t.Fatal(err)
 	}
-	updated := []byte("rules: ['MATCH,REJECT']\n")
-	write(t, path, updated)
+	source := savedSourcePath(t, a, "work")
+	original := read(t, source)
+	_, generation, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, []byte("rules: ['MATCH,REJECT']\n"))
 	svc.verifyErr = context.Canceled
 	summary, err := a.RefreshAllProfiles(t.Context())
-	if summary != (ProfileRefreshSummary{Failed: 1}) || !errors.Is(err, context.Canceled) || diagnostic.CancellationOnly(err) || !diagnostic.RequiresAttention(err) {
-		t.Fatalf("saved but unapplied profile was treated as ordinary cancellation: %+v %v", summary, err)
+	if summary != (ProfileRefreshSummary{Failed: 1}) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("service cancellation during batch did not report the failed refresh: %+v %v", summary, err)
 	}
 	lib, _, err := a.library().Load()
-	if err != nil || lib.Profiles["work"].Spec.Revision != digest(updated) {
-		t.Fatal("fixture did not commit the new source before canceling", err)
+	if err != nil || lib.Profiles[fixtureProfileID(lib, "work")].Spec.Revision != digest(original) || string(read(t, source)) != string(original) {
+		t.Fatal("service cancellation replaced the previously accepted source", err)
+	}
+	if _, current, err := a.load(); err != nil || current != generation {
+		t.Fatal("service cancellation replaced the active generation", err)
 	}
 }
 
@@ -224,14 +230,14 @@ func TestRefreshAllProfilesSkipsDeletedProfilesAndLeavesNoSourceRecords(t *testi
 			t.Fatal(err)
 		}
 	}
-	if err := a.DeleteProfileWithReplacement(t.Context(), "deleted", ""); err != nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "deleted"), ""); err != nil {
 		t.Fatal(err)
 	}
 	before, index, err := a.library().Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, exists := before.Profiles["deleted"]; exists || strings.Contains(string(index), "\"subscriptions\"") || strings.Contains(string(index), server.URL+"/deleted") {
+	if _, exists := before.Profiles[fixtureProfileID(before, "deleted")]; exists || strings.Contains(string(index), "\"subscriptions\"") || strings.Contains(string(index), server.URL+"/deleted") {
 		t.Fatal("deleting a profile left its remembered address or an independent source record")
 	}
 	updated := "rules: ['MATCH,REJECT']\n"
@@ -240,7 +246,7 @@ func TestRefreshAllProfilesSkipsDeletedProfilesAndLeavesNoSourceRecords(t *testi
 		t.Fatal("bulk profile update failed", err)
 	}
 	after, _, err := a.library().Load()
-	if err != nil || len(after.Profiles) != 1 || after.Profiles["visible"].Spec.Revision != digest([]byte(updated)) || after.Profiles["visible"].Spec.Revision == before.Profiles["visible"].Spec.Revision {
+	if err != nil || len(after.Profiles) != 1 || after.Profiles[fixtureProfileID(after, "visible")].Spec.Revision != digest([]byte(updated)) || after.Profiles[fixtureProfileID(after, "visible")].Spec.Revision == before.Profiles[fixtureProfileID(before, "visible")].Spec.Revision {
 		t.Fatal("bulk update did not publish only the remaining profile", err)
 	}
 	if visibleRequests.Load() != 2 || deletedRequests.Load() != 1 {
@@ -266,7 +272,7 @@ func TestRefreshingUnselectedLocalProfileKeepsRuntimeUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	lib, before, err := a.library().Load()
-	if err != nil || lib.Profiles["saved"].Spec.Revision != digest(updated) {
+	if err != nil || lib.Profiles[fixtureProfileID(lib, "saved")].Spec.Revision != digest(updated) {
 		t.Fatal("remembered profile was not refreshed", err)
 	}
 	for _, name := range []string{"default", "absent"} {

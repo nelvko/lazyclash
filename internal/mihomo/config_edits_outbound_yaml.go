@@ -1,7 +1,6 @@
 package mihomo
 
 import (
-	"bytes"
 	"maps"
 	"slices"
 
@@ -91,7 +90,7 @@ func orderedOutboundEditorDefinition(edit OutboundEdit) (yaml.Node, error) {
 
 // DecodeOutboundEditorYAML reads this editor's native additions and exact names.
 func DecodeOutboundEditorYAML(raw []byte) ([]OutboundEdit, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
+	if isEmptyEditorYAML(raw) {
 		return nil, nil
 	}
 	var wire *outboundEditorYAML

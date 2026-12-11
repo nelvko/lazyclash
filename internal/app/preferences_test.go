@@ -184,7 +184,7 @@ func TestFirstImportedProfileIsPrivateValidatedAndSelected(t *testing.T) {
 		t.Fatalf("invalid Mihomo structure accepted or echoed: %v", err)
 	}
 	snapshot, err := a.Snapshot(t.Context())
-	if err != nil || snapshot.Applied != "imported" || snapshot.Service.Active || !snapshot.ConfigReady || len(snapshot.UnvalidatedProfiles) != 0 {
+	if err != nil || snapshot.Applied != testProfileID(t, a, "imported") || snapshot.Service.Active || !snapshot.ConfigReady || len(snapshot.UnvalidatedProfiles) != 0 {
 		t.Fatalf("after import=%+v err=%v", snapshot, err)
 	}
 	info, err := os.Stat(savedSourcePath(t, a, "imported"))

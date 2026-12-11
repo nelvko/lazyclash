@@ -106,7 +106,7 @@ func TestRemoveCorePreservesProfilesSourcesAndPreferences(t *testing.T) {
 	write(t, filepath.Join(a.SettingsDir, "settings.json"), []byte(`{"Network":{"method":"direct"}}`))
 	profilePath := savedSourcePath(t, a, "saved")
 	profile := read(t, profilePath)
-	metadataPath := filepath.Join(a.Home, "configuration", "library.json")
+	metadataPath := filepath.Join(a.Home, "profiles.json")
 	metadata := read(t, metadataPath)
 	subscriptionPath := savedSourcePath(t, a, "subscription")
 	subscription := read(t, subscriptionPath)

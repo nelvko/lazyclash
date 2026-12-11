@@ -1,8 +1,8 @@
 package mihomo
 
 import (
-	"bytes"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -68,7 +68,7 @@ func EncodeRuleEditorYAML(edits RuleEdits) ([]byte, error) {
 }
 
 func DecodeRuleEditorYAML(raw []byte) (RuleEdits, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
+	if isEmptyEditorYAML(raw) {
 		return RuleEdits{}, nil
 	}
 	var wire *ruleEditsWire
@@ -79,6 +79,16 @@ func DecodeRuleEditorYAML(raw []byte) (RuleEdits, error) {
 		return RuleEdits{}, invalidConfigEditsEncoding()
 	}
 	return wire.ruleEdits()
+}
+
+// Blank and comment-only source files have no incremental operations.
+func isEmptyEditorYAML(raw []byte) bool {
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			return false
+		}
+	}
+	return true
 }
 
 func newRuleEditsWire(edits RuleEdits) (ruleEditsWire, error) {

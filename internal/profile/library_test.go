@@ -2,8 +2,8 @@ package profile
 
 import (
 	"bytes"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,42 +11,58 @@ import (
 	"time"
 )
 
+const (
+	primaryID   = "1234000000000001"
+	secondaryID = "1234000000000002"
+)
+
 func TestLibraryAllocatesStableIDsAndResolvesExactIDsBeforeNames(t *testing.T) {
+	r := Repository{Root: t.TempDir()}
 	lib := Library{Profiles: map[string]Record{
-		"primary": {Name: "Café"},
-		"spare":   {Name: "primary"},
+		primaryID:   {Name: "Café"},
+		secondaryID: {Name: primaryID},
 	}}
-	if id := lib.NewID("available"); id != "available" {
-		t.Fatalf("explicit name allocated %q", id)
+	orphanID := "1234000000000003"
+	if err := os.MkdirAll(filepath.Join(r.Root, profilesDirectory, orphanID), 0700); err != nil {
+		t.Fatal(err)
 	}
-	for _, name := range []string{"primary", "default", "展示名称", ""} {
-		id := lib.NewID(name)
-		prefix, ok := strings.CutPrefix(id, "p-")
-		value, err := hex.DecodeString(prefix)
-		if !ok || err != nil || len(value) != 16 || !ValidID(id) {
-			t.Fatalf("invalid generated ID %q for %q", id, name)
+	random := bytes.NewBuffer([]byte{
+		0x12, 0x34, 0, 0, 0, 0, 0, 1, // indexed
+		0x12, 0x34, 0, 0, 0, 0, 0, 3, // exists on disk, no index entry
+		0x12, 0x34, 0, 0, 0, 0, 0, 4,
+	})
+	if id, err := r.newID(lib, random); err != nil || id != "1234000000000004" || !ValidID(id) {
+		t.Fatalf("generated id = %q, %v", id, err)
+	}
+	for _, value := range []string{"fallback", "default", "global", "../outside.yaml", "123400000000000", "A234000000000001"} {
+		if ValidID(value) {
+			t.Errorf("insecure or invalid ID accepted: %q", value)
 		}
 	}
-	for reference, want := range map[string]string{"primary": "primary", "PRIMARY": "spare", " CAFE\u0301 ": "primary"} {
+	for reference, want := range map[string]string{primaryID: primaryID, " " + primaryID: secondaryID, " CAFE\u0301 ": primaryID} {
 		if got, err := lib.ResolveID(reference); err != nil || got != want {
 			t.Errorf("ResolveID(%q) = %q, %v; want %q", reference, got, err, want)
 		}
 	}
 }
 
+func savedFixture(name string, raw []byte) Record {
+	return Record{
+		Spec: Spec{Core: "mihomo", Revision: Hash(raw), Source: string(raw)},
+		Name: name, NameSource: NameCustom, NameBase: name, Address: "https://example.invalid/private-token",
+		UpdatedAt: time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC),
+	}
+}
+
 func publishedRepository(t *testing.T) (Repository, Library, []byte, []byte) {
 	t.Helper()
-	r := Repository{Root: filepath.Join(t.TempDir(), "configuration")}
+	r := Repository{Root: filepath.Join(t.TempDir(), "data")}
 	lib, old, err := r.Load()
 	if err != nil || old != nil || len(lib.Profiles) != 0 {
 		t.Fatal("fresh repository is not empty", err)
 	}
-	snapshot := []byte("proxies: [{name: initial, type: direct}]\n")
-	revision, err := r.Put(snapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lib.Profiles["primary"] = Record{Spec: Spec{Core: "mihomo", Revision: revision}, Name: "Primary", NameSource: NameCustom, NameBase: "Primary", Address: "https://example.invalid/private-token", UpdatedAt: time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC)}
+	source := []byte("proxies: [{name: initial, type: direct}]\n")
+	lib.Profiles[primaryID] = savedFixture("Primary", source)
 	if err := r.Save(lib, old); err != nil {
 		t.Fatal(err)
 	}
@@ -54,16 +70,61 @@ func publishedRepository(t *testing.T) (Repository, Library, []byte, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return r, lib, old, snapshot
+	return r, lib, old, source
+}
+
+func TestRepositoryPersistsSeparateYAMLAndKeepsOnlyMetadataInIndex(t *testing.T) {
+	r, lib, expected, source := publishedRepository(t)
+	entry := lib.Profiles[primaryID]
+	entry.Spec.Customization = Customization{
+		Override: Override{Overrides: "# profile override\nlog-level: error\n", OverridesDisabled: true},
+		Rules:    "# rule comment\nappend:\n  - MATCH,DIRECT\n",
+		Proxies:  "# proxy comment\nappend: [{name: direct, type: direct}]\n",
+		Groups:   "# group comment\nprepend:\n  - {name: selected, type: select, proxies: [DIRECT]}\n",
+	}
+	lib.Profiles[primaryID] = entry
+	lib.Global = Override{Overrides: "# global override\nipv6: false\n"}
+	if err := r.Save(lib, expected); err != nil {
+		t.Fatal(err)
+	}
+	reopened, index, err := r.Load()
+	if err != nil || reopened.DocumentError(primaryID) != nil || reopened.DocumentError("") != nil ||
+		reopened.Profiles[primaryID] != entry || reopened.Global != lib.Global {
+		t.Fatal("the individual raw documents did not reopen", err)
+	}
+	if strings.Contains(string(index), "comment") || strings.Contains(string(index), "log-level") ||
+		strings.Contains(string(index), "ipv6") || !strings.Contains(string(index), `"overrides_disabled": true`) {
+		t.Fatal("YAML leaked into metadata or the enabled flag was lost")
+	}
+	for _, doc := range []struct{ path, want string }{
+		{filepath.Join(profilesDirectory, primaryID, "source.yaml"), string(source)},
+		{filepath.Join(profilesDirectory, primaryID, "rules.yaml"), entry.Spec.Rules},
+		{filepath.Join(profilesDirectory, primaryID, "proxies.yaml"), entry.Spec.Proxies},
+		{filepath.Join(profilesDirectory, primaryID, "groups.yaml"), entry.Spec.Groups},
+		{filepath.Join(profilesDirectory, primaryID, "overrides", "default.yaml"), entry.Spec.Overrides},
+		{filepath.Join(profilesDirectory, "global", "overrides", "default.yaml"), lib.Global.Overrides},
+	} {
+		path := filepath.Join(r.Root, doc.path)
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != doc.want {
+			t.Fatalf("%s does not contain the exact input: %v", doc.path, err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("%s is not private: %v", doc.path, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.Root, profilesDirectory, pendingDocuments)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("successful save kept its undo data", err)
+	}
 }
 
 func TestRepositoryStaleEditCannotReplaceNewerProfiles(t *testing.T) {
-	r, stale, staleIndex, _ := publishedRepository(t)
+	r, stale, staleIndex, source := publishedRepository(t)
 	latest, expected, err := r.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	latest.Profiles["secondary"] = Record{Spec: Spec{Core: "mihomo", Revision: latest.Profiles["primary"].Spec.Revision}, Name: "Secondary", NameSource: NameCustom, NameBase: "Secondary", Address: "/tmp/secondary.yaml"}
+	latest.Profiles[secondaryID] = savedFixture("Secondary", source)
 	if err := r.Save(latest, expected); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +132,7 @@ func TestRepositoryStaleEditCannotReplaceNewerProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	delete(stale.Profiles, "primary")
+	delete(stale.Profiles, primaryID)
 	if err := r.Save(stale, staleIndex); err == nil {
 		t.Fatal("stale editor discarded a newer profile")
 	}
@@ -81,15 +142,47 @@ func TestRepositoryStaleEditCannotReplaceNewerProfiles(t *testing.T) {
 	}
 }
 
+func TestRepositoryStaleDocumentCannotOverwriteNewerYAMLWithUnchangedIndex(t *testing.T) {
+	r, stale, oldIndex, _ := publishedRepository(t)
+	latest, base, err := r.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := latest.Profiles[primaryID]
+	entry.Spec.Rules = "# newest selection\nappend: [MATCH,DIRECT]\n"
+	latest.Profiles[primaryID] = entry
+	if err := r.Save(latest, base); err != nil {
+		t.Fatal(err)
+	}
+	staleEntry := stale.Profiles[primaryID]
+	staleEntry.Spec.Rules = "# old editor\n"
+	stale.Profiles[primaryID] = staleEntry
+	if err := r.Save(stale, oldIndex); err == nil {
+		t.Fatal("refreshed raw document was overwritten from an old editor")
+	}
+	next, actual, err := r.Load()
+	if err != nil || !bytes.Equal(oldIndex, actual) || next.Profiles[primaryID].Spec.Rules != entry.Spec.Rules {
+		t.Fatal("document-only save modified metadata or lost the newest raw YAML", err)
+	}
+	entry.Spec.Rules = ""
+	next.Profiles[primaryID] = entry
+	if err := r.Save(next, actual); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(r.Root, profilesDirectory, primaryID, "rules.yaml")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("empty optional document remained on disk", err)
+	}
+}
+
 func TestRepositoryExternalIndexEditIsPreserved(t *testing.T) {
 	r, lib, old, _ := publishedRepository(t)
-	path := filepath.Join(r.Root, "library.json")
+	path := filepath.Join(r.Root, IndexFile)
 	edited := []byte("user inspection: private-token\n")
 	if err := os.WriteFile(path, edited, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Save(lib, old); err == nil {
-		t.Fatal("saved over an external edit made after the library was read")
+		t.Fatal("saved over an external edit")
 	}
 	if _, _, err := r.Load(); err == nil || strings.Contains(err.Error(), "private-token") {
 		t.Fatal("damaged index was accepted or its content leaked", err)
@@ -100,79 +193,151 @@ func TestRepositoryExternalIndexEditIsPreserved(t *testing.T) {
 	}
 }
 
-func TestRepositoryPreservesIndexWithRemovedBuiltinScope(t *testing.T) {
-	r, _, index, _ := publishedRepository(t)
-	var data map[string]json.RawMessage
-	if err := json.Unmarshal(index, &data); err != nil {
+func TestOldLibraryIsNotReadOrWritten(t *testing.T) {
+	r := Repository{Root: t.TempDir()}
+	old := filepath.Join(r.Root, "configuration", "library.json")
+	if err := os.MkdirAll(filepath.Dir(old), 0700); err != nil {
 		t.Fatal(err)
 	}
-	data["default"] = json.RawMessage(`{"edits":"prepend: [private-rule]"}`)
-	unsupported, err := json.Marshal(data)
-	if err != nil {
+	private := []byte("old private data, not a valid new index\n")
+	if err := os.WriteFile(old, private, 0600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(r.Root, "library.json")
-	if err := os.WriteFile(path, unsupported, 0600); err != nil {
+	lib, index, err := r.Load()
+	if err != nil || index != nil || len(lib.Profiles) != 0 {
+		t.Fatal("old library was consulted", err)
+	}
+	if err := r.Save(lib, index); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := r.Load(); err == nil || strings.Contains(err.Error(), "private-rule") {
-		t.Fatal("the removed scope was accepted or its contents leaked", err)
-	}
-	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, unsupported) {
-		t.Fatal("unsupported library was rewritten instead of preserved", err)
+	if got, err := os.ReadFile(old); err != nil || !bytes.Equal(got, private) {
+		t.Fatal("old library was overwritten or removed", err)
 	}
 }
 
-func TestUncommittedSnapshotDoesNotPublishAnUpdatedProfile(t *testing.T) {
-	r, lib, oldIndex, original := publishedRepository(t)
+func TestRepositoryRejectsUnrecognizedIndexAndEmbeddedYAML(t *testing.T) {
+	for _, field := range []string{"default", "mode", "edits", "overrides", "rules", "proxies", "groups", "source"} {
+		t.Run(field, func(t *testing.T) {
+			r, _, index, _ := publishedRepository(t)
+			var data map[string]any
+			if err := json.Unmarshal(index, &data); err != nil {
+				t.Fatal(err)
+			}
+			if field == "default" {
+				data[field] = `private-rule`
+			} else {
+				data["profiles"].(map[string]any)[primaryID].(map[string]any)["spec"].(map[string]any)[field] = `private-rule`
+			}
+			invalid, err := json.Marshal(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(r.Root, IndexFile)
+			if err := os.WriteFile(path, invalid, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := r.Load(); err == nil || strings.Contains(err.Error(), "private-rule") {
+				t.Fatal("unsupported structure was accepted or its data leaked", err)
+			}
+			if actual, err := os.ReadFile(path); err != nil || !bytes.Equal(actual, invalid) {
+				t.Fatal("unsupported structure was silently rewritten", err)
+			}
+		})
+	}
+}
+
+func TestSourceStagingAndInterruptedPromotionPreservePublishedSource(t *testing.T) {
+	r, lib, index, original := publishedRepository(t)
 	next := []byte("proxies: [{name: candidate, type: direct}]\n")
-	revision, err := r.Put(next)
+	cleanup, err := r.StageSource(primaryID, next)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Simulate interruption after the durable blob write, before index commit.
-	// A new repository instance must observe only the last complete relationship.
-	reopened, index, err := (Repository{Root: r.Root}).Load()
-	if err != nil || !bytes.Equal(index, oldIndex) || reopened.Profiles["primary"].Spec.Revision != lib.Profiles["primary"].Spec.Revision {
-		t.Fatal("uncommitted blob changed the published profile", err)
+	defer cleanup()
+	scope := filepath.Join(r.Root, profilesDirectory, primaryID)
+	candidate := filepath.Join(scope, sourceCandidateFile)
+	if got, err := os.ReadFile(candidate); err != nil || !bytes.Equal(got, next) {
+		t.Fatal("candidate bytes changed", err)
 	}
-	published, err := r.Read(reopened.Profiles["primary"].Spec.Revision)
-	if err != nil || !bytes.Equal(published, original) {
-		t.Fatal("interruption lost the last usable snapshot", err)
+	if info, err := os.Stat(candidate); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("candidate did not get private permissions", err)
 	}
-	candidate, err := r.Read(revision)
-	if err != nil || !bytes.Equal(candidate, next) {
-		t.Fatal("uncommitted snapshot cannot be inspected or reused", err)
+	if got, err := r.ReadSource(primaryID, Hash(original)); err != nil || !bytes.Equal(got, original) {
+		t.Fatal("staging changed the published source", err)
 	}
-	for _, path := range []string{r.Root, filepath.Join(r.Root, "snapshots"), filepath.Join(r.Root, "library.json"), filepath.Join(r.Root, "snapshots", revision+".yaml")} {
-		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm()&0077 != 0 {
-			t.Fatal("private configuration material is accessible to other users", err)
+	cleanup()
+	entry := lib.Profiles[primaryID]
+	entry.Spec.Revision, entry.Spec.Source = Hash(next), string(next)
+	lib.Profiles[primaryID] = entry
+	newIndex, err := encodeIndex(lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := documentKey{primaryID, sourceDocument}
+	tx := documentTransaction{PreviousIndex: Hash(index), NextIndex: Hash(newIndex)}
+	if err := r.prepareTransaction(&tx, []documentChange{{src, original, next}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.replaceDocument(src, original, next); err != nil {
+		t.Fatal(err)
+	}
+	// A later invocation recovers from interruption between source promotion
+	// and the catalog commit.
+	reopened, actual, err := (Repository{Root: r.Root}).Load()
+	if err != nil || !bytes.Equal(index, actual) || reopened.Profiles[primaryID].Spec.Revision != Hash(original) {
+		t.Fatal("interruption committed a candidate", err)
+	}
+	if got, err := r.ReadSource(primaryID, Hash(original)); err != nil || !bytes.Equal(got, original) {
+		t.Fatal("interruption lost the last source", err)
+	}
+}
+
+func TestFormatOnlyTransactionRecoversCommitOrRollsBackWithoutCatalogChange(t *testing.T) {
+	for _, committed := range []bool{false, true} {
+		r, _, index, _ := publishedRepository(t)
+		key := documentKey{primaryID, rulesDocument}
+		next := []byte("# preserve layout\nappend: []\n")
+		tx := documentTransaction{PreviousIndex: Hash(index), NextIndex: Hash(index)}
+		if err := r.prepareTransaction(&tx, []documentChange{{key, nil, next}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.replaceDocument(key, nil, next); err != nil {
+			t.Fatal(err)
+		}
+		if committed {
+			if err := os.WriteFile(filepath.Join(r.pendingPath(), transactionCommit), []byte(transactionReceipt), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		lib, got, err := r.Load()
+		if err != nil || !bytes.Equal(index, got) || (lib.Profiles[primaryID].Spec.Rules == string(next)) != committed {
+			t.Fatal("wrong format-only recovery decision", err)
 		}
 	}
 }
 
-func TestCorruptedSnapshotCannotBeReadOrSilentlyRepaired(t *testing.T) {
+func TestCorruptedSourceCannotBeReadOrSilentlyRepaired(t *testing.T) {
 	r, lib, oldIndex, original := publishedRepository(t)
-	revision := lib.Profiles["primary"].Spec.Revision
-	path := filepath.Join(r.Root, "snapshots", revision+".yaml")
+	revision := lib.Profiles[primaryID].Spec.Revision
+	path := filepath.Join(r.Root, profilesDirectory, primaryID, "source.yaml")
 	damaged := []byte("private-token: externally-modified\n")
 	if err := os.WriteFile(path, damaged, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Read(revision); err == nil || strings.Contains(err.Error(), "private-token") {
+	if _, err := r.ReadSource(primaryID, revision); err == nil || strings.Contains(err.Error(), "private-token") {
 		t.Fatal("corrupted content was accepted or leaked", err)
 	}
-	if _, err := r.Put(original); err == nil || strings.Contains(err.Error(), "private-token") {
-		t.Fatal("publishing the original bytes overwrote a changed snapshot", err)
+	entry := lib.Profiles[primaryID]
+	entry.Spec.Source = string(original)
+	lib.Profiles[primaryID] = entry
+	if err := r.Save(lib, oldIndex); err == nil || strings.Contains(err.Error(), "private-token") {
+		t.Fatal("publishing overwrote changed source or leaked it", err)
 	}
-	actual, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(actual, damaged) {
-		t.Fatal("damaged snapshot was not preserved for inspection", err)
+	if actual, err := os.ReadFile(path); err != nil || !bytes.Equal(actual, damaged) {
+		t.Fatal("damaged source was not preserved", err)
 	}
-	_, index, err := r.Load()
-	if err != nil || !bytes.Equal(index, oldIndex) {
-		t.Fatal("snapshot corruption rewrote committed profiles", err)
+	if _, actual, err := r.Load(); err != nil || !bytes.Equal(actual, oldIndex) {
+		t.Fatal("source corruption rewrote the index", err)
 	}
 }
 
@@ -191,9 +356,9 @@ func TestRepositoryRejectsInvalidProfileMetadataBeforePublishing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, lib, original, _ := publishedRepository(t)
-			record := lib.Profiles["primary"]
+			record := lib.Profiles[primaryID]
 			tc.edit(&record)
-			lib.Profiles["primary"] = record
+			lib.Profiles[primaryID] = record
 			if err := r.Save(lib, original); err == nil || strings.Contains(err.Error(), "private-token") {
 				t.Fatal("invalid metadata was published or sensitive input leaked", err)
 			}
@@ -205,82 +370,63 @@ func TestRepositoryRejectsInvalidProfileMetadataBeforePublishing(t *testing.T) {
 	}
 }
 
-func TestProfileDescriptionIsNormalizedAndPersistedAsMetadata(t *testing.T) {
-	r, lib, expected, _ := publishedRepository(t)
-	record := lib.Profiles["primary"]
-	record.Description = CleanDescription("  Daily\n  route\tprofile  ")
-	lib.Profiles["primary"] = record
-	if err := r.Save(lib, expected); err != nil {
+func TestDeletingProfileRemovesOnlyItsManagedDirectory(t *testing.T) {
+	r, lib, old, raw := publishedRepository(t)
+	external := filepath.Join(t.TempDir(), "external.yaml")
+	if err := os.WriteFile(external, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	reopened, _, err := r.Load()
+	entry := lib.Profiles[primaryID]
+	entry.Address = external
+	lib.Profiles[primaryID] = entry
+	lib.Profiles[secondaryID] = savedFixture("Secondary", raw)
+	lib.Global.Overrides = "ipv6: false\n"
+	if err := r.Save(lib, old); err != nil {
+		t.Fatal(err)
+	}
+	lib, old, err := r.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.Profiles["primary"].Description; got != "Daily route profile" {
-		t.Fatalf("description = %q", got)
-	}
-}
-
-func TestRepositoryRejectsUncleanProfileDescription(t *testing.T) {
-	r, lib, expected, _ := publishedRepository(t)
-	record := lib.Profiles["primary"]
-	record.Description = "line\nbreak"
-	lib.Profiles["primary"] = record
-	if err := r.Save(lib, expected); err == nil {
-		t.Fatal("unclean description was published")
-	}
-}
-
-func TestRepositoryRejectsUnknownFieldsWithoutRewritingTheIndex(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		edit func(map[string]any)
-	}{
-		{"independent sources", func(value map[string]any) { value["subscriptions"] = map[string]any{} }},
-		{"composition mode", func(value map[string]any) {
-			value["profiles"].(map[string]any)["primary"].(map[string]any)["spec"].(map[string]any)["mode"] = "managed"
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r, _, original, _ := publishedRepository(t)
-			var value map[string]any
-			if err := json.Unmarshal(original, &value); err != nil {
-				t.Fatal(err)
-			}
-			tc.edit(value)
-			invalid, err := json.Marshal(value)
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(r.Root, "library.json")
-			if err := os.WriteFile(path, invalid, 0600); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := r.Load(); err == nil {
-				t.Fatal("unsupported structure was accepted")
-			}
-			actual, err := os.ReadFile(path)
-			if err != nil || !bytes.Equal(actual, invalid) {
-				t.Fatal("unsupported structure was rewritten", err)
-			}
-		})
-	}
-}
-
-func TestDeletingProfilePreservesItsPinnedSnapshot(t *testing.T) {
-	r, lib, expected, original := publishedRepository(t)
-	revision := lib.Profiles["primary"].Spec.Revision
-	delete(lib.Profiles, "primary")
-	if err := r.Save(lib, expected); err != nil {
+	gone := filepath.Join(r.Root, profilesDirectory, primaryID)
+	if err := os.Symlink(external, filepath.Join(gone, "stray-link")); err != nil {
 		t.Fatal(err)
 	}
-	reopened, _, err := r.Load()
-	if err != nil || len(reopened.Profiles) != 0 {
-		t.Fatal("deleted profile remains in the library", err)
+	delete(lib.Profiles, primaryID)
+	if err := r.Save(lib, old); err != nil {
+		t.Fatal(err)
 	}
-	snapshot, err := r.Read(revision)
-	if err != nil || !bytes.Equal(snapshot, original) {
-		t.Fatal("removing a profile destroyed a historical runtime input", err)
+	if _, err := os.Lstat(gone); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("deleted managed subscription directory remains", err)
+	}
+	if data, err := os.ReadFile(external); err != nil || !bytes.Equal(data, raw) {
+		t.Fatal("external source changed or was removed", err)
+	}
+	lib, _, err = r.Load()
+	if err != nil || len(lib.Profiles) != 1 || lib.Global.Overrides != "ipv6: false\n" {
+		t.Fatal("global override or unrelated subscription was deleted", err)
+	}
+}
+
+func TestUnrelatedUnsafeOptionalDocumentDoesNotBlockDeletion(t *testing.T) {
+	r, lib, index, raw := publishedRepository(t)
+	lib.Profiles[secondaryID] = savedFixture("Secondary", raw)
+	if err := r.Save(lib, index); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(r.Root, profilesDirectory, primaryID, "rules.yaml")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "private.yaml"), path); err != nil {
+		t.Fatal(err)
+	}
+	lib, index, err := r.Load()
+	if err != nil || lib.DocumentError(primaryID) == nil || lib.DocumentError(secondaryID) != nil {
+		t.Fatal("unsafe optional file was not isolated to its owner", err)
+	}
+	delete(lib.Profiles, secondaryID)
+	if err := r.Save(lib, index); err != nil {
+		t.Fatal("could not remove unaffected profile", err)
+	}
+	if _, err := os.Readlink(path); err != nil {
+		t.Fatal("unsafe optional file was modified", err)
 	}
 }

@@ -109,7 +109,7 @@ func TestRemoteProfileReportsSourceFailuresBeforeSaving(t *testing.T) {
 		if err != nil || !bytes.Equal(after, index) {
 			t.Fatal("rejected refresh changed a published profile record", err)
 		}
-		doc, err := a.GetProfileDocument(ctx, "work", ProfileConfiguration)
+		doc, err := a.GetProfileDocument(ctx, testProfileID(t, a, "work"), ProfileConfiguration)
 		if err != nil || string(doc.Bytes) != validYAML {
 			t.Fatal("rejected refresh changed the saved YAML", err)
 		}

@@ -1,4 +1,4 @@
-// Package profile stores profile metadata and snapshots independently of the
+// Package profile stores profile metadata and source documents independently of the
 // core. Callers serialize mutations with the application lock.
 package profile
 
@@ -17,16 +17,16 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/store"
 )
 
 const MaxDocumentSize = 8 << 20
-const LibraryVersion = 5
+const LibraryVersion = 6
+const IndexFile = "profiles.json"
 
-var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
+var idPattern = regexp.MustCompile(`^[a-f0-9]{16}$`)
 var revisionPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-func ValidID(id string) bool { return idPattern.MatchString(id) && id != "default" }
+func ValidID(id string) bool { return idPattern.MatchString(id) }
 
 // Override stores one user-authored Mihomo YAML document and its switch.
 type Override struct {
@@ -48,17 +48,21 @@ func (o Override) ValidationStamp() string {
 	return ""
 }
 
-// Customization stores the separate internal edit document and standard YAML
-// override. The edit document is encoded by the core-specific builder.
+// Customization holds the original text of the four separate YAML documents.
 type Customization struct {
 	Override
-	Edits string `json:"edits,omitempty"`
+	Rules   string `json:"rules,omitempty"`
+	Proxies string `json:"proxies,omitempty"`
+	Groups  string `json:"groups,omitempty"`
 }
 
-// Spec pins one downloaded or imported snapshot and its profile customization.
+// Spec identifies an accepted source revision and the profile customization.
+// Source contains pending or pinned bytes when building a candidate. A normal
+// catalog load leaves it empty; the current document is read on demand.
 type Spec struct {
 	Core     string `json:"core"`
 	Revision string `json:"revision"`
+	Source   string `json:"-"`
 	Customization
 }
 
@@ -87,14 +91,14 @@ type Record struct {
 	Quota             Quota             `json:"quota,omitzero"`
 }
 
-// Library is an atomic index of profile metadata, sources and revisions.
-// Blobs are written ahead of the index and can remain unreferenced after an
-// interrupted write.
+// Library holds index metadata and independently loaded optional documents.
+// Source bytes are intentionally not loaded for every index read.
 type Library struct {
 	Version      int               `json:"version"`
 	Profiles     map[string]Record `json:"profiles"`
 	ProfileOrder []string          `json:"profile_order,omitempty"`
 	Global       Override          `json:"global,omitzero"`
+	observed     map[documentKey]documentObservation
 }
 
 type Repository struct{ Root string }
@@ -125,17 +129,31 @@ func (l Library) OrderedProfileIDs() []string {
 	return ids
 }
 
-// NewID uses an available explicit name when it fits the stable ID format.
-func (l Library) NewID(preferred string) string {
-	if _, exists := l.Profiles[preferred]; !exists && ValidID(preferred) {
-		return preferred
+// NewID allocates an opaque id, reserving neither a path nor an index entry.
+// The application lock spans allocation and the subsequent Save.
+func (r Repository) NewID(l Library) (string, error) {
+	return r.newID(l, rand.Reader)
+}
+
+func (r Repository) newID(l Library, random io.Reader) (string, error) {
+	if err := checkManagedDir(r.Root, filepath.Join(r.Root, profilesDirectory)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
 	for {
-		var value [16]byte
-		rand.Read(value[:])
-		id := "p-" + hex.EncodeToString(value[:])
-		if _, exists := l.Profiles[id]; !exists {
-			return id
+		var value [8]byte
+		if _, err := io.ReadFull(random, value[:]); err != nil {
+			return "", err
+		}
+		id := hex.EncodeToString(value[:])
+		if _, exists := l.Profiles[id]; exists {
+			continue
+		}
+		_, err := os.Lstat(filepath.Join(r.Root, profilesDirectory, id))
+		if errors.Is(err, os.ErrNotExist) {
+			return id, nil
+		}
+		if err != nil {
+			return "", err
 		}
 	}
 }
@@ -162,32 +180,124 @@ func (l *Library) SetName(id string, candidate NameCandidate) {
 	l.Profiles[id] = entry
 }
 
-func (r Repository) Load() (Library, []byte, error) {
+// The wire catalog intentionally cannot decode or encode YAML payloads.
+type indexSpec struct {
+	Core              string `json:"core"`
+	Revision          string `json:"revision"`
+	OverridesDisabled bool   `json:"overrides_disabled,omitempty"`
+}
+
+type indexRecord struct {
+	Record
+	Spec indexSpec `json:"spec"`
+}
+
+type indexGlobal struct {
+	OverridesDisabled bool `json:"overrides_disabled,omitempty"`
+}
+
+type profileIndex struct {
+	Version      int                    `json:"version"`
+	Profiles     map[string]indexRecord `json:"profiles"`
+	ProfileOrder []string               `json:"profile_order,omitempty"`
+	Global       indexGlobal            `json:"global,omitzero"`
+}
+
+func encodeIndex(lib Library) ([]byte, error) {
+	wire := profileIndex{
+		Version: lib.Version, ProfileOrder: lib.ProfileOrder,
+		Profiles: make(map[string]indexRecord, len(lib.Profiles)),
+		Global:   indexGlobal{lib.Global.OverridesDisabled},
+	}
+	for id, record := range lib.Profiles {
+		wire.Profiles[id] = indexRecord{Record: record, Spec: indexSpec{
+			Core: record.Spec.Core, Revision: record.Spec.Revision, OverridesDisabled: record.Spec.OverridesDisabled,
+		}}
+	}
+	raw, err := json.MarshalIndent(wire, "", "  ")
+	if len(raw) > 16<<20 {
+		return nil, diagnostic.New("diagnostic.library.size", "configuration library exceeds 16 MiB")
+	}
+	return raw, err
+}
+
+func decodeIndex(raw []byte) (Library, error) {
 	lib := Library{Version: LibraryVersion, Profiles: map[string]Record{}}
-	info, err := os.Lstat(r.Root)
-	if errors.Is(err, os.ErrNotExist) {
-		return lib, nil, nil
+	if raw == nil {
+		return lib, nil
 	}
-	if err != nil {
-		return lib, nil, err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return lib, nil, diagnostic.New("diagnostic.library.directory", "configuration library is not a real directory")
-	}
-	raw, err := store.Read(filepath.Join(r.Root, "library.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return lib, nil, nil
-	}
-	if err != nil {
-		return lib, nil, err
-	}
-	var saved Library
+	var wire profileIndex
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&saved) != nil || saved.validate() != nil || decoder.Decode(new(any)) != io.EOF {
-		return Library{}, nil, diagnostic.New("diagnostic.library.invalidPreserved", "invalid configuration library; preserving it for inspection")
+	fail := diagnostic.New("diagnostic.library.invalidPreserved", "invalid configuration library; preserving it for inspection")
+	if err := decoder.Decode(&wire); err != nil || wire.Profiles == nil || decoder.Decode(new(any)) != io.EOF {
+		return Library{}, fail
 	}
-	return saved, raw, nil
+	lib.Version, lib.ProfileOrder = wire.Version, wire.ProfileOrder
+	lib.Global.OverridesDisabled = wire.Global.OverridesDisabled
+	for id, entry := range wire.Profiles {
+		record := entry.Record
+		record.Spec = Spec{Core: entry.Spec.Core, Revision: entry.Spec.Revision, Customization: Customization{
+			Override: Override{OverridesDisabled: entry.Spec.OverridesDisabled},
+		}}
+		lib.Profiles[id] = record
+	}
+	if err := lib.validate(); err != nil {
+		return Library{}, fail
+	}
+	return lib, nil
+}
+
+func (r Repository) readIndex() ([]byte, error) {
+	if err := checkManagedDir(r.Root); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return readOptional(filepath.Join(r.Root, IndexFile))
+}
+
+func (r Repository) Load() (Library, []byte, error) {
+	if err := r.recoverDocuments(); err != nil {
+		return Library{}, nil, err
+	}
+	raw, err := r.readIndex()
+	if err != nil {
+		return Library{}, nil, err
+	}
+	lib, err := decodeIndex(raw)
+	if err != nil {
+		return Library{}, nil, err
+	}
+	lib.observed = make(map[documentKey]documentObservation)
+	read := func(key documentKey) string {
+		raw, err := r.readDocument(key)
+		lib.observed[key] = documentObservation{text: string(raw), exists: raw != nil, err: err}
+		return string(raw)
+	}
+	lib.Global.Overrides = read(documentKey{Kind: overrideDocument})
+	for id, record := range lib.Profiles {
+		// Residue is not the accepted source. Keep unrecognized content for
+		// inspection rather than making it block the catalog or other IDs.
+		_ = r.recoverSourceCandidate(id)
+		record.Spec.Overrides = read(documentKey{id, overrideDocument})
+		record.Spec.Rules = read(documentKey{id, rulesDocument})
+		record.Spec.Proxies = read(documentKey{id, proxiesDocument})
+		record.Spec.Groups = read(documentKey{id, groupsDocument})
+		lib.Profiles[id] = record
+	}
+	return lib, raw, nil
+}
+
+// DocumentError returns a filesystem problem for optional documents in this
+// scope, without making an unrelated damaged profile prevent a catalog read.
+func (l Library) DocumentError(id string) error {
+	for _, kind := range []documentKind{overrideDocument, rulesDocument, proxiesDocument, groupsDocument} {
+		if err := l.observed[documentKey{id, kind}].err; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (l Library) validate() error {
@@ -230,78 +340,6 @@ func (l Library) validate() error {
 }
 
 func validCustomization(c Customization) bool {
-	return len(c.Overrides) <= MaxDocumentSize && len(c.Edits) <= MaxDocumentSize
-}
-
-// Save publishes an index after the caller has Put/Read its snapshots and
-// validated affected profiles. It does not read every blob: unrelated corruption
-// must not prevent removing a profile from the library.
-func (r Repository) Save(lib Library, expected []byte) error {
-	if len(lib.ProfileOrder) > 0 {
-		// Imports and deletes publish their new order with the same index write.
-		lib.ProfileOrder = lib.OrderedProfileIDs()
-	}
-	if err := lib.validate(); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(lib, "", "  ")
-	if err != nil {
-		return err
-	}
-	if len(raw) > 16<<20 {
-		return diagnostic.New("diagnostic.library.size", "configuration library exceeds 16 MiB")
-	}
-	if err := store.Dir(r.Root); err != nil {
-		return err
-	}
-	return store.Replace(filepath.Join(r.Root, "library.json"), raw, expected, 0600)
-}
-
-func (r Repository) Put(raw []byte) (string, error) {
-	if len(raw) == 0 || len(raw) > MaxDocumentSize {
-		return "", diagnostic.New("diagnostic.library.documentSize", "configuration must be nonempty and at most 8 MiB")
-	}
-	if err := store.Dir(r.Root); err != nil {
-		return "", err
-	}
-	dir := filepath.Join(r.Root, "snapshots")
-	if err := store.Dir(dir); err != nil {
-		return "", err
-	}
-	revision := Hash(raw)
-	path := filepath.Join(dir, revision+".yaml")
-	old, err := store.Read(path)
-	if err == nil {
-		if Hash(old) != revision {
-			return "", diagnostic.New("diagnostic.library.snapshotModified", "configuration snapshot was modified; preserving it")
-		}
-		return revision, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	return revision, store.Replace(path, raw, nil, 0600)
-}
-
-func (r Repository) Read(revision string) ([]byte, error) {
-	if !revisionPattern.MatchString(revision) {
-		return nil, diagnostic.New("diagnostic.library.revision", "invalid configuration revision")
-	}
-	for _, path := range []string{r.Root, filepath.Join(r.Root, "snapshots")} {
-		info, err := os.Lstat(path)
-		if err != nil {
-			return nil, err
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return nil, diagnostic.New("diagnostic.library.snapshotDirectory", "configuration snapshot directory is unsafe")
-		}
-	}
-	raw, err := store.Read(filepath.Join(r.Root, "snapshots", revision+".yaml"))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > MaxDocumentSize || Hash(raw) != revision {
-		return nil, diagnostic.New("diagnostic.library.snapshotModified", "configuration snapshot was modified; preserving it")
-	}
-	return raw, nil
+	return len(c.Overrides) <= MaxDocumentSize && len(c.Rules) <= MaxDocumentSize &&
+		len(c.Proxies) <= MaxDocumentSize && len(c.Groups) <= MaxDocumentSize
 }

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
@@ -72,7 +71,7 @@ func (a *App) refreshProfile(ctx context.Context, reference string, batchTarget 
 			userAgent = ""
 		}
 		request = profileSourceUpdate{target: target, address: entry.Address, userAgent: userAgent}
-		_, err = a.library().Read(entry.Spec.Revision)
+		_, err = a.library().ReadSource(id, entry.Spec.Revision)
 		return err
 	})
 	if err != nil {
@@ -106,12 +105,14 @@ func (a *App) downloadProfileUpdate(ctx context.Context, request profileSourceUp
 			}
 			request.settings.applyMetadata(&lib)
 		}
-		revision, err := a.library().Put(download.Raw)
+		removeCandidate, err := a.library().StageSource(id, download.Raw)
 		if err != nil {
 			return err
 		}
+		defer removeCandidate()
 		entry := lib.Profiles[id]
-		entry.Spec.Revision, entry.UpdatedAt = revision, time.Now().UTC()
+		entry.Spec.Revision, entry.UpdatedAt = profile.Hash(download.Raw), time.Now().UTC()
+		entry.Spec.Source = string(download.Raw)
 		entry.Quota = profile.ParseQuota(download.Headers)
 		entry.Address, entry.UserAgent = request.address, request.userAgent
 		lib.Profiles[id] = entry
@@ -122,69 +123,10 @@ func (a *App) downloadProfileUpdate(ctx context.Context, request profileSourceUp
 				lib.SetName(id, profile.NameCandidate{Name: name, Source: profile.NameProvider})
 			}
 		}
-		if request.settings != nil {
-			return a.commitProfileEdit(ctx, lib, old, id, previous, m, target)
-		}
-		var cfg []byte
-		var candidate *geoCandidate
-		if m.Applied == id {
-			cfg, candidate, err = a.prepareSelectedRefresh(ctx, &lib, id, &m)
-		} else {
-			err = a.validateProfile(ctx, &lib, id, m)
-		}
-		if err != nil {
-			return err
-		}
-		defer candidate.Close()
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := a.library().Save(lib, old); err != nil {
-			return err
-		}
-		if cfg != nil {
-			if err := a.publishProfileRefreshCandidate(ctx, target, m, cfg, candidate, controller.Client.Reload); err != nil {
-				return diagnostic.New("diagnostic.profile.refreshNotApplied", "subscription saved; refresh again to retry the runtime update: %w", err)
-			}
-		}
-		return nil
+		// Validate the candidate against the latest saved edits. Publishing
+		// the source and runtime in one transaction preserves both on error.
+		return a.commitProfileEdit(ctx, lib, old, id, previous, m, target)
 	})
-}
-
-// A failed runtime reload can leave a newer source in the library. Compare
-// against the deployed recipe so retrying that same download still reloads.
-func (a *App) prepareSelectedRefresh(ctx context.Context, lib *profile.Library, id string, m *manifest) ([]byte, *geoCandidate, error) {
-	if m.Build == nil || m.Build.Profile != id || m.Build.Recipe == nil || m.Build.Recipe.Core != "mihomo" {
-		return nil, nil, diagnostic.New("diagnostic.profile.pinnedRecipeMissing", "could not identify the applied profile recipe")
-	}
-	entry := lib.Profiles[id]
-	entry.Validated = true
-	entry.ValidationFailure = profile.ValidationFailure{}
-	entry.ValidatedGlobal = lib.Global.ValidationStamp()
-	next, err := recipeRecord(*lib, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	if next.fingerprint() == m.Build.fingerprint() {
-		entry.EditNotices = m.EditNotices
-		lib.Profiles[id] = entry
-		return nil, nil, nil
-	}
-	built, err := a.buildProfileRecipe(ctx, next, *m, false)
-	if err != nil {
-		return nil, nil, err
-	}
-	var candidate *geoCandidate
-	if digest(built.config) != m.SHA {
-		candidate, err = a.prepareProfileCandidate(ctx, id, *m, built.config)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-	entry.EditNotices = built.notices
-	lib.Profiles[id] = entry
-	m.Build, m.EditNotices = &next, built.notices
-	return built.config, candidate, nil
 }
 
 type ProfileRefreshSummary struct {
@@ -227,18 +169,4 @@ func (a *App) RefreshAllProfiles(ctx context.Context) (ProfileRefreshSummary, er
 		}
 	}
 	return summary, errors.Join(failures...)
-}
-
-func (a *App) validateProfile(ctx context.Context, lib *profile.Library, id string, m manifest) error {
-	built, err := a.buildProfile(ctx, *lib, id, m, true)
-	if err != nil {
-		return err
-	}
-	entry := lib.Profiles[id]
-	entry.Validated = true
-	entry.ValidationFailure = profile.ValidationFailure{}
-	entry.ValidatedGlobal = lib.Global.ValidationStamp()
-	entry.EditNotices = built.notices
-	lib.Profiles[id] = entry
-	return nil
 }

@@ -93,14 +93,14 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 		if err != nil {
 			return err
 		}
-		id := lib.NewID(draft.Name)
-		selectFirst := len(lib.Profiles) == 0 && m.Applied == "default"
-		revision, err := a.library().Put(download.Raw)
+		id, err := a.library().NewID(lib)
 		if err != nil {
 			return err
 		}
+		selectFirst := len(lib.Profiles) == 0 && m.Applied == "default"
+		revision := profile.Hash(download.Raw)
 		entry := profile.Record{
-			Spec:        profile.Spec{Core: "mihomo", Revision: revision},
+			Spec:        profile.Spec{Core: "mihomo", Revision: revision, Source: string(download.Raw)},
 			Description: draft.Description,
 			Address:     draft.Address,
 			UserAgent:   userAgent,
@@ -174,7 +174,7 @@ func (a *App) profileImportTarget() (manifest, string, error) {
 }
 
 // Fetch and check source bytes without holding the instance lock. Only the
-// commit phase writes snapshots, after checking the installation and profile.
+// commit phase publishes the candidate, after checking the installation and profile.
 func (a *App) fetchProfileSource(ctx context.Context, address, userAgent string) (profile.Source, error) {
 	download, err := profile.ReadSource(ctx, address, userAgent, a.HTTP)
 	if err != nil {

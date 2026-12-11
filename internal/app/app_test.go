@@ -17,9 +17,9 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/download"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/mihomo/release"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -190,17 +190,39 @@ func assertMissing(t *testing.T, path string) {
 		t.Fatalf("path remains %s: %v", path, err)
 	}
 }
-func savedSourcePath(t *testing.T, a *App, name string) string {
+func fixtureProfileID(lib profile.Library, ref string) string {
+	id, _ := lib.ResolveID(ref)
+	return id
+}
+
+func testProfileID(t *testing.T, a *App, ref string) string {
 	t.Helper()
+	if ref == "default" {
+		return ref
+	}
 	lib, _, err := a.library().Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile, ok := lib.Profiles[name]
-	if !ok {
-		t.Fatalf("profile %q was not saved", name)
+	id, err := lib.ResolveID(ref)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return filepath.Join(a.Home, "configuration", "snapshots", profile.Spec.Revision+".yaml")
+	return id
+}
+
+func testProfileIDs(t *testing.T, a *App, refs ...string) []string {
+	t.Helper()
+	ids := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		ids = append(ids, testProfileID(t, a, ref))
+	}
+	return ids
+}
+
+func savedSourcePath(t *testing.T, a *App, name string) string {
+	t.Helper()
+	return filepath.Join(a.Home, "profiles", testProfileID(t, a, name), "source.yaml")
 }
 func assertLibraryEntryMissing(t *testing.T, a *App, name string) {
 	t.Helper()
@@ -208,7 +230,7 @@ func assertLibraryEntryMissing(t *testing.T, a *App, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, exists := lib.Profiles[name]; exists {
+	if id, _ := lib.ResolveID(name); id != "" {
 		t.Fatal("rejected profile was published")
 	}
 }
@@ -407,7 +429,7 @@ func TestAdditionalHTTPSubscriptionValidatesAndRetriesItsSavedSnapshot(t *testin
 	if err := a.Apply(t.Context(), info.ID); err == nil || validations != 4 || downloads.Load() != 3 {
 		t.Fatalf("selection bypassed final validation or fetched the source: %v checks=%d downloads=%d", err, validations, downloads.Load())
 	}
-	if m, _, err := a.load(); err != nil || m.Applied != "current" {
+	if m, _, err := a.load(); err != nil || m.Applied != testProfileID(t, a, "current") {
 		t.Fatalf("failed selection changed active profile to %q: %v", m.Applied, err)
 	}
 }
@@ -445,7 +467,7 @@ func TestApplyStoppedOnlyStagesAndActiveFailureRestoresConfigAndSelection(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Applied != "custom" || len(s.actions) != 0 || s.active {
+	if m.Applied != testProfileID(t, a, "custom") || len(s.actions) != 0 || s.active {
 		t.Fatal("staged application started service")
 	}
 	old := read(t, filepath.Join(a.Home, "installation", target, "config.yaml"))
@@ -465,7 +487,7 @@ func TestApplyStoppedOnlyStagesAndActiveFailureRestoresConfigAndSelection(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if actual != target || restored.Applied != "custom" || !bytes.Equal(old, read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))) {
+	if actual != target || restored.Applied != testProfileID(t, a, "custom") || !bytes.Equal(old, read(t, filepath.Join(a.Home, "installation", "current", "config.yaml"))) {
 		t.Fatal("old generation and metadata were not restored")
 	}
 	if reloads != 2 || len(s.actions) != 0 || !s.active {
@@ -557,12 +579,22 @@ func TestPendingApplyFromInterruptedProcessRollsBackOnNextOperation(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := mihomo.Default(m.Controller, m.Secret, m.Port)
+	source := filepath.Join(t.TempDir(), "profile.yaml")
+	write(t, source, []byte("rules: ['MATCH,DIRECT']\n"))
+	saved, err := a.SaveProfile(t.Context(), ProfileDraft{Name: "interrupted", Address: source})
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Applied = "interrupted"
-	next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, cfg)
+	lib, _, err := a.library().Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, err := a.buildProfile(t.Context(), lib, saved.ID, m, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Applied, m.Build = saved.ID, &built.recipe
+	next, err := a.writeGeneration(filepath.Join(a.Home, "installation"), m, built.config)
 	if err != nil {
 		t.Fatal(err)
 	}

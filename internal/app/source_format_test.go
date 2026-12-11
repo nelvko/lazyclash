@@ -41,7 +41,7 @@ func TestSubscriptionErrorResponsesNeverReplacePublishedInputsOrRuntime(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			indexPath := filepath.Join(a.Home, "configuration", "library.json")
+			indexPath := filepath.Join(a.Home, "profiles.json")
 			beforeIndex := read(t, indexPath)
 			snapshotPath := savedSourcePath(t, a, "saved")
 			beforeSnapshot := read(t, snapshotPath)

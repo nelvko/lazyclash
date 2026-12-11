@@ -13,8 +13,6 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
-
-	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 type namingResponse struct {
@@ -103,8 +101,8 @@ func TestAutomaticProfileNamesShareTheDownloadResponse(t *testing.T) {
 				t.Fatal("name discovery downloaded twice or changed core lifecycle")
 			}
 			path := savedSourcePath(t, a, info.ID)
-			if filepath.Base(path) != profile.Hash([]byte(body))+".yaml" || !bytes.Equal(read(t, path), []byte(body)) {
-				t.Fatal("provider filename changed the content-addressed source path or bytes")
+			if filepath.Base(path) != "source.yaml" || filepath.Base(filepath.Dir(path)) != info.ID || !bytes.Equal(read(t, path), []byte(body)) {
+				t.Fatal("provider filename changed the ID-scoped source path or bytes")
 			}
 		})
 	}
@@ -249,7 +247,7 @@ func TestProfileNameAndSourceRefreshFailuresCommitNeither(t *testing.T) {
 			if err := a.Apply(t.Context(), profile.ID); err != nil {
 				t.Fatal(err)
 			}
-			before := read(t, filepath.Join(a.Home, "configuration", "library.json"))
+			before := read(t, filepath.Join(a.Home, "profiles.json"))
 			beforeFiles, _ := installationTree(filepath.Join(a.Home, "installation"))
 			response := namingResponse{title: "不应发布的名称", body: "rules: ['MATCH,REJECT']\n"}
 			ctx, cancel := context.WithCancel(t.Context())
@@ -269,7 +267,7 @@ func TestProfileNameAndSourceRefreshFailuresCommitNeither(t *testing.T) {
 				t.Fatal("failed candidate was reported as refreshed")
 			}
 			afterFiles, _ := installationTree(filepath.Join(a.Home, "installation"))
-			if !bytes.Equal(before, read(t, filepath.Join(a.Home, "configuration", "library.json"))) || !maps.Equal(beforeFiles, afterFiles) || len(svc.actions) != 0 {
+			if !bytes.Equal(before, read(t, filepath.Join(a.Home, "profiles.json"))) || !maps.Equal(beforeFiles, afterFiles) || len(svc.actions) != 0 {
 				t.Fatal("failed refresh partially committed its name, source revision or runtime")
 			}
 			requireProfileName(t, a, profile.ID, "可用名称", "provider", "可用名称")
@@ -316,13 +314,13 @@ func TestProfileAddressChangesRespectNameOwnershipAndOtherProfiles(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if afterProfile.ID != profile.ID || !reflect.DeepEqual(after.Profiles["other"], before.Profiles["other"]) {
+			if afterProfile.ID != profile.ID || !reflect.DeepEqual(after.Profiles[fixtureProfileID(after, "other")], before.Profiles[fixtureProfileID(before, "other")]) {
 				t.Fatal("editing one profile's address changed its ID or another profile")
 			}
 			if after.Profiles[profile.ID].Address != address || requests.Load() != 3 || svc.installs != 1 || len(svc.actions) != 0 {
 				t.Fatal("address edit downloaded twice, lost its address, or affected core lifecycle")
 			}
-			index := filepath.Join(a.Home, "configuration", "library.json")
+			index := filepath.Join(a.Home, "profiles.json")
 			beforeFailure := read(t, index)
 			update(namingResponse{title: "不应覆盖", status: http.StatusServiceUnavailable})
 			if err := setTestProfileAddress(t.Context(), a, profile.ID, server.URL+"/broken.yaml"); err == nil || !bytes.Equal(read(t, index), beforeFailure) {

@@ -33,11 +33,11 @@ func TestFirstImportSelectsValidatedCandidateAndPreservesServiceState(t *testing
 			}
 
 			got, err := a.ImportProfile(t.Context(), ProfileDraft{Name: "First", Address: source})
-			if err != nil || got != (ProfileImportResult{ID: "First", Name: "First", Selected: true}) {
+			if err != nil || got != (ProfileImportResult{ID: testProfileID(t, a, "First"), Name: "First", Selected: true}) {
 				t.Fatalf("first import = %+v, %v", got, err)
 			}
 			m, target, err := a.load()
-			if err != nil || m.Applied != "First" || m.Build == nil || m.Build.Profile != "First" || validations != 1 {
+			if err != nil || m.Applied != got.ID || m.Build == nil || m.Build.Profile != got.ID || validations != 1 {
 				t.Fatalf("first import deployed %q, build %+v, validations %d: %v", m.Applied, m.Build, validations, err)
 			}
 			wantReloads := 0
@@ -50,7 +50,7 @@ func TestFirstImportSelectsValidatedCandidateAndPreservesServiceState(t *testing
 			}
 
 			got, err = a.ImportProfile(t.Context(), ProfileDraft{Name: "Second", Address: source})
-			if err != nil || got != (ProfileImportResult{ID: "Second", Name: "Second"}) {
+			if err != nil || got != (ProfileImportResult{ID: testProfileID(t, a, "Second"), Name: "Second"}) {
 				t.Fatalf("subsequent import = %+v, %v", got, err)
 			}
 			_, after, err := a.load()
@@ -129,7 +129,7 @@ func TestCompleteProfileImportRejectsSupersededSave(t *testing.T) {
 					t.Fatal(err)
 				}
 				if change == "selected then deactivated" {
-					if err := a.DeactivateProfile(ctx, "other"); err != nil {
+					if err := a.DeactivateProfile(ctx, testProfileID(t, a, "other")); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -141,8 +141,8 @@ func TestCompleteProfileImportRejectsSupersededSave(t *testing.T) {
 				if err := a.DeleteProfileWithReplacement(ctx, saved.ID, ""); err != nil {
 					t.Fatal(err)
 				}
-				if replacement, err := a.SaveProfile(ctx, draft); err != nil || replacement.ID != saved.ID {
-					t.Fatal("could not recreate the same ID", err)
+				if replacement, err := a.SaveProfile(ctx, draft); err != nil || replacement.ID == saved.ID || replacement.Name != draft.Name {
+					t.Fatal("reimport did not receive a fresh ID under the same name", err)
 				}
 			case "reinstall":
 				if err := a.RemoveCore(ctx); err != nil {
@@ -182,7 +182,7 @@ func TestAdditionalImportValidatesOnlyItsSavedRevisionAcrossSelectionChanges(t *
 	if err != nil || saved.AutoActivate {
 		t.Fatal("save an additional profile", err)
 	}
-	if err := a.DeactivateProfile(ctx, "current"); err != nil {
+	if err := a.DeactivateProfile(ctx, testProfileID(t, a, "current")); err != nil {
 		t.Fatal(err)
 	}
 	if err := setTestProfileDescription(ctx, a, saved.ID, "new description"); err != nil {
@@ -225,14 +225,14 @@ func TestFirstImportSelectsAgainOnlyAfterLibraryIsEmpty(t *testing.T) {
 	if got, err := importNamed("First"); err != nil || !got.Selected {
 		t.Fatalf("first valid import = %+v, %v", got, err)
 	}
-	if err := a.DeactivateProfile(t.Context(), "First"); err != nil {
+	if err := a.DeactivateProfile(t.Context(), testProfileID(t, a, "First")); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := importNamed("Second"); err != nil || got.Selected {
 		t.Fatalf("import after deactivation = %+v, %v", got, err)
 	}
 	for _, name := range []string{"First", "Second"} {
-		if err := a.DeleteProfileWithReplacement(t.Context(), name, ""); err != nil {
+		if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, name), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -240,7 +240,7 @@ func TestFirstImportSelectsAgainOnlyAfterLibraryIsEmpty(t *testing.T) {
 		t.Fatalf("import after emptying library = %+v, %v", got, err)
 	}
 	m, _, err := a.load()
-	if err != nil || m.Applied != "Third" || svc.active || len(svc.actions) != 0 {
+	if err != nil || m.Applied != testProfileID(t, a, "Third") || svc.active || len(svc.actions) != 0 {
 		t.Fatalf("import after emptying library: selected=%q active=%v actions=%v err=%v", m.Applied, svc.active, svc.actions, err)
 	}
 }
@@ -347,7 +347,7 @@ func TestFirstImportDiscardsResponseAfterReinstall(t *testing.T) {
 	}
 	addFixtureProfile(t, a, "fresh")
 	m, _, err := a.load()
-	if err != nil || m.Applied != "fresh" {
+	if err != nil || m.Applied != testProfileID(t, a, "fresh") {
 		t.Fatalf("replacement lost first import selection: %s %v", m.Applied, err)
 	}
 }

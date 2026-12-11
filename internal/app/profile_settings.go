@@ -90,7 +90,7 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 				target: downloadTarget(m.ID, id, entry), address: edited.Address, userAgent: edited.UserAgent,
 				changeAddress: addressChanged, settings: &edited,
 			}
-			_, err = a.library().Read(entry.Spec.Revision)
+			_, err = a.library().ReadSource(id, entry.Spec.Revision)
 			return err
 		}
 		if err := ctx.Err(); err != nil {

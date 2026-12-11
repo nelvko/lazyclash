@@ -133,10 +133,13 @@ func (a *App) removalTree(owner manifest, staleSocket os.FileInfo) (map[string]s
 				return nil, err
 			}
 			var m manifest
-			if json.Unmarshal(raw, &m) != nil || m.ID != owner.ID || m.Service != owner.Service || m.Backend != owner.Backend || tree[path+"/config.yaml"] != "file:"+m.SHA {
+			if json.Unmarshal(raw, &m) != nil || m.ID != owner.ID || m.Service != owner.Service || m.Backend != owner.Backend ||
+				tree[path+"/config.yaml"] != "file:"+m.SHA || !generationRecipeSourceInTree(tree, filepath.Join(base, path), path, m, false) {
 				return nil, diagnostic.New("diagnostic.removal.foreignGeneration", "installation contains a changed or foreign configuration generation; files preserved")
 			}
-		case generationName.MatchString(filepath.Dir(path)) && (filepath.Base(path) == "manifest.json" || filepath.Base(path) == "config.yaml") && strings.HasPrefix(kind, "file:"):
+		case generationName.MatchString(filepath.Dir(path)) &&
+			(filepath.Base(path) == "manifest.json" || filepath.Base(path) == "config.yaml" || filepath.Base(path) == generationRecipeSourceFile) &&
+			strings.HasPrefix(kind, "file:"):
 		default:
 			return nil, diagnostic.New("diagnostic.removal.unexpectedFiles", "installation contains unexpected files; preserve them before uninstalling")
 		}

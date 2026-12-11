@@ -36,7 +36,7 @@ func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *
 			t.Fatalf("got quota %+v, want %+v", info.Quota, want)
 		}
 		lib, raw, err := a.library().Load()
-		if err != nil || lib.Profiles["work"].Quota != want || bytes.Contains(raw, []byte(`"quota"`)) != (info.Quota != nil) {
+		if err != nil || lib.Profiles[fixtureProfileID(lib, "work")].Quota != want || bytes.Contains(raw, []byte(`"quota"`)) != (info.Quota != nil) {
 			t.Fatal("stored quota differs from the published metadata", err)
 		}
 	}
@@ -86,7 +86,7 @@ func TestProfileQuotaTracksValidatedDownloadsWithoutChangingTheAppliedRecipe(t *
 	if _, current, err := a.load(); err != nil || current != generation || requests != 6 || len(svc.actions) != 0 {
 		t.Fatal("reading quota downloaded twice or changed the active generation", current, requests, err)
 	}
-	if err := a.DeleteProfileWithReplacement(t.Context(), "work", "default"); err != nil {
+	if err := a.DeleteProfileWithReplacement(t.Context(), testProfileID(t, a, "work"), "default"); err != nil {
 		t.Fatal("re-reading the quota record blocked deletion of the selected profile", err)
 	}
 }

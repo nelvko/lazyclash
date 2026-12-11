@@ -54,7 +54,7 @@ func TestSubscriptionUserAgentFollowsItsProfileThroughRefreshAndSourceChanges(t 
 	if err := setTestProfileAddress(ctx, a, "custom", local); err != nil {
 		t.Fatal(err)
 	}
-	if settings, err := a.GetProfileSettings(ctx, "custom"); err != nil || settings.UserAgent != "" {
+	if settings, err := a.GetProfileSettings(ctx, testProfileID(t, a, "custom")); err != nil || settings.UserAgent != "" {
 		t.Fatal("local replacement retained the previous subscription User-Agent", err)
 	}
 	if err := setTestProfileAddress(ctx, a, "custom", server.URL+"/default"); err != nil {
@@ -94,7 +94,7 @@ func TestChangingSubscriptionUserAgentValidatesTheResponseBeforeSaving(t *testin
 	}
 	load := func() ProfileSettings {
 		t.Helper()
-		s, err := a.GetProfileSettings(ctx, "work")
+		s, err := a.GetProfileSettings(ctx, testProfileID(t, a, "work"))
 		if err != nil {
 			t.Fatal(err)
 		}

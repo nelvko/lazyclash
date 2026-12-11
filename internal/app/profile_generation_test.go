@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
+	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
@@ -93,7 +94,9 @@ func TestUnchangedEffectiveProfileAdvancesRecipeWithoutContactingService(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Build = &buildRecord{Profile: "source"}
+	source := mihomo.DefaultProfile
+	m.Applied = runtimePinFixtureID
+	m.Build = &buildRecord{Profile: m.Applied, Recipe: &pinnedProfileRecipe{Core: "mihomo", Revision: digest([]byte(source)), Source: source}}
 	_, config, _ := a.paths()
 	previous := read(t, config)
 	svc.verifyErr = errors.New("service must never be contacted")
@@ -105,7 +108,7 @@ func TestUnchangedEffectiveProfileAdvancesRecipeWithoutContactingService(t *test
 		t.Fatal(err)
 	}
 	fresh, current, err := a.load()
-	if err != nil || fresh.Build.Profile != "source" || current == old || fresh.SHA != m.SHA || len(svc.actions) != 0 {
+	if err != nil || fresh.Build.Profile != runtimePinFixtureID || fresh.Build.Recipe.Source != source || current == old || fresh.SHA != m.SHA || len(svc.actions) != 0 {
 		t.Fatal("recipe not advanced", err)
 	}
 }

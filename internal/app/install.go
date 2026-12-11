@@ -185,7 +185,7 @@ func (a *App) stageFreshInstallation(ctx context.Context, m manifest, stagedBin 
 	if err != nil {
 		return stagedInstallation{}, err
 	}
-	recipe, err := recipeRecord(lib, "default")
+	recipe, err := a.recipeRecord(lib, "default")
 	if err != nil {
 		return stagedInstallation{}, err
 	}

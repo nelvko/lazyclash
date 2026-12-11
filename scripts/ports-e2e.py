@@ -166,10 +166,19 @@ def main():
     baseline_config = config_path.read_bytes()
     baseline_other = without_ports(baseline_config)
     original_other = baseline_other
-    profile = args.home / "configuration" / "library.json"
-    saved_profile = profile.read_bytes()
+    profile_index = args.home / "profiles.json"
     fixture_id = json.loads(cli("profile", "show", "fixture"))["id"]
-    if json.loads(saved_profile)["profiles"][fixture_id]["spec"].get("edits"):
+    profile_dir = args.home / "profiles" / fixture_id
+    rules_document = profile_dir / "rules.yaml"
+
+    def saved_profile_state():
+        documents = ("source.yaml", "rules.yaml", "proxies.yaml", "groups.yaml", "overrides/default.yaml")
+        return profile_index.read_bytes(), tuple(
+            path.read_bytes() if path.exists() else None for path in (profile_dir / name for name in documents)
+        )
+
+    saved_profile = saved_profile_state()
+    if rules_document.exists():
         raise AssertionError("The dedicated port profile must start without incremental edits")
     unit_hash = digest(args.unit)
     pointer = os.readlink(args.home / "installation" / "current")
@@ -179,7 +188,7 @@ def main():
         current = manifest()
         if current["secret"] != baseline_manifest["secret"] or current["id"] != baseline_manifest["id"]:
             raise AssertionError("Port changes replaced the managed credential or installation identity")
-        if digest(args.unit) != unit_hash or profile.read_bytes() != expected_profile:
+        if digest(args.unit) != unit_hash or saved_profile_state() != expected_profile:
             raise AssertionError("Port changes modified the unit or saved profile")
         if without_ports(config_path.read_bytes()) != baseline_other:
             raise AssertionError("Port changes regenerated or changed unrelated effective configuration")
@@ -266,7 +275,7 @@ def main():
         # Editing the selected profile hot-reloads it. The following port moves
         # must preserve both the live rule and the saved profile.
         cli("profile", "edit-rules", fixture_id, body=json.dumps(["DOMAIN,pending-config.invalid,REJECT"]).encode())
-        edited_profile = profile.read_bytes()
+        edited_profile = saved_profile_state()
         if edited_profile == saved_profile or status()["ProfilePending"] or status()["Service"]["PID"] != pid:
             raise AssertionError("Editing a selected profile did not hot reload it in place")
         live_rules = api("/rules")["rules"]

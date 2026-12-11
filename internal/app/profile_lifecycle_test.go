@@ -53,7 +53,7 @@ func TestRunningProfileSwitchAndDeactivationHotReload(t *testing.T) {
 		validations++
 		return nil
 	}
-	want := "two"
+	want := testProfileID(t, a, "two")
 	onProfileReload(t, a, func() int {
 		m, _, err := a.load()
 		if err != nil || m.Applied != want || m.Build.Profile != want {
@@ -66,7 +66,7 @@ func TestRunningProfileSwitchAndDeactivationHotReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = "default"
-	if err := a.DeactivateProfile(t.Context(), "two"); err != nil {
+	if err := a.DeactivateProfile(t.Context(), testProfileID(t, a, "two")); err != nil {
 		t.Fatal(err)
 	}
 	if len(svc.actions) != 0 || reloads != 2 || validations != 2 {

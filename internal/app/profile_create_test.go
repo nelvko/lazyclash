@@ -86,7 +86,7 @@ func TestCreateLocalProfileAutomaticallyNamesLiteralFileWithStoppedCore(t *testi
 		t.Fatalf("local creation did not publish one remembered profile: %+v %v", lib, err)
 	}
 	snapshotPath := savedSourcePath(t, a, info.ID)
-	if filepath.Base(snapshotPath) != profile.Hash(body)+".yaml" || !bytes.Equal(read(t, snapshotPath), body) || !bytes.Equal(read(t, path), body) {
+	if filepath.Base(snapshotPath) != "source.yaml" || !bytes.Equal(read(t, snapshotPath), body) || !bytes.Equal(read(t, path), body) {
 		t.Fatal("local creation used the display name as storage or altered its source")
 	}
 	if svc.active || svc.installs != 1 || len(svc.actions) != 0 {
@@ -104,7 +104,7 @@ func TestFailedProfileCreationPublishesNeitherMetadataNorRuntime(t *testing.T) {
 				t.Fatal(err)
 			}
 			svc.active = true
-			indexPath := filepath.Join(a.Home, "configuration", "library.json")
+			indexPath := filepath.Join(a.Home, "profiles.json")
 			beforeIndex := read(t, indexPath)
 			beforeRuntime, err := installationTree(filepath.Join(a.Home, "installation"))
 			if err != nil {
@@ -169,13 +169,13 @@ func TestClearingProfileDescriptionPreservesIdentityRecipeAndRunningGeneration(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := beforeLibrary.Profiles["Work"]
+	expected := beforeLibrary.Profiles[fixtureProfileID(beforeLibrary, "Work")]
 	expected.Description = ""
-	if len(afterLibrary.Profiles) != 1 || !reflect.DeepEqual(afterLibrary.Profiles["Work"], expected) {
+	if len(afterLibrary.Profiles) != 1 || !reflect.DeepEqual(afterLibrary.Profiles[fixtureProfileID(afterLibrary, "Work")], expected) {
 		t.Fatalf("clearing description changed other metadata or the recipe: %+v", afterLibrary.Profiles)
 	}
 	profile, err := a.ProfileDetails(t.Context(), "Work")
-	if err != nil || profile.ID != "Work" || profile.Description != "" || profile.Pending {
+	if err != nil || profile.ID != fixtureProfileID(beforeLibrary, "Work") || profile.Description != "" || profile.Pending {
 		t.Fatalf("cleared description changed the profile identity or pending state: %+v %v", profile, err)
 	}
 	afterRuntime, err := installationTree(filepath.Join(a.Home, "installation"))

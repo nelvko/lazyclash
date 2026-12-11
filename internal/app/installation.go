@@ -14,6 +14,7 @@ import (
 	"regexp"
 
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 
@@ -54,6 +55,69 @@ func (m manifest) selectedProfile() string {
 }
 
 var generationName = regexp.MustCompile(`^generations/g-[a-f0-9]{24}$`)
+
+const generationRecipeSourceFile = "recipe-source.yaml"
+
+func (p *pinnedProfileRecipe) validSource() bool {
+	return p != nil && p.Core == "mihomo" && len(p.Source) > 0 && len(p.Source) <= profile.MaxDocumentSize &&
+		digest([]byte(p.Source)) == p.Revision
+}
+
+// A built-in generation has no subscription source. Named generations may
+// only be rebuilt from the source pinned by that generation's own manifest.
+func (m manifest) expectsRecipeSource() (bool, error) {
+	if m.Applied != "" && m.Applied != "default" && !profile.ValidID(m.Applied) {
+		return false, missingPinnedRecipe()
+	}
+	if m.Build == nil {
+		// Existing emergency controls can still use the verified deployed
+		// configuration. A missing recipe never falls back to saved inputs.
+		return false, nil
+	}
+	if m.Applied == "default" || m.Applied == "" {
+		if m.Build.Profile == "default" && m.Build.Recipe == nil {
+			return false, nil
+		}
+		return false, missingPinnedRecipe()
+	}
+	if m.Build.Profile != m.Applied || m.Build.Recipe == nil || m.Build.Recipe.Core != "mihomo" {
+		return false, missingPinnedRecipe()
+	}
+	return true, nil
+}
+
+// readGenerationRecipeSource checks the contents without ever replacing the
+// manifest pin with the newest source in the subscription directory.
+func readGenerationRecipeSource(dir string, m *manifest, rootOwned bool) error {
+	required, err := m.expectsRecipeSource()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, generationRecipeSourceFile)
+	if !required {
+		if m.Build == nil && profile.ValidID(m.Applied) {
+			return nil // The missing manifest recipe leaves any old pin unclaimed.
+		}
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return missingPinnedRecipe()
+	}
+	if rootOwned {
+		if err := trustedRootFile(path); err != nil {
+			return err
+		}
+	}
+	raw, err := store.Read(path)
+	if err != nil {
+		return missingPinnedRecipe()
+	}
+	m.Build.Recipe.Source = string(raw)
+	if !m.Build.Recipe.validSource() {
+		return missingPinnedRecipe()
+	}
+	return nil
+}
 
 func (a *App) paths() (string, string, string) {
 	return filepath.Join(a.Home, "installation", "mihomo"), filepath.Join(a.Home, "installation", "current", "config.yaml"), filepath.Join(a.Home, "installation", "runtime")
@@ -157,6 +221,9 @@ func (a *App) loadGeneration(target string) (manifest, string, error) {
 	if err != nil {
 		return m, "", err
 	}
+	if err := readGenerationRecipeSource(filepath.Join(dir, target), &m, a.systemService() != nil); err != nil {
+		return m, "", err
+	}
 	m.proxyUsers, m.accessRules, err = mihomo.ConfigProxyAccess(cfg)
 	if err != nil {
 		return m, "", err
@@ -227,6 +294,18 @@ func (a *App) writeGeneration(base string, m manifest, config []byte) (string, e
 		}
 	}()
 	m.SHA = digest(config)
+	required, err := m.expectsRecipeSource()
+	if err != nil {
+		return "", err
+	}
+	if required {
+		if !m.Build.Recipe.validSource() {
+			return "", missingPinnedRecipe()
+		}
+		if err := store.Replace(filepath.Join(dir, generationRecipeSourceFile), []byte(m.Build.Recipe.Source), nil, 0600); err != nil {
+			return "", err
+		}
+	}
 	raw, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return "", err
@@ -328,6 +407,19 @@ func installationTreeWithSocket(base string, staleSocket fs.FileInfo) (map[strin
 	return tree, err
 }
 
+func generationRecipeSourceInTree(tree map[string]string, dir, prefix string, m manifest, retainOrphan bool) bool {
+	file := filepath.Join(prefix, generationRecipeSourceFile)
+	if err := readGenerationRecipeSource(dir, &m, false); err != nil {
+		return false
+	}
+	if m.Build == nil || m.Build.Recipe == nil {
+		// Only rollback guards may retain an orphan pin without trusting it.
+		// Uninstall cannot prove it owns a file without a manifest digest.
+		return tree[file] == "" || (retainOrphan && m.Build == nil && profile.ValidID(m.Applied))
+	}
+	return tree[file] == "file:"+m.Build.Recipe.Revision
+}
+
 // generationGuard protects both settings metadata and bytes. Recovery checks
 // both generations before moving the pointer, preserving any later user edits.
 func (a *App) generationGuard(target string) (string, error) {
@@ -354,7 +446,7 @@ func (a *App) generationGuard(target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if tree["manifest.json"] != "file:"+digest(raw) || tree["config.yaml"] != "file:"+digest(config) {
+	if tree["manifest.json"] != "file:"+digest(raw) || tree["config.yaml"] != "file:"+digest(config) || !generationRecipeSourceInTree(tree, dir, "", m, true) {
 		return "", diagnostic.New("diagnostic.settings.generationCheckChanged", "configuration changed while checking its generation; review again")
 	}
 	identity, _ := json.Marshal(tree)

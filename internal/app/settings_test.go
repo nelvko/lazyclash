@@ -87,7 +87,7 @@ func TestRuntimeSettingsPreserveAppliedConfigurationAndSources(t *testing.T) {
 	oldConfig := read(t, filepath.Join(a.Home, "installation", old, "config.yaml"))
 	snapshotPath := savedSourcePath(t, a, "custom")
 	rawSource := read(t, snapshotPath)
-	libraryPath := filepath.Join(a.Home, "configuration", "library.json")
+	libraryPath := filepath.Join(a.Home, "profiles.json")
 	libraryBefore := read(t, libraryPath)
 	proposed := availableSettings(t)
 	proposed.installationID = before.ID
@@ -96,7 +96,7 @@ func TestRuntimeSettingsPreserveAppliedConfigurationAndSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	public, _ := json.Marshal(plan)
-	if strings.Contains(string(public), before.Secret) || plan.Active || !plan.Changed || plan.AppliedProfile != "custom" {
+	if strings.Contains(string(public), before.Secret) || plan.Active || !plan.Changed || plan.AppliedProfile != before.Applied {
 		t.Fatal("invalid or credential-bearing settings plan")
 	}
 	result, err := a.ApplyRuntimeSettings(t.Context(), plan)

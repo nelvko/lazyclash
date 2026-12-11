@@ -111,7 +111,7 @@ rules: ['MATCH,DIRECT']
 	if err != nil || snap.CoreSettings != want {
 		t.Fatalf("reopened settings = %+v, err = %v", snap.CoreSettings, err)
 	}
-	if err := reopened.DeactivateProfile(ctx, "two"); err != nil {
+	if err := reopened.DeactivateProfile(ctx, testProfileID(t, reopened, "two")); err != nil {
 		t.Fatal(err)
 	}
 	assertInstanceSettings(t, reopened, want)

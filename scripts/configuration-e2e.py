@@ -140,7 +140,8 @@ def check_configuration(instance):
         path.write_text(value)
         path.chmod(0o600)
 
-    library = instance.home / 'configuration' / 'library.json'
+    library = instance.home / 'profiles.json'
+    profiles = instance.home / 'profiles'
     suffix = uuid.uuid4().hex[:8]
     full_profile, second_profile = 'full-' + suffix, 'second-' + suffix
     current = instance.home / 'installation' / 'current'
@@ -150,14 +151,19 @@ def check_configuration(instance):
     initial_generation = generation()
 
     def record(profile_id):
-        return json.loads(library.read_bytes())['profiles'][profile_id]
+        index = json.loads(library.read_bytes())
+        assert index['version'] == 6, 'unexpected subscription library schema'
+        assert 'overrides' not in index.get('global', {}), 'profile index embeds the global override'
+        return index['profiles'][profile_id]
 
-    def snapshot(profile_id, expected):
+    def accepted_source(profile_id, expected):
         profile = record(profile_id)
         revision = profile['spec']['revision']
         assert revision == hashlib.sha256(expected).hexdigest(), 'profile does not pin the accepted bytes'
-        blob = instance.home / 'configuration' / 'snapshots' / (revision + '.yaml')
-        assert blob.read_bytes() == expected, 'saved configuration snapshot differs from accepted bytes'
+        assert len(profile_id) == 16 and all(char in '0123456789abcdef' for char in profile_id), 'profile did not receive a stable random hex ID'
+        source_file = profiles / profile_id / 'source.yaml'
+        assert source_file.read_bytes() == expected, 'managed source differs from accepted bytes'
+        assert not {'edits', 'overrides', 'rules', 'proxies', 'groups'}.intersection(profile['spec']), 'profile index embeds YAML'
         return revision
 
     def runtime(profile_id, revision, expected_rules):
@@ -168,8 +174,7 @@ def check_configuration(instance):
         assert value['Applied'] == profile_id and manifest['applied'] == profile_id, 'saved and observed profile identities differ'
         assert build['profile'] == profile_id and build['recipe']['revision'] == revision, 'generation does not pin the expected profile input'
         assert hashlib.sha256((current / 'config.yaml').read_bytes()).hexdigest() == manifest['config_sha256'], 'runtime file differs from its committed digest'
-        blob = instance.home / 'configuration' / 'snapshots' / (revision + '.yaml')
-        assert hashlib.sha256(blob.read_bytes()).hexdigest() == revision, 'pinned runtime snapshot is not immutable'
+        assert hashlib.sha256((current / 'recipe-source.yaml').read_bytes()).hexdigest() == revision, 'running generation did not retain its immutable source'
         assert rules() == expected_rules, 'live rules differ from the committed profile generation'
         return value
 
@@ -203,7 +208,7 @@ def check_configuration(instance):
         cli('profile', 'add', source, '--name', full_profile)
         full_profile = json.loads(cli('profile', 'show', full_profile))['id']
         cli('profile', 'edit-rules', full_profile, body=json.dumps(['DOMAIN,user-custom.invalid,REJECT']).encode())
-        first_revision = snapshot(full_profile, full(1).encode())
+        first_revision = accepted_source(full_profile, full(1).encode())
         assert record(full_profile)['address'] == source, 'remembered profile lost its refresh address'
         assert status()['Service']['PID'] == initial['Service']['PID'] and generation() == initial_generation, 'saving configuration changed the running core'
         cli('profile', 'apply', full_profile)
@@ -213,12 +218,18 @@ def check_configuration(instance):
         profile_yaml = b"sniffer: {enable: false}\n"
         cli('profile', 'edit-overrides', '', body=global_yaml)
         cli('profile', 'edit-overrides', full_profile, body=profile_yaml)
+        global_override = profiles / 'global' / 'overrides' / 'default.yaml'
+        profile_override = profiles / full_profile / 'overrides' / 'default.yaml'
+        assert global_override.read_bytes() == global_yaml and profile_override.read_bytes() == profile_yaml
         with instance.paused_core(applied['Service']['PID']):
-            cli('profile', 'edit-overrides', full_profile, body=b"# Formatting change\n" + profile_yaml)
+            formatted_override = b"# Formatting change\n" + profile_yaml
+            cli('profile', 'edit-overrides', full_profile, body=formatted_override)
+        assert profile_override.read_bytes() == formatted_override and global_override.read_bytes() == global_yaml
         assert b'force-dns-mapping: true' in (current / 'config.yaml').read_bytes(), 'profile mapping discarded a global field'
         assert runtime(full_profile, first_revision, expected_full(1, 'user-custom.invalid'))['Service']['PID'] == applied['Service']['PID']
         cli('profile', 'edit-overrides', full_profile, body=b'')
         cli('profile', 'edit-overrides', '', body=b'')
+        assert not profile_override.exists() and not global_override.exists()
         # Live general settings must preserve the independent routing mode.
         before = live_config()
         assert before['mode'] == applied['Mode']['desired']
@@ -269,7 +280,7 @@ def check_configuration(instance):
         assert runtime(full_profile, first_revision, expected_full(1))['Service']['PID'] == edited['Service']['PID']
         write(full_path, full(2))
         cli('profile', 'refresh', full_profile)
-        second_revision = snapshot(full_profile, full(2).encode())
+        second_revision = accepted_source(full_profile, full(2).encode())
         refreshed = runtime(full_profile, second_revision, expected_full(2))
         assert refreshed['Service']['PID'] == applied['Service']['PID'] and generation() != before_refresh, 'changed rules did not hot reload in the same process'
         assert next(group['all'] for group in refreshed['Groups'] if group['name'] == 'FULL-E2E') == ['DIRECT', 'REJECT', 'node-v2']
@@ -280,7 +291,7 @@ def check_configuration(instance):
         old_config = (current / 'config.yaml').read_bytes()
         with instance.paused_core(refreshed['Service']['PID']):
             cli('profile', 'refresh', full_profile)
-        second_revision = snapshot(full_profile, equivalent.encode())
+        second_revision = accepted_source(full_profile, equivalent.encode())
         same = runtime(full_profile, second_revision, expected_full(2))
         assert same['Service']['PID'] == refreshed['Service']['PID'] and not same['ProfilePending']
         assert (current / 'config.yaml').read_bytes() == old_config
@@ -297,6 +308,7 @@ def check_configuration(instance):
         # Pause only this test unit's process. systemd still reports it active,
         # while its controller cannot acknowledge the new configuration.
         old_generation = generation()
+        previous_metadata = library.read_bytes()
         write(full_path, full(3))
         with subprocess.Popen(instance.fixture('profile', 'refresh', full_profile),
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as refresh:
@@ -305,20 +317,23 @@ def check_configuration(instance):
                 wait_pointer(lambda link: link == old_generation, refresh, 'timed-out refresh did not restore the previous configuration')
             assert refresh.wait(timeout=30) != 0, 'controller timeout was reported as successful'
         restored = runtime(full_profile, second_revision, expected_full(2))
-        assert restored['ProfilePending']
+        assert not restored['ProfilePending'] and library.read_bytes() == previous_metadata
+        accepted_source(full_profile, equivalent.encode())
         recovered_pid = restored['Service']['PID']
         assert recovered_pid != same['Service']['PID'], 'an unacknowledged in-flight reload could still reach the recovered core'
-        recovered_revision = snapshot(full_profile, full(3).encode())
         cli('profile', 'refresh', full_profile)
+        recovered_revision = accepted_source(full_profile, full(3).encode())
         assert runtime(full_profile, recovered_revision, expected_full(3))['Service']['PID'] == recovered_pid
         write(full_path, equivalent)
         cli('profile', 'refresh', full_profile)
         runtime(full_profile, second_revision, expected_full(2))
-        print(f"A real controller timeout restored old rules and the original generation (PID {same['Service']['PID']} → {recovered_pid}); the next refresh hot loaded the saved source")
+        print(f"A real controller timeout restored old rules and the original generation (PID {same['Service']['PID']} → {recovered_pid}); the next refresh accepted and deployed the candidate")
 
         # The editor transaction must roll back the library as well as the
         # active generation. Retrying the unchanged input then deploys the edit.
         old_library, old_generation = library.read_bytes(), generation()
+        rules_document = profiles / full_profile / 'rules.yaml'
+        old_rules = rules_document.read_bytes()
         retry_input = json.dumps(['DOMAIN,retry-edit.invalid,DIRECT']).encode()
         with subprocess.Popen(instance.fixture('profile', 'edit-rules', full_profile),
                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as edit:
@@ -329,7 +344,7 @@ def check_configuration(instance):
                 wait_pointer(lambda link: link == old_generation, edit, 'timed-out edit did not restore the old generation')
             assert edit.wait(timeout=30) != 0
         restored = runtime(full_profile, second_revision, expected_full(2))
-        assert not restored['ProfilePending'] and library.read_bytes() == old_library
+        assert not restored['ProfilePending'] and library.read_bytes() == old_library and rules_document.read_bytes() == old_rules
         recovered_pid = restored['Service']['PID']
         cli('profile', 'edit-rules', full_profile, body=retry_input)
         assert rules()[0] == ('Domain', 'retry-edit.invalid', 'DIRECT')
@@ -361,22 +376,22 @@ def check_configuration(instance):
         second += '# refreshed local file\n'
         write(second_path, second)
         cli('profile', 'refresh', second_profile)
-        imported_revision = snapshot(second_profile, second.encode())
+        imported_revision = accepted_source(second_profile, second.encode())
         assert generation() == saved_generation and status()['Service']['PID'] == saved_pid, 'refreshing another profile changed the running generation'
         saved_library = library.read_bytes()
 
-        # Corrupt only this inactive profile's blob, then restore it in finally.
+        # Corrupt only this inactive profile's managed source, then restore it in finally.
         # Input integrity must be checked before publishing the replacement.
-        inactive_blob = instance.home / 'configuration' / 'snapshots' / (imported_revision + '.yaml')
-        accepted = inactive_blob.read_bytes()
+        inactive_source = profiles / second_profile / 'source.yaml'
+        accepted = inactive_source.read_bytes()
         try:
-            inactive_blob.write_bytes(b'corrupted inactive profile\n')
+            inactive_source.write_bytes(b'corrupted inactive profile\n')
             cli('profile', 'delete', full_profile, '--use', second_profile, success=False)
             assert library.read_bytes() == saved_library and generation() == saved_generation and status()['Service']['PID'] == saved_pid, 'failed apply changed the profile library or running generation'
             runtime(full_profile, second_revision, expected_full(2))
         finally:
-            inactive_blob.write_bytes(accepted)
-        snapshot(second_profile, second.encode())
+            inactive_source.write_bytes(accepted)
+        accepted_source(second_profile, second.encode())
 
         # Fail after publication so this specifically exercises a switch rollback.
         reset_test_start_count()
@@ -413,7 +428,7 @@ def check_configuration(instance):
         write(full_path, full(3))
         with instance.paused_core(restarted['Service']['PID']):
             cli('profile', 'refresh', full_profile)
-        other_revision = snapshot(full_profile, full(3).encode())
+        other_revision = accepted_source(full_profile, full(3).encode())
         assert generation() == active_generation and status()['Service']['PID'] == restarted['Service']['PID']
         runtime(second_profile, imported_revision, second_rules)
 
@@ -427,7 +442,7 @@ def check_configuration(instance):
         write(full_path, full(4))
         cli('profile', 'refresh', full_profile)
         cli('profile', 'edit-rules', full_profile, body=json.dumps(['DOMAIN,stopped-edit.invalid,REJECT']).encode())
-        stopped_revision = snapshot(full_profile, full(4).encode())
+        stopped_revision = accepted_source(full_profile, full(4).encode())
         stopped = json.loads(cli('status', '--json'))
         assert stopped['Applied'] == full_profile and not stopped['Service']['Active'] and not stopped['ProfilePending']
         cli('start')
@@ -441,12 +456,12 @@ def check_configuration(instance):
         cli('select', 'PROXY', 'DIRECT')
         profile_ids = {item['id'] for item in json.loads(cli('profile', 'list'))}
         assert not profile_ids.intersection({full_profile, second_profile})
-        for revision in (first_revision, second_revision, imported_revision):
-            blob = instance.home / 'configuration' / 'snapshots' / (revision + '.yaml')
-            assert hashlib.sha256(blob.read_bytes()).hexdigest() == revision, 'deleting a profile destroyed a historical runtime input'
+        assert not (profiles / full_profile).exists() and not (profiles / second_profile).exists()
+        assert full_path.read_text() == full(4) and second_path.read_text() == second, 'deletion changed an external source'
+        assert not (instance.home / 'configuration' / 'snapshots').exists(), 'new imports recreated content-addressed snapshots'
         assert status()['Applied'] == fixture_id and not status()['ProfilePending']
         reset_test_start_count()
-        print('Snapshot/manifest/live-rule checks and deletion guards passed; fixture restored')
+        print('Managed-source/manifest/live-rule checks and deletion guards passed; fixture restored')
 
         def check_keepalive(expected, old_pid, *, restarted=True):
             active = status()

@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"path/filepath"
 	"reflect"
@@ -99,17 +98,24 @@ func TestGlobalOverrideAppliesToPinnedSourceAndRollsBackOnReload(t *testing.T) {
 	if err := addTestSubscription(ctx, a, "saved", path); err != nil {
 		t.Fatal(err)
 	}
-	svc.verifyErr = errors.New("unit unavailable")
-	write(t, path, pending)
-	if err := a.Refresh(ctx, "saved"); err == nil {
-		t.Fatal("expected a saved revision with its application pending")
+	// Publish a test-only pending catalog revision without switching the
+	// running generation. Ordinary failed refresh now rolls both back.
+	lib, oldIndex, err := a.library().Load()
+	if err != nil {
+		t.Fatal(err)
 	}
-	svc.verifyErr = nil
+	id := testProfileID(t, a, "saved")
+	entry := lib.Profiles[id]
+	entry.Spec.Revision, entry.Spec.Source = digest(pending), string(pending)
+	lib.Profiles[id] = entry
+	if err := a.library().Save(lib, oldIndex); err != nil {
+		t.Fatal(err)
+	}
 	before, target, err := a.load()
 	if err != nil || before.Build.Recipe.Revision != digest(original) {
 		t.Fatal("refresh changed the applied revision", err)
 	}
-	_, oldIndex, err := a.library().Load()
+	_, oldIndex, err = a.library().Load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,12 +150,12 @@ func TestGlobalOverrideAppliesToPinnedSourceAndRollsBackOnReload(t *testing.T) {
 	if err != nil || m.Build.GlobalOverride != string(raw) || m.Build.Recipe.Revision != digest(original) || puts != 3 || len(svc.actions) != 0 {
 		t.Fatal("global override applied pending source or restarted the core", err)
 	}
-	draft, err := a.GetProfileCustomization(ctx, "saved")
+	draft, err := a.GetProfileCustomization(ctx, testProfileID(t, a, "saved"))
 	if err != nil || !draft.Pending || !bytes.Equal(draft.Source, pending) {
 		t.Fatal("global edit removed pending subscription", err)
 	}
 	assertProfileLayerDNS(t, a, "223.5.5.5", false)
-	if err := a.DeactivateProfile(ctx, "saved"); err != nil {
+	if err := a.DeactivateProfile(ctx, testProfileID(t, a, "saved")); err != nil {
 		t.Fatal(err)
 	}
 	assertProfileLayerDNS(t, a, "223.5.5.5", false)
@@ -190,7 +196,7 @@ func TestGlobalOverridePreflightsBuiltinWhenSubscriptionIsSelected(t *testing.T)
 func TestProfileCustomizationReappliesIncrementalRulesToRefreshedSource(t *testing.T) {
 	a, _, path := customRulesApp(t, true)
 	ctx := t.Context()
-	draft, err := a.GetProfileCustomization(ctx, "saved")
+	draft, err := a.GetProfileCustomization(ctx, testProfileID(t, a, "saved"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +220,7 @@ func TestProfileCustomizationReappliesIncrementalRulesToRefreshedSource(t *testi
 		if got := generatedDocument(t, a)["rules"]; !reflect.DeepEqual(got, item.want) {
 			t.Fatalf("rules = %v, want %v", got, item.want)
 		}
-		fresh, err := a.GetProfileCustomization(ctx, "saved")
+		fresh, err := a.GetProfileCustomization(ctx, testProfileID(t, a, "saved"))
 		if err != nil || len(fresh.Edits.Rules.Remove) != 1 || len(fresh.View.Notices) != 0 || !bytes.Equal(fresh.Source, raw) {
 			t.Fatal("refresh lost source bytes, edit intent or diagnostics", err)
 		}

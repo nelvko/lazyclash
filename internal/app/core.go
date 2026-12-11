@@ -516,7 +516,7 @@ func (a *App) recoverCore(ctx context.Context) error {
 			return diagnostic.New("diagnostic.recovery.coreTransactionMismatch", "core recovery metadata does not match its transaction; preserving installation")
 		}
 		cfg, err := store.Read(filepath.Join(base, gen.target, "config.yaml"))
-		if err != nil || digest(cfg) != j.ConfigSHA {
+		if err != nil || digest(cfg) != j.ConfigSHA || readGenerationRecipeSource(filepath.Join(base, gen.target), &m, a.systemService() != nil) != nil {
 			return diagnostic.New("diagnostic.recovery.coreConfigurationChanged", "core recovery configuration changed; preserving installation")
 		}
 	}
@@ -637,6 +637,12 @@ func (a *App) recoverCore(ctx context.Context) error {
 }
 
 func removeStagedGeneration(path, manifestSHA, configSHA string) error {
+	if err := existingDir(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
 	entries, err := os.ReadDir(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -644,14 +650,29 @@ func removeStagedGeneration(path, manifestSHA, configSHA string) error {
 	if err != nil {
 		return err
 	}
-	if len(entries) != 2 {
+	changed := diagnostic.New("diagnostic.recovery.unusedChanged", "unused core generation changed; preserving it")
+	raw, err := store.Read(filepath.Join(path, "manifest.json"))
+	if err != nil || digest(raw) != manifestSHA {
+		return changed
+	}
+	var m manifest
+	if json.Unmarshal(raw, &m) != nil {
+		return changed
+	}
+	required, err := m.expectsRecipeSource()
+	if err != nil {
+		return changed
+	}
+	count := 2
+	if required {
+		count++
+	}
+	if len(entries) != count {
 		return diagnostic.New("diagnostic.recovery.unusedUserFiles", "unused core generation contains user files; preserving it")
 	}
-	for name, hash := range map[string]string{"manifest.json": manifestSHA, "config.yaml": configSHA} {
-		raw, err := store.Read(filepath.Join(path, name))
-		if err != nil || digest(raw) != hash {
-			return diagnostic.New("diagnostic.recovery.unusedChanged", "unused core generation changed; preserving it")
-		}
+	cfg, err := store.Read(filepath.Join(path, "config.yaml"))
+	if err != nil || digest(cfg) != configSHA || readGenerationRecipeSource(path, &m, false) != nil {
+		return changed
 	}
 	return os.RemoveAll(path)
 }
