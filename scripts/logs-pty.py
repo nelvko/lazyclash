@@ -12,7 +12,7 @@ import sys
 import time
 import uuid
 
-from tui_layout import dropdown_option, dropdown_trigger
+from tui_layout import select_option, select_trigger
 
 from pty_checks import check_color_profile, load_labels
 
@@ -58,7 +58,7 @@ def assert_log_toolbar(terminal, words, total=None):
     row = terminal.screen.cells[y]
     left = max(i for i, cell in enumerate(row[:x + 1]) if cell == "│")
     right = next(i for i in range(x, len(row)) if row[i] == "│")
-    trigger = dropdown_trigger(terminal, words["logs.level_all"])
+    trigger = select_trigger(terminal, words["logs.level_all"])
     level_x, level_y = position(terminal, trigger)
     count = "".join(row[right + 1:]).strip()
     if not count and terminal.screen.columns < 60:
@@ -80,7 +80,7 @@ def assert_log_toolbar_tab_order(terminal, words):
     terminal.key(b"/")
     terminal.key(b"\x1b[Z")
     terminal.key(b"\r")
-    dropdown_option(terminal, words["logs.level_all"], checked=True)
+    select_option(terminal, words["logs.level_all"], checked=True)
     terminal.key(b"\x1b")
     terminal.wait_absent("✓")
     # Tab returns from the level control to the editor, which owns text.
@@ -103,7 +103,7 @@ def choose_level(terminal, words, index, mouse=False):
     terminal.wait("✓")
     if mouse:
         target = words[("logs.level_all", "logs.level_info", "logs.level_warn", "logs.level_error")[index]]
-        terminal.click_text(dropdown_option(terminal, target))
+        terminal.click_text(select_option(terminal, target))
     else:
         terminal.key(b"\x1b[H")
         for _ in range(index):
@@ -207,11 +207,11 @@ def exercise(preview, binary, output, language, profile, args):
             position(terminal, label)
         assert_log_toolbar(terminal, words)
         preview.capture(terminal, output, "logs-wide", args)
-        terminal.click_text(dropdown_trigger(terminal, words["logs.level_all"]))
-        dropdown_option(terminal, words["logs.level_all"], checked=True)
+        terminal.click_text(select_trigger(terminal, words["logs.level_all"]))
+        select_option(terminal, words["logs.level_all"], checked=True)
         assert_continuing(terminal, report)
         terminal.key(b"q123")
-        dropdown_option(terminal, words["logs.level_all"], checked=True)
+        select_option(terminal, words["logs.level_all"], checked=True)
         preview.capture(terminal, output, "level-menu-capturing", args)
         terminal.key(b"\x1b")
         terminal.wait_absent("✓")
@@ -370,7 +370,7 @@ def exercise(preview, binary, output, language, profile, args):
             wait_log_footer(terminal, words, "logs.browsing", min_unread=1)
             preview.capture(terminal, output, "scrolled-%dx%d" % (width, height), args)
             terminal.key(b"l")
-            dropdown_option(terminal, words["logs.level_all"], checked=True)
+            select_option(terminal, words["logs.level_all"], checked=True)
             preview.capture(terminal, output, "level-menu-%dx%d" % (width, height), args)
             terminal.key(b"\x1b")
             terminal.wait_absent("✓")

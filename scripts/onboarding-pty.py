@@ -516,7 +516,7 @@ def run(binary, output, language, profile, sizes, args, scenario):
                     profile=profile, screen_type=StyledScreen, columns=columns, rows=rows)
             else:
                 command = [sys.executable, "-c", WRAPPER, str(columns), str(rows), profile, language,
-                           "/usr/bin/env", f"XDG_DATA_HOME={temporary}", str(binary), "--lang", language]
+                           "/usr/bin/env", f"XDG_DATA_HOME={temporary}", f"XDG_CONFIG_HOME={temporary}/config", str(binary), "--lang", language]
                 terminal = SMOKE.Terminal(command)
                 terminal.screen = StyledScreen(columns, rows)
             expected = {"checks": 1, "resolves": 0, "prepares": 0, "installs": 0, "starts": 0, "imports": 0}

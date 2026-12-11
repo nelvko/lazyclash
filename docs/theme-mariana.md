@@ -78,6 +78,8 @@ Mariana 的背景变量 `blue3 = hsl(210, 15%, 22%)` 未取整 RGB 为 `(47.685,
 | `selectionBackground` | `#4c5864` | B，Mariana 的半透明选区覆盖正文背景；列表及弹出菜单当前项使用该不透明结果 |
 | `selectionForeground` | `#d8dee9` | A，Mariana 正文；明确配对，不继承任意终端颜色 |
 | `hoverBackground` | `#3c444c` | B 计算 / C 用途，Adaptive sidebar hover white alpha .06 覆盖正文背景；用于列表及弹出菜单悬停 |
+| `incrementalRuleAddedBackground` | `#2c473c` | C，编辑规则弹窗中新增行的低饱和松绿底；Mist 对应 `#d8ecdd`（薄荷绿）。悬停不改底色，选中使用灰蓝底色 |
+| `incrementalRuleRemovedBackground` | `#53393f` | C，编辑规则弹窗中已删除行的低饱和烟红底；Mist 对应 `#f6dadd`（浅玫瑰红）。悬停和选中均保留红底，焦点使用「›」表示 |
 | `accent`、`info` | `#85b3e0` | C，原 `blue-vibrant=hsl(210,60%,60%)` 亮度提高到 70%，使交互提示在 raised 上可读 |
 | `focus` | `#f9ae58` | A 颜色 / C 用途，Mariana caret 的 `orange=hsl(32,93%,66%)`，用于键盘焦点 |
 | 图表上传 | `#F9AE58` | A 颜色 / C 用途，复用 Mariana 橙色，用于上传曲线、图例及指标标签 |

@@ -12,7 +12,7 @@ import sys
 import time
 import uuid
 
-from tui_layout import dropdown_option, dropdown_trigger, sidebar_visible
+from tui_layout import select_option, select_trigger, sidebar_visible
 
 from pty_checks import check_color_profile, load_labels
 
@@ -160,7 +160,7 @@ def check_switch(terminal, words, key, enabled, profile):
     return track_x, y
 
 
-def open_setting_dropdown(terminal, words, key):
+def open_setting_select(terminal, words, key):
     label_x, y = position(terminal, words[key])
     _, right = card_bounds(terminal.screen, label_x)
     # The trigger wraps below the label in compact layouts.
@@ -1082,8 +1082,8 @@ def exercise(preview, binary, output, language, profile, args):
         click(terminal, check_switch(terminal, words, "settings.geoAutoUpdate", False, profile))
         dismiss_toasts(terminal)
         set_number("settings.geoUpdateInterval", "48", words["settings.hours"] % "48")
-        open_setting_dropdown(terminal, words, "settings.geodataLoader")
-        terminal.click_text(dropdown_option(terminal, words["settings.loaderStandard"]))
+        open_setting_select(terminal, words, "settings.geodataLoader")
+        terminal.click_text(select_option(terminal, words["settings.loaderStandard"]))
         dismiss_toasts(terminal)
         click(terminal, check_switch(terminal, words, "settings.storeFakeIP", False, profile))
         dismiss_toasts(terminal)
@@ -1097,12 +1097,12 @@ def exercise(preview, binary, output, language, profile, args):
         select_tab("network")
 
         native = {"en": "English", "zh-Hans": "简体中文"}
-        current = dropdown_trigger(terminal, native[language])
+        current = select_trigger(terminal, native[language])
         trigger_x, trigger_y = position(terminal, current)
         left, right = card_bounds(terminal.screen, trigger_x)
         check_stable_hover(terminal, trigger_y, left, right, (trigger_x,))
         terminal.click_text(current)
-        dropdown_option(terminal, native[language], checked=True)
+        select_option(terminal, native[language], checked=True)
         terminal.key(b"\x1b")
         terminal.wait_absent("✓")
         terminal.resize(26, 24)
@@ -1114,12 +1114,12 @@ def exercise(preview, binary, output, language, profile, args):
         assert trigger == (label_x + 3, label_y + 1), "wrapped dropdown did not start below its label"
         preview.capture(terminal, output, "settings-wrapped-26x24", args)
         click(terminal, trigger)
-        dropdown_option(terminal, native[language], checked=True)
+        select_option(terminal, native[language], checked=True)
         terminal.key(b"\x1b")
         terminal.wait_absent("✓")
         terminal.key(b"\t")
         terminal.key(b"\r")
-        dropdown_option(terminal, words["dashboard.page.overview"], checked=True)
+        select_option(terminal, words["dashboard.page.overview"], checked=True)
         terminal.key(b"\x1b")
         terminal.wait_absent("✓")
         terminal.key(b"\t")
@@ -1146,13 +1146,13 @@ def exercise(preview, binary, output, language, profile, args):
         preview.capture(terminal, output, "mihomo-settings-wide", args)
         toggle_setting(terminal, words, "settings.unifiedDelay", True, profile)
 
-        terminal.click_text(dropdown_trigger(terminal, "info"))
-        dropdown_option(terminal, "info", checked=True)
+        terminal.click_text(select_trigger(terminal, "info"))
+        select_option(terminal, "info", checked=True)
         for level in ("debug", "warning", "error", "silent"):
-            dropdown_option(terminal, level)
+            select_option(terminal, level)
         preview.capture(terminal, output, "log-level-menu-wide", args)
-        terminal.click_text(dropdown_option(terminal, "debug"))
-        debug_trigger = dropdown_trigger(terminal, "debug")
+        terminal.click_text(select_option(terminal, "debug"))
+        debug_trigger = select_trigger(terminal, "debug")
         dismiss_toasts(terminal)
 
         toggle_setting(terminal, words, "settings.tcpConcurrent", False, profile)
@@ -1164,11 +1164,11 @@ def exercise(preview, binary, output, language, profile, args):
         check_switch(terminal, words, "settings.etagSupport", False, profile)
         select_tab("network")
 
-        open_setting_dropdown(terminal, words, "settings.findProcessMode")
-        dropdown_option(terminal, words["settings.processAsNeeded"], checked=True)
-        dropdown_option(terminal, words["settings.processOff"])
-        terminal.click_text(dropdown_option(terminal, words["settings.processAlways"]))
-        process_trigger = dropdown_trigger(terminal, words["settings.processAlways"])
+        open_setting_select(terminal, words, "settings.findProcessMode")
+        select_option(terminal, words["settings.processAsNeeded"], checked=True)
+        select_option(terminal, words["settings.processOff"])
+        terminal.click_text(select_option(terminal, words["settings.processAlways"]))
+        process_trigger = select_trigger(terminal, words["settings.processAlways"])
         dismiss_toasts(terminal)
 
         def check_canvas(rgb):
@@ -1179,11 +1179,11 @@ def exercise(preview, binary, output, language, profile, args):
         light = words["settings.theme.light"]
         dark = words["settings.theme.dark"]
         auto = words["settings.theme.auto"]
-        dark_trigger = dropdown_trigger(terminal, dark)
+        dark_trigger = select_trigger(terminal, dark)
         terminal.click_text(dark_trigger)
-        _, checked_y = position(terminal, dropdown_option(terminal, dark, checked=True))
-        assert position(terminal, dropdown_option(terminal, light))[1] == checked_y - 1, "Light must precede Dark"
-        assert position(terminal, dropdown_option(terminal, auto))[1] == checked_y - 2, "Auto must precede Light"
+        _, checked_y = position(terminal, select_option(terminal, dark, checked=True))
+        assert position(terminal, select_option(terminal, light))[1] == checked_y - 1, "Light must precede Dark"
+        assert position(terminal, select_option(terminal, auto))[1] == checked_y - 2, "Auto must precede Light"
         preview.capture(terminal, output, "theme-menu-wide", args)
         terminal.key(b"\x1b[A")
         terminal.key(b"\x1b")
@@ -1191,18 +1191,18 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(dark_trigger)
 
         terminal.key(b"\r")  # Canceling the dropdown returns focus to its trigger.
-        dropdown_option(terminal, dark, checked=True)
+        select_option(terminal, dark, checked=True)
         terminal.key(b"\x1b[A")
         terminal.key(b"\r")
-        light_trigger = dropdown_trigger(terminal, light)
+        light_trigger = select_trigger(terminal, light)
         check_canvas("eef2f5")
         terminal.click_text(light_trigger)
-        checked_x, checked_y = position(terminal, dropdown_option(terminal, light, checked=True))
-        pending_x, pending_y = position(terminal, dropdown_option(terminal, auto))
+        checked_x, checked_y = position(terminal, select_option(terminal, light, checked=True))
+        pending_x, pending_y = position(terminal, select_option(terminal, auto))
         terminal.key(b"\x1b[A")
         terminal.settle()
-        dropdown_option(terminal, light, checked=True)
-        dropdown_option(terminal, auto)
+        select_option(terminal, light, checked=True)
+        select_option(terminal, auto)
         assert terminal.screen.cells[pending_y][pending_x-1] == "›", "light theme has no pending choice marker"
         assert terminal.screen.cells[checked_y][checked_x-1] == " ", "saved value retained the pending choice marker"
         mark = len(terminal.raw)
@@ -1215,8 +1215,8 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(words["settings.themeAuto"] % light)
         check_canvas("eef2f5")
         terminal.key(b"\r")  # Reopen the theme control even when the language also reads Auto.
-        dropdown_option(terminal, auto, checked=True)
-        terminal.click_text(dropdown_option(terminal, dark))
+        select_option(terminal, auto, checked=True)
+        terminal.click_text(select_option(terminal, dark))
         terminal.wait(dark_trigger)
 
         other = "zh-Hans" if language == "en" else "en"
@@ -1224,18 +1224,18 @@ def exercise(preview, binary, output, language, profile, args):
         assert position(terminal, words["settings.startPage"])[1] == position(terminal, current)[1] + 2, "unexpected text below the language control"
         current_point = position(terminal, current)
         click(terminal, current_point)
-        expanded = dropdown_trigger(terminal, native[language], expanded=True)
+        expanded = select_trigger(terminal, native[language], expanded=True)
         assert position(terminal, expanded) == current_point
-        assert position(terminal, dropdown_option(terminal, native[language], checked=True))[0] == current_point[0], "option label did not line up with the trigger"
-        pending_option = dropdown_option(terminal, native[other])
+        assert position(terminal, select_option(terminal, native[language], checked=True))[0] == current_point[0], "option label did not line up with the trigger"
+        pending_option = select_option(terminal, native[other])
         pending_x, pending_y = position(terminal, pending_option)
         normal_style = terminal.screen.styles[pending_y][pending_x]
         preview.capture(terminal, output, "language-menu-wide", args)
         move = b"\x1b[B" if language == "en" else b"\x1b[A"
         terminal.key(move)
         terminal.settle()
-        dropdown_option(terminal, native[language], checked=True)
-        dropdown_option(terminal, native[other])
+        select_option(terminal, native[language], checked=True)
+        select_option(terminal, native[other])
         if profile == "no-color":
             assert "›" in terminal.screen.cells[pending_y][:pending_x], "pending row lacks a visible cursor"
         else:
@@ -1246,17 +1246,17 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait_absent(native[other])
         preview.capture(terminal, output, "language-focused", args)
         terminal.key(b"\r")
-        dropdown_option(terminal, native[language], checked=True)
+        select_option(terminal, native[language], checked=True)
         terminal.key(move)
         terminal.key(b"\r")
         click(terminal, current_point)  # The pending save disables the trigger.
         terminal.wait(labels(other)["settings.interface"])
-        switched = dropdown_trigger(terminal, native[other])
+        switched = select_trigger(terminal, native[other])
         terminal.settle()
         preview.capture(terminal, output, "language-switched", args)
         terminal.click_text(switched)
-        dropdown_option(terminal, native[other], checked=True)
-        terminal.click_text(dropdown_option(terminal, native[language]))
+        select_option(terminal, native[other], checked=True)
+        terminal.click_text(select_option(terminal, native[language]))
         terminal.wait(words["settings.interface"])
         terminal.settle()
 
@@ -1325,13 +1325,13 @@ def exercise(preview, binary, output, language, profile, args):
             if width == 40:
                 focus(terminal, current, words["dashboard.language.title"])
                 terminal.key(b"\r")
-                dropdown_option(terminal, native[language], checked=True)
+                select_option(terminal, native[language], checked=True)
                 preview.capture(terminal, output, "language-menu-compact", args)
                 terminal.key(b"\x1b")
                 terminal.wait_absent(native[other])
                 focus(terminal, dark_trigger, words["settings.theme"])
                 terminal.key(b"\r")
-                dropdown_option(terminal, dark, checked=True)
+                select_option(terminal, dark, checked=True)
                 preview.capture(terminal, output, "theme-menu-compact", args)
                 terminal.key(b"\x1b")
                 terminal.wait_absent("✓")
@@ -1340,7 +1340,7 @@ def exercise(preview, binary, output, language, profile, args):
                 terminal.key(b"\x1b[C")
                 focus(terminal, debug_trigger, words["settings.logLevel"])
                 terminal.key(b"\r")
-                dropdown_option(terminal, "debug", checked=True)
+                select_option(terminal, "debug", checked=True)
                 preview.capture(terminal, output, "log-level-menu-compact", args)
                 terminal.key(b"\x1b")
                 terminal.wait_absent("✓")
@@ -1351,7 +1351,7 @@ def exercise(preview, binary, output, language, profile, args):
                 preview.capture(terminal, output, "mihomo-settings-40x16", args)
                 focus(terminal, process_trigger, words["settings.findProcessMode"])
                 terminal.key(b"\r")
-                dropdown_option(terminal, words["settings.processAlways"], checked=True)
+                select_option(terminal, words["settings.processAlways"], checked=True)
                 preview.capture(terminal, output, "process-menu-40x16", args)
                 terminal.key(b"\x1b")
                 terminal.wait_absent("✓")

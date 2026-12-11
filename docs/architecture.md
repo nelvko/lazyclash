@@ -22,7 +22,7 @@ internal/
     theme/               色彩语义、ANSI 样式和终端调色板
   app/                   共享用例、安装归属、配置代际、事务和恢复
   preferences/           每实例偏好、默认值、站点校验和列表原子编辑
-  profile/               Profile 名称和稳定 ID、私有快照、原子索引及来源读取
+  profile/               Profile 名称和稳定 ID、元数据索引、订阅 YAML 文件及来源读取
   mihomo/                Mihomo 配置、内核执行身份与校验
     controller/          REST、WebSocket、代理和运行数据协议
     release/             发行版本、设备变体、续传和可执行版本核验
@@ -92,7 +92,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 
 ## 内核文件与服务注册
 
-`profile.Library` 负责分配稳定 ID、查询名称和消解重名。`library.json` 按 ID 保存 Profile 的名称、私密来源、内容 revision 和覆写。YAML 原文按内容摘要寻址，每个运行代固定自己的构建输入。刷新选中的 Profile 时先提交已校验的资料库记录，再发布候选运行代。运行中的实例按配置或 GeoData 变化热加载或重启，已停止的实例使用新代准备下次启动。[配置设计](subscription-design.md) · [验证说明](verification.md)
+`profile.Repository` 分配稳定的随机 ID，`profile.Library` 查询名称并消解重名。`profiles.json` 仅保存订阅索引和元数据；原文、三类增量及覆写用独立 YAML 文件保存。运行代固定自己的已应用输入，不依赖之后下载的新版。刷新选中的 Profile 时先校验候选并协调提交新原文和运行代，应用失败保留之前接受的原文与运行代。运行中的实例按配置或 GeoData 变化热加载或重启，已停止的实例使用新代准备下次启动。[配置设计](subscription-design.md) · [验证说明](verification.md)
 
 安装与升级共用内核暂存和版本校验。首次安装继续准备文件、发布目录并注册服务。文件准备生成默认配置并完成 Mihomo 验证；系统实例先准备专用非 root 身份，将版本探测和校验降权执行，发布目录和程序仍由 root 持有，只有独立 runtime 缓存可写。应用用例在同一个进程锁和恢复日志保护下发布文件，再注册指向已发布路径的服务，最后提交安装记录。注册失败或取消时执行所属关系检查与恢复，不删除后来出现的外来文件。普通安装/重装继续原子发布并保持旧运行进程；独立升级用例则在原服务运行时重启，通过就绪和运行版本验证后才提交，否则恢复旧文件和运行状态。检查更新保持只读，详见 [内核更新](core-updates.md)。
 
@@ -120,7 +120,7 @@ TUI 根 Model 持有应用快照、运行监控、导航、焦点、尺寸和前
 - `tui/internal/providers` 为规则和代理页共用的 Provider 弹窗提供内容渲染、搜索、滚动、轮询与三并发更新队列。根 Model 协调弹窗开关和焦点。若在途请求晚于弹窗关闭返回，根 Model 仍按配置代际和进程刷新当前内核的规则或代理列表。
 - `components` 负责实际复用的控件外观、可见区域和局部交互。输入框、表格、视口与进度条直接使用 Bubbles。`layout` 计算宽字符、裁剪和鼠标区域。`theme` 处理终端调色板与退化后的样式，页面保留自己的渲染和排版逻辑。
 
-`components.Input` 包装 Bubbles 的单行输入框；`components.Segmented` 用于一组互斥选项，`components.Tabs` 用于内容页签，`components.SearchBar` 组合搜索输入、筛选控件与计数，不承担搜索逻辑。`components.Select` 用于单选字段，`components.Menu` 用于动作菜单，两者共享弹层。TUI 根包中的 `Notification` 表示单条通知，队列和面板仍由根 Model 管理。
+`components.Input` 包装 Bubbles 的单行输入框；`components.Segmented` 用于一组互斥选项，`components.Tabs` 用于内容页签，`components.SearchBar` 组合搜索输入、筛选控件与计数，不承担搜索逻辑。`components.Select` 表示单值选择框，`components.Menu` 表示操作菜单并提供两者共用的弹层布局和键鼠输入。TUI 根包中的 `Notification` 表示单条通知，队列和面板仍由根 Model 管理。
 
 概览、日志和连接页共享同一实时会话。流量历史按真实收帧时间保留最近 60 秒、最多 128 点。切页或打开弹窗后数据继续接收，实例身份变化时拒绝上一进程的迟到结果。[日志](logs.md) · [连接](connections.md)
 

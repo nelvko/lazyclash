@@ -53,7 +53,7 @@ print(json.dumps([pty_driver.Screen.__module__, pty_driver.StyledScreen.__module
         common = ['pty_driver.py', 'pty_capture.py', 'pty_checks.py']
         bundles = [
             ('pty-smoke.py', common + ['pty-smoke.py', 'e2e_instance.py']),
-            ('service-scopes-e2e.py', common + ['service-scopes-e2e.py', 'geodata_e2e.py', 'pty-smoke.py']),
+            ('service-scopes-e2e.py', common + ['service-scopes-e2e.py', 'geodata_e2e.py', 'e2e_instance.py', 'pty-smoke.py']),
         ]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

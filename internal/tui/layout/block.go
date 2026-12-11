@@ -14,7 +14,7 @@ type Region struct {
 	// Nonzero only for a complete shared input frame. The editor starts two
 	// cells from its left edge and one row below its top edge.
 	InputWidth int
-	// A trailing dropdown aligns its popup to the right edge of its face.
+	// A trailing dropdown grows a wider popup to the left of its face.
 	SelectRight bool
 }
 

@@ -37,6 +37,25 @@ def mouse_text(terminal, label, button=0, first_row=0):
     terminal.click(*point, button=button)
 
 
+def menu_item_position(terminal, label):
+    # A label such as Settings may also appear in the dashboard sidebar.
+    pattern = re.compile(r"│[ ›]*(" + re.escape(label) + r") *│")
+    for y, cells in enumerate(terminal.screen.cells):
+        if match := pattern.search("".join(cells)):
+            return terminal.screen.cell_offset(cells, match.start(1)), y
+    return None
+
+
+def wait_profile_menu(terminal, visible=True):
+    wait_until(terminal, lambda: (menu_item_position(terminal, "Settings") is not None) == visible,
+               "profile menu did not " + ("open" if visible else "close"))
+
+
+def click_profile_menu_settings(terminal):
+    wait_profile_menu(terminal)
+    terminal.click(*menu_item_position(terminal, "Settings"))
+
+
 def dismiss_notifications(terminal):
     def notices_closed():
         close = terminal.screen.find_text("×")
@@ -158,21 +177,24 @@ def exercise_profile_drag(terminal, names, capture):
 
 def assert_settings_usage(terminal, quota, expiry):
     terminal.wait("Used / total")
+    terminal.wait("Expiry date")
     rows = terminal.screen.text().splitlines()
-    y = next(i for i, row in enumerate(rows) if "Used / total" in row)
     for label, value in [("Used / total", quota), ("Expiry date", expiry)]:
-        column = rows[y].index(label)
-        assert rows[y + 1].startswith(value, column), f"settings value misaligned below {label}"
+        assert any(label + " " + value in row for row in rows), f"missing compact settings metadata: {label}"
+    footer = next(row for row in rows if "Last updated · " in row)
+    assert "Save" in footer and "Cancel" in footer and "Deactivate" not in footer, "unexpected settings footer"
 
 
 def assert_stacked_profile_fields(terminal):
-    terminal.wait("Description (optional)")
+    terminal.wait("Description")
     rows = terminal.screen.text().splitlines()
     first_frame = None
     previous = -1
-    for label in ("Subscription URL or local path", "User-Agent (optional)", "Display name", "Description (optional)"):
-        y = next(i for i, row in enumerate(rows) if label in row)
-        x = rows[y].index(label)
+    labels = ("Name", "Description", "Subscription URL", "User-Agent")
+    for label in labels:
+        pattern = re.compile(r"(?<!\S)" + re.escape(label) + r"(?=\s{2,}|$)")
+        y, match = next((i, match) for i, row in enumerate(rows) if (match := pattern.search(row)))
+        x = match.start()
         frame = (x, rows[y + 1].index("╮", x))
         assert y > previous and rows[y + 1][x] == "╭", f"field did not stack below its label: {label}"
         if first_frame is None:
@@ -365,38 +387,38 @@ def run_suite(args, parser, preview):
             # Menu entrypoints use the same private Profile without applying it.
             before = len(requests)
             mouse_text(terminal, "pty-airport", button=2)
-            terminal.wait("Settings…")
-            terminal.wait("Edit profile…")
+            wait_profile_menu(terminal)
+            terminal.wait("Edit profile")
             menu_rows = [line.split("│")[1].strip(" ›") for line in terminal.screen.text().splitlines() if line.count("│") == 2]
             assert "Use" not in menu_rows, "current profile was offered for selection again"
-            first = menu_rows.index("Edit profile…")
+            first = menu_rows.index("Edit profile")
             assert menu_rows[first:] == [
-                "Edit profile…", "Edit profile externally…",
-                "Edit rules…", "Edit nodes…", "Edit proxy groups…", "Configure overrides…",
-                "Update", "Settings…", "Delete…",
+                "Edit profile", "Edit profile externally",
+                "Edit rules", "Edit nodes", "Edit proxy groups", "Subscription override",
+                "Update", "Settings", "Delete…",
             ], "remote profile actions were missing, separated, or out of order"
             (output / "profiles-menu-160x40.txt").write_text(terminal.screen.text())
             terminal.key(b"\x1b")
-            terminal.wait_absent("Settings…")
+            wait_profile_menu(terminal, visible=False)
             mouse_text(terminal, "↻", button=2, first_row=3)
-            terminal.wait("Settings…")
+            wait_profile_menu(terminal)
             terminal.key(b"\x1b")
-            terminal.wait_absent("Settings…")
+            wait_profile_menu(terminal, visible=False)
             mouse_text(terminal, "⋯")
-            terminal.wait("Settings…")
+            wait_profile_menu(terminal)
             terminal.key(b"q")
             terminal.key(b"2")
             paste(terminal, "menu-owned-paste")
-            terminal.wait("Settings…")
+            wait_profile_menu(terminal)
             assert "menu-owned-paste" not in terminal.screen.text(), "menu paste escaped to a page input"
             # Clicking outside dismisses the menu without opening the creation form.
             mouse_text(terminal, "[New]")
-            terminal.wait_absent("Settings…")
+            wait_profile_menu(terminal, visible=False)
             assert "New profile" not in terminal.screen.text(), "outside menu click reached its underlying control"
             terminal.key(b"m")
-            terminal.wait("Settings…")
+            wait_profile_menu(terminal)
             terminal.key(b"\x1b")
-            terminal.wait_absent("Settings…")
+            wait_profile_menu(terminal, visible=False)
             assert len(requests) == before, "opening or dismissing a menu downloaded a subscription"
             assert_still_stopped(instance, primary_id[0])
             terminal.key(b"a")
@@ -409,15 +431,12 @@ def run_suite(args, parser, preview):
             assert_settings_usage(terminal, "3.0 GiB / 10.0 GiB", future_date)
             terminal.wait(secret)  # address is populated only after the private settings read
             assert_stacked_profile_fields(terminal)
-            terminal.wait("Deactivate")
             assert_still_stopped(instance, primary_id[0])
             memo = "Description only"
             terminal.key(b"\t")  # display name -> description
             paste(terminal, memo)
-            terminal.key(b"\t")
+            terminal.key(b"\t" * 4)  # address → UA → proxy update → Cancel
             terminal.wait("›[Cancel]")
-            terminal.key(b"\t")
-            terminal.wait("› Deactivate")
             terminal.key(b"\t")
             terminal.wait("›[Save]")
             terminal.click_text("[Save]")
@@ -451,7 +470,7 @@ def run_suite(args, parser, preview):
             assert primary_profile()["description"] == memo
 
             mouse_text(terminal, "pty-updated", button=2)
-            mouse_text(terminal, "Settings…")
+            click_profile_menu_settings(terminal)
             terminal.wait("Profile settings")
             assert_settings_usage(terminal, "6.0 GiB / 10.0 GiB", cutoff_date)
             terminal.wait("│ " + memo)
@@ -463,7 +482,7 @@ def run_suite(args, parser, preview):
             paste(terminal, "My Airport")
             terminal.key(b"\t\x15")
             paste(terminal, new_memo)
-            terminal.key(b"\x1b[Z" * 3 + b"\x15")  # description -> name -> User-Agent -> source
+            terminal.key(b"\t\x15")  # description → subscription address
             paste(terminal, invalid_address)
             terminal.key(b"\r")
             wait_until(terminal, lambda: "/invalid-configuration" in requests, "invalid source was not checked")
@@ -486,21 +505,21 @@ def run_suite(args, parser, preview):
 
             terminal.resize(60, 20)
             mouse_text(terminal, "My Airport", button=2)
-            mouse_text(terminal, "Settings…")
+            click_profile_menu_settings(terminal)
             terminal.wait("Profile settings")
             terminal.wait("│ My Airport")
             (output / "profiles-settings-60x20.txt").write_text(terminal.screen.text())
             terminal.key(b"\x1b")
             terminal.wait_absent("Profile settings")
             terminal.key(b"m")
-            terminal.wait("Settings…")
+            wait_profile_menu(terminal)
             for columns, rows in [(60, 20), (40, 16), (20, 12)]:
                 terminal.resize(columns, rows)
-                terminal.wait("Settings…")
+                wait_profile_menu(terminal)
                 assert_still_stopped(instance, primary_id[0])
                 (output / ("profiles-menu-%dx%d.txt" % (columns, rows))).write_text(terminal.screen.text())
             terminal.key(b"\x1b")
-            terminal.wait_absent("Settings…")
+            wait_profile_menu(terminal, visible=False)
             terminal.resize(160, 40)
             terminal.key(b"a")
             terminal.key(b"\x1b")
@@ -582,13 +601,14 @@ def run_suite(args, parser, preview):
             before = len(requests)
             local.write_text("rules: ['DOMAIN,local.invalid,REJECT', 'MATCH,DIRECT']\n")
             mouse_text(terminal, "pty-local", button=2)
-            terminal.wait("Settings…")
+            wait_profile_menu(terminal)
             mouse_text(terminal, "Update")
             wait_until(terminal, lambda: library()["profiles"][local_id]["spec"]["revision"] == hashlib.sha256(local.read_bytes()).hexdigest(), "local menu Update did not reread the retained path")
             terminal.wait_absent("Updating profile")
-            terminal.wait_absent("Settings…")
+            wait_profile_menu(terminal, visible=False)
             assert len(requests) == before, "local Update sent an HTTP request"
             assert profile_id("pty-local") == local_id, "local refresh changed its stable profile ID"
+            assert local_source.read_bytes() == local.read_bytes(), "local refresh did not publish exact source bytes"
             assert_still_stopped(instance, primary_id[0])
 
             # The second toolbar action also creates a named remote profile.
@@ -605,7 +625,7 @@ def run_suite(args, parser, preview):
             assert_stacked_profile_fields(terminal)
             terminal.key(b"\t")
             paste(terminal, remote_agent)
-            terminal.key(b"\t")
+            terminal.key(b"\x1b[Z" * 3)  # UA → address → description → name
             paste(terminal, remote_name)
             terminal.key(b"\t")
             paste(terminal, remote_description)
@@ -726,12 +746,12 @@ def run_suite(args, parser, preview):
             (output / "profiles-reopened.txt").write_text(terminal.screen.text())
             before = len(requests)
             mouse_text(terminal, "pty-delete", button=2)
-            terminal.wait("Settings…")
+            wait_profile_menu(terminal)
             assert "Update" in terminal.screen.text(), "local profile omitted its update action"
             assert len(requests) == before, "opening the local profile menu sent a download request"
             assert_still_stopped(instance, primary_id[0])
             terminal.key(b"\x1b")
-            terminal.wait_absent("Settings…")
+            wait_profile_menu(terminal, visible=False)
             mouse_text(terminal, "pty-delete", button=2)
             mouse_text(terminal, "Delete…")
             terminal.wait("Delete profile")
@@ -828,7 +848,7 @@ def run_activation_suite(binary, output, preview, args):
             # A notification may cover the right-hand card or contain its name.
             dismiss_notifications(terminal)
             mouse_text(terminal, name, button=2, first_row=4)
-            terminal.wait("Edit profile…")
+            terminal.wait("Edit profile")
             terminal.key(b"\r")  # Use is the first action for an inactive card.
             terminal.wait(f"Selected subscription “{name}”")
             assert_still_stopped(instance, saved(name)[0])

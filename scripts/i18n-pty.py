@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from tui_layout import dropdown_option, dropdown_trigger
+from tui_layout import select_option, select_trigger
 
 from pty_capture import save_snapshot
 
@@ -74,12 +74,12 @@ def run(binary, output):
             click(terminal, "Save")
             terminal.wait_absent("Proxy server address")
             assert json.loads(settings.read_text())["Network"] == {"method": "proxy", "proxy_url": proxy}
-            click(terminal, dropdown_trigger(terminal, "Auto"))
-            dropdown_option(terminal, "Auto", checked=True)
-            dropdown_option(terminal, "English")
-            click(terminal, dropdown_option(terminal, "简体中文"))
+            click(terminal, select_trigger(terminal, "Auto"))
+            select_option(terminal, "Auto", checked=True)
+            select_option(terminal, "English")
+            click(terminal, select_option(terminal, "简体中文"))
             terminal.wait("常规")
-            dropdown_trigger(terminal, "简体中文")
+            select_trigger(terminal, "简体中文")
             capture(terminal, output, "settings-zh-120x40")
             assert json.loads(settings.read_text())["Language"] == "zh-Hans"
             mark = len(terminal.text())
@@ -105,7 +105,7 @@ def run(binary, output):
             cancel_initial_lookup(terminal, "Mihomo 内核", "GitHub 加速")
             terminal.key(b"7")
             terminal.wait("语言")
-            dropdown_trigger(terminal, "简体中文")
+            select_trigger(terminal, "简体中文")
             terminal.wait_absent("q 退出")
             terminal.key(b"\x1b[116;5u")
             terminal.wait("q 退出")
@@ -123,16 +123,16 @@ def run(binary, output):
             assert json.loads(settings.read_text())["Network"] == {"method": "proxy", "proxy_url": proxy}
             terminal.key(b"7")
             terminal.wait("语言")
-            click(terminal, dropdown_trigger(terminal, "简体中文"))
-            dropdown_option(terminal, "简体中文", checked=True)
-            click(terminal, dropdown_option(terminal, "English"))
+            click(terminal, select_trigger(terminal, "简体中文"))
+            select_option(terminal, "简体中文", checked=True)
+            click(terminal, select_option(terminal, "English"))
             terminal.wait("General")
-            dropdown_trigger(terminal, "English")
+            select_trigger(terminal, "English")
             capture(terminal, output, "settings-en")
             assert json.loads(settings.read_text())["Language"] == "en"
-            click(terminal, dropdown_trigger(terminal, "English"))
-            click(terminal, dropdown_option(terminal, "Auto"))
-            dropdown_trigger(terminal, "Auto")
+            click(terminal, select_trigger(terminal, "English"))
+            click(terminal, select_option(terminal, "Auto"))
+            select_trigger(terminal, "Auto")
             terminal.exit()
         finally:
             terminal.cleanup()
@@ -144,8 +144,8 @@ def run(binary, output):
             cancel_initial_lookup(terminal, "Mihomo 内核", "GitHub 加速")
             terminal.key(b"7")
             terminal.wait("语言")
-            click(terminal, dropdown_trigger(terminal, "自动"))
-            dropdown_option(terminal, "自动", checked=True)
+            click(terminal, select_trigger(terminal, "自动"))
+            select_option(terminal, "自动", checked=True)
             capture(terminal, output, "settings-zh-auto")
             terminal.key(b"\x1b")
             terminal.exit()

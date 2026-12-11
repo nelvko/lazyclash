@@ -10,7 +10,7 @@ def sidebar_visible(columns, rows):
     return columns >= SIDEBAR_MIN_WIDTH and rows >= SIDEBAR_MIN_HEIGHT
 
 
-def _wait_dropdown_text(terminal, pattern):
+def _wait_select_text(terminal, pattern):
     deadline = time.monotonic() + 10
     while True:
         if not terminal.screen.synchronized and terminal.screen.state == "text":
@@ -22,12 +22,12 @@ def _wait_dropdown_text(terminal, pattern):
         terminal.read()
 
 
-def dropdown_trigger(terminal, label, expanded=False):
+def select_trigger(terminal, label, expanded=False):
     arrow = "▴" if expanded else "▾"
-    return _wait_dropdown_text(terminal, r"(?P<value>" + re.escape(label) + " +" + arrow + ")")
+    return _wait_select_text(terminal, r"(?P<value>" + re.escape(label) + " +" + arrow + ")")
 
 
-def dropdown_option(terminal, label, checked=False):
+def select_option(terminal, label, checked=False):
     # A focus marker may precede the pending option. The check identifies the saved value.
     suffix = r" +✓ *│" if checked else r" +│"
-    return _wait_dropdown_text(terminal, r"│[ ›]*(?P<value>" + re.escape(label) + suffix + ")")
+    return _wait_select_text(terminal, r"│[ ›]*(?P<value>" + re.escape(label) + suffix + ")")
