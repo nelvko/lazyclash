@@ -76,19 +76,26 @@ func Expiry(expiresAt int64, now time.Time, locale i18n.Localizer) string {
 }
 
 func Warning(info app.ProfileInfo, snapshot *app.Snapshot, locale i18n.Localizer) string {
+	label, _ := CardStatus(info, snapshot, locale)
+	return label
+}
+
+// CardStatus identifies the existing diagnostics notice without confusing it
+// with precedence warnings such as a failed validation or an unavailable core.
+func CardStatus(info app.ProfileInfo, snapshot *app.Snapshot, locale i18n.Localizer) (label string, diagnostics bool) {
 	switch {
 	case info.ID == snapshot.Applied && (snapshot.ServiceError != "" || (snapshot.Service.Active && snapshot.APIError != "")):
-		return locale.T("profiles.selected_unavailable")
+		return locale.T("profiles.selected_unavailable"), false
 	case info.Pending || (info.ID == snapshot.Applied && snapshot.ProfilePending):
-		return locale.T("profiles.refresh_failed")
+		return locale.T("profiles.refresh_failed"), false
 	case info.ValidationFailure.Code != "":
-		return locale.T("profiles.validation_failed")
+		return locale.T("profiles.validation_failed"), false
 	case info.EditNotices > 0:
-		return locale.T("customization.card_notices", info.EditNotices)
+		return locale.T("customization.card_notices", info.EditNotices), true
 	case !info.Validated:
-		return locale.T("profiles.validation_pending")
+		return locale.T("profiles.validation_pending"), false
 	default:
-		return ""
+		return "", false
 	}
 }
 

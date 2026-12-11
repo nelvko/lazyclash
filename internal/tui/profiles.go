@@ -263,6 +263,17 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		m.focus = m.profileInstallFocus()
 		return true, nil
 	}
+	if profileID, ok := strings.CutPrefix(id, profilepage.DiagnosticsPrefix); ok {
+		if m.page != "profiles" || m.form != "" || !slices.Contains(profileview.IDs(m.snapshot.Profiles), profileID) {
+			return true, nil
+		}
+		info := profileview.Info(&m.snapshot, profileID)
+		if _, visible := profileview.CardStatus(info, &m.snapshot, m.locale); !visible || m.checkingProfile(profileID) {
+			return true, nil
+		}
+		return true, m.openProfileDiagnostics(profileID)
+	}
+
 	if index, ok := profilepage.ActionIndex(id, "profiles.menu.", len(profileview.IDs(m.snapshot.Profiles))); ok {
 		m.openProfileMenuForCard(index)
 		return true, nil

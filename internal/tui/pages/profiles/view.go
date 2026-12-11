@@ -7,6 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nelvko/lazyclash/internal/app"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/corestatus"
@@ -229,6 +230,8 @@ func (m View) Card(index, width int) layout.Block {
 	return m.paintProfileCard(names[index], index, width, len(names) > 1, reason, 0)
 }
 
+const DiagnosticsPrefix = "profiles.diagnostics."
+
 func (m View) paintProfileCard(name string, index, width int, reorderable bool, reason []string, height int) layout.Block {
 	info := profileview.Info(&m.Snapshot, name)
 	id := fmt.Sprintf("profile.%d", index)
@@ -287,19 +290,11 @@ func (m View) paintProfileCard(name string, index, width int, reorderable bool, 
 	for _, control := range controlViews {
 		title += control
 	}
-	status := profileview.Warning(info, &m.Snapshot, m.Locale)
-	if m.Checking != nil && m.Checking(name) {
-		status = m.Locale.T("profiles.validation_running")
-	}
 	detailInset := strings.Repeat(" ", nameStart)
 	titleRow := m.TopPadding()
 	lines := make([]string, titleRow, titleRow+profileCardContentRows)
 	lines = append(lines, title)
-	details := profileview.Details(info, time.Now(), m.Locale, inner-nameStart, surface, theme.Muted, status)
-	if titleRow > 0 && status != "" && len(reason) == 0 && ansi.StringWidth(details[1]) == 0 {
-		// A standalone warning shares the quota baseline with neighboring cards.
-		details[1], details[2] = details[2], ""
-	}
+	details, diagnostic := m.profileCardDetails(info, inner, nameStart, surface, len(reason) != 0)
 	for _, line := range details {
 		lines = append(lines, detailInset+line)
 	}
@@ -310,6 +305,10 @@ func (m View) paintProfileCard(name string, index, width int, reorderable bool, 
 		lines = append(lines, "")
 	}
 	picture := profileCardSurface(lines, width, surface, selected, titleRow > 0 && !m.Plain && !m.Dim)
+	if diagnostic.ID != "" && m.Focus == diagnostic.ID && diagnostic.X > 1 {
+		marker := theme.Render(components.IconFocus, theme.Focus, surface, false)
+		layout.PutRows(picture, diagnostic.X-1, diagnostic.Y, marker, width)
+	}
 	parent := layout.Region{ID: id, W: width, H: len(picture)}
 	var targets []layout.Region
 	if draggable && ansi.StringWidth(label) > 0 {
@@ -322,8 +321,41 @@ func (m View) paintProfileCard(name string, index, width int, reorderable bool, 
 			targets = append(targets, gripHit)
 		}
 	}
+	if diagnostic.ID != "" {
+		targets = append(targets, diagnostic)
+	}
 	targets = append(targets, m.profileCardTargets(parent, controls, widths)...)
 	return layout.Block{Lines: picture, Targets: targets}
+}
+
+func (m View) profileCardDetails(info app.ProfileInfo, inner, inset int, surface string, hasFailure bool) ([3]string, layout.Region) {
+	status, diagnostic := profileview.CardStatus(info, &m.Snapshot, m.Locale)
+	if m.Checking != nil && m.Checking(info.ID) {
+		status, diagnostic = m.Locale.T("profiles.validation_running"), false
+	}
+	width := inner - inset
+	details := profileview.Details(info, time.Now(), m.Locale, width, surface, theme.Muted, status)
+	row := 2
+	if m.TopPadding() > 0 && status != "" && !hasFailure && ansi.StringWidth(details[1]) == 0 {
+		// A standalone warning shares the quota baseline with neighboring cards.
+		details[1], details[2], row = details[2], "", 1
+	}
+	if !diagnostic || m.Busy || m.Quitting {
+		return details, layout.Region{}
+	}
+	label := layout.Crop(status, width)
+	w := ansi.StringWidth(label)
+	offset := ansi.StringWidth(details[row]) - w
+	if w == 0 || offset < 0 {
+		return details, layout.Region{}
+	}
+	id := DiagnosticsPrefix + info.ID
+	link := lipgloss.NewStyle().Underline(true)
+	if m.Hover == id || m.Focus == id {
+		link = link.Bold(true)
+	}
+	details[row] = layout.Slice(details[row], 0, offset) + theme.Render(link.Render(label), theme.Warning, surface, false)
+	return details, layout.Region{ID: id, X: 1 + inset + offset, Y: m.TopPadding() + 1 + row, W: w, H: 1}
 }
 
 func (m View) profileCardControls(refreshID, menuID string, width int) []Button {

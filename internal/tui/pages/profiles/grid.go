@@ -139,6 +139,28 @@ func (m View) Targets(width int) []layout.Region {
 		}
 		controls := m.profileCardControls(prefix+index, "profiles.menu."+index, card.W)
 		targets = append(targets, m.profileCardTargets(card, controls, widths)...)
+		if !m.Busy && !m.Quitting {
+			info := profileview.Info(&m.Snapshot, name)
+			if info.EditNotices > 0 {
+				inner := max(1, card.W-3)
+				titleWidth := inner
+				for _, control := range controls {
+					titleWidth -= widths[control.Label]
+				}
+				inset := 0
+				if len(l.Names) > 1 && titleWidth >= 4 {
+					inset++
+				}
+				if titleWidth > 1 {
+					inset++
+				}
+				_, hit := m.profileCardDetails(info, inner, inset, theme.Panel, len(l.failures[name]) != 0)
+				if hit.ID != "" {
+					hit.X, hit.Y = hit.X+card.X, hit.Y+card.Y
+					targets = append(targets, hit)
+				}
+			}
+		}
 	}
 	for _, target := range l.Empty.Targets {
 		target.Y += l.emptyY
