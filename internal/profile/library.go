@@ -75,15 +75,16 @@ type ValidationFailure struct {
 }
 
 type Record struct {
-	Spec        Spec      `json:"spec"`
-	Validated   bool      `json:"validated"` // engine validation, not network readiness
-	Name        string    `json:"name"`
-	NameSource  string    `json:"name_source"`
-	NameBase    string    `json:"name_base"`
-	Description string    `json:"description,omitempty"`
-	Address     string    `json:"address"`
-	UserAgent   string    `json:"user_agent,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	Spec         Spec      `json:"spec"`
+	Validated    bool      `json:"validated"` // engine validation, not network readiness
+	Name         string    `json:"name"`
+	NameSource   string    `json:"name_source"`
+	NameBase     string    `json:"name_base"`
+	Description  string    `json:"description,omitempty"`
+	Address      string    `json:"address"`
+	UserAgent    string    `json:"user_agent,omitempty"`
+	ProxyUpdates bool      `json:"proxy_updates,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at"`
 
 	ValidationFailure ValidationFailure `json:"validation_failure,omitzero"`
 	ValidatedGlobal   string            `json:"validated_global,omitempty"`
@@ -327,6 +328,9 @@ func (l Library) validate() error {
 			return invalid
 		}
 		if ua, err := SourceUserAgent(record.Address, record.UserAgent); err != nil || ua != record.UserAgent {
+			return invalid
+		}
+		if record.ProxyUpdates && !IsRemoteSource(record.Address) {
 			return invalid
 		}
 		switch record.NameSource {

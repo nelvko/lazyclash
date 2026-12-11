@@ -535,5 +535,10 @@
   "diagnostic.profile.unsafeEditPath": "请选择独立的本地来源文件，避开程序管理的文件。",
   "diagnostic.profile.documentConflict": "配置或来源已变更，请重新打开文件并核对最新版本。",
   "diagnostic.profile.documentKind": "未知配置文件类型。",
-  "diagnostic.profile.editRecovery": "恢复配置时发现数据异常，已保留保存的文件。"
+  "diagnostic.profile.editRecovery": "恢复配置时发现数据异常，已保留保存的文件。",
+  "diagnostic.source.longUserAgent": "User-Agent 不能超过 %d 字节",
+  "diagnostic.source.proxyUnavailable": "没有可用的本机 Mihomo HTTP 或混合代理端口",
+  "diagnostic.source.noProxyRetry": "订阅直连下载失败，且没有可用的本机 Mihomo HTTP 或混合代理端口",
+  "diagnostic.source.retryFailed": "直连下载失败，经 Mihomo 重试仍失败：%w",
+  "diagnostic.source.proxyFailed": "经 Mihomo 下载失败：%w"
 }

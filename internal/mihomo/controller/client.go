@@ -195,6 +195,7 @@ type Configuration struct {
 	Mode             string
 	TUN              bool
 	MixedPort        *int
+	HTTPPort         *int
 	AllowLAN         *bool
 	BindAddress      *string
 	LANAllowedIPs    []string
@@ -255,6 +256,7 @@ func (c Client) Configuration(ctx context.Context) (Configuration, error) {
 	var cfg struct {
 		Mode             string           `json:"mode"`
 		MixedPort        *int             `json:"mixed-port"`
+		HTTPPort         *int             `json:"port"`
 		AllowLAN         *bool            `json:"allow-lan"`
 		BindAddress      *string          `json:"bind-address"`
 		LANAllowedIPs    reportedPrefixes `json:"lan-allowed-ips"`
@@ -266,11 +268,13 @@ func (c Client) Configuration(ctx context.Context) (Configuration, error) {
 	if json.Unmarshal(raw, &cfg) != nil || !mihomo.ValidMode(cfg.Mode) || cfg.TUN == nil || cfg.TUN.Enable == nil {
 		return Configuration{}, diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
 	}
-	if cfg.MixedPort != nil && (*cfg.MixedPort < 0 || *cfg.MixedPort > 65535) {
-		return Configuration{}, diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
+	for _, port := range []*int{cfg.MixedPort, cfg.HTTPPort} {
+		if port != nil && (*port < 0 || *port > 65535) {
+			return Configuration{}, diagnostic.New("diagnostic.api.configResponse", "invalid Mihomo runtime configuration response")
+		}
 	}
 	return Configuration{
-		Mode: cfg.Mode, TUN: *cfg.TUN.Enable, MixedPort: cfg.MixedPort,
+		Mode: cfg.Mode, TUN: *cfg.TUN.Enable, MixedPort: cfg.MixedPort, HTTPPort: cfg.HTTPPort,
 		AllowLAN: cfg.AllowLAN, BindAddress: cfg.BindAddress,
 		LANAllowedIPs: cfg.LANAllowedIPs, LANDisallowedIPs: cfg.LANDisallowedIPs,
 	}, nil

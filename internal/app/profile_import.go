@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/profile"
 )
 
@@ -77,7 +76,7 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 	if err != nil {
 		return result, err
 	}
-	download, err := a.fetchProfileSource(ctx, draft.Address, userAgent)
+	download, err := a.fetchProfileSource(ctx, profileSourceUpdate{target: profileDownloadTarget{installation: installation}, address: draft.Address, userAgent: userAgent})
 	if err != nil {
 		return result, err
 	}
@@ -98,17 +97,17 @@ func (a *App) SaveProfile(ctx context.Context, draft ProfileDraft) (ProfileSaveR
 			return err
 		}
 		selectFirst := len(lib.Profiles) == 0 && m.Applied == "default"
-		revision := profile.Hash(download.Raw)
+		revision := profile.Hash(download.source.Raw)
 		entry := profile.Record{
-			Spec:        profile.Spec{Core: "mihomo", Revision: revision, Source: string(download.Raw)},
+			Spec:        profile.Spec{Core: "mihomo", Revision: revision, Source: string(download.source.Raw)},
 			Description: draft.Description,
 			Address:     draft.Address,
 			UserAgent:   userAgent,
 			UpdatedAt:   time.Now().UTC(),
-			Quota:       profile.ParseQuota(download.Headers),
+			Quota:       profile.ParseQuota(download.source.Headers),
 		}
 		lib.Profiles[id] = entry
-		lib.SetName(id, profile.ResolveName(draft.Name, download.Headers, draft.Address))
+		lib.SetName(id, profile.ResolveName(draft.Name, download.source.Headers, draft.Address))
 		info, err := a.profileInfo(lib, id, m, true)
 		if err != nil {
 			return err
@@ -171,22 +170,4 @@ func (a *App) profileImportTarget() (manifest, string, error) {
 		return manifest{}, "", diagnostic.New("diagnostic.profile.installForImport", "Mihomo is not installed")
 	}
 	return m, target, err
-}
-
-// Fetch and check source bytes without holding the instance lock. Only the
-// commit phase publishes the candidate, after checking the installation and profile.
-func (a *App) fetchProfileSource(ctx context.Context, address, userAgent string) (profile.Source, error) {
-	download, err := profile.ReadSource(ctx, address, userAgent, a.HTTP)
-	if err != nil {
-		return profile.Source{}, err
-	}
-	if profile.IsRemoteSource(address) {
-		download.Raw, err = mihomo.NormalizeSubscription(download.Raw, download.Headers.Get("Content-Type"))
-	} else {
-		err = mihomo.ValidateSource(download.Raw)
-	}
-	if err != nil {
-		return profile.Source{}, err
-	}
-	return download, ctx.Err()
 }

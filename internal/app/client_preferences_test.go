@@ -2,13 +2,99 @@ package app
 
 import (
 	"context"
-	"github.com/nelvko/lazyclash/internal/preferences"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nelvko/lazyclash/internal/preferences"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
+
+func TestRemoteSubscriptionsInheritClientPreferencesAtFetch(t *testing.T) {
+	a, svc := installedApp(t)
+	ctx := t.Context()
+	var inherited, explicit atomic.Pointer[string]
+	var slow atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		value := r.UserAgent()
+		if r.URL.Path == "/inherited" {
+			inherited.Store(&value)
+		} else {
+			explicit.Store(&value)
+		}
+		if slow.Load() {
+			<-r.Context().Done()
+			return
+		}
+		_, _ = w.Write([]byte("rules: ['MATCH,DIRECT']\n"))
+	}))
+	defer server.Close()
+	a.HTTP = server.Client()
+	if _, err := a.SaveClientSetting(ctx, preferences.SubscriptionUserAgent, "Global-One"); err != nil {
+		t.Fatal(err)
+	}
+	if err := createTestProfile(ctx, a, ProfileDraft{Name: "inherited", Address: server.URL + "/inherited"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := createTestProfile(ctx, a, ProfileDraft{Name: "explicit", Address: server.URL + "/explicit", UserAgent: "Own/1"}); err != nil {
+		t.Fatal(err)
+	}
+	if *inherited.Load() != "Global-One" || *explicit.Load() != "Own/1" {
+		t.Fatal("initial User-Agent inheritance incorrect")
+	}
+
+	saved := func(name string) ProfileSettings {
+		t.Helper()
+		r, err := a.GetProfileSettings(ctx, testProfileID(t, a, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	original := saved("inherited")
+	if original.UserAgent != "" {
+		t.Fatal("global default was copied into the profile record")
+	}
+	local := filepath.Join(t.TempDir(), "profile.yaml")
+	write(t, local, []byte("rules: ['MATCH,DIRECT']\n"))
+	if _, err := a.SaveClientSetting(ctx, preferences.SubscriptionTimeout, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SaveClientSetting(ctx, preferences.SubscriptionUserAgent, "Global-Two"); err != nil {
+		t.Fatal(err)
+	}
+	if *inherited.Load() != "Global-One" || *explicit.Load() != "Own/1" || svc.active {
+		t.Fatal("changing client preferences unexpectedly used the network or started the core")
+	}
+	if err := createTestProfile(ctx, a, ProfileDraft{Name: "local", Address: local}); err != nil || saved("local").UserAgent != "" {
+		t.Fatal("local file used subscription network settings", err)
+	}
+	if _, err := a.RefreshAllProfiles(ctx); err != nil || *inherited.Load() != "Global-Two" || *explicit.Load() != "Own/1" {
+		t.Fatal("refresh did not pick up current defaults", err)
+	}
+	preFailure := saved("inherited")
+	slow.Store(true)
+	start := time.Now()
+	err := a.Refresh(ctx, "inherited")
+	if err == nil || time.Since(start) > 4*time.Second || saved("inherited") != preFailure {
+		t.Fatal("configured timeout did not preserve the prior subscription", err)
+	}
+	slow.Store(false)
+	if _, err := a.SaveClientSetting(ctx, preferences.SubscriptionUserAgent, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Refresh(ctx, "inherited"); err != nil || *inherited.Load() != profile.DefaultSourceUserAgent() {
+		t.Fatal("reset did not restore the built-in User-Agent", err)
+	}
+	prefs, err := a.ReadPreferences(ctx)
+	if err != nil || prefs.Client.TimeoutSeconds() != 1 {
+		t.Fatal("resetting one setting unexpectedly changed another", err)
+	}
+}
 
 func TestManualProxyDelayURLIsRevalidatedAndSharedByBatch(t *testing.T) {
 	a, svc := installedApp(t)

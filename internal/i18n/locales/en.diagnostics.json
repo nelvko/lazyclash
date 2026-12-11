@@ -535,5 +535,10 @@
   "diagnostic.profile.unsafeEditPath": "choose an independent source file outside managed application files",
   "diagnostic.profile.documentConflict": "profile or source changed while editing; reopen the document to review its latest content",
   "diagnostic.profile.documentKind": "unknown editable profile document",
-  "diagnostic.profile.editRecovery": "profile edit recovery found unexpected data; preserving the saved files"
+  "diagnostic.profile.editRecovery": "profile edit recovery found unexpected data; preserving the saved files",
+  "diagnostic.source.longUserAgent": "User-Agent cannot exceed %d bytes",
+  "diagnostic.source.proxyUnavailable": "no active local Mihomo HTTP or mixed proxy is available",
+  "diagnostic.source.noProxyRetry": "direct subscription download failed; no active local Mihomo HTTP or mixed proxy is available",
+  "diagnostic.source.retryFailed": "direct download failed; Mihomo retry failed: %w",
+  "diagnostic.source.proxyFailed": "download through Mihomo failed: %w"
 }

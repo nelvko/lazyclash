@@ -2,7 +2,9 @@ package profile
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"path/filepath"
 	"time"
@@ -16,11 +18,37 @@ type Source struct {
 	Headers http.Header
 }
 
+// retryableSourceError retains only a sanitized diagnostic. Raw transport
+// errors can contain the full subscription URL.
+type retryableSourceError struct{ error }
+
+func (err retryableSourceError) Unwrap() error     { return err.error }
+func (err retryableSourceError) Diagnostic() error { return err.error }
+
+func EligibleForProxyRetry(err error) bool {
+	var retryable retryableSourceError
+	return errors.As(err, &retryable)
+}
+
+func sourceConnectionFailure(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	var dns *net.DNSError
+	var op *net.OpError
+	return errors.As(err, &dns) || (errors.As(err, &op) && op.Op == "dial") || sourceTimeout(err)
+}
+
+func sourceTimeout(err error) bool {
+	var network net.Error
+	return errors.As(err, &network) && network.Timeout()
+}
+
 // ReadSource reads a local file or fetches a subscription without using ambient proxy settings.
-func ReadSource(ctx context.Context, source, userAgent string, httpClient *http.Client) (Source, error) {
+func ReadSource(ctx context.Context, source, userAgent string, timeout time.Duration, httpClient *http.Client) (Source, error) {
 	if IsRemoteSource(source) {
 		req, err := http.NewRequestWithContext(ctx, "GET", source, nil)
-		if err != nil {
+		if err != nil || req.URL.Hostname() == "" {
 			return Source{}, diagnostic.New("diagnostic.source.invalidURL", "invalid subscription URL")
 		}
 		if userAgent == "" {
@@ -30,9 +58,12 @@ func ReadSource(ctx context.Context, source, userAgent string, httpClient *http.
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.Proxy = nil
 		defer tr.CloseIdleConnections()
-		client := &http.Client{Timeout: 45 * time.Second, Transport: tr}
+		client := &http.Client{Timeout: timeout, Transport: tr}
 		if httpClient != nil {
 			copied := *httpClient
+			if copied.Timeout == 0 || copied.Timeout > timeout {
+				copied.Timeout = timeout
+			}
 			client = &copied
 		}
 		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
@@ -50,7 +81,15 @@ func ReadSource(ctx context.Context, source, userAgent string, httpClient *http.
 			if ctx.Err() != nil {
 				return Source{}, ctx.Err()
 			}
-			return Source{}, diagnostic.New("diagnostic.source.download", "subscription download failed")
+			var policy *diagnostic.Error
+			if errors.As(err, &policy) && (policy.Code == "diagnostic.source.redirectLimit" || policy.Code == "diagnostic.source.httpsDowngrade") {
+				return Source{}, policy
+			}
+			safe := diagnostic.New("diagnostic.source.download", "subscription download failed")
+			if sourceConnectionFailure(err) {
+				return Source{}, retryableSourceError{safe}
+			}
+			return Source{}, safe
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
@@ -61,7 +100,11 @@ func ReadSource(ctx context.Context, source, userAgent string, httpClient *http.
 			if ctx.Err() != nil {
 				return Source{}, ctx.Err()
 			}
-			return Source{}, diagnostic.New("diagnostic.source.readResponse", "subscription download failed while reading the response")
+			safe := diagnostic.New("diagnostic.source.readResponse", "subscription download failed while reading the response")
+			if sourceTimeout(err) {
+				return Source{}, retryableSourceError{safe}
+			}
+			return Source{}, safe
 		}
 		if len(raw) > MaxDocumentSize {
 			return Source{}, diagnostic.New("diagnostic.source.size", "subscription download failed: response exceeds 8 MiB")

@@ -336,7 +336,10 @@ func TestSubscriptionErrorsWithholdSourceCredentials(t *testing.T) {
 	}
 	server.Close()
 	err = a.Refresh(t.Context(), "saved")
-	for lang, want := range map[string]string{i18n.English: "subscription download failed", i18n.Chinese: "订阅下载失败"} {
+	for lang, want := range map[string]string{
+		i18n.English: "direct subscription download failed; no active local Mihomo HTTP or mixed proxy is available",
+		i18n.Chinese: "订阅直连下载失败，且没有可用的本机 Mihomo HTTP 或混合代理端口",
+	} {
 		if got := i18n.New(lang).Error(err); got != want {
 			t.Errorf("%s transport error = %q, want %q", lang, got, want)
 		}

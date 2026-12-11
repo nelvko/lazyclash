@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -12,21 +13,22 @@ import (
 // ProfileSettings is read on demand by the editor. Private request details
 // stay out of ProfileInfo and Snapshot.
 type ProfileSettings struct {
-	ID          string
-	Name        string
-	Description string
-	Address     string `json:"-"`
-	UserAgent   string `json:"-"`
-	reviewed    string
+	ID           string
+	Name         string
+	Description  string
+	Address      string `json:"-"`
+	UserAgent    string `json:"-"`
+	ProxyUpdates bool
+	reviewed     string
 }
 
 func profileSettings(id string, record profile.Record) ProfileSettings {
 	// Quota, timestamps and recipe revisions can change while the form is
 	// open. They are never copied back from the form.
-	fields := [...]string{id, record.Name, record.NameSource, record.NameBase, record.Description, record.Address, record.UserAgent}
+	fields := [...]string{id, record.Name, record.NameSource, record.NameBase, record.Description, record.Address, record.UserAgent, strconv.FormatBool(record.ProxyUpdates)}
 	reviewed, _ := json.Marshal(fields)
 	return ProfileSettings{
-		ID: id, Name: record.Name, Description: record.Description, Address: record.Address, UserAgent: record.UserAgent,
+		ID: id, Name: record.Name, Description: record.Description, Address: record.Address, UserAgent: record.UserAgent, ProxyUpdates: record.ProxyUpdates,
 		reviewed: digest(reviewed),
 	}
 }
@@ -62,6 +64,7 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 		return err
 	}
 	edited.UserAgent = userAgent
+	edited.ProxyUpdates = edited.ProxyUpdates && profile.IsRemoteSource(edited.Address)
 	var request *profileSourceUpdate
 	err = a.locked(ctx, func() error {
 		lib, old, err := a.library().Load()
@@ -88,7 +91,7 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 			}
 			request = &profileSourceUpdate{
 				target: downloadTarget(m.ID, id, entry), address: edited.Address, userAgent: edited.UserAgent,
-				changeAddress: addressChanged, settings: &edited,
+				proxyUpdates: edited.ProxyUpdates, changeAddress: addressChanged, settings: &edited,
 			}
 			_, err = a.library().ReadSource(id, entry.Spec.Revision)
 			return err
@@ -102,12 +105,13 @@ func (a *App) SaveProfileSettings(ctx context.Context, edited ProfileSettings) e
 	if err != nil || request == nil {
 		return err
 	}
-	return a.downloadProfileUpdate(ctx, *request)
+	_, err = a.downloadProfileUpdate(ctx, *request)
+	return err
 }
 
 func (s ProfileSettings) applyMetadata(lib *profile.Library) {
 	entry := lib.Profiles[s.ID]
-	entry.Description = s.Description
+	entry.Description, entry.ProxyUpdates = s.Description, s.ProxyUpdates
 	lib.Profiles[s.ID] = entry
 	if s.Name != entry.Name {
 		lib.SetName(s.ID, profile.NameCandidate{Name: s.Name, Source: profile.NameCustom})
