@@ -88,7 +88,7 @@ func newProxiesPTYBackend() *proxiesPTYBackend {
 	for name, kind := range map[string]string{"HK 01": "Shadowsocks", "HK 02": "Trojan", "JP 01": "VLESS", "JP 02": "Shadowsocks", "SG 01": "Hysteria2", "US 01": "VMess", "DIRECT": "Direct", "REJECT": "Reject"} {
 		proxy := controller.Proxy{Name: name, Type: kind, UDP: name != "DIRECT" && name != "REJECT"}
 		if delay := map[string]int{"HK 01": 42, "HK 02": 36, "JP 01": 81}[name]; delay != 0 {
-			proxy.History = []controller.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: delay}}
+			proxy.DelayByURL = map[string]controller.ProxyURLHistory{controller.DefaultProxyDelayURL: {History: []controller.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: delay}}}}
 		}
 		proxies[name] = proxy
 	}
@@ -126,9 +126,21 @@ func (b *proxiesPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, error) 
 			proxy.All = append([]string{}, proxy.All...)
 		}
 		proxy.History = append([]controller.ProxyHistory(nil), proxy.History...)
+		proxy.DelayByURL = cloneFixtureDelayByURL(proxy.DelayByURL)
 		result.Proxies[name] = proxy
 	}
 	return result, ctx.Err()
+}
+
+func cloneFixtureDelayByURL(entries map[string]controller.ProxyURLHistory) map[string]controller.ProxyURLHistory {
+	if entries == nil {
+		return nil
+	}
+	copy := make(map[string]controller.ProxyURLHistory, len(entries))
+	for url, history := range entries {
+		copy[url] = controller.ProxyURLHistory{History: append([]controller.ProxyHistory(nil), history.History...)}
+	}
+	return copy
 }
 
 func (b *proxiesPTYBackend) Select(ctx context.Context, group, node string) error {

@@ -1145,7 +1145,7 @@ func TestProxiesReferencedGroupHistoryDoesNotSurviveRouteChanges(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	observed := time.Now().Add(-time.Minute)
 	auto := m.snapshot.Proxies["AUTO"]
-	auto.History = []controller.ProxyHistory{{Time: observed, Delay: 40}}
+	auto.DelayByURL = map[string]controller.ProxyURLHistory{controller.DefaultProxyDelayURL: {History: []controller.ProxyHistory{{Time: observed, Delay: 40}}}}
 	m.snapshot.Proxies["AUTO"] = auto
 	setProxyTestMeasurement(t, &m, "PROXY", "AUTO", controller.ProxyDelay{State: "success", Delay: 40, Time: observed, URL: controller.DefaultProxyDelayURL})
 	if result := m.proxyFrame().Delay("PROXY", "AUTO").Result; result.State != "success" || result.Delay != 40 {
@@ -1316,7 +1316,7 @@ func TestProxiesUntestableRoutesAndHistoricalFailuresStayHonest(t *testing.T) {
 		t.Fatal("a selector's nonmember current route was testable")
 	}
 	p := m.snapshot.Proxies["HK 01"]
-	p.History = []controller.ProxyHistory{{Time: time.Now(), Delay: 0}}
+	p.DelayByURL = map[string]controller.ProxyURLHistory{controller.DefaultProxyDelayURL: {History: []controller.ProxyHistory{{Time: time.Now(), Delay: 0}}}}
 	m.snapshot.Proxies["HK 01"] = p
 	if state := m.proxyFrame().Delay("PROXY", "HK 01").Result.State; state != "failed" {
 		t.Fatalf("history without failure cause was classified as %s", state)

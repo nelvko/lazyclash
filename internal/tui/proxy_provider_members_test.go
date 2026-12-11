@@ -25,7 +25,7 @@ func TestProxyProviderMemberCardShowsMetadataAndTestsItsNode(t *testing.T) {
 			m.snapshot.ProxyMembers = controller.ProxyMembers{group: {
 				node: {Provider: "remote", Proxy: controller.Proxy{
 					Name: node, Type: "WireGuard", UDP: true,
-					History: []controller.ProxyHistory{{Time: time.Now(), Delay: 42}},
+					DelayByURL: map[string]controller.ProxyURLHistory{controller.DefaultProxyDelayURL: {History: []controller.ProxyHistory{{Time: time.Now(), Delay: 42}}}},
 				}},
 			}}
 			prepareProxyTestDirectory(&m)

@@ -98,6 +98,7 @@ func (m *Frame) Sync() tea.Cmd {
 		m.Model.Sorts = make(map[string]string)
 		m.Model.Order = make(map[string][]string)
 	}
+	m.syncDelayEndpoint()
 	if m.Page != "proxies" || m.Direct() || m.Quitting || !m.Ready() {
 		m.StopTests()
 	}

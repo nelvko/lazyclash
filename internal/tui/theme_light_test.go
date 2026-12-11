@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
@@ -65,7 +66,7 @@ func TestLightThemeProxyCardsKeepMetadataAndDelayColors(t *testing.T) {
 	m, _ := proxiesModel(t, 160, 40)
 	m.theme = preferences.ThemeLight
 	m.snapshot.Groups[0].Now = "HK 01"
-	m.snapshot.Proxies["HK 02"].History[0].Delay = 250
+	m.snapshot.Proxies["HK 02"].DelayByURL[controller.DefaultProxyDelayURL].History[0].Delay = 250
 	m.hover = "node.0.2"
 	m.layout()
 	screen := themeViewCells(m)

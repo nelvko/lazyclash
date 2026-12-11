@@ -100,11 +100,13 @@ func (b *proxyProvidersPTYBackend) Snapshot(ctx context.Context) (app.Snapshot, 
 	for name, proxy := range b.snapshot.Proxies {
 		proxy.All = slices.Clone(proxy.All)
 		proxy.History = slices.Clone(proxy.History)
+		proxy.DelayByURL = cloneFixtureDelayByURL(proxy.DelayByURL)
 		result.Proxies[name] = proxy
 	}
 	if members := b.snapshot.ProxyMembers["PROXY"]; members != nil {
 		member := members["Updated node"]
 		member.Proxy.History = slices.Clone(member.Proxy.History)
+		member.Proxy.DelayByURL = cloneFixtureDelayByURL(member.Proxy.DelayByURL)
 		result.ProxyMembers = controller.ProxyMembers{"PROXY": {"Updated node": member}}
 	}
 	if err := b.writeProviderReport(); err != nil {
@@ -180,7 +182,7 @@ func (b *proxyProvidersPTYBackend) UpdateProxyProvider(ctx context.Context, name
 					Provider: name,
 					Proxy: controller.Proxy{
 						Name: "Updated node", Type: "Shadowsocks", UDP: true,
-						History: []controller.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: 67}},
+						DelayByURL: map[string]controller.ProxyURLHistory{controller.DefaultProxyDelayURL: {History: []controller.ProxyHistory{{Time: time.Now().Add(-time.Minute), Delay: 67}}}},
 					},
 				}},
 			}
