@@ -169,8 +169,8 @@ class Instance:
         self.name = name
         self.home = Path(home) if home else Path("/var/lib/lazyclash") / name
         prefix = ["sudo", "-n"] if root else []
-        self.fixture = prefix + [str(work / "lazyclash-fixture"), "--home", str(self.home), "--service-name", name]
         product_env = prefix if root else ["env", f"XDG_DATA_HOME={self.home.parent}"]
+        self.fixture = product_env + [str(work / "lazyclash-fixture"), "--home", str(self.home), "--service-name", name, "--product-paths"]
         self.command = product_env + [str(work / binary), "--lang", "en"]
         self.owned = False
         self.account = "lc-" + hashlib.sha256(name.encode()).hexdigest()[:12] if root else None
@@ -354,6 +354,12 @@ def main():
     work = args.work
     assert os.geteuid() != 0 and work.is_absolute() and re.fullmatch(r"lazyclash-scopes\.[A-Za-z0-9]+", work.name)
     run(["sudo", "-n", "true"])
+    from e2e_instance import disposable_product_settings
+    with disposable_product_settings():
+        run_scopes(args, work)
+
+
+def run_scopes(args, work):
     token = uuid.uuid4().hex[:12]
     user = Instance(work, "lazyclash-mihomo", home=work / "user-data/lazyclash")
     assert re.fullmatch(r"lazyclash-scopes-[0-9a-f]{12}", args.other_name)

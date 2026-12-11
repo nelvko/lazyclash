@@ -111,7 +111,7 @@ class Instance:
 
     def command(self, *args, fixture=False, tty=False):
         if fixture:
-            argv = [self.fixture, "--home", self.home, "--service-name", self.name, *args]
+            argv = [self.fixture, "--home", self.home, "--service-name", self.name, "--product-paths", *args]
         else:
             argv = [self.product, "--lang", "en", *args]
         return self.ssh.command(argv, tty) if self.ssh else list(map(str, argv))

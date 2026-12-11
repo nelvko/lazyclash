@@ -120,10 +120,11 @@ class ColorScreen(SMOKE.Screen):
 
 
 def spawn(binary, size, home, profile):
-    DEMO.prepare_home(home / "lazyclash")
+    config = home / "config"
+    DEMO.prepare_settings(config / "lazyclash")
     columns, rows = size
     command = [sys.executable, "-c", WRAPPER, str(columns), str(rows), profile,
-               "/usr/bin/env", f"XDG_DATA_HOME={home}", str(binary)]
+               "/usr/bin/env", f"XDG_DATA_HOME={home}", f"XDG_CONFIG_HOME={config}", str(binary)]
     terminal = SMOKE.Terminal(command)
     # The wrapper sets the actual window before exec, so startup is never
     # accidentally observed at Terminal's usual 120x40 default.

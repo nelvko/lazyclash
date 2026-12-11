@@ -23,7 +23,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from e2e_instance import UserInstance
+from e2e_instance import UserInstance, disposable_product_settings
 
 import pty_driver as VT
 
@@ -234,10 +234,9 @@ def run_suite(args, parser):
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     result = {}
-    with tempfile.TemporaryDirectory(prefix='lazyclash-shell-tui-') as root:
+    with tempfile.TemporaryDirectory(prefix='lazyclash-shell-tui-') as root, disposable_product_settings() as actual_config:
         root = Path(root)
         env = HOOKS.env_for(root, binary)
-        actual_config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home()/'.config')))
         integration_dir = actual_config/'lazyclash/shell'
         assert not integration_dir.exists(), 'use a VM without an existing Shell Integration installation'
         # systemd reads the actual user unit search path. Shell startup files
@@ -247,10 +246,9 @@ def run_suite(args, parser):
                    XDG_DATA_HOME=str(root/'data'))
         name = 'lazyclash-mihomo'
         home = root/'data'/'lazyclash'
-        instance = UserInstance(binary, home, name)
+        instance = UserInstance(binary, home, name, product_paths=True)
         argv = [str(binary), '--lang', 'en']
         unit = Path(env['XDG_CONFIG_HOME'])/'systemd/user'/(name+'.service')
-        actual_config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home()/'.config')))
         link = actual_config/'systemd/user'/(name+'.service')
         assert not unit.exists() and not unit.is_symlink(), 'use a VM without an existing lazyclash unit'
         shell = None

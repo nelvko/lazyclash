@@ -10,6 +10,29 @@ import subprocess
 import sys
 
 
+@contextmanager
+def disposable_product_settings():
+    """Real user systemd requires its actual unit directory. Reserve only a fresh
+    sibling application directory, never using or removing an existing one."""
+    base = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+    if not base.is_absolute():
+        base = Path.home() / ".config"
+    directory = base / "lazyclash"
+    try:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+    except FileExistsError:
+        raise RuntimeError(f"Use a disposable VM account without existing {directory}") from None
+    original = directory.lstat()
+    try:
+        yield base
+    finally:
+        if not os.path.samestat(original, directory.lstat()):
+            raise RuntimeError(f"Fixture settings directory changed: {directory}")
+        for name in ("settings.json", "settings.lock"):
+            (directory / name).unlink(missing_ok=True)
+        directory.rmdir()  # Never remove unexpected files.
+
+
 class UnixHTTPConnection(HTTPConnection):
     """Make HTTP requests to a dedicated instance through its Unix listener."""
 
@@ -54,7 +77,8 @@ def inbound_keepalive_timer(client):
 
 
 class UserInstance:
-    def __init__(self, binary, home, name):
+    def __init__(self, binary, home, name, *, product_paths=False):
+        self.product_paths = product_paths
         self.binary = Path(binary).resolve()
         self.home = Path(home)
         self.name = name
@@ -105,7 +129,7 @@ class UserInstance:
         binary = self.binary.with_name("lazyclash-fixture")
         if not binary.is_file():
             raise FileNotFoundError(f"Build the E2E fixture beside the tested product with go build -o {binary} ./scripts/fixture")
-        return [str(binary), "--home", str(self.home), "--service-name", self.name, *arguments]
+        return [str(binary), "--home", str(self.home), "--service-name", self.name, *(["--product-paths"] if self.product_paths else []), *arguments]
 
     def command(self, *arguments):
         if arguments and arguments[0] in {"autostart", "connections", "logs", "mode", "nodes",

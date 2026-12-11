@@ -24,6 +24,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/store"
 	"github.com/nelvko/lazyclash/internal/testfixture"
 )
 
@@ -40,6 +41,7 @@ func main() {
 	}
 	home := flag.String("home", "", "Dedicated test data directory")
 	name := flag.String("service-name", "", "Dedicated test service")
+	productPaths := flag.Bool("product-paths", false, "Use product settings only when its data directory matches the explicit test home")
 	flag.Parse()
 	if !filepath.IsAbs(*home) || !strings.HasPrefix(*name, "lazyclash-") || flag.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "fixture requires an explicit test home, service name and operation")
@@ -51,6 +53,14 @@ func main() {
 			fmt.Fprintln(os.Stderr, "expected the system scope harness's dedicated instance")
 			os.Exit(2)
 		}
+	}
+	if *productPaths {
+		productHome, err := store.HomeForService("", *name)
+		if err != nil || productHome != *home {
+			fmt.Fprintln(os.Stderr, "product data directory does not match the explicit fixture home")
+			os.Exit(2)
+		}
+		*home = ""
 	}
 	if flag.Arg(0) == "cli" {
 		os.Exit(cli.Run(*home, *name, flag.Args()[1:]))
