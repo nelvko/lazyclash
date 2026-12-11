@@ -56,7 +56,7 @@ func TestProxiesDelayInteractionStylePreservesStateAndGeometry(t *testing.T) {
 					m, _ := proxiesModel(t, 160, 40)
 					m.locale = i18n.New(language)
 					proxy := m.snapshot.Proxies["HK 01"]
-					proxy.History = nil
+					proxy.DelayByURL = nil
 					m.snapshot.Proxies["HK 01"] = proxy
 					if selected {
 						m.snapshot.Groups[0].Now = "HK 01"

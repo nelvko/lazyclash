@@ -96,6 +96,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.quitting && !m.keyHints.pending {
 			return m, tea.Quit
 		}
+	case clientSettingSaved:
+		if !m.finishJob(v.id) {
+			return m, nil
+		}
+		m.acceptClientSetting(v)
+		if m.quitting && !m.keyHints.pending {
+			return m, tea.Quit
+		}
+	case clientUpdateResult:
+		m.acceptClientUpdate(v)
 	case themeSavedMsg:
 		if !m.finishJob(v.id) {
 			return m, nil
@@ -289,6 +299,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, expiry)
 	}
 	if m.page != previousPage {
+		m.cancelClientUpdate()
 		m.stopLogoIntro()
 		m.tooltip.dismiss()
 	}

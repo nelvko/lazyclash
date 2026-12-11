@@ -56,6 +56,7 @@ func TestProxyMetadataAndEmptyGroups(t *testing.T) {
 }
 
 func TestProxyDelayRequestAndResultStates(t *testing.T) {
+	const targetURL = "https://probe.example.test/check?a=1&b=2"
 	node, provider := "HK /?中文", "集合 /#% 1"
 	routes := []struct {
 		name, path string
@@ -64,13 +65,13 @@ func TestProxyDelayRequestAndResultStates(t *testing.T) {
 		{
 			name: "top-level", path: "/proxies/" + url.PathEscape(node) + "/delay",
 			test: func(client Client, ctx context.Context) (ProxyDelay, error) {
-				return client.TestProxyDelay(ctx, node)
+				return client.TestProxyDelay(ctx, node, targetURL)
 			},
 		},
 		{
 			name: "provider", path: "/providers/proxies/" + url.PathEscape(provider) + "/" + url.PathEscape(node) + "/healthcheck",
 			test: func(client Client, ctx context.Context) (ProxyDelay, error) {
-				return client.TestProviderProxyDelay(ctx, provider, node)
+				return client.TestProviderProxyDelay(ctx, provider, node, targetURL)
 			},
 		},
 	}
@@ -95,7 +96,7 @@ func TestProxyDelayRequestAndResultStates(t *testing.T) {
 					if r.Method != http.MethodGet || r.URL.EscapedPath() != route.path {
 						t.Errorf("bad method/path: %s %s", r.Method, r.URL)
 					}
-					if r.Header.Get("Authorization") != "Bearer delay-secret" || r.URL.Query().Get("url") != DefaultProxyDelayURL || r.URL.Query().Get("timeout") != "5000" || len(r.URL.Query()) != 2 {
+					if r.Header.Get("Authorization") != "Bearer delay-secret" || r.URL.Query().Get("url") != targetURL || r.URL.Query().Get("timeout") != "5000" || len(r.URL.Query()) != 2 {
 						t.Errorf("bad test request: %s", r.URL)
 					}
 					w.WriteHeader(tt.status)
@@ -103,7 +104,7 @@ func TestProxyDelayRequestAndResultStates(t *testing.T) {
 				}))
 				defer server.Close()
 				result, err := route.test(Client{BaseURL: server.URL, Secret: "delay-secret"}, t.Context())
-				if (err != nil) != tt.wantError || result.State != tt.state || result.Delay != tt.delay || result.URL != DefaultProxyDelayURL || result.Time.IsZero() {
+				if (err != nil) != tt.wantError || result.State != tt.state || result.Delay != tt.delay || result.URL != targetURL || result.Time.IsZero() {
 					t.Fatalf("result=%+v err=%v", result, err)
 				}
 				if got := ProxyDelayControllerUnavailable(err); got != tt.controllerUnusable {
@@ -183,7 +184,10 @@ func TestProxyDelayTransportTimeoutIsNotControllerUnavailable(t *testing.T) {
 		code        string
 		unavailable bool
 	}{
-		{"delay", func() error { _, err := client.TestProxyDelay(t.Context(), "private-node"); return err }, "diagnostic.api.requestTimeout", false},
+		{"delay", func() error {
+			_, err := client.TestProxyDelay(t.Context(), "private-node", DefaultProxyDelayURL)
+			return err
+		}, "diagnostic.api.requestTimeout", false},
 		{"metadata", func() error { _, err := client.ProxyDelayObject(t.Context(), "source", "private-node"); return err }, "diagnostic.api.requestTimeout", false},
 		{"ordinary controller call", func() error { return client.Ping(t.Context()) }, "diagnostic.api.unreachable", true},
 	} {
@@ -202,8 +206,24 @@ func TestProxyDelayCancellationDoesNotBecomeTimeout(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	result, err := (Client{BaseURL: server.URL}).TestProxyDelay(ctx, "HK")
+	result, err := (Client{BaseURL: server.URL}).TestProxyDelay(ctx, "HK", DefaultProxyDelayURL)
 	if !errors.Is(err, context.DeadlineExceeded) || result.State != "" || ProxyDelayControllerUnavailable(err) {
 		t.Fatalf("caller deadline became test result: %+v %v", result, err)
+	}
+}
+
+func TestProxyDelayHistoryIsScopedToURLAndNotExported(t *testing.T) {
+	raw := `{"type":"Socks5","history":[{"time":"2026-01-01T00:00:00Z","delay":88}],"extra":{"https://probe.test/a?key=private":{"history":[{"time":"2026-01-01T00:00:00Z","delay":50}]},"https://probe.test/b":{"history":[{"time":"2026-01-01T00:00:00Z","delay":10}]}}}`
+	var proxy Proxy
+	if err := json.Unmarshal([]byte(raw), &proxy); err != nil {
+		t.Fatal(err)
+	}
+	if history := proxy.DelayByURL["https://probe.test/b"].History; len(history) != 1 ||
+		history[0].Delay != 10 || len(proxy.History) != 1 || proxy.History[0].Delay != 88 {
+		t.Fatalf("per-URL histories lost identity: %+v", proxy)
+	}
+	export, err := json.Marshal(proxy)
+	if err != nil || strings.Contains(string(export), "private") || strings.Contains(string(export), "probe.test") {
+		t.Fatalf("download targets leaked into exported metadata: %s %v", export, err)
 	}
 }

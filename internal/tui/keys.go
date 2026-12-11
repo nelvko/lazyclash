@@ -298,6 +298,8 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 
 func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 	switch m.form {
+	case clientUpdateForm:
+		return m.clientUpdateKey(k.String())
 	case "runtime-config":
 		return m.runtimeConfigKey(k)
 	case customizationForm:
@@ -312,7 +314,7 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.profileDeleteKey(k)
 	case "tun-confirm":
 		return m.tunConfirmationKey(k)
-	case "editor-preference", "source":
+	case "editor-preference", "source", clientPreferenceForm:
 		return m.singleInputKey(k)
 	}
 	_, cmd := m.profileCreateKey(k)

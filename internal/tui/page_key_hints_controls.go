@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	overview "github.com/nelvko/lazyclash/internal/tui/pages/overview"
 	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
@@ -132,7 +133,7 @@ func (m *Model) overviewContextHelp() string {
 
 func (m *Model) settingsContextHelp() string {
 	var label string
-	if strings.HasPrefix(m.focus, "settings.tab.") {
+	if settingspage.IsTabID(m.focus) {
 		return m.tr("settings.tabHelp")
 	}
 	if m.page == "settings" {
@@ -154,7 +155,8 @@ func (m *Model) settingsContextHelp() string {
 	switch m.focus {
 	case "settings.copyProxyAddress":
 		return m.controlActionHelp(m.tr(settingspage.CopyAddressHint(m.snapshot.RuntimeSettings.ProxyUserCount)))
-	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.geoUpdateInterval":
+	case "settings.allowLAN", "settings.accessRules", "settings.externalControl", "settings.proxyAuth", "settings.keepAliveIdle", "settings.keepAliveInterval", "settings.geoUpdateInterval",
+		string(preferences.SubscriptionUserAgent), string(preferences.SubscriptionTimeout), string(preferences.ManualDelayEndpoint):
 		return m.controlActionHelp(m.tr("settings.editValue", m.tr(m.focus)))
 	case "settings.language":
 		label = "settings.chooseLanguage"

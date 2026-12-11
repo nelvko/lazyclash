@@ -260,6 +260,17 @@ func (f *fakeBackend) SaveKeyHintsPreference(_ context.Context, hidden bool) err
 	f.prefs.HideKeyHints = hidden
 	return nil
 }
+func (f *fakeBackend) SaveClientSetting(ctx context.Context, key preferences.ClientSetting, input string) (preferences.ClientSettings, error) {
+	if err := ctx.Err(); err != nil {
+		return preferences.ClientSettings{}, err
+	}
+	next, err := f.snapshot.ClientSettings.With(key, input)
+	if err == nil {
+		f.snapshot.ClientSettings = next
+	}
+	return next, err
+}
+
 func (f *fakeBackend) SaveEditorPreference(_ context.Context, value string) error {
 	f.prefs.Editor = value
 	return nil

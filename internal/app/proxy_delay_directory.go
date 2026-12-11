@@ -99,6 +99,7 @@ type ProxyDelayDirectory struct {
 func NewProxyDelayDirectory(snapshot Snapshot) *ProxyDelayDirectory {
 	d := &ProxyDelayDirectory{}
 	source, revisions := snapshot.ProxyDelaySource, snapshot.proxyDelayRevisions
+	delayURL := snapshot.ClientSettings.DelayURL()
 	if snapshot.ProxyMembersDiagnostic != nil || snapshot.proxyDelayPartial || revisions[proxyDelayCore].changes > 0 ||
 		source.Installation != "" && (source.Generation != snapshot.Generation || source.PID != snapshot.Service.PID || source.Started != snapshot.Service.StartTimestampMonotonic) {
 		return d
@@ -127,7 +128,7 @@ func NewProxyDelayDirectory(snapshot Snapshot) *ProxyDelayDirectory {
 			}
 			encoded, _ := json.Marshal(path)
 			key := ProxyDelayKey{Source: source, Name: name, Provider: path[0].Provider, Route: string(encoded),
-				URL: controller.DefaultProxyDelayURL, Timeout: controller.ProxyDelayTimeout}
+				URL: delayURL, Timeout: controller.ProxyDelayTimeout}
 			target := ProxyDelayTarget{Group: group.Name, Name: name, key: key, path: path}
 			rows[name], d.keys[key] = target, true
 			d.groups[group.Name] = append(d.groups[group.Name], target)

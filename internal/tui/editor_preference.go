@@ -49,14 +49,14 @@ func (m *Model) closeEditorPreference() {
 	m.input.Blur()
 }
 
-func (m *Model) renderEditorPreference(base string) (string, []layout.Region) {
+func (m *Model) renderValuePreference(base, titleKey, hintKey string) (string, []layout.Region) {
 	available := m.modalHeight()
 	if m.width < 24 || available < 6 {
 		return m.renderModalNotice(m.resizeDialogMessage())
 	}
 	width := min(56, max(24, m.width-2*components.DialogPadding))
 	inner := width - 2*components.DialogPadding
-	message, color := m.tr("settings.editorHint"), theme.Muted
+	message, color := m.tr(hintKey), theme.Muted
 	if m.failure != "" {
 		message, color = m.failure, theme.Error
 	}
@@ -69,7 +69,7 @@ func (m *Model) renderEditorPreference(base string) (string, []layout.Region) {
 	}
 	body := m.formInputField(inner, compact, m.hover)
 	room := available - bodyY - len(body.Lines) - len(footer.Lines) - 1
-	for i, line := range notes[:min(len(notes), room)] {
+	for i, line := range notes[:min(len(notes), max(0, room))] {
 		if i == room-1 && len(notes) > room {
 			line = layout.Crop(line+"…", inner)
 		}
@@ -79,7 +79,7 @@ func (m *Model) renderEditorPreference(base string) (string, []layout.Region) {
 		body.Blank()
 	}
 	surface := m.newModalSurface(width, bodyY+len(body.Lines)+len(footer.Lines)+1)
-	title := lipgloss.NewStyle().Bold(true).Render(m.tr("settings.editorCommand"))
+	title := lipgloss.NewStyle().Bold(true).Render(m.tr(titleKey))
 	surface.Put(components.DialogPadding, 1, theme.Render(title, theme.PageTitleForeground, modalBackground, false))
 	if !compact {
 		surface.Divider(2)

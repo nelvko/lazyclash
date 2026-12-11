@@ -28,7 +28,7 @@ func (m *Model) focusFormInput(id string) tea.Cmd {
 }
 
 func (m *Model) formSubmitLabel() string {
-	if m.form == "editor-preference" {
+	if m.form == "editor-preference" || m.form == clientPreferenceForm {
 		return m.tr("profile_settings.save")
 	}
 	return m.tr("profiles.add")
@@ -130,13 +130,18 @@ func (m *Model) singleInputAction(id string) tea.Cmd {
 		_, cmd := m.clearInputField(id)
 		return cmd
 	case formCancelID:
-		if m.form == "editor-preference" {
+		if m.form == clientPreferenceForm {
+			m.closeClientSetting()
+		} else if m.form == "editor-preference" {
 			m.closeEditorPreference()
 		} else {
 			m.closeProfileForm()
 			m.message, m.failure = "", ""
 		}
 	case formSubmitID:
+		if m.form == clientPreferenceForm {
+			return m.saveClientSetting()
+		}
 		if m.form == "editor-preference" {
 			return m.saveEditorPreference()
 		}

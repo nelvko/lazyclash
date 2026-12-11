@@ -33,7 +33,11 @@ const (
 )
 
 type settingsRow struct {
+	tabItems           []string
+	selectedTab        string
+	loose              bool
 	label, value, note string
+	inlineNote         string
 	color              string
 	actions            []action
 	control            settingsControl
@@ -156,26 +160,35 @@ func (o Options) Content(width int) (string, []layout.Region) {
 	return strings.Join(lines, "\n"), targets
 }
 
-func Interface(o Options, width int) Card {
+const ClientUpdateID = "settings.clientUpdate"
+
+func generalSettingsRows(o Options, width int) []settingsRow {
 	tr := o.Locale.T
 	hints := o.switchRow("key-hints.toggle", tr("dashboard.interface.keyHints"))
 	hints.tip = layout.Tooltip{Owner: "key-hints.toggle", Text: tr("settings.keyHints.tooltip")}
-	return settingsSection(o, width, tr("settings.interface"), "", []settingsRow{
+	check := tr(ClientUpdateID)
+	if o.ClientUpdatePending {
+		check = tr("client_update.checking")
+	} else if ansi.StringWidth(check)+2*components.DialogPadding+4 > width {
+		check = tr("settings.clientUpdateShort")
+	}
+	return []settingsRow{
 		settingsSelectRow(o, "settings.language", tr("dashboard.language.title")),
 		settingsSelectRow(o, "settings.startPage", tr("settings.startPage")),
 		hints,
 		settingsThemeRow(o),
 		{label: tr("settings.editor"), value: layout.Clean(o.EditorCommand), control: settingsLink, rightAlign: true,
 			actions: []action{{id: "editor.configure", label: settingsDetailChevron, enabled: !o.Busy}}},
-		{label: tr("settings.clientVersion"), value: buildinfo.Version, control: settingsReadOnly, rightAlign: true},
-	})
+		{label: tr("settings.clientVersion"), value: buildinfo.Version, control: settingsTrailing, rightAlign: true,
+			actions: []action{{id: ClientUpdateID, label: check, enabled: !o.Busy}}},
+	}
 }
 
 func settingsThemeRow(o Options) settingsRow {
 	row := settingsSelectRow(o, "settings.theme", o.Locale.T("settings.theme"))
 	if o.Theme == preferences.ThemeAuto {
 		effective := components.Select{Items: ThemeItems(o.Locale), Value: o.EffectiveTheme}
-		row.note = o.Locale.T("settings.themeAuto", effective.Label())
+		row.inlineNote = o.Locale.T("settings.themeAuto", effective.Label())
 	}
 	return row
 }
@@ -217,20 +230,21 @@ func settingsSection(o Options, width int, title, description string, rows []set
 		labelColumn = max(labelColumn, ansi.StringWidth(row.label))
 	}
 	tabbed := len(rows) > 0 && rows[0].control == settingsTabStrip
-	spacious := tabbed && width >= 48 && o.Height >= 36
+	loose := tabbed && rows[0].loose
+	spacious := tabbed && !loose && width >= 48 && o.Height >= 36
 	rowIndent := 0
 	if spacious {
 		rowIndent = 2
 	}
 	for i, row := range rows {
-		if !tabbed || spacious || row.control == settingsGroup || row.control == settingsTabStrip {
+		if !tabbed || loose || spacious || row.control == settingsGroup || row.control == settingsTabStrip {
 			b.Lines = append(b.Lines, blank)
 		}
 		if spacious && row.control == settingsGroup && i > 0 && rows[i-1].control != settingsTabStrip {
 			b.Lines = append(b.Lines, blank)
 		}
 		if row.control == settingsTabStrip {
-			b.Append(settingsTabs(o, width, inset))
+			b.Append(settingsTabs(o, width, inset, row.tabItems, row.selectedTab))
 			continue
 		}
 		if row.control == settingsGroup {
@@ -400,9 +414,19 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 			}
 		}
 		x := 0
+		inlineNoteShown := false
 		if len(b.Lines) == 1 {
 			used := ansi.StringWidth(b.Lines[0])
 			available := inner - used - total
+			if row.inlineNote != "" {
+				note := " · " + row.inlineNote
+				width := ansi.StringWidth(note)
+				if width+2 <= available {
+					b.Lines[0] += style(note, color)
+					used, available = used+width, available-width
+					inlineNoteShown = true
+				}
+			}
 			gap := labelColumn + 2 - used
 			switch {
 			case row.control != settingsInline:
@@ -432,8 +456,12 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 			}
 			if action.enabled {
 				hit := layout.Region{ID: action.id, X: x, Y: len(b.Lines) - 1, W: w, H: 1, SelectRight: row.control == settingsSelect && x > 0}
-				if action.id == "settings.copyProxyAddress" && o.Tooltips {
-					hit.Tooltip = layout.Tooltip{Owner: action.id, Text: o.Locale.T(CopyAddressHint(o.Snapshot.RuntimeSettings.ProxyUserCount))}
+				if o.Tooltips {
+					if row.inlineNote != "" && !inlineNoteShown {
+						hit.Tooltip = layout.Tooltip{Owner: action.id, Text: row.inlineNote, OnFocus: true}
+					} else if action.id == "settings.copyProxyAddress" {
+						hit.Tooltip = layout.Tooltip{Owner: action.id, Text: o.Locale.T(CopyAddressHint(o.Snapshot.RuntimeSettings.ProxyUserCount))}
+					}
 				}
 				b.Targets = append(b.Targets, hit)
 			}

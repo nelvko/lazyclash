@@ -223,6 +223,8 @@ func (m *Model) renderLayout() {
 		}
 	} else if m.form == "website-editor" {
 		m.screen, m.targets = m.renderWebsiteEditor(base)
+	} else if m.form == clientUpdateForm {
+		m.screen, m.targets = m.renderClientUpdate(base)
 	} else if m.form == "tun-confirm" {
 		m.screen, m.targets = m.renderTUNConfirmation(base)
 	} else if m.form != "" {

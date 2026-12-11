@@ -72,7 +72,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 				if target.ID == m.settings.Number.ID {
 					return nil
 				}
-				if strings.HasPrefix(target.ID, "settings.tab.") {
+				if settingspage.IsTabID(target.ID) {
 					tab = target.ID
 				}
 			}
@@ -104,6 +104,9 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	}
 	if m.ports.open {
 		return m.portsMouse(event)
+	}
+	if m.form == clientUpdateForm {
+		return m.clientUpdateMouse(event)
 	}
 	if m.page == "connections" && (m.connections.detail != nil || m.connections.confirming) {
 		return m.connectionDialogMouse(event)
@@ -234,7 +237,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					m.focus = r.ID
 					return m.inlineInstallActivate(r.ID)
 				}
-				if !m.busy || r.ID == "key-hints.toggle" || r.ID == "profiles.install" || r.ID == profilepage.CancelImportID || strings.HasPrefix(r.ID, "settings.tab.") {
+				if !m.busy || r.ID == "key-hints.toggle" || r.ID == "profiles.install" || r.ID == profilepage.CancelImportID || settingspage.IsTabID(r.ID) {
 					if r.ID == "logo" {
 						return m.startLogoPulse()
 					}

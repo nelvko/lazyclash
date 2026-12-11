@@ -375,7 +375,11 @@ func (m *Model) renderProfileForm(base string) (string, []layout.Region) {
 		return m.renderRuntimeConfig(base)
 	}
 	if m.form == "editor-preference" {
-		return m.renderEditorPreference(base)
+		return m.renderValuePreference(base, "settings.editorCommand", "settings.editorHint")
+	}
+	if m.form == clientPreferenceForm {
+		key := string(m.clientSetting)
+		return m.renderValuePreference(base, key, key+".hint")
 	}
 	if m.form == "profile-document" {
 		return m.renderProfileEditor(base)

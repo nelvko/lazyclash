@@ -18,15 +18,16 @@ import (
 // Proxy contains display metadata and observed references returned by the core.
 // Connection endpoints and credentials are deliberately absent.
 type Proxy struct {
-	Name          string         `json:"name"`
-	Type          string         `json:"type"`
-	Now           string         `json:"now"`
-	All           []string       `json:"all"`
-	UDP           bool           `json:"udp"`
-	History       []ProxyHistory `json:"history"`
-	ID            string         `json:"-"`
-	DialerProxy   string         `json:"-"`
-	emptyFallback string         `json:"-"`
+	Name          string                     `json:"name"`
+	Type          string                     `json:"type"`
+	Now           string                     `json:"now"`
+	All           []string                   `json:"all"`
+	UDP           bool                       `json:"udp"`
+	History       []ProxyHistory             `json:"history"`
+	DelayByURL    map[string]ProxyURLHistory `json:"-"`
+	ID            string                     `json:"-"`
+	DialerProxy   string                     `json:"-"`
+	emptyFallback string                     `json:"-"`
 }
 
 func (p *Proxy) UnmarshalJSON(raw []byte) error {
@@ -36,16 +37,22 @@ func (p *Proxy) UnmarshalJSON(raw []byte) error {
 		ID            json.RawMessage `json:"id"`
 		DialerProxy   json.RawMessage `json:"dialer-proxy"`
 		EmptyFallback json.RawMessage `json:"emptyFallback"`
+		DelayByURL    json.RawMessage `json:"extra"`
 	}
 	if err := json.Unmarshal(raw, &observed); err != nil {
 		return err
 	}
 	*p = Proxy(observed.display)
+	_ = json.Unmarshal(observed.DelayByURL, &p.DelayByURL)
 	// Missing or unrecognized identity metadata leaves the display usable.
 	_ = json.Unmarshal(observed.ID, &p.ID)
 	_ = json.Unmarshal(observed.DialerProxy, &p.DialerProxy)
 	_ = json.Unmarshal(observed.EmptyFallback, &p.emptyFallback)
 	return nil
+}
+
+type ProxyURLHistory struct {
+	History []ProxyHistory `json:"history"`
 }
 
 type ProxyHistory struct {
@@ -117,18 +124,18 @@ type ProxyDelay struct {
 	URL   string
 }
 
-func (c Client) TestProxyDelay(ctx context.Context, node string) (ProxyDelay, error) {
+func (c Client) TestProxyDelay(ctx context.Context, node, targetURL string) (ProxyDelay, error) {
 	if node == "" {
-		return ProxyDelay{URL: DefaultProxyDelayURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+		return ProxyDelay{URL: targetURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
-	return c.testProxyDelay(ctx, proxyControllerPath("", node)+"/delay")
+	return c.testProxyDelay(ctx, proxyControllerPath("", node)+"/delay", targetURL)
 }
 
-func (c Client) TestProviderProxyDelay(ctx context.Context, provider, node string) (ProxyDelay, error) {
+func (c Client) TestProviderProxyDelay(ctx context.Context, provider, node, targetURL string) (ProxyDelay, error) {
 	if strings.TrimSpace(provider) == "" || node == "" {
-		return ProxyDelay{URL: DefaultProxyDelayURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
+		return ProxyDelay{URL: targetURL}, diagnostic.New("diagnostic.api.nodeUnavailable", "the group or node is no longer available")
 	}
-	return c.testProxyDelay(ctx, proxyControllerPath(provider, node)+"/healthcheck")
+	return c.testProxyDelay(ctx, proxyControllerPath(provider, node)+"/healthcheck", targetURL)
 }
 
 // ProxyDelayObject reads the live metadata of an adapter by name.
@@ -189,8 +196,8 @@ func ProxyDelayControllerUnavailable(err error) bool {
 	}
 }
 
-func (c Client) testProxyDelay(ctx context.Context, path string) (ProxyDelay, error) {
-	result := ProxyDelay{URL: DefaultProxyDelayURL}
+func (c Client) testProxyDelay(ctx context.Context, path, targetURL string) (ProxyDelay, error) {
+	result := ProxyDelay{URL: targetURL}
 	// A delay GET changes core history. Use a fresh connection so the
 	// transport cannot replay it after an error on a reused read connection.
 	c.readSession = nil
@@ -203,7 +210,7 @@ func (c Client) testProxyDelay(ctx context.Context, path string) (ProxyDelay, er
 	}
 	client.Timeout = ProxyDelayTimeout + 2*time.Second
 	c.HTTP = client
-	query := url.Values{"url": {DefaultProxyDelayURL}, "timeout": {strconv.FormatInt(ProxyDelayTimeout.Milliseconds(), 10)}}
+	query := url.Values{"url": {targetURL}, "timeout": {strconv.FormatInt(ProxyDelayTimeout.Milliseconds(), 10)}}
 	raw, err := c.request(ctx, http.MethodGet, path+"?"+query.Encode(), nil)
 	result.Time = time.Now()
 	if err != nil {

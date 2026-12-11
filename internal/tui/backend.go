@@ -24,6 +24,7 @@ type Backend interface {
 	SaveStartPagePreference(context.Context, string) error
 	SaveThemePreference(context.Context, string) error
 	SaveEditorPreference(context.Context, string) error
+	SaveClientSetting(context.Context, preferences.ClientSetting, string) (preferences.ClientSettings, error)
 	SaveKeyHintsPreference(context.Context, bool) error
 	SetAutostart(context.Context, bool) error
 	RemoveInstalledCore(context.Context, app.RuntimeSettings) error

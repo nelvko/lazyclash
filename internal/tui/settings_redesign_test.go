@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"strings"
 	"testing"
 
@@ -52,12 +53,36 @@ func TestGeneralSettingsShowClientVersionIndependentlyOfCore(t *testing.T) {
 	} {
 		for _, lang := range []string{i18n.English, i18n.Chinese} {
 			o.Locale = i18n.New(lang)
-			card := settingspage.Interface(o.settingsView(), 36)
-			// Ignore soft wraps when the release name is wider than the space beside its label.
-			body := strings.Join(strings.Fields(ansi.Strip(strings.Join(card.Lines, "\n"))), "")
-			label := strings.Join(strings.Fields(o.Locale.T("settings.clientVersion")), "")
-			if !strings.Contains(body, label+buildinfo.Version) {
-				t.Fatalf("%s: client build %q missing from General settings: %s", lang, buildinfo.Version, body)
+			for _, width := range []int{24, max(56, ansi.StringWidth(buildinfo.Version)+36)} {
+				card := settingspage.Interface(o.settingsView(), width)
+				button := settingspage.ClientUpdateID
+				row := len(card.Lines) - 2 // Last row before the card's bottom padding.
+				face := settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, button)
+				if !strings.Contains(face, o.Locale.T(button)) && !strings.Contains(face, o.Locale.T("settings.clientUpdateShort")) {
+					t.Fatalf("%s width=%d: check button missing or clipped: %q", lang, width, face)
+				}
+				var x int
+				for _, hit := range card.Targets {
+					if hit.ID == button {
+						x = hit.X
+						if hit.Y != row || hit.H != 1 || hit.X <= 2 {
+							t.Fatalf("%s: expected separate footer button, got %+v", lang, hit)
+						}
+					} else if hit.Y <= row && row < hit.Y+hit.H {
+						t.Fatalf("%s: unexpected client version action: %+v", lang, hit)
+					}
+				}
+				line := ansi.Strip(ansi.Cut(card.Lines[row], 0, x))
+				if width >= 56 {
+					if fields := strings.Fields(line); len(fields) != 2 || fields[0] != "lazyclash" || fields[1] != buildinfo.Version {
+						t.Fatalf("%s: expected a passive version beside the button, got %q", lang, line)
+					}
+				} else {
+					body := strings.Join(strings.Fields(ansi.Strip(strings.Join(card.Lines, "\n"))), "")
+					if !strings.Contains(body, "lazyclash"+buildinfo.Version) {
+						t.Fatalf("%s: client version did not reflow: %q", lang, body)
+					}
+				}
 			}
 		}
 	}
@@ -550,7 +575,7 @@ func TestSettingsProcessMenuUsesLocalizedLabelsAndNativeValues(t *testing.T) {
 func TestSettingsUninstalledActionsAndHeaderOwnership(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 160, Height: 45}
 	body, hits := o.settingsView().Content(120)
-	actions := []string{"install", "network", "settings.language", "settings.startPage", "key-hints.toggle", "settings.theme", "editor.configure"}
+	actions := []string{"install", "network", "settings.language", "settings.startPage", "key-hints.toggle", "settings.theme", "editor.configure", settingspage.ClientUpdateID, settingspage.AppGeneral.ID(), settingspage.AppSubscriptions.ID(), settingspage.AppSpeedTest.ID()}
 	for _, id := range actions {
 		if !hasAction(hits, id) {
 			t.Fatalf("uninstalled settings lost %s", id)
@@ -633,26 +658,81 @@ func TestSettingsThemeMenuTracksTriggerAndKeepsChoicePending(t *testing.T) {
 	}
 }
 
-func TestSettingsThemeExplainsAutoChoice(t *testing.T) {
-	for _, tc := range []struct{ language, light, dark, auto, autoDark, autoLight string }{
-		{i18n.English, "Light", "Dark", "Auto", "Currently using Dark.", "Currently using Light."},
-		{i18n.Chinese, "浅色", "深色", "自动", "当前使用深色。", "当前使用浅色。"},
+func TestSettingsThemeExplainsAutoChoiceWithoutMovingControls(t *testing.T) {
+	for _, tc := range []struct{ language, theme, light, dark, auto, autoDark, autoLight string }{
+		{i18n.English, "Theme", "Light", "Dark", "Auto", "Current: Dark", "Current: Light"},
+		{i18n.Chinese, "主题", "浅色", "深色", "自动", "当前深色", "当前浅色"},
 	} {
-		for _, want := range []struct{ theme, effective, label, note string }{
-			{preferences.ThemeDark, preferences.ThemeDark, tc.dark, ""},
-			{preferences.ThemeLight, preferences.ThemeLight, tc.light, ""},
-			{preferences.ThemeAuto, preferences.ThemeDark, tc.auto, tc.autoDark},
-			{preferences.ThemeAuto, preferences.ThemeLight, tc.auto, tc.autoLight},
-		} {
-			o := dashboardOptions{Locale: i18n.New(tc.language), Theme: want.theme, EffectiveTheme: want.effective}
-			card := settingspage.Interface(o.settingsView(), 120)
-			face := settingsPaintedTarget(t, strings.Join(card.Lines, "\n"), card.Targets, "settings.theme")
-			body := ansi.Strip(strings.Join(card.Lines, "\n"))
-			autoNote := strings.Contains(body, tc.autoDark) || strings.Contains(body, tc.autoLight)
-			if !strings.Contains(face, want.label) || want.note == "" && autoNote || !strings.Contains(body, want.note) {
-				t.Errorf("%s/%s/%s: want %q and note %q in %q", tc.language, want.theme, want.effective, want.label, want.note, body)
+		for _, width := range []int{120, 24} {
+			var baseline map[string]layout.Region
+			for _, want := range []struct{ theme, effective, label, note string }{
+				{preferences.ThemeDark, preferences.ThemeDark, tc.dark, ""},
+				{preferences.ThemeLight, preferences.ThemeLight, tc.light, ""},
+				{preferences.ThemeAuto, preferences.ThemeDark, tc.auto, tc.autoDark},
+				{preferences.ThemeAuto, preferences.ThemeLight, tc.auto, tc.autoLight},
+			} {
+				o := dashboardOptions{Locale: i18n.New(tc.language), Theme: want.theme, EffectiveTheme: want.effective}.settingsView()
+				o.Tooltips = true
+				card := settingspage.Interface(o, width)
+				content := strings.Join(card.Lines, "\n")
+				face := settingsPaintedTarget(t, content, card.Targets, "settings.theme")
+				coords := make(map[string]layout.Region)
+				var trigger layout.Region
+				for _, hit := range card.Targets {
+					coords[hit.ID] = layout.Region{X: hit.X, Y: hit.Y, W: hit.W, H: hit.H}
+					if hit.ID == "settings.theme" {
+						trigger = hit
+					}
+				}
+				if baseline == nil {
+					baseline = coords
+				}
+				for _, id := range []string{"settings.theme", "key-hints.toggle", "editor.configure"} {
+					if coords[id].W == 0 || coords[id] != baseline[id] {
+						t.Fatalf("%s/%d/%s: %s moved from %+v to %+v", tc.language, width, want.theme, id, baseline[id], coords[id])
+					}
+				}
+				if !strings.Contains(face, want.label) || !strings.Contains(face, "▾") ||
+					strings.Contains(face, tc.autoDark) || strings.Contains(face, tc.autoLight) {
+					t.Fatalf("theme trigger should only describe saved preference: %q", face)
+				}
+				plain := ansi.Strip(content)
+				themeLine := ansi.Strip(card.Lines[trigger.Y])
+				both := strings.Contains(plain, tc.autoDark) || strings.Contains(plain, tc.autoLight)
+				switch {
+				case want.note == "":
+					if both || trigger.Tooltip.Text != "" {
+						t.Fatal("explicit colors should not display the automatic status")
+					}
+				case width == 120:
+					if !strings.Contains(themeLine, tc.theme+" · "+want.note) || trigger.Tooltip.Text != "" {
+						t.Fatalf("expected a status inline with the title, not duplicated as a tooltip: %s", themeLine)
+					}
+				default:
+					if !strings.Contains(themeLine, tc.theme) || both || trigger.Tooltip.Text != want.note || !trigger.Tooltip.OnFocus {
+						t.Fatalf("short row should keep only the label with a focus tooltip: %s, %+v", themeLine, trigger.Tooltip)
+					}
+				}
 			}
 		}
+	}
+}
+
+func TestSettingsAutoThemeStatusFollowsTerminalBackground(t *testing.T) {
+	m := ready(&fakeBackend{snapshot: settingsTestSnapshot()})
+	directionCleanup(t, &m)
+	m.page, m.focus = "settings", "settings.theme"
+	m.locale, m.theme = i18n.New(i18n.Chinese), preferences.ThemeAuto
+	m, _ = update(m, tea.WindowSizeMsg{Width: 118, Height: 35})
+	dark := findTarget(t, m, "settings.theme")
+	below := findTarget(t, m, "editor.configure")
+	if !strings.Contains(ansi.Strip(m.screen), "主题 · 当前深色") {
+		t.Fatal("auto initially should show the current dark rendering")
+	}
+	m, _ = update(m, tea.BackgroundColorMsg{Color: color.White})
+	if m.theme != preferences.ThemeAuto || !strings.Contains(ansi.Strip(m.screen), "主题 · 当前浅色") ||
+		dark != findTarget(t, m, "settings.theme") || below != findTarget(t, m, "editor.configure") {
+		t.Fatal("terminal color reports should update only the inline status, not the preference or control layout")
 	}
 }
 

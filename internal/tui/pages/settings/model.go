@@ -9,12 +9,19 @@ import (
 
 type Model struct {
 	Tab          Tab
+	AppTab       AppTab
 	PointerFocus bool
 	Shortcut     string
 	Number       NumberEditor
 }
 
 func (m *Model) SelectTab(id string) bool {
+	for tab, target := range appSettingsTabs {
+		if target == id {
+			m.AppTab = AppTab(tab)
+			return true
+		}
+	}
 	for tab, target := range coreSettingsTabs {
 		if target == id {
 			m.Tab = Tab(tab)
@@ -25,11 +32,17 @@ func (m *Model) SelectTab(id string) bool {
 }
 
 func (m *Model) MoveTab(key, focus string) string {
-	if focus != m.Tab.ID() {
+	var items []string
+	var next int
+	switch focus {
+	case m.AppTab.ID():
+		items, next = appSettingsTabs[:], int(m.AppTab)
+	case m.Tab.ID():
+		items, next = coreSettingsTabs[:], int(m.Tab)
+	default:
 		return ""
 	}
-	count := len(coreSettingsTabs)
-	next := int(m.Tab)
+	count := len(items)
 	switch key {
 	case "left", "h":
 		next = (next + count - 1) % count
@@ -42,23 +55,25 @@ func (m *Model) MoveTab(key, focus string) string {
 	default:
 		return ""
 	}
-	m.Tab = Tab(next)
-	return m.Tab.ID()
+	m.SelectTab(items[next])
+	return items[next]
 }
 
-func (t Tab) ID() string { return coreSettingsTabs[t] }
+func (t Tab) ID() string    { return coreSettingsTabs[t] }
+func (t AppTab) ID() string { return appSettingsTabs[t] }
 
 type Options struct {
 	Snapshot                                                                                           app.Snapshot
 	Locale                                                                                             i18n.Localizer
 	Tab                                                                                                Tab
+	AppTab                                                                                             AppTab
 	Number                                                                                             *NumberEditor
 	InitialSnapshot                                                                                    components.EmptyStateOptions
 	Height                                                                                             int
 	Focus, Hover, OpenSelect, PendingOperation                                                         string
 	LanguagePreference, Theme, EffectiveTheme, StartPage, EditorCommand, DownloadMethod                string
 	Busy, Dim, PlainButtons, Monochrome, HideKeyHints, KeyHintsPending, StateUnavailable, PointerFocus bool
-	GeoBusy, SystemSettings, Tooltips                                                                  bool
+	GeoBusy, SystemSettings, Tooltips, ClientUpdatePending                                             bool
 }
 
 type action struct {

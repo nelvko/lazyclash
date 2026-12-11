@@ -21,6 +21,7 @@ type Latency struct {
 	Wait        *DelayWait
 	Running     int
 	Obsolete    bool
+	URL         string
 	Runs        map[app.ProxyDelayRunID]LatencyRun
 	Groups      map[string]LatencyGroup
 	Interactive map[app.ProxyDelayKey]app.ProxyDelayRunID
@@ -84,7 +85,21 @@ func (m *Frame) GroupTesting(group string) bool {
 	return m.Model.Latency.Groups[group].Testing
 }
 
+func (m *Frame) syncDelayEndpoint() {
+	p := &m.Model.Latency
+	if url := m.Snapshot.ClientSettings.DelayURL(); p.URL != url {
+		// Do not treat changed request policy as a changed proxy inventory:
+		// keep the current group, selected node, and scroll.
+		if p.URL != "" {
+			m.StopTests()
+			p.Directory, p.Samples = nil, nil
+		}
+		p.URL = url
+	}
+}
+
 func (m *Frame) SyncDelayDirectory() tea.Cmd {
+	m.syncDelayEndpoint()
 	p := &m.Model.Latency
 	if p.Directory != nil || p.Obsolete || m.Page != "proxies" || m.Quitting || m.Direct() || !m.Ready() {
 		return nil
@@ -129,7 +144,9 @@ func (m *Model) CloseTests() {
 
 func (m *Frame) DelayTarget(group, node string) (app.ProxyDelayTarget, bool) {
 	if directory := m.Model.Latency.Directory; directory != nil {
-		return directory.Target(group, node)
+		if target, ok := directory.Target(group, node); ok && target.Key().URL == m.Snapshot.ClientSettings.DelayURL() {
+			return target, true
+		}
 	}
 	return app.ProxyDelayTarget{}, false
 }
@@ -164,19 +181,21 @@ func (m *Frame) Delay(group, node string) Measurement {
 
 func (m *Frame) delayHistory(group, node string) Measurement {
 	member, _ := m.member(group, node)
-	history := member.Proxy.History
+	url := m.Snapshot.ClientSettings.DelayURL()
+	// The aggregate history does not identify which URL was measured.
+	history := member.Proxy.DelayByURL[url].History
 	// The core history for a group does not identify the path it measured.
 	if member.Proxy.IsGroup() || len(history) == 0 {
 		return Measurement{}
 	}
 	latest := history[len(history)-1]
-	sample := Measurement{Result: controller.ProxyDelay{State: "failed", Delay: latest.Delay, Time: latest.Time}}
+	sample := Measurement{Result: controller.ProxyDelay{State: "failed", Delay: latest.Delay, Time: latest.Time, URL: url}}
 	if latest.Delay > 0 {
 		sample.Result.State = "success"
 	}
 	for i := len(history) - 1; i >= 0; i-- {
 		if observed := history[i]; observed.Delay > 0 {
-			sample.Last = controller.ProxyDelay{State: "success", Delay: observed.Delay, Time: observed.Time}
+			sample.Last = controller.ProxyDelay{State: "success", Delay: observed.Delay, Time: observed.Time, URL: url}
 			break
 		}
 	}

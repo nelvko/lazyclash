@@ -135,11 +135,11 @@ func TestProxyDelayBypassesUnixReadSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	top, err := reads.TestProxyDelay(t.Context(), "ordinary")
+	top, err := reads.TestProxyDelay(t.Context(), "ordinary", DefaultProxyDelayURL)
 	if err != nil || top.State != "timeout" || verified.Load() != 2 {
 		t.Fatalf("top-level delay used the read session: %+v calls=%d err=%v", top, verified.Load(), err)
 	}
-	provider, err := reads.TestProviderProxyDelay(t.Context(), "source", "provider-node")
+	provider, err := reads.TestProviderProxyDelay(t.Context(), "source", "provider-node", DefaultProxyDelayURL)
 	if err != nil || provider.State != "timeout" || verified.Load() != 3 {
 		t.Fatalf("provider delay used the read session: %+v calls=%d err=%v", provider, verified.Load(), err)
 	}
@@ -166,14 +166,14 @@ func TestProxyDelayLosingOneResponseDoesNotMakeControllerUnavailable(t *testing.
 		}
 	})
 	client := Client{UnixSocket: path}
-	if result, err := client.TestProxyDelay(t.Context(), "disconnected"); err == nil || ProxyDelayControllerUnavailable(err) || result.State != "" {
+	if result, err := client.TestProxyDelay(t.Context(), "disconnected", DefaultProxyDelayURL); err == nil || ProxyDelayControllerUnavailable(err) || result.State != "" {
 		t.Fatalf("one response loss was classified as a controller outage: %+v %v", result, err)
 	}
-	if result, err := client.TestProxyDelay(t.Context(), "healthy"); err != nil || result.Delay != 35 {
+	if result, err := client.TestProxyDelay(t.Context(), "healthy", DefaultProxyDelayURL); err != nil || result.Delay != 35 {
 		t.Fatalf("controller stopped responding after one result was lost: %+v %v", result, err)
 	}
 	client.UnixSocket = filepath.Join(filepath.Dir(path), "missing.sock")
-	if _, err := client.TestProxyDelay(t.Context(), "healthy"); !ProxyDelayControllerUnavailable(err) {
+	if _, err := client.TestProxyDelay(t.Context(), "healthy", DefaultProxyDelayURL); !ProxyDelayControllerUnavailable(err) {
 		t.Fatalf("lost controller socket was not classified as unavailable: %v", err)
 	}
 }
@@ -212,10 +212,10 @@ func TestProxyDelayResetOfOneTCPResponseDoesNotMakeControllerUnavailable(t *test
 			return response, err
 		}),
 	}}
-	if result, err := client.TestProxyDelay(t.Context(), "disconnected"); err == nil || ProxyDelayControllerUnavailable(err) || result.State != "" {
+	if result, err := client.TestProxyDelay(t.Context(), "disconnected", DefaultProxyDelayURL); err == nil || ProxyDelayControllerUnavailable(err) || result.State != "" {
 		t.Fatalf("one reset response was classified as a controller outage: %+v %v", result, err)
 	}
-	if result, err := client.TestProxyDelay(t.Context(), "healthy"); err != nil || result.Delay != 35 {
+	if result, err := client.TestProxyDelay(t.Context(), "healthy", DefaultProxyDelayURL); err != nil || result.Delay != 35 {
 		t.Fatalf("controller stopped responding after one connection reset: %+v %v", result, err)
 	}
 }

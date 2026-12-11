@@ -32,15 +32,15 @@ var coreSettingsTabs = [...]string{"settings.tab.access", "settings.tab.network"
 
 // Lay tabs out from the left at their label widths. The underline identifies
 // the open pane independently of the pointer and keyboard focus.
-func settingsTabs(o Options, width, inset int) layout.Block {
+func settingsTabs(o Options, width, inset int, items []string, selected string) layout.Block {
 	const minGap, maxGap = 2, 4
 	inner := width - 2*inset
 	tabs := components.Tabs{
 		Variant: components.LineTabs, Inset: inset,
-		Selected: coreSettingsTabs[o.Tab], Focused: o.Focus, Plain: o.Monochrome, Dim: o.Dim,
+		Selected: selected, Focused: o.Focus, Plain: o.Monochrome, Dim: o.Dim,
 	}
 	total := 0
-	for _, id := range coreSettingsTabs {
+	for _, id := range items {
 		label := o.Locale.T(id)
 		total += ansi.StringWidth(label)
 		tabs.Items = append(tabs.Items, components.Tab{ID: id, Label: label})
@@ -131,7 +131,7 @@ func coreSettingsRows(o Options, tab Tab, width int) []settingsRow {
 		}
 		return link(id, label, display, true)
 	}
-	rows := []settingsRow{{control: settingsTabStrip}}
+	rows := []settingsRow{{control: settingsTabStrip, tabItems: coreSettingsTabs[:], selectedTab: tab.ID()}}
 	switch tab {
 	case Access:
 		runtime := s.RuntimeSettings

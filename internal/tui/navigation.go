@@ -9,6 +9,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
+	settingspage "github.com/nelvko/lazyclash/internal/tui/pages/settings"
 )
 
 func listTarget(id string) bool {
@@ -47,12 +48,14 @@ func (m *Model) focusTargets() []layout.Region {
 	}
 	body := m.contentTargets()
 	var groupedCards []layout.Region
-	var settingsStrip layout.Region
+	var settingsStrip, appStrip layout.Region
 	for _, target := range body {
 		target.X += g.x
 		target.Y += g.y
 		if strings.HasPrefix(target.ID, "settings.tab.") {
 			settingsStrip = target
+		} else if settingspage.IsTabID(target.ID) {
+			appStrip = target
 		}
 		switch target.ID {
 		case "overview.card.dashboard.control.core", "overview.card.dashboard.overview.network":
@@ -87,7 +90,10 @@ func (m *Model) focusTargets() []layout.Region {
 	tabPosition := func(r layout.Region) (int, int) {
 		// Keep this tab and the controls in its pane together in reading order,
 		// even when the neighboring column has controls at the same height.
-		if settingsStrip.W > 0 && (r.ID == "runtime-settings" || strings.HasPrefix(r.ID, "settings.") && r.ID != "settings.language" && r.ID != "settings.startPage" && r.ID != "settings.theme") {
+		if settingspage.AppCardTarget(r.ID) && appStrip.W > 0 {
+			return appStrip.Y, appStrip.X
+		}
+		if settingsStrip.W > 0 && (r.ID == "runtime-settings" || strings.HasPrefix(r.ID, "settings.") && !settingspage.AppCardTarget(r.ID)) {
 			return settingsStrip.Y, settingsStrip.X
 		}
 		// Visit each core or network card's controls in renderer order, before
@@ -255,7 +261,9 @@ func (m *Model) contextHelp() string {
 		return m.tr("navigation.actionMenu")
 	}
 	switch m.form {
-	case "editor-preference", "source":
+	case clientUpdateForm:
+		return m.tr("client_update.keys")
+	case "editor-preference", "source", clientPreferenceForm:
 		return m.singleInputHelp()
 	case customizationForm:
 		return m.customizationHelp()

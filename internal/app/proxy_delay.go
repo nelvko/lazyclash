@@ -10,12 +10,14 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
 )
 
 const proxyDelayPreparationTimeout = 9 * time.Second
 
 type proxyDelayPreparation struct {
+	url       string
 	source    ProxyDelaySource
 	observed  time.Time
 	client    controller.Client
@@ -72,7 +74,7 @@ func (s *proxyDelaySession) prepare(ctx context.Context, target ProxyDelayTarget
 		withinRun := !current.observed.Before(target.submittedAt)
 		shared := current.err == nil && current.directory != nil && current.directory.Contains(target.key) &&
 			!current.observed.Before(target.submittedAt.Add(-250*time.Millisecond))
-		if current.source == target.key.Source && (withinRun || shared) {
+		if current.url == target.key.URL && current.source == target.key.Source && (withinRun || shared) {
 			s.mu.Unlock()
 			return current
 		}
@@ -116,7 +118,12 @@ func (a *App) prepareProxyDelay(ctx context.Context, source ProxyDelaySource) pr
 		if source.Installation != "" && source != current || revisions[proxyDelayCore].changes > 0 {
 			return proxyDelayCoreChanged()
 		}
-		prepared.client = client
+		prefs, _, err := preferences.Read(a.SettingsDir)
+		if err != nil {
+			return err
+		}
+		prepared.client, prepared.url = client, prefs.Client.DelayURL()
+		snapshot.ClientSettings = prefs.Client
 		snapshot.ProxyDelaySource = current
 		snapshot.Generation, snapshot.Service, snapshot.proxyDelayRevisions = state.Generation, state.Service, revisions
 		return nil
@@ -145,6 +152,9 @@ func (s *proxyDelaySession) execute(ctx context.Context, target ProxyDelayTarget
 	if err := s.app.checkProxyDelayTarget(target); err != nil {
 		return controller.ProxyDelay{}, err
 	}
+	if err := s.app.checkProxyDelayURL(ctx, target.key.URL); err != nil {
+		return controller.ProxyDelay{}, err
+	}
 	prepared := s.prepare(ctx, target)
 	if prepared.err != nil {
 		// Discovery is shared by this configuration. No node was probed.
@@ -169,12 +179,15 @@ func (a *App) executeProxyDelay(ctx context.Context, client controller.Client, t
 	if err := proxyDelayRequestAllowed(ctx); err != nil {
 		return controller.ProxyDelay{}, err
 	}
+	if err := a.checkProxyDelayURL(ctx, target.key.URL); err != nil {
+		return controller.ProxyDelay{}, err
+	}
 	var result controller.ProxyDelay
 	var err error
 	if provider := target.key.Provider; provider != "" {
-		result, err = client.TestProviderProxyDelay(ctx, provider, target.Name)
+		result, err = client.TestProviderProxyDelay(ctx, provider, target.Name, target.key.URL)
 	} else {
-		result, err = client.TestProxyDelay(ctx, target.Name)
+		result, err = client.TestProxyDelay(ctx, target.Name, target.key.URL)
 	}
 	if ctx.Err() != nil {
 		return controller.ProxyDelay{}, ctx.Err()
@@ -193,7 +206,23 @@ func (a *App) executeProxyDelay(ctx context.Context, client controller.Client, t
 	if err := a.checkProxyDelayTarget(target); err != nil {
 		return controller.ProxyDelay{}, err
 	}
+	if err := a.checkProxyDelayURL(checkCtx, target.key.URL); err != nil {
+		return controller.ProxyDelay{}, err
+	}
 	return result, nil
+}
+
+// A queued or in-flight measurement must still belong to the saved URL,
+// even if another invocation changed it without changing the core generation.
+func (a *App) checkProxyDelayURL(ctx context.Context, expected string) error {
+	prefs, err := a.ReadPreferences(ctx)
+	if err != nil {
+		return err
+	}
+	if prefs.Client.DelayURL() != expected {
+		return proxyDelayTargetChanged()
+	}
+	return nil
 }
 
 func (a *App) checkProxyDelayProcess(ctx context.Context, target ProxyDelayTarget) error {

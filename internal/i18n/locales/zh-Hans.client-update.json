@@ -1,0 +1,15 @@
+{
+  "client_update.checking": "检查中…",
+  "client_update.title": "lazyclash 有新版本",
+  "client_update.copy": "复制链接",
+  "client_update.empty_notes": "未提供发行说明。",
+  "client_update.scroll": "↑↓ 滚动发行说明",
+  "client_update.keys": "Tab 控件 · Enter 选择 · Esc 关闭",
+  "client_update.latest": "lazyclash 已是最新版本",
+  "client_update.ahead": "当前构建比最新发布的正式版本更新",
+  "client_update.unknown": "当前构建无法与正式版本比较",
+  "client_update.no_stable": "lazyclash 尚未发布正式版本",
+  "client_update.rate_limit": "GitHub 限制了检查频率，请稍后重试。",
+  "client_update.bad_response": "GitHub 返回了无效的发行信息。",
+  "client_update.failed": "无法检查 lazyclash 更新，请稍后重试。"
+}

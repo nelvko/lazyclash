@@ -160,7 +160,7 @@ func TestProxiesNodeDelayRightAlignsValuesAndFollowsTheirWidth(t *testing.T) {
 				m, _ := proxiesModel(t, 160, 40)
 				m.locale = i18n.New(language)
 				proxy := m.snapshot.Proxies["HK 01"]
-				proxy.History = nil
+				proxy.DelayByURL = nil
 				m.snapshot.Proxies["HK 01"] = proxy
 				expected := components.IconTest
 				switch state {

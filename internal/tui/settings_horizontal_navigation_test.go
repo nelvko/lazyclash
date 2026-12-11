@@ -30,33 +30,33 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 
 	t.Run("same row and mouse to keyboard", func(t *testing.T) {
 		m := model(t, 148, 22, "settings.language")
-		m, _ = click(m, findTarget(t, m, "settings.theme"))
+		m, _ = click(m, findTarget(t, m, "settings.startPage"))
 		m, _ = update(m, special(tea.KeyEscape))
-		if findTarget(t, m, "settings.theme").Y != findTarget(t, m, "settings.accessRules").Y {
+		if findTarget(t, m, "settings.startPage").Y != findTarget(t, m, "settings.allowLAN").Y {
 			t.Fatal("fixture needs two controls on the same screen row")
 		}
-		m = move(t, m, special(tea.KeyRight), "settings.accessRules")
+		m = move(t, m, special(tea.KeyRight), "settings.allowLAN")
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("crossing from a mouse-focused control did not show keyboard focus: %q", row)
 		}
-		m = move(t, m, key("l"), "settings.accessRules")
-		m = move(t, m, key("h"), "settings.theme")
+		m = move(t, m, key("l"), "settings.allowLAN")
+		m = move(t, m, key("h"), "settings.startPage")
 		move(t, m, special(tea.KeyLeft), "nav.settings")
 	})
 
 	t.Run("nearest row and upper tie", func(t *testing.T) {
-		// Start page is just below the active two-line tab strip.
-		m := model(t, 160, 45, "settings.startPage")
-		move(t, m, key("l"), settingspage.Access.ID())
+		m := model(t, 148, 22, "settings.theme")
+		move(t, m, key("l"), "settings.copyProxyAddress")
 
-		m = model(t, 160, 45, "editor.configure")
-		above := findTarget(t, m, "settings.allowLAN").Y
-		below := findTarget(t, m, "settings.accessRules").Y
+		m = model(t, 160, 45, "settings.language")
+		tab := findTarget(t, m, settingspage.Access.ID())
+		above := tab.Y + tab.H - 1
+		below := findTarget(t, m, "runtime-settings").Y
 		y := findTarget(t, m, m.focus).Y
 		if y <= above || y-above != below-y {
 			t.Fatalf("expected equidistant controls above and below %d, got %d and %d", y, above, below)
 		}
-		move(t, m, key("l"), "settings.allowLAN")
+		move(t, m, key("l"), settingspage.Access.ID())
 	})
 
 	t.Run("uninstalled parameter summary has no horizontal destination", func(t *testing.T) {
@@ -121,8 +121,8 @@ func TestSettingsHorizontalNavigation(t *testing.T) {
 			}
 		}
 		m, _ = update(m, special(tea.KeyEscape))
-		m = move(t, m, key("l"), "settings.accessRules")
-		m = move(t, m, key("h"), "settings.theme")
+		m = move(t, m, key("l"), "settings.copyProxyAddress")
+		m = move(t, m, key("h"), "key-hints.toggle")
 		move(t, m, key("h"), "nav.settings")
 	})
 }

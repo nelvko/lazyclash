@@ -33,7 +33,9 @@ func sidebarVisible(width, height int) bool {
 type dashboardOptions struct {
 	coreNumber           *settingspage.NumberEditor
 	settingsTab          settingspage.Tab
+	appSettingsTab       settingspage.AppTab
 	settingsPointerFocus bool
+	clientUpdatePending  bool
 
 	Locale                          i18n.Localizer
 	LanguagePreference              string

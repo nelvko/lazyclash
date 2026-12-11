@@ -1,0 +1,15 @@
+{
+  "client_update.checking": "Checking…",
+  "client_update.title": "lazyclash update available",
+  "client_update.copy": "Copy link",
+  "client_update.empty_notes": "No release notes were provided.",
+  "client_update.scroll": "↑↓ Scroll release notes",
+  "client_update.keys": "Tab Controls · Enter Select · Esc Close",
+  "client_update.latest": "lazyclash is up to date",
+  "client_update.ahead": "This build is newer than the latest published release",
+  "client_update.unknown": "This build cannot be compared with stable releases",
+  "client_update.no_stable": "No stable lazyclash release has been published",
+  "client_update.rate_limit": "GitHub has rate-limited checks. Try again later.",
+  "client_update.bad_response": "GitHub returned invalid release information.",
+  "client_update.failed": "Could not check for lazyclash updates. Try again later."
+}

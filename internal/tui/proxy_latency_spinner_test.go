@@ -25,7 +25,7 @@ func TestProxyLatencySpinnerStopsWithIndividualRequestAndIgnoresOldRun(t *testin
 	defer func() { m.proxies.StopTests() }()
 	const delay = "proxies.delay.0.1"
 	proxy := m.snapshot.Proxies["HK 01"]
-	proxy.History = nil
+	proxy.DelayByURL = nil
 	m.snapshot.Proxies["HK 01"] = proxy
 
 	idleID := m.probeSpinner.ID()
@@ -86,7 +86,7 @@ func TestProxyLatencyGroupDistinguishesWaitingAndStopsOnCancel(t *testing.T) {
 	defer func() { m.proxies.StopTests() }()
 
 	proxy := m.snapshot.Proxies["HK 01"]
-	proxy.History = nil
+	proxy.DelayByURL = nil
 	m.snapshot.Proxies["HK 01"] = proxy
 	m, cmd := update(m, key("T"))
 	if cmd == nil || !m.proxyFrame().GroupTesting("PROXY") || !m.probeSpinnerVisible() {

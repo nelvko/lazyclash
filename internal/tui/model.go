@@ -77,6 +77,8 @@ type Model struct {
 	websiteList           *websiteListState
 	tunFocus              string
 	settings              settingspage.Model
+	clientSetting         preferences.ClientSetting
+	clientUpdate          clientUpdateState
 	profilesUI            profilepage.Model
 	profileDialogs        profileDialogs
 	proxies               proxies.Model
@@ -125,6 +127,7 @@ func New(ctx context.Context, backend Backend, websites websiteStore, languages 
 		m.initialPreferencesErr = err
 		prefs = preferences.Values{}
 	}
+	m.snapshot.ClientSettings = prefs.Client
 	m.overview.SetSites(prefs.Sites())
 	m.startPage = cmp.Or(prefs.StartPage, preferences.StartPageOverview)
 	m.page = m.startPage

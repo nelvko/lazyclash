@@ -9,7 +9,8 @@ import (
 
 func (o Options) KeyboardTargets(targets []layout.Region) []layout.Region {
 	return slices.DeleteFunc(targets, func(hit layout.Region) bool {
-		return strings.HasPrefix(hit.ID, "settings.tab.") && hit.ID != coreSettingsTabs[o.Tab]
+		return (strings.HasPrefix(hit.ID, "settings.tab.") && hit.ID != o.Tab.ID()) ||
+			(strings.HasPrefix(hit.ID, "settings.appTab.") && hit.ID != o.AppTab.ID())
 	})
 }
 

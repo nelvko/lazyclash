@@ -37,18 +37,29 @@ func TestSettingsColumnNavigation(t *testing.T) {
 		if row := settingsPaintedTarget(t, m.screen, m.targets, m.focus); !strings.HasPrefix(row, "›") {
 			t.Fatalf("keyboard navigation did not restore the editor row's focus arrow: %q", row)
 		}
-		m = move(t, m, special(tea.KeyDown), "install")
+		m = move(t, m, special(tea.KeyDown), settingspage.ClientUpdateID)
+		m = move(t, m, key("j"), "install")
 		m = move(t, m, key("j"), "network")
 		m = move(t, m, key("k"), "install")
+		m = move(t, m, key("k"), settingspage.ClientUpdateID)
 		move(t, m, key("k"), "editor.configure")
 	})
 	t.Run("wide top boundaries and global Tab", func(t *testing.T) {
 		m := model(t, 160, 45, "settings.language")
-		m = move(t, m, key("k"), "settings.language")
+		m = move(t, m, key("k"), settingspage.AppGeneral.ID())
+		m = move(t, m, key("k"), settingspage.AppGeneral.ID())
+		m = move(t, m, special(tea.KeyTab), "settings.language")
+		m = move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.AppGeneral.ID())
+		m.focus = settingspage.ClientUpdateID
 		tab := settingspage.Access.ID()
 		m = move(t, m, special(tea.KeyTab), tab)
 		m = move(t, m, special(tea.KeyUp), tab)
-		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, "settings.language")
+		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, settingspage.ClientUpdateID)
+	})
+	t.Run("wide Tab groups the update with the general settings", func(t *testing.T) {
+		m := model(t, 160, 45, "editor.configure")
+		m = move(t, m, special(tea.KeyTab), settingspage.ClientUpdateID)
+		move(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}, "editor.configure")
 	})
 	t.Run("wide right column skips disabled keepalive times", func(t *testing.T) {
 		m := model(t, 160, 45, settingspage.Access.ID())
@@ -65,6 +76,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 	t.Run("narrow crosses cards and reveals focus", func(t *testing.T) {
 		m := model(t, 40, 10, "editor.configure")
 		before := m.scroll
+		m = move(t, m, special(tea.KeyDown), settingspage.ClientUpdateID)
 		m = move(t, m, special(tea.KeyDown), settingspage.Access.ID())
 		m = move(t, m, key("j"), "runtime-settings")
 		findTarget(t, m, "runtime-settings")
@@ -72,6 +84,7 @@ func TestSettingsColumnNavigation(t *testing.T) {
 			t.Fatalf("focus moved into the next card without scrolling in the short viewport: %d → %d", before, m.scroll)
 		}
 		m = move(t, m, key("k"), settingspage.Access.ID())
+		m = move(t, m, special(tea.KeyUp), settingspage.ClientUpdateID)
 		move(t, m, special(tea.KeyUp), "editor.configure")
 	})
 	t.Run("open controls own their keys", func(t *testing.T) {

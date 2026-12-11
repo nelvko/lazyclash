@@ -249,12 +249,12 @@ rules: ['MATCH,PROXY']
 	}
 	checkObject("static-node", "")
 	initialRetained := checkObject("retained-node", "remote")
-	_, err = client.TestProxyDelay(ctx, "old-node")
+	_, err = client.TestProxyDelay(ctx, "old-node", DefaultProxyDelayURL)
 	var status *apiHTTPError
 	if !errors.As(err, &status) || status.status != http.StatusNotFound {
 		t.Fatal("ordinary delay route did not report provider-only node as missing")
 	}
-	delay, err := client.TestProviderProxyDelay(ctx, "remote", "old-node")
+	delay, err := client.TestProviderProxyDelay(ctx, "remote", "old-node", DefaultProxyDelayURL)
 	if err != nil || delay.State != "failed" || delay.Delay != 0 || delay.Time.IsZero() {
 		t.Fatal("provider delay route did not report the isolated SOCKS connection failure")
 	}

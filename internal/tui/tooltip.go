@@ -22,7 +22,7 @@ func (m *Model) tooltipFocus() string {
 		return m.wizard.focus
 	}
 	switch m.form {
-	case "editor-preference", "source":
+	case "editor-preference", "source", clientPreferenceForm:
 		return m.inputFocus
 	case "profile-delete":
 		return m.profileDialogs.deleteFocus
