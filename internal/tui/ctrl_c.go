@@ -151,6 +151,8 @@ func (m *Model) ctrlCHasDraft() bool {
 		return m.input.Value() != ""
 	case "editor-preference":
 		return m.input.Value() != m.editorPreference
+	case clientPreferenceForm:
+		return m.input.Value() != m.snapshot.ClientSettings.Value(m.clientSetting)
 	case "website-editor":
 		e := &m.websiteEditor
 		return e.address.Value() != e.original.URL || e.name.Value() != e.original.Name

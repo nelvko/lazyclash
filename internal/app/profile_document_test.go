@@ -519,3 +519,59 @@ func TestLocalProfileSourceCannotOverwriteSeparateSettings(t *testing.T) {
 		t.Fatal("independent source with same name blocked", err)
 	}
 }
+
+func TestInlineOverrideSaveKeepsDisabledAndClearingRemovesOnlyLocalYAML(t *testing.T) {
+	a, _, sourcePath := customRulesApp(t, false)
+	ctx := t.Context()
+	id := testProfileID(t, a, "saved")
+	original := bytes.Clone(read(t, sourcePath))
+	const global = "log-level: warning\n"
+	const local = "log-level: debug\n"
+	for _, fixture := range []struct{ scope, raw string }{{"", global}, {"saved", local}} {
+		if err := editProfileOverrides(t, a, fixture.scope, []byte(fixture.raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := saveTestPrependRules(t, a, "saved", "DOMAIN,original-layer.invalid,DIRECT"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetProfileOverrideEnabled(ctx, id, false); err != nil {
+		t.Fatal(err)
+	}
+	before, err := a.GetProfileCustomization(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := a.GetProfileDocument(ctx, id, ProfileOverrides)
+	if err != nil || doc.OverrideEnabled || string(doc.Bytes) != local {
+		t.Fatal("fixture should have an existing disabled local override", err)
+	}
+	if err := a.WriteProfileDocument(ctx, doc, []byte("log-level: [")); err == nil {
+		t.Fatal("an invalid draft was accepted")
+	}
+	unchanged, err := a.GetProfileDocument(ctx, id, ProfileOverrides)
+	if err != nil || unchanged.OverrideEnabled || !bytes.Equal(unchanged.Bytes, doc.Bytes) {
+		t.Fatal("a failed draft changed the old override's contents or enabled state", err)
+	}
+	const edited = "log-level: error\n"
+	if err := a.WriteProfileDocument(ctx, doc, []byte(edited)); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := a.GetProfileDocument(ctx, id, ProfileOverrides)
+	if err != nil || saved.OverrideEnabled || string(saved.Bytes) != edited {
+		t.Fatal("saving nonempty content should keep a previously disabled override disabled", err)
+	}
+	if err := a.WriteProfileDocument(ctx, saved, []byte(" \n\t ")); err != nil {
+		t.Fatal(err)
+	}
+	after, err := a.GetProfileCustomization(ctx, id)
+	if err != nil || after.BuildError != nil || after.HasProfileOverride || len(after.ProfileOverride) != 0 {
+		t.Fatal("saving blank text did not remove the local YAML override", err, after.BuildError)
+	}
+	if !after.GlobalOverrideEnabled || string(after.GlobalOverride) != global ||
+		before.Documents.Rules == "" || before.Documents.Rules != after.Documents.Rules ||
+		before.Documents.Proxies != after.Documents.Proxies || before.Documents.Groups != after.Documents.Groups ||
+		!bytes.Equal(before.Source, after.Source) || !bytes.Equal(original, read(t, sourcePath)) {
+		t.Fatal("clearing a local override changed the source or another layer")
+	}
+}

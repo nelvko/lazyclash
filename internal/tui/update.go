@@ -43,6 +43,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	switch msg.(type) {
+	case tea.BlurMsg, tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg:
+		m.profileDialogs.yamlPaste.abandon()
+	}
+	switch msg.(type) {
 	case tea.BlurMsg, tea.WindowSizeMsg, tea.KeyPressMsg, tea.PasteMsg:
 		m.endProfileTextareaSelection()
 	}
@@ -95,8 +99,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case customizationResult:
 		cmd = m.acceptCustomization(v)
+	case workspaceLocalDiff:
+		m.acceptWorkspaceLocalDiff(v)
 	case profileEditorOpenedMsg:
 		cmd = m.acceptProfileEditor(v)
+	case overrideEditorPreparedMsg:
+		cmd = m.acceptOverrideExternal(v)
 	case runtimeConfigLoadedMsg:
 		cmd = m.acceptRuntimeConfig(v)
 	case profileEditorExitedMsg:
@@ -265,8 +273,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.ClipboardMsg:
 		if v.Clipboard() == ansi.SystemClipboard {
-			cmd = m.finishProfilePaste(v.Content)
+			cmd = m.acceptTerminalClipboard(v.Content)
 		}
+	case yamlPasteTimeout:
+		m.expireYAMLClipboard(v)
 	case profilepage.PasteTimeout:
 		if v.Deadline == m.profilesUI.PasteDeadline {
 			cmd = m.finishProfilePaste("")
@@ -283,6 +293,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		cmd = m.forwardTextInput(v)
 	case tea.KeyPressMsg:
+		if e := m.activeYAMLClipboardEditor(); e != nil && yamlPasteKey(e, v) {
+			cmd = m.requestYAMLClipboard(e)
+			break
+		}
 		var quit bool
 		cmd, quit = m.handleKey(v)
 		if quit {
@@ -351,6 +365,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.probeSpinner = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 		cmd = tea.Batch(cmd, m.probeSpinner.Tick)
 	}
+	cmd = tea.Batch(cmd, m.loadWorkspaceLocalDiff())
 	m.layout()
 	intro := m.syncLogoIntro()
 	timers := m.syncNotificationTimers(time.Now())

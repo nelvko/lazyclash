@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"errors"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -131,8 +130,11 @@ func TestYAMLEditorHighlightsWrappedTextAndPreservesSelection(t *testing.T) {
 		screen := uv.NewScreenBuffer(width, height)
 		lines := editor.lines(width, height)
 		plain := profileTextareaLines(editor.Model, theme.YAMLEditorBackground, width, height)
-		if ansi.Strip(strings.Join(lines, "\n")) != ansi.Strip(strings.Join(plain, "\n")) {
-			t.Fatal("highlighting changed the visible text")
+		textX := width - editor.Width() - profileTextareaInset
+		for i, line := range lines {
+			if ansi.Strip(ansi.Cut(line, textX, width)) != ansi.Strip(ansi.Cut(plain[i], textX, width)) {
+				t.Fatalf("highlighting or gutter changed the visible text on row %d", i)
+			}
 		}
 		uv.NewStyledString(strings.Join(lines, "\n")).Draw(screen, screen.Bounds())
 		return screen
@@ -160,17 +162,11 @@ func TestYAMLEditorRejectsTruncatingPasteBeforeReplacingSelection(t *testing.T) 
 	editor.SelectAll()
 	before := editor.Value()
 	tooManyLines := strings.Repeat("# note\r\n", yamlEditorMaxLines)
-	for _, msg := range []tea.Msg{
-		tea.PasteMsg{Content: tooManyLines},
-		yamlClipboardMsg{editor: editor.Model, content: tooManyLines},
-		yamlClipboardMsg{editor: editor.Model, err: errors.New("unavailable")},
-	} {
-		if _, failure := editor.update(msg, before); failure == "" {
-			t.Fatal("expected a paste error")
-		}
-		if editor.Value() != before || editor.SelectedText() != before {
-			t.Fatal("paste changed the buffer or selection before it was accepted")
-		}
+	if _, failure := editor.update(tea.PasteMsg{Content: tooManyLines}, before); failure == "" {
+		t.Fatal("expected a paste error")
+	}
+	if editor.Value() != before || editor.SelectedText() != before {
+		t.Fatal("paste changed the buffer or selection before it was accepted")
 	}
 	if _, failure := editor.update(tea.PasteMsg{Content: "port: 9090\r\n"}, before); failure != "" || editor.Value() != "port: 9090\n" {
 		t.Fatalf("valid paste did not replace the selection: %q", editor.Value())

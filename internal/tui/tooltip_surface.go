@@ -27,10 +27,16 @@ func (m *Model) renderTooltip(content string, anchor, area layout.Region, notifi
 		top = max(top, textRect.Min.Y-anchor.Tooltip.AboveRows)
 		anchor = layout.Region{X: textRect.Min.X, Y: textRect.Min.Y, W: textRect.Dx(), H: textRect.Dy()}
 	}
+	avoidAbove := anchor.Tooltip.AvoidAbove
 	anchor, visible := layout.Clip(anchor, area.X, top, area.W, bottom-top)
 	if !visible || contentWidth < 1 {
 		return m.screen, layout.Region{}
 	}
+
+	// Extend the placement bounds, but not the actual pointer/focus hitbox.
+	skip := min(avoidAbove, anchor.Y-top)
+	anchor.Y -= skip
+	anchor.H += skip
 
 	width := contentWidth + 2*inset
 	x := anchor.X + anchor.W/2 - width/2

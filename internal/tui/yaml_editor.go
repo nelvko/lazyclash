@@ -4,15 +4,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	bubbleskey "charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/atotto/clipboard"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/profile"
+	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
@@ -21,10 +20,11 @@ const yamlEditorMaxLines = 10000
 
 type yamlEditor struct {
 	*textarea.Model
-	source    string
-	styled    []string
-	browsing  bool
-	browseTop int
+	source     string
+	styled     []string
+	browsing   bool
+	browseTop  int
+	formatUndo *yamlFormatUndo
 }
 
 func newYAMLEditor(text string) yamlEditor {
@@ -36,6 +36,7 @@ func newYAMLEditor(text string) yamlEditor {
 
 func (e *yamlEditor) SetValue(text string) {
 	e.browsing = false
+	e.formatUndo = nil
 	e.Model.SetValue(text)
 }
 
@@ -87,38 +88,18 @@ func (e *yamlEditor) clampScrollEnd() {
 	}
 }
 
-type yamlClipboardMsg struct {
-	editor  *textarea.Model
-	content string
-	err     error
-}
-
 func (e *yamlEditor) update(msg tea.Msg, before string) (tea.Cmd, string) {
-	if k, ok := msg.(tea.KeyPressMsg); ok && bubbleskey.Matches(k, e.KeyMap.Paste) {
-		// Read before forwarding the paste so a failed or oversized clipboard
-		// read cannot delete the selection or truncate a document.
-		editor := e.Model
-		return func() tea.Msg {
-			content, err := clipboard.ReadAll()
-			return yamlClipboardMsg{editor, content, err}
-		}, ""
-	}
-	if clip, ok := msg.(yamlClipboardMsg); ok {
-		if clip.editor != e.Model {
-			return nil, ""
-		}
-		if clip.err != nil {
-			return nil, "profiles.clipboard_unavailable"
-		}
-		if clip.content == "" {
-			return nil, ""
-		}
-		msg = tea.PasteMsg{Content: clip.content}
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "ctrl+z" && e.formatUndo != nil {
+		undo := e.formatUndo
+		e.SetValue(undo.original)
+		e.moveFormatCaret(undo.original, undo.caret.Row, undo.caret.Col)
+		return nil, ""
 	}
 	if paste, ok := msg.(tea.PasteMsg); ok {
 		paste.Content = strings.ReplaceAll(strings.ReplaceAll(paste.Content, "\r\n", "\n"), "\r", "\n")
 		selected := e.SelectedText()
-		if len(before)-len(selected)+len(paste.Content) > profile.MaxDocumentSize ||
+		// Bubbles expands every tab to four spaces when inserting.
+		if len(before)-len(selected)+len(paste.Content)+3*strings.Count(paste.Content, "\t") > profile.MaxDocumentSize ||
 			e.LineCount()-strings.Count(selected, "\n")+strings.Count(paste.Content, "\n") > yamlEditorMaxLines {
 			return nil, "profile_editor.inline_paste_limit"
 		}
@@ -127,7 +108,11 @@ func (e *yamlEditor) update(msg tea.Msg, before string) (tea.Cmd, string) {
 	row, col := e.Line(), e.Column()
 	var cmd tea.Cmd
 	*e.Model, cmd = e.Model.Update(msg)
-	if e.browsing && (e.Line() != row || e.Column() != col || e.Value() != before) {
+	changed := e.Value() != before
+	if changed {
+		e.formatUndo = nil
+	}
+	if e.browsing && (e.Line() != row || e.Column() != col || changed) {
 		e.browsing = false
 	}
 	return cmd, ""
@@ -159,15 +144,33 @@ func (e *yamlEditor) lines(width, rows int) []string {
 			e.styled = strings.Split(styled, "\n")
 		}
 	}
-	if e.styled == nil {
-		return lines
-	}
 	textX := width - e.Width() - profileTextareaInset
 	for y, line := range lines {
-		pos := e.PositionAt(0, y)
-		lines[y] = paintYAMLEditorLine(line, e.styled[pos.Row], textX, pos.Col)
+		if e.styled != nil {
+			pos := e.PositionAt(0, y)
+			line = paintYAMLEditorLine(line, e.styled[pos.Row], textX, pos.Col)
+		}
+		lines[y] = paintYAMLEditorGutter(line, textX, width)
 	}
 	return lines
+}
+
+func yamlGutterDivider(surface string) string {
+	return theme.Render("│ ", theme.Divider, surface, false)
+}
+
+func paintYAMLEditorGutter(line string, textX, width int) string {
+	const start = profileTextareaInset
+	if textX <= start+2 || textX >= width {
+		return line
+	}
+	// Bubbles reserves one blank on either side of its right-aligned
+	// number. Reuse those cells for a rule and a gap after the number.
+	// The first text cell, native cursor and mouse offset do not move.
+	return layout.Slice(line, 0, start) +
+		layout.Slice(line, start+1, textX-1) +
+		yamlGutterDivider(theme.YAMLEditorBackground) +
+		layout.Slice(line, textX, width)
 }
 
 // Color the cells already laid out by Bubbles. Keep its gutter, wrapping,

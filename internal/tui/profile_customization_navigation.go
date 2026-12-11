@@ -36,7 +36,7 @@ func (m *Model) customizationRows() []customizationItem {
 	switch c.page.name {
 	case "hub":
 		return m.customizationRail()
-	case "profile", inheritedGlobalPage:
+	case "profile":
 		return nil
 	case "rules":
 		rows := make([]customizationItem, 0, len(c.rules()))
@@ -90,23 +90,60 @@ func (m *Model) activateCustomizationRow(index int) tea.Cmd {
 		c.page.selected = index
 		return m.focusIncremental(customList)
 	}
-	c.page.selected, c.page.focus = index, customList
 	if c.page.name == "hub" {
-		c.page.focus = customizationAction(index)
+		if index == workspaceGlobalItem {
+			return m.openWorkspaceGlobalOverride(customizationAction(index))
+		}
+		m.selectWorkspaceDetail(index, false)
+		return nil
 	}
+	c.page.selected, c.page.focus = index, customList
 	m.failure = ""
 	action := rows[index].action
 	switch action {
-	case "rules", "proxies", "groups":
-		c.open(action)
-		return m.beginIncrementalEditor()
-	case "profile", "global":
-		c.open(action)
-		c.page.focus = customBack
 	case "prepend", "append":
 		return m.openCustomizationInput(action, "", m.tr("customization.rule_placeholder"))
 	}
 	return nil
+}
+
+// Move between peers by keeping exactly one workspace-list parent on the stack.
+func (m *Model) selectWorkspaceDetail(index int, followRail bool) {
+	c := &m.profileDialogs.customization
+	rows := m.customizationRail()
+	if index < 0 || index >= len(rows) || index == workspaceGlobalItem || c.page.name != "hub" && len(c.history) != 1 {
+		return
+	}
+	page := rows[index].action
+	if isIncrementalPage(page) {
+		page = "delta-" + page
+	}
+	if c.page.name != page {
+		if c.page.name != "hub" {
+			c.back()
+		}
+		c.page.selected, c.page.focus = index, customizationAction(index)
+		c.open(page)
+		c.page.focus = customBack
+		m.failure = ""
+	}
+	if m.customizationWide() && (followRail || c.incrementalPreview()) {
+		c.page.focus = customizationRailAction(false, index)
+	}
+}
+
+func (m *Model) openWorkspaceGlobalOverride(trigger string) tea.Cmd {
+	c := &m.profileDialogs.customization
+	if !c.workspacePage() || !m.workspaceTargetVisible(trigger) {
+		return nil
+	}
+	if c.dirty {
+		m.failure = m.tr("customization.finish_draft")
+		return nil
+	}
+	c.page.focus = trigger
+	c.syncRailFocus()
+	return m.openGlobalOverride()
 }
 
 func (m *Model) customizationConfirm() tea.Cmd {
@@ -120,7 +157,7 @@ func (m *Model) customizationConfirm() tea.Cmd {
 			m.closeCustomization()
 		}
 	case "delete":
-		return m.changeCustomizationOverride(true)
+		return m.changeGlobalCustomizationOverride(true)
 	}
 	return nil
 }
@@ -130,49 +167,72 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 	if m.busy || m.quitting {
 		return nil
 	}
+	if item := m.workspaceSaveNotice(); item != nil && id == workspaceSaveCloseID(item.ID) && m.workspaceTargetVisible(id) {
+		m.notificationAction(id)
+		return nil
+	}
 	if handled, cmd := m.incrementalClick(id); handled {
 		return cmd
 	}
 	if raw, ok := strings.CutPrefix(id, customizationRailPrefix); ok {
-		if index, err := strconv.Atoi(raw); err == nil && c.railVisible(m.width >= customizationWideWidth) && len(c.history) == 1 {
-			c.back()
-			return m.activateCustomizationRow(index)
+		if index, err := strconv.Atoi(raw); err == nil && m.workspacePreviewInRail() && len(c.history) == 1 && m.workspaceTargetVisible(id) {
+			if index == workspaceGlobalItem {
+				return m.openWorkspaceGlobalOverride(id)
+			}
+			m.selectWorkspaceDetail(index, false)
 		}
 		return nil
 	}
 	if row, ok := strings.CutPrefix(id, "customization.row."); ok {
 		i, err := strconv.Atoi(row)
-		if err == nil {
+		if err == nil && (c.page.name != "hub" || m.workspaceTargetVisible(id)) {
 			return m.activateCustomizationRow(i)
 		}
 		return nil
 	}
-	if tab, ok := strings.CutPrefix(id, customizationPreviewPrefix); ok && c.page.name == "hub" {
+	if tab, ok := strings.CutPrefix(id, customizationPreviewPrefix); ok && c.aggregatePreview(m.customizationWide()) && m.workspaceTargetVisible(id) && slices.Contains(customizationPreviewTabs[:], tab) {
 		c.previewTab, c.page.focus = tab, id
 		return nil
 	}
 	switch id {
+	case customizationDiffLocal, customizationDiffAll:
+		if m.workspaceDiffShown() && m.workspaceTargetVisible(id) {
+			c.fullDiff = id == customizationDiffAll
+			c.page.focus = id
+		}
+	case customizationRailPreview:
+		if c.page.name == "hub" && m.workspaceTargetVisible(id) {
+			c.page.focus = id
+			if !m.customizationWide() {
+				c.open("preview")
+				c.page.focus = c.previewFocus
+				if c.page.focus == "" {
+					c.page.focus = customizationPreviewPrefix + c.previewTab
+				}
+			}
+		}
+	case customIncrementalEdit:
+		if kind := incrementalPreviewKind(c.page.name); kind != "" && m.workspaceTargetVisible(id) {
+			m.failure, m.message = "", ""
+			c.page.focus = id
+			c.open(kind)
+			return m.beginIncrementalEditor()
+		}
 	case customDocument:
 		c.page.focus = customDocument
 	case customOpenDocument:
-		c.page.focus = customOpenDocument
-		return m.openWorkspaceDocument()
-	case customManageGlobal:
-		if c.page.name == inheritedGlobalPage {
-			if c.dirty {
-				m.failure = m.tr("customization.finish_draft")
-				return nil
-			}
-			return m.openGlobalOverride()
+		if cmd := m.openWorkspaceDocument(); cmd != nil {
+			c.page.focus = customOpenDocument
+			return cmd
 		}
 	case customOverrideToggle:
-		if _, editable := c.editableOverrideID(); !editable {
+		if c.page.name != globalOverridePage {
 			return nil
 		}
 		c.page.focus = customOverrideToggle
-		return m.changeCustomizationOverride(false)
+		return m.changeGlobalCustomizationOverride(false)
 	case customOverrideDelete:
-		if _, editable := c.editableOverrideID(); !editable {
+		if c.page.name != globalOverridePage || c.global == nil || len(c.global.Bytes) == 0 {
 			return nil
 		}
 		if c.dirty {
@@ -192,6 +252,10 @@ func (m *Model) customizationClick(id string) tea.Cmd {
 		m.openIncrementalReferences()
 	case customBack:
 		return m.customizationBack()
+	case customClose:
+		if c.workspacePage() && m.workspaceTargetVisible(id) {
+			m.requestCustomizationClose()
+		}
 	case customSave:
 		switch c.page.name {
 		case "confirm":
@@ -223,6 +287,10 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	if key.String() == "esc" {
+		if item := m.workspaceSaveNotice(); item != nil && c.page.focus == workspaceSaveCloseID(item.ID) {
+			m.dismissNotificationID(item.ID)
+			return nil
+		}
 		return m.customizationBack()
 	}
 	if m.busy || m.quitting {
@@ -235,20 +303,42 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 		return m.customizationTextInput(key)
 	}
 	rows := m.customizationRows()
+	// A short workspace can still paint its return and edit actions
+	// when there is no room for a document or all its controls.
+	workspace := c.workspacePage()
 	if c.page.focus == customDocument {
 		switch key.String() {
 		case "up", "down", "left", "right", "h", "j", "k", "l", "pgup", "pgdown", "home", "end":
-			return c.inline.scroll(key)
-		}
-	}
-	if c.page.name == "hub" {
-		if handled := m.customizationHomeDirection(key.String()); handled {
+			if !workspace || m.workspaceTargetVisible(customDocument) {
+				return c.inline.scroll(key)
+			}
 			return nil
 		}
+	}
+	if m.workspaceDiffShown() && workspaceDiffScopeID(c.page.focus) &&
+		(key.String() == "left" || key.String() == "right") {
+		step := 1
+		if key.String() == "left" {
+			step = -1
+		}
+		if id := m.workspaceDiffScopeControl(false).NextFocus(step); m.workspaceTargetVisible(id) {
+			c.page.focus = id
+		}
+		return nil
+	}
+	if (c.page.name == "hub" || m.workspacePreviewInRail()) && m.customizationHomeDirection(key.String()) {
+		return nil
 	}
 	switch key.String() {
 	case "tab", "shift+tab":
 		focus := m.customizationFocusOrder(len(rows) != 0)
+		if workspace {
+			rail := m.workspaceRailIDs()
+			focus = slices.DeleteFunc(focus, func(id string) bool { return !m.workspaceTargetVisible(id) && !slices.Contains(rail, id) })
+			if len(focus) == 0 {
+				return nil
+			}
+		}
 		i := slices.Index(focus, c.page.focus)
 		delta := 1
 		if key.String() == "shift+tab" {
@@ -268,8 +358,17 @@ func (m *Model) customizationKey(key tea.KeyPressMsg) tea.Cmd {
 			c.text.Blur()
 		}
 	case "up", "k", "down", "j", "pgup", "pgdown", "home", "end":
-		m.moveCustomizationRow(key.String(), len(rows))
+		if c.page.name != "hub" {
+			m.moveCustomizationRow(key.String(), len(rows))
+		}
 	case "enter", "space":
+		// Navigation in a compact list opens a new screen only on Enter or click.
+		if key.String() == "space" && c.page.name == "hub" && !m.customizationWide() && slices.Contains(m.workspaceRailIDs(), c.page.focus) {
+			return nil
+		}
+		if workspace && !m.workspaceTargetVisible(c.page.focus) {
+			return nil
+		}
 		if c.page.focus == customDocument {
 			return m.openWorkspaceDocument()
 		}

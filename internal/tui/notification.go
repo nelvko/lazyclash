@@ -35,10 +35,12 @@ type notificationOperation struct {
 	standaloneFailure  bool
 }
 
+// Notification is one entry; notificationState owns the queue and surfaces.
 type Notification struct {
 	ID, Operation                        uint64
 	Key, Page, Context, Message, Details string
 	Kind                                 string
+	workspacePage                        string // Scoped to the live subscription increment preview.
 	Critical                             bool
 	Silent                               bool
 	standaloneFailure                    bool
@@ -111,6 +113,7 @@ func (m *Model) startNotification(op notificationOperation) {
 // Existing notifications survive page changes, later operations and dialogs;
 // dialog-owned results are never replayed as global feedback.
 func (m *Model) syncNotification() {
+	m.discardLeftWorkspaceNotices()
 	n := &m.notification
 	source := m.notificationSource()
 	if source == n.source {
@@ -291,7 +294,15 @@ func (m *Model) dismissNotificationID(id uint64) {
 				m.notificationAction("notification.panel.close")
 			}
 		}
-		if item.Operation == n.operation.ID {
+		if item.workspacePage != "" {
+			c := &m.profileDialogs.customization
+			if c.saveNoticeID == id {
+				c.saveNoticeID = 0
+				if c.page.focus == workspaceSaveCloseID(id) {
+					c.page.focus = customIncrementalEdit
+				}
+			}
+		} else if item.Operation == n.operation.ID {
 			n.dismissedOperation = item.Operation
 			if !m.busy {
 				m.message, m.failure = "", ""
@@ -405,7 +416,9 @@ func (m *Model) heldNotification() *notificationOverlay {
 	for i := range n.overlays {
 		card := &n.overlays[i]
 		if slices.ContainsFunc(card.Targets, func(target layout.Region) bool {
-			return target.ID == m.focus || m.ports.open && target.ID == m.ports.focus
+			return target.ID == m.focus || m.ports.open && target.ID == m.ports.focus ||
+				m.form == customizationForm && card.itemID == m.profileDialogs.customization.saveNoticeID &&
+					target.ID == m.profileDialogs.customization.page.focus
 		}) {
 			return card
 		}
@@ -429,6 +442,12 @@ func (m *Model) dashboardOptions() dashboardOptions {
 				items = append(items, item)
 			}
 		}
+	}
+	// Even before the next reconciliation, scoped preview feedback must
+	// never be drawn by the underlying dashboard or included in overflow.
+	scoped := func(item Notification) bool { return item.workspacePage != "" }
+	if slices.ContainsFunc(items, scoped) {
+		items = slices.DeleteFunc(slices.Clone(items), scoped)
 	}
 	o := dashboardOptions{settingsTab: m.settings.Tab, appSettingsTab: m.settings.AppTab, Locale: m.locale, Width: m.width, Height: m.height, Page: m.page, Busy: m.busy, PlainButtons: m.buttonPlain(), Dim: m.dashboardDimmed(), SidebarOpen: m.sidebarOpen, HideKeyHints: m.keyHints.hidden, Notifications: items, Spinner: m.spinner.View(), LogoFrame: m.logoFrame, LogoIntroFrame: m.logoIntro.frame, InlineInstall: m.page == "overview" && m.inlineInstallVisible()}
 	o.heldNotice = m.heldNotification()

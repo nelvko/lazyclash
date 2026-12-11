@@ -30,6 +30,8 @@ type profileDialogs struct {
 	cancelExpiry      context.CancelFunc
 	menuProfile       string
 	textareaSelection string
+	yamlPaste         yamlPasteRequest
+	urlPastePending   bool
 	deleteFocus       string
 	deleteCurrent     bool
 	deleteReplacement string
@@ -271,6 +273,11 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 	}
 	if id == "profiles.url.paste" && m.page == "profiles" {
 		m.focus = "profiles.url"
+		if m.profileDialogs.yamlPaste.outstanding() || (m.profileDialogs.urlPastePending && m.profilesUI.PasteDeadline.IsZero()) {
+			m.profilesUI.Editing, m.profilesUI.PasteUnavailable = true, true
+			return true, m.profilesUI.URL.Focus()
+		}
+		m.profileDialogs.urlPastePending = true
 		return true, m.profilesUI.RequestPaste()
 	}
 	if id == "profiles.add" {

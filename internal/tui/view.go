@@ -28,7 +28,9 @@ func (m *Model) resize(v tea.WindowSizeMsg) {
 	}
 	m.logoIntro.sized = true
 	m.sidebar.reveal = true
+	wasWide := m.customizationWide()
 	m.width, m.height = max(1, v.Width), max(1, v.Height)
+	m.keepWorkspacePreviewOnResize(wasWide)
 	if m.form == "website-list" {
 		m.websiteList.reveal = true
 	} else if m.page == "overview" && m.form == "" {
@@ -229,6 +231,9 @@ func (m *Model) renderLayout() {
 		m.screen, m.targets = m.renderTUNConfirmation(base)
 	} else if m.form != "" {
 		m.screen, m.targets = m.renderProfileForm(base)
+		if m.form == customizationForm {
+			notifications = m.renderWorkspaceSaveNotice(o)
+		}
 		if m.form == "profile-delete" && m.menu.IsOpen() {
 			m.renderReplacementMenu()
 		}

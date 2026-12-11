@@ -12,11 +12,11 @@ import (
 
 func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T) {
 	for _, tc := range []struct {
-		page, menu, old, next, current, unrelated string
-		width, height                             int
+		page, old, next, current, unrelated string
+		width, height                       int
 	}{
-		{"proxies", "edit-proxies", "proxies: []\n", "prepend: [{name: New Node, type: direct}]\n", "New Node", "Retained Group", 80, 24},
-		{"groups", "edit-groups", "groups: []\n", "append: [{name: New Group, type: select, proxies: [Retained Node]}]\n", "New Group", "Retained Node", 128, 36},
+		{"proxies", "proxies: []\n", "prepend: [{name: New Node, type: direct}]\n", "New Node", "Retained Group", 80, 24},
+		{"groups", "groups: []\n", "append: [{name: New Group, type: select, proxies: [Retained Node]}]\n", "New Group", "Retained Node", 128, 36},
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			m, backend := customizationFixtureModel(t)
@@ -27,9 +27,8 @@ func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T)
 			}
 			backend.saved.Edits = original
 			m, _ = update(m, tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
-			m = profileMenuRightClick(t, m, "profile.0")
-			m, cmd := chooseProfileMenuItem(t, m, tc.menu)
-			m = acceptCustomizationFixture(t, m, cmd)
+			m = openWorkspaceEditorFromCard(t, m, tc.page)
+			var cmd tea.Cmd
 			openYAML := func() {
 				m, _ = click(m, otherIncrementalModeTab(t, m))
 				findTarget(t, m, incrementalYAMLText)
@@ -88,7 +87,7 @@ func TestAdvancedOutboundEditorsPreviewAndSaveOnlyTheirOwnCategory(t *testing.T)
 	}
 }
 
-func TestAdvancedOutboundYAMLFormattingDoesNotDirtyTheDraft(t *testing.T) {
+func TestAdvancedOutboundYAMLFormattingStagesTextWithoutChangingSemantics(t *testing.T) {
 	m, backend := customizationFixtureModel(t)
 	backend.saved.Edits.Proxies = []mihomo.OutboundEdit{
 		{Name: "end", Action: mihomo.OutboundAdd, Fields: map[string]any{"type": "direct"}},
@@ -96,9 +95,8 @@ func TestAdvancedOutboundYAMLFormattingDoesNotDirtyTheDraft(t *testing.T) {
 		{Name: "second", Action: mihomo.OutboundRemove},
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-	m = profileMenuRightClick(t, m, "profile.0")
-	m, cmd := chooseProfileMenuItem(t, m, "edit-proxies")
-	m = acceptCustomizationFixture(t, m, cmd)
+	m = openWorkspaceEditorFromCard(t, m, "proxies")
+	var cmd tea.Cmd
 	m, _ = click(m, otherIncrementalModeTab(t, m))
 	raw := m.profileDialogs.customization.incremental.yaml.Value()
 	name, kind := strings.Index(raw, "name: front"), strings.Index(raw, "type: direct")
@@ -106,12 +104,13 @@ func TestAdvancedOutboundYAMLFormattingDoesNotDirtyTheDraft(t *testing.T) {
 		t.Fatalf("Advanced did not display the node name before its type: %q", raw)
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
-	m, _ = update(m, tea.PasteMsg{Content: "# Same edits in another order\nremove: [second]\nappend: [{type: direct, name: end}]\nprepend: [{type: direct, name: front}]\n"})
+	const authored = "# Same edits in another order\nremove: [second]\nappend: [{type: direct, name: end}]\nprepend: [{type: direct, name: front}]\n"
+	m, _ = update(m, tea.PasteMsg{Content: authored})
 	m, cmd = click(m, otherIncrementalModeTab(t, m))
 	m = acceptCustomizationFixture(t, m, cmd)
 	c := &m.profileDialogs.customization
-	if c.dirty || backend.saveCount != 0 || !reflect.DeepEqual(c.draft.Edits.Proxies, backend.saved.Edits.Proxies) {
-		t.Fatal("formatting-only edits reordered or dirtied the stored edit list")
+	if !c.dirty || c.draft.Documents.Proxies != authored || backend.saveCount != 0 || !reflect.DeepEqual(c.draft.Edits.Proxies, backend.saved.Edits.Proxies) {
+		t.Fatal("formatting-only edits did not preserve the raw text without changing the typed recipe")
 	}
 }
 
@@ -120,9 +119,8 @@ func TestAdvancedGroupAdditionKeepsNativeFieldsMembersAndProviders(t *testing.T)
 	backend.saved.ProfileOverrideEnabled = true
 	backend.saved.ProfileOverride = []byte("proxy-providers: {test-provider: {type: file, path: fixture.yaml}}\n")
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-	m = profileMenuRightClick(t, m, "profile.0")
-	m, cmd := chooseProfileMenuItem(t, m, "edit-groups")
-	m = acceptCustomizationFixture(t, m, cmd)
+	m = openWorkspaceEditorFromCard(t, m, "groups")
+	var cmd tea.Cmd
 	m, _ = click(m, otherIncrementalModeTab(t, m))
 	m, _ = update(m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.PasteMsg{Content: "prepend: [{name: Added group, type: select, hidden: true, proxies: [second], use: [test-provider]}]\n"})
@@ -135,7 +133,7 @@ func TestAdvancedGroupAdditionKeepsNativeFieldsMembersAndProviders(t *testing.T)
 	}
 	m, cmd = click(m, findTarget(t, m, customSave))
 	m = acceptCustomizationFixture(t, m, cmd)
-	if m.form != "" || backend.saveCount != 1 {
-		t.Fatal("saving the Advanced edit should persist it and close the editor")
+	if m.profileDialogs.customization.page.name != "delta-groups" || backend.saveCount != 1 {
+		t.Fatal("saving the Advanced edit should persist it and return to the preview")
 	}
 }

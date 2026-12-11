@@ -191,7 +191,7 @@ func (m *Model) enterContent() {
 		}
 	}
 	chosen := ""
-	if remembered == "content" {
+	if remembered == "content" || remembered == profileGlobalOverrideAction && m.pageHeader().enabled(remembered) {
 		chosen = remembered
 	}
 	for _, target := range targets {

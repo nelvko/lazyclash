@@ -36,6 +36,22 @@ func (m *Model) profileGridKey(k tea.KeyPressMsg) bool {
 		return false
 	}
 	grid := m.profileView().Grid(dashboardBodyWidth(m.dashboardOptions()))
+	if m.focus == profileGlobalOverrideAction && (k.String() == "down" || k.String() == "j") {
+		if len(grid.Names) > 0 {
+			card := grid.Card(0)
+			m.focus, m.profilesUI.Editing = card.ID, false
+			m.revealBodyTarget(card)
+			return true
+		}
+		if m.profilesNeedCore() && m.profileInstallFocus() == "profiles.install" {
+			m.focusProfileControl("profiles.install")
+			return true
+		}
+	}
+	if m.focus == "profiles.install" && (k.String() == "up" || k.String() == "k") && m.pageHeader().enabled(profileGlobalOverrideAction) {
+		m.focus = profileGlobalOverrideAction
+		return true
+	}
 	card, ok := grid.Move(k.String(), m.focus)
 	if ok {
 		m.focus = card.ID

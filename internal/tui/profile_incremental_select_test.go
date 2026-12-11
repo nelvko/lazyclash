@@ -12,9 +12,7 @@ import (
 func TestIncrementalMemberFieldKeepsChevronAndSharesTheTypeFieldEdge(t *testing.T) {
 	m, _ := customizationFixtureModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-	m = profileMenuRightClick(t, m, "profile.0")
-	m, cmd := chooseProfileMenuItem(t, m, "edit-groups")
-	m = acceptCustomizationFixture(t, m, cmd)
+	m = openWorkspaceEditorFromCard(t, m, "groups")
 	// A value wider than the field must truncate before the chevron cell.
 	selection := []string{strings.Repeat("很长的节点名", 20)}
 	m.profileDialogs.customization.incremental.picked = slices.Clone(selection)

@@ -73,7 +73,7 @@ func TestProfileCustomizationDirtyTracksRuleReversalsAndNewSavedBaseline(t *test
 	}
 }
 
-func TestProfileCustomizationDirtyIgnoresEquivalentYAMLButPreservesRuleOrder(t *testing.T) {
+func TestProfileCustomizationDirtyTracksAuthoredYAMLAndPreservesRuleOrder(t *testing.T) {
 	const first = "DOMAIN,first.example.invalid,DIRECT"
 	const second = "DOMAIN,second.example.invalid,REJECT"
 	const remove1 = "DOMAIN,stale1.example.invalid,DIRECT"
@@ -82,7 +82,6 @@ func TestProfileCustomizationDirtyIgnoresEquivalentYAMLButPreservesRuleOrder(t *
 	backend.saved.Edits.Rules.Prepend = []string{first, second}
 	backend.saved.Edits.Rules.Remove = []string{remove1, remove2}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
 	previewYAML := func(source string, wantDirty bool) {
 		t.Helper()
 		m, _ = click(m, otherIncrementalModeTab(t, m))
@@ -100,9 +99,16 @@ func TestProfileCustomizationDirtyIgnoresEquivalentYAMLButPreservesRuleOrder(t *
 	}
 	const unorderedRemove = "remove: ['" + remove2 + "', '" + remove1 + "']\n"
 	const samePrepend = "prepend: ['" + first + "', '" + second + "']\n"
-	previewYAML("# same recipe\n"+unorderedRemove+samePrepend+"append: []\n", false)
+	original := "# originally saved\n" + unorderedRemove + samePrepend + "append: []\n"
+	// Start with real authored YAML, not a generated template.
+	backend.saved.Documents.Rules = original
+	m = acceptCustomizationFixture(t, m, m.openProfileCustomizationPage(backend.snapshot.Applied, "", "rules"))
+	previewYAML("# changed comment, same recipe\n"+unorderedRemove+samePrepend+"append: []\n", true)
 	previewYAML(unorderedRemove+"prepend: ['"+second+"', '"+first+"']\n", true)
-	previewYAML(unorderedRemove+samePrepend, false)
+	previewYAML(original, false)
+	if got := m.profileDialogs.customization.draft.Edits.Rules.Prepend; !slices.Equal(got, []string{first, second}) {
+		t.Fatalf("authored rule order was not restored: %v", got)
+	}
 	if backend.saveCount != 0 {
 		t.Fatal("previewing equivalent or reordered rules should not save")
 	}

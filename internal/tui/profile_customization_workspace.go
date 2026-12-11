@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -22,7 +20,45 @@ const (
 	customizationWideWidth     = 110
 	customizationPreviewPrefix = "customization.preview."
 	customizationRailPrefix    = "customization.rail."
+	customizationRailPreview   = "customization.rail-preview"
+	workspacePreviewByteLimit  = 96 << 10
 )
+
+const (
+	workspaceGlobalItem = iota
+	workspaceProfileItem
+	workspaceRulesItem
+	workspaceProxiesItem
+	workspaceGroupsItem
+)
+
+const (
+	workspacePreviewItem = -1 - iota
+	workspaceProfileHeading
+	workspaceGlobalDivider
+)
+
+// Keep display, hit testing and keyboard navigation in the same order.
+// Headings and separators are not focus targets.
+var workspaceRailRows = [...]int{
+	workspacePreviewItem, workspaceProfileHeading, workspaceProfileItem,
+	workspaceRulesItem, workspaceProxiesItem, workspaceGroupsItem,
+	workspaceGlobalDivider, workspaceGlobalItem,
+}
+
+func workspaceRailID(home bool, row int) string {
+	switch row {
+	case workspacePreviewItem:
+		if home {
+			return customizationRailPreview
+		}
+		return customBack
+	case workspaceProfileHeading, workspaceGlobalDivider:
+		return ""
+	default:
+		return customizationRailAction(home, row)
+	}
+}
 
 func customizationRailAction(home bool, index int) string {
 	if home {
@@ -31,10 +67,56 @@ func customizationRailAction(home bool, index int) string {
 	return customizationRailPrefix + strconv.Itoa(index)
 }
 
-var customizationPreviewTabs = [...]string{"rules", "source", "effective", "diff", "diagnostics"}
+var customizationPreviewTabs = [...]string{"source", "effective", "diff", "diagnostics"}
+
+func incrementalPreviewKind(page string) string {
+	if kind, ok := strings.CutPrefix(page, "delta-"); ok && isIncrementalPage(kind) {
+		return kind
+	}
+	return ""
+}
+
+// Use the same concise type in the rail, a narrow detail, and the expanded
+// document. The editor's action title remains separate.
+func workspaceIncrementalTitle(kind string) string {
+	if kind == "groups" {
+		return "workspace.proxy_groups"
+	}
+	return kind
+}
+
+func (c *customizationEditor) incrementalPreview() bool {
+	return incrementalPreviewKind(c.page.name) != ""
+}
+
+func (c *customizationEditor) aggregatePreview(wide bool) bool {
+	return c.page.name == "preview" || wide && c.page.name == "hub"
+}
+
+func (c *customizationEditor) savedIncrementalYAML() string {
+	switch incrementalPreviewKind(c.page.name) {
+	case "rules":
+		return c.savedDocuments.Rules
+	case "proxies":
+		return c.savedDocuments.Proxies
+	case "groups":
+		return c.savedDocuments.Groups
+	}
+	return ""
+}
+
+// workspacePage identifies the readonly workbench panes and its narrow list.
+func (c *customizationEditor) workspacePage() bool {
+	switch c.page.name {
+	case "hub", "preview", "profile":
+		return true
+	default:
+		return c.incrementalPreview()
+	}
+}
 
 func (c *customizationEditor) scope() bool {
-	return c.page.name == inheritedGlobalPage || c.page.name == "profile" || c.page.name == globalOverridePage
+	return c.page.name == "profile" || c.page.name == globalOverridePage
 }
 
 func (c *customizationEditor) railVisible(wide bool) bool {
@@ -44,11 +126,51 @@ func (c *customizationEditor) railVisible(wide bool) bool {
 	switch c.page.name {
 	case "hub":
 		return true
-	case inheritedGlobalPage, "profile", "rules", "proxies", "groups":
+	case "profile", "preview":
 		return wide
 	default:
-		return false
+		return wide && c.incrementalPreview()
 	}
+}
+
+func (m *Model) customizationWide() bool {
+	return m.width >= customizationWideWidth && m.modalHeight() >= 15
+}
+
+// A wide workspace can already be browsing the aggregate pane inline.
+// Keep that pane active on resize, instead of dropping back to the narrow list.
+func (m *Model) keepWorkspacePreviewOnResize(wasWide bool) {
+	c := &m.profileDialogs.customization
+	if !wasWide || m.customizationWide() || c.page.name != "hub" || m.form != customizationForm && c.viewerTitle == "" {
+		return
+	}
+	focus := c.page.focus
+	if focus != customDocument && focus != customOpenDocument && focus != customClose && !workspaceDiffScopeID(focus) && !strings.HasPrefix(focus, customizationPreviewPrefix) {
+		return
+	}
+	c.page.focus = customizationRailPreview
+	c.open("preview")
+	c.page.focus = focus
+}
+
+func (m *Model) workspacePreviewInRail() bool {
+	c := &m.profileDialogs.customization
+	return m.customizationWide() && c.railVisible(true)
+}
+
+func (m *Model) workspaceRailIDs() []string {
+	c := &m.profileDialogs.customization
+	if !c.railVisible(m.customizationWide()) {
+		return nil
+	}
+	var ids []string
+	home := c.page.name == "hub"
+	for _, row := range workspaceRailRows {
+		if id := workspaceRailID(home, row); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 func (c *customizationEditor) currentOverride(global bool) (raw []byte, present, enabled bool) {
@@ -69,27 +191,19 @@ func (m *Model) customizationRail() []customizationItem {
 	if c.draft.Token == "" {
 		return nil
 	}
-	rows := m.customizationItems(inheritedGlobalPage, "profile", "rules", "proxies", "groups")
-	rows[0].label = m.tr("customization.scope.global")
-	rows[1].label = m.tr("customization.scope.profile")
-	for i := range 2 {
-		_, present, enabled := c.currentOverride(i == 0)
-		rows[i].note = m.customizationOverrideStatus(present, enabled)
+	rows := m.customizationItems(globalOverridePage, "profile", "rules", "proxies", "groups")
+	rows[workspaceGroupsItem].label = m.tr("customization." + workspaceIncrementalTitle("groups"))
+	rows[workspaceGlobalItem].label = m.tr("customization.global_menu")
+	rows[workspaceProfileItem].label = m.tr("customization.workspace.profile_yaml")
+	for _, i := range []int{workspaceGlobalItem, workspaceProfileItem} {
+		_, present, enabled := c.currentOverride(i == workspaceGlobalItem)
+		if i == workspaceGlobalItem && present {
+			rows[i].note = m.customizationOverrideStatus(true, enabled)
+		} else {
+			rows[i].note = m.localOverrideStatus(present, enabled)
+		}
 	}
-	edits := c.draft.Edits
-	rows[2].note = m.tr("customization.edit_count", edits.Rules.Count())
-	rows[3].label = m.tr("customization.workspace.nodes")
-	rows[3].note = m.tr("customization.edit_count", len(edits.Proxies))
-	rows[4].label = m.tr("customization.workspace.groups")
-	rows[4].note = m.tr("customization.edit_count", len(edits.Groups))
 	return rows
-}
-
-func (m *Model) overrideScopeDescription(global bool) string {
-	if global {
-		return m.tr("customization.scope.global_description")
-	}
-	return m.tr("customization.scope.profile_description", m.customizationProfileName())
 }
 
 func (c *customizationEditor) syncRailFocus() {
@@ -109,9 +223,9 @@ func (m *Model) customizationHomeDirection(key string) bool {
 	case "down", "j", "right", "l":
 		delta = 1
 	case "home":
-		delta = -5
+		delta = -len(m.customizationRail()) - 1
 	case "end":
-		delta = 5
+		delta = len(m.customizationRail()) + 1
 	default:
 		return false
 	}
@@ -120,12 +234,38 @@ func (m *Model) customizationHomeDirection(key string) bool {
 		c.page.focus = customizationPreviewPrefix + customizationPreviewTabs[min(max(0, i+delta), len(customizationPreviewTabs)-1)]
 		return true
 	}
-	rows := m.customizationRail()
-	if len(rows) == 0 {
+	ids := m.workspaceRailIDs()
+	if len(ids) == 0 {
 		return false
 	}
-	c.page.selected = min(max(0, c.page.selected+delta), len(rows)-1)
-	c.page.focus = customizationAction(c.page.selected)
+	i := slices.Index(ids, c.page.focus)
+	if i < 0 {
+		return false
+	}
+	next := min(max(0, i+delta), len(ids)-1)
+	if m.customizationWide() && i != next {
+		if ids[next] == workspaceRailID(c.page.name == "hub", workspaceGlobalItem) {
+			c.page.focus = ids[next] // A link opens only on activation.
+			return true
+		}
+		if next > 0 {
+			for _, row := range workspaceRailRows {
+				if row >= 0 && workspaceRailID(c.page.name == "hub", row) == ids[next] {
+					m.selectWorkspaceDetail(row, true)
+					return true
+				}
+			}
+		}
+		if c.page.name != "hub" {
+			c.back()
+			c.page.focus = customizationRailPreview
+			return true
+		}
+	}
+	c.page.focus = ids[next]
+	if c.page.name == "hub" {
+		c.syncRailFocus()
+	}
 	return true
 }
 
@@ -145,7 +285,11 @@ func (m *Model) workspaceDocument() (title string, raw []byte, available bool) {
 		raw, available, _ = c.currentOverride(c.page.name != "profile")
 		return "workspace.saved_yaml", raw, available
 	}
-	if c.page.name != "hub" {
+	if kind := incrementalPreviewKind(c.page.name); kind != "" {
+		raw = []byte(c.savedIncrementalYAML())
+		return workspaceIncrementalTitle(kind), raw, len(raw) != 0
+	}
+	if !c.aggregatePreview(m.customizationWide()) {
 		return "", nil, false
 	}
 	switch c.previewTab {
@@ -154,117 +298,139 @@ func (m *Model) workspaceDocument() (title string, raw []byte, available bool) {
 	case "effective":
 		return "effective", c.draft.Effective, len(c.draft.Effective) != 0
 	case "diff":
-		return "diff", nil, len(c.draft.Effective) != 0
+		_, _, _, available := m.workspaceDiffInputs()
+		return "diff", nil, available
 	case "diagnostics":
 		return "diagnostics", nil, m.workspaceDiagnosticCount() > 0
 	}
 	return "", nil, false
 }
 
-func (m *Model) openWorkspaceDocument() tea.Cmd {
+// An enlarged viewer is useful for diffs or configs actually cut by the
+// preview's byte cap. Ordinary viewport scrolling does not need another view.
+func (m *Model) workspaceFullDocumentLabel() string {
 	title, raw, available := m.workspaceDocument()
 	if !available {
+		return ""
+	}
+	switch title {
+	case "workspace.saved_yaml":
+		return "workspace.open_document"
+	case "diff":
+		return "workspace.expand_view"
+	default:
+		if workspacePreviewLimited(len(raw)) {
+			return "workspace.expand_view"
+		}
+	}
+	return ""
+}
+
+func (m *Model) workspaceTargetVisible(id string) bool {
+	return slices.ContainsFunc(m.targets, func(target layout.Region) bool { return target.ID == id })
+}
+
+func (m *Model) openWorkspaceDocument() tea.Cmd {
+	if m.workspaceFullDocumentLabel() == "" ||
+		!m.profileDialogs.customization.scope() && !m.workspaceTargetVisible(customOpenDocument) {
 		return nil
 	}
-	if title == "diagnostics" {
-		raw = []byte(m.customizationDiagnostics())
-	}
+	title, raw, _ := m.workspaceDocument()
 	return m.openCustomizationPreview(title, raw)
 }
 
-func (m *Model) paintWorkspaceRail(surface components.Surface, x, y, width int, wide bool) (int, []layout.Region) {
+func (m *Model) paintWorkspaceRail(surface components.Surface, x, y, width, height int) []layout.Region {
 	c := &m.profileDialogs.customization
 	items := m.customizationRail()
-	if len(items) == 0 {
-		return y, nil
+	if len(items) == 0 || height < 1 {
+		return nil
 	}
-	heading := func(row int, key string) {
-		text := lipgloss.NewStyle().Bold(true).Render(layout.Crop(m.tr("customization.workspace."+key), width))
-		surface.Put(x, row, theme.Render(text, theme.Accent, modalBackground, false))
-	}
-	heading(y, "overrides")
-	y++
+	home := c.page.name == "hub"
 	var hits []layout.Region
-	tile := func(index, left, top, w int, scope bool) {
-		item := items[index]
-		id := customizationRailAction(c.page.name == "hub", index)
-		selected := c.page.focus == id || c.page.name == item.action
+	tile := func(index, top int) {
+		id := workspaceRailID(home, index)
+		var item customizationItem
+		var selected bool
+		if index == workspacePreviewItem {
+			item.label = m.tr("customization.workspace.preview")
+			selected = c.aggregatePreview(m.customizationWide())
+		} else {
+			item = items[index]
+			selected = c.page.name == item.action || incrementalPreviewKind(c.page.name) == item.action
+		}
 		bg, icon := theme.GridCardBackground, " "
 		if selected {
-			bg, icon = theme.ButtonSelectedBackground, "›"
-		} else if m.hover == id {
+			bg = theme.ButtonSelectedBackground
+		} else if c.page.focus == id || m.hover == id {
 			bg = theme.SelectionBackground
 		}
+		if c.page.focus == id {
+			icon = "›"
+		} else if selected && m.buttonPlain() {
+			icon = "*"
+		}
 		marker := theme.Render(icon, theme.Focus, bg, false)
-		noteInk := theme.Muted
-		if scope {
-			if _, _, enabled := c.currentOverride(index == 0); enabled {
-				noteInk = theme.Success
-			}
+		titleWidth := width - 4
+		if index == workspaceGlobalItem {
+			titleWidth-- // The trailing margin supplies the other cell beside the chevron.
 		}
-		line := func(row int, body string) {
-			surface.Put(left, top+row, theme.Render(layout.Pad(layout.Crop(body, w), w), theme.Foreground, bg, false))
+		label, note := item.label, ""
+		fits := func(left, right string) bool {
+			return ansi.StringWidth(left)+ansi.StringWidth(right)+1 <= titleWidth
 		}
-		titleWidth := w - 4
-		noteLabel := item.note
-		if !scope && ansi.StringWidth(item.label)+ansi.StringWidth(noteLabel)+1 > titleWidth {
-			noteLabel, _, _ = strings.Cut(noteLabel, " ")
-			if ansi.StringWidth(item.label)+ansi.StringWidth(noteLabel)+1 > titleWidth {
-				noteLabel = ""
+		switch index {
+		case workspacePreviewItem:
+			if count := m.workspaceDiagnosticCount(); count > 0 {
+				badge := strconv.Itoa(count)
+				if fits(label, badge) {
+					note = theme.Render(badge, theme.Warning, bg, false)
+				}
 			}
+		case workspaceGlobalItem, workspaceProfileItem:
+			ink := theme.Muted
+			if _, _, enabled := c.currentOverride(index == workspaceGlobalItem); enabled {
+				ink = theme.Success
+			}
+			if !fits(label, item.note) {
+				if index == workspaceGlobalItem {
+					label = m.tr("customization.scope.global")
+				} else {
+					label = "YAML"
+				}
+			}
+			note = theme.Render(layout.Crop(item.note, max(0, titleWidth)), ink, bg, false)
+		default:
+			note = m.workspaceOperationNote(c.savedCounts[index-workspaceRulesItem], label, bg, titleWidth)
 		}
-		note := theme.Render(layout.Crop(noteLabel, max(0, titleWidth)), noteInk, bg, false)
-		if scope && w < 24 {
-			line(0, " "+marker+" "+layout.Crop(item.label, titleWidth))
-			line(1, "   "+note)
-		} else {
-			body := layout.Pair(item.label, note, titleWidth)
-			if scope {
-				gap := 1
-				labelWidth := max(0, titleWidth-ansi.StringWidth(note)-gap)
-				body = layout.Crop(item.label, labelWidth) + strings.Repeat(" ", gap) + note
-			}
-			line(0, " "+marker+" "+body)
-			if scope {
-				line(1, "   "+theme.Render(layout.Crop(m.overrideScopeDescription(index == 0), titleWidth), theme.Muted, bg, false))
-			}
+		body := " " + marker + " " + layout.Pair(label, note, titleWidth)
+		if index == workspaceGlobalItem {
+			body += " " + theme.Render("›", theme.Muted, bg, false)
 		}
+		surface.Put(x, top, theme.Render(layout.Pad(layout.Crop(body, width), width), theme.Foreground, bg, false))
 		if !m.busy {
-			height := 1
-			if scope {
-				height = 2
-			}
-			hits = append(hits, surface.Screen(layout.Region{ID: id, X: left, Y: top, W: w, H: height}))
+			hits = append(hits, surface.Screen(layout.Region{ID: id, X: x, Y: top, W: width, H: 1}))
 		}
 	}
-	if wide {
-		tile(0, x, y, width, true)
-		tile(1, x, y+3, width, true)
-		y += 6
-	} else {
-		left := (width - 1) / 2
-		tile(0, x, y, left, true)
-		tile(1, x+left+1, y, width-left-1, true)
-		y += 2
-	}
-	if wide || m.height >= 19 {
-		y++
-	}
-	heading(y, "edits")
-	y++
-	if wide {
-		for i := range 3 {
-			tile(i+2, x, y+i, width, false)
+	for i, item := range workspaceRailRows {
+		if id := workspaceRailID(home, item); id != "" && id == c.page.focus {
+			c.railTop = min(max(c.railTop, i-height+1), i)
+			break
 		}
-		y += 3
-	} else {
-		for i := range 3 {
-			start, end := i*(width+1)/3, (i+1)*(width+1)/3
-			tile(i+2, x+start, y, end-start-1, false)
-		}
-		y++
 	}
-	return y, hits
+	c.railTop = min(max(0, c.railTop), max(0, len(workspaceRailRows)-height))
+	for i, item := range workspaceRailRows[c.railTop:min(len(workspaceRailRows), c.railTop+height)] {
+		switch item {
+		case workspaceProfileHeading:
+			heading := layout.Crop(m.tr("customization.scope.profile"), width)
+			text := lipgloss.NewStyle().Bold(true).Render(heading)
+			surface.Put(x, y+i, theme.Render(text, theme.Accent, modalBackground, false))
+		case workspaceGlobalDivider:
+			surface.Put(x+2, y+i, theme.Render(strings.Repeat("─", max(0, width-4)), theme.Divider, modalBackground, false))
+		default:
+			tile(item, y+i)
+		}
+	}
+	return hits
 }
 
 func (m *Model) paintWorkspacePreview(surface components.Surface, x, y, width, height int) []layout.Region {
@@ -297,11 +463,6 @@ func (m *Model) paintWorkspacePreview(surface components.Surface, x, y, width, h
 		}
 		block = tabs.Layout(width)
 	}
-	if len(block.Lines)+1 < height {
-		surface.Put(x, y, theme.Render(m.tr("customization.workspace.preview"), theme.Accent, modalBackground, false))
-		y++
-		height--
-	}
 	block.Lines = block.Lines[:min(height, len(block.Lines))]
 	block.Targets = slices.DeleteFunc(block.Targets, func(target layout.Region) bool { return target.Y >= height })
 	hits := surface.PutBlock(x, y, block)
@@ -316,45 +477,79 @@ func (m *Model) paintOverrideScope(surface components.Surface, x, y, width, heig
 	c := &m.profileDialogs.customization
 	global := c.page.name != "profile"
 	_, present, enabled := c.currentOverride(global)
-	ink := theme.Muted
-	if enabled {
-		ink = theme.Success
-	}
-	heading := theme.Render(layout.Crop(m.customizationTitle(), width), theme.Accent, modalBackground, false)
-	if c.page.name != globalOverridePage {
-		surface.Put(x, y, heading)
-		y++
-		height--
-	}
-	if height < 1 {
-		return nil
-	}
-	description := m.overrideScopeDescription(global)
-	if c.page.name == globalOverridePage && c.global == nil {
-		surface.Put(x, y, theme.Render(layout.Crop(description, width), theme.Muted, modalBackground, false))
-		return nil
-	}
-	status := theme.Render(m.customizationOverrideStatus(present, enabled), ink, modalBackground, false)
-	surface.Put(x, y, layout.Pair(description, status, width))
-	y++
-	height--
-	if height < 1 {
-		return nil
-	}
 	if !present {
-		surface.Put(x, y, theme.Render(layout.Crop(m.tr("customization.workspace.no_yaml"), width), theme.Muted, modalBackground, false))
+		// Keep the existing empty-state headings. The wide rail already
+		// labels the local scope; leave a narrow title only when it fits.
+		if !global && !m.customizationWide() && height > 1 {
+			title := m.tr("customization.workspace.profile_yaml")
+			surface.Put(x, y, theme.Render(layout.Crop(title, width), theme.Accent, modalBackground, false))
+			y++
+			height--
+		}
+		if height < 1 {
+			return nil
+		}
+		if c.page.name == globalOverridePage && c.global == nil {
+			// An unavailable snapshot isn't proof that the global YAML is empty.
+			description := m.tr("customization.scope.global_description")
+			surface.Put(x, y, theme.Render(layout.Crop(description, width), theme.Muted, modalBackground, false))
+			return nil
+		}
+		hint := ""
+		if global {
+			hint = m.tr("customization.workspace.empty_global_hint")
+		}
+		paintCustomizationEmpty(surface, x, y, width, height, m.tr("customization.workspace.no_yaml"), hint)
 		return nil
 	}
-	if height >= 3 {
-		label := m.tr("customization.workspace.saved_yaml")
-		if !enabled {
-			label += " · " + m.tr("customization.workspace.disabled_retains_yaml")
-		}
-		surface.Put(x, y, theme.Render(layout.Crop(label, width), theme.Muted, modalBackground, false))
+	if !global && !c.railVisible(m.customizationWide()) {
+		title := m.tr("customization.workspace.local_title")
+		status := theme.Render(m.localOverrideStatus(true, enabled), overrideStatusColor(enabled), modalBackground, false)
+		surface.Put(x, y, layout.Pair(theme.Render(title, theme.Accent, modalBackground, false), status, width))
 		y++
 		height--
 	}
 	return m.paintWorkspaceDocument(surface, x, y, width, height)
+}
+
+func (m *Model) localOverrideStatus(present, enabled bool) string {
+	if !present {
+		return m.tr("customization.workspace.unset")
+	}
+	if !enabled {
+		return m.tr("customization.disabled")
+	}
+	return m.tr("customization.workspace.configured")
+}
+
+func overrideStatusColor(enabled bool) string {
+	if enabled {
+		return theme.Success
+	}
+	return theme.Muted
+}
+
+func (m *Model) overridePreviewStatus(enabled bool) string {
+	return theme.Render(m.customizationOverrideStatus(true, enabled), overrideStatusColor(enabled), modalBackground, false)
+}
+
+// Center one row above the middle of the document body, leaving the
+// footer in its own position even in a short terminal.
+func paintCustomizationEmpty(surface components.Surface, x, y, width, height int, label, hint string) {
+	if width <= 0 || height <= 0 {
+		return
+	}
+	content := layout.Block{Lines: []string{theme.Render(layout.Crop(label, width), theme.Muted, modalBackground, false)}}
+	if hint != "" {
+		lines := strings.Split(layout.Wrap(hint, width), "\n")
+		if len(lines) < height {
+			for _, line := range lines {
+				content.Lines = append(content.Lines, theme.Render(line, theme.Muted, modalBackground, false))
+			}
+		}
+	}
+	top := max(0, (height-len(content.Lines))/2-1)
+	surface.PutBlock(x, y+top, layout.Center(content, width, len(content.Lines)))
 }
 
 func (m *Model) paintWorkspaceDocument(surface components.Surface, x, y, width, height int) []layout.Region {
@@ -362,24 +557,37 @@ func (m *Model) paintWorkspaceDocument(surface components.Surface, x, y, width, 
 		return nil
 	}
 	c := &m.profileDialogs.customization
-	v := m.workspaceInline(width)
+	v := m.workspaceInline()
 	focus := c.page.focus == customDocument
 	if c.inlineLimited && height > 1 {
 		hint := "customization.workspace.preview_limit"
-		if c.page.name == "hub" && c.previewTab == "rules" {
-			hint = "customization.workspace.rules_limit"
+		if c.aggregatePreview(m.customizationWide()) {
+			hint = "customization.workspace.config_preview_limit"
+			if c.previewTab == "diff" {
+				hint = "customization.workspace.diff_preview_limit"
+			}
 		}
 		surface.Put(x, y+height-1, theme.Render(layout.Crop(m.tr(hint), width), theme.Muted, modalBackground, false))
 		height--
 	}
 	v.setSize(width-1, height)
-	lines := strings.Split(v.documentView(), "\n")
+	// A numbered YAML document already has a gutter divider. Preserve
+	// the inset (and hit/scroll geometry) but not the duplicate rule.
+	bg, marker, ink := theme.GridCardBackground, "│", theme.Border
+	markerBackground := bg
+	if focus {
+		ink = theme.Focus
+	}
+	var document string
+	if v.lines != nil && !m.workspaceDiffShown() {
+		marker, markerBackground = " ", v.documentSurface()
+		document = v.yamlDocumentView(focus)
+	} else {
+		document = v.documentView()
+	}
+	lines := strings.Split(document, "\n")
 	for i, line := range lines[:min(len(lines), height)] {
-		bg, marker, ink := theme.GridCardBackground, "│", theme.Border
-		if focus {
-			ink = theme.Focus
-		}
-		surface.Put(x, y+i, theme.Render(marker, ink, bg, false)+theme.Render(layout.Pad(layout.Crop(line, width-1), width-1), theme.Foreground, bg, false))
+		surface.Put(x, y+i, theme.Render(marker, ink, markerBackground, false)+theme.Render(layout.Pad(layout.Crop(line, width-1), width-1), theme.Foreground, bg, false))
 	}
 	if !m.busy {
 		return []layout.Region{surface.Screen(layout.Region{ID: customDocument, X: x, Y: y, W: width, H: height})}
@@ -387,45 +595,60 @@ func (m *Model) paintWorkspaceDocument(surface components.Surface, x, y, width, 
 	return nil
 }
 
-func (m *Model) workspaceInline(width int) *runtimeConfigViewer {
+func (m *Model) workspaceInline() *runtimeConfigViewer {
 	c := &m.profileDialogs.customization
 	key := c.page.name + "/" + c.previewTab
-	if c.page.name == "hub" && c.previewTab == "rules" {
-		key += strconv.Itoa(width)
+	if c.aggregatePreview(m.customizationWide()) {
+		key = "preview/" + c.previewTab
 	}
-	if c.inlineKey == key {
+	if m.workspaceDiffShown() {
+		if c.fullDiff {
+			key += "/all"
+		} else {
+			key += "/local"
+		}
+	}
+	if c.inlineKey == key && !c.inlineStale {
 		return &c.inline
 	}
-	c.inlineKey = key
+	preserveScroll := c.inlineKey == key
+	x, y, width, height := c.inline.view.XOffset(), c.inline.view.YOffset(), c.inline.view.Width(), c.inline.view.Height()
+	c.inlineKey, c.inlineStale = key, false
 	c.inlineLimited = false
 	title, raw, available := m.workspaceDocument()
 	switch {
-	case c.page.name == "hub" && c.previewTab == "rules":
-		c.inline = m.workspaceRulesPreview(width)
-	case title == "diff" && available && len(c.draft.Source)+len(c.draft.Effective) > 384<<10:
-		c.inline = plainWorkspaceViewport(m.tr("customization.workspace.large_diff"))
-	case title == "diff" && available:
-		c.inline = newRuntimeConfigViewer(m.workspaceInlineText(customizationDiff(c.draft.Source, c.draft.Effective, m.tr("customization.no_diff"))))
-		c.inline.styled = styleCustomizationDiff(c.inline.lines)
+	case title == "diff":
+		c.inline = m.workspaceDiffInline()
 	case title == "diagnostics":
 		text := m.customizationDiagnostics()
 		if text == "" {
 			text = m.tr("customization.workspace.no_diagnostics")
 		}
-		c.inline = plainWorkspaceViewport(m.workspaceInlineText(text))
+		c.inline = plainWorkspaceViewport(strings.TrimSuffix(cleanMultiline(text), "\n"))
 	case available:
 		c.inline = newRuntimeConfigViewer(m.workspaceInlineText(string(raw)))
 	default:
 		c.inline = plainWorkspaceViewport(m.tr("customization.workspace.preview_unavailable"))
 	}
+	if preserveScroll {
+		// Width excludes the gutter. Restore offsets before the next paint
+		// clamps them to the actual pane size and possibly shorter content.
+		c.inline.view.SetWidth(width)
+		c.inline.view.SetHeight(height)
+		c.inline.view.SetXOffset(x)
+		c.inline.view.SetYOffset(y)
+	}
 	return &c.inline
+}
+
+func workspacePreviewLimited(bytes int) bool {
+	return bytes > workspacePreviewByteLimit
 }
 
 func (m *Model) workspaceInlineText(text string) string {
 	c := &m.profileDialogs.customization
-	const maxPreviewBytes = 96 << 10
-	if len(text) > maxPreviewBytes {
-		end := maxPreviewBytes
+	if workspacePreviewLimited(len(text)) {
+		end := workspacePreviewByteLimit
 		for end > 0 && !utf8.RuneStart(text[end]) {
 			end--
 		}
@@ -433,29 +656,6 @@ func (m *Model) workspaceInlineText(text string) string {
 		c.inlineLimited = true
 	}
 	return strings.TrimSuffix(cleanMultiline(text), "\n")
-}
-
-func (m *Model) workspaceRulesPreview(width int) runtimeConfigViewer {
-	const maxRows = 256
-	c := &m.profileDialogs.customization
-	rows := c.draft.View.Rules
-	if len(rows) == 0 {
-		return plainWorkspaceViewport(m.tr("customization.workspace.no_rules"))
-	}
-	c.inlineLimited = len(rows) > maxRows
-	lines := make([]string, 0, min(len(rows), maxRows))
-	digits := len(strconv.Itoa(min(len(rows), maxRows)))
-	for i, row := range rows[:min(len(rows), maxRows)] {
-		source := layout.Crop(m.customizationSource(row.Source), max(0, width/3))
-		ink := theme.Muted
-		if row.Source == mihomo.EditSourceCustom {
-			ink = theme.Accent
-		}
-		note := theme.Render(source, ink, theme.GridCardBackground, false)
-		number := theme.Render(fmt.Sprintf("%*d ", digits, i+1), theme.Muted, theme.GridCardBackground, false)
-		lines = append(lines, number+layout.Pair(layout.Clean(row.Text), note, max(1, width-digits-3)))
-	}
-	return plainWorkspaceViewport(strings.Join(lines, "\n"))
 }
 
 func plainWorkspaceViewport(text string) runtimeConfigViewer {

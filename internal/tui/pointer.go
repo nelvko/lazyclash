@@ -123,6 +123,15 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		m.customizationWheel(wheel)
 		return nil
 	}
+	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == "profile-document" && !m.busy && !m.quitting {
+		if e := m.profileDialogs.editor.inline; e != nil && e.preview != nil && !e.discardPrompt() {
+			for _, hit := range m.targets {
+				if hit.ID == profileEditorPreview && k.X >= hit.X && k.X < hit.X+hit.W && k.Y >= hit.Y && k.Y < hit.Y+hit.H {
+					return e.preview.scroll(wheel)
+				}
+			}
+		}
+	}
 	if wheel, ok := event.(tea.MouseWheelMsg); ok && m.form == "runtime-config" {
 		return m.profileDialogs.runtimeConfig.scroll(wheel)
 	}
@@ -187,13 +196,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 				}
 				if m.form != "" {
 					if m.form == "runtime-config" {
-						if r.ID == runtimeSearchID {
-							return m.profileDialogs.runtimeConfig.input.Focus()
-						}
-						if r.ID == runtimeCloseID {
-							m.closeRuntimeConfig()
-						}
-						return nil
+						return m.runtimeConfigClick(r.ID)
 					}
 					if m.form == "website-list" {
 						return m.websiteListAction(r.ID)

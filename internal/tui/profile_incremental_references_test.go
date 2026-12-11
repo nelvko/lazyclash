@@ -49,9 +49,8 @@ func TestIncrementalOutboundReferenceGuardPreservesDirtyDraftAndSave(t *testing.
 				backend.saved.Edits.Groups = []mihomo.OutboundEdit{added}
 			}
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-			m = profileMenuRightClick(t, m, "profile.0")
-			m, cmd := chooseProfileMenuItem(t, m, "edit-"+tc.category)
-			m = acceptCustomizationFixture(t, m, cmd)
+			m = openWorkspaceEditorFromCard(t, m, tc.category)
+			var cmd tea.Cmd
 			edited := m.profileDialogs.customization.draft.Edits
 			edited.Rules.Append = []string{"DOMAIN,unsaved.example.invalid,DIRECT"}
 			m = acceptCustomizationFixture(t, m, m.updateCustomizationEdits(edited))

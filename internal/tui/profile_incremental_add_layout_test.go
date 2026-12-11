@@ -70,18 +70,16 @@ func TestIncrementalAddLayoutUsesLocalizedCellWidths(t *testing.T) {
 }
 
 func TestVisualAddButtonsStayBelowInputsAndInTabOrder(t *testing.T) {
-	for _, tc := range []struct{ menu, fullWidthField, lastField string }{
-		{"edit-rules", incrementalRuleContent, incrementalPolicy},
-		{"edit-proxies", incrementalLinks, incrementalLinks},
-		{"edit-groups", incrementalGroupName, incrementalMembers},
+	for _, tc := range []struct{ page, fullWidthField, lastField string }{
+		{"rules", incrementalRuleContent, incrementalPolicy},
+		{"proxies", incrementalLinks, incrementalLinks},
+		{"groups", incrementalGroupName, incrementalMembers},
 	} {
-		t.Run(tc.menu, func(t *testing.T) {
+		t.Run(tc.page, func(t *testing.T) {
 			m, _ := customizationFixtureModel(t)
 			m.locale = i18n.New(i18n.Chinese)
 			m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-			m = profileMenuRightClick(t, m, "profile.0")
-			m, cmd := chooseProfileMenuItem(t, m, tc.menu)
-			m = acceptCustomizationFixture(t, m, cmd)
+			m = openWorkspaceEditorFromCard(t, m, tc.page)
 			fillIncrementalAddLayoutFixture(&m, m.profileDialogs.customization.page.name)
 			input := findTarget(t, m, tc.fullWidthField)
 			last := findTarget(t, m, tc.lastField)

@@ -91,6 +91,9 @@ func (m *Model) pageHeader() pageHeader {
 		if profileview.HasSaved(m.snapshot.Profiles) && !m.profilesNeedCore() {
 			h.actions = append(h.actions, headerAction{"profiles.update-all", tr("tooltip.updateProfiles"), profileUpdateAllIcon, true})
 		}
+		if _, ok := m.backend.(customizationBackend); ok && m.snapshotReady {
+			h.actions = append(h.actions, headerAction{profileGlobalOverrideAction, tr("customization.global_menu"), tr("customization.scope.global"), !m.quitting})
+		}
 	case "connections":
 		h.summary, h.compactSummary = m.connectionTotals(false), m.connectionTotals(true)
 		pause, compact := tr("connections.pause"), "Ⅱ"
@@ -147,6 +150,17 @@ func renderHeaderButton(o dashboardOptions, action headerAction, label string, m
 		options.Kind = components.ButtonText
 		options.Bold = true
 		options.Width = 3
+		if o.Width < 36 && o.Header.owns(profileGlobalOverrideAction) {
+			options.Kind, options.Width = components.ButtonInlineIcon, 0
+		}
+	case profileGlobalOverrideAction:
+		options.Kind, options.Compact, options.TextColor = components.ButtonText, true, theme.Muted
+		label = action.label
+		// Reserve room for both one-cell header icons with face padding.
+		// Keep this label and its right edge stable whether they are present or not.
+		if ansi.StringWidth(label)+3+2*3 > o.Width-4 {
+			label = action.compact
+		}
 	case "card.install", "core.start":
 		options.Kind = components.ButtonPrimary
 	case "conn.pause", "logs.clear", "logs.follow":
@@ -159,7 +173,10 @@ func renderHeaderButton(o dashboardOptions, action headerAction, label string, m
 
 func (action headerAction) target(x, y, width int, compact bool) layout.Region {
 	hit := layout.Region{ID: action.id, X: x, Y: y, W: width, H: 1}
-	if compact || action.id == "profiles.runtime" || action.id == "profiles.update-all" {
+	if action.id == profileGlobalOverrideAction {
+		hit = hit.WithTooltip("customization.scope.global_description")
+		hit.Tooltip.OnFocus = false
+	} else if compact || action.id == "profiles.runtime" || action.id == "profiles.update-all" {
 		hit.Tooltip = layout.Tooltip{Owner: hit.ID, Text: action.label, OnFocus: true}
 	}
 	return hit

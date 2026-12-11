@@ -23,38 +23,6 @@ func (m View) Body(width int) (string, []layout.Region) {
 	return strings.Join(body.Lines, "\n"), body.Targets
 }
 
-const GlobalOverrideID = "profiles.global-override"
-
-func (m View) profilesIntro(width int) layout.Block {
-	body := m.Toolbar(width)
-	body.Blank()
-	if card := m.globalOverrideCard(width); len(card.Lines) > 0 {
-		body.Append(card)
-		body.Blank()
-	}
-	return body
-}
-
-// The global override is separate from saved subscriptions.
-func (m View) globalOverrideCard(width int) layout.Block {
-	if !m.CanManageGlobalOverride {
-		return layout.Block{}
-	}
-	inset := min(2, (width-1)/2)
-	inner := max(1, width-2*inset)
-	card := m.Buttons([]Button{{ID: GlobalOverrideID, Label: m.Locale.T("customization.global_menu")}}, inner, theme.Panel)
-	for i, target := range card.Targets {
-		target.X += inset
-		card.Targets[i] = target.WithTooltip("customization.global_scope")
-	}
-	scope := theme.Render(layout.Crop(m.Locale.T("customization.global_scope"), inner-1), theme.Muted, theme.Panel, m.Dim)
-	card.Lines = append(card.Lines, " "+scope)
-	for i, line := range card.Lines {
-		card.Lines[i] = theme.Render(layout.Pad(strings.Repeat(" ", inset)+line, width), theme.Foreground, theme.Panel, m.Dim)
-	}
-	return card
-}
-
 func (m View) paintProfileRow(grid Grid, first int) layout.Block {
 	var cards []layout.Block
 	height := grid.Card(first).H

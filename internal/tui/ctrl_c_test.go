@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 func assertCtrlCOnlyWarns(t *testing.T, m Model) Model {
@@ -30,6 +31,113 @@ func assertCtrlCOnlyWarns(t *testing.T, m Model) Model {
 func confirmCtrlCForTest(m Model) (Model, tea.Cmd) {
 	m, _ = update(m, ctrlC())
 	return update(m, ctrlC())
+}
+
+func TestCtrlCPreservesEditableYAMLDraftSelectionAndFooter(t *testing.T) {
+	for _, source := range []bool{true, false} {
+		name := "incremental"
+		if source {
+			name = "subscription"
+		}
+		t.Run(name, func(t *testing.T) {
+			m, editor, textID, cancelID, saveID := editableYAMLFixture(t, source)
+			e := editor(m)
+			e.MoveToEnd()
+			m, _ = update(m, tea.PasteMsg{Content: "# pending draft\n"})
+			e = editor(m)
+			e.SelectAll()
+			value, selection := e.Value(), e.selection()
+			// Exercise the active text and actual Tab stops through the
+			// last save control, not just a selected textarea.
+			seen := map[string]bool{textID: true}
+			m = assertCtrlCOnlyWarns(t, m)
+			for range len(m.targets) {
+				m, _ = update(m, special(tea.KeyTab))
+				focus := m.profileDialogs.customization.page.focus
+				if source {
+					focus = m.profileDialogs.editor.inline.focus
+				}
+				seen[focus] = true
+				m = assertCtrlCOnlyWarns(t, m)
+				if focus == saveID {
+					break
+				}
+			}
+			for _, id := range []string{textID, yamlToolZoom, yamlToolPaste, yamlToolFormat, cancelID, saveID} {
+				if !seen[id] {
+					t.Fatalf("did not exercise focus on %q: %v", id, seen)
+				}
+			}
+			if saved := editor(m); saved.Value() != value || saved.selection() != selection {
+				t.Fatal("Ctrl+C moved the caret or changed the YAML draft or selection")
+			}
+			m, _ = update(m, special(tea.KeyEscape))
+			if source && !m.profileDialogs.editor.inline.discardPrompt() ||
+				!source && m.profileDialogs.customization.confirmation != "discard" {
+				t.Fatal("Escape no longer opened the discard confirmation")
+			}
+			m = assertCtrlCOnlyWarns(t, m)
+			m, _ = update(m, special(tea.KeyEscape))
+			if editor(m).Value() != value {
+				t.Fatal("confirmation lost the protected draft")
+			}
+		})
+	}
+}
+
+func TestCtrlCDoesNotInterruptTerminalPasteAlreadyRequestedByYAML(t *testing.T) {
+	m := inlineProfileEditorFixture(t, "mode: rule\n")
+	e := m.profileDialogs.editor.inline.area
+	e.SelectAll()
+	m, _ = update(m, tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+	if !m.profileDialogs.yamlPaste.outstanding() {
+		t.Fatal("test did not request clipboard access")
+	}
+	pending := m.profileDialogs.yamlPaste
+	m = assertCtrlCOnlyWarns(t, m)
+	if m.profileDialogs.yamlPaste != pending || e.SelectedText() != "mode: rule\n" {
+		t.Fatal("forwarded Ctrl+C changed the clipboard request or selection")
+	}
+}
+
+func TestCtrlCCopiesNothingAndDoesNotLeaveRuntimeConfigOrDiff(t *testing.T) {
+	m := headerModel("profiles", 128, 36)
+	m.snapshot.ConfigReady = true
+	m.layout()
+	m, cmd := click(m, findTarget(t, m, "profiles.runtime"))
+	m, _ = update(m, profileJobMessage(t, cmd))
+	m = assertCtrlCOnlyWarns(t, m)
+	m, _ = update(m, key("/"))
+	m, _ = update(m, key("q"))
+	m = assertCtrlCOnlyWarns(t, m)
+	if input := m.profileDialogs.runtimeConfig.input; !input.Focused() || input.Value() != "q" {
+		t.Fatal("q is no longer text in runtime search")
+	}
+	m, _ = update(m, special(tea.KeyEscape))
+	m, cmd = update(m, key("q"))
+	if m.form != "" || m.quitting || cmd != nil {
+		t.Fatal("q should still close the read-only runtime config")
+	}
+
+	m = openWorkspaceFooterFixture(t, i18n.English, 128, 36)
+	for _, tab := range []string{"source", "effective", "diff"} {
+		m, cmd = click(m, findTarget(t, m, customizationPreviewPrefix+tab))
+		findTarget(t, m, customDocument)
+		m = assertCtrlCOnlyWarns(t, m)
+		if tab == "diff" {
+			m, _ = update(m, workspaceLocalDiffMessage(t, cmd))
+			m = assertCtrlCOnlyWarns(t, m)
+		}
+	}
+	m, cmd = click(m, findTarget(t, m, customOpenDocument))
+	m, _ = update(m, profileJobMessage(t, cmd))
+	m = assertCtrlCOnlyWarns(t, m)
+	m, _ = click(m, findTarget(t, m, runtimeRawDiffID))
+	m = assertCtrlCOnlyWarns(t, m)
+	m, _ = update(m, special(tea.KeyEscape))
+	if m.form != customizationForm {
+		t.Fatal("Escape did not return to inline preview")
+	}
 }
 
 func TestCtrlCQuitsAfterConfirmationFromAnyContext(t *testing.T) {

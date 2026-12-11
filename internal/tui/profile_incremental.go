@@ -54,25 +54,25 @@ type incrementalCheckpoint struct {
 }
 
 type incrementalEditor struct {
-	rule, name, filter, memberFilter textinput.Model
-	links                            textarea.Model
-	yaml                             yamlEditor
-	ruleSearch                       incrementalRuleSearch
-	ruleType, target, groupType      string
-	mode                             incrementalEditMode
-	returnToVisual                   bool
-	yamlOriginal                     string
-	yamlDirty, picking               bool
-	areaOrigin                       image.Point
-	picked                           []string
-	memberIndex, memberTop           int
-	scroll, scrollMax, pageSize      int
-	followFocus                      bool
-	addCount                         int
-	addPrepend                       bool
-	outboundSelection                string
-	blockedDelete                    *incrementalDeleteBlock
-	checkpoint                       *incrementalCheckpoint
+	rule, name, filter, memberFilter         textinput.Model
+	links                                    textarea.Model
+	yaml                                     yamlEditor
+	ruleSearch                               incrementalRuleSearch
+	ruleType, target, groupType              string
+	mode                                     incrementalEditMode
+	returnToVisual                           bool
+	yamlOriginal                             string
+	yamlDirty, yamlZoomed, yamlCRLF, picking bool
+	areaOrigin                               image.Point
+	picked                                   []string
+	memberIndex, memberTop                   int
+	scroll, scrollMax, pageSize              int
+	followFocus                              bool
+	addCount                                 int
+	addPrepend                               bool
+	outboundSelection                        string
+	blockedDelete                            *incrementalDeleteBlock
+	checkpoint                               *incrementalCheckpoint
 }
 
 func (c customizationEditor) incrementalPage() bool {
@@ -95,6 +95,9 @@ func (c *customizationEditor) incrementalChanged() bool {
 	if start == nil {
 		return c.dirty
 	}
+	if c.draft.Documents != start.draft.Documents {
+		return true
+	}
 	if c.draftEdits == start.hash {
 		return false
 	}
@@ -107,7 +110,6 @@ func (m *Model) closeIncrementalEditor() {
 		c.draft, c.draftEdits, c.dirty = start.draft, start.hash, start.dirty
 		c.back()
 		c.incremental = incrementalEditor{}
-		c.inlineKey = ""
 		m.failure, m.message = "", ""
 		return
 	}
@@ -186,6 +188,9 @@ func (m *Model) incrementalFocusOrder() []string {
 	}
 	ids = m.incrementalRuleFocusOrder(ids)
 	ids = m.incrementalOutboundFocusOrder(ids)
+	if c.incremental.mode == incrementalYAMLMode {
+		ids = m.appendYAMLToolFocus(ids)
+	}
 	for _, button := range m.incrementalFooterButtons() {
 		if !button.Options.Disabled {
 			ids = append(ids, button.ID)
@@ -485,6 +490,27 @@ func (m *Model) incrementalClick(id string) (bool, tea.Cmd) {
 	e := &c.incremental
 	if !c.incrementalPage() {
 		return false, nil
+	}
+	if isYAMLTool(id) {
+		if m.busy || m.quitting || e.mode != incrementalYAMLMode || c.draft.Token == "" || !m.workspaceTargetVisible(id) {
+			return true, nil
+		}
+		switch id {
+		case yamlToolZoom:
+			e.yamlZoomed = !e.yamlZoomed
+			m.hover = ""
+			if !e.yamlZoomed && !m.incrementalYAMLCanZoom() && c.page.focus == id {
+				return true, m.focusIncremental(incrementalYAMLText)
+			}
+		case yamlToolPaste:
+			focus := m.focusIncremental(incrementalYAMLText)
+			return true, tea.Batch(focus, m.requestYAMLClipboard(&e.yaml))
+		case yamlToolFormat:
+			if m.formatEditableYAML(&e.yaml) {
+				e.yamlDirty = e.yaml.Value() != e.yamlOriginal
+			}
+		}
+		return true, nil
 	}
 	if action, index, ok := parseIncrementalRuleActionID(id); ok {
 		return true, m.applyIncrementalRuleAction(action, index)

@@ -101,9 +101,8 @@ func TestIncrementalCustomNodeRelocatesByNameAndIsRemovedWithoutTombstone(t *tes
 func TestVisualNewGroupStillUsesTheMemberPicker(t *testing.T) {
 	m, backend := customizationFixtureModel(t)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-	m = profileMenuRightClick(t, m, "profile.0")
-	m, cmd := chooseProfileMenuItem(t, m, "edit-groups")
-	m = acceptCustomizationFixture(t, m, cmd)
+	m = openWorkspaceEditorFromCard(t, m, "groups")
+	var cmd tea.Cmd
 	m, _ = click(m, findTarget(t, m, incrementalGroupName))
 	m, _ = update(m, tea.PasteMsg{Content: "New visual group"})
 	m, _ = click(m, findTarget(t, m, incrementalMembers))
@@ -118,7 +117,7 @@ func TestVisualNewGroupStillUsesTheMemberPicker(t *testing.T) {
 	}
 	m, cmd = click(m, findTarget(t, m, customSave))
 	m = acceptCustomizationFixture(t, m, cmd)
-	if m.form != "" || backend.saveCount != 1 || len(backend.saved.Edits.Groups) != 1 {
-		t.Fatal("saving the new group should persist it and close the editor")
+	if m.profileDialogs.customization.page.name != "delta-groups" || backend.saveCount != 1 || len(backend.saved.Edits.Groups) != 1 {
+		t.Fatal("saving the new group should persist it and return to the preview")
 	}
 }

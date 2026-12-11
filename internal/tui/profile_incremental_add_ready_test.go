@@ -28,9 +28,7 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 				m, backend := customizationFixtureModel(t)
 				m.theme, m.colorProfile, m.noColor = themeTest.name, colorprofile.TrueColor, false
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-				m = profileMenuRightClick(t, m, "profile.0")
-				m, cmd := chooseProfileMenuItem(t, m, "edit-"+tc.page)
-				m = acceptCustomizationFixture(t, m, cmd)
+				m = openWorkspaceEditorFromCard(t, m, tc.page)
 
 				disabled := func() {
 					t.Helper()
@@ -96,7 +94,7 @@ func TestVisualAddActionsRequireFilledFieldsAndUseSecondaryEmphasis(t *testing.T
 					e.links.SetValue(tc.valid)
 				}
 				m.layout()
-				m, cmd = click(m, findTarget(t, m, incrementalPrepend))
+				m, cmd := click(m, findTarget(t, m, incrementalPrepend))
 				m = acceptCustomizationFixture(t, m, cmd)
 				c := &m.profileDialogs.customization
 				if c.page.focus != customList || c.page.selected != 0 || !c.dirty || backend.saveCount != 0 {
@@ -129,9 +127,7 @@ func TestIncrementalSecondaryFacesRemainReadableAcrossTerminalProfiles(t *testin
 				m, _ := customizationFixtureModel(t)
 				m.theme, m.colorProfile, m.noColor = preference, profile, profile == colorprofile.ASCII
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-				m = profileMenuRightClick(t, m, "profile.0")
-				m, cmd := chooseProfileMenuItem(t, m, "edit-rules")
-				m = acceptCustomizationFixture(t, m, cmd)
+				m = openWorkspaceEditorFromCard(t, m, "rules")
 				fillIncrementalAddLayoutFixture(&m, "rules")
 				for _, id := range []string{incrementalPrepend, incrementalAppend} {
 					m.focusIncremental(id)

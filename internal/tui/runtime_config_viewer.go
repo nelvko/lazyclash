@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
+	"image"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,14 +20,31 @@ import (
 )
 
 type runtimeConfigViewer struct {
-	view    viewport.Model
-	lines   []string // Terminal-safe YAML also used as the viewport's search document.
-	styled  []string // Same lines with YAML token foregrounds, for display.
-	digits  int
-	input   textinput.Model
-	query   string
-	matches []runtimeConfigMatch
-	current int // Bubbles v2.2.2 keeps its selected index private. Mirror it for the gutter and counter.
+	view     viewport.Model
+	lines    []string // Terminal-safe YAML also used as the viewport's search document.
+	styled   []string // Same lines with YAML token foregrounds, for display.
+	surface  string   // Optional preview surface; full documents use the YAML editor background.
+	digits   int
+	input    textinput.Model
+	query    string
+	matches  []runtimeConfigMatch
+	current  int // Bubbles v2.2.2 keeps its selected index private. Mirror it for the gutter and counter.
+	expanded bool
+	diff     *runtimeDiffModes
+}
+
+type runtimeConfigDocument struct {
+	lines, styled []string
+	surface       string
+}
+
+// Only expanded diffs have a second representation. Each mode keeps its
+// own viewport offset, and the active search is recalculated on a switch.
+type runtimeDiffModes struct {
+	alternate runtimeConfigDocument
+	offset    image.Point
+	raw       bool
+	focus     string
 }
 
 // Positions are zero-based terminal cells. The end column is exclusive.
@@ -46,6 +65,39 @@ func newPlainRuntimeConfigViewer(source string) runtimeConfigViewer {
 	return v
 }
 
+func newCompactRuntimeDiffViewer(source string, replacements map[int]compactDiffReplacement) runtimeConfigViewer {
+	v := newPlainRuntimeConfigViewer(source)
+	v.surface = theme.GridCardBackground
+	v.styled = styleCompactCustomizationDiff(v.lines, replacements)
+	return v
+}
+
+func (v *runtimeConfigViewer) selectDiffMode(raw bool) {
+	d := v.diff
+	if d == nil {
+		return
+	}
+	d.focus = runtimeCompactID
+	if raw {
+		d.focus = runtimeRawDiffID
+	}
+	v.input.SetValue(v.query)
+	v.input.Blur()
+	if d.raw == raw {
+		return
+	}
+	next, offset := d.alternate, d.offset
+	d.alternate = runtimeConfigDocument{lines: v.lines, styled: v.styled, surface: v.surface}
+	d.offset = image.Pt(v.view.XOffset(), v.view.YOffset())
+	d.raw = raw
+	v.lines, v.styled, v.surface = next.lines, next.styled, next.surface
+	v.digits = len(strconv.Itoa(len(v.lines)))
+	v.view.SetContentLines(v.lines)
+	v.view.SetXOffset(offset.X)
+	v.view.SetYOffset(offset.Y)
+	v.search()
+}
+
 func (v *runtimeConfigViewer) setSize(width, height int) {
 	// Bubbles v2.2.2 clamps XOffset against Width without subtracting its
 	// gutter. Scroll within the text width and add the gutter when drawing.
@@ -58,7 +110,7 @@ func (v *runtimeConfigViewer) setSize(width, height int) {
 	v.view.SetXOffset(v.view.XOffset())
 }
 
-func runtimeLineNumbers(digits, selectedLine int) viewport.GutterFunc {
+func runtimeLineNumbers(digits, selectedLine int, surface string) viewport.GutterFunc {
 	return func(g viewport.GutterContext) string {
 		if g.Soft || g.Index >= g.TotalLines {
 			return strings.Repeat(" ", digits+3)
@@ -67,7 +119,7 @@ func runtimeLineNumbers(digits, selectedLine int) viewport.GutterFunc {
 		if g.Index == selectedLine {
 			mark, ink = "›", theme.Focus
 		}
-		return theme.Render(fmt.Sprintf("%*d %s ", digits, g.Index+1, mark), ink, theme.YAMLEditorBackground, false)
+		return theme.Render(fmt.Sprintf("%*d %s ", digits, g.Index+1, mark), ink, surface, false)
 	}
 }
 
@@ -169,6 +221,30 @@ func (v *runtimeConfigViewer) scroll(msg tea.Msg) tea.Cmd {
 }
 
 func (v *runtimeConfigViewer) documentView() string {
+	return v.documentViewWithGutter(nil)
+}
+
+func (v *runtimeConfigViewer) yamlDocumentView(focused bool) string {
+	surface := v.documentSurface()
+	return v.documentViewWithGutter(func(ctx viewport.GutterContext) string {
+		if ctx.Index >= ctx.TotalLines {
+			return strings.Repeat(" ", v.digits+3)
+		}
+		number := ""
+		if !ctx.Soft {
+			number = strconv.Itoa(ctx.Index + 1)
+		}
+		ink := theme.Muted
+		if focused {
+			ink = theme.Accent
+		}
+		// Keep the same width as the ordinary viewport gutter, but put
+		// the spare cell before the number instead of before the rule.
+		return theme.Render(fmt.Sprintf(" %*s", v.digits, number), ink, surface, false) + yamlGutterDivider(surface)
+	})
+}
+
+func (v *runtimeConfigViewer) documentViewWithGutter(gutter viewport.GutterFunc) string {
 	view := v.view
 	if v.lines == nil {
 		return view.View()
@@ -180,11 +256,19 @@ func (v *runtimeConfigViewer) documentView() string {
 	if len(v.matches) != 0 {
 		selectedLine = v.matches[v.current].line
 	}
-	view.LeftGutterFunc = runtimeLineNumbers(v.digits, selectedLine)
+	surface := v.documentSurface()
+	if gutter == nil {
+		gutter = runtimeLineNumbers(v.digits, selectedLine, surface)
+	}
+	view.LeftGutterFunc = gutter
 	view.SetWidth(view.Width() + v.digits + 3)
 	view.SetXOffset(0)
 	view.StyleLineFunc = v.lineStyle
-	return theme.Render(view.View(), theme.Foreground, theme.YAMLEditorBackground, false)
+	return theme.Render(view.View(), theme.Foreground, surface, false)
+}
+
+func (v *runtimeConfigViewer) documentSurface() string {
+	return cmp.Or(v.surface, theme.YAMLEditorBackground)
 }
 
 func (v *runtimeConfigViewer) lineStyle(row int) lipgloss.Style {
@@ -207,6 +291,7 @@ func (v *runtimeConfigViewer) lineStyle(row int) lipgloss.Style {
 			return line
 		}
 		cells := uv.NewStyledString(line).Lines(ansi.GraphemeWidth)[0]
+		surface := lipgloss.Color(v.documentSurface())
 		current := v.matches[v.current]
 		col, i := left, first
 		for j := range cells {
@@ -214,7 +299,7 @@ func (v *runtimeConfigViewer) lineStyle(row int) lipgloss.Style {
 			if cell.Style.Fg == nil {
 				cell.Style.Fg = runtimeTextColor
 			}
-			cell.Style.Bg = runtimeSurfaceColor
+			cell.Style.Bg = surface
 			for i < len(v.matches) && v.matches[i].line == row && v.matches[i].end <= col {
 				i++
 			}
@@ -233,7 +318,6 @@ func (v *runtimeConfigViewer) lineStyle(row int) lipgloss.Style {
 
 var (
 	runtimeTextColor    = lipgloss.Color(theme.Foreground)
-	runtimeSurfaceColor = lipgloss.Color(theme.YAMLEditorBackground)
 	runtimeMatchColor   = lipgloss.Color(theme.SelectionBackground)
 	runtimeCurrentColor = lipgloss.Color(theme.ButtonSelectedBackground)
 )

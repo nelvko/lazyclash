@@ -44,7 +44,6 @@ type View struct {
 	Focus, Hover, Spinner                                                     string
 	Height, ViewportHeight                                                    int
 	Ready, NeedsCore, Busy, Quitting, Plain, Dim, DragAvailable, ImportActive bool
-	CanManageGlobalOverride                                                   bool
 	Initial                                                                   components.EmptyStateOptions
 	Checking                                                                  func(string) bool
 }

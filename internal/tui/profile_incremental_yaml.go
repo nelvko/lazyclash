@@ -2,9 +2,11 @@ package tui
 
 import (
 	"bytes"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
@@ -46,22 +48,59 @@ func (c *customizationEditor) decodeIncrementalYAML() (mihomo.ConfigEdits, error
 	return edits, nil
 }
 
+func (c *customizationEditor) incrementalYAMLSubmission() (app.ProfileCustomization, error) {
+	edits, err := c.decodeIncrementalYAML()
+	if err != nil {
+		return app.ProfileCustomization{}, err
+	}
+	draft := c.draft
+	draft.Edits = edits
+	draft.YAMLKind = c.page.name
+	draft.YAMLText = c.incremental.yaml.Value()
+	if c.incremental.yamlCRLF {
+		draft.YAMLText = strings.ReplaceAll(draft.YAMLText, "\n", "\r\n")
+	}
+	return draft, nil
+}
+
+func (c *customizationEditor) incrementalYAMLValue() (string, error) {
+	var stored string
+	switch c.page.name {
+	case "rules":
+		stored = c.draft.Documents.Rules
+	case "proxies":
+		stored = c.draft.Documents.Proxies
+	case "groups":
+		stored = c.draft.Documents.Groups
+	}
+	if stored != "" {
+		return stored, nil
+	}
+	var raw []byte
+	var err error
+	if c.page.name == "rules" {
+		raw, err = mihomo.EncodeRuleEditorYAML(c.draft.Edits.Rules)
+	} else {
+		raw, err = mihomo.EncodeOutboundEditorYAML(c.outboundEdits())
+	}
+	return string(raw), err
+}
+
 func (m *Model) setIncrementalMode(mode incrementalEditMode) tea.Cmd {
 	c := &m.profileDialogs.customization
 	e := &c.incremental
 	if mode == incrementalYAMLMode {
-		var raw []byte
-		var err error
-		if c.page.name == "rules" {
-			raw, err = mihomo.EncodeRuleEditorYAML(c.draft.Edits.Rules)
-		} else {
-			raw, err = mihomo.EncodeOutboundEditorYAML(c.outboundEdits())
-		}
+		value, err := c.incrementalYAMLValue()
 		if err != nil {
 			m.failure = m.localizeError(err)
 			return nil
 		}
-		value := string(raw)
+		// The textarea displays LF. Keep the original CRLF convention on
+		// an edited document, just like the full subscription editor.
+		e.yamlCRLF = strings.Contains(value, "\r\n") && strings.Count(value, "\r\n") == strings.Count(value, "\n")
+		if e.yamlCRLF {
+			value = strings.ReplaceAll(value, "\r\n", "\n")
+		}
 		e.yaml.SetValue(value)
 		if e.yaml.Value() != value {
 			m.failure = m.incrementalLabel("yaml_load_error")
@@ -72,7 +111,7 @@ func (m *Model) setIncrementalMode(mode incrementalEditMode) tea.Cmd {
 	}
 	e.mode, e.picking, e.scroll = mode, false, 0
 	e.blockedDelete = nil
-	e.yamlDirty = false
+	e.yamlDirty, e.yamlZoomed = false, false
 	m.failure = ""
 	return m.focusIncremental(m.incrementalBodyControls()[0])
 }
@@ -83,11 +122,11 @@ func (m *Model) leaveIncrementalYAML() tea.Cmd {
 	if !e.yamlDirty {
 		return m.setIncrementalMode(incrementalFormMode)
 	}
-	edits, err := c.decodeIncrementalYAML()
+	draft, err := c.incrementalYAMLSubmission()
 	if err != nil {
 		m.failure = m.localizeError(err)
 		return m.focusIncremental(incrementalYAMLText)
 	}
 	e.returnToVisual = true
-	return m.updateCustomizationEdits(edits)
+	return m.previewCustomization(draft)
 }

@@ -79,6 +79,9 @@ func (m *Model) readProfileEditor(id string, kind app.ProfileDocumentKind, inlin
 	m.message = m.tr("profile_editor.opening")
 	if inline {
 		m.message = m.tr("profile_editor.loading")
+		if kind == app.ProfileOverrides {
+			m.message = m.tr("profile_editor.override_loading")
+		}
 	}
 	ctx := m.newJob("profile.document.read", m.profileNotification("document.read."+string(kind), m.tr("settings.editor"), id))
 	request, backend := m.id, m.backend
@@ -88,7 +91,11 @@ func (m *Model) readProfileEditor(id string, kind app.ProfileDocumentKind, inlin
 			return profileEditorOpenedMsg{request: request, err: err}
 		}
 		if inline {
-			state := profileEditorState{document: doc, inline: newInlineProfileEditor(doc.Bytes)}
+			editor := newInlineProfileEditor(doc.Bytes)
+			if kind == app.ProfileOverrides && editor.area == nil {
+				editor.setOverridePreview(doc.Bytes)
+			}
+			state := profileEditorState{document: doc, inline: editor}
 			return profileEditorOpenedMsg{request, state, ctx.Err()}
 		}
 		state, err := prepareEditorFile(doc)
@@ -131,15 +138,21 @@ func (m *Model) launchProfileEditor() tea.Cmd {
 	ctx := m.newJob("profile.document.edit")
 	command, err := editor.Command(ctx, m.editorPreference, m.profileDialogs.editor.path)
 	if err != nil {
+		if m.inlineOverrideEditor() {
+			return m.finishOverrideExternal(profileEditorExitedMsg{request: m.id, err: err})
+		}
 		m.cancel()
 		m.busy, m.job = false, ""
 		m.failure = m.localizeError(err)
 		return nil
 	}
 	m.message = m.tr("profile_editor.opening")
-	request, path := m.id, m.profileDialogs.editor.path
+	request, path, override := m.id, m.profileDialogs.editor.path, m.inlineOverrideEditor()
 	return tea.ExecProcess(command, func(err error) tea.Msg {
 		if err != nil {
+			if override {
+				return profileEditorExitedMsg{request: request, err: diagnostic.New("profile_editor.override_external_failed", "The external editor did not finish. The previous draft was kept.")}
+			}
 			return profileEditorExitedMsg{request: request, err: diagnostic.New("profile_editor.process_failed", "The editor exited with an error. Your file is available for editing or retry.")}
 		}
 		return readEditorOutput(request, path)
@@ -157,6 +170,12 @@ func readEditorOutput(request uint64, path string) profileEditorExitedMsg {
 func (m *Model) finishProfileEditor(msg profileEditorExitedMsg) tea.Cmd {
 	if msg.request != m.id || m.form != "profile-document" {
 		return nil
+	}
+	if m.inlineOverrideEditor() {
+		if m.job != "profile.document.edit" {
+			return nil
+		}
+		return m.finishOverrideExternal(msg)
 	}
 	m.cancel()
 	m.busy, m.job, m.message = false, "", ""

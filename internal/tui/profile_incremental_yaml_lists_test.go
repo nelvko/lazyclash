@@ -10,7 +10,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/mihomo"
 )
 
-func TestAdvancedEditorAlwaysShowsEmptyOperationLists(t *testing.T) {
+func TestAdvancedEditorShowsEmptyOperationsInGeneratedTemplate(t *testing.T) {
 	const rule = "DOMAIN,fixture.invalid,DIRECT"
 	for _, tc := range []struct {
 		page, raw, initial string
@@ -50,8 +50,8 @@ func TestAdvancedEditorAlwaysShowsEmptyOperationLists(t *testing.T) {
 			m = acceptCustomizationFixture(t, m, cmd)
 			c = &m.profileDialogs.customization
 			after, err := mihomo.EncodeConfigEdits(c.draft.Edits)
-			if err != nil || !bytes.Equal(before, after) || c.dirty || backend.saveCount != 0 {
-				t.Fatalf("omitting empty lists must not modify the stored recipe: %s %v", after, err)
+			if err != nil || !bytes.Equal(before, after) || !c.dirty || backend.saveCount != 0 {
+				t.Fatalf("omitting empty lists is an authored text change but not a semantic recipe change: %s %v", after, err)
 			}
 		})
 	}

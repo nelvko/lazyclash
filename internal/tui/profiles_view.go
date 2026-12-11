@@ -16,10 +16,8 @@ func (m *Model) profileFooter(width int, buttons ...profilepage.Button) layout.B
 
 func (m *Model) profileView() profilepage.View {
 	viewport := dashboardGeometry(m.dashboardOptions())
-	_, canManageGlobalOverride := m.backend.(customizationBackend)
 	return profilepage.View{
-		CanManageGlobalOverride: canManageGlobalOverride,
-		Model:                   &m.profilesUI, Snapshot: m.snapshot, Locale: m.locale,
+		Model: &m.profilesUI, Snapshot: m.snapshot, Locale: m.locale,
 		Focus: m.focus, Hover: m.hover, Spinner: m.spinner.View(),
 		Height: m.height, ViewportHeight: viewport.height,
 		Ready: m.snapshotReady, NeedsCore: m.profilesNeedCore(), Busy: m.busy, Quitting: m.quitting,

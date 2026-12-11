@@ -16,6 +16,7 @@ import (
 
 const (
 	profileEditorText     = "profile-editor.text"
+	profileEditorPreview  = "profile-editor.preview"
 	profileEditorCancel   = "profile-editor.cancel"
 	profileEditorSave     = "profile-editor.save"
 	profileEditorExternal = "profile-editor.external"
@@ -24,11 +25,18 @@ const (
 )
 
 type inlineProfileEditor struct {
-	area     *yamlEditor
-	original string
-	focus    string
-	crlf     bool
-	dirty    bool
+	area           *yamlEditor
+	original       string
+	focus          string
+	crlf           bool
+	dirty          bool
+	clearsOverride bool
+	zoomed         bool
+
+	// Only inline override editing uses this fallback/undo state.
+	externalDraft []byte
+	preview       *runtimeConfigViewer
+	externalUndo  *inlineProfileEditor
 }
 
 func (e *inlineProfileEditor) discardPrompt() bool {
@@ -77,7 +85,7 @@ func (m *Model) inlineProfileEditorInput(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	if next := e.area.Value(); next != before {
-		e.dirty = next != e.original
+		m.syncInlineDraft()
 		m.failure = ""
 	}
 	return cmd
@@ -88,6 +96,9 @@ func (m *Model) inlineProfileEditorActivate(id string) tea.Cmd {
 	if e.discardPrompt() {
 		switch id {
 		case profileEditorContinue:
+			if e.preview != nil {
+				return m.focusInlineProfileEditor(profileEditorPreview)
+			}
 			return m.focusInlineProfileEditor(profileEditorText)
 		case profileEditorDiscard:
 			m.closeProfileEditor()
@@ -95,25 +106,50 @@ func (m *Model) inlineProfileEditorActivate(id string) tea.Cmd {
 		return nil
 	}
 	switch id {
+	case yamlToolZoom, yamlToolPaste, yamlToolFormat:
+		if m.busy || m.quitting || e.area == nil || !m.workspaceTargetVisible(id) {
+			return nil
+		}
+		switch id {
+		case yamlToolZoom:
+			e.zoomed = !e.zoomed
+			m.hover = ""
+			if !e.zoomed && !m.canFloatDocument() && e.focus == id {
+				return m.focusInlineProfileEditor(profileEditorText)
+			}
+		case yamlToolPaste:
+			focus := m.focusInlineProfileEditor(profileEditorText)
+			return tea.Batch(focus, m.requestYAMLClipboard(e.area))
+		case yamlToolFormat:
+			if m.formatEditableYAML(e.area) {
+				m.syncInlineDraft()
+			}
+		}
 	case profileEditorCancel:
 		if e.dirty {
 			m.hover = ""
 			return m.focusInlineProfileEditor(profileEditorContinue)
 		}
 		m.closeProfileEditor()
+	case profileEditorPreview:
+		if e.preview != nil {
+			return m.focusInlineProfileEditor(profileEditorPreview)
+		}
 	case profileEditorExternal:
+		if m.inlineOverrideEditor() {
+			if m.workspaceTargetVisible(id) {
+				return m.prepareOverrideExternal()
+			}
+			return nil
+		}
 		if e.area == nil {
 			profileID := m.name
 			m.closeProfileEditor()
 			return m.openProfileEditor(profileID, app.ProfileConfiguration)
 		}
 	case profileEditorSave:
-		if e.area != nil && e.dirty {
-			text := e.area.Value()
-			if e.crlf {
-				text = strings.ReplaceAll(text, "\n", "\r\n")
-			}
-			return m.saveProfileEditor([]byte(text))
+		if e.dirty && (e.area != nil || e.preview != nil) {
+			return m.saveProfileEditor(e.draftBytes())
 		}
 	}
 	return nil
@@ -152,7 +188,10 @@ func (m *Model) inlineProfileEditorKey(key tea.KeyPressMsg) tea.Cmd {
 		var ids []string
 		if e.area != nil {
 			ids = append(ids, profileEditorText)
+		} else if e.preview != nil {
+			ids = append(ids, profileEditorPreview)
 		}
+		ids = m.appendYAMLToolFocus(ids)
 		for _, button := range m.inlineProfileEditorButtons() {
 			if !button.Options.Disabled {
 				ids = append(ids, button.ID)
@@ -165,6 +204,13 @@ func (m *Model) inlineProfileEditorKey(key tea.KeyPressMsg) tea.Cmd {
 		return m.focusInlineProfileEditor(ids[(max(0, slices.Index(ids, e.focus))+delta+len(ids))%len(ids)])
 	case "ctrl+s":
 		return m.inlineProfileEditorActivate(profileEditorSave)
+	case "ctrl+z":
+		if e.externalUndo != nil {
+			return m.undoOverrideExternal()
+		}
+	}
+	if e.preview != nil && e.focus == profileEditorPreview {
+		return e.preview.scroll(key)
 	}
 	if e.focus == profileEditorText {
 		return m.inlineProfileEditorInput(key)
@@ -181,7 +227,7 @@ func (m *Model) inlineProfileEditorButtons() []components.FooterButton {
 	}
 	e := m.profileDialogs.editor.inline
 	cancel := m.modalButton(profileEditorCancel, m.tr("wizard.cancel"), components.ButtonSecondary, e.focus)
-	if e.area == nil {
+	if e.area == nil && !m.inlineOverrideEditor() {
 		external := m.modalButton(profileEditorExternal, m.tr("profile_editor.external"), components.ButtonPrimary, e.focus)
 		return []components.FooterButton{cancel, external}
 	}
@@ -220,7 +266,7 @@ func (m *Model) renderInlineProfileEditor(base string) (string, []layout.Region)
 		return m.renderInlineProfileDiscard(base)
 	}
 	width, height := m.width, m.modalHeight()
-	if m.canFloatDocument() {
+	if m.canFloatDocument() && !e.zoomed {
 		width, height = min(112, width-10), min(34, height-4)
 	}
 	if width < 24 || height < 8 {
@@ -228,12 +274,27 @@ func (m *Model) renderInlineProfileEditor(base string) (string, []layout.Region)
 	}
 	const padding = components.DialogPadding
 	inner := width - 2*padding
-	buttons := components.FooterButtons(inner, m.inlineProfileEditorButtons()...)
+	actions := m.inlineProfileEditorButtons()
+	buttons := components.FooterButtons(inner, actions...)
+	if (e.area != nil || e.preview != nil) && !m.busy && !m.quitting {
+		showZoom := e.area != nil && (e.zoomed || m.canFloatDocument())
+		if !showZoom && e.focus == yamlToolZoom {
+			m.focusInlineProfileEditor(profileEditorText)
+		}
+		buttons = m.yamlFooter(inner, e.focus, yamlFooterTools{
+			editable: e.area != nil, showZoom: showZoom, zoomed: e.zoomed, external: m.inlineOverrideEditor(),
+		}, actions...)
+	}
 	status, color := m.failure, theme.Error
 	if m.busy {
 		status, color = m.message, theme.Muted
+	} else if status == "" && m.inlineOverrideEditor() && e.dirty {
+		status, color = m.tr("customization.dirty"), theme.Warning
+		if m.profileDialogs.editor.document.ID != "" && e.clearsOverride {
+			status = m.tr("profile_editor.override_remove_on_save")
+		}
 	}
-	if e.area == nil {
+	if e.area == nil && e.preview == nil {
 		width = min(width, 72)
 		inner = width - 2*padding
 		buttons = components.FooterButtons(inner, m.inlineProfileEditorButtons()...)
@@ -241,17 +302,40 @@ func (m *Model) renderInlineProfileEditor(base string) (string, []layout.Region)
 		height = min(height, 4+len(buttons.Lines)+strings.Count(layout.Wrap(status, inner), "\n"))
 	}
 	var statusLines []string
-	if status != "" {
-		statusLines = strings.Split(layout.Wrap(layout.Clean(status), inner), "\n")
+	for _, line := range strings.Split(layout.Wrap(layout.Clean(status), inner), "\n") {
+		if line != "" {
+			statusLines = append(statusLines, theme.Render(line, color, modalBackground, false))
+		}
+	}
+	if e.preview != nil && !m.busy {
+		hint := m.tr("profile_editor.override_preview")
+		for _, line := range strings.Split(layout.Wrap(hint, inner), "\n") {
+			statusLines = append(statusLines, theme.Render(line, theme.Muted, modalBackground, false))
+		}
 	}
 	footerY := height - 1 - len(buttons.Lines)
-	areaHeight := footerY - 3 - len(statusLines)
-	if e.area != nil && areaHeight < 2 {
-		return m.renderModalNotice(m.resizeDialogMessage())
+	bodyTop := 3
+	if m.inlineOverrideEditor() {
+		bodyTop = 2 // Only the scope title above the YAML.
 	}
+	if (e.area != nil || e.preview != nil) && footerY-bodyTop-len(statusLines) < 2 {
+		// Reclaim the blank row before the editor at the bottom size limit.
+		bodyTop = 2
+		statusLines = statusLines[:min(len(statusLines), max(0, footerY-bodyTop-2))]
+		if footerY-bodyTop-len(statusLines) < 2 {
+			return m.renderModalNotice(m.resizeDialogMessage())
+		}
+	}
+	areaHeight := footerY - bodyTop - len(statusLines)
 	surface := m.newModalSurface(width, height)
 	name := layout.Clean(profileview.Info(&m.snapshot, m.name).Name)
 	title := m.tr("profile_editor.inline_title", name)
+	if m.inlineOverrideEditor() {
+		title = m.tr("profile_editor.override_local_title", name)
+		if m.profileDialogs.editor.document.ID == "" {
+			title = m.tr("profile_editor.override_global_title")
+		}
+	}
 	surface.Put(padding, 1, lipgloss.NewStyle().Bold(true).Render(layout.Crop(title, inner)))
 	var hits []layout.Region
 	if e.area != nil {
@@ -259,10 +343,26 @@ func (m *Model) renderInlineProfileEditor(base string) (string, []layout.Region)
 		if !m.busy {
 			block.Targets = []layout.Region{{ID: profileEditorText, W: inner, H: len(block.Lines)}}
 		}
-		hits = surface.PutBlock(padding, 3, block)
+		hits = surface.PutBlock(padding, bodyTop, block)
+	} else if e.preview != nil {
+		e.preview.setSize(inner, areaHeight)
+		block := layout.Block{Lines: strings.Split(e.preview.yamlDocumentView(e.focus == profileEditorPreview), "\n")}
+		if !m.busy {
+			block.Targets = []layout.Region{{ID: profileEditorPreview, W: inner, H: areaHeight}}
+		}
+		hits = surface.PutBlock(padding, bodyTop, block)
 	}
 	for i, line := range statusLines {
-		surface.Put(padding, footerY-len(statusLines)+i, theme.Render(line, color, modalBackground, false))
+		surface.Put(padding, footerY-len(statusLines)+i, line)
+	}
+	// Keep validation and fallback explanations clear, but let help sit
+	// directly above the tool when the yellow unsaved status is showing.
+	if m.inlineOverrideEditor() && color != theme.Warning {
+		for i := range buttons.Targets {
+			if buttons.Targets[i].Tooltip.MessageKey != "" {
+				buttons.Targets[i].Tooltip.AvoidAbove = len(statusLines)
+			}
+		}
 	}
 	hits = append(hits, surface.PutBlock(padding, footerY, buttons)...)
 	return surface.Render(base), hits

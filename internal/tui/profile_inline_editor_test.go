@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/app"
+	"github.com/nelvko/lazyclash/internal/i18n"
 )
 
 func inlineProfileEditorFixture(t *testing.T, raw string) Model {
@@ -116,5 +117,22 @@ func TestInlineProfileEditorRevertedTextClosesWithoutConfirmation(t *testing.T) 
 	m, cmd := update(m, special(tea.KeyEscape))
 	if m.form != "" || m.profileDialogs.editor.inline != nil || cmd != nil {
 		t.Fatal("a draft restored to the original text should close immediately")
+	}
+}
+
+func TestInlineProfileEditorHeaderOnlyUsesShortMenuWording(t *testing.T) {
+	const source = "mode: rule\n"
+	for _, tc := range []struct{ lang, title, old string }{
+		{i18n.English, "Edit · Office display name", "Edit profile ·"},
+		{i18n.Chinese, "编辑 · Office display name", "编辑订阅 ·"},
+	} {
+		m := inlineProfileEditorFixture(t, source)
+		m.locale = i18n.New(tc.lang)
+		m.layout()
+		plain := ansi.Strip(m.View().Content)
+		if !strings.Contains(plain, tc.title) || strings.Contains(plain, tc.old) ||
+			m.profileDialogs.editor.inline.area.Value() != source || !hasAction(m.targets, profileEditorText) {
+			t.Fatal("inline source title, body, or editor access changed:", tc.lang)
+		}
 	}
 }

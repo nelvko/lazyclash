@@ -271,6 +271,9 @@ func (m *Model) contextHelp() string {
 		if m.profileDialogs.runtimeConfig.input.Focused() {
 			return m.tr("profiles.runtime_search_keys")
 		}
+		if m.profileDialogs.runtimeConfig.diff != nil {
+			return m.tr("customization.workspace.expanded_diff_keys")
+		}
 		return m.tr("profiles.runtime_keys")
 	case "profile-delete":
 		return m.profileDeleteContextHelp()

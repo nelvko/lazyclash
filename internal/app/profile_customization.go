@@ -21,6 +21,7 @@ type ProfileCustomization struct {
 	YAMLKind               string                `json:"-"`
 	YAMLText               string                `json:"-"`
 	documentEdits          uint8
+	localDiffRecipe        *profileLocalDiffRecipe
 	View                   mihomo.ConfigEditView `json:"-"`
 	Source                 []byte                `json:"-"`
 	Effective              []byte                `json:"-"`
@@ -62,6 +63,37 @@ func (a *App) GetProfileCustomization(ctx context.Context, id string) (ProfileCu
 	return out, err
 }
 
+// profileLocalDiffRecipe is captured alongside the final preview, under the
+// same lock. A later refresh or settings change cannot mutate this snapshot.
+type profileLocalDiffRecipe struct {
+	record   buildRecord
+	settings manifest
+}
+
+// BuildProfileLocalBaseline compiles the captured source, global overrides and
+// app settings without the subscription's YAML and incremental edits. It never
+// loads a newer source, validates using the live core, or writes a generation.
+func (a *App) BuildProfileLocalBaseline(ctx context.Context, draft ProfileCustomization) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if draft.BuildError != nil {
+		return nil, draft.BuildError
+	}
+	input := draft.localDiffRecipe
+	if input == nil {
+		// Without effective subscription-local layers the two recipes are equal.
+		return draft.Effective, nil
+	}
+	raw, err := a.buildRecipe(input.record, input.settings)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return raw, err
+}
+
+// PreviewProfileCustomization builds the edited draft from the same source and
+// YAML layers as Save. It leaves the library, generation and core untouched.
 func (a *App) PreviewProfileCustomization(ctx context.Context, draft ProfileCustomization) (ProfileCustomization, error) {
 	return a.reviewProfileCustomization(ctx, draft, false)
 }
@@ -180,5 +212,14 @@ func (a *App) customizationDraft(lib profile.Library, id string, m manifest, ins
 		return out, err
 	}
 	out.Effective, out.Source, out.View, out.BuildError = a.buildRecipeView(record, m, true)
+	if out.BuildError == nil && record.Recipe != nil && (record.Recipe.Overrides != "" || record.Recipe.Edits != "") {
+		baseline := *record.Recipe
+		baseline.Overrides, baseline.Edits = "", ""
+		record.Recipe = &baseline
+		out.localDiffRecipe = &profileLocalDiffRecipe{record: record, settings: m}
+	}
+	if out.Source == nil && out.BuildError != nil {
+		return out, out.BuildError
+	}
 	return out, nil
 }

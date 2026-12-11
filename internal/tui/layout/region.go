@@ -15,6 +15,7 @@ type Tooltip struct {
 	KeepKeyHints bool            // Keep the focused control's shortcuts in the footer while shown.
 	TextAnchor   image.Rectangle // Relative to the hit region.
 	AboveRows    int             // Rows free of other text above the text anchor.
+	AvoidAbove   int             // Keep this many rows immediately above the hit visible.
 }
 
 func (b Tooltip) ID() string { return TooltipPrefix + b.Owner }

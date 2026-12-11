@@ -22,9 +22,7 @@ func TestIncrementalFocusMarkerUsesThemeFocusColor(t *testing.T) {
 				m, _ := customizationFixtureModel(t)
 				m.theme, m.colorProfile, m.noColor = palette.name, colorprofile.TrueColor, false
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 36})
-				m = profileMenuRightClick(t, m, "profile.0")
-				m, cmd := chooseProfileMenuItem(t, m, "edit-"+category)
-				m = acceptCustomizationFixture(t, m, cmd)
+				m = openWorkspaceEditorFromCard(t, m, category)
 				m, _ = click(m, findTarget(t, m, customizationAction(0)))
 				check := func(id string, target layout.Region) {
 					t.Helper()

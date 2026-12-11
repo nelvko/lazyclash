@@ -26,6 +26,10 @@ func (m *Model) tooltipFocus() string {
 		return m.inputFocus
 	case "profile-delete":
 		return m.profileDialogs.deleteFocus
+	case "profile-document":
+		if e := m.profileDialogs.editor.inline; e != nil {
+			return e.focus
+		}
 	}
 	return m.focus
 }

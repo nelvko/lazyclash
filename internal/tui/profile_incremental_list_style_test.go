@@ -50,9 +50,8 @@ func TestIncrementalListUsesContinuousModalSurface(t *testing.T) {
 					})
 				}
 				m, _ = update(m, tea.WindowSizeMsg{Width: 128, Height: 34})
-				m = profileMenuRightClick(t, m, "profile.0")
-				m, cmd := chooseProfileMenuItem(t, m, "edit-"+category)
-				m = acceptCustomizationFixture(t, m, cmd)
+				m = openWorkspaceEditorFromCard(t, m, category)
+				var cmd tea.Cmd
 				m.focusIncremental(customList)
 				m.layout()
 				first := findTarget(t, m, customizationAction(0))

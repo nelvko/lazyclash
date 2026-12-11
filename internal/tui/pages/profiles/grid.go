@@ -47,17 +47,10 @@ func (m View) Grid(width int) Grid {
 	l.Columns = max(1, min(profileMaxColumns, (width+profileColumnGap)/(profileCardMinWidth+profileColumnGap)))
 	l.CardWidth = (width - profileColumnGap*(l.Columns-1)) / l.Columns
 	l.Names = profileview.IDs(m.Snapshot.Profiles)
-	if len(l.Names) == 0 && m.NeedsCore {
-		l.Intro = m.globalOverrideCard(width)
-		if len(l.Intro.Lines) > 0 {
-			l.Intro.Blank()
-		}
-		l.emptyY = len(l.Intro.Lines)
-		l.Empty = layout.Center(m.profilesInstallNotice(width, true), width, max(1, m.ViewportHeight-l.emptyY-2))
-		l.Total = l.emptyY + len(l.Empty.Lines)
-		return l
+	if len(l.Names) != 0 || !m.NeedsCore {
+		l.Intro = m.Toolbar(width)
+		l.Intro.Blank()
 	}
-	l.Intro = m.profilesIntro(width)
 	if rows := l.RowCount(); rows > 0 {
 		for _, info := range m.Snapshot.ProfileDetails {
 			if lines := profileview.FailureLines(info, l.CardWidth, m.Locale); len(lines) > 0 {
@@ -81,8 +74,11 @@ func (m View) Grid(width int) Grid {
 		return l
 	}
 	l.emptyY = len(l.Intro.Lines)
-	height := max(1, m.ViewportHeight-l.emptyY)
-	l.Empty = m.empty(width, height, components.EmptyStateOptions{Title: m.Locale.T("empty.profiles.none")})
+	if m.NeedsCore {
+		l.Empty = layout.Center(m.profilesInstallNotice(width, true), width, max(1, m.ViewportHeight-l.emptyY-2))
+	} else {
+		l.Empty = m.empty(width, max(1, m.ViewportHeight-l.emptyY), components.EmptyStateOptions{Title: m.Locale.T("empty.profiles.none")})
+	}
 	l.Total = l.emptyY + len(l.Empty.Lines)
 	return l
 }
@@ -158,32 +154,19 @@ func (l Grid) Move(key, focus string) (layout.Region, bool) {
 	}
 
 	count := len(l.Names)
-	global, hasGlobal := l.globalOverrideControl()
 	index, ok := ActionIndex(focus, "profile.", count)
 	if !ok {
 		if key == "down" || key == "j" {
 			switch focus {
-			case "profiles.url", "profiles.add", "profiles.create", "add", "profiles.runtime", "profiles.update-all", "profiles.install":
-				if hasGlobal && (focus != "profiles.install" || count > 0) {
-					return global, true
-				}
+			case "profiles.url", "profiles.add", "profiles.create", "add", "profiles.runtime", "profiles.update-all":
 				if count > 0 {
 					return l.Card(0), true
 				}
-			case GlobalOverrideID:
+			case "profiles.install":
 				if count > 0 {
 					return l.Card(0), true
-				}
-				for _, target := range l.Empty.Targets {
-					if target.ID == "profiles.install" {
-						target.Y += l.emptyY
-						return target, true
-					}
 				}
 			}
-		}
-		if (key == "up" || key == "k") && focus == "profiles.install" && count == 0 && hasGlobal {
-			return global, true
 		}
 		return layout.Region{}, false
 	}
@@ -196,8 +179,6 @@ func (l Grid) Move(key, focus string) (layout.Region, bool) {
 	case "up", "k":
 		if index >= l.Columns {
 			next -= l.Columns
-		} else if hasGlobal {
-			return global, true
 		}
 	case "down", "j":
 		if index+l.Columns < count {
@@ -214,15 +195,6 @@ func (l Grid) Move(key, focus string) (layout.Region, bool) {
 	}
 	card := l.Card(next)
 	return card, true
-}
-
-func (l Grid) globalOverrideControl() (layout.Region, bool) {
-	for _, target := range l.Intro.Targets {
-		if target.ID == GlobalOverrideID {
-			return target, true
-		}
-	}
-	return layout.Region{}, false
 }
 
 func (grid Grid) Cards() []layout.Region {

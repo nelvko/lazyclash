@@ -34,10 +34,7 @@ func (m *Model) profileMenuItems(id string) []components.MenuItem {
 	items = append(items,
 		components.MenuItem{ID: "edit-config", Label: m.tr("profile_menu.edit_config")},
 		components.MenuItem{ID: "edit-config-external", Label: m.tr("profile_menu.edit_config_external")},
-		components.MenuItem{ID: "edit-rules", Label: m.tr("profile_menu.edit_rules")},
-		components.MenuItem{ID: "edit-proxies", Label: m.tr("profile_menu.edit_nodes")},
-		components.MenuItem{ID: "edit-groups", Label: m.tr("profile_menu.edit_groups")},
-		components.MenuItem{ID: "customize", Label: m.tr("customization.menu")},
+		components.MenuItem{ID: "customize", Label: m.tr("profile_menu.override")},
 	)
 	refresh := components.MenuItem{ID: "refresh", Label: m.tr("profile_menu.update")}
 	if m.profilesNeedCore() {
@@ -182,8 +179,6 @@ func (m *Model) profileMenuResult(result components.MenuResult) tea.Cmd {
 				return m.openProfileEditor(id, app.ProfileConfiguration)
 			case "customize":
 				return m.openProfileCustomization(id, "profile-card")
-			case "edit-rules", "edit-proxies", "edit-groups":
-				return m.openProfileCustomizationPage(id, "profile-card", result.Action[len("edit-"):])
 			}
 			prefix := map[string]string{
 				"validate": "profiles.validate.", "apply": "profiles.apply.", "refresh": "profiles.update.",

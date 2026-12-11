@@ -16,28 +16,28 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/app"
 	"github.com/nelvko/lazyclash/internal/mihomo"
-	profilepage "github.com/nelvko/lazyclash/internal/tui/pages/profiles"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 const (
 	customizationForm           = "profile-customization"
-	profileGlobalOverrideAction = profilepage.GlobalOverrideID
+	profileGlobalOverrideAction = "profiles.global-override"
 	globalOverridePage          = "global-manager"
-	inheritedGlobalPage         = "global"
 )
 
 const (
-	customList           = "customization.list"
-	customText           = "customization.text"
-	customBack           = "customization.back"
-	customAdd            = "customization.add"
-	customSave           = "customization.save"
-	customDocument       = "customization.document"
-	customOpenDocument   = "customization.open-document"
-	customOverrideToggle = "customization.override.toggle"
-	customOverrideDelete = "customization.override.delete"
-	customOverrideEdit   = "customization.override.edit"
-	customManageGlobal   = "customization.global.manage"
+	customList            = "customization.list"
+	customText            = "customization.text"
+	customBack            = "customization.back"
+	customClose           = "customization.close"
+	customAdd             = "customization.add"
+	customSave            = "customization.save"
+	customDocument        = "customization.document"
+	customIncrementalEdit = "customization.incremental.edit"
+	customOpenDocument    = "customization.open-document"
+	customOverrideToggle  = "customization.override.toggle"
+	customOverrideDelete  = "customization.override.delete"
+	customOverrideEdit    = "customization.override.edit"
 )
 
 type customizationBackend interface {
@@ -45,6 +45,7 @@ type customizationBackend interface {
 	PreviewProfileCustomization(context.Context, app.ProfileCustomization) (app.ProfileCustomization, error)
 	SaveProfileCustomization(context.Context, app.ProfileCustomization) (app.ProfileCustomization, error)
 	SetProfileOverrideEnabled(context.Context, string, bool) error
+	BuildProfileLocalBaseline(context.Context, app.ProfileCustomization) ([]byte, error)
 }
 
 type customizationPage struct {
@@ -53,28 +54,43 @@ type customizationPage struct {
 	focus         string
 }
 
+type customizationInlineState struct {
+	key     string
+	viewer  runtimeConfigViewer
+	limited bool
+}
+
 type customizationEditor struct {
-	draft         app.ProfileCustomization
-	savedEdits    *[sha256.Size]byte // Fingerprint of the last loaded or saved canonical edits.
-	draftEdits    *[sha256.Size]byte // Fingerprint of the current approved preview.
-	global        *app.ProfileDocument
-	refreshParent bool
-	dirty         bool
-	id, origin    string
-	page          customizationPage
-	history       []customizationPage
-	rule          mihomo.RuleRow
-	text          textarea.Model
-	operation     string
-	confirmation  string
-	viewerTitle   string
-	returnFromDoc bool
-	previewTab    string
-	inlineKey     string
-	inline        runtimeConfigViewer
-	inlineLimited bool
-	incremental   incrementalEditor
-	direct        bool
+	draft          app.ProfileCustomization
+	savedDocuments profile.Customization // Last loaded or saved authored YAML.
+	savedCounts    [3]workspaceOperationCount
+	savedEdits     *[sha256.Size]byte // Fingerprint of the last loaded or saved canonical edits.
+	draftEdits     *[sha256.Size]byte // Fingerprint of the current approved preview.
+	global         *app.ProfileDocument
+	refreshParent  bool
+	parentInline   *customizationInlineState
+	dirty          bool
+	id, origin     string
+	page           customizationPage
+	history        []customizationPage
+	rule           mihomo.RuleRow
+	text           textarea.Model
+	operation      string
+	confirmation   string
+	viewerTitle    string
+	returnFromDoc  bool
+	previewTab     string
+	previewFocus   string
+	fullDiff       bool
+	localDiff      workspaceLocalDiff
+	inlineKey      string
+	inline         runtimeConfigViewer
+	inlineLimited  bool
+	inlineStale    bool
+	railTop        int
+	saveNoticeID   uint64
+	incremental    incrementalEditor
+	direct         bool
 }
 
 type customizationResult struct {
@@ -82,6 +98,7 @@ type customizationResult struct {
 	operation   string
 	draft       app.ProfileCustomization
 	editsHash   *[sha256.Size]byte
+	savedCounts [3]workspaceOperationCount
 	global      *app.ProfileDocument
 	err         error
 	snapshot    app.Snapshot
@@ -92,6 +109,20 @@ func (m *Model) openProfileCustomization(id, origin string) tea.Cmd {
 	return m.openProfileCustomizationPage(id, origin, "hub")
 }
 
+func (m *Model) openProfileDiagnostics(id string) tea.Cmd {
+	cmd := m.openProfileCustomization(id, "profile-diagnostics")
+	if cmd == nil {
+		return nil
+	}
+	c := &m.profileDialogs.customization
+	c.previewTab = "diagnostics"
+	if !m.customizationWide() {
+		c.open("preview")
+	}
+	c.page.focus = customizationPreviewPrefix + c.previewTab
+	return cmd
+}
+
 func (m *Model) openProfileCustomizationPage(id, origin, page string) tea.Cmd {
 	if _, ok := m.backend.(customizationBackend); !ok {
 		return nil
@@ -99,10 +130,14 @@ func (m *Model) openProfileCustomizationPage(id, origin, page string) tea.Cmd {
 	m.profilesUI.Blur()
 	m.form, m.name = customizationForm, id
 	c := &m.profileDialogs.customization
+	c.resetWorkspaceLocalDiff()
 	*c = customizationEditor{
-		id: id, origin: origin, page: customizationPage{name: page, focus: customizationAction(0)}, previewTab: "rules", direct: page != "hub",
+		id: id, origin: origin, page: customizationPage{name: page, focus: customizationAction(0)}, previewTab: "effective", direct: page != "hub",
 	}
 	m.failure = ""
+	if page == "hub" {
+		c.page.focus = customizationRailPreview
+	}
 	focus := m.beginIncrementalEditor()
 	if focus != nil {
 		return tea.Batch(m.reloadCustomization(), focus)
@@ -115,15 +150,16 @@ func (m *Model) openGlobalOverride() tea.Cmd {
 		return nil
 	}
 	c := &m.profileDialogs.customization
-	if m.form == customizationForm && c.page.name == inheritedGlobalPage {
-		c.page.focus = customManageGlobal
+	if m.form == customizationForm && c.workspacePage() {
+		c.parentInline = &customizationInlineState{c.inlineKey, c.inline, c.inlineLimited}
 		c.open(globalOverridePage)
 	} else {
 		m.profilesUI.Blur()
 		m.form, m.name = customizationForm, ""
+		c.resetWorkspaceLocalDiff()
 		*c = customizationEditor{origin: profileGlobalOverrideAction, page: customizationPage{name: globalOverridePage}}
 	}
-	c.global = nil
+	c.global, c.refreshParent = nil, false
 	c.page.focus = customBack
 	m.failure = ""
 	return m.reloadCustomization()
@@ -146,11 +182,11 @@ func (m *Model) runCustomizationJob(operation string, work func(context.Context)
 		result := work(ctx)
 		result.id, result.operation = id, operation
 		if result.err == nil && result.global == nil {
-			// Compare the persisted format, not Go slice identity or editor text.
-			// Do this off the rendering path; recipes can be large.
-			if raw, err := mihomo.EncodeConfigEdits(result.draft.Edits); err == nil {
-				hash := sha256.Sum256(raw)
-				result.editsHash = &hash
+			// Normalize semantic equality off the rendering path. The raw
+			// authored documents are compared separately when accepting a draft.
+			result.editsHash = customizationEditsHash(result.draft.Edits)
+			if operation != "preview" {
+				result.savedCounts = savedWorkspaceOperationCounts(result.draft.Documents)
 			}
 		}
 		if result.err == nil && (operation == "save" || operation == "override") {
@@ -161,6 +197,27 @@ func (m *Model) runCustomizationJob(operation string, work func(context.Context)
 		}
 		return result
 	}, m.spinner.Tick)
+}
+
+func customizationEditsHash(edits mihomo.ConfigEdits) *[sha256.Size]byte {
+	h := sha256.New()
+	write := func(raw []byte, err error) bool {
+		if err != nil {
+			return false
+		}
+		h.Write(raw)
+		// Canonical YAML escapes NULs; this delimiter cannot alias content.
+		h.Write([]byte{0})
+		return true
+	}
+	if !write(mihomo.EncodeRuleEditorYAML(edits.Rules)) ||
+		!write(mihomo.EncodeOutboundEditorYAML(edits.Proxies)) ||
+		!write(mihomo.EncodeOutboundEditorYAML(edits.Groups)) {
+		return nil
+	}
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return &sum
 }
 
 func (m *Model) acceptCustomization(msg customizationResult) tea.Cmd {
@@ -190,18 +247,18 @@ func (m *Model) acceptCustomization(msg customizationResult) tea.Cmd {
 	if msg.global != nil {
 		c.global = msg.global
 	} else {
-		if c.page.name == inheritedGlobalPage {
-			c.refreshParent = false
-		}
 		c.draft, c.draftEdits = msg.draft, msg.editsHash
 		if msg.operation == "preview" {
 			// With no canonical image, do not incorrectly hide a pending edit.
-			c.dirty = c.savedEdits == nil || msg.editsHash == nil || *c.savedEdits != *msg.editsHash
+			c.dirty = c.savedDocuments != c.draft.Documents || c.savedEdits == nil || msg.editsHash == nil || *c.savedEdits != *msg.editsHash
 		} else {
-			c.savedEdits, c.dirty = msg.editsHash, false
+			c.resetWorkspaceLocalDiff()
+			c.savedDocuments, c.savedCounts, c.savedEdits, c.dirty = c.draft.Documents, msg.savedCounts, msg.editsHash, false
 		}
 	}
-	c.inlineKey = ""
+	if msg.operation != "preview" || !c.incrementalPage() {
+		c.inlineStale = true
+	}
 	if msg.operation == "preview" {
 		if !c.incrementalPage() {
 			c.page.focus = customList
@@ -236,6 +293,11 @@ func (m *Model) updateCustomizationEdits(edits mihomo.ConfigEdits) tea.Cmd {
 	c := &m.profileDialogs.customization
 	draft := c.draft
 	draft.Edits = edits
+	return m.previewCustomization(draft)
+}
+
+func (m *Model) previewCustomization(draft app.ProfileCustomization) tea.Cmd {
+	c := &m.profileDialogs.customization
 	if c.page.name == "input" {
 		c.backToList()
 	}
@@ -253,12 +315,12 @@ func (m *Model) saveCustomization() tea.Cmd {
 	}
 	draft := c.draft
 	if c.hasUnstagedYAML() {
-		edits, err := c.decodeIncrementalYAML()
+		var err error
+		draft, err = c.incrementalYAMLSubmission()
 		if err != nil {
 			m.failure = m.localizeError(err)
 			return m.focusIncremental(incrementalYAMLText)
 		}
-		draft.Edits = edits
 	}
 	if c.incrementalPage() {
 		m.focusIncremental(customSave)
@@ -279,8 +341,15 @@ func (m *Model) finishIncrementalSave(result customizationResult) tea.Cmd {
 	if result.draft.Reloaded && result.draft.Applied && !result.draft.Pending {
 		label = "customization.editor.saved_applied"
 	}
-	m.closeCustomization()
+	c := &m.profileDialogs.customization
 	m.resolveNotificationIssue(m.notification.operation.Key)
+	if len(c.history) > 0 && incrementalPreviewKind(c.history[len(c.history)-1].name) != "" {
+		c.back()
+		c.incremental = incrementalEditor{}
+		m.publishWorkspaceSaveNotice(m.tr(label))
+		return nil
+	}
+	m.closeCustomization()
 	// Publish only this terminal result; progress and failures belong to the editor.
 	m.notification.operation.Dialog = false
 	m.notification.operation.Context = ""
@@ -336,11 +405,12 @@ func (c *customizationEditor) category() string {
 }
 
 func (m *Model) closeCustomization() {
+	m.profileDialogs.customization.resetWorkspaceLocalDiff()
 	c := m.profileDialogs.customization
 	m.profileDialogs.customization = customizationEditor{}
 	m.form, m.name, m.failure, m.message = "", "", "", ""
 	if c.origin == profileGlobalOverrideAction {
-		m.focusProfileControl(c.origin)
+		m.focus = c.origin
 	} else {
 		m.focusProfileByID(c.id)
 	}
@@ -375,28 +445,43 @@ func (m *Model) customizationBack() tea.Cmd {
 	}
 	if len(c.history) != 0 {
 		leavingGlobal := c.page.name == globalOverridePage
+		if c.page.name == "preview" {
+			c.previewFocus = c.page.focus
+		}
 		c.back()
 		m.failure = ""
 		if leavingGlobal {
+			refresh := c.refreshParent
 			if doc := c.global; doc != nil {
-				c.refreshParent = c.refreshParent || doc.OverrideEnabled != c.draft.GlobalOverrideEnabled ||
-					!bytes.Equal(doc.Bytes, c.draft.GlobalOverride)
+				refresh = refresh || doc.OverrideEnabled != c.draft.GlobalOverrideEnabled || !bytes.Equal(doc.Bytes, c.draft.GlobalOverride)
 			}
-			c.global = nil
-		}
-		if leavingGlobal && c.refreshParent {
-			return m.reloadCustomization()
+			c.global, c.refreshParent = nil, false
+			if parent := c.parentInline; parent != nil {
+				c.inlineKey, c.inline, c.inlineLimited = parent.key, parent.viewer, parent.limited
+				// The aggregate diff can finish while the manager is open.
+				// Repaint from that result while keeping the old scroll offsets.
+				c.inlineStale = true
+				c.parentInline = nil
+			}
+			if refresh {
+				return m.reloadCustomization()
+			}
 		}
 		return nil
 	}
+	m.requestCustomizationClose()
+	return nil
+}
+
+func (m *Model) requestCustomizationClose() {
+	c := &m.profileDialogs.customization
 	if c.dirty {
 		c.confirmation = "discard"
 		c.open("confirm")
 		c.page.focus = customBack
-		return nil
+		return
 	}
 	m.closeCustomization()
-	return nil
 }
 
 func (c *customizationEditor) editableOverrideID() (string, bool) {
@@ -410,7 +495,7 @@ func (c *customizationEditor) editableOverrideID() (string, bool) {
 	}
 }
 
-func (m *Model) changeCustomizationOverride(remove bool) tea.Cmd {
+func (m *Model) changeGlobalCustomizationOverride(remove bool) tea.Cmd {
 	c := &m.profileDialogs.customization
 	if c.dirty {
 		m.failure = m.tr("customization.finish_draft")
@@ -419,30 +504,20 @@ func (m *Model) changeCustomizationOverride(remove bool) tea.Cmd {
 	if remove {
 		c.back()
 	}
-	id, editable := c.editableOverrideID()
-	_, present, enabled := c.currentOverride(id == "")
-	if !editable || !present {
+	if c.page.name != globalOverridePage || c.global == nil || len(c.global.Bytes) == 0 {
 		return nil
 	}
 	if remove {
 		c.page.focus = customOverrideEdit
 	}
-	backend, documents, global := m.backend.(customizationBackend), m.backend, c.global
+	backend, documents, global := m.backend.(customizationBackend), m.backend, *c.global
 	read := m.customizationReader()
 	return m.runCustomizationJob("override", func(ctx context.Context) customizationResult {
 		var err error
 		if remove {
-			var doc app.ProfileDocument
-			if id == "" {
-				doc = *global
-			} else {
-				doc, err = documents.GetProfileDocument(ctx, id, app.ProfileOverrides)
-			}
-			if err == nil {
-				err = documents.SaveProfileDocument(ctx, doc, nil)
-			}
+			err = documents.SaveProfileDocument(ctx, global, nil)
 		} else {
-			err = backend.SetProfileOverrideEnabled(ctx, id, !enabled)
+			err = backend.SetProfileOverrideEnabled(ctx, "", !global.OverrideEnabled)
 		}
 		if err != nil {
 			return customizationResult{err: err}
@@ -463,30 +538,46 @@ func (m *Model) editCustomizationOverride() tea.Cmd {
 	}
 	c.page.focus = customOverrideEdit
 	c.returnFromDoc = true
-	return m.openProfileEditor(id, app.ProfileOverrides)
+	return m.readProfileEditor(id, app.ProfileOverrides, true)
 }
 
 func (m *Model) openCustomizationPreview(title string, source []byte) tea.Cmd {
 	c := &m.profileDialogs.customization
 	c.viewerTitle = m.tr("customization." + title)
+	zoom := c.aggregatePreview(m.customizationWide()) || c.incrementalPreview()
+	x, y := c.inline.view.XOffset(), c.inline.view.YOffset()
 	m.form = "runtime-config"
 	m.message = m.tr("profiles.runtime_loading")
-	m.profileDialogs.runtimeConfig = runtimeConfigViewer{view: viewport.New()}
+	m.profileDialogs.runtimeConfig = runtimeConfigViewer{view: viewport.New(), expanded: zoom}
 	m.profileDialogs.runtimeConfig.view.SetContent(m.message)
 	ctx := m.newJob("profile.customization.document")
-	request, sourceConfig, effective := m.id, c.draft.Source, c.draft.Effective
-	empty := m.tr("customization.no_diff")
+	request := m.id
+	sourceConfig, effective, _, _ := m.workspaceDiffInputs()
+	if title == "diff" && !c.fullDiff {
+		c.viewerTitle = m.tr("customization.workspace.diff_local_title")
+	}
+	empty, ruleLimitNotice := m.tr("customization.no_diff"), m.tr("customization.rule_diff_limit")
 	return func() tea.Msg {
-		content := string(source)
+		var view runtimeConfigViewer
 		if title == "diff" {
-			content = customizationDiff(sourceConfig, effective, empty)
+			compact, replacements := compactCustomizationDiff(sourceConfig, effective, empty, ruleLimitNotice)
+			if err := ctx.Err(); err != nil {
+				return runtimeConfigLoadedMsg{request: request, err: err}
+			}
+			view = newCompactRuntimeDiffViewer(strings.TrimSuffix(cleanMultiline(compact), "\n"), replacements)
+			raw := strings.TrimSuffix(cleanMultiline(customizationDiff(sourceConfig, effective, empty, ruleLimitNotice)), "\n")
+			rawLines := strings.Split(raw, "\n")
+			view.diff = &runtimeDiffModes{
+				alternate: runtimeConfigDocument{lines: rawLines, styled: styleCustomizationDiff(rawLines)},
+				focus:     runtimeCloseID,
+			}
+		} else {
+			view = newRuntimeConfigViewer(strings.TrimSuffix(cleanMultiline(string(source)), "\n"))
 		}
-		if err := ctx.Err(); err != nil {
-			return runtimeConfigLoadedMsg{request: request, err: err}
-		}
-		view := newRuntimeConfigViewer(strings.TrimSuffix(cleanMultiline(content), "\n"))
-		if title == "diff" {
-			view.styled = styleCustomizationDiff(view.lines)
+		if zoom {
+			view.expanded = true
+			view.view.SetXOffset(x)
+			view.view.SetYOffset(y)
 		}
 		return runtimeConfigLoadedMsg{request, view, ctx.Err()}
 	}

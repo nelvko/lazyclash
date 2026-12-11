@@ -39,18 +39,25 @@ func (m *Model) incrementalModeTabs() components.Segmented {
 	}
 }
 
+func (m *Model) incrementalYAMLCanZoom() bool {
+	// Mid-width views can also reclaim the two rows above the editor.
+	return m.canFloatDocument() || m.width >= 60 && m.height >= 24
+}
+
 func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 	c := &m.profileDialogs.customization
 	e := &c.incremental
 	width, height := m.width, m.modalHeight()
-	wide := m.canFloatDocument()
+	editingYAML := e.mode == incrementalYAMLMode
+	expanded := editingYAML && e.yamlZoomed
+	wide := m.canFloatDocument() && !expanded
 	headerRows := 0
 	if wide {
 		width, height = min(120, width-10), min(34, height-4)
 		if sidebarVisible(m.width, m.height) {
 			width = min(width, m.width-sidebarWidth-2)
 		}
-	} else if width >= 60 && m.height >= 24 {
+	} else if !expanded && width >= 60 && m.height >= 24 {
 		headerRows = 2
 		height -= headerRows
 	}
@@ -59,7 +66,7 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 	}
 	const pad = components.DialogPadding
 	inner := width - 2*pad
-	showList := e.mode != incrementalYAMLMode
+	showList := !editingYAML
 	left, right := inner, 0
 	if wide && showList {
 		left = (inner - 3) / 2
@@ -67,9 +74,17 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 	}
 	mode := m.incrementalModeTabs().Layout(inner)
 	tabWidth := lipgloss.Width(mode.Lines[0])
-	actions := components.FooterButtons(inner, m.incrementalFooterButtons()...)
+	buttons := m.incrementalFooterButtons()
+	actions := components.FooterButtons(inner, buttons...)
+	if editingYAML && c.draft.Token != "" && !m.busy && !m.quitting {
+		showZoom := expanded || m.incrementalYAMLCanZoom()
+		if !showZoom && c.page.focus == yamlToolZoom {
+			m.focusIncremental(incrementalYAMLText)
+		}
+		actions = m.yamlFooter(inner, c.page.focus, yamlFooterTools{editable: true, showZoom: showZoom, zoomed: expanded}, buttons...)
+	}
 	footerRow := height - max(1, len(actions.Lines)) - 1
-	bodyTop := 2 + len(mode.Lines)
+	bodyTop := 1 + len(mode.Lines)
 	status, statusColor := m.customizationStatus()
 	if !m.busy && m.failure == "" && c.draft.BuildError == nil && !c.hasUnstagedYAML() && (c.dirty || m.message == "") && c.page.name == "rules" &&
 		slices.ContainsFunc(c.draft.View.Notices, func(notice mihomo.EditNotice) bool { return notice.Code == "diagnostic.edits.afterMatch" }) {
@@ -248,7 +263,7 @@ func (m *Model) incrementalEditorBlock(width, depth int, roomy bool) layout.Bloc
 		if members == "" {
 			members = m.incrementalLabel("choose_members")
 		}
-		addField(m.incrementalField(incrementalMembers, "members", members+"  ▾", width))
+		addField(m.incrementalField(incrementalMembers, "members", members, width))
 		if e.picking {
 			form.Append(m.incrementalPicker(width))
 			return form
