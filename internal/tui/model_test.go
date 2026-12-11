@@ -61,6 +61,7 @@ type fakeBackend struct {
 	getProfileSettings  func(context.Context, string) (app.ProfileSettings, error)
 	saveProfileSettings func(context.Context, app.ProfileSettings) error
 	refresh             func(context.Context, string) error
+	refreshProfile      func(context.Context, string) (app.ProfileRefreshResult, error)
 	refreshAllProfiles  func(context.Context) (app.ProfileRefreshSummary, error)
 	deleteProfile       func(context.Context, string) error
 	control             func(context.Context, string) error
@@ -428,11 +429,14 @@ func (f *fakeBackend) SaveProfileSettings(ctx context.Context, s app.ProfileSett
 	}
 	return ctx.Err()
 }
-func (f *fakeBackend) Refresh(ctx context.Context, name string) error {
-	if f.refresh != nil {
-		return f.refresh(ctx, name)
+func (f *fakeBackend) RefreshProfile(ctx context.Context, name string) (app.ProfileRefreshResult, error) {
+	if f.refreshProfile != nil {
+		return f.refreshProfile(ctx, name)
 	}
-	return ctx.Err()
+	if f.refresh != nil {
+		return app.ProfileRefreshResult{}, f.refresh(ctx, name)
+	}
+	return app.ProfileRefreshResult{}, ctx.Err()
 }
 func (f *fakeBackend) RefreshAllProfiles(ctx context.Context) (app.ProfileRefreshSummary, error) {
 	if f.refreshAllProfiles != nil {
@@ -440,8 +444,6 @@ func (f *fakeBackend) RefreshAllProfiles(ctx context.Context) (app.ProfileRefres
 	}
 	return app.ProfileRefreshSummary{}, ctx.Err()
 }
-
-func (f *fakeBackend) DeactivateProfile(ctx context.Context, _ string) error { return ctx.Err() }
 
 func (f *fakeBackend) DeleteProfileWithReplacement(ctx context.Context, name, replacement string) error {
 	if f.deleteAndSwitch != nil {

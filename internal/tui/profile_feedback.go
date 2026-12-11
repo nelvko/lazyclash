@@ -147,14 +147,12 @@ func (m *Model) finishImportFailure(result resultMsg) {
 // successful commit alone cannot establish which profile is now in use.
 func (m *Model) finishProfileSelection(result resultMsg) {
 	key := m.notification.operation.Key
-	switching := strings.HasPrefix(key, "profile.apply:")
-	deactivating := strings.HasPrefix(key, "profile.deactivate:")
-	if (!switching && !deactivating) || !result.hasSnapshot || m.notification.critical || m.messageInformational {
+	if !strings.HasPrefix(key, "profile.apply:") || !result.hasSnapshot || m.notification.critical || m.messageInformational {
 		return
 	}
 	s := result.snapshot
 	noProfile := s.Applied == "" || s.Applied == "default"
-	targetConfirmed := key == notificationKey("profile.apply", s.Applied) || deactivating && noProfile
+	targetConfirmed := key == notificationKey("profile.apply", s.Applied)
 	name := profile.DisplayName(profileview.Name(s, s.Applied, m.locale), s.Applied)
 	current := m.tr("feedback.current", name)
 	if noProfile {
@@ -192,20 +190,12 @@ func (m *Model) finishProfileSelection(result resultMsg) {
 		}
 		return
 	}
-	if switching {
-		m.message = m.tr("feedback.selected", name)
-		if result.completedImport != nil {
-			m.message = m.tr("profiles.imported_selected", name)
-			if stopped {
-				m.message += "\n" + m.tr("feedback.next_start")
-			}
+	m.message = m.tr("feedback.selected", name)
+	if result.completedImport != nil {
+		m.message = m.tr("profiles.imported_selected", name)
+		if stopped {
+			m.message += "\n" + m.tr("feedback.next_start")
 		}
-		return
-	}
-	if running {
-		m.message += "\n" + m.tr("feedback.core_running")
-	} else {
-		m.message += "\n" + m.tr("feedback.next_start")
 	}
 }
 

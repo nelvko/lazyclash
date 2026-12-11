@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/i18n"
+	"github.com/nelvko/lazyclash/internal/profile"
 )
 
 func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
@@ -33,13 +34,16 @@ func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
 				source := findTarget(t, m, "profile-create.source")
 				description := findTarget(t, m, "profile-create.description")
 				right := source.X + source.W
-				previous := source
-				for _, id := range []string{"profile-create.user-agent", "profile-create.name", description.ID} {
+				fields := []string{"profile-create.name", description.ID, source.ID, "profile-create.user-agent"}
+				sourceLabel := "profile_settings.address"
+				descriptionLabel, agentLabel := m.tr("profiles.description"), "User-Agent"
+				nextY := 0
+				for _, id := range fields {
 					field := findTarget(t, m, id)
-					if field.X != source.X || field.W != source.W || field.Y < previous.Y+previous.H {
-						t.Fatalf("each editor should occupy a full row below the previous one: %+v / %+v", previous, field)
+					if field.X != source.X || field.W != source.W || field.Y < nextY {
+						t.Fatalf("editor did not occupy its full row in visual order: %+v, minimum Y %d", field, nextY)
 					}
-					previous = field
+					nextY = field.Y + field.H
 				}
 				if form == "profile-create" {
 					createWidth = source.W
@@ -51,23 +55,27 @@ func TestProfileFormsShareFieldAndActionLayout(t *testing.T) {
 				if save.Y != cancel.Y || save.X+save.W != right {
 					t.Fatalf("primary action did not end the footer row: %+v / %+v", cancel, save)
 				}
-				previous = cancel
-				if form == "profile-settings" {
-					action := findTarget(t, m, "profile-settings.deactivate")
-					if action.Y != cancel.Y || previous.X+previous.W > action.X {
-						t.Fatalf("misplaced settings action: %+v after %+v", action, previous)
-					}
-					previous = action
-				}
-				if previous.X+previous.W != save.X {
-					t.Fatalf("unexpected button before submit: %+v / %+v", previous, save)
+				if cancel.X+cancel.W != save.X {
+					t.Fatalf("unexpected button before submit: %+v / %+v", cancel, save)
 				}
 
 				view, _ := m.renderProfileForm("")
 				rows := strings.Split(ansi.Strip(view), "\n")
 				titleY := slices.IndexFunc(rows, func(row string) bool { return strings.TrimSpace(row) == title })
-				if titleY < 0 || strings.TrimSpace(rows[source.Y-1]) != m.tr("profiles.create_source_label") {
+				if titleY < 0 || strings.TrimSpace(rows[source.Y-1]) != m.tr(sourceLabel) {
 					t.Fatalf("title and source label should stand alone:\n%s", ansi.Strip(view))
+				}
+				agent := findTarget(t, m, "profile-create.user-agent")
+				name := findTarget(t, m, "profile-create.name")
+				if strings.TrimSpace(rows[name.Y-1]) != m.tr("profile_settings.name") ||
+					strings.TrimSpace(rows[description.Y-1]) != descriptionLabel || strings.TrimSpace(rows[agent.Y-1]) != agentLabel {
+					t.Fatalf("unexpected %s field headings: %q / %q", form, rows[description.Y-1], rows[agent.Y-1])
+				}
+				if form == "profile-create" && !strings.Contains(rows[name.Y+1], m.tr("profiles.create_name_placeholder")) {
+					t.Fatal("New form lost the auto-name placeholder")
+				}
+				if !strings.Contains(rows[agent.Y+1], profile.DefaultSourceUserAgent()) {
+					t.Fatal("missing the built-in User-Agent placeholder")
 				}
 				if strings.Contains(view, "Tab") || strings.Contains(view, "Esc") {
 					t.Fatal("dialog repeats keyboard shortcuts from the global hint bar")
@@ -113,6 +121,9 @@ func TestProfileCreateShortWindowPlacesMatchesBelowSource(t *testing.T) {
 	save := findTarget(t, m, "profile-create.save")
 	rows := strings.Split(ansi.Strip(m.screen), "\n")
 	firstMatch := source.Y + source.H
+	if strings.TrimSpace(rows[source.Y-1]) != m.tr("profile_settings.local_path") {
+		t.Fatal("New local subscription has the wrong source label")
+	}
 	if firstMatch >= save.Y || !strings.Contains(rows[firstMatch], ".yaml") || !strings.Contains(strings.Join(rows[firstMatch:save.Y], "\n"), "› sub-b.yaml") {
 		t.Fatalf("short window hid the selected completion or the actions:\n%s", strings.Join(rows, "\n"))
 	}
@@ -132,7 +143,7 @@ func TestProfileCreateNarrowWindowStacksCompleteFields(t *testing.T) {
 	m.locale, m.width, m.height = i18n.New(i18n.Chinese), 36, 40
 	m.openProfileCreate()
 	m.layout()
-	fields := []string{"profile-create.source", "profile-create.user-agent", "profile-create.name", "profile-create.description"}
+	fields := []string{"profile-create.name", "profile-create.description", "profile-create.source", "profile-create.user-agent"}
 	source := findTarget(t, m, fields[0])
 	nextY := source.Y
 	for _, id := range fields {
@@ -143,6 +154,7 @@ func TestProfileCreateNarrowWindowStacksCompleteFields(t *testing.T) {
 		nextY = hit.Y + hit.H
 	}
 
+	m.profileCreateSetField(profileCreateName)
 	m, _ = update(m, tea.WindowSizeMsg{Width: 36, Height: 14})
 	save := findTarget(t, m, "profile-create.save")
 	m, _ = update(m, special(tea.KeyPgDown))

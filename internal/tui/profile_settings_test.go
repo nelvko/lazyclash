@@ -83,10 +83,14 @@ func TestProfileSettingsSaveTogetherAndRetainFailedEdits(t *testing.T) {
 	}
 	m, _ = update(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	m, _ = update(m, tea.PasteMsg{Content: "Updated/2.0"})
-	for _, want := range []int{profileCreateName, profileCreateDescription, profileCreateSave} {
-		m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyTab))
+	if m.focus != profileProxyUpdatesID {
+		t.Fatal("remote settings skipped the proxy update switch")
+	}
+	for _, want := range []int{profileCreateCancel, profileCreateSave} {
+		m, _ = update(m, special(tea.KeyTab))
 		if m.focus != profileCreateFieldID(want) || m.busy {
-			t.Fatalf("Enter focused %s, want %s before saving", m.focus, profileCreateFieldID(want))
+			t.Fatalf("Tab focused %s, want %s before saving", m.focus, profileCreateFieldID(want))
 		}
 	}
 	m, cmd = update(m, special(tea.KeyEnter))
@@ -104,7 +108,7 @@ func TestProfileSettingsKeyboardResizeAndExternalChanges(t *testing.T) {
 	m = openSettingsForTest(t, m, "gamma")
 	for _, size := range [][2]int{{80, 24}, {60, 20}, {40, 16}, {160, 40}} {
 		m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		for _, field := range []int{profileCreateDescription, profileCreateCancel, profileCreateSave, profileCreateSource, profileCreateName} {
+		for _, field := range []int{profileCreateDescription, profileCreateSource, profileCreateCancel, profileCreateSave, profileCreateName} {
 			m, _ = update(m, special(tea.KeyTab))
 			if m.focus != profileCreateFieldID(field) {
 				t.Fatalf("focus %s at %v", m.focus, size)

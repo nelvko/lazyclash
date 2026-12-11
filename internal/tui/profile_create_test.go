@@ -21,18 +21,19 @@ func TestProfileCreateKeyboardReachesActionsWithoutEditingHiddenInput(t *testing
 	if m.focus != "profile-create.source" || !m.profileDialogs.fields.source.Focused() {
 		t.Fatalf("initial focus = %s, want editable source", m.focus)
 	}
-	for _, want := range []int{profileCreateUserAgent, profileCreateName, profileCreateDescription, profileCreateCancel, profileCreateSave, profileCreateSource} {
+	for _, want := range []int{profileCreateUserAgent, profileCreateCancel, profileCreateSave, profileCreateName, profileCreateDescription, profileCreateSource, profileCreateUserAgent, profileCreateCancel} {
 		m, _ = update(m, special(tea.KeyTab))
 		if m.profileDialogs.fields.field != want || m.focus != profileCreateFieldID(want) {
 			t.Fatalf("Tab focus = %s, want %s", m.focus, profileCreateFieldID(want))
 		}
 	}
-	for _, want := range []int{profileCreateSave, profileCreateCancel} {
+	for _, want := range []int{profileCreateUserAgent, profileCreateSource, profileCreateDescription} {
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 		if m.profileDialogs.fields.field != want {
 			t.Fatalf("Shift+Tab focus = %s, want %s", m.focus, profileCreateFieldID(want))
 		}
 	}
+	m.profileCreateSetField(profileCreateCancel)
 	if m.profileCreateActive() != nil {
 		t.Fatal("Cancel still has an active editor")
 	}
@@ -60,7 +61,7 @@ func TestProfileCreateKeepsUserAgentDraftWhenSourceChanges(t *testing.T) {
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 		m, _ = update(m, tea.PasteMsg{Content: "/tmp/example.yaml"})
 		m, _ = update(m, special(tea.KeyTab))
-		if m.profileDialogs.fields.field != profileCreateName || hasAction(m.targets, "profile-create.user-agent") {
+		if m.profileDialogs.fields.field != profileCreateCancel || hasAction(m.targets, "profile-create.user-agent") {
 			t.Fatal("local file kept the User-Agent control")
 		}
 		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
@@ -225,13 +226,12 @@ func TestProfileCreateCompletesLocalFileWithoutSubmitting(t *testing.T) {
 	matches.generation = m.paths.generation
 	m, _ = update(m, matches)
 	m, _ = update(m, special(tea.KeyTab))
-	if m.profileDialogs.fields.field != profileCreateName || m.busy || calls != 0 {
-		t.Fatal("Tab on an already completed file did not reach Display name")
+	if m.profileDialogs.fields.field != profileCreateCancel || m.busy || calls != 0 {
+		t.Fatal("Tab on an already completed file did not reach the footer")
 	}
-	m, _ = update(m, special(tea.KeyEnter))
-	m, _ = update(m, special(tea.KeyEnter))
+	m, _ = update(m, special(tea.KeyTab))
 	if m.profileDialogs.fields.field != profileCreateSave || m.busy || calls != 0 {
-		t.Fatal("Enter did not advance through the optional fields to Create")
+		t.Fatal("Tab did not focus Create without submitting")
 	}
 	m, cmd := update(m, special(tea.KeyEnter))
 	m = finishProfileJob(t, m, cmd)

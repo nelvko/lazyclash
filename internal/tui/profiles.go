@@ -317,6 +317,9 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 			case err == nil || summary.Updated > 0:
 				result.success = locale.T("feedback.refreshed_all", summary.Updated)
 			}
+			if summary.RetriedThroughMihomo > 0 {
+				result.success += " · " + locale.T("feedback.refreshed_through_mihomo_count", summary.RetriedThroughMihomo)
+			}
 			return result
 		}, notificationOperation{Key: "profile.refresh-all", Context: m.tr("header.updateAll")})
 
@@ -337,8 +340,17 @@ func (m *Model) profileAction(id string) (bool, tea.Cmd) {
 		case "apply":
 			return true, m.applyProfile(name)
 		case "refresh":
-			return true, m.begin(m.tr("profiles.updating"), m.tr("feedback.refreshed", m.profileFeedbackName(name)), func(ctx context.Context) error { return m.backend.Refresh(ctx, name) },
-				m.profileNotification("refresh", m.tr("profiles.update"), name))
+			locale, label, backend := m.locale, m.profileFeedbackName(name), m.backend
+			return true, m.beginResult(m.tr("profiles.updating"), func(ctx context.Context) (string, error) {
+				result, err := backend.RefreshProfile(ctx, name)
+				if err != nil {
+					return "", err
+				}
+				if result.RetriedThroughMihomo {
+					return locale.T("feedback.refreshed_through_mihomo", label), nil
+				}
+				return locale.T("feedback.refreshed", label), nil
+			}, m.profileNotification("refresh", m.tr("profiles.update"), name))
 		case "delete":
 			m.openProfileDelete(name)
 			return true, nil

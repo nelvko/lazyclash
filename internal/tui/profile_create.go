@@ -18,9 +18,9 @@ const (
 	profileCreateDescription
 	profileCreateSource
 	profileCreateUserAgent
+	profileCreateProxyUpdates
 	profileCreateSave
 	profileCreateCancel
-	profileSettingsDeactivate
 )
 
 type profileCreateState struct {
@@ -28,6 +28,7 @@ type profileCreateState struct {
 	description     textinput.Model
 	source          textinput.Model
 	userAgent       textinput.Model
+	proxyUpdates    bool
 	field           int
 	submitting      bool
 	resultOperation uint64
@@ -78,7 +79,6 @@ func (m *Model) openProfileFields(form string, initialField int) {
 	m.failure = ""
 	m.profileDialogs.fields = newProfileCreateState()
 	m.profileDialogs.fields.source.Placeholder = m.tr("profiles.create_source_placeholder")
-	m.profileDialogs.fields.userAgent.Placeholder = m.tr("profiles.user_agent_placeholder")
 	components.StyleInput(&m.profileDialogs.fields.name, theme.InputBackground, false)
 	components.StyleInput(&m.profileDialogs.fields.description, theme.InputBackground, false)
 	components.StyleInput(&m.profileDialogs.fields.source, theme.InputBackground, false)
@@ -131,11 +131,13 @@ func (p *profileCreateState) input(field int) *textinput.Model {
 }
 
 func (m *Model) profileFieldOrder() []int {
-	order := []int{profileCreateSource}
+	order := []int{profileCreateName, profileCreateDescription, profileCreateSource}
 	if m.profileDialogs.fields.remoteSource() || (m.form == "profile-create" && strings.TrimSpace(m.profileDialogs.fields.source.Value()) == "") {
 		order = append(order, profileCreateUserAgent)
 	}
-	order = append(order, profileCreateName, profileCreateDescription)
+	if m.profileProxyUpdatesVisible() {
+		order = append(order, profileCreateProxyUpdates)
+	}
 	for _, action := range m.profileFormActions() {
 		order = append(order, action.field)
 	}
@@ -155,9 +157,6 @@ func (m *Model) profileFormActions() []profileFormAction {
 	}
 	if m.form == "profile-settings" {
 		submit = "profile_settings.save"
-		if m.canUseDefaultFrom(m.name) {
-			actions = append(actions, profileFormAction{profileSettingsDeactivate, "profile_settings.deactivate"})
-		}
 	}
 	return append(actions, profileFormAction{profileCreateSave, submit})
 }
@@ -169,9 +168,7 @@ func (p *profileCreateState) scrollBy(rows int) {
 
 func (m *Model) moveProfileField(delta int) {
 	order := m.profileFieldOrder()
-	if m.form == "profile-settings" && m.profilesNeedCore() {
-		order = order[slices.Index(order, profileCreateName):]
-	}
+	order = slices.DeleteFunc(order, m.profileSourceReadOnly)
 	type control struct {
 		field int
 		id    string
@@ -228,12 +225,12 @@ func profileCreateFieldID(field int) string {
 		return "profile-create.source"
 	case profileCreateUserAgent:
 		return "profile-create.user-agent"
+	case profileCreateProxyUpdates:
+		return profileProxyUpdatesID
 	case profileCreateSave:
 		return "profile-create.save"
 	case profileCreateCancel:
 		return "profile-create.cancel"
-	case profileSettingsDeactivate:
-		return "profile-settings.deactivate"
 	default:
 		return "profile-create.name"
 	}
@@ -256,6 +253,15 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 			return true, nil
 		case "esc":
 			m.dismissFocusedNotification()
+			return true, nil
+		}
+	}
+	if m.profileDialogs.fields.field == profileCreateProxyUpdates {
+		switch k.String() {
+		case "enter", "space", " ":
+			if on, ok := m.profileProxyUpdateSwitch().KeyIntent(k, m.focus == profileProxyUpdatesID); ok {
+				m.setProfileProxyUpdates(on)
+			}
 			return true, nil
 		}
 	}
@@ -303,15 +309,19 @@ func (m *Model) profileCreateKey(k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, textinput.Blink
 	case "enter":
 		switch m.profileDialogs.fields.field {
-		case profileSettingsDeactivate:
-			return true, m.deactivateProfileFromSettings()
 		case profileCreateCancel:
 			m.closeProfileCreate()
 			return true, nil
 		case profileCreateDescription:
 			m.profileCreateSetField(profileCreateSave)
 			return true, nil
-		case profileCreateName, profileCreateUserAgent:
+		case profileCreateUserAgent:
+			if m.form == "profile-create" {
+				m.profileCreateSetField(profileCreateSave)
+				return true, nil
+			}
+			fallthrough
+		case profileCreateName:
 			m.moveProfileField(1)
 			return true, textinput.Blink
 		}
@@ -397,8 +407,11 @@ func (m *Model) profileCreateMouse(id string) tea.Cmd {
 		m.profileCreateSetField(profileCreateSource)
 	case "profile-create.user-agent":
 		m.profileCreateSetField(profileCreateUserAgent)
-	case "profile-settings.deactivate":
-		return m.deactivateProfileFromSettings()
+	case profileProxyUpdatesID:
+		if on, ok := m.profileProxyUpdateSwitch().Intent(); ok {
+			m.setProfileProxyUpdates(on)
+		}
+		return nil
 	case "profile-create.cancel":
 		m.closeProfileCreate()
 	case "profile-create.save":

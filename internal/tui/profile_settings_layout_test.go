@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -17,6 +18,7 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 		t.Run(language, func(t *testing.T) {
 			m := profilesPreview(true)
 			m.width, m.height, m.locale = 160, 45, i18n.New(language)
+			m.snapshot.ProfileDetails[1].UpdatedAt = time.Date(2026, 12, 11, 17, 56, 0, 0, time.Local)
 			m.profileDialogs.fields.source.SetValue("https://example.invalid/sub")
 			m.profileDialogs.fields.description.SetValue("工作")
 			m.layout()
@@ -25,6 +27,16 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 			source := findTarget(t, m, "profile-create.source")
 			agent := findTarget(t, m, "profile-create.user-agent")
 			save := findTarget(t, m, "profile-create.save")
+			name, proxy := findTarget(t, m, "profile-create.name"), findTarget(t, m, profileProxyUpdatesID)
+			if name.Y >= description.Y || description.Y >= source.Y || source.Y >= agent.Y || agent.Y+agent.H >= proxy.Y {
+				t.Fatal("settings are out of order or the wide switch is not separated from inputs")
+			}
+			rows := strings.Split(ansi.Strip(m.screen), "\n")
+			if !strings.Contains(rows[source.Y-1], m.tr("profile_settings.address")) ||
+				!strings.Contains(rows[name.Y-1], m.tr("profile_settings.name")) ||
+				!strings.Contains(rows[save.Y], m.tr("profiles.updated_date")+" · 2026-12-11 17:56:00") {
+				t.Fatal("missing exact settings labels or the updated timestamp beside buttons")
+			}
 			m, _ = click(m, description)
 			m, _ = update(m, special(tea.KeyLeft))
 			assertSearchCursorCell(t, m, "作")
@@ -41,6 +53,10 @@ func TestProfileSettingsFitsLocalAndRemoteEditors(t *testing.T) {
 				}
 			}
 			localSource, localSave := findTarget(t, m, source.ID), findTarget(t, m, save.ID)
+			rows = strings.Split(ansi.Strip(m.screen), "\n")
+			if !strings.Contains(rows[localSource.Y-1], m.tr("profile_settings.local_path")) || hasAction(m.targets, profileProxyUpdatesID) {
+				t.Fatal("local settings showed a remote control or the wrong path label")
+			}
 			if localSave.Y-localSource.Y >= save.Y-source.Y {
 				t.Fatal("hiding User-Agent should shorten the form")
 			}
@@ -64,8 +80,12 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 		t.Fatalf("narrow name and description should stack: %+v / %+v", name, description)
 	}
 
+	m.snapshot.ProfileDetails[1].UpdatedAt = time.Date(2026, 12, 11, 17, 56, 0, 0, time.Local)
 	m.snapshot.ProfileDetails[1].Quota = &profile.Quota{TotalBytes: 100, UsedBytes: 50, ExpiresAt: 1800000000}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if !hasAction(m.targets, profileProxyUpdatesID) {
+		t.Fatal("the inputs and switch should both fit at 80×24")
+	}
 	save := findTarget(t, m, "profile-create.save")
 	m, _ = update(m, special(tea.KeyPgDown))
 	view, _ := m.renderProfileForm("")
@@ -74,7 +94,7 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 	}
 	m, _ = update(m, tea.WindowSizeMsg{Width: 40, Height: 16})
 	var actions []layout.Region
-	for _, id := range []string{"profile-create.cancel", "profile-settings.deactivate", "profile-create.save"} {
+	for _, id := range []string{"profile-create.cancel", "profile-create.save"} {
 		action := findTarget(t, m, id)
 		if len(actions) > 0 {
 			prev := actions[len(actions)-1]
@@ -84,23 +104,31 @@ func TestProfileSettingsNarrowLayoutKeepsEditorsAndActionsReachable(t *testing.T
 		}
 		actions = append(actions, action)
 	}
-	// Move to the first editor, then page away from it before typing.
-	for range 2 {
-		m, _ = update(m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	// The timestamp sits above the actions when sharing their row would collide.
+	screen := strings.Split(ansi.Strip(m.screen), "\n")
+	footerRow := actions[0].Y
+	if !strings.Contains(screen[footerRow-1], "上次更新 · ") || strings.Contains(screen[footerRow], "上次更新") {
+		t.Fatal("narrow footer did not put the timestamp above the buttons")
 	}
+	// Page away from the first input, then type to bring it back.
+	m.profileCreateSetField(profileCreateName)
 	m, _ = update(m, special(tea.KeyPgDown))
-	if hasAction(m.targets, "profile-create.source") {
+	if hasAction(m.targets, name.ID) {
 		t.Fatal("paging down should move the first editor out of view")
 	}
 	m, _ = update(m, tea.PasteMsg{Content: "q"})
-	if m.View().Cursor == nil || !strings.HasSuffix(m.profileDialogs.fields.source.Value(), "q") {
+	if m.View().Cursor == nil || !strings.Contains(m.profileDialogs.fields.name.Value(), "q") {
 		t.Fatal("typing into the focused editor should bring it back into view")
 	}
-	for _, id := range []string{"profile-create.source", "profile-create.user-agent", name.ID, description.ID} {
+	for _, id := range []string{name.ID, description.ID, "profile-create.source", "profile-create.user-agent", profileProxyUpdatesID} {
 		field := findTarget(t, m, id)
 		cursor := m.View().Cursor
-		if m.focus != id || cursor == nil || cursor.X < field.X || cursor.X >= field.X+field.W ||
-			cursor.Y < field.Y || cursor.Y >= field.Y+field.H {
+		cursorCorrect := cursor != nil && cursor.X >= field.X && cursor.X < field.X+field.W &&
+			cursor.Y >= field.Y && cursor.Y < field.Y+field.H
+		if id == profileProxyUpdatesID {
+			cursorCorrect = cursor == nil
+		}
+		if m.focus != id || !cursorCorrect {
 			t.Fatalf("Tab should reveal the active editor and its cursor: %+v, focus=%s, cursor=%+v", field, m.focus, cursor)
 		}
 		m, _ = update(m, special(tea.KeyTab))

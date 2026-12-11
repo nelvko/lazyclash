@@ -366,33 +366,21 @@ func TestProfileSettingsMetadataFitsWideAndNarrowForms(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		m := profilesPreview(false)
 		m.locale = i18n.New(language)
-		labels := []string{m.tr("profiles.updated_date"), m.tr("profiles.used"), m.tr("profiles.expires")}
-		values := []string{"2025-10-30 17:06:03", "50 B / 100 B", "2026-10-30"}
-		rows := func(width, wantRows int) []string {
-			t.Helper()
-			lines := m.profileSettingsMetadata(info, width).Lines
-			if len(lines) != wantRows {
-				t.Fatalf("%s at %d cells: got %d metadata rows, want %d", language, width, len(lines), wantRows)
+		for _, width := range []int{72, 38, 22} {
+			block := m.profileSettingsMetadata(info, width)
+			actual := strings.Join(strings.Fields(ansi.Strip(strings.Join(block.Lines, " "))), " ")
+			for _, want := range []string{m.tr("profiles.used"), "50 B / 100 B", m.tr("profiles.expires"), "2026-10-30"} {
+				if !strings.Contains(actual, want) {
+					t.Fatalf("%s at %d cells lost %q in metadata: %q", language, width, want, actual)
+				}
 			}
-			for i, line := range lines {
+			for _, line := range block.Lines {
 				if ansi.StringWidth(line) > width {
 					t.Fatalf("%s: metadata exceeded %d cells: %q", language, width, ansi.Strip(line))
 				}
-				lines[i] = ansi.Strip(line)
 			}
-			return lines
-		}
-		wide, narrow, stacked := rows(72, 2), rows(38, 3), rows(22, 6)
-		for i, label := range labels {
-			left, _, ok := strings.Cut(wide[0], label)
-			if !ok || !strings.HasPrefix(ansi.Cut(wide[1], ansi.StringWidth(left), 72), values[i]) {
-				t.Fatalf("%s: %q was not aligned below %q: %q", language, values[i], label, wide)
-			}
-			if !strings.HasPrefix(narrow[i], label) || !strings.HasSuffix(narrow[i], values[i]) {
-				t.Fatalf("%s: metadata did not fit beside its label: %q", language, narrow)
-			}
-			if stacked[2*i] != label || stacked[2*i+1] != values[i] {
-				t.Fatalf("%s: stacked metadata lost %q or %q: %q", language, label, values[i], stacked)
+			if width == 72 && len(block.Lines) != 1 {
+				t.Fatalf("%s: metadata should fit in one row: %q", language, actual)
 			}
 		}
 		if lines := m.profileSettingsMetadata(app.ProfileInfo{}, 72).Lines; len(lines) != 0 {

@@ -27,13 +27,6 @@ func (b *profileClickBackend) Apply(_ context.Context, id string) error {
 	return b.err
 }
 
-func (b *profileClickBackend) DeactivateProfile(ctx context.Context, expectedID string) error {
-	if b.snapshot.Applied != expectedID {
-		return errors.New("selection changed")
-	}
-	return b.Apply(ctx, "")
-}
-
 func profileClickModel(t *testing.T, installed, active, current, pending bool) (Model, *profileClickBackend) {
 	t.Helper()
 	const id = "p-stable-profile-id"
@@ -137,73 +130,30 @@ func TestProfileClickFailureRetainsCommittedSelection(t *testing.T) {
 	}
 }
 
-func TestProfileDetailsSwitchBackToDefault(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		err  error
-		want string
+func TestProfileSettingsNeverChangesSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		installed, current bool
 	}{
-		{name: "applied", want: ""},
-		{name: "rejected", err: errors.New("could not apply default"), want: "p-stable-profile-id"},
+		{"not installed", false, false},
+		{"instead of current", true, false},
+		{"currently selected", true, true},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			m, b := profileClickModel(t, true, true, true, false)
+		t.Run(tc.name, func(t *testing.T) {
+			m, b := profileClickModel(t, tc.installed, false, tc.current, false)
+			selected := m.snapshot.Applied
 			m, load := update(m, special(tea.KeyEnter))
 			m = finishProfileSettingsLoad(t, m, load)
-			b.err = test.err
-			m, cmd := click(m, findTarget(t, m, "profile-settings.deactivate"))
-			if !m.busy || m.snapshot.Applied != "p-stable-profile-id" {
-				t.Fatal("switching back must keep the selected profile until the operation finishes")
+			if m.form != "profile-settings" || len(b.calls) != 0 {
+				t.Fatal("opening Settings unexpectedly changed selection")
 			}
-			m = finishProfileJob(t, m, cmd)
-			if len(b.calls) != 1 || b.calls[0] != "" || m.snapshot.Applied != test.want {
-				t.Fatalf("apply calls=%v, selection=%q", b.calls, m.snapshot.Applied)
+			actions := m.profileFormActions()
+			if len(actions) != 2 || actions[0].field != profileCreateCancel || actions[1].field != profileCreateSave {
+				t.Fatalf("unexpected settings actions: %+v", actions)
 			}
-			if test.err != nil && !strings.Contains(m.failure, test.err.Error()) {
-				t.Fatalf("failed to report rejection: %q", m.failure)
-			}
-			if test.err == nil && m.focus != "profile.0" {
-				t.Fatalf("focus remained on a removed action after switching back: %q", m.focus)
-			}
-		})
-	}
-}
-
-func TestDeactivationRejectsAChangedSelection(t *testing.T) {
-	m, b := profileClickModel(t, true, true, true, false)
-	m, load := update(m, special(tea.KeyEnter))
-	m = finishProfileSettingsLoad(t, m, load)
-	m, cmd := click(m, findTarget(t, m, "profile-settings.deactivate"))
-	b.snapshot.Applied = "another-profile"
-	m = finishProfileJob(t, m, cmd)
-	if b.snapshot.Applied != "another-profile" || len(b.calls) != 0 || !strings.Contains(m.failure, "selection changed") {
-		t.Fatal("an action on the former current profile deactivated a newer selection")
-	}
-}
-
-func TestProfileDetailsOfferDefaultOnlyForInstalledCurrentProfile(t *testing.T) {
-	for _, test := range []struct {
-		name      string
-		installed bool
-		current   bool
-	}{
-		{name: "not installed", current: true},
-		{name: "inactive profile", installed: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			m, b := profileClickModel(t, test.installed, false, test.current, false)
-			m, load := update(m, special(tea.KeyEnter))
-			m = finishProfileSettingsLoad(t, m, load)
-			if m.form != "profile-settings" || m.name != "p-stable-profile-id" {
-				t.Fatal("expected open profile details")
-			}
-			for _, hit := range m.targets {
-				if hit.ID == "profile-settings.deactivate" {
-					t.Fatal("unavailable default action is visible")
-				}
-			}
-			if m.busy || len(b.calls) != 0 {
-				t.Fatal("opening Settings started a switch")
+			m, _ = click(m, findTarget(t, m, "profile-create.cancel"))
+			if m.form != "" || m.snapshot.Applied != selected || len(b.calls) != 0 {
+				t.Fatal("closing settings unexpectedly changed selection")
 			}
 		})
 	}

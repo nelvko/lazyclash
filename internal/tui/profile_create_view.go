@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/nelvko/lazyclash/internal/tui/components"
 	"github.com/nelvko/lazyclash/internal/tui/internal/profileview"
@@ -25,7 +26,7 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
 	}
 	header := theme.Render(lipgloss.NewStyle().Bold(true).Render(layout.Crop(title, inner)), theme.Foreground, modalBackground, false)
 	bodyY := 2
-	if height >= 18 {
+	if height >= 26 {
 		bodyY++
 	}
 	footer := m.profileFormFooter(inner)
@@ -58,19 +59,23 @@ func (m *Model) renderProfileFieldsForm(base string) (string, []layout.Region) {
 }
 
 func (m *Model) profileFormField(field, width int) layout.Block {
+	if field == profileCreateProxyUpdates {
+		return m.renderProfileProxyUpdates(width)
+	}
 	label := ""
 	switch field {
 	case profileCreateSource:
-		label = "profiles.create_source_label"
-	case profileCreateUserAgent:
-		label = "profiles.user_agent"
-	case profileCreateName:
-		label = "profiles.create_name"
-		if m.form == "profile-settings" {
-			label = "profiles.display_name"
+		label = "profile_settings.address"
+		fields := &m.profileDialogs.fields
+		if !fields.remoteSource() && (m.form == "profile-settings" || strings.TrimSpace(fields.source.Value()) != "") {
+			label = "profile_settings.local_path"
 		}
+	case profileCreateUserAgent:
+		label = "profile_settings.user_agent"
+	case profileCreateName:
+		label = "profile_settings.name"
 	case profileCreateDescription:
-		label = "profiles.create_description"
+		label = "profiles.description"
 	}
 	id := profileCreateFieldID(field)
 	color := theme.Muted
@@ -87,15 +92,25 @@ func (m *Model) profileFormField(field, width int) layout.Block {
 	if m.profileSourceReadOnly(field) {
 		options.ID, options.ClearID, options.Disabled = "", "", true
 	}
-	block.Append(components.Input(*m.profileDialogs.fields.input(field), options))
+	input := *m.profileDialogs.fields.input(field)
+	if field == profileCreateUserAgent && input.Value() == "" {
+		agent := layout.Clean(strings.ReplaceAll(m.snapshot.ClientSettings.UserAgent(), "\t", " "))
+		textWidth := components.InputTextWidth(width, 0, options.ClearID != "")
+		input.Placeholder = layout.Crop(agent, textWidth)
+	}
+	block.Append(components.Input(input, options))
 	return block
 }
 
 func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 	var rows []layout.Block
+	switchRow := -1
 	for _, field := range m.profileFieldOrder() {
-		if m.profileDialogs.fields.input(field) == nil {
+		if m.profileDialogs.fields.input(field) == nil && field != profileCreateProxyUpdates {
 			break // The remaining controls live in the fixed footer.
+		}
+		if field == profileCreateProxyUpdates {
+			switchRow = len(rows)
 		}
 		row := m.profileFormField(field, width)
 		if field == profileCreateSource && m.profileDialogs.fields.field == field {
@@ -120,17 +135,20 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 			}
 		}
 	}
-	gap := 0
-	if total+len(rows)-1 <= height {
-		gap = 1
+	allGaps := total+len(rows)-1 <= height
+	gapBefore := func(i int) int {
+		if i > 0 && (allGaps || (i == switchRow && total < height)) {
+			return 1
+		}
+		return 0
 	}
 	if m.profileDialogs.fields.manualScroll {
 		active = len(rows) - 1
 	}
 	first, used := active, len(rows[active].Lines)
-	for first > 0 && used+gap+len(rows[first-1].Lines) <= height {
+	for first > 0 && used+gapBefore(first)+len(rows[first-1].Lines) <= height {
+		used += gapBefore(first) + len(rows[first-1].Lines)
 		first--
-		used += len(rows[first].Lines) + gap
 	}
 	if m.profileDialogs.fields.manualScroll {
 		// Stop at the first row of the last page, even after a resize.
@@ -138,8 +156,9 @@ func (m *Model) profileFormBody(width, height int) (layout.Block, bool) {
 	}
 	var body layout.Block
 	visible := 0
-	for _, row := range rows[first:] {
+	for i, row := range rows[first:] {
 		if visible > 0 {
+			gap := gapBefore(first + i)
 			if len(body.Lines)+gap+len(row.Lines) > height {
 				break
 			}
@@ -172,6 +191,20 @@ func (m *Model) profileFormFooter(width int) layout.Block {
 			ID: profileCreateFieldID(action.field), Label: m.tr(action.label), Primary: action.field == profileCreateSave,
 		})
 	}
-	footer.Append(m.profileFooter(width, buttons...))
+	actions := m.profileFooter(width, buttons...)
+	if m.form == "profile-settings" {
+		info := profileview.Info(&m.snapshot, m.name)
+		if status := m.profileSettingsLastUpdate(info, width); status != "" {
+			statusWidth := ansi.StringWidth(status)
+			// Use the blank space left by the existing trailing button group,
+			// without moving its hit areas. Otherwise give the date its own row.
+			if len(actions.Lines) == 1 && strings.HasPrefix(actions.Lines[0], strings.Repeat(" ", statusWidth+2)) {
+				actions.Lines[0] = theme.Render(status, theme.Muted, modalBackground, false) + actions.Lines[0][statusWidth:]
+			} else {
+				footer.Lines = append(footer.Lines, theme.Render(status, theme.Muted, modalBackground, false))
+			}
+		}
+	}
+	footer.Append(actions)
 	return footer
 }

@@ -84,7 +84,6 @@ func TestNotificationSuccessDeliveryFollowsOperationAndVisibleResult(t *testing.
 		{"profile.add:work", "profiles", "overview", true},
 		{"profile.create:work", "profiles", "profiles", true},
 		{"profile.delete:work", "profiles", "profiles", true},
-		{"profile.deactivate:work", "profiles", "profiles", true},
 		{"profile.refresh:work", "profiles", "profiles", true},
 		{"profile.refresh-all", "profiles", "profiles", true},
 		{"service.restart", "overview", "overview", true},

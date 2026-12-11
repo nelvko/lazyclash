@@ -18,7 +18,7 @@ func (op notificationOperation) announcesSuccess(page string) bool {
 	switch action {
 	case settingspage.GeoID, "core.remove", "profile.customization.save":
 		return true
-	case "profile.apply", "profile.deactivate", "profile.add", "profile.create", "profile.validate",
+	case "profile.apply", "profile.add", "profile.create", "profile.validate",
 		"profile.delete", "profile.refresh", "profile.refresh-all", "service.restart", "terminal-proxy":
 		return true
 	case "service.start", "service.stop", "tun", "system-proxy":

@@ -52,10 +52,9 @@ type Backend interface {
 	GetProfileSettings(context.Context, string) (app.ProfileSettings, error)
 	SaveProfileSettings(context.Context, app.ProfileSettings) error
 	RelocateProfile(context.Context, string, string, bool) error
-	Refresh(context.Context, string) error
+	RefreshProfile(context.Context, string) (app.ProfileRefreshResult, error)
 	RefreshAllProfiles(context.Context) (app.ProfileRefreshSummary, error)
 	DeleteProfileWithReplacement(context.Context, string, string) error
-	DeactivateProfile(context.Context, string) error
 	Apply(context.Context, string) error
 	Control(context.Context, string) error
 	StartWithPort(context.Context, *app.StartPortConflict, int) error
