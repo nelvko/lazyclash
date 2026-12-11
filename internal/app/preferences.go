@@ -28,6 +28,21 @@ func (a *App) SaveNetworkPreferences(ctx context.Context, cfg download.Config) e
 	})
 }
 
+// SaveClientSetting atomically changes only the requested setting. Operations
+// already in flight keep their own request policy and no runtime is restarted.
+func (a *App) SaveClientSetting(ctx context.Context, key preferences.ClientSetting, value string) (preferences.ClientSettings, error) {
+	var saved preferences.ClientSettings
+	err := preferences.Edit(ctx, a.Home, a.SettingsDir, func(p *preferences.Values) error {
+		next, err := p.Client.With(key, value)
+		if err != nil {
+			return err
+		}
+		saved, p.Client = next, next
+		return nil
+	})
+	return saved, err
+}
+
 func (a *App) SetGuideDismissed(ctx context.Context, dismissed bool) error {
 	return preferences.Edit(ctx, a.Home, a.SettingsDir, func(p *preferences.Values) error { p.GuideDismissed = dismissed; return nil })
 }

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/nelvko/lazyclash/internal/buildinfo"
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -25,7 +24,7 @@ func ReadSource(ctx context.Context, source, userAgent string, httpClient *http.
 			return Source{}, diagnostic.New("diagnostic.source.invalidURL", "invalid subscription URL")
 		}
 		if userAgent == "" {
-			userAgent = "lazyclash/" + buildinfo.Version + " (clash.meta)"
+			userAgent = DefaultSourceUserAgent()
 		}
 		req.Header.Set("User-Agent", userAgent)
 		tr := http.DefaultTransport.(*http.Transport).Clone()

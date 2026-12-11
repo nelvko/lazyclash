@@ -56,8 +56,9 @@ type Snapshot struct {
 	ProfileDetails       []ProfileInfo
 	Groups               []controller.Group
 	Proxies              map[string]controller.Proxy
-	ProxyMembers         controller.ProxyMembers `json:"-"`
-	ProxyDelaySource     ProxyDelaySource        `json:"-"`
+	ProxyMembers         controller.ProxyMembers    `json:"-"`
+	ProxyDelaySource     ProxyDelaySource           `json:"-"`
+	ClientSettings       preferences.ClientSettings `json:"-"`
 	proxyDelayRevisions  map[proxyDelayScope]proxyDelayRevision
 	proxyDelayPartial    bool
 	APIError             string
@@ -86,6 +87,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		if err != nil {
 			return err
 		}
+		out.ClientSettings = prefs.Client
 		out.TerminalDefault = prefs.TerminalDefault
 		out.TerminalBypass.Custom = prefs.TerminalBypass
 		out.HasRun = prefs.HasRun

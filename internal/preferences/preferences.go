@@ -78,12 +78,13 @@ type Values struct {
 	Network         download.Config
 	GuideDismissed  bool
 	HasRun          bool
-	Language        string    `json:",omitempty"`
-	Theme           string    `json:",omitempty"`
-	StartPage       string    `json:",omitempty"`
-	Editor          string    `json:",omitempty"`
-	HideKeyHints    bool      `json:",omitempty"`
-	Websites        []Website `json:",omitzero"`
+	Language        string         `json:",omitempty"`
+	Theme           string         `json:",omitempty"`
+	StartPage       string         `json:",omitempty"`
+	Editor          string         `json:",omitempty"`
+	Client          ClientSettings `json:",omitzero"`
+	HideKeyHints    bool           `json:",omitempty"`
+	Websites        []Website      `json:",omitzero"`
 }
 
 func defaults() Values {
@@ -124,6 +125,9 @@ func Read(dir string) (Values, []byte, error) {
 	}
 	if !slices.Contains(StartPages(), p.StartPage) {
 		p.StartPage = StartPageOverview
+	}
+	if p.Client, err = p.Client.normalized(); err != nil {
+		return Values{}, nil, err
 	}
 	p.Network = p.Network.Normalized()
 	if err := p.Network.ValidateForSave(); err != nil {
