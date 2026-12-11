@@ -137,9 +137,10 @@ func renderPageTitleAction(o dashboardOptions) string {
 	return components.Button(action.label, options)
 }
 
-func renderHeaderButton(o dashboardOptions, action headerAction, label string) string {
+func renderHeaderButton(o dashboardOptions, action headerAction, label string, minWidth int) string {
 	options := dashboardButtonOptions(action.id, o, false, theme.Background)
 	options.Disabled = !action.enabled || o.Busy
+	options.Width = minWidth
 	switch action.id {
 	case "profiles.runtime", "profiles.update-all":
 		label = action.compact
@@ -148,6 +149,8 @@ func renderHeaderButton(o dashboardOptions, action headerAction, label string) s
 		options.Width = 3
 	case "card.install", "core.start":
 		options.Kind = components.ButtonPrimary
+	case "conn.pause", "logs.clear", "logs.follow":
+		options.Kind = components.ButtonSubtle
 	case "conn.close-all":
 		options.Kind = components.ButtonDanger
 	}
@@ -175,6 +178,14 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 	}
 	right := g.headerX + g.headerWidth
 	available := max(0, right-left)
+	// Keep the neighboring action in place even when translated labels
+	// for Pause and Resume occupy different numbers of cells.
+	pauseWidth := 0
+	if h.owns("conn.pause") {
+		pauseWidth = max(ansi.StringWidth(o.Locale.T("connections.pause")), ansi.StringWidth(o.Locale.T("connections.resume")))
+	} else if h.owns("logs.follow") {
+		pauseWidth = max(ansi.StringWidth(o.Locale.T("logs.pause_display")), ansi.StringWidth(o.Locale.T("logs.resume_display")))
+	}
 	squeeze := false
 	compactLabels := false
 	buttons := func(compact bool) ([]string, int) {
@@ -189,7 +200,11 @@ func renderPageHeader(o dashboardOptions, g dashboardLayout, titleX, titleWidth 
 			if squeeze && ansi.StringWidth(label) > 1 {
 				label = string([]rune(label)[0])
 			}
-			value := renderHeaderButton(o, action, label)
+			minWidth := 0
+			if !compact && (action.id == "conn.pause" || action.id == "logs.follow") {
+				minWidth = pauseWidth
+			}
+			value := renderHeaderButton(o, action, label, minWidth)
 			values = append(values, value)
 			total += ansi.StringWidth(value)
 		}
@@ -252,7 +267,7 @@ func renderProxyModeHeader(o dashboardOptions, g dashboardLayout, left int, mode
 			if compact {
 				label = action.compact
 			}
-			values = append(values, renderHeaderButton(o, action, label))
+			values = append(values, renderHeaderButton(o, action, label, 0))
 		}
 		return values
 	}

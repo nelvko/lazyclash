@@ -279,15 +279,27 @@ func (m *Model) incrementalField(id, key, value string, width int) layout.Block 
 		bg = theme.SelectionBackground
 	}
 	head := layout.Pad(marker+label, labelWidth)
-	if choice, choices := c.incrementalChoice(id); choice != nil {
-		selector := components.Select{Value: *choice, FieldFace: true}
+	if choice, choices := c.incrementalChoice(id); choice != nil || id == incrementalMembers {
+		expanded := m.menu.SelectOpen(id)
 		options := components.ButtonOptions{
 			Surface: bg, Hovered: m.hover == id, Disabled: m.busy || len(choices) == 0, Plain: m.buttonPlain(),
 		}
-		face, hit := selector.Render(id, options, m.menu.SelectOpen(id), fieldWidth)
+		if id == incrementalMembers {
+			// The inline member picker shares the field face, not the single-choice menu.
+			options = components.ButtonOptions{Surface: bg}
+			expanded = e.picking
+		} else {
+			value = *choice
+		}
+		selector := components.Select{Value: value, FieldFace: true, ShowCursor: true}
+		face, hit := selector.Render(id, options, expanded, fieldWidth)
 		block := layout.Block{Lines: []string{head + face}}
 		if hit.H > 0 {
-			hit.X += labelWidth
+			if id == incrementalMembers {
+				hit.W = width
+			} else {
+				hit.X += labelWidth
+			}
 			block.Targets = []layout.Region{hit}
 		}
 		return block

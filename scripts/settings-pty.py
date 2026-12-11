@@ -1074,7 +1074,7 @@ def exercise(preview, binary, output, language, profile, args):
             if key in switch_defaults:
                 check_switch(terminal, words, key, switch_defaults[key], profile)
             else:
-                assert any(line[right-5] == "▾" for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
+                assert any(line[right-4] == "▾" for line in terminal.screen.cells[y:y+2]), "misaligned dropdown: " + key
 
         select_tab("resources")
         terminal.wait(words["settings.geodataLoader"])
@@ -1110,8 +1110,8 @@ def exercise(preview, binary, output, language, profile, args):
         terminal.wait(current)
         label_x, label_y = position(terminal, words["dashboard.language.title"])
         trigger = position(terminal, current)
-        # Two focus cells and two face-padding cells precede the value.
-        assert trigger == (label_x + 4, label_y + 1), "wrapped dropdown did not start below its label"
+        # Two focus cells and one face-padding cell precede the value.
+        assert trigger == (label_x + 3, label_y + 1), "wrapped dropdown did not start below its label"
         preview.capture(terminal, output, "settings-wrapped-26x24", args)
         click(terminal, trigger)
         dropdown_option(terminal, native[language], checked=True)
@@ -1226,7 +1226,7 @@ def exercise(preview, binary, output, language, profile, args):
         click(terminal, current_point)
         expanded = dropdown_trigger(terminal, native[language], expanded=True)
         assert position(terminal, expanded) == current_point
-        dropdown_option(terminal, native[language], checked=True)
+        assert position(terminal, dropdown_option(terminal, native[language], checked=True))[0] == current_point[0], "option label did not line up with the trigger"
         pending_option = dropdown_option(terminal, native[other])
         pending_x, pending_y = position(terminal, pending_option)
         normal_style = terminal.screen.styles[pending_y][pending_x]

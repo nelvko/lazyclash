@@ -222,7 +222,7 @@ func TestLogsHeaderRecoveryUsesPrimaryFillAndExistingActions(t *testing.T) {
 				return
 			}
 			expectActionFill(t, m, tc.action, m.tr(tc.label), theme.PrimaryButtonBackground)
-			expectActionFill(t, m, "logs.clear", m.tr("logs.clear"), theme.ButtonSecondaryBackground)
+			expectActionFill(t, m, "logs.clear", m.tr("logs.clear"), theme.Raised)
 			hit := findTarget(t, m, tc.action)
 			m, cmd := click(m, hit)
 			defer m.cancel()

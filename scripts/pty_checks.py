@@ -18,21 +18,29 @@ def load_labels(language):
     return labels
 
 
-def check_segmented_selection(terminal, titles, selected, profile):
+def check_segmented_selection(terminal, titles, selected, profile, counts=None):
     """Inspect the painted titles, their focus gutters, and the selected fill."""
+    counts = counts or {}
+    reserve = {mode: 1 + max(2, len(str(count))) for mode, count in counts.items()}
+    widest = max(width + reserve.get(mode, 0) for mode, (_, _, width) in titles.items())
+    segments = {
+        mode: (x - 1 - (widest - width - reserve.get(mode, 0)) // 2, y, widest + 2)
+        for mode, (x, y, width) in titles.items()
+    }
     backgrounds = {}
-    positions = list(titles.values())
+    positions = list(segments.values())
     for (x, y, width), (next_x, next_y, _) in zip(positions, positions[1:]):
         if y == next_y:
-            assert not {"│", "|", "┃"}.intersection(terminal.screen.cells[y][x + width:next_x]), "visible segment divider"
+            assert x + width == next_x, "adjacent segments must touch without a divider"
     for segment, (x, y, width) in titles.items():
+        left, _, face_width = segments[segment]
         if profile == "no-color":
-            marker = terminal.screen.cells[y][x - 1]
+            marker = terminal.screen.cells[y][left]
             assert (marker in ("*", "+")) == (segment == selected), (segment, marker)
             continue
         styles = terminal.screen.styles[y]
         background = styles[x][1]
-        assert all(style[1] == background for style in styles[x - 1:x + width]), "incomplete segment fill"
+        assert all(style[1] == background for style in styles[left:left + face_width]), "incomplete segment fill"
         assert all(bool(style[2]) == (segment == selected) and not style[3]
                    for style in styles[x:x + width]), "wrong segment label emphasis"
         backgrounds[segment] = background

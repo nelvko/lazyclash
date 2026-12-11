@@ -15,6 +15,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/i18n"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 	"github.com/nelvko/lazyclash/internal/tui/pages/connections"
 	"github.com/nelvko/lazyclash/internal/tui/theme"
@@ -55,7 +56,7 @@ func TestConnectionsToolbarRedesignHeaderPauseRemainsReachableInBothViews(t *tes
 					}
 					pause, bulk := findTarget(t, m, "conn.pause"), findTarget(t, m, bulkID)
 					search := findTarget(t, m, "conn.search")
-					if pause.Y != bulk.Y || pause.X+pause.W > bulk.X || pause.Y >= search.Y {
+					if pause.Y != bulk.Y || pause.H != 1 || bulk.H != 1 || pause.X+pause.W > bulk.X || pause.Y >= search.Y {
 						t.Fatalf("Pause must precede %s above the input: pause=%+v action=%+v search=%+v", bulkID, pause, bulk, search)
 					}
 					m, _ = click(m, pause)
@@ -83,6 +84,135 @@ func TestConnectionsToolbarRedesignHeaderPauseRemainsReachableInBothViews(t *tes
 				})
 			}
 		}
+	}
+}
+
+func TestConnectionsHeaderButtonsStayOnOneRow(t *testing.T) {
+	for _, palette := range []string{preferences.ThemeDark, preferences.ThemeLight} {
+		t.Run(palette, func(t *testing.T) {
+			m := connectionsModel(t, &fakeBackend{})
+			m.width, m.height, m.theme, m.locale = 160, 32, palette, i18n.New(i18n.Chinese)
+			m.colorProfile, m.noColor = colorprofile.TrueColor, false
+			header := dashboardGeometry(m.dashboardOptions())
+			m.layout()
+			search := findTarget(t, m, "conn.search")
+			screen := themeViewCells(m)
+			for _, id := range []string{"conn.pause", "conn.close-all"} {
+				hit := findTarget(t, m, id)
+				if hit.Y != header.headerY || hit.H != 1 {
+					t.Fatalf("%s must use the header's single action row: %+v", id, hit)
+				}
+				stops := 0
+				for _, target := range m.focusTargets() {
+					if target.ID == id {
+						stops++
+					}
+				}
+				if stops != 1 {
+					t.Fatalf("%s has %d keyboard stops", id, stops)
+				}
+				x, y := hit.X+hit.W-1, hit.Y
+				above, face, below := screen.CellAt(x, y-1), screen.CellAt(x, y), screen.CellAt(x, y+1)
+				if above.Content != " " || below.Content != " " || above.Style.Bg != below.Style.Bg ||
+					face.Style.Bg == nil || face.Style.Bg == above.Style.Bg {
+					t.Fatalf("%s must paint only its shallow face: %+v %+v %+v", id, above, face, below)
+				}
+			}
+			m.noColor = true
+			m.layout()
+			if got := findTarget(t, m, "conn.search"); got != search {
+				t.Fatalf("color fallback displaced search: %+v → %+v", search, got)
+			}
+		})
+	}
+}
+
+func TestConnectionsHeaderButtonsIgnoreClicksInAdjacentRows(t *testing.T) {
+	calls := 0
+	m := connectionsModel(t, &fakeBackend{closeAllConnections: func(context.Context) error { calls++; return nil }})
+	m.width, m.height = 160, 32
+	m.colorProfile, m.noColor = colorprofile.TrueColor, false
+	m.layout()
+	pause, closeAll := findTarget(t, m, "conn.pause"), findTarget(t, m, "conn.close-all")
+	for _, hit := range []layout.Region{pause, closeAll} {
+		for _, dy := range []int{-1, 1} {
+			m, _ = update(m, tea.MouseClickMsg{X: hit.X + hit.W/2, Y: hit.Y + dy, Button: tea.MouseLeft})
+		}
+	}
+	if m.connections.capture.Paused() || m.connections.confirming || calls != 0 {
+		t.Fatal("click on the old edge rows activated a button")
+	}
+	m, _ = click(m, pause)
+	if !m.connections.capture.Paused() {
+		t.Fatal("the button row did not pause")
+	}
+	m, _ = click(m, closeAll)
+	if !m.connections.confirming || m.focus != "conn.cancel" || calls != 0 {
+		t.Fatal("close all skipped the safe confirmation")
+	}
+	m, _ = update(m, key("esc"))
+	m.busy = true
+	m.layout()
+	if hasAction(m.targets, "conn.close-all") || hasAction(m.targets, "conn.pause") {
+		t.Fatal("disabled actions remained clickable")
+	}
+}
+
+func TestConnectionsPauseKeepsStableWidthWithStandardPadding(t *testing.T) {
+	for _, lang := range []string{i18n.English, i18n.Chinese} {
+		t.Run(lang, func(t *testing.T) {
+			m := connectionsModel(t, &fakeBackend{})
+			m.width, m.height, m.locale = 160, 32, i18n.New(lang)
+			m.colorProfile, m.noColor = colorprofile.TrueColor, false
+			o := m.dashboardOptions()
+			o.Header = m.pageHeader()
+			g := dashboardGeometry(o)
+			pause, resume := m.tr("connections.pause"), m.tr("connections.resume")
+			pauseWidth := max(ansi.StringWidth(pause), ansi.StringWidth(resume)) + 4 // gutter and base padding
+			closeWidth := ansi.StringWidth(m.tr("connections.close_all")) + 4
+			base := pauseWidth + closeWidth
+			o.Header.summary, o.Header.compactSummary = "Traffic", "T"
+			for _, tc := range []struct {
+				name   string
+				room   int
+				wanted int
+				labels bool
+			}{
+				{"two spare cells", base + 9 + 2, pauseWidth, true},
+				{"one spare cell", base + 9 + 1, pauseWidth, true},
+				{"only compact summary fits", base + 3, pauseWidth, true},
+				{"only icons fit", base, 5, false},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					var previous []layout.Region
+					for _, label := range []string{pause, resume} {
+						o.Header.actions[0].label = label
+						line, headerX, y, targets := renderPageHeader(o, g, g.headerX, g.headerWidth-2-tc.room)
+						if len(targets) != 2 || targets[0].W != tc.wanted {
+							t.Fatalf("unexpected pause width or lost action: %+v", targets)
+						}
+						hit, close := targets[0], targets[1]
+						if hit.Y != y || close.Y != y || hit.H != 1 || close.H != 1 || close.X+close.W != g.headerX+g.headerWidth {
+							t.Fatalf("buttons left the original header row or right edge: %+v", targets)
+						}
+						if tc.labels {
+							labelWidth := ansi.StringWidth(label)
+							extra := hit.W - 4 - labelWidth
+							left, right := 1+extra/2, 1+extra-extra/2
+							x := hit.X - headerX + 2
+							face := ansi.Strip(ansi.Cut(line, x, x+hit.W-2))
+							if want := strings.Repeat(" ", left) + label + strings.Repeat(" ", right); face != want || close.W != closeWidth {
+								t.Fatalf("unexpected face %q (want %q) or geometry %+v", face, want, targets)
+							}
+						}
+						if previous != nil && (hit.X != previous[0].X || hit.W != previous[0].W || close != previous[1]) {
+							t.Fatalf("changing pause state shifted controls: before %+v, after %+v", previous, targets)
+						}
+						previous = targets
+					}
+				})
+			}
+		})
 	}
 }
 

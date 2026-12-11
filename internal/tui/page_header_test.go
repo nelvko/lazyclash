@@ -81,8 +81,8 @@ func TestPageHeadersUsePageActionsAcrossSizesAndFocus(t *testing.T) {
 					}
 					for _, id := range actions {
 						target := findTarget(t, m, id)
-						if target.Y >= g.headerHeight {
-							t.Fatalf("%s extends below the header: %+v", id, target)
+						if target.H != 1 || target.Y >= g.headerHeight {
+							t.Fatalf("%s must occupy a single header action row: %+v", id, target)
 						}
 						painted := ansi.Strip(ansi.Cut(lines[target.Y], target.X, target.X+target.W))
 						if id == "profiles.update-all" && painted != " ›  ↻  " {

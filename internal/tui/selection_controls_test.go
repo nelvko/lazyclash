@@ -51,7 +51,7 @@ func TestOverviewModeSegmentsCenterEachRow(t *testing.T) {
 							} else if plain && selected {
 								marker = "*"
 							}
-							if strings.TrimSpace(painted) != strings.TrimSpace(marker+label) || current.H != 1 {
+							if ansi.Cut(painted, 0, 1) != marker || strings.TrimSpace(ansi.Cut(painted, 1, current.W)) != label || current.H != 1 {
 								t.Fatalf("segment face does not match its hit region: %q / %+v", painted, current)
 							}
 							if previous.ID != "" && (current.W != previous.W || current.Y == previous.Y && current.X != previous.X+previous.W) {
@@ -116,7 +116,12 @@ func TestRoutingModeSelectionUsesTheSameObservationOnBothPages(t *testing.T) {
 				s.Mode.Error, s.APIError, s.ServiceError = tc.modeError, tc.apiError, tc.serviceError
 				overview := overviewFrame(m.navigationOptions()).Card("overview.card.dashboard.control.routingMode", 80)
 				proxy := m.proxyFrame().ModeControl().Layout(80)
-				want := "*" + m.tr("dashboard.mode."+tc.selected)
+				label := m.tr("dashboard.mode." + tc.selected)
+				widest := 0
+				for _, mode := range []string{"rule", "global", "direct"} {
+					widest = max(widest, ansi.StringWidth(m.tr("dashboard.mode."+mode)))
+				}
+				want := "*" + strings.Repeat(" ", (widest-ansi.StringWidth(label))/2) + label
 				for _, block := range []layout.Block{overview, proxy} {
 					if !strings.Contains(ansi.Strip(strings.Join(block.Lines, "\n")), want) {
 						t.Fatalf("missing selected mode %q in %v", want, block.Lines)

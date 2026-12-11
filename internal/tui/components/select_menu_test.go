@@ -41,26 +41,86 @@ func TestSelectMenuKeepsCurrentCheckIndependentFromPendingChoice(t *testing.T) {
 
 func TestSelectTriggerAndPopupShareGeometry(t *testing.T) {
 	d := Select{Items: []MenuItem{{ID: "auto", Label: "Auto"}, {ID: "en", Label: "English"}, {ID: "zh", Label: "简体中文"}}}
-	for _, language := range d.Items {
+	for i, language := range d.Items {
 		d.Value = language.ID
 		for _, expanded := range []bool{false, true} {
 			value, hit := d.Render("language", ButtonOptions{Focused: true, Surface: theme.Panel}, expanded, 0)
 			plain := ansi.Strip(value)
-			if hit.W != 16 || ansi.StringWidth(plain) != hit.W || !strings.Contains(plain, language.Label) ||
-				strings.Contains(plain, "›") == expanded || strings.Contains(plain, "▴") != expanded {
+			arrow := "▾"
+			if expanded {
+				arrow = "▴"
+			}
+			if hit.W != 14 || ansi.StringWidth(plain) != hit.W || !strings.HasPrefix(ansi.Cut(plain, SelectGutter, hit.W), " "+language.Label) ||
+				!strings.HasSuffix(plain, " "+arrow+" ") || strings.Contains(plain, "›") == expanded {
 				t.Fatalf("unexpected trigger for %s, expanded=%v: %q", language.ID, expanded, plain)
 			}
-			x, w, _ := d.popupGeometry(hit, 80)
-			if x != 2 || w != 14 || x+w != hit.X+hit.W {
-				t.Fatalf("popup [%d,%d) and trigger face differ: %+v", x, x+w, hit)
+			for _, right := range []bool{false, true} {
+				hit.X, hit.Y, hit.SelectRight = 8, 3, right
+				var menu Menu
+				d.Show(&menu, hit)
+				view := ansi.Strip(menu.View("", 80, 24, 23, true))
+				row := strings.Split(view, "\n")[menu.OptionRegion(i).Y]
+				if menu.bounds.X != hit.X+1 || menu.bounds.W != 14 || !strings.HasPrefix(ansi.Cut(row, hit.X+3, 80), language.Label) {
+					t.Fatalf("popup lost label alignment: %+v vs %+v\n%s", menu.bounds, hit, row)
+				}
 			}
 		}
 	}
 	for _, right := range []bool{false, true} {
 		hit := layout.Region{X: 24, W: 8, SelectRight: right}
 		x, w, _ := d.popupGeometry(hit, 80)
-		if right && x+w != hit.X+hit.W || !right && x != hit.X+SelectGutter {
+		if right && x+w != hit.X+hit.W || !right && x != hit.X+SelectGutter-1 {
 			t.Fatalf("popup missed clipped trigger: right=%v x=%d w=%d", right, x, w)
+		}
+	}
+}
+
+func TestSelectFieldLabelAlignsWithFramedPopup(t *testing.T) {
+	const width = 17
+	for _, alwaysMarkCursor := range []bool{false, true} {
+		for _, markCursor := range []bool{false, true} {
+			d := Select{FieldFace: true, ShowCursor: alwaysMarkCursor, MatchFieldWidth: true, Value: "selected", Items: []MenuItem{{ID: "selected", Label: "简体中文"}}}
+			inset := 2
+			if alwaysMarkCursor {
+				inset++
+			}
+			for _, expanded := range []bool{false, true} {
+				face, hit := d.Render("field", ButtonOptions{Focused: true, Plain: markCursor}, expanded, width)
+				if hit.W != width || !strings.HasPrefix(ansi.Strip(ansi.Cut(face, inset, width)), "简体中文") ||
+					strings.Contains(face, "›") == expanded {
+					t.Fatalf("field shifted its label or lost the focus slot: %q", ansi.Strip(face))
+				}
+				hit.X, hit.Y = 8, 3
+				var menu Menu
+				d.Show(&menu, hit)
+				view := ansi.Strip(menu.View("", 80, 24, 23, markCursor))
+				row := strings.Split(view, "\n")[menu.OptionRegion(0).Y]
+				if menu.bounds.X != hit.X || menu.bounds.W != hit.W ||
+					!strings.HasPrefix(ansi.Cut(row, hit.X+inset, 80), "简体中文") || !strings.Contains(row, "✓") {
+					t.Fatalf("expanded field shifted its label or lost the check: %q", row)
+				}
+			}
+		}
+	}
+}
+
+func TestSelectNarrowFacesKeepTheirArrow(t *testing.T) {
+	for _, field := range []bool{false, true} {
+		d := Select{Value: "跨区域的长节点名字", FieldFace: field, ShowCursor: true}
+		for width := 1; width <= 12; width++ {
+			for _, expanded := range []bool{false, true} {
+				face, hit := d.Render("field", ButtonOptions{}, expanded, width)
+				arrow := "▾"
+				if expanded {
+					arrow = "▴"
+				}
+				if hit.W > width || hit.W != ansi.StringWidth(face) || !strings.Contains(face, arrow) {
+					t.Fatalf("field=%t width=%d: trigger lost its arrow or escaped the row: %q (hit %+v)", field, width, ansi.Strip(face), hit)
+				}
+				if hit.W >= 5 && ansi.Strip(ansi.Cut(face, hit.W-2, hit.W-1)) != arrow {
+					t.Fatalf("field=%t width=%d: arrow did not stay in its own right-aligned cell: %q", field, width, ansi.Strip(face))
+				}
+			}
 		}
 	}
 }

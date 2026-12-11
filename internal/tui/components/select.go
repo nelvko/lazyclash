@@ -44,13 +44,17 @@ func (d Select) Label() string {
 	return layout.Clean(d.Value)
 }
 
-// Both faces reserve two columns on each side, a gap, and the chevron/check.
-// The trigger's external keyboard-focus gutter is separate.
+// The regular face reserves one cell on each side, a gap and the chevron.
+// The external keyboard-focus gutter and the popup size are separate.
 func (d Select) Width() int {
-	return min(48, d.naturalWidth(d.longestLabelWidth()))
+	longest := d.longestLabelWidth()
+	if d.FieldFace {
+		return min(48, d.popupWidth(longest))
+	}
+	return min(48, longest+4)
 }
 
-func (d Select) naturalWidth(w int) int {
+func (d Select) popupWidth(w int) int {
 	if d.ShowCursor {
 		w++ // A space separates the visible cursor from the option label.
 	}
@@ -100,10 +104,7 @@ func (d Select) Render(id string, o ButtonOptions, expanded bool, width int) (st
 	} else if faceWidth == 3 {
 		value = Button(arrow, o)
 	} else {
-		// Reclaim decorative padding before truncating a value on a narrow row.
-		pad := min(2, max(0, 2-(ideal-faceWidth)))
-		label := strings.Repeat(" ", pad/2) + layout.Pad(d.Label(), faceWidth-4-pad) + " " + arrow + strings.Repeat(" ", pad-pad/2)
-		value = Button(label, o)
+		value = Button(layout.Pad(d.Label(), faceWidth-4)+" "+arrow, o)
 	}
 	hit := layout.Region{}
 	if !o.Disabled && !o.Busy {
@@ -130,7 +131,13 @@ func (d Select) renderField(o ButtonOptions, arrow string, width int) string {
 	}
 	line := arrow
 	if width >= 4 {
-		line = left + layout.Pad(d.Label(), width-4) + " " + arrow + right
+		inset := 1
+		if d.FieldFace && width >= 8 {
+			// Align with the popup frame and its reserved cursor column when
+			// there is room; a narrow field keeps as much of its value as it can.
+			inset = 1 + d.optionLeading(width-2)
+		}
+		line = left + strings.Repeat(" ", inset-1) + layout.Pad(d.Label(), width-inset-3) + " " + arrow + right
 	} else if width == 3 {
 		line = left + arrow + right
 	} else if width == 2 {
@@ -166,19 +173,22 @@ func (m Menu) SelectOpen(id string) bool {
 
 func (d Select) popupGeometry(anchor layout.Region, screenWidth int) (x, width, longest int) {
 	longest = d.longestLabelWidth()
-	width = min(screenWidth, d.naturalWidth(longest))
+	width = min(screenWidth, d.popupWidth(longest))
 	if d.MatchFieldWidth && anchor.W > 0 {
 		width = min(screenWidth, anchor.W)
 	}
-	// Regular trigger hits include a two-cell gutter. For a cropped trigger
-	// leave at least one visible cell as the point of attachment.
+	// Match the regular trigger's label column. The framed popup is a cell
+	// wider than its face on each side at natural widths without a cursor gap.
 	x = anchor.X
 	if !d.FieldFace {
-		x += min(SelectGutter, max(0, anchor.W-1))
+		inset := SelectGutter - d.optionLeading(width-2)
+		x += min(inset, max(0, anchor.W-1))
 	}
 	if d.CenterPopup {
 		x = (2*anchor.X + anchor.W - width) / 2
-	} else if anchor.SelectRight {
+	} else if anchor.SelectRight && (d.FieldFace || width != anchor.W) {
+		// A wider popup on the trailing edge grows to the left rather than
+		// running over the edge of a settings card.
 		x = anchor.X + anchor.W - width
 	}
 	return max(0, min(x, screenWidth-width)), width, longest
@@ -202,15 +212,19 @@ func (p *selectDetail) contains(y int) bool {
 	return y >= p.y && y < p.y+len(p.lines)
 }
 
-func (d Select) labelColumns(inner int) int {
-	padding := 2
-	if inner >= 8 {
-		padding = 4
-	}
+func (d Select) optionLeading(inner int) int {
 	if d.ShowCursor && inner >= 4 {
-		padding++
+		return 2 // Cursor and a separating space.
 	}
-	return max(0, inner-padding)
+	return 1
+}
+
+func (d Select) labelColumns(inner int) int {
+	trailing := 1
+	if inner >= 8 {
+		trailing = 3
+	}
+	return max(0, inner-d.optionLeading(inner)-trailing)
 }
 
 // Cap the reserved reading area to about half the menu when there are many
@@ -296,10 +310,7 @@ func (d Select) OptionRow(item MenuItem, width int, active, showCursor bool, lin
 		check = "✓"
 	}
 	// Drop optional padding first when the terminal cannot fit a framed row.
-	gap := ""
-	if d.ShowCursor && width >= 4 {
-		gap = " "
-	}
+	gap := strings.Repeat(" ", d.optionLeading(width)-1)
 	var row string
 	switch {
 	case width >= 8:

@@ -129,7 +129,7 @@ func (s Segmented) face(item Segment, width int) string {
 	left := (inner - countWidth - ansi.StringWidth(label)) / 2
 	padding := strings.Repeat(" ", left)
 	if width > 1 {
-		padding += marker
+		padding = marker + padding
 	}
 	right := width - ansi.StringWidth(padding+label+count)
 	if selected {

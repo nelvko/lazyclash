@@ -95,7 +95,7 @@ def check_tab_selection(terminal, words, active, closed, selected_view, profile)
             styles = terminal.screen.styles[y]
             for style in styles[start + title_width + 1:end]:
                 assert style[1] == styles[start][1] and not style[2], "count lost its segment fill or normal weight"
-    check_segmented_selection(terminal, titles, selected_view, profile)
+    check_segmented_selection(terminal, titles, selected_view, profile, {"active": active, "closed": closed})
 
 
 def header_totals(terminal, words, required=True):

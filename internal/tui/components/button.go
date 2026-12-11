@@ -29,6 +29,7 @@ const (
 	ButtonInlineIcon
 	ButtonDanger
 	ButtonDangerConfirm
+	ButtonSubtle
 )
 
 type ButtonOptions struct {
@@ -108,6 +109,8 @@ func Button(label string, o ButtonOptions) string {
 			background = theme.ButtonSelectedHoverBackground
 		case o.Kind == ButtonSecondary:
 			background = theme.ButtonSecondaryHoverBackground
+		case o.Kind == ButtonSubtle:
+			background = theme.ButtonSecondaryBackground
 		case o.Kind == ButtonModalSecondary:
 			background = theme.ModalButtonSecondaryHoverBackground
 		case o.Kind == ButtonModalAccent:
