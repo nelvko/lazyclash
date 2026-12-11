@@ -78,6 +78,17 @@ type manager struct {
 	desktopSettings
 }
 
+// Desktop backends only operate on the account's default settings database.
+// Ignore relative XDG values; do not broaden the trusted absolute path by
+// lexically cleaning away "..", which may cross a symlink.
+func desktopJournalDir(home, config string) (string, error) {
+	dir := filepath.Join(home, ".config")
+	if filepath.IsAbs(config) && config != dir {
+		return "", errUnavailable
+	}
+	return filepath.Join(dir, "lazyclash", "desktop-proxy"), nil
+}
+
 func current(ctx context.Context) (manager, error) {
 	family := CurrentDesktop(ctx)
 	if family == "" {
@@ -87,11 +98,11 @@ func current(ctx context.Context) (manager, error) {
 	if err != nil || !filepath.IsAbs(account.HomeDir) || os.Getenv("HOME") != account.HomeDir {
 		return manager{}, errUnavailable
 	}
-	dir := filepath.Join(account.HomeDir, ".config")
-	if custom := os.Getenv("XDG_CONFIG_HOME"); custom != "" && custom != dir {
-		return manager{}, errUnavailable
+	dir, err := desktopJournalDir(account.HomeDir, os.Getenv("XDG_CONFIG_HOME"))
+	if err != nil {
+		return manager{}, err
 	}
-	m := manager{dir: filepath.Join(dir, "lazyclash", "desktop-proxy")}
+	m := manager{dir: dir}
 	switch family {
 	case "kde":
 		m.desktop = "KDE Plasma"

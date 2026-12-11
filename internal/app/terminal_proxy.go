@@ -96,7 +96,7 @@ func (a *App) terminalEndpointLocked(ctx context.Context) (shellintegration.Endp
 }
 
 func (a *App) configuredTerminalEndpointLocked(ctx context.Context, port int, users []string) (shellintegration.Endpoint, error) {
-	prefs, _, err := preferences.Read(a.Home)
+	prefs, _, err := preferences.Read(a.SettingsDir)
 	if err != nil {
 		return shellintegration.Endpoint{}, err
 	}
@@ -162,7 +162,7 @@ func (a *App) saveTerminalPreferencesLocked(ctx context.Context, enabled *bool, 
 	if enabled == nil && bypass == nil {
 		return nil
 	}
-	prefs, old, err := preferences.Read(a.Home)
+	prefs, old, err := preferences.Read(a.SettingsDir)
 	if err != nil {
 		return err
 	}
@@ -178,7 +178,7 @@ func (a *App) saveTerminalPreferencesLocked(ctx context.Context, enabled *bool, 
 	if bypass != nil {
 		prefs.TerminalBypass = *bypass
 	}
-	return preferences.Write(a.Home, prefs, old)
+	return preferences.Write(ctx, a.SettingsDir, prefs, old)
 }
 
 func (a *App) TerminalDefaultNamespace(ctx context.Context) string {
@@ -197,7 +197,7 @@ func (a *App) TerminalDefaultNamespace(ctx context.Context) string {
 }
 
 func (a *App) observeTerminalDefault(ctx context.Context) (enabled, retry bool) {
-	path := filepath.Join(a.Home, "preferences.json")
+	path := filepath.Join(a.SettingsDir, preferences.Filename)
 	// Pin the inode across both reads. A rollback can replace preferences and
 	// remove its journal between reads, even if neither read returns an error.
 	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)

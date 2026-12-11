@@ -26,64 +26,18 @@ type Config struct {
 	ProxyURL string `json:"proxy_url,omitempty"`
 }
 
-// Migrate only legacy routes that have an exact equivalent. Unsupported stored
-// settings must not silently become direct connections.
+// UnmarshalJSON rejects unknown settings rather than silently changing the
+// route used for downloads. Empty settings retain the default direct route.
 func (c *Config) UnmarshalJSON(raw []byte) error {
-	var stored struct {
-		Method    json.RawMessage `json:"method"`
-		Prefix    string          `json:"prefix"`
-		Source    json.RawMessage `json:"source"`
-		ProxyMode json.RawMessage `json:"proxy_mode"`
-		Mirror    json.RawMessage `json:"mirror"`
-		ProxyURL  json.RawMessage `json:"proxy_url"`
-	}
+	type wire Config
+	var decoded *wire
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	invalid := diagnostic.New("diagnostic.network.configJSON", "download settings contain unsupported fields or invalid JSON")
-	if err := decoder.Decode(&stored); err != nil {
-		return invalid
+	if err := decoder.Decode(&decoded); err != nil || decoded == nil ||
+		(decoded.Method == "" && (decoded.Prefix != "" || decoded.ProxyURL != "")) {
+		return diagnostic.New("diagnostic.network.configJSON", "download settings contain unsupported fields or invalid JSON")
 	}
-	var decoded Config
-	legacy := len(stored.Source) > 0 || len(stored.ProxyMode) > 0 || len(stored.Mirror) > 0
-	if !legacy {
-		if len(stored.Method) > 0 && json.Unmarshal(stored.Method, &decoded.Method) != nil {
-			return invalid
-		}
-		if decoded.Method != "" {
-			decoded.Prefix = stored.Prefix
-		}
-		if len(stored.ProxyURL) > 0 && (decoded.Method == "" || json.Unmarshal(stored.ProxyURL, &decoded.ProxyURL) != nil) {
-			return invalid
-		}
-	} else {
-		if len(stored.Method) > 0 {
-			return invalid
-		}
-		// Old writers omitted inactive optional fields. Empty values are also
-		// harmless, but configured mirrors or custom proxies cannot be migrated.
-		for _, field := range []json.RawMessage{stored.Mirror, stored.ProxyURL} {
-			var value string
-			if len(field) > 0 && (json.Unmarshal(field, &value) != nil || value != "") {
-				return invalid
-			}
-		}
-		var source, proxy string
-		if json.Unmarshal(stored.Source, &source) != nil || json.Unmarshal(stored.ProxyMode, &proxy) != nil {
-			return invalid
-		}
-		switch {
-		case source == "official" && proxy == "none":
-			decoded.Method = MethodDirect
-		case source == "official" && proxy == "environment":
-			decoded.Method = MethodEnvironment
-		case source == "prefix" && proxy == "none":
-			decoded.Method = MethodAccelerated
-			decoded.Prefix = stored.Prefix
-		default:
-			return invalid
-		}
-	}
-	*c = decoded
+	*c = Config(*decoded)
 	return nil
 }
 

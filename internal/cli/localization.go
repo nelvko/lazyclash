@@ -95,7 +95,11 @@ func preferredLanguage(home, name string) string {
 	if err != nil {
 		return ""
 	}
-	return preferences.ReadLanguage(path)
+	dir, err := preferences.Directory(home, path)
+	if err != nil {
+		return ""
+	}
+	return preferences.ReadLanguage(dir)
 }
 
 func commandLocale(cmd *cobra.Command) i18n.Localizer {

@@ -82,7 +82,7 @@ func (a *App) Snapshot(ctx context.Context) (Snapshot, error) {
 		if out.Capabilities.Runtime.Supported {
 			out.ReleaseDownloadDiagnostic = release.CheckArchitecture(runtime.GOARCH)
 		}
-		prefs, _, err := preferences.Read(a.Home)
+		prefs, _, err := preferences.Read(a.SettingsDir)
 		if err != nil {
 			return err
 		}

@@ -40,10 +40,10 @@ FRAMES = [
 ]
 
 
-def prepare_home(home):
+def prepare_settings(config):
     """Keep logo-only captures independent of the startup release lookup."""
-    home.mkdir()
-    (home / "preferences.json").write_text(json.dumps({"StartPage": "profiles"}) + "\n")
+    config.mkdir(parents=True)
+    (config / "settings.json").write_text(json.dumps({"StartPage": "profiles"}) + "\n")
 
 
 def wait_until(terminal, predicate, label, timeout=10):
@@ -95,10 +95,10 @@ def capture(binary, output, size, frames=None):
     columns, rows = size
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="lazyclash-logo-demo-") as temporary:
-        home = Path(temporary) / "lazyclash"
-        prepare_home(home)
+        config = Path(temporary) / "config"
+        prepare_settings(config / "lazyclash")
         command = [sys.executable, "-c", WRAPPER, "/usr/bin/env",
-                   f"XDG_DATA_HOME={temporary}", str(binary)]
+                   f"XDG_DATA_HOME={temporary}", f"XDG_CONFIG_HOME={config}", str(binary)]
         terminal = SMOKE.Terminal(command)
         try:
             terminal.wait("Profiles")

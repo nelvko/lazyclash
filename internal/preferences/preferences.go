@@ -2,11 +2,13 @@
 package preferences
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
@@ -23,7 +25,45 @@ const (
 
 const StartPageOverview = "overview"
 
-const filename = "preferences.json"
+const (
+	Filename     = "settings.json"
+	LockFilename = "settings.lock"
+)
+
+// Directory resolves settings once, independently of changing working directories.
+// Explicit instance homes and Linux system services own private settings.
+func Directory(override, instanceHome string) (string, error) {
+	return directory(override, instanceHome, runtime.GOOS, os.Geteuid())
+}
+
+func directory(override, instanceHome, goos string, euid int) (string, error) {
+	if override != "" || (goos == "linux" && euid == 0) {
+		return instanceHome, nil
+	}
+	base := store.XDGBase(os.Getenv("XDG_CONFIG_HOME"), "")
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(home) {
+			return "", errors.New("settings require an absolute home directory")
+		}
+		base = filepath.Join(home, ".config")
+	}
+	return filepath.Join(base, "lazyclash"), nil
+}
+
+func readFile(dir string) ([]byte, error) {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("settings path must be a real directory")
+	}
+	return store.Read(filepath.Join(dir, Filename))
+}
 
 // StartPages lists selectable startup pages in navigation order.
 func StartPages() []string {
@@ -52,8 +92,8 @@ func defaults() Values {
 
 // ReadLanguage reads only the saved language so CLI help can load without
 // validating unrelated settings, taking a lock, or creating any files.
-func ReadLanguage(home string) string {
-	raw, err := store.Read(filepath.Join(home, filename))
+func ReadLanguage(dir string) string {
+	raw, err := readFile(dir)
 	if err != nil {
 		return ""
 	}
@@ -65,9 +105,8 @@ func ReadLanguage(home string) string {
 }
 
 // Read loads preferences and returns the original bytes for an atomic write.
-func Read(home string) (Values, []byte, error) {
-	path := filepath.Join(home, filename)
-	raw, err := store.Read(path)
+func Read(dir string) (Values, []byte, error) {
+	raw, err := readFile(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return defaults(), nil, nil
 	}
@@ -75,7 +114,9 @@ func Read(home string) (Values, []byte, error) {
 		return Values{}, nil, err
 	}
 	var p Values
-	if json.Unmarshal(raw, &p) != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if !json.Valid(raw) || dec.Decode(&p) != nil {
 		return p, nil, diagnostic.New("diagnostic.preferences.invalid", "invalid preferences file; preserving it for inspection")
 	}
 	if !ValidTheme(p.Theme) {
@@ -109,22 +150,37 @@ func Read(home string) (Values, []byte, error) {
 
 // Write publishes an edit based on the previously read bytes. The caller must
 // hold the instance lock, or use Edit for a standalone preference change.
-func Write(home string, p Values, old []byte) error {
+func Write(ctx context.Context, dir string, p Values, old []byte) error {
+	unlock, err := store.LockFile(ctx, dir, LockFilename)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return write(dir, p, old)
+}
+
+func write(dir string, p Values, old []byte) error {
 	raw, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		return err
 	}
-	return store.Replace(filepath.Join(home, filename), raw, old, 0600)
+	return store.Replace(filepath.Join(dir, Filename), raw, old, 0600)
 }
 
 // Edit holds the instance lock across a read, edit and atomic publication.
-func Edit(ctx context.Context, home string, edit func(*Values) error) error {
+func Edit(ctx context.Context, home, dir string, edit func(*Values) error) error {
 	unlock, err := store.Lock(ctx, home)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	p, old, err := Read(home)
+	// Separate data homes can share one XDG configuration directory.
+	unlockSettings, err := store.LockFile(ctx, dir, LockFilename)
+	if err != nil {
+		return err
+	}
+	defer unlockSettings()
+	p, old, err := Read(dir)
 	if err != nil {
 		return err
 	}
@@ -134,7 +190,7 @@ func Edit(ctx context.Context, home string, edit func(*Values) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return Write(home, p, old)
+	return write(dir, p, old)
 }
 
 func ValidTheme(theme string) bool {

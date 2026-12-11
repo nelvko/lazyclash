@@ -366,3 +366,18 @@ func TestDesktopJournalFollowsSettingsDatabase(t *testing.T) {
 		t.Fatalf("release from second desktop: %v", err)
 	}
 }
+
+func TestDesktopProxyConfigScope(t *testing.T) {
+	home := t.TempDir()
+	standard := filepath.Join(home, ".config")
+	for _, value := range []string{"", "../relative", standard} {
+		if got, err := desktopJournalDir(home, value); err != nil || got != filepath.Join(standard, "lazyclash", "desktop-proxy") {
+			t.Fatalf("XDG_CONFIG_HOME=%q: got %q, %v", value, got, err)
+		}
+	}
+	for _, value := range []string{filepath.Join(home, "custom"), home + "/elsewhere/../.config"} {
+		if _, err := desktopJournalDir(home, value); !errors.Is(err, errUnavailable) {
+			t.Fatalf("accepted nonstandard desktop config %q: %v", value, err)
+		}
+	}
+}

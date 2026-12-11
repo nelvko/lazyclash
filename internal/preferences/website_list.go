@@ -9,7 +9,7 @@ import (
 
 // WebsiteList edits the ordered probe targets stored in an instance's preferences.
 type WebsiteList struct {
-	Home string
+	Home, SettingsDir string
 }
 
 func (l WebsiteList) Add(ctx context.Context, site Website) ([]Website, error) {
@@ -18,7 +18,7 @@ func (l WebsiteList) Add(ctx context.Context, site Website) ([]Website, error) {
 		return nil, err
 	}
 	var updated []Website
-	err = Edit(ctx, l.Home, func(p *Values) error {
+	err = Edit(ctx, l.Home, l.SettingsDir, func(p *Values) error {
 		sites := p.Sites()
 		if err := checkUniqueWebsite(sites, site); err != nil {
 			return err
@@ -78,7 +78,7 @@ var errWebsiteMissing = diagnostic.New("diagnostic.website.missing", "This websi
 
 func (l WebsiteList) editAt(ctx context.Context, original Website, edit func([]Website, int) ([]Website, error)) ([]Website, error) {
 	var current, updated []Website
-	err := Edit(ctx, l.Home, func(p *Values) error {
+	err := Edit(ctx, l.Home, l.SettingsDir, func(p *Values) error {
 		current = p.Sites()
 		i := slices.Index(current, original)
 		if i < 0 {

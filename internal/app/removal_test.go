@@ -103,7 +103,7 @@ func TestRemoveCorePreservesProfilesSourcesAndPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	removalRecord(t, a)
-	write(t, filepath.Join(a.Home, "preferences.json"), []byte(`{"Network":{"method":"direct"}}`))
+	write(t, filepath.Join(a.SettingsDir, "settings.json"), []byte(`{"Network":{"method":"direct"}}`))
 	profilePath := savedSourcePath(t, a, "saved")
 	profile := read(t, profilePath)
 	metadataPath := filepath.Join(a.Home, "configuration", "library.json")
@@ -124,7 +124,7 @@ func TestRemoveCorePreservesProfilesSourcesAndPreferences(t *testing.T) {
 	if string(read(t, metadataPath)) != string(metadata) || string(read(t, subscriptionPath)) != string(subscription) {
 		t.Fatal("subscription source was changed")
 	}
-	if _, err := os.Stat(filepath.Join(a.Home, "preferences.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(a.SettingsDir, "settings.json")); err != nil {
 		t.Fatal("user preferences were removed", err)
 	}
 }

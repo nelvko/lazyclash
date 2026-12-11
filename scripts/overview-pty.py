@@ -1063,7 +1063,7 @@ def verify_custom_website(preview, terminal, output, words, report, args):
     terminal.exit()
     calls = json.loads(report.read_text())
     assert [calls[key] for key in ("website_github", "website_google", "website_cloudflare", "website_custom")] == [1, 1, 1, 2], calls
-    prefs = json.loads((output / "settings" / "preferences.json").read_text())
+    prefs = json.loads((output / "settings" / "settings.json").read_text())
     assert [site["Name"] for site in prefs["Websites"]] == names, prefs
     print("PASS custom websites: add, right-click and keyboard menus, edit, sort across columns and rows, restart, test, remove", flush=True)
 
@@ -1308,7 +1308,7 @@ def exercise(preview, binary, output, language, profile, scenario, args):
         settings = output / "settings"
         settings.mkdir(mode=0o700)
         sites = [{"Name": name, "URL": f"https://site{i}.example/"} for i, name in enumerate(names)]
-        (settings / "preferences.json").write_text(json.dumps({"Network": {"method": "direct"}, "Websites": sites}))
+        (settings / "settings.json").write_text(json.dumps({"Network": {"method": "direct"}, "Websites": sites}))
         if scenario == "website-diagonal":
             fixture = "manage-websites"
     terminal = fixture_terminal(preview, binary, report, language, profile, fixture)

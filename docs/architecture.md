@@ -81,7 +81,7 @@ TUI 卡片的固定英文标题使用 Title Case，例如 `Core Status`。状态
 - `internal/mihomo` 中的 `yaml_merge.go` 提供与业务字段无关的深度合并。`overrides.go` 处理 YAML 作用域和受管字段诊断。`config_edits*.go` 按规则文本或出站名称解析编辑意图，Builder 在汇合所有输入后检查引用。
 - `logs.go` 核对内核身份并订阅私有 Unix socket 上的实时日志。`runtime_stream.go` 给 TUI 的共享监控会话提供日志、流量、内存和连接数据。
 - `snapshot.go`：供界面和 CLI 使用的运行及安装状态。
-- `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例。`preferences` 包维护 `preferences.json` 的数据、校验和原子更新。概览编辑站点列表时使用同一实例目录下的 `preferences.WebsiteList`，站点探测仍由应用用例核验运行中的代理。
+- `preferences.go` 提供 CLI/TUI 的偏好读取和保存用例。`preferences` 包维护 `settings.json` 的数据、校验和原子更新。CLI、TUI 和终端代理读取同一设置文件；概览编辑站点列表时通过 `preferences.WebsiteList` 写入该文件，站点探测仍由应用用例核验运行中的代理。
 - `settings.go` 定义运行设置和审阅结果。`settings_plan.go` 准备并验证修改。`settings_apply.go` 管理热更新或重启、发布与回滚。
 - `listeners.go` 决定哪些监听地址可由当前操作复用。`procfs` 读取实际监听及进程归属，`installation.go` 核对配置代际和所有权。
 - `state.go`：绑定安装的运行意图、自启动偏好、操作状态与差异；Stop 优先于配置恢复。

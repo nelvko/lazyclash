@@ -36,7 +36,7 @@ func TestOverviewPTYFixture(t *testing.T) {
 	var websites websiteStore = b.fakeBackend
 	if scenario == "manage-websites" || scenario == "website-list" {
 		b.websiteHome = filepath.Join(filepath.Dir(report), "settings")
-		websites = preferences.WebsiteList{Home: b.websiteHome}
+		websites = preferences.WebsiteList{Home: b.websiteHome, SettingsDir: b.websiteHome}
 	}
 	language := os.Getenv("LAZYCLASH_OVERVIEW_PTY_LANGUAGE")
 	if language == "" {

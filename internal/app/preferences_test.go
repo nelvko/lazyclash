@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -29,11 +28,11 @@ func TestPreferencesPersistSafeSettingsAndKeepCredentialsSessionOnly(t *testing.
 			t.Fatalf("credential preference accepted or echoed: %v", err)
 		}
 	}
-	assertMissing(t, filepath.Join(a.Home, "preferences.json"))
+	assertMissing(t, filepath.Join(a.SettingsDir, "settings.json"))
 	if err := a.SaveNetworkPreferences(t.Context(), download.Config{Method: download.MethodDirect, Prefix: "https://private-token.example/access"}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(read(t, filepath.Join(a.Home, "preferences.json"))), "private-token") {
+	if strings.Contains(string(read(t, filepath.Join(a.SettingsDir, "settings.json"))), "private-token") {
 		t.Fatal("inactive connection setting leaked into preferences")
 	}
 	good := download.Config{Method: download.MethodAccelerated, Prefix: "https://mirror.example/proxy/"}
@@ -43,7 +42,7 @@ func TestPreferencesPersistSafeSettingsAndKeepCredentialsSessionOnly(t *testing.
 	if err := a.SetGuideDismissed(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(filepath.Join(a.Home, "preferences.json"))
+	info, err := os.Stat(filepath.Join(a.SettingsDir, "settings.json"))
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("permissions=%v err=%v", info, err)
 	}
@@ -70,7 +69,7 @@ func TestSavingDownloadRouteRemembersOnlySelectedAddress(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	path := filepath.Join(a.Home, "preferences.json")
+	path := filepath.Join(a.SettingsDir, "settings.json")
 	before := string(read(t, path))
 	invalid := download.Config{Method: download.MethodProxy, ProxyURL: "socks5://user:private-password@localhost:1080"}
 	if err := invalid.Validate(); err != nil {
@@ -92,7 +91,7 @@ func TestSavingDownloadRouteRemembersOnlySelectedAddress(t *testing.T) {
 
 func TestThemePreferenceDefaultsAndPersists(t *testing.T) {
 	a, _ := testApp(t)
-	path := filepath.Join(a.Home, "preferences.json")
+	path := filepath.Join(a.SettingsDir, "settings.json")
 	for _, raw := range []string{`{"Language":"zh-Hans"}`, `{"Language":"zh-Hans","Theme":"unknown"}`} {
 		write(t, path, []byte(raw))
 		prefs, err := a.ReadPreferences(t.Context())
@@ -119,7 +118,7 @@ func TestThemePreferenceDefaultsAndPersists(t *testing.T) {
 
 func TestStartPagePreferenceDefaultsAndPersists(t *testing.T) {
 	a, _ := testApp(t)
-	path := filepath.Join(a.Home, "preferences.json")
+	path := filepath.Join(a.SettingsDir, "settings.json")
 	for _, raw := range []string{`{"Language":"zh-Hans"}`, `{"Language":"zh-Hans","StartPage":"unknown"}`} {
 		write(t, path, []byte(raw))
 		prefs, err := a.ReadPreferences(t.Context())
@@ -200,7 +199,7 @@ func TestFirstImportedProfileIsPrivateValidatedAndSelected(t *testing.T) {
 
 func TestInvalidPreferencesArePreserved(t *testing.T) {
 	a, _ := testApp(t)
-	path := filepath.Join(a.Home, "preferences.json")
+	path := filepath.Join(a.SettingsDir, "settings.json")
 	if err := os.MkdirAll(a.Home, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +250,7 @@ func TestUnsupportedNetworkPreferencesNeverSilentlyBecomeDirectOrGetOverwritten(
 		`{"Network":{"method":"direct","proxy_url":"https://user:private-token@proxy.example"}}`,
 	} {
 		a, _ := testApp(t)
-		path := filepath.Join(a.Home, "preferences.json")
+		path := filepath.Join(a.SettingsDir, "settings.json")
 		write(t, path, []byte(raw))
 		if _, err := a.ReadPreferences(t.Context()); err == nil || strings.Contains(err.Error(), "private-") {
 			t.Fatalf("unsupported stored settings were accepted or exposed: %v", err)
@@ -262,58 +261,5 @@ func TestUnsupportedNetworkPreferencesNeverSilentlyBecomeDirectOrGetOverwritten(
 		if string(read(t, path)) != raw {
 			t.Fatal("unsupported preference file was changed")
 		}
-	}
-}
-
-func TestLegacyNetworkPreferencesMigrateWithoutBlockingStartOrPreferenceUpdates(t *testing.T) {
-	for _, tc := range []struct {
-		name, network string
-		want          download.Config
-	}{
-		{"default-direct", `{"source":"official","proxy_mode":"none"}`, download.Config{Method: download.MethodDirect}},
-		{"environment", `{"source":"official","proxy_mode":"environment"}`, download.Config{Method: download.MethodEnvironment}},
-		{"accelerated", `{"source":"prefix","prefix":"https://accelerator.example/proxy///","proxy_mode":"none"}`, download.Config{Method: download.MethodAccelerated, Prefix: "https://accelerator.example/proxy/"}},
-		{"empty-inactive-fields", `{"source":"official","proxy_mode":"none","mirror":"","proxy_url":""}`, download.Config{Method: download.MethodDirect}},
-		{"inactive-legacy-prefix", `{"source":"official","proxy_mode":"none","prefix":"https://private-token.example/"}`, download.Config{Method: download.MethodDirect}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a, _ := installedApp(t)
-			path := filepath.Join(a.Home, "preferences.json")
-			raw := `{"Network":` + tc.network + `,"Language":"en","GuideDismissed":true,"HideKeyHints":true}`
-			write(t, path, []byte(raw))
-			prefs, err := a.ReadPreferences(t.Context())
-			if err != nil || prefs.Network != tc.want {
-				t.Fatalf("legacy preference load=%+v err=%v", prefs, err)
-			}
-			if string(read(t, path)) != raw {
-				t.Fatal("reading legacy preferences rewrote the file")
-			}
-			// Starting a previously installed core records HasRun through the
-			// normal locked writer, including when the file still has old fields.
-			if err := a.Control(t.Context(), "start"); err != nil {
-				t.Fatal("legacy preferences prevented recording the first run", err)
-			}
-			if err := a.SaveLanguagePreference(t.Context(), "zh-Hans"); err != nil {
-				t.Fatal("migrated preferences prevented a later update", err)
-			}
-			prefs, err = a.ReadPreferences(t.Context())
-			if err != nil || prefs.Network != tc.want || !prefs.HasRun || !prefs.GuideDismissed || !prefs.HideKeyHints || prefs.Language != "zh-Hans" {
-				t.Fatalf("updated preference=%+v err=%v", prefs, err)
-			}
-			var saved struct {
-				Network map[string]json.RawMessage
-			}
-			if err := json.Unmarshal(read(t, path), &saved); err != nil {
-				t.Fatal(err)
-			}
-			for field := range saved.Network {
-				if field != "method" && field != "prefix" {
-					t.Fatal("preference writer retained a legacy field", field)
-				}
-			}
-			if string(saved.Network["method"]) != `"`+tc.want.Method+`"` {
-				t.Fatalf("preference writer did not publish the new method: %s", saved.Network["method"])
-			}
-		})
 	}
 }

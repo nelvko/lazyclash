@@ -31,12 +31,12 @@ func TestLanguagePreferencePersistsAndPreservesOtherPreferences(t *testing.T) {
 		if err != nil || p.Language != language || p.Network != network || !p.GuideDismissed {
 			t.Fatalf("preferences=%+v err=%v", p, err)
 		}
-		info, err := os.Stat(filepath.Join(a.Home, "preferences.json"))
+		info, err := os.Stat(filepath.Join(a.SettingsDir, "settings.json"))
 		if err != nil || info.Mode().Perm() != 0600 {
 			t.Fatalf("permissions=%v err=%v", info, err)
 		}
 	}
-	before := read(t, filepath.Join(a.Home, "preferences.json"))
+	before := read(t, filepath.Join(a.SettingsDir, "settings.json"))
 	if err := a.SaveLanguagePreference(t.Context(), "invalid"); err == nil {
 		t.Fatal("unsupported language saved")
 	}
@@ -45,14 +45,14 @@ func TestLanguagePreferencePersistsAndPreservesOtherPreferences(t *testing.T) {
 	if err := a.SaveLanguagePreference(ctx, "zh-Hans"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation lost: %v", err)
 	}
-	if string(read(t, filepath.Join(a.Home, "preferences.json"))) != string(before) {
+	if string(read(t, filepath.Join(a.SettingsDir, "settings.json"))) != string(before) {
 		t.Fatal("failed save changed preferences")
 	}
 }
 
 func TestLanguagePreferenceAcceptsLegacyFileAndPreservesDamagedFile(t *testing.T) {
 	a, _ := testApp(t)
-	path := filepath.Join(a.Home, "preferences.json")
+	path := filepath.Join(a.SettingsDir, "settings.json")
 	write(t, path, []byte(`{"Network":{"method":"direct"},"HasRun":true}`))
 	p, err := a.ReadPreferences(t.Context())
 	if err != nil || p.Language != "" || !p.HasRun {

@@ -51,8 +51,10 @@ def cancel_initial_lookup(terminal, title, network_choice):
 def run(binary, output):
     with tempfile.TemporaryDirectory(prefix="lazyclash-i18n-pty-") as data:
         home = Path(data) / "lazyclash"
+        config = Path(data) / "config"
+        settings = config / "lazyclash" / "settings.json"
         command = [str(binary)]
-        env = ["/usr/bin/env", f"XDG_DATA_HOME={data}"]
+        env = ["/usr/bin/env", f"XDG_DATA_HOME={data}", f"XDG_CONFIG_HOME={config}"]
         terminal = Terminal([*env, "LC_ALL=C", *command])
         try:
             terminal.wait("Overview")
@@ -71,7 +73,7 @@ def run(binary, output):
             terminal.wait(proxy)
             click(terminal, "Save")
             terminal.wait_absent("Proxy server address")
-            assert json.loads((Path(home) / "preferences.json").read_text())["Network"] == {"method": "proxy", "proxy_url": proxy}
+            assert json.loads(settings.read_text())["Network"] == {"method": "proxy", "proxy_url": proxy}
             click(terminal, dropdown_trigger(terminal, "Auto"))
             dropdown_option(terminal, "Auto", checked=True)
             dropdown_option(terminal, "English")
@@ -79,7 +81,7 @@ def run(binary, output):
             terminal.wait("常规")
             dropdown_trigger(terminal, "简体中文")
             capture(terminal, output, "settings-zh-120x40")
-            assert json.loads((Path(home) / "preferences.json").read_text())["Language"] == "zh-Hans"
+            assert json.loads(settings.read_text())["Language"] == "zh-Hans"
             mark = len(terminal.text())
             terminal.resize(80, 24)
             terminal.wait("语言", after=mark)
@@ -118,7 +120,7 @@ def run(binary, output):
             click(terminal, "直连")
             click(terminal, "取消")
             terminal.wait_absent("GitHub 加速")
-            assert json.loads((Path(home) / "preferences.json").read_text())["Network"] == {"method": "proxy", "proxy_url": proxy}
+            assert json.loads(settings.read_text())["Network"] == {"method": "proxy", "proxy_url": proxy}
             terminal.key(b"7")
             terminal.wait("语言")
             click(terminal, dropdown_trigger(terminal, "简体中文"))
@@ -127,14 +129,14 @@ def run(binary, output):
             terminal.wait("General")
             dropdown_trigger(terminal, "English")
             capture(terminal, output, "settings-en")
-            assert json.loads((Path(home) / "preferences.json").read_text())["Language"] == "en"
+            assert json.loads(settings.read_text())["Language"] == "en"
             click(terminal, dropdown_trigger(terminal, "English"))
             click(terminal, dropdown_option(terminal, "Auto"))
             dropdown_trigger(terminal, "Auto")
             terminal.exit()
         finally:
             terminal.cleanup()
-        assert json.loads((Path(home) / "preferences.json").read_text())["Language"] == "auto"
+        assert json.loads(settings.read_text())["Language"] == "auto"
         # Reopen the same home in a Chinese locale after saving Auto in English.
         terminal = Terminal([*env, "LC_ALL=zh_CN.UTF-8", *command])
         try:

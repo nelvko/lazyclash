@@ -120,7 +120,7 @@ func TestInstallCLILocalAndEnvironmentCredentialsAreNotLoggedOrSaved(t *testing.
 	if strings.Contains(out.String(), "private-token") {
 		t.Fatal("proxy credential leaked")
 	}
-	if _, err := os.Stat(filepath.Join(a.Home, "preferences.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(a.SettingsDir, "settings.json")); !os.IsNotExist(err) {
 		t.Fatal("session settings were implicitly written")
 	}
 	a, _ = installBackend(t)

@@ -135,7 +135,7 @@ func TestRuntimeUsesCoreTotalsIncludingClosedConnectionsAndCounterReset(t *testi
 		if got.Connections.UploadTotal != wantUpload || got.Connections.DownloadTotal != wantDownload || (p > 0 && len(got.Connections.Connections) != 0) {
 			t.Fatalf("totals were integrated or derived from active rows: %+v", got.Connections)
 		}
-		current := read(t, filepath.Join(a.Home, "preferences.json"))
+		current := read(t, filepath.Join(a.SettingsDir, "settings.json"))
 		if p == 0 {
 			preferences = current
 		} else if !bytes.Equal(current, preferences) {

@@ -70,7 +70,7 @@ func (a *App) SaveSystemProxyBypass(ctx context.Context, original, draft string)
 		return err
 	}
 	return a.locked(ctx, func() error {
-		p, raw, err := preferences.Read(a.Home)
+		p, raw, err := preferences.Read(a.SettingsDir)
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func (a *App) SaveSystemProxyBypass(ctx context.Context, original, draft string)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := preferences.Write(a.Home, p, raw); err != nil {
+			if err := preferences.Write(ctx, a.SettingsDir, p, raw); err != nil {
 				return err
 			}
 		}

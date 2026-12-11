@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newShellCommand() *cobra.Command {
+func newShellCommand(home, name string) *cobra.Command {
 	cmd := &cobra.Command{Use: "__shell", Hidden: true, Short: "Manage per-terminal Shell Integration", Args: noArgs, RunE: groupHelp}
 	install := &cobra.Command{Use: "install", Short: "Install the calling shell's startup hook", Args: noArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		m, err := shellintegration.New()
@@ -78,7 +78,7 @@ func newShellCommand() *cobra.Command {
 			return err
 		}
 		var namespace string
-		if backend, err := app.New("", ""); err == nil {
+		if backend, err := app.New(home, name); err == nil {
 			namespace = backend.TerminalDefaultNamespace(cmd.Context())
 		}
 		a, err := m.AttachWithDefault(shell, pid, namespace, session)
@@ -116,7 +116,7 @@ func newShellCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		backend, err := app.New("", "")
+		backend, err := app.New(home, name)
 		if err != nil {
 			return err
 		}

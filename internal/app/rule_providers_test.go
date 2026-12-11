@@ -107,7 +107,7 @@ func TestRuleProvidersReadAndUpdateUseLiveMetadataWithoutChangingManagedFiles(t 
 			if err != nil || !maps.Equal(before, after) || len(svc.actions) != 0 || svc.installs != 1 || svc.removes != 0 {
 				t.Fatalf("provider operation modified managed configuration or service: %v", err)
 			}
-			if _, err := os.Stat(filepath.Join(a.Home, "preferences.json")); !errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(filepath.Join(a.SettingsDir, "settings.json")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("provider operation persisted observations: %v", err)
 			}
 		})

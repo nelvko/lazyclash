@@ -10,6 +10,8 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+
+	"github.com/nelvko/lazyclash/internal/store"
 )
 
 func New() (*Manager, error) {
@@ -30,12 +32,8 @@ func New() (*Manager, error) {
 		config = ""
 		cache = ""
 	}
-	if config == "" {
-		config = filepath.Join(home, ".config")
-	}
-	if cache == "" {
-		cache = filepath.Join(home, ".cache")
-	}
+	config = store.XDGBase(config, filepath.Join(home, ".config"))
+	cache = store.XDGBase(cache, filepath.Join(home, ".cache"))
 	for _, path := range []string{home, config, cache} {
 		if !filepath.IsAbs(path) || strings.ContainsAny(path, "\r\n\x00") {
 			return nil, fmt.Errorf("shell integration paths must be absolute and contain no line breaks")

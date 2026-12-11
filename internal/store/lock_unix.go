@@ -7,18 +7,28 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"golang.org/x/sys/unix"
 )
 
-// Lock files remain in place so waiters always contend on the same inode.
+// Lock acquires the namespace lock shared with ReadLock.
 func Lock(ctx context.Context, root string) (func(), error) {
+	return LockFile(ctx, root, ".lock")
+}
+
+// LockFile acquires an exclusive lock on a named file within root.
+// Lock files remain in place so waiters always contend on the same inode.
+func LockFile(ctx context.Context, root, basename string) (func(), error) {
+	if basename == "" || basename == "." || basename == ".." || strings.ContainsRune(basename, filepath.Separator) {
+		return nil, os.ErrInvalid
+	}
 	if err := Dir(root); err != nil {
 		return nil, err
 	}
-	fd, err := unix.Open(filepath.Join(root, ".lock"), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	fd, err := unix.Open(filepath.Join(root, basename), unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return nil, err
 	}

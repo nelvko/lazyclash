@@ -80,7 +80,7 @@ func TestCoreCheckCLIReportsNetworkAndPreferenceFailures(t *testing.T) {
 	}
 	for _, corrupted := range []bool{false, true} {
 		if corrupted {
-			if err := os.WriteFile(filepath.Join(a.Home, "preferences.json"), []byte("invalid"), 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(a.SettingsDir, "settings.json"), []byte("invalid"), 0600); err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -280,7 +280,7 @@ def run_suite(args, parser, preview):
             base = Path(workspace)
             home = base / "home"
             home.mkdir(mode=0o700)
-            (home / "preferences.json").write_text(json.dumps({
+            (home / "settings.json").write_text(json.dumps({
                 "HasRun": True, "GuideDismissed": True, "StartPage": "profiles",
             }))
             instance = UserInstance(binary, home, "lazyclash-profiles-pty-" + uuid.uuid4().hex[:12])
@@ -788,7 +788,7 @@ def run_activation_suite(binary, output, preview, args):
 
     with tempfile.TemporaryDirectory(prefix="lazyclash-activation-") as workspace, local_sources() as source, ExitStack() as cleanup:
         home = Path(workspace)
-        (home / "preferences.json").write_text(json.dumps({
+        (home / "settings.json").write_text(json.dumps({
             "HasRun": True, "GuideDismissed": True, "StartPage": "profiles",
         }))
         instance = UserInstance(binary, home, "lazyclash-activation-" + uuid.uuid4().hex[:12])
@@ -935,7 +935,7 @@ def run_drag_suite(binary, output, preview, args):
         base = Path(workspace)
         home = base / "home"
         home.mkdir(mode=0o700)
-        (home / "preferences.json").write_text(json.dumps({
+        (home / "settings.json").write_text(json.dumps({
             "HasRun": True, "GuideDismissed": True, "StartPage": "profiles",
         }))
         instance = UserInstance(binary, home, "lazyclash-profiles-drag-" + uuid.uuid4().hex[:12])

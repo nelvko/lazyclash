@@ -140,6 +140,7 @@ func TestNewShellInheritsCommittedDefaultDuringPortSave(t *testing.T) {
 	for _, original := range []bool{false, true} {
 		t.Run(fmt.Sprint(original), func(t *testing.T) {
 			a, _ := installedApp(t)
+			a.SettingsDir = t.TempDir()
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
 			journal := filepath.Join(a.Home, "apply-pending.json")
@@ -180,6 +181,7 @@ func TestNewShellInheritsCommittedDefaultDuringPortSave(t *testing.T) {
 
 func TestNewShellNeverAdoptsRepeatedlyRolledBackDefault(t *testing.T) {
 	a, _ := installedApp(t)
+	a.SettingsDir = t.TempDir()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {

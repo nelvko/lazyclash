@@ -358,13 +358,9 @@ func (m *Manager) startupPaths(shell string) ([]string, error) {
 		}
 		return []string{filepath.Join(dir, ".zshrc")}, nil
 	case "fish":
-		base := os.Getenv("XDG_CONFIG_HOME")
-		if base == "" {
-			base = filepath.Join(m.HomeDir, ".config")
-		}
-		if !filepath.IsAbs(base) {
-			return nil, errors.New("XDG_CONFIG_HOME must be absolute")
-		}
+		// ConfigDir is <resolved config home>/lazyclash/shell. Keep the
+		// startup reference in the same scope (including sudo isolation).
+		base := filepath.Dir(filepath.Dir(m.ConfigDir))
 		return []string{filepath.Join(base, "fish", "conf.d", "lazyclash.fish")}, nil
 	}
 	return nil, fmt.Errorf("unsupported shell %q", shell)

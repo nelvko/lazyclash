@@ -13,6 +13,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/download"
 	"github.com/nelvko/lazyclash/internal/mihomo"
 	"github.com/nelvko/lazyclash/internal/mihomo/controller"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/service"
 	"github.com/nelvko/lazyclash/internal/store"
 
@@ -35,10 +36,10 @@ type Services interface {
 }
 
 type App struct {
-	Home, Name    string
-	userBinding   string
-	Service       Services
-	PlatformError error
+	Home, Name, SettingsDir string
+	userBinding             string
+	Service                 Services
+	PlatformError           error
 	// Replacements are narrow seams for deterministic business/HTTP tests.
 	Version             func(context.Context, string) (string, error)
 	Validate            func(context.Context, string, string, string) error
@@ -68,11 +69,15 @@ func New(home, name string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	settingsDir, err := preferences.Directory(home, root)
+	if err != nil {
+		return nil, err
+	}
 	svc, platformErr := selectCoreManager(root, name)
 	if platformErr != nil && runtime.GOOS == "linux" {
 		return nil, platformErr
 	}
-	a := &App{Home: root, Name: name, Service: svc, PlatformError: platformErr, Version: mihomo.BinaryVersion, Validate: mihomo.Validate}
+	a := &App{Home: root, SettingsDir: settingsDir, Name: name, Service: svc, PlatformError: platformErr, Version: mihomo.BinaryVersion, Validate: mihomo.Validate}
 	if defaultUser {
 		if err := a.resolveUserBinding(); err != nil {
 			return nil, err

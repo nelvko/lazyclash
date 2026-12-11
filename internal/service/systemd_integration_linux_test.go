@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -126,4 +127,20 @@ func TestSystemdProcessUptimeIntegration(t *testing.T) {
 	}
 	t.Logf("actual process timing passed: initial PID=%d uptime=%s, reopened uptime=%s, restarted PID=%d uptime=%s, stopped state=%s",
 		initial.PID, startUptime, time.Since(current.StartedAt), restarted.PID, time.Since(restarted.StartedAt), stopped.State)
+}
+
+func TestNewIgnoresRelativeXDGConfigWithoutRegisteringService(t *testing.T) {
+	if CurrentScope() != User {
+		t.Skip("user-scoped systemd paths")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	custom := filepath.Join(home, "config-custom")
+	for value, want := range map[string]string{"": filepath.Join(home, ".config"), "../relative": filepath.Join(home, ".config"), custom: custom} {
+		t.Setenv("XDG_CONFIG_HOME", value)
+		got, err := New("lazyclash-synthetic-path-test")
+		if err != nil || got.UnitDir != filepath.Join(want, "systemd", "user") {
+			t.Fatalf("XDG_CONFIG_HOME=%q: systemd=%+v, %v", value, got, err)
+		}
+	}
 }

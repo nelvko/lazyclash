@@ -81,7 +81,7 @@ func New(name string) (*Systemd, error) {
 	if CurrentScope() == System {
 		return &Systemd{Name: name, Scope: System, UnitDir: "/etc/systemd/system"}, nil
 	}
-	config := os.Getenv("XDG_CONFIG_HOME")
+	config := store.XDGBase(os.Getenv("XDG_CONFIG_HOME"), "")
 	if config == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {

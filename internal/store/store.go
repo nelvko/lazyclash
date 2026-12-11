@@ -11,6 +11,15 @@ import (
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 )
 
+// XDGBase uses only absolute XDG paths. An unset or relative value selects
+// the caller's fallback (or the empty string if it must be resolved lazily).
+func XDGBase(value, fallback string) string {
+	if filepath.IsAbs(value) {
+		return filepath.Clean(value)
+	}
+	return fallback
+}
+
 func Home(override string) (string, error) {
 	return HomeForService(override, "lazyclash-mihomo")
 }
@@ -29,8 +38,8 @@ func homeForService(override, name, goos string, euid int) (string, error) {
 		override = filepath.Join("/var/lib/lazyclash", name)
 	}
 	if override == "" {
-		base := os.Getenv("XDG_DATA_HOME")
-		if !filepath.IsAbs(base) {
+		base := XDGBase(os.Getenv("XDG_DATA_HOME"), "")
+		if base == "" {
 			h, err := os.UserHomeDir()
 			if err != nil {
 				return "", err

@@ -12,6 +12,7 @@ import (
 
 	"github.com/nelvko/lazyclash/internal/diagnostic"
 	"github.com/nelvko/lazyclash/internal/mihomo"
+	"github.com/nelvko/lazyclash/internal/preferences"
 	"github.com/nelvko/lazyclash/internal/profile"
 	"github.com/nelvko/lazyclash/internal/store"
 )
@@ -57,17 +58,22 @@ func (a *App) editableOriginal(path string) error {
 	// User directories such as Home/subscriptions remain editable.
 	for item := real; item != filepath.Dir(item); item = filepath.Dir(item) {
 		name := strings.ToLower(filepath.Base(item))
+		dir := a.Home
 		switch name {
-		case "configuration", "installation", "builtin-service", ".lock", "preferences.json", "runtime-state.json", "stop-intent.json",
+		case preferences.Filename, preferences.LockFilename:
+			dir = a.SettingsDir
+		case "configuration", "installation", "builtin-service", ".lock", "runtime-state.json", "stop-intent.json",
 			"apply-pending.json", "core-pending.json", "install-pending.json", profileEditJournalName, profileSourceEditJournalName:
-			managed, err := os.Stat(filepath.Join(a.Home, name))
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			actual, statErr := os.Stat(item)
-			if err != nil || statErr != nil || os.SameFile(managed, actual) {
-				return diagnostic.New("diagnostic.profile.unsafeEditPath", "choose an independent source file outside managed application files")
-			}
+		default:
+			continue
+		}
+		managed, err := os.Stat(filepath.Join(dir, name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		actual, statErr := os.Stat(item)
+		if err != nil || statErr != nil || os.SameFile(managed, actual) {
+			return diagnostic.New("diagnostic.profile.unsafeEditPath", "choose an independent source file outside managed application files")
 		}
 	}
 	return nil

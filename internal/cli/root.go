@@ -41,7 +41,7 @@ func newCommand(home, name string, args []string) *cobra.Command {
 		if err := initialize(cmd, args); err != nil {
 			return err
 		}
-		websites := preferences.WebsiteList{Home: backend.Home}
+		websites := preferences.WebsiteList{Home: backend.Home, SettingsDir: backend.SettingsDir}
 		runErr := tui.Run(cmd.Context(), backend, websites, language)
 		printShellActivationNotice(cmd)
 		return runErr
@@ -63,7 +63,7 @@ func newCommand(home, name string, args []string) *cobra.Command {
 	}
 	add("service", newStatusCommand(current), newDoctorCommand(current))
 	add("core", newInstallCommand(current), newUpgradeCommand(current), newUninstallCommand(current))
-	root.AddCommand(newShellCommand(), newLifecycleCommand())
+	root.AddCommand(newShellCommand(home, name), newLifecycleCommand())
 	configurePresentation(root, args, home, name)
 	if len(args) > 0 {
 		root.SetArgs(args)

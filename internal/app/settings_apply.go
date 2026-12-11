@@ -64,7 +64,7 @@ func (a *App) ApplyTerminalSettings(ctx context.Context, plan RuntimeSettingsPla
 			return diagnostic.New("diagnostic.settings.reviewChanged", "installation or service changed since review; review the port settings again")
 		}
 		if original != next {
-			prefs, _, err := preferences.Read(a.Home)
+			prefs, _, err := preferences.Read(a.SettingsDir)
 			if err != nil {
 				return err
 			}

@@ -97,7 +97,7 @@ func TestRulesUseCurrentAPIOrderAndDoNotPersistOrModifyConfiguration(t *testing.
 	if err != nil || !maps.Equal(before, after) || len(svc.actions) != 0 || svc.installs != 1 || svc.removes != 0 {
 		t.Fatalf("reading rules modified installation/configuration/service: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(a.Home, "preferences.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(a.SettingsDir, "settings.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("reading rules persisted preferences or fetched rules", err)
 	}
 }

@@ -7,7 +7,7 @@ import (
 )
 
 func TestSaveEditorPreferencePreservesOtherPreferencesAndValidates(t *testing.T) {
-	a := &App{Home: t.TempDir()}
+	a := &App{Home: t.TempDir(), SettingsDir: t.TempDir()}
 	program := filepath.Join(t.TempDir(), "test editor")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\n"), 0700); err != nil {
 		t.Fatal(err)

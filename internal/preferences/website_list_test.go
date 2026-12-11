@@ -11,12 +11,12 @@ import (
 )
 
 func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
-	a := WebsiteList{Home: t.TempDir()}
-	path := filepath.Join(a.Home, "preferences.json")
+	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
+	path := filepath.Join(a.SettingsDir, "settings.json")
 	if err := os.WriteFile(path, []byte(`{"Language":"zh-Hans"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	p, _, err := Read(a.Home)
+	p, _, err := Read(a.SettingsDir)
 	defaults := []Website{
 		{Name: "GitHub", URL: "https://github.com/"},
 		{Name: "Google", URL: "https://www.google.com/"},
@@ -30,10 +30,10 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := Edit(t.Context(), a.Home, func(v *Values) error { v.Theme = ThemeLight; return nil }); err != nil {
+	if err := Edit(t.Context(), a.Home, a.SettingsDir, func(v *Values) error { v.Theme = ThemeLight; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	p, _, err = Read(a.Home)
+	p, _, err = Read(a.SettingsDir)
 	if err != nil || p.Websites == nil || len(p.Sites()) != 0 || p.Language != "zh-Hans" {
 		t.Fatal(p, err)
 	}
@@ -42,7 +42,7 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 	if err != nil || !slices.Equal(got, []Website{want}) {
 		t.Fatal(got, err)
 	}
-	p, _, err = Read(a.Home)
+	p, _, err = Read(a.SettingsDir)
 	if err != nil || !slices.Equal(p.Sites(), got) || p.Theme != ThemeLight {
 		t.Fatal(p, err)
 	}
@@ -57,7 +57,7 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 	if current, err := a.Remove(t.Context(), Website{Name: want.Name, URL: "https://example.org/old"}); err == nil || !slices.Equal(current, got) {
 		t.Fatal("stale removal did not return the current list", current, err)
 	}
-	p, _, err = Read(a.Home)
+	p, _, err = Read(a.SettingsDir)
 	if err != nil || !slices.Equal(p.Sites(), got) {
 		t.Fatal(p, err)
 	}
@@ -70,11 +70,11 @@ func TestWebsitePreferencesPersistDefaultsEditsAndAnEmptyList(t *testing.T) {
 }
 
 func TestWebsitePreferencesKeepSavedSitesAndOrder(t *testing.T) {
-	a := WebsiteList{Home: t.TempDir()}
-	if err := os.WriteFile(filepath.Join(a.Home, "preferences.json"), []byte(`{"Websites":[{"Name":"YouTube","URL":"https://www.youtube.com/"},{"Name":"GitHub","URL":"https://github.com/"}]}`), 0600); err != nil {
+	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
+	if err := os.WriteFile(filepath.Join(a.SettingsDir, "settings.json"), []byte(`{"Websites":[{"Name":"YouTube","URL":"https://www.youtube.com/"},{"Name":"GitHub","URL":"https://github.com/"}]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	prefs, _, err := Read(a.Home)
+	prefs, _, err := Read(a.SettingsDir)
 	want := []Website{
 		{Name: "YouTube", URL: "https://www.youtube.com/"},
 		{Name: "GitHub", URL: "https://github.com/"},
@@ -85,7 +85,7 @@ func TestWebsitePreferencesKeepSavedSitesAndOrder(t *testing.T) {
 }
 
 func TestInvalidWebsitePreferencesAreRejectedAndPreserved(t *testing.T) {
-	a := WebsiteList{Home: t.TempDir()}
+	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
 	for _, site := range []Website{
 		{URL: "https://user:private-token@example.org"}, {URL: "https://example.org/?token=private-token"},
 		{URL: "example.org/#private-token"}, {URL: "ftp://example.org"}, {URL: "example.org:65536"},
@@ -95,7 +95,7 @@ func TestInvalidWebsitePreferencesAreRejectedAndPreserved(t *testing.T) {
 			t.Fatal("invalid website accepted or sensitive input echoed")
 		}
 	}
-	path := filepath.Join(a.Home, "preferences.json")
+	path := filepath.Join(a.SettingsDir, "settings.json")
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("unexpected preference file", err)
 	}
@@ -106,10 +106,10 @@ func TestInvalidWebsitePreferencesAreRejectedAndPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Read(a.Home); err == nil || strings.Contains(err.Error(), "private-token") {
+	if _, _, err := Read(a.SettingsDir); err == nil || strings.Contains(err.Error(), "private-token") {
 		t.Fatal("invalid stored URL exposed")
 	}
-	if err := Edit(t.Context(), a.Home, func(v *Values) error { v.Theme = ThemeDark; return nil }); err == nil {
+	if err := Edit(t.Context(), a.Home, a.SettingsDir, func(v *Values) error { v.Theme = ThemeDark; return nil }); err == nil {
 		t.Fatal("invalid stored target accepted")
 	}
 	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
@@ -118,8 +118,8 @@ func TestInvalidWebsitePreferencesAreRejectedAndPreserved(t *testing.T) {
 }
 
 func TestUpdateWebsitePreservesPositionAndOtherSessionEdits(t *testing.T) {
-	a := WebsiteList{Home: t.TempDir()}
-	b := WebsiteList{Home: a.Home}
+	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
+	b := a
 	current, err := b.Add(t.Context(), Website{URL: "status.example"})
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestUpdateWebsitePreservesPositionAndOtherSessionEdits(t *testing.T) {
 	if result, err := a.Update(t.Context(), original, Website{URL: "old.example"}); err == nil || !slices.Equal(result, want) {
 		t.Fatal("stale update did not return the current list", result, err)
 	}
-	prefs, _, err := Read(b.Home)
+	prefs, _, err := Read(b.SettingsDir)
 	if err != nil || !slices.Equal(prefs.Sites(), want) {
 		t.Fatal(prefs.Websites, err)
 	}
@@ -163,8 +163,8 @@ func TestUpdateWebsitePreservesPositionAndOtherSessionEdits(t *testing.T) {
 }
 
 func TestConcurrentWebsiteEditsPreserveOtherSessions(t *testing.T) {
-	a := WebsiteList{Home: t.TempDir()}
-	b := WebsiteList{Home: a.Home}
+	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
+	b := WebsiteList{Home: t.TempDir(), SettingsDir: a.SettingsDir}
 	errs := make(chan error, 2)
 	go func() { _, err := a.Add(t.Context(), Website{URL: "a.example"}); errs <- err }()
 	go func() { _, err := b.Add(t.Context(), Website{URL: "b.example"}); errs <- err }()
@@ -173,7 +173,7 @@ func TestConcurrentWebsiteEditsPreserveOtherSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p, _, err := Read(a.Home)
+	p, _, err := Read(a.SettingsDir)
 	if err != nil || len(p.Sites()) != len(DefaultWebsites())+2 {
 		t.Fatal(p, err)
 	}
@@ -182,19 +182,19 @@ func TestConcurrentWebsiteEditsPreserveOtherSessions(t *testing.T) {
 	if _, err := a.Remove(ctx, p.Websites[0]); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	path := filepath.Join(a.Home, "preferences.json")
+	path := filepath.Join(a.SettingsDir, "settings.json")
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal(info, err)
 	}
-	after, _, err := Read(b.Home)
+	after, _, err := Read(b.SettingsDir)
 	if err != nil || !slices.Equal(after.Websites, p.Websites) {
 		t.Fatal(after, err)
 	}
 }
 
 func TestRelocateWebsiteKeepsOrderAcrossConcurrentChanges(t *testing.T) {
-	a := WebsiteList{Home: t.TempDir()}
-	b := WebsiteList{Home: a.Home}
+	a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
+	b := a
 	initial := DefaultWebsites()
 	one, two, three := initial[0], initial[1], initial[2]
 	four := Website{Name: "D", URL: "https://four.example/"}
@@ -219,7 +219,7 @@ func TestRelocateWebsiteKeepsOrderAcrossConcurrentChanges(t *testing.T) {
 		if err != nil || !slices.Equal(got, step.want) {
 			t.Fatal(step, got, err)
 		}
-		prefs, _, err := Read(b.Home)
+		prefs, _, err := Read(b.SettingsDir)
 		if err != nil || !slices.Equal(prefs.Sites(), step.want) {
 			t.Fatal("relocation was not persisted", prefs.Websites, err)
 		}
@@ -232,8 +232,8 @@ func TestRelocateWebsiteRejectsStaleSourceAndNeighbor(t *testing.T) {
 	for _, stale := range []Website{source, anchor} {
 		for _, change := range []string{"rename", "change URL", "delete"} {
 			t.Run(stale.Name+"/"+change, func(t *testing.T) {
-				a := WebsiteList{Home: t.TempDir()}
-				b := WebsiteList{Home: a.Home}
+				a := WebsiteList{Home: t.TempDir(), SettingsDir: t.TempDir()}
+				b := a
 				var current []Website
 				var err error
 				switch change {
@@ -250,7 +250,7 @@ func TestRelocateWebsiteRejectsStaleSourceAndNeighbor(t *testing.T) {
 				if got, err := a.Relocate(t.Context(), source, anchor, true); err != errWebsiteMissing || !slices.Equal(got, current) {
 					t.Fatal("stale drag did not return the current list", got, err)
 				}
-				prefs, _, err := Read(b.Home)
+				prefs, _, err := Read(b.SettingsDir)
 				if err != nil || !slices.Equal(current, prefs.Sites()) {
 					t.Fatal("stale drag overwrote another session", prefs.Websites, err)
 				}

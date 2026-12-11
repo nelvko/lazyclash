@@ -370,8 +370,8 @@ def exercise_network(terminal, output, profile):
 def exercise(binary, output, profile, notifications_only, colors_only, mihomo_bin):
     terminal = None
     with tempfile.TemporaryDirectory(prefix="lazyclash-theme-pty-") as temporary:
-        home = Path(temporary) / "home"
-        prefs = home / "preferences.json"
+        home = Path(temporary) / ("lazyclash" if colors_only else "home")
+        prefs = ((Path(temporary) / "config" / "lazyclash") if colors_only else home) / "settings.json"
         initial_prefs = None
         if not colors_only:
             # Keep the notification stack empty until the fixture generates
@@ -381,7 +381,7 @@ def exercise(binary, output, profile, notifications_only, colors_only, mihomo_bi
             prefs.write_text(initial_prefs)
         service = "lazyclash-theme-" + uuid.uuid4().hex[:12]
         instance = UserInstance(binary, home, service)
-        product = (["/usr/bin/env", f"XDG_DATA_HOME={temporary}", str(binary)]
+        product = (["/usr/bin/env", f"XDG_DATA_HOME={temporary}", f"XDG_CONFIG_HOME={temporary}/config", str(binary)]
                    if colors_only else instance.product())
         command = [sys.executable, "-c", WRAPPER, profile, *product]
         try:

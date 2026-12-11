@@ -149,12 +149,12 @@ func TestLightThemeRolesAndTerminalProfiles(t *testing.T) {
 
 func TestSavedLightAndAutoPaintStartupBeforeSnapshot(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
-	backend := &app.App{Home: t.TempDir()}
+	backend := &app.App{Home: t.TempDir(), SettingsDir: t.TempDir()}
 	for _, preference := range []string{preferences.ThemeLight, preferences.ThemeAuto} {
 		if err := backend.SaveThemePreference(t.Context(), preference); err != nil {
 			t.Fatal(err)
 		}
-		m := New(t.Context(), backend, preferences.WebsiteList{Home: backend.Home}, "en")
+		m := New(t.Context(), backend, preferences.WebsiteList{Home: backend.Home, SettingsDir: backend.SettingsDir}, "en")
 		m, _ = update(m, tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 		m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 30})
 		sidebar := func() color.Color {

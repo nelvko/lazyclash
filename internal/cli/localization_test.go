@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/nelvko/lazyclash/internal/app"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -53,7 +55,7 @@ func TestCLIHelpUsesSelectedLanguageBeforeBackendInitialization(t *testing.T) {
 func TestCLIHelpRestoresSavedLanguageAndSupportsExplicitOverride(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "preferences.json"), []byte(`{"Language":"zh-Hans"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"Language":"zh-Hans"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	out, _, err := localizedInstanceCLI(t, home, "help", "install")
@@ -142,5 +144,59 @@ func TestCLIVersionCompletionAndManEntryRemainAvailable(t *testing.T) {
 	}
 	if commandLocale(root).Language() != i18n.English {
 		t.Fatal("system locale lost")
+	}
+}
+
+func TestUserSettingsSharedByBackendAndCLIHelp(t *testing.T) {
+	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
+		t.Skip("production system instances do not use account XDG paths")
+	}
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	config := filepath.Join(home, "config")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("LC_ALL", "C")
+	a, err := app.New("", "lazyclash-settings-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := preferredLanguage("", "lazyclash-settings-test"); got != "" {
+		t.Fatal(got)
+	}
+	for _, p := range []string{data, config} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("read-only path created: %s", p)
+		}
+	}
+	// A stray old data file is left untouched and does not select a language.
+	if err := os.MkdirAll(a.Home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(a.Home, "preferences.json")
+	original := []byte(`{"Language":"zh-Hans"}`)
+	if err := os.WriteFile(old, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := preferredLanguage("", "lazyclash-settings-test"); got != "" {
+		t.Fatalf("legacy setting consumed: %s", got)
+	}
+	if err := a.SaveLanguagePreference(t.Context(), "zh-Hans"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := localizedCLI(t, "--help")
+	if err != nil || !strings.Contains(out, "通过终端界面管理 Mihomo") {
+		t.Fatal("CLI missed saved language", err)
+	}
+	info, err := os.Stat(filepath.Join(config, "lazyclash", "settings.json"))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal(info, err)
+	}
+	if body, err := os.ReadFile(old); err != nil || !bytes.Equal(original, body) {
+		t.Fatal("legacy file touched", err)
+	}
+	if _, err := os.Stat(filepath.Join(a.Home, "settings.json")); !os.IsNotExist(err) {
+		t.Fatal("settings written under data directory", err)
 	}
 }

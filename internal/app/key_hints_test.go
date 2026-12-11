@@ -11,7 +11,7 @@ import (
 
 func TestKeyHintsPreferenceDefaultsAndPreservesOtherSettings(t *testing.T) {
 	a, _ := testApp(t)
-	path := filepath.Join(a.Home, "preferences.json")
+	path := filepath.Join(a.SettingsDir, "settings.json")
 	write(t, path, []byte(`{"Network":{"method":"environment"},"Language":"zh-Hans","HasRun":true,"GuideDismissed":true}`))
 	p, err := a.ReadPreferences(t.Context())
 	if err != nil || p.HideKeyHints {

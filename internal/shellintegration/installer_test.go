@@ -667,3 +667,46 @@ func TestIntegrationQuoteRoundTripSyntax(t *testing.T) {
 		t.Fatalf("Fish quoting: %q", got)
 	}
 }
+
+func TestFishInstallUsesResolvedXDGRoots(t *testing.T) {
+	for _, custom := range []bool{false, true} {
+		t.Run(map[bool]string{false: "relative", true: "absolute"}[custom], func(t *testing.T) {
+			home, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("HOME", home)
+			t.Setenv("SUDO_UID", "")
+			config, cache := filepath.Join(home, ".config"), filepath.Join(home, ".cache")
+			if custom {
+				config, cache = filepath.Join(home, "user-config"), filepath.Join(home, "user-cache")
+				t.Setenv("XDG_CONFIG_HOME", config)
+				t.Setenv("XDG_CACHE_HOME", cache)
+			} else {
+				t.Setenv("XDG_CONFIG_HOME", "../relative-config")
+				t.Setenv("XDG_CACHE_HOME", "relative-cache")
+			}
+			m, err := New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.ConfigDir != filepath.Join(config, "lazyclash", "shell") || m.StateDir != filepath.Join(cache, "lazyclash", "shell") {
+				t.Fatalf("unexpected resolved roots: %q, %q", m.ConfigDir, m.StateDir)
+			}
+			// Installation must use the constructor's resolved scope, not reload
+			// an XDG value from an inherited/since-changed environment.
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "unrelated"))
+			if err := m.Install("fish"); err != nil {
+				t.Fatal(err)
+			}
+			script := m.IntegrationPath("fish")
+			startup := filepath.Join(config, "fish", "conf.d", "lazyclash.fish")
+			if !strings.Contains(startupValue(t, startup), script) {
+				t.Fatal("Fish startup does not source the installed script")
+			}
+			if _, err := os.Stat(filepath.Join(home, "unrelated")); !os.IsNotExist(err) {
+				t.Fatalf("touched another config root: %v", err)
+			}
+		})
+	}
+}

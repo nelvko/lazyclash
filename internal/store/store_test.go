@@ -55,6 +55,62 @@ func TestLockCancellationAndReuse(t *testing.T) {
 	}
 }
 
+func TestLockFileUsesSeparateNamespace(t *testing.T) {
+	root := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	dataUnlock, err := Lock(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dataUnlock()
+	settingsUnlock, err := LockFile(ctx, root, "settings.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settingsUnlock()
+	info, err := os.Stat(filepath.Join(root, "settings.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("lock mode = %o, want 0600", info.Mode().Perm())
+	}
+	wait, stop := context.WithTimeout(ctx, 60*time.Millisecond)
+	defer stop()
+	release, err := LockFile(wait, root, "settings.lock")
+	if err == nil {
+		release()
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second settings lock: %v", err)
+	}
+}
+
+func TestLockFileRejectsPathsAndSymlinks(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "absent")
+	for _, name := range []string{"", ".", "..", "/", "sub/name", "../outside", "/tmp/settings.lock"} {
+		unlock, err := LockFile(t.Context(), root, name)
+		if err == nil {
+			unlock()
+		}
+		if !errors.Is(err, os.ErrInvalid) {
+			t.Errorf("LockFile(%q): %v, want invalid argument", name, err)
+		}
+	}
+	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("invalid lock names created storage: %v", err)
+	}
+	if err := os.Symlink("missing", filepath.Join(parent, "settings.lock")); err != nil {
+		t.Fatal(err)
+	}
+	if unlock, err := LockFile(t.Context(), parent, "settings.lock"); err == nil {
+		unlock()
+		t.Fatal("opened a symlink as a lock")
+	}
+}
+
 func TestReadLockDoesNotCreateStorageAndCoordinatesWithWriters(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "absent")
 	readUnlock, err := ReadLock(t.Context(), root)

@@ -305,7 +305,7 @@ func TestLocalDocumentAllowsUserSubscriptionsInsideHome(t *testing.T) {
 	if err := a.SaveProfileDocument(t.Context(), doc, changed); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{".lock", "preferences.json", "runtime-state.json", "stop-intent.json", profileEditJournalName} {
+	for _, name := range []string{".lock", "settings.json", "runtime-state.json", "stop-intent.json", profileEditJournalName} {
 		reserved := filepath.Join(a.Home, name)
 		if name != ".lock" {
 			write(t, reserved, []byte("{}"))
@@ -487,5 +487,32 @@ func TestProfileEditRejectsUnreadableUndoRecordBeforePublishing(t *testing.T) {
 	}
 	if lib, _, err := a.library().Load(); err != nil || lib.Profiles["work"] != previous {
 		t.Fatal("rejected edit changed library", err)
+	}
+}
+
+func TestLocalProfileSourceCannotOverwriteSeparateSettings(t *testing.T) {
+	a, _ := testApp(t)
+	a.SettingsDir = filepath.Join(a.Home, "xdg-config", "lazyclash")
+	if err := os.MkdirAll(a.SettingsDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveThemePreference(t.Context(), "light"); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "source-directory")
+	if err := os.Symlink(a.SettingsDir, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{a.SettingsDir, alias} {
+		for _, name := range []string{"settings.json", "settings.lock"} {
+			if err := a.editableOriginal(filepath.Join(dir, name)); err == nil {
+				t.Errorf("editable managed file %s/%s", dir, name)
+			}
+		}
+	}
+	source := filepath.Join(t.TempDir(), "settings.json")
+	write(t, source, []byte("rules: [MATCH,DIRECT]"))
+	if err := a.editableOriginal(source); err != nil {
+		t.Fatal("independent source with same name blocked", err)
 	}
 }
