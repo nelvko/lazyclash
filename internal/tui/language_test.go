@@ -120,7 +120,7 @@ func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 	t.Setenv("LC_ALL", "zh_CN.UTF-8")
 	b := &fakeBackend{}
 	m := newTestModel(t.Context(), b)
-	d := m.dashboardOptions().settingsView().Dropdown("settings.language")
+	d := m.dashboardOptions().settingsView().Select("settings.language")
 	if m.locale.Language() != i18n.Chinese || d.Value != i18n.Auto || d.Label() != "自动" {
 		t.Fatalf("unexpected default: locale=%s dropdown=%+v", m.locale.Language(), d)
 	}
@@ -137,7 +137,7 @@ func TestAutomaticLanguageIsDefaultAndResolvesAgainAfterRestart(t *testing.T) {
 	}
 	t.Setenv("LC_ALL", "C")
 	m = newTestModel(t.Context(), b)
-	d = m.dashboardOptions().settingsView().Dropdown("settings.language")
+	d = m.dashboardOptions().settingsView().Select("settings.language")
 	if m.locale.Language() != i18n.English || d.Value != i18n.Auto || d.Label() != "Auto" {
 		t.Fatalf("unexpected preference after restart: locale=%s dropdown=%+v", m.locale.Language(), d)
 	}

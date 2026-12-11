@@ -80,7 +80,7 @@ func TestNotificationEscapeDismissesTheFocusedCard(t *testing.T) {
 }
 
 func TestSmallNotificationPanelOnlyActivatesItsVisibleControl(t *testing.T) {
-	items := []notificationItem{{ID: 7, Kind: "working", Message: "Waiting"}}
+	items := []Notification{{ID: 7, Kind: "working", Message: "Waiting"}}
 	for _, size := range [][2]int{{19, 12}, {60, 6}, {2, 1}} {
 		for _, detailID := range []uint64{7} {
 			var p notificationPanel
@@ -179,7 +179,7 @@ func TestProxyHoverPausesTheCardDisplacedByDelayedProgress(t *testing.T) {
 	m := proxyHoverModel(t, 48)
 	m.width, m.height = 80, 9
 	m.notification.source = m.notificationSource()
-	m.notification.items = []notificationItem{
+	m.notification.items = []Notification{
 		{ID: 41, Kind: "done", Message: "Saved", remaining: 3 * time.Second},
 		{ID: 42, Kind: "working", Message: strings.Repeat("Loading updates. ", 24), showAfter: time.Now().Add(time.Hour)},
 	}

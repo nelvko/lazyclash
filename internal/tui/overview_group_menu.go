@@ -17,7 +17,7 @@ func (m *Model) applyOverviewGroupChoice(result components.MenuResult) {
 		m.revealOverviewGroupSelection()
 		return
 	}
-	d := m.overviewFrame().RuleGroupDropdown()
+	d := m.overviewFrame().RuleGroupSelect()
 	for _, item := range d.Items {
 		if item.ID == result.Action {
 			m.overview.Group = item.ID
@@ -36,7 +36,7 @@ func (m *Model) revealOverviewGroupSelection() {
 }
 
 func (m *Model) reconcileOverviewGroupMenu() {
-	d := m.overviewFrame().RuleGroupDropdown()
+	d := m.overviewFrame().RuleGroupSelect()
 	if len(d.Items) < 2 || !m.pageSelectionMenuAvailable("overview") {
 		m.menu.Dismiss()
 		m.hover = ""

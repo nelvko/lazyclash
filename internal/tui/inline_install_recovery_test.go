@@ -123,7 +123,7 @@ func TestInlineFailedLookupRechecksOnlyAfterSavingChangedRoute(t *testing.T) {
 	openRoute := func() {
 		t.Helper()
 		m, _ = click(m, findTarget(t, m, "setup.method"))
-		if !m.menu.DropdownOpen("setup.method") {
+		if !m.menu.SelectOpen("setup.method") {
 			t.Fatal("Change download method did not focus its selector")
 		}
 		m, _ = update(m, special(tea.KeyEnd))

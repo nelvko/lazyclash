@@ -19,12 +19,12 @@ func TestSubscriptionToolbarLeavesRoomForUpdateNotifications(t *testing.T) {
 			m := profileNavigationModel(size[0], size[1])
 			m.locale = i18n.New(i18n.Chinese)
 			m.profilesUI.URL.SetValue("https://example.test/feed")
-			for _, item := range []notificationItem{
+			for _, item := range []Notification{
 				{ID: 1, Page: "profiles", Kind: "working", Message: "正在更新配置…"},
 				{ID: 1, Page: "profiles", Kind: "error", Context: "全部更新", standaloneFailure: true, Message: "2 项失败", Details: "MarukoMihomo (1)：订阅下载失败\nMarukoMihomo：订阅下载失败"},
 			} {
 				m.busy = item.Kind == "working"
-				m.notification.items = []notificationItem{item}
+				m.notification.items = []Notification{item}
 				m.layout()
 				if len(m.notification.overlays) != 1 {
 					t.Fatalf("expected one %s notification", item.Kind)
@@ -64,7 +64,7 @@ func TestSubscriptionToolbarLeavesRoomForUpdateNotifications(t *testing.T) {
 func TestShortSubscriptionNoticeStaysAboveToolbarWithTopMargin(t *testing.T) {
 	m := profileNavigationModel(80, 24)
 	m.locale = i18n.New(i18n.Chinese)
-	m.notification.items = []notificationItem{{ID: 1, Kind: "done", Message: "已更新"}}
+	m.notification.items = []Notification{{ID: 1, Kind: "done", Message: "已更新"}}
 	m.layout()
 	cards := m.notification.overlays
 	if len(cards) != 1 || cards[0].Bounds.Y != 1 || len(cards[0].IDs) != 1 {
@@ -74,7 +74,7 @@ func TestShortSubscriptionNoticeStaysAboveToolbarWithTopMargin(t *testing.T) {
 
 func TestSubscriptionNoticePrefersCompleteTextWhenOnlyTwoRowsFit(t *testing.T) {
 	o := dashboardOptions{Page: "profiles", Width: 90, Height: 9, Locale: i18n.New(i18n.English),
-		Notifications: []notificationItem{{ID: 1, Kind: "error", Message: "Refresh failed", Details: "Connection timed out"}}}
+		Notifications: []Notification{{ID: 1, Kind: "error", Message: "Refresh failed", Details: "Connection timed out"}}}
 	g := dashboardGeometry(o)
 	// Two rows above the toolbar, one below it and none beside it.
 	o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.width, H: dashboardContentBottom(o) - g.y - 1}}

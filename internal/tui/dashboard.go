@@ -48,13 +48,13 @@ type dashboardOptions struct {
 	SelectedGroup                   string
 	Snapshot                        app.Snapshot
 	Focus                           string
-	OpenDropdown                    string
+	OpenSelect                      string
 	Hover                           string
 	Scroll                          int
 	Dim                             bool
 	Message, Failure                string
 	heldNotice                      *notificationOverlay
-	Notifications                   []notificationItem
+	Notifications                   []Notification
 	Spinner                         string
 	Help                            string
 	EditingInput                    bool

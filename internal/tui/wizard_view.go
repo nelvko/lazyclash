@@ -119,13 +119,13 @@ func (d *wizardDocument) field(id, label string, input *textinput.Model, focus s
 		input.Blur()
 	}
 	width := min(d.width, components.MaxInputWidth)
-	*input = components.PrepareInput(*input, components.InputFieldTextWidth(width, 0, true), modalBackground, input.Err != nil)
+	*input = components.PrepareInput(*input, components.InputTextWidth(width, 0, true), modalBackground, input.Err != nil)
 	blocked := d.disabled != nil && d.disabled(id)
 	clearGlyph := ""
 	if id == "prefix" || id == "proxy-url" {
 		clearGlyph = "×"
 	}
-	field := components.InputField(*input, components.InputFieldOptions{ID: id, ClearID: id + ".clear", ClearGlyph: clearGlyph, ClearHovered: d.hover == id+".clear", ClearFocused: focus == id+".clear", Width: width, Surface: modalBackground,
+	field := components.Input(*input, components.InputOptions{ID: id, ClearID: id + ".clear", ClearGlyph: clearGlyph, ClearHovered: d.hover == id+".clear", ClearFocused: focus == id+".clear", Width: width, Surface: modalBackground,
 		Focused: id == focus, Hovered: id == d.hover, Invalid: input.Err != nil, Disabled: blocked})
 	for _, hit := range field.Targets {
 		hit.Y += len(d.lines)
@@ -480,7 +480,7 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 	}
 	if boxW < 24 || boxH < 10 {
 		w.controls = nil
-		if m.menu.DropdownOpen(replacementSourceID) {
+		if m.menu.SelectOpen(replacementSourceID) {
 			m.menu.Dismiss()
 		}
 		title := wizardStepLabel(m.locale, w.step)
@@ -587,8 +587,8 @@ func (m *Model) renderWizard(base string) (string, []layout.Region) {
 		surface.Put(boxW-components.DialogInset, bodyY+bodyH-1, theme.Render("↕", theme.Info, modalBackground, false))
 	}
 	screen := surface.Render(base)
-	if m.menu.DropdownOpen(replacementSourceID) {
-		m.anchorSelectionMenu(hits)
+	if m.menu.SelectOpen(replacementSourceID) {
+		m.reanchorMenu(hits)
 		screen = m.renderMenu(screen, surface.Bounds.Y+footerY-1)
 	}
 	return screen, hits

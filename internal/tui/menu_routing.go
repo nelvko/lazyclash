@@ -77,7 +77,7 @@ func (m *Model) reconcileMenu() {
 		}
 	case m.form == "profile-delete":
 		if m.menu.IsOpen() {
-			m.profileReplacementDropdown().Sync(&m.menu)
+			m.profileReplacementSelect().Sync(&m.menu)
 		}
 	case m.menu.IsOpen() && m.ownsIncrementalMenu():
 		value, _ := m.profileDialogs.customization.incrementalChoice(m.menu.Anchor().ID)
@@ -86,24 +86,24 @@ func (m *Model) reconcileMenu() {
 		}
 	case m.ownsLogMenu():
 		m.reconcileLogsLevelMenu()
-	case m.menu.DropdownOpen(replacementSourceID):
+	case m.menu.SelectOpen(replacementSourceID):
 		if !m.replacementSourceMenuAvailable() {
 			m.menu.Dismiss()
 		}
-	case m.menu.DropdownOpen("setup.version") || m.menu.DropdownOpen("setup.method"):
+	case m.menu.SelectOpen("setup.version") || m.menu.SelectOpen("setup.method"):
 		if !m.wizard.inline || m.wizard.step != stepVersion || !m.pageSelectionMenuAvailable("overview") {
 			m.menu.Dismiss()
 		} else {
-			m.installDropdown(m.menu.Anchor().ID).Sync(&m.menu)
+			m.installSelect(m.menu.Anchor().ID).Sync(&m.menu)
 		}
-	case m.menu.DropdownOpen(overview.RouteGroupID):
+	case m.menu.SelectOpen(overview.RouteGroupID):
 		m.reconcileOverviewGroupMenu()
 	case m.page == "settings":
 		if m.menu.IsOpen() {
 			if !m.pageSelectionMenuAvailable("settings") {
 				m.menu.Dismiss()
 			} else {
-				m.navigationOptions().settingsView().Dropdown(m.menu.Anchor().ID).Sync(&m.menu)
+				m.navigationOptions().settingsView().Select(m.menu.Anchor().ID).Sync(&m.menu)
 			}
 		}
 	default:
@@ -121,7 +121,7 @@ func (m *Model) dismissMenu() {
 		m.hover = ""
 		return
 	}
-	if m.form == "profile-delete" || m.page == "settings" || m.menu.DropdownOpen(overview.RouteGroupID) || m.menu.DropdownOpen(replacementSourceID) {
+	if m.form == "profile-delete" || m.page == "settings" || m.menu.SelectOpen(overview.RouteGroupID) || m.menu.SelectOpen(replacementSourceID) {
 		m.menu.Dismiss()
 		return
 	}
@@ -139,7 +139,7 @@ func (m *Model) pageSelectionMenuAvailable(page string) bool {
 		!m.wizard.networkOpen && m.form == "" && !m.notification.panel.open
 }
 
-func (m *Model) openPageSelectionMenu(page, trigger string, control components.Dropdown) bool {
+func (m *Model) openPageSelectionMenu(page, trigger string, control components.Select) bool {
 	if m.menu.IsOpen() || !m.pageSelectionMenuAvailable(page) {
 		return false
 	}
@@ -155,8 +155,8 @@ func (m *Model) openPageSelectionMenu(page, trigger string, control components.D
 	return false
 }
 
-func (m *Model) anchorSelectionMenu(targets []layout.Region) {
-	if !m.menu.HasDropdown() {
+func (m *Model) reanchorMenu(targets []layout.Region) {
+	if !m.menu.IsAnchored() {
 		return
 	}
 	for _, target := range targets {

@@ -22,7 +22,7 @@ func (m *Model) accessInputBlock(id string, width int, compact bool) layout.Bloc
 	} else {
 		input.Blur()
 	}
-	options := components.InputFieldOptions{
+	options := components.InputOptions{
 		ID: id, ClearID: id + ".clear", Width: width, Compact: compact, Surface: modalBackground,
 		Focused: p.focus == id, Invalid: input.Err != nil, ClearFocused: p.focus == id+".clear",
 	}
@@ -42,8 +42,8 @@ func (m *Model) accessInputBlock(id string, width int, compact bool) layout.Bloc
 			Targets: []layout.Region{layout.Region{ID: bindMenuID, W: trailingWidth, H: 1}.WithTooltip("access.bindChoose")},
 		}
 	}
-	*input = components.PrepareInput(*input, components.InputFieldTextWidth(width, trailingWidth, true), modalBackground, input.Err != nil)
-	return components.InputField(*input, options)
+	*input = components.PrepareInput(*input, components.InputTextWidth(width, trailingWidth, true), modalBackground, input.Err != nil)
+	return components.Input(*input, options)
 }
 
 func (m *Model) accessFieldBlock(id, label string, width int) layout.Block {
@@ -354,7 +354,7 @@ func (m *Model) accessControlCopyField(d *wizardDocument, fieldID, copyID string
 	}
 	inputWidth := d.width - gap - ansi.StringWidth(action.Lines[0])
 	// Keep the actions below the key if they would clip its current value.
-	if inputWidth >= 24 && components.InputFieldTextWidth(inputWidth, 0, true) >= keyWidth {
+	if inputWidth >= 24 && components.InputTextWidth(inputWidth, 0, true) >= keyWidth {
 		var centered layout.Block
 		centered.Blank()
 		centered.Append(action)

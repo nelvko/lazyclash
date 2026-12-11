@@ -18,15 +18,15 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func TestInputFieldKeepsTextClearAndControlsIndependent(t *testing.T) {
+func TestInputKeepsTextClearAndControlsIndependent(t *testing.T) {
 	for _, width := range []int{60, 40, 24, 12, 5, 1} {
 		for _, value := range []string{"", "中文 github"} {
 			t.Run(fmt.Sprint(width, "/", value), func(t *testing.T) {
 				input := textinput.New()
 				input.SetValue(value)
 				controls := layout.Block{Lines: []string{"Aa ab .*"}, Targets: []layout.Region{{ID: "case", W: 2, H: 1}}}
-				field := components.InputField(input, components.InputFieldOptions{ID: "input", ClearID: "clear", Width: width, Surface: theme.Raised, Trailing: controls})
-				if len(field.Lines) != components.InputFieldRows(width, 8, true) {
+				field := components.Input(input, components.InputOptions{ID: "input", ClearID: "clear", Width: width, Surface: theme.Raised, Trailing: controls})
+				if len(field.Lines) != components.InputRows(width, 8, true) {
 					t.Fatalf("unexpected frame height: %v", field.Lines)
 				}
 				for _, line := range field.Lines {
@@ -45,7 +45,7 @@ func TestInputFieldKeepsTextClearAndControlsIndependent(t *testing.T) {
 						option = target
 					}
 				}
-				if frame.W != width || frame.H != 3 || frame.InputWidth != components.InputFieldTextWidth(width, 8, true) && width >= 5 {
+				if frame.W != width || frame.H != 3 || frame.InputWidth != components.InputTextWidth(width, 8, true) && width >= 5 {
 					t.Fatalf("incorrect editor geometry: %+v", frame)
 				}
 				if want := value != "" && width >= 12; (clear.ID != "") != want {
@@ -64,20 +64,20 @@ func TestInputFieldKeepsTextClearAndControlsIndependent(t *testing.T) {
 
 // Clear follows the editor before inline search options. Ordinary fields and
 // searches with wrapped options retain a one-cell inset from the right border.
-func TestInputFieldKeepsClearBeforeOptionsAndGenericRightInset(t *testing.T) {
+func TestInputKeepsClearBeforeOptionsAndGenericRightInset(t *testing.T) {
 	for _, width := range []int{12, 24, 40, 60} {
 		for _, withControls := range []bool{false, true} {
 			t.Run(fmt.Sprint(width, "/controls=", withControls), func(t *testing.T) {
 				input := textinput.New()
 				input.SetValue("needle")
-				options := components.InputFieldOptions{ID: "input", ClearID: "clear", Width: width, Surface: theme.Background}
+				options := components.InputOptions{ID: "input", ClearID: "clear", Width: width, Surface: theme.Background}
 				if withControls {
 					options.Trailing = layout.Block{Lines: []string{" Aa ab .*"}, Targets: []layout.Region{{ID: "option", W: 3, H: 1}}}
 				}
 				var baseline []layout.Region
 				for _, state := range []string{"idle", "input-focus", "clear-focus", "hover"} {
 					options.Focused, options.ClearFocused, options.ClearHovered = state == "input-focus", state == "clear-focus", state == "hover"
-					field := components.InputField(input, options)
+					field := components.Input(input, options)
 					if baseline == nil {
 						baseline = field.Targets
 					} else if !reflect.DeepEqual(field.Targets, baseline) {
@@ -112,13 +112,13 @@ func TestInputFieldKeepsClearBeforeOptionsAndGenericRightInset(t *testing.T) {
 	}
 }
 
-func TestInputFieldEmptyQueryKeepsOptionsStillAndHidesSeparator(t *testing.T) {
+func TestInputEmptyQueryKeepsOptionsStillAndHidesSeparator(t *testing.T) {
 	input := textinput.New()
-	options := components.InputFieldOptions{ID: "input", ClearID: "clear", Width: 40,
+	options := components.InputOptions{ID: "input", ClearID: "clear", Width: 40,
 		Trailing: layout.Block{Lines: []string{" Aa ab .*"}, Targets: []layout.Region{{ID: "option", W: 3, H: 1}}}}
-	empty := components.InputField(input, options)
+	empty := components.Input(input, options)
 	input.SetValue("needle")
-	populated := components.InputField(input, options)
+	populated := components.Input(input, options)
 	var emptyOption, populatedOption, emptyFrame, populatedFrame layout.Region
 	for _, hit := range empty.Targets {
 		switch hit.ID {
@@ -150,12 +150,12 @@ func TestInputFieldEmptyQueryKeepsOptionsStillAndHidesSeparator(t *testing.T) {
 	}
 }
 
-func TestInputFieldSharesSurfaceAndPreservesMaskedEditor(t *testing.T) {
+func TestInputSharesSurfaceAndPreservesMaskedEditor(t *testing.T) {
 	input := textinput.New()
 	input.EchoMode, input.EchoCharacter = textinput.EchoPassword, '•'
 	input.SetValue("private-value")
 	input.Focus()
-	field := components.InputField(input, components.InputFieldOptions{ID: "input", ClearID: "clear", Width: 40, Surface: theme.Raised})
+	field := components.Input(input, components.InputOptions{ID: "input", ClearID: "clear", Width: 40, Surface: theme.Raised})
 	view := strings.Join(field.Lines, "\n")
 	if strings.Contains(ansi.Strip(view), "private-value") || !strings.Contains(ansi.Strip(view), "••••") {
 		t.Fatal("shared renderer changed Bubbles password echo")
@@ -178,7 +178,7 @@ func TestInputFieldSharesSurfaceAndPreservesMaskedEditor(t *testing.T) {
 	}
 }
 
-func TestInputFieldClippingRemovesHardwareCursorGeometry(t *testing.T) {
+func TestInputClippingRemovesHardwareCursorGeometry(t *testing.T) {
 	field := layout.Region{ID: "input", X: 4, Y: 3, W: 30, H: 3, InputWidth: 22}
 	for _, clip := range [][4]int{{5, 0, 40, 20}, {0, 4, 40, 20}, {0, 0, 30, 20}, {0, 0, 40, 5}} {
 		got, ok := layout.Clip(field, clip[0], clip[1], clip[2], clip[3])
@@ -192,16 +192,16 @@ func TestInputFieldClippingRemovesHardwareCursorGeometry(t *testing.T) {
 	}
 }
 
-func TestInputFieldCompactKeepsEditorAndClearOnOneRow(t *testing.T) {
+func TestInputCompactKeepsEditorAndClearOnOneRow(t *testing.T) {
 	for _, width := range []int{60, 40, 24, 12, 5, 1} {
 		for _, value := range []string{"", "中文 github"} {
 			t.Run(fmt.Sprint(width, "/", value), func(t *testing.T) {
 				input := textinput.New()
 				input.SetValue(value)
-				options := components.InputFieldOptions{ID: "input", ClearID: "clear", Width: width}
-				framed := components.InputField(input, options)
+				options := components.InputOptions{ID: "input", ClearID: "clear", Width: width}
+				framed := components.Input(input, options)
 				options.Compact = true
-				compact := components.InputField(input, options)
+				compact := components.Input(input, options)
 				if len(compact.Lines) != 1 || compact.Lines[0] != framed.Lines[1] {
 					t.Fatalf("compact field changed its text row: compact=%+v framed=%+v", compact.Lines, framed.Lines)
 				}
@@ -225,7 +225,7 @@ func TestInputFieldCompactKeepsEditorAndClearOnOneRow(t *testing.T) {
 	}
 }
 
-func TestInputFieldCursorAcrossAllEditorsAndResize(t *testing.T) {
+func TestInputCursorAcrossAllEditorsAndResize(t *testing.T) {
 	for _, scenario := range []string{"profile-url", "generic-form", "masked-form", "create-name", "create-description", "create-source", "create-user-agent", "ports-mixed", "ports-controller", "wizard-local", "wizard-version", "wizard-prefix", "inline-local", "inline-version"} {
 		t.Run(scenario, func(t *testing.T) {
 			m, id, _ := inputFieldsScenario(t, scenario, "zh-Hans")

@@ -19,7 +19,7 @@ func selectMenuItems() []MenuItem {
 func TestSelectMenuKeepsCurrentCheckIndependentFromPendingChoice(t *testing.T) {
 	items := selectMenuItems()
 	var menu Menu
-	(Dropdown{Items: items, Value: "info"}).Show(&menu, layout.Region{X: 10, Y: 4, W: 8, H: 1})
+	(Select{Items: items, Value: "info"}).Show(&menu, layout.Region{X: 10, Y: 4, W: 8, H: 1})
 	if menu.selected != 1 || !menu.items[1].Checked || items[1].Checked {
 		t.Fatal("selection did not focus and check a copied current item")
 	}
@@ -39,8 +39,8 @@ func TestSelectMenuKeepsCurrentCheckIndependentFromPendingChoice(t *testing.T) {
 	}
 }
 
-func TestDropdownTriggerAndPopupShareGeometry(t *testing.T) {
-	d := Dropdown{Items: []MenuItem{{ID: "auto", Label: "Auto"}, {ID: "en", Label: "English"}, {ID: "zh", Label: "简体中文"}}}
+func TestSelectTriggerAndPopupShareGeometry(t *testing.T) {
+	d := Select{Items: []MenuItem{{ID: "auto", Label: "Auto"}, {ID: "en", Label: "English"}, {ID: "zh", Label: "简体中文"}}}
 	for _, language := range d.Items {
 		d.Value = language.ID
 		for _, expanded := range []bool{false, true} {
@@ -57,9 +57,9 @@ func TestDropdownTriggerAndPopupShareGeometry(t *testing.T) {
 		}
 	}
 	for _, right := range []bool{false, true} {
-		hit := layout.Region{X: 24, W: 8, DropdownRight: right}
+		hit := layout.Region{X: 24, W: 8, SelectRight: right}
 		x, w, _ := d.popupGeometry(hit, 80)
-		if right && x+w != hit.X+hit.W || !right && x != hit.X+DropdownGutter {
+		if right && x+w != hit.X+hit.W || !right && x != hit.X+SelectGutter {
 			t.Fatalf("popup missed clipped trigger: right=%v x=%d w=%d", right, x, w)
 		}
 	}
@@ -69,7 +69,7 @@ func TestSelectMenuCancellationAndPointerMovementDoNotCommit(t *testing.T) {
 	for _, close := range []string{"esc", "tab", "outside"} {
 		t.Run(close, func(t *testing.T) {
 			var menu Menu
-			(Dropdown{Items: selectMenuItems(), Value: "info"}).Show(&menu, layout.Region{X: 10, Y: 4, W: 8, H: 1})
+			(Select{Items: selectMenuItems(), Value: "info"}).Show(&menu, layout.Region{X: 10, Y: 4, W: 8, H: 1})
 			menu.View("", 80, 24, 23, false)
 			pointer := menuRowClick(menu, 3, tea.MouseLeft)
 			for _, event := range []tea.MouseMsg{tea.MouseMotionMsg(pointer), tea.MouseReleaseMsg(pointer), tea.MouseWheelMsg{X: pointer.X, Y: pointer.Y, Button: tea.MouseWheelUp}} {
@@ -96,7 +96,7 @@ func TestSelectMenuAnchorsBelowOrAboveWithoutMovingPage(t *testing.T) {
 	base := strings.Repeat(strings.Repeat(" ", width)+"\n", height-1) + footer
 	for _, anchor := range []layout.Region{{X: 10, Y: 4, W: 8, H: 1}, {X: 72, Y: 20, W: 8, H: 1}} {
 		var menu Menu
-		(Dropdown{Items: selectMenuItems(), Value: "error"}).Show(&menu, anchor)
+		(Select{Items: selectMenuItems(), Value: "error"}).Show(&menu, anchor)
 		view := menu.View(base, width, height, height-1, false)
 		assertMenuCanvas(t, view, width, height)
 		if anchor.Y < 10 && menu.bounds.Y != anchor.Y+anchor.H {
@@ -120,7 +120,7 @@ func TestSelectMenuAnchorsBelowOrAboveWithoutMovingPage(t *testing.T) {
 
 func TestSelectMenuResizeKeepsCurrentAndCursorVisible(t *testing.T) {
 	var menu Menu
-	(Dropdown{Items: selectMenuItems(), Value: "info"}).Show(&menu, layout.Region{X: 70, Y: 20, W: 8, H: 1})
+	(Select{Items: selectMenuItems(), Value: "info"}).Show(&menu, layout.Region{X: 70, Y: 20, W: 8, H: 1})
 	menu.Key(menuSpecial(tea.KeyEnd))
 	for _, size := range [][2]int{{80, 24}, {40, 16}, {24, 7}, {8, 4}, {3, 2}, {1, 1}, {80, 24}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
@@ -154,11 +154,11 @@ func TestSelectMenuUnavailableCurrentFallsBackToAvailableCursor(t *testing.T) {
 	items := selectMenuItems()
 	items[1].DisabledReason = "Unavailable"
 	var menu Menu
-	(Dropdown{Items: items, Value: "info"}).Show(&menu, layout.Region{H: 1})
+	(Select{Items: items, Value: "info"}).Show(&menu, layout.Region{H: 1})
 	if menu.selected != 0 || !menu.items[1].Checked {
 		t.Fatal("disabled current value became actionable or lost its check")
 	}
-	(Dropdown{Items: nil, Value: "info"}).Show(&menu, layout.Region{H: 1})
+	(Select{Items: nil, Value: "info"}).Show(&menu, layout.Region{H: 1})
 	if menu.open {
 		t.Fatal("empty selection menu opened")
 	}

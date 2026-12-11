@@ -35,7 +35,7 @@ var coreSettingsTabs = [...]string{"settings.tab.access", "settings.tab.network"
 func settingsTabs(o Options, width, inset int) layout.Block {
 	const minGap, maxGap = 2, 4
 	inner := width - 2*inset
-	tabs := components.TextTabs{
+	tabs := components.Tabs{
 		Variant: components.LineTabs, Inset: inset,
 		Selected: coreSettingsTabs[o.Tab], Focused: o.Focus, Plain: o.Monochrome, Dim: o.Dim,
 	}
@@ -43,7 +43,7 @@ func settingsTabs(o Options, width, inset int) layout.Block {
 	for _, id := range coreSettingsTabs {
 		label := o.Locale.T(id)
 		total += ansi.StringWidth(label)
-		tabs.Items = append(tabs.Items, components.TextTab{ID: id, Label: label})
+		tabs.Items = append(tabs.Items, components.Tab{ID: id, Label: label})
 	}
 	gaps := len(tabs.Items) - 1
 	gap := minGap

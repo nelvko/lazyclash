@@ -51,9 +51,9 @@ func (m *Model) proxyActivate(id string) tea.Cmd {
 func (m *Model) reportProxyDelayError(err error) {
 	n := &m.notification
 	key := "proxy.test.error"
-	index := slices.IndexFunc(n.items, func(item notificationItem) bool { return item.Key == key })
+	index := slices.IndexFunc(n.items, func(item Notification) bool { return item.Key == key })
 	n.nextOperation++
-	n.publish(notificationItem{
+	n.publish(Notification{
 		Operation: n.nextOperation, Key: key, Page: "proxies", Kind: "error",
 		Message: m.localizeError(err), remaining: 4 * time.Second,
 	}, index)
@@ -62,7 +62,7 @@ func (m *Model) reportProxyDelayError(err error) {
 func (m *Model) notifyProxyTestIssues(group proxies.LatencyReport) {
 	key := notificationKey("proxy.group-test", m.snapshot.Applied+"\x00"+group.Group)
 	n := &m.notification
-	index := slices.IndexFunc(n.items, func(item notificationItem) bool { return item.Key == key })
+	index := slices.IndexFunc(n.items, func(item Notification) bool { return item.Key == key })
 	if group.Total == 0 || group.Timeouts+group.Failures != group.Total {
 		if index >= 0 {
 			m.dismissNotificationID(n.items[index].ID)
@@ -77,7 +77,7 @@ func (m *Model) notifyProxyTestIssues(group proxies.LatencyReport) {
 		issues = append(issues, m.tr("proxies.test.failures", group.Failures))
 	}
 	n.nextOperation++
-	n.publish(notificationItem{
+	n.publish(Notification{
 		Operation: n.nextOperation, Key: key, Page: "proxies", Kind: "info", groupTestIssues: true,
 		Message:   m.tr("proxies.test.no_latency", layout.Clean(group.Group)) + "\n" + strings.Join(issues, " · "),
 		remaining: 4 * time.Second,

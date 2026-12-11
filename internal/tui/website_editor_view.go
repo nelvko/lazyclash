@@ -28,8 +28,8 @@ func (m *Model) renderWebsiteEditor(base string) (string, []layout.Region) {
 		input *textinput.Model
 	}{{"websiteEditor.address", &e.address}, {"websiteEditor.name", &e.name}} {
 		body.Lines = append(body.Lines, theme.Render(m.tr(field.id), theme.Muted, modalBackground, false))
-		*field.input = components.PrepareInput(*field.input, components.InputFieldTextWidth(inner, 0, true), modalBackground, false)
-		body.Append(components.InputField(*field.input, components.InputFieldOptions{ID: field.id, ClearID: field.id + ".clear",
+		*field.input = components.PrepareInput(*field.input, components.InputTextWidth(inner, 0, true), modalBackground, false)
+		body.Append(components.Input(*field.input, components.InputOptions{ID: field.id, ClearID: field.id + ".clear",
 			Width: inner, Surface: modalBackground, Focused: m.focus == field.id, Hovered: m.hover == field.id,
 			ClearHovered: m.hover == field.id+".clear", Disabled: m.busy, Compact: m.modalHeight() < 17}))
 	}

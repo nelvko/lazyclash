@@ -15,7 +15,7 @@ type Region struct {
 	// cells from its left edge and one row below its top edge.
 	InputWidth int
 	// A trailing dropdown aligns its popup to the right edge of its face.
-	DropdownRight bool
+	SelectRight bool
 }
 
 func Clip(r Region, x, y, w, h int) (Region, bool) {

@@ -149,7 +149,7 @@ func (m *Model) renderRuntimeConfig(base string) (string, []layout.Region) {
 			surface.Put(components.DialogPadding+fieldWidth+2, 2, status)
 		}
 		v.input.Placeholder = m.tr("profiles.runtime_search")
-		field := components.InputField(v.input, components.InputFieldOptions{ID: runtimeSearchID, Width: fieldWidth,
+		field := components.Input(v.input, components.InputOptions{ID: runtimeSearchID, Width: fieldWidth,
 			Surface: modalBackground, Compact: true, Focused: v.input.Focused(), Hovered: m.hover == runtimeSearchID})
 		hits = surface.PutBlock(components.DialogPadding, 2, field)
 	}

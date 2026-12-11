@@ -92,7 +92,7 @@ func (p *notificationPanel) actionAtPointer() string {
 	return ""
 }
 
-func (p *notificationPanel) render(items []notificationItem, width, height int, locale i18n.Localizer, plain ...bool) (string, []layout.Region) {
+func (p *notificationPanel) render(items []Notification, width, height int, locale i18n.Localizer, plain ...bool) (string, []layout.Region) {
 	options := dashboardOptions{Locale: locale, PlainButtons: len(plain) > 0 && plain[0], Hover: p.actionAtPointer()}
 	view, targets := p.renderContents(items, width, height, options)
 	// A scroll, resize or replacement can move another card under a stationary pointer.
@@ -103,7 +103,7 @@ func (p *notificationPanel) render(items []notificationItem, width, height int, 
 	return view, targets
 }
 
-func (p *notificationPanel) renderContents(items []notificationItem, width, height int, options dashboardOptions) (string, []layout.Region) {
+func (p *notificationPanel) renderContents(items []Notification, width, height int, options dashboardOptions) (string, []layout.Region) {
 	p.targets = nil
 	if !p.open || len(items) == 0 || width <= 0 || height <= 0 {
 		p.bounds = layout.Region{}
@@ -147,7 +147,7 @@ func (p *notificationPanel) renderContents(items []notificationItem, width, heig
 	return "", nil
 }
 
-func (p *notificationPanel) renderDetail(item notificationItem, locale i18n.Localizer, options dashboardOptions) (string, []layout.Region) {
+func (p *notificationPanel) renderDetail(item Notification, locale i18n.Localizer, options dashboardOptions) (string, []layout.Region) {
 	paint := notificationPaint(item.Kind)
 	body, extra := notificationBody(item, locale, ""), notificationExtra(item)
 	prefix := ""

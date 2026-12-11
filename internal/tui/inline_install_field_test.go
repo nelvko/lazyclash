@@ -15,18 +15,18 @@ import (
 
 func TestInstallFieldsPaintOneRowThroughPaddingAndClearAction(t *testing.T) {
 	const width = 27
-	source := components.Dropdown{Items: []components.MenuItem{{ID: "stable", Label: "Stable · v1.19.34"}}, Value: "stable", FieldFace: true}
+	source := components.Select{Items: []components.MenuItem{{ID: "stable", Label: "Stable · v1.19.34"}}, Value: "stable", FieldFace: true}
 	field, hit := source.Render("setup.version", components.ButtonOptions{}, false, width)
 	if hit.W != width || hit.H != 1 || !strings.HasSuffix(ansi.Strip(field), "▾ ") {
 		t.Fatalf("source field does not fill its column: %q %+v", field, hit)
 	}
 	input := textinput.New()
 	input.SetValue("/tmp/mihomo")
-	editor := components.InputField(input, components.InputFieldOptions{ID: "setup.local", ClearID: "setup.local.clear", FieldFace: true, Width: width, Focused: true})
-	if len(editor.Lines) != 1 || len(editor.Targets) != 2 || editor.Targets[0].Y != 0 || editor.Targets[1].H != 1 || editor.Targets[1].InputWidth != components.InputFieldTextWidth(width, 0, true) {
+	editor := components.Input(input, components.InputOptions{ID: "setup.local", ClearID: "setup.local.clear", FieldFace: true, Width: width, Focused: true})
+	if len(editor.Lines) != 1 || len(editor.Targets) != 2 || editor.Targets[0].Y != 0 || editor.Targets[1].H != 1 || editor.Targets[1].InputWidth != components.InputTextWidth(width, 0, true) {
 		t.Fatalf("single-line input lost its clear action or editing geometry: %+v", editor.Targets)
 	}
-	invalid := components.InputField(input, components.InputFieldOptions{ID: "setup.local", FieldFace: true, Width: width, Focused: true, Invalid: true})
+	invalid := components.Input(input, components.InputOptions{ID: "setup.local", FieldFace: true, Width: width, Focused: true, Invalid: true})
 	focused, _ := source.Render("setup.version", components.ButtonOptions{Focused: true}, false, width)
 	for _, tc := range []struct{ line, edge, leading string }{{field, "", " "}, {focused, "", "›"}, {editor.Lines[0], "", "›"}, {invalid.Lines[0], theme.Error, "›"}} {
 		screen := uv.NewScreenBuffer(width, 1)
@@ -59,7 +59,7 @@ func TestInstallFieldsPaintOneRowThroughPaddingAndClearAction(t *testing.T) {
 	}
 }
 
-func TestInstallDropdownOpensFromEitherEdgeAndAlignsWithField(t *testing.T) {
+func TestInstallSelectOpensFromEitherEdgeAndAlignsWithField(t *testing.T) {
 	for _, edge := range []string{"left", "right"} {
 		m := ready(&fakeBackend{})
 		m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 28})
@@ -69,7 +69,7 @@ func TestInstallDropdownOpensFromEitherEdgeAndAlignsWithField(t *testing.T) {
 			x += field.W - 1
 		}
 		m, _ = update(m, tea.MouseClickMsg{X: x, Y: field.Y, Button: tea.MouseLeft})
-		if !m.menu.DropdownOpen(field.ID) || m.menu.Bounds().X != field.X {
+		if !m.menu.SelectOpen(field.ID) || m.menu.Bounds().X != field.X {
 			t.Fatalf("%s edge of %+v did not open a flush popup: %+v", edge, field, m.menu.Bounds())
 		}
 	}

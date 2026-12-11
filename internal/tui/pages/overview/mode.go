@@ -16,7 +16,7 @@ import (
 
 const ReapplyModeID = "overview.reapplyMode"
 
-func (o View) ModeControl() (components.SegmentedControl, string) {
+func (o View) ModeControl() (components.Segmented, string) {
 	s := o.Snapshot
 	modes := routemode.Control(s, o.Locale)
 	issue := corestatus.ControlIssue(s, o.Locale)
@@ -128,10 +128,10 @@ func overviewGroupSelection(o View, group controller.Group, canChoose bool, widt
 	trailing := ""
 	if canChoose {
 		// Balance the popup's keyboard-focus gutter on the right of this row.
-		gutter := min(components.DropdownGutter, max(0, width-1))
+		gutter := min(components.SelectGutter, max(0, width-1))
 		marker := strings.Repeat(" ", gutter)
 		trailing = strings.Repeat(" ", min(gutter, max(0, width-gutter-3)))
-		expanded := o.OpenDropdown == RouteGroupID
+		expanded := o.OpenSelect == RouteGroupID
 		focused := o.Focus == RouteGroupID || expanded
 		if focused && gutter > 0 {
 			marker = "›" + marker[1:]
@@ -189,12 +189,12 @@ func overviewGroupSelection(o View, group controller.Group, canChoose bool, widt
 
 const RouteGroupID = "overview.routeGroup"
 
-func (o View) RuleGroupDropdown() components.Dropdown {
+func (o View) RuleGroupSelect() components.Select {
 	index, canChoose := o.RouteGroup()
 	if !canChoose {
-		return components.Dropdown{}
+		return components.Select{}
 	}
-	d := components.Dropdown{Value: o.Snapshot.Groups[index].Name, CenterPopup: true, ShowCursor: true}
+	d := components.Select{Value: o.Snapshot.Groups[index].Name, CenterPopup: true, ShowCursor: true}
 	for _, group := range o.Snapshot.Groups {
 		if group.Name != "GLOBAL" {
 			d.Items = append(d.Items, components.MenuItem{ID: group.Name, Label: group.Name})

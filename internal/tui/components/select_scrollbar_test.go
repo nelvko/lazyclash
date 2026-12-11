@@ -11,17 +11,17 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func dropdownEdgeCell(screen string, x, y int) string {
+func selectEdgeCell(screen string, x, y int) string {
 	line := strings.Split(screen, "\n")[y]
 	return ansi.Strip(layout.Slice(line, x, x+1))
 }
 
-func TestDropdownScrollbarTracksOptionsWithoutChangingInput(t *testing.T) {
+func TestSelectScrollbarTracksOptionsWithoutChangingInput(t *testing.T) {
 	var items []MenuItem
 	for i := range 12 {
 		items = append(items, MenuItem{ID: strconv.Itoa(i), Label: "节点 " + strconv.Itoa(i)})
 	}
-	d := Dropdown{Value: "11", Items: items, FieldFace: true, MatchFieldWidth: true, ShowCursor: true}
+	d := Select{Value: "11", Items: items, FieldFace: true, MatchFieldWidth: true, ShowCursor: true}
 	anchor := layout.Region{ID: "selector", X: 3, W: 16, H: 1}
 	var m Menu
 	d.Show(&m, anchor)
@@ -32,7 +32,7 @@ func TestDropdownScrollbarTracksOptionsWithoutChangingInput(t *testing.T) {
 		right := m.bounds.X + m.bounds.W - 1
 		var rail strings.Builder
 		for row := range m.optionCount {
-			rail.WriteString(dropdownEdgeCell(screen, right, m.optionY+row))
+			rail.WriteString(selectEdgeCell(screen, right, m.optionY+row))
 			if region := m.OptionRegion(m.offset + row); region.X != anchor.X+1 || region.W != anchor.W-2 || region.Y != m.optionY+row {
 				t.Fatalf("option %d hit geometry changed: %+v", m.offset+row, region)
 			}
@@ -72,8 +72,8 @@ func TestDropdownScrollbarTracksOptionsWithoutChangingInput(t *testing.T) {
 	}
 }
 
-func TestDropdownScrollbarSkipsLongNameDetailsAboveAndBelow(t *testing.T) {
-	d := Dropdown{
+func TestSelectScrollbarSkipsLongNameDetailsAboveAndBelow(t *testing.T) {
+	d := Select{
 		Value: "long", FieldFace: true, MatchFieldWidth: true,
 		Items: []MenuItem{{ID: "long", Label: strings.Repeat("很长的名称", 30)}},
 	}
@@ -86,29 +86,29 @@ func TestDropdownScrollbarSkipsLongNameDetailsAboveAndBelow(t *testing.T) {
 		screen := m.View("", 24, 21, 21, true)
 		right := m.bounds.X + m.bounds.W - 1
 		if len(m.detail.lines) < 2 || m.detail.maxOffset == 0 || m.optionCount >= len(d.Items) ||
-			(m.bounds.Y < y) != (y == 18) || dropdownEdgeCell(screen, right, m.optionY) != "┃" {
+			(m.bounds.Y < y) != (y == 18) || selectEdgeCell(screen, right, m.optionY) != "┃" {
 			t.Fatalf("did not exercise an overflowing dropdown with details at y=%d\n%s", y, screen)
 		}
 		for row := m.bounds.Y + 1; row < m.bounds.Y+m.bounds.H-1; row++ {
 			if row >= m.optionY && row < m.optionY+m.optionCount {
 				continue
 			}
-			if cell := dropdownEdgeCell(screen, right, row); cell != "│" {
+			if cell := selectEdgeCell(screen, right, row); cell != "│" {
 				t.Fatalf("rail leaked outside option rows (terminal row %d): %q", row, cell)
 			}
 		}
 		optionY := m.optionY
 		m.Key(menuSpecial(tea.KeyPgDown))
 		paged := m.View("", 24, 21, 21, true)
-		if m.detail.offset == 0 || m.selected != 0 || m.optionY != optionY || dropdownEdgeCell(paged, right, m.optionY) != "┃" {
+		if m.detail.offset == 0 || m.selected != 0 || m.optionY != optionY || selectEdgeCell(paged, right, m.optionY) != "┃" {
 			t.Fatal("paging the details changed the list offset or rail")
 		}
 	}
 }
 
-func TestScrollbarLeavesFittingAndUnframedDropdownsAndActionMenusUnchanged(t *testing.T) {
+func TestScrollbarLeavesFittingAndUnframedSelectsAndActionMenusUnchanged(t *testing.T) {
 	items := []MenuItem{{ID: "a", Label: "One"}, {ID: "b", Label: "Two"}, {ID: "c", Label: "Three"}}
-	d := Dropdown{Value: "a", Items: items, ShowCursor: true}
+	d := Select{Value: "a", Items: items, ShowCursor: true}
 	var m Menu
 	d.Show(&m, layout.Region{ID: "dropdown", W: 6, H: 1})
 	view := ansi.Strip(m.View("", 24, 9, 9, true))
@@ -128,7 +128,7 @@ func TestScrollbarLeavesFittingAndUnframedDropdownsAndActionMenusUnchanged(t *te
 	}
 }
 
-func TestMenuNavigationStopsOnlyInOverflowingDropdowns(t *testing.T) {
+func TestMenuNavigationStopsOnlyInOverflowingSelects(t *testing.T) {
 	items := []MenuItem{
 		{ID: "disabled-first", Label: "Off", DisabledReason: "Unavailable"},
 		{ID: "first", Label: "A"},
@@ -139,7 +139,7 @@ func TestMenuNavigationStopsOnlyInOverflowingDropdowns(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		width, height int
-		dropdown      bool
+		selector      bool
 		overflow      bool
 		framed        bool
 	}{
@@ -150,8 +150,8 @@ func TestMenuNavigationStopsOnlyInOverflowingDropdowns(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var m Menu
-			if tc.dropdown {
-				(Dropdown{Items: items, Value: "last"}).Show(&m, layout.Region{W: tc.width, H: 1})
+			if tc.selector {
+				(Select{Items: items, Value: "last"}).Show(&m, layout.Region{W: tc.width, H: 1})
 			} else {
 				m.Show(items, 0, 0)
 			}
@@ -160,7 +160,7 @@ func TestMenuNavigationStopsOnlyInOverflowingDropdowns(t *testing.T) {
 			if m.framed != tc.framed || (m.optionCount < len(items)) != tc.overflow {
 				t.Fatalf("wrong test geometry: framed=%v, option rows=%d", m.framed, m.optionCount)
 			}
-			clamp := tc.dropdown && tc.overflow
+			clamp := tc.selector && tc.overflow
 			upAtFirst, downAtLast := "last", "first"
 			if clamp {
 				upAtFirst, downAtLast = "first", "last"

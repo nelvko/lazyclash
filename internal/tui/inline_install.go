@@ -477,7 +477,7 @@ func (m *Model) inlineInstallActivate(id string) tea.Cmd {
 	switch action {
 	case "version", "method":
 		if w.step == stepVersion {
-			m.openPageSelectionMenu("overview", id, m.installDropdown(id))
+			m.openPageSelectionMenu("overview", id, m.installSelect(id))
 		}
 	case "back":
 		if w.step != stepConfirm {

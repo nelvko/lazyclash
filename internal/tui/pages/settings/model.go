@@ -55,7 +55,7 @@ type Options struct {
 	Number                                                                                             *NumberEditor
 	InitialSnapshot                                                                                    components.EmptyStateOptions
 	Height                                                                                             int
-	Focus, Hover, OpenDropdown, PendingOperation                                                       string
+	Focus, Hover, OpenSelect, PendingOperation                                                         string
 	LanguagePreference, Theme, EffectiveTheme, StartPage, EditorCommand, DownloadMethod                string
 	Busy, Dim, PlainButtons, Monochrome, HideKeyHints, KeyHintsPending, StateUnavailable, PointerFocus bool
 	GeoBusy, SystemSettings, Tooltips                                                                  bool

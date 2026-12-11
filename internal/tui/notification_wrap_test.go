@@ -11,13 +11,13 @@ import (
 )
 
 func TestNotificationWrapUsesTheActualCornerHeight(t *testing.T) {
-	item := notificationItem{
+	item := Notification{
 		ID: 9, Kind: "error", Context: "启动服务",
 		Message: "Mihomo API 未能就绪：context deadline exceeded",
 		Details: "检查内核状态。\n检查配置。\n检查运行日志。\n随后重试。",
 	}
 	for _, size := range [][2]int{{160, 45}, {40, 24}} {
-		o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Width: size[0], Height: size[1], Page: "overview", Notifications: []notificationItem{item}}
+		o := dashboardOptions{Locale: i18n.New(i18n.Chinese), Width: size[0], Height: size[1], Page: "overview", Notifications: []Notification{item}}
 		layout := notificationLayout(o)
 		if len(layout) != 1 || len(layout[0].IDs) != 1 || len(layout[0].Targets) != 1 || layout[0].Targets[0].ID != "notification.close.9" {
 			t.Fatalf("%v: a readable result should expose only its close control: %+v", size, layout)
@@ -38,7 +38,7 @@ func TestWrappedNotificationPreservesNamesAcrossDisplayCells(t *testing.T) {
 		strings.Repeat("中　- /🇨🇳-中👩‍💻", 8),
 	} {
 		for _, width := range []int{16, 25, 36, 52} {
-			card := notificationCard(notificationItem{ID: 4, Kind: "done", Message: message}, o, width, 40, true)
+			card := notificationCard(Notification{ID: 4, Kind: "done", Message: message}, o, width, 40, true)
 			plain := ansi.Strip(card.Content)
 			body := strings.Join(strings.Fields(strings.NewReplacer("✓", "", "×", "").Replace(plain)), "")
 			if body != strings.Join(strings.Fields(message), "") || len(card.IDs) != 1 || hasAction(card.Targets, "notification.details.4") {
@@ -64,7 +64,7 @@ func TestNotificationCardReflowsWhenItsRowBudgetChanges(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Busy: true}
 	for _, kind := range []string{"done", "working"} {
 		t.Run(kind, func(t *testing.T) {
-			item := notificationItem{ID: 7, Kind: kind, Message: "First\nSecond\nThird", Details: "Fourth\nFifth"}
+			item := Notification{ID: 7, Kind: kind, Message: "First\nSecond\nThird", Details: "Fourth\nFifth"}
 			needed := 5
 			if kind == "working" {
 				needed++ // Keep Cancel available throughout the resize.

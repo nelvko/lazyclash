@@ -48,7 +48,7 @@ func (m *Frame) toolbar(width, rows int) layout.Block {
 	fieldWidth := m.searchWidth(width)
 	input := m.search
 	input.Placeholder = m.searchPlaceholder()
-	b := components.InputField(input, components.InputFieldOptions{
+	b := components.Input(input, components.InputOptions{
 		ID: "providers.search", ClearID: "providers.clear", Surface: theme.ModalBackground, Width: fieldWidth,
 		Focused: m.Focus == "providers.search", Hovered: m.Hover == "providers.search",
 		Disabled: m.Disabled, ClearFocused: m.Focus == "providers.clear", ClearHovered: m.Hover == "providers.clear",
@@ -286,7 +286,7 @@ func (m *Frame) render(base string, surface components.Surface) (string, []layou
 			components.ResizeInput(&p.search, components.SearchInputWidth(inner))
 			input := p.search
 			input.Placeholder = m.searchPlaceholder()
-			search := components.InputField(input, components.InputFieldOptions{
+			search := components.Input(input, components.InputOptions{
 				ID: "providers.search", ClearID: "providers.clear", Width: inner, Surface: theme.ModalBackground,
 				Compact: true, Focused: m.Focus == "providers.search", Hovered: m.Hover == "providers.search",
 				ClearFocused: m.Focus == "providers.clear", ClearHovered: m.Hover == "providers.clear",

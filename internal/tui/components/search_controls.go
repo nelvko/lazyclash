@@ -22,7 +22,7 @@ func NewSearchInput(placeholder string, limit int, surface string) textinput.Mod
 }
 
 func SearchInputWidth(width int) int {
-	return InputFieldTextWidth(min(MaxInputWidth, width), 0, true)
+	return InputTextWidth(min(MaxInputWidth, width), 0, true)
 }
 
 // Reserve the widest filtered count so typing does not move the frame.

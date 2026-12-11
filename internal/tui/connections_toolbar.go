@@ -11,13 +11,13 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (m *Model) connectionViewControl() components.SegmentedControl {
+func (m *Model) connectionViewControl() components.Segmented {
 	active := "--"
 	if snapshot := m.connectionSnapshot(); snapshot != nil {
 		active = fmt.Sprint(len(snapshot.Connections))
 	}
 	closed := strconv.Itoa(len(m.connectionClosedEntries()))
-	control := components.SegmentedControl{
+	control := components.Segmented{
 		Items: []components.Segment{
 			{ID: "conn.active", Label: m.tr("connections.tab_active"), Count: active},
 			{ID: "conn.closed", Label: m.tr("connections.tab_closed"), Count: closed},
@@ -31,8 +31,8 @@ func (m *Model) connectionViewControl() components.SegmentedControl {
 	return control
 }
 
-func (m *Model) connectionSearchToolbar(width int) components.SearchToolbar {
-	bar := components.SearchToolbar{Scope: m.connectionViewControl().Layout(width),
+func (m *Model) connectionSearchBar(width int) components.SearchBar {
+	bar := components.SearchBar{Scope: m.connectionViewControl().Layout(width),
 		CountWidth: m.connectionCountWidth(), MatchingWidth: components.SearchControlWidth(m.connectionFilterButtons())}
 	if width < connections.TableMinWidth {
 		bar.Stacked = true
@@ -44,7 +44,7 @@ func (m *Model) connectionSearchToolbar(width int) components.SearchToolbar {
 }
 
 func (m *Model) connectionSearchGeometry(width int) (fieldWidth, offset int) {
-	return m.connectionSearchToolbar(width).SearchGeometry(width)
+	return m.connectionSearchBar(width).SearchGeometry(width)
 }
 
 func (m *Model) connectionTotalCount() (int, bool) {
@@ -79,10 +79,10 @@ func (m *Model) connectionCountWidth() int {
 // Matching controls belong to the input; scope and sort remain outside its
 // frame and move together above the search on narrow terminals.
 func (m *Model) connectionFilterBar(width int) layout.Block {
-	bar := m.connectionSearchToolbar(width)
+	bar := m.connectionSearchBar(width)
 	fieldWidth, _ := bar.SearchGeometry(width)
 	_, err := m.connectionFilter().Matcher()
-	search := m.searchToolbar("conn.search", m.tr("connections.search_placeholder"), m.connections.search,
+	search := m.searchFieldWithControls("conn.search", m.tr("connections.search_placeholder"), m.connections.search,
 		m.connectionFilterButtons(), fieldWidth, err != nil)
 	return bar.Render(search, width, m.connectionCount())
 }

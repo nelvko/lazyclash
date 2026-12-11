@@ -28,7 +28,7 @@ func TestOverviewRuleGroupMenuOnlyChangesTheDisplayedGroup(t *testing.T) {
 			} else {
 				m, _ = update(m, special(tea.KeyEnter))
 			}
-			if !m.menu.DropdownOpen(overview.RouteGroupID) || m.menu.Items()[m.menu.SelectedIndex()].ID != "PROXY" {
+			if !m.menu.SelectOpen(overview.RouteGroupID) || m.menu.Items()[m.menu.SelectedIndex()].ID != "PROXY" {
 				t.Fatal("the group menu did not open on the displayed group")
 			}
 			for _, item := range m.menu.Items() {
@@ -100,7 +100,7 @@ func TestOverviewRuleGroupMenuReconcilesSnapshots(t *testing.T) {
 	m, _ = update(m, special(tea.KeyEnter))
 	m.snapshot.Applied = "other-profile"
 	refresh()
-	if m.menu.IsOpen() || m.overview.Group != "" || m.overviewFrame().RuleGroupDropdown().Value != "CHAIN" {
+	if m.menu.IsOpen() || m.overview.Group != "" || m.overviewFrame().RuleGroupSelect().Value != "CHAIN" {
 		t.Fatal("switching profile retained the previous profile's group or open menu")
 	}
 	m.overview.Group = "AUTO"
@@ -161,7 +161,7 @@ func TestOverviewRuleGroupMenuReopensAboveAVeryLongRoute(t *testing.T) {
 		t.Fatal("fixture did not expose the end of a longer-than-screen route with its trigger scrolled out")
 	}
 	m, _ = update(m, special(tea.KeyEnter))
-	if !m.menu.DropdownOpen(overview.RouteGroupID) || m.menu.Items()[m.menu.SelectedIndex()].ID != name(0) {
+	if !m.menu.SelectOpen(overview.RouteGroupID) || m.menu.Items()[m.menu.SelectedIndex()].ID != name(0) {
 		t.Fatal("Enter failed to reveal and reopen the offscreen group selector")
 	}
 	m, _ = update(m, special(tea.KeyDown))
@@ -184,7 +184,7 @@ func TestOverviewRuleGroupPopupCentersOnItsExpandedTrigger(t *testing.T) {
 				m, _ = update(m, special(arrow))
 				for _, size := range [][2]int{{width, 24}, {40, 16}, {width, 24}} {
 					m, _ = update(m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-					if !m.menu.DropdownOpen(overview.RouteGroupID) || strings.Contains(m.screen, "HK 02") {
+					if !m.menu.SelectOpen(overview.RouteGroupID) || strings.Contains(m.screen, "HK 02") {
 						t.Fatal("expanded picker should keep showing group names and hide the selected route")
 					}
 					anchor, popup := findTarget(t, m, overview.RouteGroupID), m.menu.Bounds()

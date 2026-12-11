@@ -10,9 +10,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/layout"
 )
 
-func TestDropdownLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
+func TestSelectLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
 	prefix := strings.Repeat("跨区域", 8)
-	d := Dropdown{Value: "short", Items: []MenuItem{
+	d := Select{Value: "short", Items: []MenuItem{
 		{ID: "short", Label: "Auto"},
 		{ID: "a", Label: prefix + "上海"},
 		{ID: "b", Label: prefix + "南京"},
@@ -22,7 +22,7 @@ func TestDropdownLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
 	var m Menu
 	d.Show(&m, trigger)
 	full := ansi.Strip(m.View("", 160, 24, 23, true))
-	if trigger.W != 48+DropdownGutter || m.bounds.W != ansi.StringWidth(d.Items[2].Label)+6 ||
+	if trigger.W != 48+SelectGutter || m.bounds.W != ansi.StringWidth(d.Items[2].Label)+6 ||
 		!strings.Contains(full, d.Items[1].Label) || !strings.Contains(full, d.Items[2].Label) {
 		t.Fatalf("wide popup did not reveal both full names independently of trigger width: %+v / %+v", trigger, m.bounds)
 	}
@@ -53,9 +53,9 @@ func TestDropdownLongNamesKeepCompactTriggerAndStableOptionRows(t *testing.T) {
 	}
 }
 
-func TestDropdownPagesThroughOversizedNameAndRewrapsOnResize(t *testing.T) {
+func TestSelectPagesThroughOversizedNameAndRewrapsOnResize(t *testing.T) {
 	label := strings.Repeat("华东🇨🇳e\u0301", 80) + "唯一末尾"
-	d := Dropdown{Value: "long", Items: []MenuItem{{ID: "long", Label: label}, {ID: "short", Label: "Direct"}}}
+	d := Select{Value: "long", Items: []MenuItem{{ID: "long", Label: label}, {ID: "short", Label: "Direct"}}}
 	for _, height := range []int{12, 2} {
 		var m Menu
 		d.Show(&m, layout.Region{ID: "field", X: 4, Y: 0, W: 12, H: 1})

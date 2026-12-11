@@ -97,7 +97,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if m.menu.IsOpen() {
-		if _, motion := event.(tea.MouseMotionMsg); motion && m.page == "settings" && m.menu.HasDropdown() {
+		if _, motion := event.(tea.MouseMotionMsg); motion && m.page == "settings" && m.menu.HasSelect() {
 			return nil
 		}
 		return m.applyMenuResult(m.menu.Mouse(event))

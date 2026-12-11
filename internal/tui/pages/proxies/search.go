@@ -245,7 +245,7 @@ func (m *Frame) SearchBlock(width int) layout.Block {
 	}
 	input := m.Model.Search
 	input.Placeholder = m.tr(key)
-	return components.InputField(input, components.InputFieldOptions{
+	return components.Input(input, components.InputOptions{
 		ID: "proxies.search", ClearID: "proxies.clear", Surface: theme.Background,
 		Width: min(components.MaxInputWidth, max(1, width)), Focused: m.Focus == "proxies.search",
 		Hovered: m.Hover == "proxies.search", Disabled: m.Busy || m.Quitting, Compact: m.SearchRows() == 1,

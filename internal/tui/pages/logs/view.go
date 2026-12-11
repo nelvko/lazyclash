@@ -35,7 +35,7 @@ type ViewOptions struct {
 func (m *Model) levelControl(width int, controls Controls) layout.Block {
 	o := controls.Button(LevelID)
 	o.Disabled = controls.Disabled
-	value, hit := m.LevelDropdown(controls.Locale).Render(LevelID, o, controls.LevelOpen, width)
+	value, hit := m.LevelSelect(controls.Locale).Render(LevelID, o, controls.LevelOpen, width)
 	b := layout.Block{Lines: []string{value}}
 	if !o.Disabled {
 		b.Targets = []layout.Region{hit}
@@ -63,30 +63,30 @@ func (m *Model) Count(locale i18n.Localizer) string {
 	return locale.T("logs.filtered_count", matched, len(entries))
 }
 
-func (m *Model) searchToolbar(width int, controls Controls) components.SearchToolbar {
-	return components.SearchToolbar{Scope: m.levelControl(width, controls),
+func (m *Model) searchBar(width int, controls Controls) components.SearchBar {
+	return components.SearchBar{Scope: m.levelControl(width, controls),
 		CountWidth: components.SearchCountWidth(RetainedLimit), MatchingWidth: components.SearchControlWidth(m.MatchingButtons(controls))}
 }
 
 func (m *Model) ResizeInput(width int, controls Controls) {
-	bar := m.searchToolbar(width, controls)
+	bar := m.searchBar(width, controls)
 	fieldWidth, _ := bar.SearchGeometry(width)
-	components.ResizeInput(&m.search, components.InputFieldTextWidth(fieldWidth, bar.MatchingWidth, true))
+	components.ResizeInput(&m.search, components.InputTextWidth(fieldWidth, bar.MatchingWidth, true))
 }
 
 func (m *Model) ToolbarRows(width int, controls Controls) int {
-	return m.searchToolbar(width, controls).Rows(width)
+	return m.searchBar(width, controls).Rows(width)
 }
 
 func (m *Model) Toolbar(width, rows int, controls Controls) layout.Block {
 	width = max(1, width)
-	bar := m.searchToolbar(width, controls)
+	bar := m.searchBar(width, controls)
 	fieldWidth, _ := bar.SearchGeometry(width)
 	_, err := m.matcher()
 	input := m.search
 	input.Placeholder = controls.Locale.T("logs.placeholder")
 	const searchID, clearID = "logs.search", "logs.reset-search"
-	search := components.InputField(input, components.InputFieldOptions{
+	search := components.Input(input, components.InputOptions{
 		ID: searchID, ClearID: clearID, Surface: theme.Background, Width: min(components.MaxInputWidth, max(1, fieldWidth)),
 		Focused: controls.Focus == searchID, Hovered: controls.Hover == searchID, Invalid: err != nil,
 		Disabled: controls.Disabled, ClearFocused: controls.Focus == clearID, ClearHovered: controls.Hover == clearID,

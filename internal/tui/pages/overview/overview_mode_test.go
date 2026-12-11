@@ -82,7 +82,7 @@ func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 		{Name: "自动选择", Type: "URLTest", Now: "新加坡 02"},
 	}
 	for _, width := range []int{19, 20, 39, 40, 80} {
-		o.Focus, o.Hover, o.OpenDropdown = "", "", ""
+		o.Focus, o.Hover, o.OpenSelect = "", "", ""
 		card := overviewModeCard(o, width)
 		var trigger layout.Region
 		for _, hit := range card.Targets {
@@ -105,7 +105,7 @@ func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 			}
 		}
 		for _, state := range []string{"focus", "hover"} {
-			o.Focus, o.Hover, o.OpenDropdown = "", "", ""
+			o.Focus, o.Hover, o.OpenSelect = "", "", ""
 			want := "工作 ▾"
 			switch state {
 			case "focus":
@@ -122,7 +122,7 @@ func TestOverviewGroupTriggerKeepsWrappedPathCentered(t *testing.T) {
 				t.Fatalf("width %d: %s hit covers %q, want %q", width, state, got, want)
 			}
 		}
-		o.OpenDropdown = RouteGroupID
+		o.OpenSelect = RouteGroupID
 		open := overviewModeCard(o, width)
 		plain := ansi.Strip(strings.Join(open.Lines, "\n"))
 		if !strings.Contains(plain, "› 工作 ▴") || strings.Contains(plain, "→") || strings.Contains(plain, "新加坡") {

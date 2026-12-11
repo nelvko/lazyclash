@@ -86,7 +86,7 @@ func (m *Model) openProfileFields(form string, initialField int) {
 	m.profileCreateSetField(initialField)
 }
 
-func (m *Model) profileCreateNotice() *notificationItem {
+func (m *Model) profileCreateNotice() *Notification {
 	if id := m.profileDialogs.fields.resultOperation; id != 0 {
 		if i := m.notification.itemIndex(id, ""); i >= 0 {
 			return &m.notification.items[i]

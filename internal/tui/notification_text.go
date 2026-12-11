@@ -12,7 +12,7 @@ import (
 
 // All notification surfaces use the same result text. Errors keep the operation
 // next to its cause so independent failures are readable even without color.
-func notificationBody(item notificationItem, locale i18n.Localizer, spinner string) string {
+func notificationBody(item Notification, locale i18n.Localizer, spinner string) string {
 	message := strings.TrimSpace(cleanMultiline(item.Message))
 	switch item.Kind {
 	case "error":
@@ -33,7 +33,7 @@ func notificationBody(item notificationItem, locale i18n.Localizer, spinner stri
 	}
 }
 
-func notificationExtra(item notificationItem) string {
+func notificationExtra(item Notification) string {
 	extra := strings.TrimSpace(cleanMultiline(item.Details))
 	if strings.Contains(cleanMultiline(item.Message), extra) {
 		return ""

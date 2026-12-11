@@ -58,11 +58,10 @@ func (m *Model) openWebsiteMenu(anchor layout.Region) {
 	}
 	m.websiteMenu = m.overview.Sites()[i]
 	m.focus, m.hover = overview.WebsiteActionID(m.websiteMenu), ""
-	options := components.Dropdown{ShowCursor: true, Items: []components.MenuItem{
+	m.menu.ShowAtIcon([]components.MenuItem{
 		{ID: "edit", Label: m.tr("dashboard.website.edit")},
-		{ID: "remove", Label: m.tr("dashboard.website.remove"), Danger: true},
-	}}
-	options.Show(&m.menu, anchor)
+		{ID: "remove", Label: m.tr("dashboard.website.remove")},
+	}, anchor)
 }
 
 func (m *Model) dismissWebsiteMenu() {

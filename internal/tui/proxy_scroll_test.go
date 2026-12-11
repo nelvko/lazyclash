@@ -97,7 +97,7 @@ func TestProxyWheelRespectsNotifications(t *testing.T) {
 	m := proxyHoverModel(t, 48)
 	m.message, m.job = "", ""
 	m.notification.source = m.notificationSource()
-	m.notification.items = []notificationItem{{ID: 1, Kind: "error", Message: "Example failure"}}
+	m.notification.items = []Notification{{ID: 1, Kind: "error", Message: "Example failure"}}
 	m.layout()
 	toasts := m.notification.overlays
 	if len(toasts) != 1 {

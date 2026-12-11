@@ -75,7 +75,7 @@ func (m *Model) overviewAction(id string) (bool, tea.Cmd) {
 		return true, m.begin(m.tr("model.applying_mode"), m.tr("model.mode_reapplied"), m.backend.ReapplySavedMode,
 			notificationOperation{Key: id, Context: m.tr("dashboard.overview.reapplyMode")})
 	case overview.RouteGroupID:
-		d := m.overviewFrame().RuleGroupDropdown()
+		d := m.overviewFrame().RuleGroupSelect()
 		if len(d.Items) > 1 {
 			m.openPageSelectionMenu("overview", id, d)
 		}

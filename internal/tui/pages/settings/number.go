@@ -33,7 +33,7 @@ func NumberSetting(id string, s mihomo.GeneralSettings) (key, value string, enab
 
 func (e *NumberEditor) row(label string, width int, surface string, dim bool) layout.Block {
 	fieldWidth := min(15, width)
-	field := components.InputField(e.Input, components.InputFieldOptions{ID: e.ID, Width: fieldWidth, Surface: surface, Compact: true, Focused: true, Invalid: e.Invalid})
+	field := components.Input(e.Input, components.InputOptions{ID: e.ID, Width: fieldWidth, Surface: surface, Compact: true, Focused: true, Invalid: e.Invalid})
 	var b layout.Block
 	lines := strings.Split(layout.Wrap(label, width), "\n")
 	for _, line := range lines {

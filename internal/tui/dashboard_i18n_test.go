@@ -68,7 +68,7 @@ func TestCompactDashboardJoinsBrandAndLocalizedPageTitle(t *testing.T) {
 	}
 }
 
-func TestLanguageDropdownUsesCurrentNativeNameAndDisplayCellHit(t *testing.T) {
+func TestLanguageSelectUsesCurrentNativeNameAndDisplayCellHit(t *testing.T) {
 	for language, label := range map[string]string{i18n.English: "English ▾", i18n.Chinese: "简体中文 ▾"} {
 		for _, width := range []int{20, 30, 56, 80} {
 			o := dashboardOptions{Locale: i18n.New(language), LanguagePreference: language, PlainButtons: true}
@@ -99,7 +99,7 @@ func TestDashboardTransientMessagesDoNotDependOnTranslatedText(t *testing.T) {
 			t.Fatal("explicitly transient message remained visible")
 		}
 		o.Message, o.MessageTransient = "State refreshed", false
-		o.Notifications = []notificationItem{{ID: 1, Kind: "done", Message: o.Message}}
+		o.Notifications = []Notification{{ID: 1, Kind: "done", Message: o.Message}}
 		screen, _, _ = renderDashboard(o)
 		if !strings.Contains(ansi.Strip(screen), o.Message) {
 			t.Fatal("message was hidden because of English wording")

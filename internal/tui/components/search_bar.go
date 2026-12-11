@@ -11,14 +11,14 @@ import (
 
 // Pages supply their existing controls and Bubbles input. Reserve space for
 // the longest count so typing does not shift the toolbar.
-type SearchToolbar struct {
+type SearchBar struct {
 	Scope, Functions          layout.Block
 	CountWidth, MatchingWidth int
 	Stacked                   bool
 	Surface, CountID          string
 }
 
-func (bar SearchToolbar) SearchGeometry(width int) (fieldWidth, offset int) {
+func (bar SearchBar) SearchGeometry(width int) (fieldWidth, offset int) {
 	width = max(1, width)
 	offset = SearchControlWidth(bar.Scope) + 2
 	suffix := 0
@@ -43,7 +43,7 @@ func (bar SearchToolbar) SearchGeometry(width int) (fieldWidth, offset int) {
 	return min(MaxInputWidth, fieldWidth), 0
 }
 
-func (bar SearchToolbar) stackedFunctionPosition(width int) (x, y int) {
+func (bar SearchBar) stackedFunctionPosition(width int) (x, y int) {
 	y = max(0, len(bar.Scope.Lines)-1)
 	if len(bar.Scope.Lines) > 0 {
 		x = ansi.StringWidth(bar.Scope.Lines[y]) + 2
@@ -56,10 +56,10 @@ func (bar SearchToolbar) stackedFunctionPosition(width int) (x, y int) {
 
 // Height queries use the same geometry without rendering another Bubbles
 // viewport or matching the retained records on every dashboard layout pass.
-func (bar SearchToolbar) Rows(width int) int {
+func (bar SearchBar) Rows(width int) int {
 	width = max(1, width)
 	fieldWidth, offset := bar.SearchGeometry(width)
-	rows := InputFieldRows(fieldWidth, bar.MatchingWidth, true)
+	rows := InputRows(fieldWidth, bar.MatchingWidth, true)
 	if offset == 0 {
 		_, y := bar.stackedFunctionPosition(width)
 		rows += max(len(bar.Scope.Lines), y+len(bar.Functions.Lines))
@@ -70,7 +70,7 @@ func (bar SearchToolbar) Rows(width int) int {
 	return rows
 }
 
-func (bar SearchToolbar) Render(search layout.Block, width int, count string) layout.Block {
+func (bar SearchBar) Render(search layout.Block, width int, count string) layout.Block {
 	width = max(1, width)
 	fieldWidth, offset := bar.SearchGeometry(width)
 	surface := cmp.Or(bar.Surface, theme.Background)

@@ -211,7 +211,7 @@ func TestSearchFieldFixedControlsAlignWithFrame(t *testing.T) {
 						t.Fatalf("table sort should be below search and compact sort above: field=%+v control=%+v", field, control)
 					}
 				} else if page == "logs" {
-					if field.InputWidth != components.InputFieldTextWidth(field.W, components.SearchControlWidth(m.logs.MatchingButtons(m.logControls())), true) {
+					if field.InputWidth != components.InputTextWidth(field.W, components.SearchControlWidth(m.logs.MatchingButtons(m.logControls())), true) {
 						t.Fatalf("logs input width does not match its search options: %+v", field)
 					}
 					if control.Y == field.Y+1 {

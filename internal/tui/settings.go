@@ -32,7 +32,7 @@ func (m *Model) settingsAction(id string) (bool, tea.Cmd) {
 		return true, m.manageGeo()
 	case "settings.language", "settings.startPage", "settings.theme", "settings.logLevel",
 		"settings.findProcessMode", "settings.geodataLoader":
-		m.openPageSelectionMenu("settings", id, m.navigationOptions().settingsView().Dropdown(id))
+		m.openPageSelectionMenu("settings", id, m.navigationOptions().settingsView().Select(id))
 		return true, nil
 	case "editor.configure":
 		return true, m.openEditorPreference()
@@ -63,7 +63,7 @@ func (o dashboardOptions) settingsView() settingspage.Options {
 	return settingspage.Options{
 		Snapshot: o.Snapshot, Locale: o.Locale, Tab: o.settingsTab, Number: o.coreNumber,
 		InitialSnapshot: o.initialSnapshot, Height: o.Height,
-		Focus: o.Focus, Hover: o.Hover, OpenDropdown: o.OpenDropdown, PendingOperation: o.PendingOperation,
+		Focus: o.Focus, Hover: o.Hover, OpenSelect: o.OpenSelect, PendingOperation: o.PendingOperation,
 		LanguagePreference: o.LanguagePreference, Theme: o.Theme, EffectiveTheme: o.EffectiveTheme,
 		StartPage: o.StartPage, EditorCommand: o.EditorCommand, DownloadMethod: o.DownloadMethod,
 		Busy: o.Busy, Dim: o.Dim, PlainButtons: o.PlainButtons, Monochrome: o.Monochrome,

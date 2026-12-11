@@ -23,13 +23,13 @@ func (m *Model) incrementalButton(id, label string, kind components.ButtonKind) 
 	return m.modalButton(id, label, kind, m.profileDialogs.customization.page.focus)
 }
 
-func (m *Model) incrementalModeTabs() components.SegmentedControl {
+func (m *Model) incrementalModeTabs() components.Segmented {
 	c := &m.profileDialogs.customization
 	selected := incrementalFormTab
 	if c.incremental.mode == incrementalYAMLMode {
 		selected = incrementalYAMLTab
 	}
-	return components.SegmentedControl{
+	return components.Segmented{
 		Items: []components.Segment{
 			{ID: incrementalFormTab, Label: m.incrementalLabel("form_tab")},
 			{ID: incrementalYAMLTab, Label: m.incrementalLabel("yaml_tab")},
@@ -152,7 +152,7 @@ func (m *Model) renderIncremental(base string) (string, []layout.Region) {
 	}
 	screen := surface.Render(base)
 	if m.menu.IsOpen() && m.ownsIncrementalMenu() {
-		m.anchorSelectionMenu(hits)
+		m.reanchorMenu(hits)
 		screen = m.renderMenu(screen, surface.Bounds.Y+bodyTop+bodyHeight)
 	}
 	return screen, hits
@@ -280,11 +280,11 @@ func (m *Model) incrementalField(id, key, value string, width int) layout.Block 
 	}
 	head := layout.Pad(marker+label, labelWidth)
 	if choice, choices := c.incrementalChoice(id); choice != nil {
-		dropdown := components.Dropdown{Value: *choice, FieldFace: true}
+		selector := components.Select{Value: *choice, FieldFace: true}
 		options := components.ButtonOptions{
 			Surface: bg, Hovered: m.hover == id, Disabled: m.busy || len(choices) == 0, Plain: m.buttonPlain(),
 		}
-		face, hit := dropdown.Render(id, options, m.menu.DropdownOpen(id), fieldWidth)
+		face, hit := selector.Render(id, options, m.menu.SelectOpen(id), fieldWidth)
 		block := layout.Block{Lines: []string{head + face}}
 		if hit.H > 0 {
 			hit.X += labelWidth

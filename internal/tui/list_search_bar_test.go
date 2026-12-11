@@ -27,7 +27,7 @@ func listSearchTarget(t *testing.T, targets []layout.Region, id string) layout.R
 	return layout.Region{}
 }
 
-func TestListSearchToolbarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
+func TestListSearchBarsKeepScopeSearchCountAndFunctionOrder(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		for _, width := range []int{160, 60, 40, 32, 26} {
 			for _, page := range []string{"connections", "logs"} {
@@ -119,7 +119,7 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 					for m.logs.RetainedCount() < total {
 						m.logs.Append(controller.LogEntry{Level: "info", Message: "event incoming"})
 					}
-					for level, item := range m.logs.LevelDropdown(m.locale).Items {
+					for level, item := range m.logs.LevelSelect(m.locale).Items {
 						for _, query := range []string{"", "event", "  "} {
 							setLogLevel(&m, level)
 							setLogQuery(&m, query)
@@ -150,7 +150,7 @@ func TestListSearchLogsKeepGeometryAcrossLabelsFiltersAndCacheGrowth(t *testing.
 	}
 }
 
-func TestLogsDropdownKeepsChevronWhenToolbarClipsTheLabel(t *testing.T) {
+func TestLogsSelectKeepsChevronWhenToolbarClipsTheLabel(t *testing.T) {
 	m := redesignedLogsModel(40, 16, 1)
 	defer m.stopRuntime()
 	for _, width := range []int{1, 4, 7, 10} {

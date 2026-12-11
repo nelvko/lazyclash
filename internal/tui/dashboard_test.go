@@ -256,7 +256,7 @@ func TestDashboardFooterUsesContextAndDoesNotKeepRefreshNotice(t *testing.T) {
 		t.Fatal("footer retained an idle refresh message or lost context")
 	}
 	o.Failure = "permission denied"
-	o.Notifications = []notificationItem{{ID: 1, Kind: "error", Message: o.Failure}}
+	o.Notifications = []Notification{{ID: 1, Kind: "error", Message: o.Failure}}
 	screen, _, _ = renderDashboard(o)
 	if !strings.Contains(ansi.Strip(screen), "Error") || !strings.Contains(ansi.Strip(screen), "permission denied") {
 		t.Fatal("necessary failure feedback was hidden")

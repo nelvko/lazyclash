@@ -27,7 +27,7 @@ type pageHeader struct {
 	summary          string
 	compactSummary   string
 	titleAction      headerAction
-	modes            components.SegmentedControl
+	modes            components.Segmented
 	actions          []headerAction
 }
 

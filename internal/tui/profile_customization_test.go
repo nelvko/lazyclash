@@ -613,7 +613,7 @@ func TestProfileCustomizationIncrementalDialogCentersOnResize(t *testing.T) {
 	}
 }
 
-func TestProfileCustomizationDropdownCommitsOnlyOnSelection(t *testing.T) {
+func TestProfileCustomizationSelectCommitsOnlyOnSelection(t *testing.T) {
 	for _, tc := range []struct {
 		page, field, initial, next string
 		tabs                       int

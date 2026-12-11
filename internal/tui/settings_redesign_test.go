@@ -302,7 +302,7 @@ func TestCoreSettingsTabKeyboardAndMouseNavigation(t *testing.T) {
 	}
 }
 
-func TestSettingsSwitchesAndDropdownsAlignAtCardEdges(t *testing.T) {
+func TestSettingsSwitchesAndSelectsAlignAtCardEdges(t *testing.T) {
 	const inset = 2
 	controls := []struct {
 		id, label string
@@ -351,8 +351,8 @@ func TestSettingsSwitchesAndDropdownsAlignAtCardEdges(t *testing.T) {
 				}
 				face := ansi.Strip(ansi.Cut(block.Lines[hit.Y], hit.X, hit.X+hit.W))
 				focusedSwitch := face == "  ░░░░██" || face == "  ██░░░░"
-				focusedDropdown := strings.HasPrefix(face, "  [") && strings.HasSuffix(face, "]")
-				if !focusedSwitch && !focusedDropdown {
+				focusedSelect := strings.HasPrefix(face, "  [") && strings.HasSuffix(face, "]")
+				if !focusedSwitch && !focusedSelect {
 					t.Fatalf("%s/%s at %d: hit misses focused control: %q", language, c.id, width, face)
 				}
 			}

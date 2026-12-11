@@ -57,7 +57,7 @@ func (m *Frame) GroupHeader(gi, width int, cols HeaderColumns) layout.Block {
 	locateID := fmt.Sprintf("%s%d", LocatePrefix, gi)
 	testID, sortID := fmt.Sprintf("proxies.test.%d", gi), fmt.Sprintf("proxies.sort.%d", gi)
 	expanded := m.ExpandedGroup(g.Name)
-	marker := proxyFocusMarker(m.Focus == id && m.Dropdown != id) + " "
+	marker := proxyFocusMarker(m.Focus == id && m.OpenSelect != id) + " "
 	arrow := disclosureIcon(expanded)
 	color := theme.Foreground
 	if expanded {

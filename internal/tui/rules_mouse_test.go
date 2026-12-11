@@ -256,7 +256,7 @@ func TestRulesMousePreservesOverlayOwnership(t *testing.T) {
 	})
 	t.Run("notification", func(t *testing.T) {
 		m := rulesMouseModel(t, 670, 160, 45)
-		m.notification.items = []notificationItem{{ID: 1, Kind: "error", Message: "Fixture notification"}}
+		m.notification.items = []Notification{{ID: 1, Kind: "error", Message: "Fixture notification"}}
 		m.layout()
 		toasts := m.notification.overlays
 		if len(toasts) != 1 {

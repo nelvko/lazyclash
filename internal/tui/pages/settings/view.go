@@ -50,10 +50,10 @@ func ThemeItems(locale i18n.Localizer) []components.MenuItem {
 	}
 }
 
-func (o Options) Dropdown(id string) components.Dropdown {
+func (o Options) Select(id string) components.Select {
 	switch id {
 	case "settings.language":
-		return components.Dropdown{Value: cmp.Or(o.LanguagePreference, i18n.Auto), Items: []components.MenuItem{
+		return components.Select{Value: cmp.Or(o.LanguagePreference, i18n.Auto), Items: []components.MenuItem{
 			{ID: i18n.Auto, Label: o.Locale.T("language.auto")},
 			{ID: i18n.English, Label: "English"},
 			{ID: i18n.Chinese, Label: "简体中文"},
@@ -64,24 +64,24 @@ func (o Options) Dropdown(id string) components.Dropdown {
 		for i, page := range pages {
 			items[i] = components.MenuItem{ID: page, Label: o.Locale.T("dashboard.page." + page)}
 		}
-		return components.Dropdown{Items: items, Value: cmp.Or(o.StartPage, preferences.StartPageOverview)}
+		return components.Select{Items: items, Value: cmp.Or(o.StartPage, preferences.StartPageOverview)}
 	case "settings.theme":
-		return components.Dropdown{Items: ThemeItems(o.Locale), Value: cmp.Or(o.Theme, preferences.ThemeDark)}
+		return components.Select{Items: ThemeItems(o.Locale), Value: cmp.Or(o.Theme, preferences.ThemeDark)}
 	case "settings.logLevel":
-		return components.Dropdown{Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
+		return components.Select{Items: coreLogLevelItems, Value: o.Snapshot.CoreSettings.LogLevel}
 	case "settings.geodataLoader":
-		return components.Dropdown{Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []components.MenuItem{
+		return components.Select{Value: o.Snapshot.CoreSettings.GeodataLoader, Items: []components.MenuItem{
 			{ID: "memconservative", Label: o.Locale.T("settings.loaderMemory")},
 			{ID: "standard", Label: o.Locale.T("settings.loaderStandard")},
 		}}
 	case "settings.findProcessMode":
-		return components.Dropdown{Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []components.MenuItem{
+		return components.Select{Value: o.Snapshot.CoreSettings.FindProcessMode, Items: []components.MenuItem{
 			{ID: "strict", Label: o.Locale.T("settings.processAsNeeded")},
 			{ID: "always", Label: o.Locale.T("settings.processAlways")},
 			{ID: "off", Label: o.Locale.T("settings.processOff")},
 		}}
 	}
-	return components.Dropdown{}
+	return components.Select{}
 }
 
 func settingsSelectRow(o Options, id, label string) settingsRow {
@@ -174,7 +174,7 @@ func Interface(o Options, width int) Card {
 func settingsThemeRow(o Options) settingsRow {
 	row := settingsSelectRow(o, "settings.theme", o.Locale.T("settings.theme"))
 	if o.Theme == preferences.ThemeAuto {
-		effective := components.Dropdown{Items: ThemeItems(o.Locale), Value: o.EffectiveTheme}
+		effective := components.Select{Items: ThemeItems(o.Locale), Value: o.EffectiveTheme}
 		row.note = o.Locale.T("settings.themeAuto", effective.Label())
 	}
 	return row
@@ -189,7 +189,7 @@ func (o Options) markSettingsRow() bool {
 // control itself has no visible focus indicator.
 func (o Options) settingsControlAppearance() Options {
 	o.Hover = ""
-	if o.PointerFocus || o.markSettingsRow() && o.OpenDropdown == o.Focus {
+	if o.PointerFocus || o.markSettingsRow() && o.OpenSelect == o.Focus {
 		o.Focus = ""
 	}
 	return o
@@ -345,7 +345,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 			var face string
 			switch row.control {
 			case settingsSelect:
-				face, _ = o.Dropdown(action.id).Render(action.id, options, o.OpenDropdown == action.id, inner)
+				face, _ = o.Select(action.id).Render(action.id, options, o.OpenSelect == action.id, inner)
 			case settingsLink:
 				ink := theme.Foreground
 				if !action.enabled {
@@ -431,7 +431,7 @@ func renderSettingsRow(o Options, row settingsRow, inner, labelColumn int, surfa
 				x = 0
 			}
 			if action.enabled {
-				hit := layout.Region{ID: action.id, X: x, Y: len(b.Lines) - 1, W: w, H: 1, DropdownRight: row.control == settingsSelect && x > 0}
+				hit := layout.Region{ID: action.id, X: x, Y: len(b.Lines) - 1, W: w, H: 1, SelectRight: row.control == settingsSelect && x > 0}
 				if action.id == "settings.copyProxyAddress" && o.Tooltips {
 					hit.Tooltip = layout.Tooltip{Owner: action.id, Text: o.Locale.T(CopyAddressHint(o.Snapshot.RuntimeSettings.ProxyUserCount))}
 				}

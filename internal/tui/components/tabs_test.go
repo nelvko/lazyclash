@@ -11,9 +11,9 @@ import (
 
 // An oversized inset can reach the component during a resize. Include CJK,
 // a combining mark and a count to exercise cropping at cell boundaries.
-func TestTextTabsNarrowLayoutsKeepIndicatorsAndHitsInsideWidth(t *testing.T) {
-	tabs := TextTabs{
-		Items:    []TextTab{{ID: "a", Label: "端口API", Count: "12", CountWidth: 4}, {ID: "b", Label: "Café"}, {ID: "c", Label: "直连", Disabled: true}},
+func TestTabsNarrowLayoutsKeepIndicatorsAndHitsInsideWidth(t *testing.T) {
+	tabs := Tabs{
+		Items:    []Tab{{ID: "a", Label: "端口API", Count: "12", CountWidth: 4}, {ID: "b", Label: "Café"}, {ID: "c", Label: "直连", Disabled: true}},
 		Selected: "a", Focused: "b", Variant: LineTabs, Gap: 2,
 	}
 	for _, inset := range []int{-1, 0, 2, 8} {
@@ -41,8 +41,8 @@ func TestTextTabsNarrowLayoutsKeepIndicatorsAndHitsInsideWidth(t *testing.T) {
 			}
 			a := b.Targets[0]
 			rail := ansi.Strip(b.Lines[a.Y+1])
-			if !strings.Contains(ansi.Cut(rail, a.X, a.X+a.W), textTabUnderline) ||
-				strings.Contains(ansi.Cut(rail, 0, a.X)+ansi.Cut(rail, a.X+a.W, width), textTabUnderline) {
+			if !strings.Contains(ansi.Cut(rail, a.X, a.X+a.W), tabUnderline) ||
+				strings.Contains(ansi.Cut(rail, 0, a.X)+ansi.Cut(rail, a.X+a.W, width), tabUnderline) {
 				t.Fatalf("width=%d inset=%d: rail %q misaligned with %+v", width, inset, rail, a)
 			}
 		}

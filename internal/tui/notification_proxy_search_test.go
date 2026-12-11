@@ -15,7 +15,7 @@ func TestNotificationLeavesProxySearchVisible(t *testing.T) {
 			m, _ := proxiesModel(t, size[0], size[1])
 			m, _ = update(m, key("/"))
 			search := findTarget(t, m, "proxies.search")
-			m.notification.items = []notificationItem{{ID: 1, Page: "proxies", Kind: "error", Message: strings.Repeat("Proxy test failed. ", 8)}}
+			m.notification.items = []Notification{{ID: 1, Page: "proxies", Kind: "error", Message: strings.Repeat("Proxy test failed. ", 8)}}
 			o := m.navigationOptions()
 			o.Scroll = m.scroll
 			m.populatePageBody(&o)

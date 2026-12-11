@@ -431,8 +431,8 @@ func (m *Model) renderProfileForm(base string) (string, []layout.Region) {
 }
 
 func (m *Model) formInputField(width int, compact bool, hover string) layout.Block {
-	m.input = components.PrepareInput(m.input, components.InputFieldTextWidth(width, 0, true), modalBackground, m.failure != "")
-	return components.InputField(m.input, components.InputFieldOptions{
+	m.input = components.PrepareInput(m.input, components.InputTextWidth(width, 0, true), modalBackground, m.failure != "")
+	return components.Input(m.input, components.InputOptions{
 		ID: formInputID, ClearID: formClearID, Width: width, Surface: modalBackground, Compact: compact,
 		ClearHovered: hover == formClearID, ClearFocused: m.inputFocus == formClearID,
 		Focused: m.input.Focused(), Hovered: hover == "import-input", Invalid: m.failure != "", Disabled: m.busy || m.quitting,

@@ -262,7 +262,7 @@ func TestIncrementalRuleFilterUsesUnlabeledSharedInput(t *testing.T) {
 			body := ansi.Strip(m.View().Content)
 			lines := strings.Split(body, "\n")
 			line := layout.Slice(lines[field.Y+1], field.X, field.X+field.W)
-			if field.H != 3 || field.W > components.MaxInputWidth || field.InputWidth != components.InputFieldTextWidth(field.W, 9, true) ||
+			if field.H != 3 || field.W > components.MaxInputWidth || field.InputWidth != components.InputTextWidth(field.W, 9, true) ||
 				!strings.HasPrefix(layout.Slice(lines[field.Y], field.X, field.X+1), "╭") || !strings.HasPrefix(line, "│ 筛选条件") ||
 				!strings.Contains(line, " Aa ab .*") || m.profileDialogs.customization.incremental.filter.Placeholder != m.tr("rules.search_placeholder") ||
 				strings.Contains(body, m.incrementalLabel("filter")) {

@@ -12,7 +12,7 @@ import (
 
 func (m *Model) logControls() logs.Controls {
 	return logs.Controls{ControlState: m.searchControls(), Locale: m.locale,
-		LevelOpen: m.menu.DropdownOpen(logs.LevelID), Busy: m.busy}
+		LevelOpen: m.menu.SelectOpen(logs.LevelID), Busy: m.busy}
 }
 
 func (m *Model) logStreamAvailable() bool {
@@ -63,7 +63,7 @@ func (m *Model) applyLogs(result logs.Result) tea.Cmd {
 	}
 	switch result.Request {
 	case logs.OpenLevels:
-		m.openPageSelectionMenu("logs", logs.LevelID, m.logs.LevelDropdown(m.locale))
+		m.openPageSelectionMenu("logs", logs.LevelID, m.logs.LevelSelect(m.locale))
 	case logs.RetryStream:
 		return tea.Batch(result.Cmd, m.retryRuntime(), m.refreshCoreStatus())
 	}
@@ -78,7 +78,7 @@ func (m *Model) reconcileLogsLevelMenu() {
 		m.logsLevelMenuResult(components.MenuResult{Closed: true})
 		return
 	}
-	m.logs.LevelDropdown(m.locale).Sync(&m.menu)
+	m.logs.LevelSelect(m.locale).Sync(&m.menu)
 }
 
 func (m *Model) logsLevelMenuResult(result components.MenuResult) tea.Cmd {

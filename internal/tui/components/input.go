@@ -17,10 +17,10 @@ const (
 	MaxInputWidth = 60
 )
 
-// InputFieldOptions describes the presentation around a Bubbles editor. The
+// InputOptions describes the presentation around a Bubbles editor. The
 // caller retains editing, validation and submission; the field owns its cell
 // geometry, frame, optional clear action and trailing search controls.
-type InputFieldOptions struct {
+type InputOptions struct {
 	ID, ClearID, Surface       string
 	ClearGlyph                 string // Defaults to x.
 	Width                      int
@@ -82,7 +82,7 @@ func inputFieldSeparatorWidth(width int, clear bool) int {
 	return 0
 }
 
-func InputFieldTextWidth(width, trailingWidth int, clear bool) int {
+func InputTextWidth(width, trailingWidth int, clear bool) int {
 	available := width - 5 - inputFieldClearWidth(width, clear)
 	if inputFieldInlineTrailing(width, trailingWidth, clear) {
 		available -= trailingWidth + inputFieldSeparatorWidth(width, clear)
@@ -90,14 +90,14 @@ func InputFieldTextWidth(width, trailingWidth int, clear bool) int {
 	return max(1, available)
 }
 
-func InputFieldRows(width, trailingWidth int, clear bool) int {
+func InputRows(width, trailingWidth int, clear bool) int {
 	if trailingWidth > 0 && !inputFieldInlineTrailing(width, trailingWidth, clear) {
 		return 4
 	}
 	return 3
 }
 
-func InputField(input textinput.Model, o InputFieldOptions) layout.Block {
+func Input(input textinput.Model, o InputOptions) layout.Block {
 	width, surface := max(1, o.Width), o.Surface
 	if surface == "" {
 		surface = theme.Background
@@ -111,7 +111,7 @@ func InputField(input textinput.Model, o InputFieldOptions) layout.Block {
 	}
 	trailingWidth := ansi.StringWidth(trailing)
 	inline := inputFieldInlineTrailing(width, trailingWidth, o.ClearID != "")
-	textWidth := InputFieldTextWidth(width, trailingWidth, o.ClearID != "")
+	textWidth := InputTextWidth(width, trailingWidth, o.ClearID != "")
 	input = PrepareInput(input, textWidth, surface, o.Invalid)
 	value := theme.Render(layout.Pad(strings.ReplaceAll(input.View(), "\x00", ""), textWidth+1), theme.Foreground, surface, false)
 	content := value

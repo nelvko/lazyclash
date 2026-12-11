@@ -14,7 +14,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-func (m *Model) installDropdown(id string) components.Dropdown {
+func (m *Model) installSelect(id string) components.Select {
 	w := &m.wizard
 	if id == "setup.method" {
 		items := make([]components.MenuItem, 0, 5)
@@ -22,7 +22,7 @@ func (m *Model) installDropdown(id string) components.Dropdown {
 			items = append(items, components.MenuItem{ID: method, Label: m.tr("wizard.method." + method)})
 		}
 		items = append(items, components.MenuItem{ID: "configure", Label: m.tr("dashboard.setup.configureMethod")})
-		return components.Dropdown{Value: m.inlineDownloadRoute().Method, Items: items, FieldFace: true}
+		return components.Select{Value: m.inlineDownloadRoute().Method, Items: items, FieldFace: true}
 	}
 	value := "stable"
 	if w.localMode {
@@ -34,7 +34,7 @@ func (m *Model) installDropdown(id string) components.Dropdown {
 	if w.updateCheck.LatestVersion != "" {
 		stable = m.tr("dashboard.setup.stableRelease", layout.Clean(w.updateCheck.LatestVersion))
 	}
-	return components.Dropdown{Value: value, FieldFace: true, Items: []components.MenuItem{
+	return components.Select{Value: value, FieldFace: true, Items: []components.MenuItem{
 		{ID: "stable", Label: stable},
 		{ID: "specific", Label: m.tr("dashboard.setup.pinned")},
 		{ID: "local", Label: m.tr("dashboard.setup.file")},
@@ -46,7 +46,7 @@ func (m *Model) applyInstallChoice(trigger, choice string) tea.Cmd {
 	if !w.inline || w.step != stepVersion || !m.pageSelectionMenuAvailable("overview") || choice == "" {
 		return nil
 	}
-	control := m.installDropdown(trigger)
+	control := m.installSelect(trigger)
 	if control.Value == choice {
 		return nil
 	}

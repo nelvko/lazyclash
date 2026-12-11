@@ -13,12 +13,12 @@ import (
 func (m *Model) downloadDocument(d wizardDocument) (wizardDocument, []wizardButton, string) {
 	w := &m.wizard
 	method := w.draft.Normalized().Method
-	tabs := components.TextTabs{
+	tabs := components.Tabs{
 		Variant: components.LineTabs, Surface: modalBackground, Inset: min(1, d.width/3), Gap: 4,
 		Selected: "method-" + method, Focused: w.focus, Hovered: d.hover, Plain: m.monochrome(),
 	}
 	for _, method := range m.downloadMethods() {
-		tabs.Items = append(tabs.Items, components.TextTab{ID: "method-" + method, Label: m.tr("wizard.method." + method)})
+		tabs.Items = append(tabs.Items, components.Tab{ID: "method-" + method, Label: m.tr("wizard.method." + method)})
 	}
 	strip := tabs.Layout(d.width)
 	d.lines, d.targets = strip.Lines, strip.Targets

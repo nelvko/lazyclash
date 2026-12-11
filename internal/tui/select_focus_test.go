@@ -15,7 +15,7 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
-func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
+func TestSettingsSelectShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 	for _, tc := range []struct {
 		name, theme string
 		profile     colorprofile.Profile
@@ -48,7 +48,7 @@ func TestSettingsDropdownShowsPendingChoiceAcrossColorProfiles(t *testing.T) {
 				field := findTarget(t, m, "settings.language")
 				screen := themeViewCells(m)
 				gap := screen.CellAt(field.X-1, field.Y).Style.Bg
-				face := screen.CellAt(field.X+components.DropdownGutter, field.Y).Style.Bg
+				face := screen.CellAt(field.X+components.SelectGutter, field.Y).Style.Bg
 				expectThemeColor(t, "space between setting name and trigger", gap, theme.MistCard)
 				if face == nil || rgba(face) == rgba(gap) {
 					t.Fatal("keyboard focus merged the dropdown face into its settings card")

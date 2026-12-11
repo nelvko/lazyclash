@@ -20,7 +20,7 @@ func openControlCopyTest(t *testing.T, b *fakeBackend) Model {
 	return m
 }
 
-func requireCopyNotification(t *testing.T, m Model, message string) notificationItem {
+func requireCopyNotification(t *testing.T, m Model, message string) Notification {
 	t.Helper()
 	index := m.notification.copyNotificationIndex()
 	if index < 0 {
@@ -36,7 +36,7 @@ func requireCopyNotification(t *testing.T, m Model, message string) notification
 		}
 	}
 	t.Fatalf("%dx%d: copy notification was not fully visible (%d cards)", m.width, m.height, len(m.notification.overlays))
-	return notificationItem{}
+	return Notification{}
 }
 
 func TestExternalControlCopiesOnlyTheRequestedSavedAddress(t *testing.T) {

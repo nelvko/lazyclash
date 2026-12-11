@@ -17,7 +17,7 @@ import (
 func TestNotificationLayoutSizesAndAlignsNewestCards(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 120, Height: 32, Page: "overview"}
 	for i, message := range []string{"Old result", "Saved", "Selected subscription “Office network”"} {
-		o.Notifications = append(o.Notifications, notificationItem{ID: uint64(i + 1), Kind: "done", Message: message})
+		o.Notifications = append(o.Notifications, Notification{ID: uint64(i + 1), Kind: "done", Message: message})
 	}
 	layers := notificationLayout(o)
 	if len(layers) != 3 || layers[0].itemID != 3 || layers[1].itemID != 2 || layers[2].itemID != 1 {
@@ -50,7 +50,7 @@ func TestProxyTestToastKeepsCountsVisibleAndStyled(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.Chinese)}
 	name := strings.Repeat("代理组", 30)
 	counts := "1 超时 · 2 失败"
-	item := notificationItem{
+	item := Notification{
 		ID: 8, Kind: "info", groupTestIssues: true, Message: "\x1b[31m" + name + "\x1b[0m\n" + counts,
 	}
 	for _, size := range []struct{ width, height int }{{52, 5}, {29, 2}, {29, 1}} {
@@ -95,7 +95,7 @@ func TestNotificationLayoutKeepsSubscriptionInputAccessible(t *testing.T) {
 			g := dashboardGeometry(o)
 			o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.width, H: 3}}
 			for id := uint64(1); id <= 3; id++ {
-				o.Notifications = append(o.Notifications, notificationItem{ID: id, Page: "profiles", Kind: "error", Message: "Save failed. Check the connection and retry.", Details: "technical detail"})
+				o.Notifications = append(o.Notifications, Notification{ID: id, Page: "profiles", Kind: "error", Message: "Save failed. Check the connection and retry.", Details: "technical detail"})
 			}
 			layers := notificationLayout(o)
 			if len(layers) == 0 {
@@ -133,7 +133,7 @@ func TestNotificationDetailsMatchWhatTheCardCanDisplay(t *testing.T) {
 			{strings.Repeat("长订阅名", 100), "", true, true},
 			{"一行\n二行", "", false, false},
 		} {
-			item := notificationItem{ID: 5, Page: "profiles", Context: "使用配置", Message: tt.message, Details: tt.extra, Kind: "done"}
+			item := Notification{ID: 5, Page: "profiles", Context: "使用配置", Message: tt.message, Details: tt.extra, Kind: "done"}
 			card := notificationCard(item, o, shape.width, 6, shape.compact)
 			assertCanvas(t, card.Content, card.Bounds.W, card.Bounds.H)
 			assertRegions(t, card.Targets, card.Bounds.W, card.Bounds.H)
@@ -163,7 +163,7 @@ func TestOversizedNotificationKeepsDetailAndCloseTargetsWhileTruncated(t *testin
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 60, Height: 20, Page: "profiles", Body: strings.Repeat("body\n", 50)}
 	g := dashboardGeometry(o)
 	o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.width, H: 3}}
-	o.Notifications = []notificationItem{{ID: 8, Kind: "error", Page: "profiles", Message: strings.Repeat("Complete user explanation. ", 40), Details: "full technical details"}}
+	o.Notifications = []Notification{{ID: 8, Kind: "error", Page: "profiles", Message: strings.Repeat("Complete user explanation. ", 40), Details: "full technical details"}}
 	layers := notificationLayout(o)
 	if len(layers) != 1 || len(layers[0].IDs) != 0 || !hasAction(layers[0].Targets, "notification.details.8") || !hasAction(layers[0].Targets, "notification.close.8") || !strings.Contains(ansi.Strip(layers[0].Content), "…") {
 		t.Fatal("truncated notification lost its ellipsis, details or close action", layers)
@@ -176,7 +176,7 @@ func TestNotificationHeaderRetainsTitleAndShowsShortCompleteMessage(t *testing.T
 			o := dashboardOptions{Locale: i18n.New(language), Width: size[0], Height: size[1], Page: "profiles", Body: strings.Repeat("body\n", 50)}
 			g := dashboardGeometry(o)
 			o.BodyTargets = []layout.Region{{ID: "profiles.url", W: g.width, H: 3}}
-			o.Notifications = []notificationItem{{ID: 1, Page: "profiles", Context: "switch profile", Kind: "done", Message: "Saved"}}
+			o.Notifications = []Notification{{ID: 1, Page: "profiles", Context: "switch profile", Kind: "done", Message: "Saved"}}
 			layers := notificationLayout(o)
 			if len(layers) != 1 || len(layers[0].IDs) != 1 || len(layers[0].Targets) != 1 || layers[0].Targets[0].ID != "notification.close.1" {
 				t.Fatalf("%v/%s: a complete success should show only the close control: %+v", size, language, layers)
@@ -207,7 +207,7 @@ func TestNotificationHeaderRetainsTitleAndShowsShortCompleteMessage(t *testing.T
 
 func TestOneRowWorkingNotificationKeepsItsMessageAndCancelAction(t *testing.T) {
 	o := dashboardOptions{Locale: i18n.New(i18n.English), Width: 120, Height: 18, Page: "connections", Busy: true,
-		Notifications: []notificationItem{{ID: 1, Kind: "working", Message: "Refreshing subscription"}}}
+		Notifications: []Notification{{ID: 1, Kind: "working", Message: "Refreshing subscription"}}}
 	o.BodyTargets = []layout.Region{{ID: "conn.search", W: dashboardGeometry(o).width, H: 1}}
 	layers := notificationLayout(o)
 	if len(layers) != 1 || !hasAction(layers[0].Targets, "notification.cancel.1") || !strings.Contains(ansi.Strip(layers[0].Content), "Refreshing subscription") {
@@ -217,7 +217,7 @@ func TestOneRowWorkingNotificationKeepsItsMessageAndCancelAction(t *testing.T) {
 
 func TestCompactNotificationKeepsOperationContext(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {60, 20}, {120, 18}} {
-		o := dashboardOptions{Locale: i18n.New(i18n.English), Width: size[0], Height: size[1], Page: "overview", Notifications: []notificationItem{{ID: 1, Page: "overview", Context: "Stop service", Kind: "error", Message: "Stop failed. Please retry.", Details: "technical details"}}}
+		o := dashboardOptions{Locale: i18n.New(i18n.English), Width: size[0], Height: size[1], Page: "overview", Notifications: []Notification{{ID: 1, Page: "overview", Context: "Stop service", Kind: "error", Message: "Stop failed. Please retry.", Details: "technical details"}}}
 		layers := notificationLayout(o)
 		if len(layers) != 1 || !strings.Contains(ansi.Strip(layers[0].Content), "Stop service") {
 			t.Fatalf("%v: compact notification lost operation context: %+v", size, layers)
@@ -230,7 +230,7 @@ func TestSolidNotificationBesideFoldedSidebarTitle(t *testing.T) {
 	base, _, _ := renderDashboard(o)
 	titleY := dashboardGeometry(o).headerY
 	title := strings.TrimRight(ansi.Strip(strings.Split(base, "\n")[titleY]), " ")
-	o.Notifications = []notificationItem{{ID: 1, Kind: "error", Message: "Connection failed."}}
+	o.Notifications = []Notification{{ID: 1, Kind: "error", Message: "Connection failed."}}
 	layers := notificationLayout(o)
 	if len(layers) != 1 || layers[0].Bounds.H != 3 || strings.ContainsAny(ansi.Strip(layers[0].Content), "╭╮╰╯│─") {
 		t.Fatal("a wide page with free body space should use a padded solid card")
@@ -242,7 +242,7 @@ func TestSolidNotificationBesideFoldedSidebarTitle(t *testing.T) {
 }
 
 func TestNotificationPanelKeepsFullMessagesAndScrollableTechnicalDetails(t *testing.T) {
-	items := []notificationItem{
+	items := []Notification{
 		{ID: 1, Page: "profiles", Kind: "error", Message: "First explanation.", Details: strings.Repeat("Technical paragraph\n", 80) + "last-detail-marker"},
 		{ID: 2, Page: "settings", Kind: "done", Message: "Second complete explanation."},
 	}
@@ -263,7 +263,7 @@ func TestNotificationPanelKeepsFullMessagesAndScrollableTechnicalDetails(t *test
 }
 
 func TestNotificationPanelReflowsControlsAndCollapsesOnOutsideClick(t *testing.T) {
-	items := []notificationItem{{ID: 1, Page: "profiles", Kind: "error", Message: "Retry saving."}}
+	items := []Notification{{ID: 1, Page: "profiles", Kind: "error", Message: "Retry saving."}}
 	for _, size := range [][2]int{{120, 32}, {60, 20}, {20, 7}, {10, 4}, {1, 1}} {
 		var panel notificationPanel
 		panel.show(1)

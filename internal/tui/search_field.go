@@ -23,15 +23,15 @@ func searchClearID(id string) string {
 }
 
 func (m *Model) searchField(id, placeholder string, input textinput.Model, width int, invalid bool) layout.Block {
-	return m.searchToolbar(id, placeholder, input, layout.Block{}, width, invalid)
+	return m.searchFieldWithControls(id, placeholder, input, layout.Block{}, width, invalid)
 }
 
 // Search fields use the same surface as their containing page or dialog. Their
 // outline and trailing controls own a single bounded region, capped at 60 cells.
-func (m *Model) searchToolbar(id, placeholder string, input textinput.Model, controls layout.Block, width int, invalid bool) layout.Block {
+func (m *Model) searchFieldWithControls(id, placeholder string, input textinput.Model, controls layout.Block, width int, invalid bool) layout.Block {
 	input.Placeholder = placeholder
 	clearID := searchClearID(id)
-	return components.InputField(input, components.InputFieldOptions{
+	return components.Input(input, components.InputOptions{
 		ID: id, ClearID: clearID, Surface: theme.Background, Width: min(components.MaxInputWidth, max(1, width)),
 		Focused: m.focus == id, Hovered: m.hover == id, Invalid: invalid,
 		Disabled:     m.busy || m.quitting,

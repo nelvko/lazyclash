@@ -99,7 +99,7 @@ func TestReplacementSelectorKeepsIdentityAndMakesChoiceExplicit(t *testing.T) {
 	}
 }
 
-func TestReplacementDropdownClosesWhenPendingOptionDisappears(t *testing.T) {
+func TestReplacementSelectClosesWhenPendingOptionDisappears(t *testing.T) {
 	m, _ := profileClickModel(t, true, true, true, false)
 	m.snapshot.Profiles = append(m.snapshot.Profiles, "alpha", "beta", "gamma")
 	m.openProfileDelete("p-stable-profile-id")

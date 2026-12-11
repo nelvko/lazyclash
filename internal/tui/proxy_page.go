@@ -20,9 +20,9 @@ func (m *Model) proxyFrameFor(o dashboardOptions) *proxies.Frame {
 	backend, _ := m.backend.(proxies.DelayBackend)
 	state, _ := m.corePageState()
 	empty, hasEmpty := m.coreEmptyState()
-	dropdown := ""
-	if m.menu.IsOpen() && m.menu.HasDropdown() {
-		dropdown = m.menu.Anchor().ID
+	selector := ""
+	if m.menu.IsOpen() && m.menu.HasSelect() {
+		selector = m.menu.Anchor().ID
 	}
 	return &proxies.Frame{
 		Model: &m.proxies, Context: m.ctx, Snapshot: m.snapshot, Locale: m.locale,
@@ -30,11 +30,11 @@ func (m *Model) proxyFrameFor(o dashboardOptions) *proxies.Frame {
 		Page: m.page, Focus: m.focus, Hover: m.hover, Scroll: m.scroll, Visible: m.targets,
 		Width: m.width, Height: m.height, WideWidth: sidebarMinWidth, BodyWidth: g.width, BodyTop: g.y, BodyHeight: g.height,
 		Theme: m.effectiveTheme(), Dim: m.dashboardDimmed(), Plain: m.buttonPlain(), Monochrome: m.monochrome(),
-		Spinner: m.probeSpinner.View(), Dropdown: dropdown,
+		Spinner: m.probeSpinner.View(), OpenSelect: selector,
 		SnapshotReady: m.snapshotReady, SnapshotStale: m.snapshotStale, Busy: m.busy, Quitting: m.quitting,
 		SidebarOpen: m.sidebarOpen, MenuOpen: m.menu.IsOpen(),
 		RevealBlocked: m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen ||
-			m.ports.open || m.notification.panel.open || m.sidebarOpen || m.menu.IsOpen() && !m.menu.DropdownOpen(overview.RouteGroupID),
+			m.ports.open || m.notification.panel.open || m.sidebarOpen || m.menu.IsOpen() && !m.menu.SelectOpen(overview.RouteGroupID),
 		Bookmark: m.pageViews["proxies"].proxyBookmark(),
 	}
 }
@@ -83,7 +83,7 @@ func (m *Model) syncProxies() tea.Cmd {
 		switch {
 		case frame.ScopeChanged:
 			m.overview.Group = ""
-			if m.menu.DropdownOpen(overview.RouteGroupID) {
+			if m.menu.SelectOpen(overview.RouteGroupID) {
 				m.menu.Dismiss()
 			}
 		case m.overview.Group != "" && m.snapshot.Mode.Actual == "rule" && frame.Ready() && m.snapshot.Mode.Error == "":

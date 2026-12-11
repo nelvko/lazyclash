@@ -84,7 +84,7 @@ func notificationLayout(o dashboardOptions, headerActions ...layout.Region) []no
 	if now.IsZero() {
 		now = time.Now()
 	}
-	items := make([]notificationItem, 0, len(o.Notifications))
+	items := make([]Notification, 0, len(o.Notifications))
 	modeFeedback, hasError := false, false
 	for _, errorsFirst := range []bool{true, false} {
 		for _, item := range slices.Backward(o.Notifications) {
@@ -210,7 +210,7 @@ func anchoredNotifications(o dashboardOptions, right int, inputs, protected []la
 		slices.ContainsFunc(inputs, func(r layout.Region) bool { return layout.Overlap(held.Bounds, r) }) {
 		return nil
 	}
-	index := slices.IndexFunc(o.Notifications, func(item notificationItem) bool { return item.ID == held.itemID })
+	index := slices.IndexFunc(o.Notifications, func(item Notification) bool { return item.ID == held.itemID })
 	if index < 0 {
 		return nil
 	}
@@ -434,7 +434,7 @@ func notificationLines(body string, firstWidth, width int) []string {
 	return lines
 }
 
-func notificationCard(item notificationItem, o dashboardOptions, maxWidth, maxHeight int, compact bool) notificationOverlay {
+func notificationCard(item Notification, o dashboardOptions, maxWidth, maxHeight int, compact bool) notificationOverlay {
 	closeID, detailsID := fmt.Sprintf("notification.close.%d", item.ID), fmt.Sprintf("notification.details.%d", item.ID)
 	maxWidth = min(maxNotificationWidth, maxWidth)
 	paint := notificationPaint(item.Kind)

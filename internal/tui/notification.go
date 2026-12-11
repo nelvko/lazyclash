@@ -35,7 +35,7 @@ type notificationOperation struct {
 	standaloneFailure  bool
 }
 
-type notificationItem struct {
+type Notification struct {
 	ID, Operation                        uint64
 	Key, Page, Context, Message, Details string
 	Kind                                 string
@@ -61,7 +61,7 @@ type notificationSource struct {
 type notificationState struct {
 	source                    notificationSource
 	operation                 notificationOperation
-	items                     []notificationItem
+	items                     []Notification
 	nextID, nextOperation     uint64
 	dismissedOperation        uint64
 	generation                uint64
@@ -153,7 +153,7 @@ func (m *Model) syncNotification() {
 	if op.Page == "" {
 		op.Page = m.page
 	}
-	item := notificationItem{Operation: op.ID, Key: op.Key, Page: op.Page, Context: op.Context, Message: message, Kind: kind, Critical: n.critical}
+	item := Notification{Operation: op.ID, Key: op.Key, Page: op.Page, Context: op.Context, Message: message, Kind: kind, Critical: n.critical}
 	if source.busy && n.retainDialog {
 		item.Critical = true
 	}
@@ -179,7 +179,7 @@ func (m *Model) syncNotification() {
 
 // Pointer input must reconcile an open panel, toast visibility and notification timers.
 func (n *notificationState) needsMouseUpdate() bool {
-	return n.panel.open || slices.ContainsFunc(n.items, func(item notificationItem) bool {
+	return n.panel.open || slices.ContainsFunc(n.items, func(item Notification) bool {
 		return !item.Silent || item.remaining > 0
 	})
 }
@@ -198,7 +198,7 @@ func (n *notificationState) itemIndex(operation uint64, key string) int {
 
 // Foreground tasks and independent preference saves share identities, retry
 // replacement and expiry. Publishing a background warning never changes the job.
-func (n *notificationState) publish(item notificationItem, index int) {
+func (n *notificationState) publish(item Notification, index int) {
 	n.generation++
 	item.generation = n.generation
 	if index < 0 {
@@ -457,8 +457,8 @@ func (m *Model) dashboardOptions() dashboardOptions {
 		o.probeSpinnerFrame = m.probeSpinner.View()
 	}
 	o.Monochrome = m.monochrome()
-	if m.menu.IsOpen() && m.menu.HasDropdown() {
-		o.OpenDropdown = m.menu.Anchor().ID
+	if m.menu.IsOpen() && m.menu.HasSelect() {
+		o.OpenSelect = m.menu.Anchor().ID
 	}
 	if strings.HasPrefix(o.PendingOperation, "service.") {
 		o.CoreAction = strings.TrimPrefix(o.PendingOperation, "service.")

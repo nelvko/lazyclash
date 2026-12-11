@@ -149,7 +149,7 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 	}
 	end := menu.fitBindChoices(labels, max(2, min(5, m.height-14)))
 	top := len(d.lines)
-	frame := components.DropdownFrameColor(m.markDropdownFocus())
+	frame := components.SelectFrameColor(m.markSelectFocus())
 	d.lines = append(d.lines, components.MenuEdge(d.width, true, menu.offset > 0, frame))
 	edge := theme.Render("│", frame, theme.Raised, false)
 	for i := menu.offset; i < end; i++ {
@@ -157,7 +157,7 @@ func (m *Model) drawBindChoices(d *wizardDocument) {
 		d.targets = append(d.targets, layout.Region{ID: bindOptionPrefix + item.ID, Y: len(d.lines), W: d.width, H: len(labels[i])})
 		for line, label := range labels[i] {
 			item.Label = label
-			row := (components.Dropdown{ShowCursor: true}).OptionRow(item, d.width-2, i == menu.selected, d.plain, line)
+			row := (components.Select{ShowCursor: true}).OptionRow(item, d.width-2, i == menu.selected, d.plain, line)
 			d.lines = append(d.lines, edge+row+edge)
 		}
 		if i == menu.selected {

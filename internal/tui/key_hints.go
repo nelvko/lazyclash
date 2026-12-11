@@ -69,7 +69,7 @@ func (m *Model) acceptKeyHintsSaved(msg keyHintsSavedMsg) tea.Cmd {
 	} else if m.ctx.Err() == nil && !m.quitting {
 		n := &m.notification
 		n.nextOperation++
-		n.publish(notificationItem{
+		n.publish(Notification{
 			Operation: n.nextOperation, Key: key, Page: m.keyHints.originPage,
 			Kind: "warning", Message: m.tr("keyHints.saveFailed", m.localizeError(msg.err)),
 		}, n.itemIndex(0, key))

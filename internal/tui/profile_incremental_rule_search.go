@@ -102,13 +102,13 @@ func (m *Model) incrementalSearchBar(width, count, total int, matchErr error) la
 	e := &c.incremental
 	search := e.ruleSearch
 	buttons := components.MatchingButtons(state, incrementalFilter, search.caseSensitive, search.wholeWord, search.regex)
-	bar := components.SearchToolbar{
+	bar := components.SearchBar{
 		CountWidth:    2 + ansi.StringWidth(m.tr("rules.filtered_count", total, total)),
 		MatchingWidth: components.SearchControlWidth(buttons), Surface: modalBackground, CountID: customList,
 	}
 	fieldWidth, _ := bar.SearchGeometry(width)
-	components.ResizeInput(&e.filter, components.InputFieldTextWidth(fieldWidth, bar.MatchingWidth, true))
-	field := components.InputField(e.filter, components.InputFieldOptions{
+	components.ResizeInput(&e.filter, components.InputTextWidth(fieldWidth, bar.MatchingWidth, true))
+	field := components.Input(e.filter, components.InputOptions{
 		ID: incrementalFilter, ClearID: incrementalFilterClear, Surface: modalBackground, Width: fieldWidth,
 		Focused: state.Focus == incrementalFilter, Hovered: state.Hover == incrementalFilter,
 		Invalid: matchErr != nil, Disabled: state.Disabled,

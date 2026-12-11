@@ -42,7 +42,7 @@ func (m *Model) openReplacementSourceMenu() {
 	}
 	for _, target := range m.targets {
 		if target.ID == replacementSourceID {
-			m.installDropdown(replacementSourceID).Show(&m.menu, target)
+			m.installSelect(replacementSourceID).Show(&m.menu, target)
 			return
 		}
 	}

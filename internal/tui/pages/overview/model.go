@@ -28,19 +28,19 @@ type Model struct {
 
 type View struct {
 	Model
-	Snapshot                                                                app.Snapshot
-	Runtime                                                                 app.RuntimeSnapshot
-	Locale                                                                  i18n.Localizer
-	Initial                                                                 components.EmptyStateOptions
-	SelectedGroup, Focus, Hover, OpenDropdown, PendingOperation, CoreAction string
-	Now                                                                     time.Time
-	TrafficHistory                                                          []traffic.Point
-	TrafficNow                                                              time.Time
-	Height, ViewportHeight                                                  int
-	RuntimeReceived, RuntimePending                                         bool
-	Busy, Dim, PlainButtons, Monochrome, StateUnavailable, Tooltips         bool
-	probeSpinnerFrame                                                       string
-	overviewCardHeight                                                      int
+	Snapshot                                                              app.Snapshot
+	Runtime                                                               app.RuntimeSnapshot
+	Locale                                                                i18n.Localizer
+	Initial                                                               components.EmptyStateOptions
+	SelectedGroup, Focus, Hover, OpenSelect, PendingOperation, CoreAction string
+	Now                                                                   time.Time
+	TrafficHistory                                                        []traffic.Point
+	TrafficNow                                                            time.Time
+	Height, ViewportHeight                                                int
+	RuntimeReceived, RuntimePending                                       bool
+	Busy, Dim, PlainButtons, Monochrome, StateUnavailable, Tooltips       bool
+	probeSpinnerFrame                                                     string
+	overviewCardHeight                                                    int
 }
 
 func (m Model) View(o View, probeFrame string) View {

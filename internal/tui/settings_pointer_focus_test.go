@@ -125,7 +125,7 @@ func TestSettingsPointerFocus(t *testing.T) {
 				hit := findTarget(t, m, other)
 				label := screen.CellAt(hit.X+1, hit.Y)
 				rail := screen.CellAt(hit.X+1, hit.Y+1)
-				if label.Style.Attrs&uv.AttrBold != 0 || rail.Content != "─" || rail.Style.Fg != lipgloss.Color(theme.TextTabDivider) {
+				if label.Style.Attrs&uv.AttrBold != 0 || rail.Content != "─" || rail.Style.Fg != lipgloss.Color(theme.TabDivider) {
 					t.Errorf("%s has active styling while %s is selected", other, id)
 				}
 			}

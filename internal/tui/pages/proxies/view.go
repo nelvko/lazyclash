@@ -21,7 +21,7 @@ func (m *Frame) button(id, label string, surface string, enabled bool) string {
 	o.Kind, o.Disabled = components.ButtonText, !enabled || m.Busy || m.Quitting
 	return components.Button(layout.Clean(label), o)
 }
-func (m *Frame) ModeControl() components.SegmentedControl {
+func (m *Frame) ModeControl() components.Segmented {
 	modes := routemode.Control(m.Snapshot, m.Locale)
 	modes.Disabled = !m.Ready() || m.Snapshot.Mode.Error != "" || m.Busy || m.Quitting
 	modes.Focused, modes.Hovered = m.Focus, m.Hover

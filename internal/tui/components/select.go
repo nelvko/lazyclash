@@ -9,9 +9,9 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/theme"
 )
 
-// A dropdown describes a single-choice field. Its trigger and popup use the
-// same options, value and cell widths. actionMenu owns transient navigation.
-type Dropdown struct {
+// Select is a single-choice field. Its trigger and popup use the same
+// options, value and cell widths. Menu owns the transient navigation.
+type Select struct {
 	Items           []MenuItem
 	Value           string
 	Placeholder     string
@@ -21,18 +21,18 @@ type Dropdown struct {
 	MatchFieldWidth bool // Keep the popup within the field column, wrapping long labels in the detail area.
 }
 
-const DropdownGutter = 2
+const SelectGutter = 2
 
 // Marked dropdowns use a visible boundary around the option list. Internal
 // separators stay subtle so they don't compete with the pending choice.
-func DropdownFrameColor(markFocus bool) string {
+func SelectFrameColor(markFocus bool) string {
 	if markFocus {
 		return theme.Border
 	}
 	return theme.Divider
 }
 
-func (d Dropdown) Label() string {
+func (d Select) Label() string {
 	for _, item := range d.Items {
 		if item.ID == d.Value {
 			return layout.Clean(item.Label)
@@ -46,18 +46,18 @@ func (d Dropdown) Label() string {
 
 // Both faces reserve two columns on each side, a gap, and the chevron/check.
 // The trigger's external keyboard-focus gutter is separate.
-func (d Dropdown) Width() int {
+func (d Select) Width() int {
 	return min(48, d.naturalWidth(d.longestLabelWidth()))
 }
 
-func (d Dropdown) naturalWidth(w int) int {
+func (d Select) naturalWidth(w int) int {
 	if d.ShowCursor {
 		w++ // A space separates the visible cursor from the option label.
 	}
 	return w + 6
 }
 
-func (d Dropdown) longestLabelWidth() int {
+func (d Select) longestLabelWidth() int {
 	w := ansi.StringWidth(layout.Clean(d.Placeholder))
 	found := false
 	for _, item := range d.Items {
@@ -70,7 +70,7 @@ func (d Dropdown) longestLabelWidth() int {
 	return w
 }
 
-func (d Dropdown) Render(id string, o ButtonOptions, expanded bool, width int) (string, layout.Region) {
+func (d Select) Render(id string, o ButtonOptions, expanded bool, width int) (string, layout.Region) {
 	ideal := d.Width()
 	arrow := "▾"
 	if expanded {
@@ -87,12 +87,12 @@ func (d Dropdown) Render(id string, o ButtonOptions, expanded bool, width int) (
 		}
 		return face, layout.Region{ID: id, W: width, H: 1}
 	}
-	total := ideal + DropdownGutter
+	total := ideal + SelectGutter
 	if width > 0 {
 		total = min(width, total)
 	}
 	o.Kind, o.Compact, o.Width = ButtonSecondary, false, 0
-	faceWidth := total - DropdownGutter
+	faceWidth := total - SelectGutter
 	var value string
 	if faceWidth < 3 {
 		// Even a single visible cell should still advertise the selector.
@@ -112,7 +112,7 @@ func (d Dropdown) Render(id string, o ButtonOptions, expanded bool, width int) (
 	return value, hit
 }
 
-func (d Dropdown) renderField(o ButtonOptions, arrow string, width int) string {
+func (d Select) renderField(o ButtonOptions, arrow string, width int) string {
 	inactive := o.Disabled || o.Busy
 	surface := theme.FilledFieldSurface(o.Hovered, inactive)
 	if o.Surface != "" && !o.Hovered && !inactive {
@@ -139,7 +139,7 @@ func (d Dropdown) renderField(o ButtonOptions, arrow string, width int) string {
 	return theme.Render(line, ink, surface, o.Dim)
 }
 
-func (d Dropdown) Show(menu *Menu, anchor layout.Region) {
+func (d Select) Show(menu *Menu, anchor layout.Region) {
 	*menu = Menu{open: len(d.Items) > 0, selected: -1}
 	d.Sync(menu)
 	menu.SetAnchor(anchor)
@@ -152,19 +152,19 @@ func (d Dropdown) Show(menu *Menu, anchor layout.Region) {
 }
 
 // Refresh the checked value without moving a user browsing another option.
-func (d Dropdown) Sync(menu *Menu) {
+func (d Select) Sync(menu *Menu) {
 	menu.SetItems(d.Items)
-	menu.dropdown = &d
+	menu.selector = &d
 	for i := range menu.items {
 		menu.items[i].Checked = menu.items[i].ID == d.Value
 	}
 }
 
-func (m Menu) DropdownOpen(id string) bool {
-	return m.open && m.dropdown != nil && m.anchor.ID == id
+func (m Menu) SelectOpen(id string) bool {
+	return m.open && m.selector != nil && m.anchor.ID == id
 }
 
-func (d Dropdown) popupGeometry(anchor layout.Region, screenWidth int) (x, width, longest int) {
+func (d Select) popupGeometry(anchor layout.Region, screenWidth int) (x, width, longest int) {
 	longest = d.longestLabelWidth()
 	width = min(screenWidth, d.naturalWidth(longest))
 	if d.MatchFieldWidth && anchor.W > 0 {
@@ -174,11 +174,11 @@ func (d Dropdown) popupGeometry(anchor layout.Region, screenWidth int) (x, width
 	// leave at least one visible cell as the point of attachment.
 	x = anchor.X
 	if !d.FieldFace {
-		x += min(DropdownGutter, max(0, anchor.W-1))
+		x += min(SelectGutter, max(0, anchor.W-1))
 	}
 	if d.CenterPopup {
 		x = (2*anchor.X + anchor.W - width) / 2
-	} else if anchor.DropdownRight {
+	} else if anchor.SelectRight {
 		x = anchor.X + anchor.W - width
 	}
 	return max(0, min(x, screenWidth-width)), width, longest
@@ -186,7 +186,7 @@ func (d Dropdown) popupGeometry(anchor layout.Region, screenWidth int) (x, width
 
 // Long values have a separate reading area. The option list keeps one physical
 // row per item, so hovering a long value never inserts rows under the pointer.
-type dropdownDetail struct {
+type selectDetail struct {
 	id                string
 	offset, maxOffset int
 	y                 int
@@ -194,15 +194,15 @@ type dropdownDetail struct {
 	inline, divider   bool
 }
 
-func (p *dropdownDetail) scroll(delta int) {
+func (p *selectDetail) scroll(delta int) {
 	p.offset = max(0, min(p.maxOffset, p.offset+delta))
 }
 
-func (p *dropdownDetail) contains(y int) bool {
+func (p *selectDetail) contains(y int) bool {
 	return y >= p.y && y < p.y+len(p.lines)
 }
 
-func (d Dropdown) labelColumns(inner int) int {
+func (d Select) labelColumns(inner int) int {
 	padding := 2
 	if inner >= 8 {
 		padding = 4
@@ -217,8 +217,8 @@ func (d Dropdown) labelColumns(inner int) int {
 // choices. A short option needs no reading area, but keeps its list position.
 func (m *Menu) layoutDetail(inner, height, longest int) int {
 	listRows := min(len(m.items), height)
-	if m.dropdown == nil || longest <= m.dropdown.labelColumns(inner) || m.selected < 0 {
-		m.detail = dropdownDetail{}
+	if m.selector == nil || longest <= m.selector.labelColumns(inner) || m.selected < 0 {
+		m.detail = selectDetail{}
 		return listRows
 	}
 	width := max(1, inner)
@@ -226,16 +226,16 @@ func (m *Menu) layoutDetail(inner, height, longest int) int {
 	listRows = min(listRows, max(1, height/2, height-longestLines-1))
 	item := m.items[m.selected]
 	label := item.Text()
-	if ansi.StringWidth(label) <= m.dropdown.labelColumns(inner) {
-		m.detail = dropdownDetail{}
+	if ansi.StringWidth(label) <= m.selector.labelColumns(inner) {
+		m.detail = selectDetail{}
 		return listRows
 	}
 	if m.detail.id != item.ID {
-		m.detail = dropdownDetail{id: item.ID}
+		m.detail = selectDetail{id: item.ID}
 	}
 	m.detail.inline = listRows == height
-	if m.detail.inline && m.dropdown.labelColumns(inner) >= 2 {
-		width = m.dropdown.labelColumns(inner)
+	if m.detail.inline && m.selector.labelColumns(inner) >= 2 {
+		width = m.selector.labelColumns(inner)
 	}
 	lines := strings.Split(ansi.Wrap(label, width, ""), "\n")
 	// With one usable row, page through the full name in the selected row.
@@ -252,7 +252,7 @@ func (m *Menu) layoutDetail(inner, height, longest int) int {
 }
 
 // The list stays on the anchor side of the separator when the popup flips above.
-func (p dropdownDetail) block(inner int, above bool) []string {
+func (p selectDetail) block(inner int, above bool) []string {
 	if p.inline || len(p.lines) == 0 {
 		return nil
 	}
@@ -280,7 +280,7 @@ func (p dropdownDetail) block(inner int, above bool) []string {
 }
 
 // Wrapped options share one highlight, with cursor and checkmark on their first line.
-func (d Dropdown) OptionRow(item MenuItem, width int, active, showCursor bool, line int) string {
+func (d Select) OptionRow(item MenuItem, width int, active, showCursor bool, line int) string {
 	foreground, background := theme.Foreground, theme.Raised
 	cursor := " "
 	if item.DisabledReason != "" {

@@ -339,8 +339,8 @@ func (m *Model) openIncrementalMenu(id, value string, choices []string) {
 		for _, choice := range choices {
 			items = append(items, components.MenuItem{ID: choice, Label: choice})
 		}
-		dropdown := components.Dropdown{Items: items, Value: value, FieldFace: true, ShowCursor: true, MatchFieldWidth: true}
-		dropdown.Show(&m.menu, target)
+		selector := components.Select{Items: items, Value: value, FieldFace: true, ShowCursor: true, MatchFieldWidth: true}
+		selector.Show(&m.menu, target)
 		return
 	}
 }

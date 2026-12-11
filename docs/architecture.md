@@ -120,6 +120,8 @@ TUI 根 Model 持有应用快照、运行监控、导航、焦点、尺寸和前
 - `tui/internal/providers` 为规则和代理页共用的 Provider 弹窗提供内容渲染、搜索、滚动、轮询与三并发更新队列。根 Model 协调弹窗开关和焦点。若在途请求晚于弹窗关闭返回，根 Model 仍按配置代际和进程刷新当前内核的规则或代理列表。
 - `components` 负责实际复用的控件外观、可见区域和局部交互。输入框、表格、视口与进度条直接使用 Bubbles。`layout` 计算宽字符、裁剪和鼠标区域。`theme` 处理终端调色板与退化后的样式，页面保留自己的渲染和排版逻辑。
 
+`components.Input` 包装 Bubbles 的单行输入框；`components.Segmented` 用于一组互斥选项，`components.Tabs` 用于内容页签，`components.SearchBar` 组合搜索输入、筛选控件与计数，不承担搜索逻辑。`components.Select` 用于单选字段，`components.Menu` 用于动作菜单，两者共享弹层。TUI 根包中的 `Notification` 表示单条通知，队列和面板仍由根 Model 管理。
+
 概览、日志和连接页共享同一实时会话。流量历史按真实收帧时间保留最近 60 秒、最多 128 点。切页或打开弹窗后数据继续接收，实例身份变化时拒绝上一进程的迟到结果。[日志](logs.md) · [连接](connections.md)
 
 概览的网络卡按当前会话和实例能力显示系统代理、终端代理和主机 TUN。开关调用各自的应用用例，卡头「配置」进入设置页，再选具体项目打开弹窗。概览的订阅、路由、站点测速和出口 IP 各有独立的数据和焦点。导航切页保留各页的有效选择和滚动位置。[设置](settings.md) · [订阅](subscription-design.md) · [代理组](proxies.md)

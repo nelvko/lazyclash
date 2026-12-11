@@ -23,7 +23,7 @@ type installSourceForm struct {
 
 func (f installSourceForm) render(action layout.Block) layout.Block {
 	m, w := f.model, &f.model.wizard
-	source := m.installDropdown(f.id(replacementSourceID))
+	source := m.installSelect(f.id(replacementSourceID))
 	if source.Value == "stable" && (m.inlineVersionCtx != nil || m.job == "check-update") {
 		source.Value, source.Placeholder = "", m.tr("dashboard.setup.checking")
 	}
@@ -136,9 +136,9 @@ func (f installSourceForm) buttonOptions(id string) components.ButtonOptions {
 		Disabled: m.quitting || m.busy && (!f.inline || m.job != "check-update"), Plain: m.buttonPlain(), Dim: f.dim}
 }
 
-func (f installSourceForm) selector(action string, choice components.Dropdown, width int) layout.Block {
+func (f installSourceForm) selector(action string, choice components.Select, width int) layout.Block {
 	id := f.id(action)
-	face, hit := choice.Render(id, f.buttonOptions(id), f.model.menu.DropdownOpen(id), width)
+	face, hit := choice.Render(id, f.buttonOptions(id), f.model.menu.SelectOpen(id), width)
 	block := layout.Block{Lines: []string{face}}
 	if hit.ID != "" {
 		block.Targets = []layout.Region{hit}
@@ -156,7 +156,7 @@ func (f installSourceForm) labeled(label string, width int, control layout.Block
 func (f installSourceForm) downloadMethod(width int) layout.Block {
 	m := f.model
 	if f.inline {
-		return f.selector("method", m.installDropdown("setup.method"), width)
+		return f.selector("method", m.installSelect("setup.method"), width)
 	}
 	options := f.buttonOptions("network")
 	options.Kind = components.ButtonModalSecondary
@@ -182,7 +182,7 @@ func (f installSourceForm) field(action string, input textinput.Model, width int
 	if f.inline {
 		focus = f.model.focus
 	}
-	b := components.InputField(input, components.InputFieldOptions{
+	b := components.Input(input, components.InputOptions{
 		ID: id, ClearID: id + ".clear", ClearHovered: f.model.hover == id+".clear", ClearFocused: focus == id+".clear",
 		Width: min(width, components.MaxInputWidth), Surface: surface, Focused: options.Focused,
 		Hovered: options.Hovered, FieldFace: true, Plain: options.Plain, Invalid: input.Err != nil, Disabled: options.Disabled,

@@ -38,7 +38,7 @@ func publishNotice(m *Model, operation, kind, message string) uint64 {
 	return m.notification.items[len(m.notification.items)-1].ID
 }
 
-func noticeByID(t *testing.T, m Model, id uint64) notificationItem {
+func noticeByID(t *testing.T, m Model, id uint64) Notification {
 	t.Helper()
 	for _, item := range m.notification.items {
 		if item.ID == id {
@@ -46,13 +46,13 @@ func noticeByID(t *testing.T, m Model, id uint64) notificationItem {
 		}
 	}
 	t.Fatalf("notification %d disappeared", id)
-	return notificationItem{}
+	return Notification{}
 }
 
 func TestNotificationBodyShowsResultAndOnlyAddsContextToFailures(t *testing.T) {
 	for _, language := range []string{i18n.English, i18n.Chinese} {
 		locale := i18n.New(language)
-		item := notificationItem{Page: "profiles", Context: "Refresh Office", Message: "Result"}
+		item := Notification{Page: "profiles", Context: "Refresh Office", Message: "Result"}
 		for kind, want := range map[string]string{
 			"done": "Result", "info": "Result", "working": "⠋ Result",
 			"warning": locale.T("notification.message", locale.T("notification.warning"), "Result"),
@@ -67,7 +67,7 @@ func TestNotificationBodyShowsResultAndOnlyAddsContextToFailures(t *testing.T) {
 }
 
 func TestNotificationDetailsRequireAdditionalText(t *testing.T) {
-	item := notificationItem{Context: "Refresh Office", Message: "Current subscription: Office\ntimeout"}
+	item := Notification{Context: "Refresh Office", Message: "Current subscription: Office\ntimeout"}
 	for _, duplicate := range []string{"", "  ", item.Message, "\x1b[31mtimeout\x1b[0m\n"} {
 		item.Details = duplicate
 		if extra := notificationExtra(item); extra != "" {

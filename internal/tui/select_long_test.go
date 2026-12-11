@@ -16,12 +16,12 @@ import (
 	"github.com/nelvko/lazyclash/internal/tui/components"
 )
 
-func TestDropdownPagingHintUsesReadableTextBesideDivider(t *testing.T) {
+func TestSelectPagingHintUsesReadableTextBesideDivider(t *testing.T) {
 	for _, preference := range []string{preferences.ThemeDark, preferences.ThemeLight} {
 		for _, profile := range []colorprofile.Profile{colorprofile.TrueColor, colorprofile.ANSI256} {
 			t.Run(preference+"/"+profile.String(), func(t *testing.T) {
 				m := Model{width: 24, height: 12, theme: preference, colorProfile: profile}
-				d := components.Dropdown{Value: "node", Items: []components.MenuItem{{ID: "node", Label: strings.Repeat("上海节点", 30)}}}
+				d := components.Select{Value: "node", Items: []components.MenuItem{{ID: "node", Label: strings.Repeat("上海节点", 30)}}}
 				d.Show(&m.menu, layout.Region{ID: "group", W: 12, H: 1})
 				m.screen = m.renderMenu("", m.height)
 				cells := themeViewCells(m)

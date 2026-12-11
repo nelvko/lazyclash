@@ -42,7 +42,7 @@ func (m *Model) connectionControls() layout.Block {
 }
 
 func (m *Model) connectionToolbarRows(width int) int {
-	rows := m.connectionSearchToolbar(width).Rows(width) + 1
+	rows := m.connectionSearchBar(width).Rows(width) + 1
 	if status, _ := m.connectionStatus(); status != "" {
 		rows++
 	}
@@ -51,7 +51,7 @@ func (m *Model) connectionToolbarRows(width int) int {
 
 func (m *Model) connectionSearchWidth(width int) int {
 	fieldWidth, _ := m.connectionSearchGeometry(width)
-	return components.InputFieldTextWidth(fieldWidth, components.SearchControlWidth(m.connectionFilterButtons()), true)
+	return components.InputTextWidth(fieldWidth, components.SearchControlWidth(m.connectionFilterButtons()), true)
 }
 
 func (m *Model) connectionsToolbar(width, rows int) layout.Block {

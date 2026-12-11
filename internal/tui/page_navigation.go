@@ -318,7 +318,7 @@ func (m *Model) revealContentFocus() {
 	if m.providersOpen || m.form != "" || m.wizard.open || m.wizard.networkOpen || m.ports.open || m.notification.panel.open || m.sidebarOpen {
 		return
 	}
-	if m.menu.IsOpen() && !m.menu.DropdownOpen(overview.RouteGroupID) {
+	if m.menu.IsOpen() && !m.menu.SelectOpen(overview.RouteGroupID) {
 		return
 	}
 	for _, target := range m.contentTargets() {
@@ -342,7 +342,7 @@ func (m *Model) segmentNavigation(key string) bool {
 	default:
 		return false
 	}
-	var control components.SegmentedControl
+	var control components.Segmented
 	switch {
 	case m.page == "overview" && (strings.HasPrefix(m.focus, "mode.") || m.focus == overview.ReapplyModeID):
 		control, _ = m.overviewFrame().ModeControl()

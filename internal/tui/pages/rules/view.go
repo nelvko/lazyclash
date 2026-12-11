@@ -32,13 +32,13 @@ func (m View) FilterButtons() layout.Block {
 }
 
 func (m View) SearchWidth(width int) int {
-	bar := m.SearchToolbar()
+	bar := m.SearchBar()
 	fieldWidth, _ := bar.SearchGeometry(width)
-	return components.InputFieldTextWidth(fieldWidth, bar.MatchingWidth, true)
+	return components.InputTextWidth(fieldWidth, bar.MatchingWidth, true)
 }
 
-func (m View) SearchToolbar() components.SearchToolbar {
-	bar := components.SearchToolbar{MatchingWidth: components.SearchControlWidth(m.FilterButtons())}
+func (m View) SearchBar() components.SearchBar {
+	bar := components.SearchBar{MatchingWidth: components.SearchControlWidth(m.FilterButtons())}
 	if m.ready(m.Idle) {
 		bar.CountWidth = components.SearchCountWidth(len(m.Snapshot.Rules))
 	}
@@ -58,11 +58,11 @@ func (m View) CountLabel() string {
 
 func (m View) Toolbar(width, rows int) layout.Block {
 	MatchErr := m.List(m.Idle).MatchErr
-	bar := m.SearchToolbar()
+	bar := m.SearchBar()
 	fieldWidth, _ := bar.SearchGeometry(width)
 	input := m.Search
 	input.Placeholder = m.Locale.T("rules.search_placeholder")
-	search := components.InputField(input, components.InputFieldOptions{
+	search := components.Input(input, components.InputOptions{
 		ID: "rules.search", ClearID: "rules.clear", Surface: theme.Background,
 		Width:   min(components.MaxInputWidth, max(1, fieldWidth)),
 		Focused: m.Controls.Focus == "rules.search", Hovered: m.Controls.Hover == "rules.search",
@@ -152,7 +152,7 @@ func (m View) rulesBodyLeading(width int, list *List) layout.Block {
 	var body layout.Block
 	// Very short terminals fold the fixed toolbar into the scrollable body.
 	if m.FixedRows == 0 {
-		body = m.Toolbar(width, m.SearchToolbar().Rows(width))
+		body = m.Toolbar(width, m.SearchBar().Rows(width))
 	}
 	if len(list.Rows) == 0 {
 		state := m.EmptyState()
@@ -549,7 +549,7 @@ func (m View) Help() string {
 }
 
 func (m View) ToolbarRows(width int) int {
-	return m.SearchToolbar().Rows(width)
+	return m.SearchBar().Rows(width)
 }
 
 func (m View) empty(width, height int, state components.EmptyStateOptions) layout.Block {

@@ -11,7 +11,7 @@ import (
 const copyNotificationKey = "clipboard.copy"
 
 func (n *notificationState) copyNotificationIndex() int {
-	return slices.IndexFunc(n.items, func(item notificationItem) bool { return item.Key == copyNotificationKey })
+	return slices.IndexFunc(n.items, func(item Notification) bool { return item.Key == copyNotificationKey })
 }
 
 func (m *Model) notifyCopyRequest(write tea.Cmd, template bool) tea.Cmd {
@@ -21,7 +21,7 @@ func (m *Model) notifyCopyRequest(write tea.Cmd, template bool) tea.Cmd {
 	}
 	n := &m.notification
 	n.nextOperation++
-	n.publish(notificationItem{
+	n.publish(Notification{
 		Operation: n.nextOperation, Key: copyNotificationKey, Page: m.page,
 		Kind: "done", Message: message, remaining: notificationSuccessDuration,
 	}, n.copyNotificationIndex())

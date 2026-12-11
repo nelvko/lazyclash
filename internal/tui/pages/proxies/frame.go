@@ -26,7 +26,7 @@ type Frame struct {
 	Focus, Hover                                         string
 	Theme                                                string
 	Spinner                                              string
-	Dropdown                                             string
+	OpenSelect                                           string
 	Width, Height                                        int
 	WideWidth                                            int
 	BodyWidth                                            int

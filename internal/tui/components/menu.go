@@ -22,8 +22,8 @@ type MenuResult struct {
 	Closed bool
 }
 
-// actionMenu owns presentation and input only. Its caller resolves action IDs
-// against the current application state before performing an operation.
+// Menu owns popup presentation and input. Its caller resolves returned IDs
+// against the current application state before committing a value or action.
 type Menu struct {
 	open                 bool
 	items                []MenuItem
@@ -32,13 +32,15 @@ type Menu struct {
 	bounds               layout.Region
 	framed               bool
 	anchor               layout.Region
-	dropdown             *Dropdown
-	detail               dropdownDetail
+	iconAnchor           bool
+	selector             *Select
+	detail               selectDetail
 	optionY, optionCount int
 }
 
 func (m Menu) IsOpen() bool          { return m.open }
-func (m Menu) HasDropdown() bool     { return m.dropdown != nil }
+func (m Menu) HasSelect() bool       { return m.selector != nil }
+func (m Menu) IsAnchored() bool      { return m.HasSelect() || m.iconAnchor }
 func (m Menu) Origin() (int, int)    { return m.x, m.y }
 func (m Menu) Anchor() layout.Region { return m.anchor }
 func (m Menu) Bounds() layout.Region { return m.bounds }
@@ -79,7 +81,14 @@ func (m *Menu) Show(items []MenuItem, x, y int) {
 	m.move(1)
 }
 
-// setAnchor keeps a popup attached to its trigger after layout or resize.
+// ShowAtIcon opens an action menu next to a control rather than at a mouse point.
+func (m *Menu) ShowAtIcon(items []MenuItem, anchor layout.Region) {
+	m.Show(items, anchor.X, anchor.Y)
+	m.iconAnchor = true
+	m.SetAnchor(anchor)
+}
+
+// SetAnchor keeps a popup attached to its trigger after layout or resize.
 func (m *Menu) SetAnchor(anchor layout.Region) {
 	m.anchor = anchor
 	m.x, m.y = anchor.X, anchor.Y+max(1, anchor.H)
@@ -108,7 +117,7 @@ func (m *Menu) SetItems(items []MenuItem) {
 		}
 	}
 	if m.selected < 0 || m.items[m.selected].DisabledReason != "" {
-		if m.dropdown != nil && id != "" {
+		if m.selector != nil && id != "" {
 			// Enter after a refresh must never confirm a different option.
 			m.selected = -1
 			m.Dismiss()
@@ -124,8 +133,8 @@ func (m *Menu) move(delta int) {
 		return
 	}
 	// Use the option rows from layout, not the frame: even a frameless
-	// dropdown must stop at its ends when not all options fit.
-	clamp := m.dropdown != nil && m.optionCount > 0 && m.optionCount < count
+	// anchored popup must stop at its ends when not all options fit.
+	clamp := m.IsAnchored() && m.optionCount > 0 && m.optionCount < count
 	index := m.selected
 	if index < 0 && delta < 0 {
 		index = count // End starts just after the final item.
@@ -273,9 +282,18 @@ func (m *Menu) View(base string, width, height, contentBottom int, showCursor bo
 		return base
 	}
 	x, menuWidth, longest := m.x, 0, 0
-	if m.dropdown != nil {
-		x, menuWidth, longest = m.dropdown.popupGeometry(m.anchor, width)
-	} else {
+	switch {
+	case m.selector != nil:
+		x, menuWidth, longest = m.selector.popupGeometry(m.anchor, width)
+	case m.iconAnchor:
+		// Align the surface beside the icon and keep the same action column
+		// while it flips across the trigger or the viewport edge.
+		for _, item := range m.items {
+			longest = max(longest, ansi.StringWidth(item.Text()))
+		}
+		x = m.anchor.X + min(2, max(0, m.anchor.W-1))
+		menuWidth = min(width, longest+7)
+	default:
 		for _, item := range m.items {
 			menuWidth = max(menuWidth, ansi.StringWidth(item.Text())+4)
 		}
@@ -283,7 +301,7 @@ func (m *Menu) View(base string, width, height, contentBottom int, showCursor bo
 	}
 	space, above := available, false
 	anchorTop, anchorBottom := 0, 0
-	if m.dropdown != nil {
+	if m.IsAnchored() {
 		anchorTop = min(available, max(0, m.anchor.Y))
 		anchorBottom = min(available, max(0, m.anchor.Y+max(1, m.anchor.H)))
 		below := available - anchorBottom
@@ -293,7 +311,7 @@ func (m *Menu) View(base string, width, height, contentBottom int, showCursor bo
 		}
 		// Pick the opening direction for the longest option. Moving the
 		// cursor between short and long values must not flip the popup.
-		if inner := max(1, menuWidth-2); longest > m.dropdown.labelColumns(inner) {
+		if inner := max(1, menuWidth-2); m.selector != nil && longest > m.selector.labelColumns(inner) {
 			desired += 1 + (longest+inner-1)/inner
 		}
 		if below >= desired {
@@ -310,7 +328,7 @@ func (m *Menu) View(base string, width, height, contentBottom int, showCursor bo
 		}
 	}
 	m.framed = menuWidth >= 4 && space >= 3
-	if m.dropdown != nil && longest > m.dropdown.labelColumns(menuWidth-2) && (space < 5 || menuWidth < 6) {
+	if m.selector != nil && longest > m.selector.labelColumns(menuWidth-2) && (space < 5 || menuWidth < 6) {
 		m.framed = false // Keep the scarce cells for reading the name.
 	}
 	padding := 0
@@ -328,7 +346,7 @@ func (m *Menu) View(base string, width, height, contentBottom int, showCursor bo
 		m.offset = max(m.offset, m.selected-visible+1)
 	}
 	y := m.y
-	if m.dropdown != nil {
+	if m.IsAnchored() {
 		y = anchorBottom
 		if above {
 			y = anchorTop - menuHeight
@@ -353,15 +371,15 @@ func (m *Menu) View(base string, width, height, contentBottom int, showCursor bo
 	for i := m.offset; i < m.offset+visible; i++ {
 		item := m.items[i]
 		var line string
-		if m.dropdown != nil {
+		if m.selector != nil {
 			if m.detail.inline && i == m.selected {
 				item.Label = m.detail.lines[0]
-				if m.dropdown.labelColumns(inner) < 2 {
+				if m.selector.labelColumns(inner) < 2 {
 					body = append(body, theme.Render(layout.Pad(item.Label, inner), theme.Foreground, theme.SelectionBackground, false))
 					continue
 				}
 			}
-			line = m.dropdown.OptionRow(item, inner, i == m.selected, showCursor, 0)
+			line = m.selector.OptionRow(item, inner, i == m.selected, showCursor, 0)
 		} else {
 			line = actionMenuRow(item, inner, i == m.selected)
 		}
@@ -372,11 +390,14 @@ func (m *Menu) View(base string, width, height, contentBottom int, showCursor bo
 	}
 	lines := make([]string, 0, menuHeight)
 	edge := theme.Border
-	if m.dropdown != nil {
-		edge = DropdownFrameColor(showCursor)
+	if m.iconAnchor && !showCursor {
+		edge = theme.Divider
+	}
+	if m.selector != nil {
+		edge = SelectFrameColor(showCursor)
 	}
 	var rail []string
-	if m.framed && m.dropdown != nil {
+	if m.framed && m.selector != nil {
 		// Use the existing non-interactive frame cell. Unframed fallbacks
 		// already need the full width for the cursor, name and checkmark.
 		rail = Scrollbar(visible, m.offset, visible, len(m.items), theme.Raised)

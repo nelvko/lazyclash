@@ -272,7 +272,7 @@ func (m *Model) paintWorkspacePreview(surface components.Surface, x, y, width, h
 		return nil
 	}
 	c := &m.profileDialogs.customization
-	tabs := components.TextTabs{
+	tabs := components.Tabs{
 		Selected: customizationPreviewPrefix + c.previewTab, Focused: c.page.focus, Hovered: m.hover,
 		Variant: components.LineTabs, Surface: modalBackground,
 		Plain: m.buttonPlain(), Gap: 2,
@@ -281,7 +281,7 @@ func (m *Model) paintWorkspacePreview(surface components.Surface, x, y, width, h
 		tabs.Variant, tabs.Compact = components.MinimalTabs, true
 	}
 	for _, tab := range customizationPreviewTabs {
-		item := components.TextTab{ID: customizationPreviewPrefix + tab, Label: m.tr("customization.preview." + tab), Disabled: m.busy}
+		item := components.Tab{ID: customizationPreviewPrefix + tab, Label: m.tr("customization.preview." + tab), Disabled: m.busy}
 		if tab == "diagnostics" {
 			if count := m.workspaceDiagnosticCount(); count > 0 {
 				item.Count = strconv.Itoa(count)

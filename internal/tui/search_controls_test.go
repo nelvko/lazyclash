@@ -69,9 +69,9 @@ func TestSearchControlsKeepRuleCountsAndInvalidExpressionVisible(t *testing.T) {
 			t.Run(fmt.Sprint(language, "/", width), func(t *testing.T) {
 				m := rulesModel(t, &fakeBackend{})
 				m.locale = i18n.New(language)
-				layout := m.rulesView().SearchToolbar()
+				layout := m.rulesView().SearchBar()
 				fieldWidth, _ := layout.SearchGeometry(width)
-				fieldRows := components.InputFieldRows(fieldWidth, layout.MatchingWidth, true)
+				fieldRows := components.InputRows(fieldWidth, layout.MatchingWidth, true)
 				wrapped := width < 34
 				wantRows := fieldRows
 				if wrapped {

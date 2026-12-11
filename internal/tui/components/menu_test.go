@@ -28,6 +28,36 @@ func menuRowClick(m Menu, row int, button tea.MouseButton) tea.MouseClickMsg {
 	return tea.MouseClickMsg{X: m.bounds.X + padding, Y: m.optionY + row, Button: button}
 }
 
+func TestIconAnchoredActionMenuKeepsBoundsWithoutSelectState(t *testing.T) {
+	items := []MenuItem{{ID: "edit", Label: "编辑网站"}, {ID: "remove", Label: "删除网站"}}
+	var m Menu
+	anchor := layout.Region{ID: "website", X: 10, Y: 3, W: 4, H: 1}
+	m.ShowAtIcon(items, anchor)
+	if !m.IsAnchored() || m.HasSelect() || m.SelectOpen(anchor.ID) || m.SelectedItem().ID != "edit" {
+		t.Fatal("icon popup is not an anchored action menu")
+	}
+	width := ansi.StringWidth(items[0].Label) + 7
+	for _, pos := range []struct {
+		x, y, popupX, popupY int
+	}{{10, 3, 12, 4}, {38, 16, 40 - width, 12}} {
+		anchor.X, anchor.Y = pos.x, pos.y
+		m.SetAnchor(anchor)
+		view := ansi.Strip(m.View("", 40, 20, 19, false))
+		if m.bounds != (layout.Region{X: pos.popupX, Y: pos.popupY, W: width, H: 4}) {
+			t.Fatalf("action popup drifted from anchor %+v: %+v", anchor, m.bounds)
+		}
+		if !strings.Contains(view, "› 编辑网站") || strings.Contains(view, "✓") {
+			t.Fatal("action popup must show focus but no selected value")
+		}
+		remove := m.OptionRegion(1)
+		click := tea.MouseClickMsg{X: remove.X + 2, Y: remove.Y, Button: tea.MouseLeft}
+		copy := m
+		if result := copy.Mouse(click); result != (MenuResult{Action: "remove", Closed: true}) {
+			t.Fatalf("action hit did not follow its flipped popup: %+v", result)
+		}
+	}
+}
+
 func TestActionMenuKeyboardSkipsDisabledItemsAndReturnsAction(t *testing.T) {
 	var m Menu
 	items := testMenuItems()

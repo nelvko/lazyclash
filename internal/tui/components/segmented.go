@@ -15,26 +15,26 @@ type Segment struct {
 	Disabled         bool
 }
 
-// SegmentedControl displays one page-owned selection. Moving keyboard focus
+// Segmented displays one page-owned selection. Moving keyboard focus
 // never changes that selection. Each hit region covers the whole segment.
-type SegmentedControl struct {
+type Segmented struct {
 	Items                      []Segment
 	Selected, Focused, Hovered string
 	Disabled, Plain, Dim       bool
 }
 
-func (s SegmentedControl) index(id string) int {
+func (s Segmented) index(id string) int {
 	return slices.IndexFunc(s.Items, func(item Segment) bool { return item.ID == id })
 }
 
-func (s SegmentedControl) Contains(id string) bool { return s.index(id) >= 0 }
+func (s Segmented) Contains(id string) bool { return s.index(id) >= 0 }
 
-func (s SegmentedControl) Enabled(id string) bool {
+func (s Segmented) Enabled(id string) bool {
 	i := s.index(id)
 	return !s.Disabled && i >= 0 && !s.Items[i].Disabled
 }
 
-func (s SegmentedControl) NextFocus(step int) string {
+func (s Segmented) NextFocus(step int) string {
 	i := s.index(s.Focused)
 	if i < 0 || s.Disabled {
 		return ""
@@ -50,7 +50,7 @@ func (s SegmentedControl) NextFocus(step int) string {
 
 // Equal segments wrap in reading order. Keep two count cells even on wrapped
 // rows so a second digit cannot move a label, a hit region or a nearby input.
-func (s SegmentedControl) dimensions(width int) (segmentWidth, perRow int) {
+func (s Segmented) dimensions(width int) (segmentWidth, perRow int) {
 	if width <= 0 || len(s.Items) == 0 {
 		return 0, 0
 	}
@@ -66,7 +66,7 @@ func (s SegmentedControl) dimensions(width int) (segmentWidth, perRow int) {
 	return segmentWidth, width / segmentWidth
 }
 
-func (s SegmentedControl) Rows(width int) int {
+func (s Segmented) Rows(width int) int {
 	_, perRow := s.dimensions(width)
 	if perRow == 0 {
 		return 0
@@ -74,7 +74,7 @@ func (s SegmentedControl) Rows(width int) int {
 	return (len(s.Items) + perRow - 1) / perRow
 }
 
-func (s SegmentedControl) Layout(width int) layout.Block {
+func (s Segmented) Layout(width int) layout.Block {
 	var b layout.Block
 	w, perRow := s.dimensions(width)
 	if perRow == 0 {
@@ -93,7 +93,7 @@ func (s SegmentedControl) Layout(width int) layout.Block {
 	return b
 }
 
-func (s SegmentedControl) face(item Segment, width int) string {
+func (s Segmented) face(item Segment, width int) string {
 	selected := item.ID == s.Selected
 	blocked := s.Disabled || item.Disabled
 	hovered := item.ID == s.Hovered && !blocked

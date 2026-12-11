@@ -10,35 +10,35 @@ import (
 )
 
 const (
-	textTabGap       = 2
-	textTabUnderline = "━"
+	tabGap       = 2
+	tabUnderline = "━"
 )
 
-type textTabsVariant uint8
+type tabsVariant uint8
 
 const (
-	MinimalTabs textTabsVariant = iota
+	MinimalTabs tabsVariant = iota
 	LineTabs
 )
 
-type TextTab struct {
+type Tab struct {
 	ID, Label, Count string
 	CountWidth       int // Optional count-cell reserve when all tabs fit on one row.
 	Disabled         bool
 }
 
-// TextTabs lays out labels and enabled hit regions for a page-owned selection and focus.
-type TextTabs struct {
-	Items                      []TextTab
+// Tabs lays out labels and enabled hit regions for a page-owned selection and focus.
+type Tabs struct {
+	Items                      []Tab
 	Selected, Focused, Hovered string
-	Variant                    textTabsVariant
+	Variant                    tabsVariant
 	Surface                    string // Optional override for tabs on a dialog surface.
 	Inset                      int    // Line variant: horizontal margin.
 	Gap                        int    // Space between tab slots, including the next focus marker.
 	Dim, Plain, Compact        bool
 }
 
-func (t TextTabs) rowHeight() int {
+func (t Tabs) rowHeight() int {
 	if t.Variant == MinimalTabs && (t.Compact || t.Plain) {
 		return 1
 	}
@@ -46,29 +46,29 @@ func (t TextTabs) rowHeight() int {
 }
 
 type placedTab struct {
-	item                 TextTab
+	item                 Tab
 	x, labelWidth, width int
 	label, count         string
 }
 
-type textTabsRow struct {
+type tabsRow struct {
 	tabs []placedTab
 	end  int // Includes any reserved count space after the last item.
 }
 
-type textTabsLayout struct {
+type tabsLayout struct {
 	width, inset, marker int
-	rows                 []textTabsRow
+	rows                 []tabsRow
 }
 
 // Measure in terminal cells once. The label, count, indicator and pointer
 // target all use these placements, including when a group wraps.
-func (t TextTabs) measure(width int) textTabsLayout {
-	l := textTabsLayout{width: width}
+func (t Tabs) measure(width int) tabsLayout {
+	l := tabsLayout{width: width}
 	if width <= 0 || len(t.Items) == 0 {
 		return l
 	}
-	gap := textTabGap
+	gap := tabGap
 	if t.Variant == LineTabs {
 		l.inset = min(max(0, t.Inset), (width-1)/2)
 	}
@@ -110,7 +110,7 @@ func (t TextTabs) measure(width int) textTabsLayout {
 		x := start
 		last := len(l.rows) - 1
 		if last < 0 || l.rows[last].end+gap+slot > end {
-			l.rows = append(l.rows, textTabsRow{})
+			l.rows = append(l.rows, tabsRow{})
 		} else {
 			x = l.rows[last].end + gap
 		}
@@ -121,9 +121,9 @@ func (t TextTabs) measure(width int) textTabsLayout {
 	return l
 }
 
-func (t TextTabs) Layout(width int) layout.Block { return t.renderLayout(t.measure(width)) }
+func (t Tabs) Layout(width int) layout.Block { return t.renderLayout(t.measure(width)) }
 
-func (t TextTabs) renderLayout(l textTabsLayout) layout.Block {
+func (t Tabs) renderLayout(l tabsLayout) layout.Block {
 	height := t.rowHeight()
 	var b layout.Block
 	line := t.Variant == LineTabs
@@ -163,19 +163,19 @@ func (t TextTabs) renderLayout(l textTabsLayout) layout.Block {
 	return b
 }
 
-func (t TextTabs) indicator(l textTabsLayout, surface string, x, width int) string {
-	stroke := theme.Render(strings.Repeat(textTabUnderline, width), theme.Accent, surface, t.Dim)
+func (t Tabs) indicator(l tabsLayout, surface string, x, width int) string {
+	stroke := theme.Render(strings.Repeat(tabUnderline, width), theme.Accent, surface, t.Dim)
 	if t.Variant == MinimalTabs {
 		return strings.Repeat(" ", x) + stroke
 	}
 	margin := strings.Repeat(" ", l.inset)
 	rail := func(cells int) string {
-		return theme.Render(strings.Repeat("─", cells), theme.TextTabDivider, surface, t.Dim)
+		return theme.Render(strings.Repeat("─", cells), theme.TabDivider, surface, t.Dim)
 	}
 	return theme.Render(margin+rail(x-l.inset)+stroke+rail(l.width-l.inset-x-width)+margin, theme.Foreground, surface, t.Dim)
 }
 
-func (t TextTabs) renderLabel(p placedTab, markerWidth int, surface string) string {
+func (t Tabs) renderLabel(p placedTab, markerWidth int, surface string) string {
 	selected := p.item.ID == t.Selected
 	ink, marker := theme.Muted, " "
 	if selected {

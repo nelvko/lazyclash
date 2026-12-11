@@ -59,8 +59,15 @@ func TestOverviewWebsiteMenuUsesNameAndWorksWithStoppedCore(t *testing.T) {
 	if !m.menu.IsOpen() || m.websiteMenu != site || m.focus != overview.WebsiteActionID(site) {
 		t.Fatal("right-clicking the name should focus the site and open its menu")
 	}
+	if !m.menu.IsAnchored() || m.menu.HasSelect() || m.menu.Anchor().ID != overview.WebsiteDragID(site) ||
+		!strings.Contains(ansi.Strip(m.screen), "› "+m.tr("dashboard.website.edit")) {
+		t.Fatal("site management did not keep its action menu anchored to the site name")
+	}
 	var actions []string
 	for _, item := range m.menu.Items() {
+		if item.Checked {
+			t.Fatal("site actions are not selected values")
+		}
 		actions = append(actions, item.ID)
 	}
 	if !slices.Equal(actions, []string{"edit", "remove"}) {
@@ -141,7 +148,7 @@ func TestOverviewWebsiteMenuRemovesSelectedSiteImmediately(t *testing.T) {
 			if calls != 1 || m.busy || m.form != "" || m.focus != tc.focus || !slices.Equal(m.overview.Sites(), want) || m.overview.Sites() == nil {
 				t.Fatalf("after removal got calls %d, sites %v, focus %q", calls, m.overview.Sites(), m.focus)
 			}
-			if tc.err != nil && !slices.ContainsFunc(m.notification.items, func(item notificationItem) bool {
+			if tc.err != nil && !slices.ContainsFunc(m.notification.items, func(item Notification) bool {
 				return item.Kind == "warning" && item.Message == m.localizeError(tc.err)
 			}) {
 				t.Fatalf("missing removal error in %+v", m.notification.items)

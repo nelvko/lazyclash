@@ -218,7 +218,7 @@ func (m *Model) renderLayout() {
 	} else if m.form == "website-list" {
 		m.screen, m.targets = m.renderWebsiteList(base)
 		if m.menu.IsOpen() {
-			m.anchorSelectionMenu(m.targets)
+			m.reanchorMenu(m.targets)
 			m.screen = m.renderMenu(m.screen, m.modalHeight())
 		}
 	} else if m.form == "website-editor" {
@@ -240,7 +240,7 @@ func (m *Model) renderLayout() {
 	} else if m.page == "connections" && m.connections.confirming {
 		m.screen, m.targets = m.renderConnectionsCloseAll(base)
 	} else if m.menu.IsOpen() {
-		m.anchorSelectionMenu(hits)
+		m.reanchorMenu(hits)
 		m.screen = m.renderMenu(base, dashboardContentBottom(o))
 	}
 	m.notification.overlays = notifications

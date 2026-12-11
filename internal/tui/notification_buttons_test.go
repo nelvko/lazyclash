@@ -18,7 +18,7 @@ import (
 
 func TestNotificationSuccessPaintsOneSurfaceThroughItsControls(t *testing.T) {
 	for _, compact := range []bool{false, true} {
-		item := notificationItem{ID: 7, Kind: "done", Message: "Saved"}
+		item := Notification{ID: 7, Kind: "done", Message: "Saved"}
 		o := dashboardOptions{Locale: i18n.New(i18n.English), Focus: "notification.close.7"}
 		card := notificationCard(item, o, 34, 4, compact)
 		screen := uv.NewScreenBuffer(card.Bounds.W, card.Bounds.H)
@@ -55,7 +55,7 @@ func TestNotificationButtonsKeepTheirBoundsAndMessageWhenFocused(t *testing.T) {
 			for _, plain := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%d/plain=%v", language, width, plain), func(t *testing.T) {
 					o := dashboardOptions{Locale: i18n.New(language), Busy: true, PlainButtons: plain}
-					item := notificationItem{ID: 7, Kind: "working", Message: "Saved.", Details: "Full details"}
+					item := Notification{ID: 7, Kind: "working", Message: "Saved.", Details: "Full details"}
 					before := notificationCard(item, o, width, 5, width < 54)
 					for _, target := range before.Targets {
 						o.Focus, o.Hover = target.ID, target.ID
@@ -95,7 +95,7 @@ func TestNotificationButtonsKeepTheirBoundsAndMessageWhenFocused(t *testing.T) {
 }
 
 func TestNotificationDetailsKeepsItsLabelOnHover(t *testing.T) {
-	item := notificationItem{ID: 1, Kind: "done", Message: strings.Repeat("Long message. ", 16)}
+	item := Notification{ID: 1, Kind: "done", Message: strings.Repeat("Long message. ", 16)}
 	for _, tc := range []struct {
 		width int
 		want  string
@@ -126,7 +126,7 @@ func TestNotificationCloseOnlyBoldsItsGlyphOnHover(t *testing.T) {
 					m := profileNavigationModel(size[0], size[1])
 					m.noColor, m.colorProfile = false, colorprofile.TrueColor
 					m.notification.source = m.notificationSource()
-					m.notification.publish(notificationItem{Kind: kind, Message: "Test result"}, -1)
+					m.notification.publish(Notification{Kind: kind, Message: "Test result"}, -1)
 					id := m.notification.nextID
 					control := fmt.Sprintf("notification.close.%d", id)
 					if surface == "detail" {
@@ -158,7 +158,7 @@ func TestNotificationDetailsAndCancelHover(t *testing.T) {
 				ctx := m.newJob("action")
 				t.Cleanup(m.cancel)
 				m.notification.source = m.notificationSource()
-				m.notification.publish(notificationItem{Kind: "working", Operation: m.notification.operation.ID,
+				m.notification.publish(Notification{Kind: "working", Operation: m.notification.operation.ID,
 					Message: strings.Repeat("Waiting for download. ", 160)}, -1)
 				id := m.notification.nextID
 				control := fmt.Sprintf("notification.%s.%d", action, id)

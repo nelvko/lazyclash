@@ -164,7 +164,7 @@ func (m View) Toolbar(width int) layout.Block {
 		}
 		trailing = layout.Block{Lines: []string{action}, Targets: []layout.Region{hit}}
 	}
-	body = components.InputField(input, components.InputFieldOptions{ID: "profiles.url", ClearID: "profiles.url.clear", ClearHovered: m.Hover == "profiles.url.clear", ClearFocused: m.Focus == "profiles.url.clear", Width: fieldWidth, Surface: theme.Background,
+	body = components.Input(input, components.InputOptions{ID: "profiles.url", ClearID: "profiles.url.clear", ClearHovered: m.Hover == "profiles.url.clear", ClearFocused: m.Focus == "profiles.url.clear", Width: fieldWidth, Surface: theme.Background,
 		Focused: m.Focus == "profiles.url", Hovered: m.Hover == "profiles.url", Invalid: invalid,
 		Disabled: disabled, Trailing: trailing, TrailingActiveWhenDisabled: importing && !m.Quitting})
 	if inline {

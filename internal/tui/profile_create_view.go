@@ -79,7 +79,7 @@ func (m *Model) profileFormField(field, width int) layout.Block {
 	}
 	heading := theme.Render(m.tr(label), color, modalBackground, false)
 	block := layout.Block{Lines: []string{heading}}
-	options := components.InputFieldOptions{
+	options := components.InputOptions{
 		ID: id, ClearID: id + ".clear", Width: width, Surface: modalBackground,
 		Focused: m.focus == id, Hovered: m.hover == id, Invalid: m.failure != "" && m.focus == id && m.profileCreateNotice() == nil,
 		Disabled: m.busy || m.quitting, ClearHovered: m.hover == id+".clear", ClearFocused: m.focus == id+".clear",
@@ -87,7 +87,7 @@ func (m *Model) profileFormField(field, width int) layout.Block {
 	if m.profileSourceReadOnly(field) {
 		options.ID, options.ClearID, options.Disabled = "", "", true
 	}
-	block.Append(components.InputField(*m.profileDialogs.fields.input(field), options))
+	block.Append(components.Input(*m.profileDialogs.fields.input(field), options))
 	return block
 }
 

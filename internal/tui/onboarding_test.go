@@ -97,7 +97,7 @@ func TestOnboardingInitialMessagesFocusInstallWithoutStartingWork(t *testing.T) 
 						case "setup.version":
 							label = m.wizard.updateCheck.LatestVersion
 						case "setup.method":
-							label = m.installDropdown(id).Label()
+							label = m.installSelect(id).Label()
 						}
 						if !strings.Contains(painted, label) {
 							t.Fatalf("%s target misses translated label %q: %q", id, label, painted)
