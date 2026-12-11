@@ -52,6 +52,7 @@ type Model struct {
 	inlineVersionCancel   context.CancelFunc
 	snapshotStale         bool // A mutation finished without a new full observation.
 	busy, quitting        bool
+	ctrlQuit              ctrlCState
 	id                    uint64
 	cancel                context.CancelFunc
 	opCtx                 context.Context

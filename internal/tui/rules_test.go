@@ -176,7 +176,7 @@ func TestRulesRequestsCancelOnNavigationModalActionAndQuit(t *testing.T) {
 			go func() { done <- request() }()
 			ctx := <-started
 			if action == "ctrl+c" {
-				m, _ = update(m, ctrlC())
+				m, _ = confirmCtrlCForTest(m)
 			} else {
 				m, _ = update(m, key(action))
 			}

@@ -453,9 +453,12 @@ func TestRuntimePortsLateResultCannotQuitWhileNewerRollbackIsPending(t *testing.
 	started, cleanupAllowed := make(chan struct{}), make(chan struct{})
 	b := &fakeBackend{snapshot: app.Snapshot{Installed: true}, applySettings: func(ctx context.Context, p app.RuntimeSettingsPlan) (app.RuntimeSettingsResult, error) {
 		close(started)
-		<-ctx.Done()
-		<-cleanupAllowed
-		return app.RuntimeSettingsResult{}, ctx.Err()
+		select {
+		case <-ctx.Done():
+			return app.RuntimeSettingsResult{}, ctx.Err()
+		case <-cleanupAllowed:
+			return app.RuntimeSettingsResult{}, errors.New("validated fixture rollback")
+		}
 	}}
 	m, cmd := saveOrdinaryPorts(t, portsModel(t, b))
 	run := actionCmd(t, cmd)
@@ -463,12 +466,12 @@ func TestRuntimePortsLateResultCannotQuitWhileNewerRollbackIsPending(t *testing.
 	go func() { done <- run() }()
 	<-started
 	id := m.id
-	m, cmd = update(m, ctrlC())
-	if cmd != nil || !m.busy || !m.quitting || !m.ports.cancelling {
+	m, cmd = confirmCtrlCForTest(m)
+	if cmd != nil || !m.busy || !m.ctrlQuit.waiting || m.quitting || m.opCtx.Err() != nil {
 		t.Fatal("Ctrl+C did not wait for the current task's rollback")
 	}
 	m, cmd = update(m, portsMsg{id: id - 1, kind: "apply"})
-	if cmd != nil || !m.busy || !m.quitting || m.ports.applied || m.id != id {
+	if cmd != nil || !m.busy || !m.ctrlQuit.waiting || m.quitting || m.ports.applied || m.id != id {
 		t.Fatal("late port result escaped a newer task's pending rollback")
 	}
 	close(cleanupAllowed)

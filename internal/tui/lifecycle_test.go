@@ -22,6 +22,9 @@ func TestQuittingDoesNotIssueServiceStop(t *testing.T) {
 		calls := 0
 		b := &fakeBackend{snapshot: app.Snapshot{Installed: true, Service: service.Status{Active: true, State: "active"}}, control: func(context.Context, string) error { calls++; return nil }}
 		m := ready(b)
+		if k, ok := event.(tea.KeyPressMsg); ok && k.String() == "ctrl+c" {
+			m = assertCtrlCOnlyWarns(t, m)
+		}
 		m, cmd := update(m, event)
 		expectQuit(t, cmd)
 		if calls != 0 || !m.snapshot.Service.Active {

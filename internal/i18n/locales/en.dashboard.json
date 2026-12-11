@@ -127,7 +127,7 @@
   "header.paused": "Paused",
   "header.ended": "Ended",
   "header.reconnect": "Reconnect",
-  "navigation.busy": "Esc Navigation · Cancel in progress notice · q / Ctrl+C Quit",
+  "navigation.busy": "Esc Navigation · Cancel in progress notice · q Quit · Ctrl+C twice to quit",
   "navigation.sidebar": "↑↓ Pages · → / Enter Content",
   "navigation.menu": "Enter Menu · 1–7 Content · Tab Controls",
   "navigation.updateProfiles": "Enter Update all subscriptions · Tab Content",

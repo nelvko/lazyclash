@@ -176,16 +176,22 @@ func TestSavedLanguageLoadsAndExplicitLanguageOverridesIt(t *testing.T) {
 	}
 }
 
-func TestLanguageSaveWaitsForCancellationBeforeQuit(t *testing.T) {
-	b := &fakeBackend{saveLanguage: func(ctx context.Context, _ string) error { <-ctx.Done(); return ctx.Err() }}
+func TestLanguageSaveSettlesBeforeConfirmedCtrlCQuits(t *testing.T) {
+	b := &fakeBackend{saveLanguage: func(ctx context.Context, _ string) error {
+		if ctx.Err() != nil {
+			t.Fatal("confirmed Ctrl+C canceled the preference write")
+		}
+		return nil
+	}}
 	m := languageModel(t, b)
 	m, cmd := chooseChineseLanguage(m)
-	m, quit := update(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
-	if quit != nil || !m.busy {
-		t.Fatal("quit before language save reached its cancellation boundary")
+	m, quit := confirmCtrlCForTest(m)
+	if quit != nil || !m.busy || !m.ctrlQuit.waiting || m.quitting {
+		t.Fatal("quit before language save reached its completion boundary")
 	}
 	m, quit = update(m, languageSaveResult(t, cmd))
-	if m.busy || quit == nil || m.locale.Language() != i18n.English {
-		t.Fatal("cancelled save switched language or prevented exit")
+	if m.busy || m.locale.Language() != i18n.Chinese {
+		t.Fatal("waiting changed the result of the language save")
 	}
+	expectQuit(t, quit)
 }

@@ -95,7 +95,7 @@ func TestRulesProvidersQuitAndCancellationStopReadsAndUpdates(t *testing.T) {
 		stop func(*Model)
 	}{
 		{"quit", func(m *Model) { *m, _ = update(*m, key("q")) }},
-		{"interrupt", func(m *Model) { *m, _ = update(*m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}) }},
+		{"double Ctrl+C", func(m *Model) { *m, _ = confirmCtrlCForTest(*m) }},
 		{"cancel task", func(m *Model) { m.cancelTask(true) }},
 		{"parent canceled", func(m *Model) { *m, _ = update(*m, parentCanceledMsg{}) }},
 	} {

@@ -299,12 +299,19 @@ func (m Model) View() tea.View {
 	// Style the canvas cells only. View's foreground/background properties emit
 	// OSC 10/11 and change the terminal's default palette, which we do not own.
 	light := m.effectiveTheme() == preferences.ThemeLight
-	view := tea.NewView(theme.Adapt(theme.Render(m.screen, theme.Foreground, m.canvasBackground(), false), profile, light))
+	screen, noticeY := m.ctrlCNotice(m.screen)
+	view := tea.NewView(theme.Adapt(theme.Render(screen, theme.Foreground, m.canvasBackground(), false), profile, light))
+	view.KeyboardEnhancements.ReportEventTypes = true
+	view.ReportFocus = true // Blurring disarms a pending Ctrl+C confirmation.
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeAllMotion
 	view.Cursor = m.inputCursor()
 	if view.Cursor != nil {
-		view.Cursor.Color = theme.ForegroundForProfile(view.Cursor.Color, profile, light)
+		if view.Cursor.Position.Y >= noticeY {
+			view.Cursor = nil
+		} else {
+			view.Cursor.Color = theme.ForegroundForProfile(view.Cursor.Color, profile, light)
+		}
 	}
 	return view
 }

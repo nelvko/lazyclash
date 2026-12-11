@@ -149,7 +149,12 @@ func TestLogsLevelMenuClosesWithoutCommitWhenContextChanges(t *testing.T) {
 				m.navigate("rules")
 				m, _ = update(m, tea.WindowSizeMsg{Width: 120, Height: 32})
 			case "quit":
-				m, _ = update(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+				pending := m.menu.SelectedIndex()
+				m = assertCtrlCOnlyWarns(t, m)
+				if !m.ownsLogMenu() || m.menu.SelectedIndex() != pending {
+					t.Fatal("a first press should preserve the pending log-level selection")
+				}
+				m, _ = update(m, ctrlC())
 			}
 			if m.menu.IsOpen() || m.ownsLogMenu() || m.logs.Filters().Level != 2 {
 				t.Fatal("a context change left a stale selection menu open or committed its cursor value")

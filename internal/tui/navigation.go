@@ -309,7 +309,7 @@ func (m *Model) contextHelp() string {
 		case m.busy:
 			return m.tr("wizard.busy_help")
 		default:
-			return m.tr("wizard.help")
+			return m.tr("wizard.help") + " · " + m.tr("navigation.hints.quit")
 		}
 	}
 	if m.ports.open {

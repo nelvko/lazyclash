@@ -818,7 +818,7 @@ func TestResponsiveWizardModalAndFullPage(t *testing.T) {
 }
 
 func TestInstallCancellationWaitsForCleanupAndRejectsDuplicates(t *testing.T) {
-	for _, cancelWith := range []string{"keyboard", "parent"} {
+	for _, cancelWith := range []string{"cancel task", "parent"} {
 		t.Run(cancelWith, func(t *testing.T) {
 			started, canceled, allowCleanup := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			defer close(allowCleanup)
@@ -848,7 +848,7 @@ func TestInstallCancellationWaitsForCleanupAndRejectsDuplicates(t *testing.T) {
 			if cancelWith == "parent" {
 				m, cmd = update(m, parentCanceledMsg{})
 			} else {
-				m, cmd = update(m, ctrlC())
+				m.cancelTask(true)
 			}
 			if cmd != nil || !m.busy || !m.quitting || !m.wizard.cancelling {
 				t.Fatal("quit bypassed cleanup")
@@ -1070,7 +1070,7 @@ func TestNetworkCancellationQuitsOnlyAfterBothResults(t *testing.T) {
 				if parent {
 					m, cmd = update(m, parentCanceledMsg{})
 				} else {
-					m, cmd = update(m, ctrlC())
+					m, cmd = confirmCtrlCForTest(m)
 				}
 				if cmd != nil || !m.quitting || !m.busy {
 					t.Fatal("network quit did not await both requests")

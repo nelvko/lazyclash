@@ -127,7 +127,7 @@
   "header.paused": "已暂停",
   "header.ended": "已结束",
   "header.reconnect": "重新连接",
-  "navigation.busy": "Esc 导航 · 在进度通知中取消 · q / Ctrl+C 退出",
+  "navigation.busy": "Esc 导航 · 在进度通知中取消 · q 退出 · Ctrl+C 两次退出",
   "navigation.sidebar": "↑↓ 切页 · → / Enter 内容",
   "navigation.menu": "Enter 菜单 · 1–7 内容 · Tab 控件",
   "navigation.updateProfiles": "Enter 更新全部订阅 · Tab 内容",

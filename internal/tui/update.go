@@ -19,6 +19,29 @@ import (
 )
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// The terminal owns copying. Handle only Ctrl+C that reaches LazyClash,
+	// before ordinary input can end a selection or a clipboard request.
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "ctrl+c" {
+		cmd := m.pressCtrlC(key, time.Now())
+		return m, cmd
+	}
+	if event, ok := msg.(ctrlCExpired); ok {
+		if !m.ctrlQuit.waiting && m.ctrlQuit.deadline == event.deadline {
+			m.ctrlQuit = ctrlCState{}
+		}
+		return m, nil
+	}
+	if m.ctrlQuit.waiting {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.MouseMsg, tea.PasteMsg:
+			return m, nil
+		}
+	} else if m.ctrlQuit.hint != "" {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg, tea.BlurMsg:
+			m.ctrlQuit = ctrlCState{}
+		}
+	}
 	switch msg.(type) {
 	case tea.BlurMsg, tea.WindowSizeMsg, tea.KeyPressMsg, tea.PasteMsg:
 		m.endProfileTextareaSelection()
@@ -267,6 +290,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	default:
 		cmd = m.forwardTextInput(msg)
+	}
+	if m.ctrlQuit.waiting && !m.busy && !m.keyHints.pending {
+		exit := m.ctrlCWorkSettled()
+		if m.quitting {
+			return m, exit
+		}
+		cmd = tea.Batch(cmd, exit)
 	}
 	m.reconcileStartPort()
 	m.syncNotification()

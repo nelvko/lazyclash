@@ -29,13 +29,6 @@ func (m *Model) handleKey(v tea.KeyPressMsg) (tea.Cmd, bool) {
 			return cmd, false
 		}
 	}
-	if key == "ctrl+c" {
-		cmd = m.requestQuit()
-		if cmd != nil {
-			return cmd, true
-		}
-		return cmd, false
-	}
 	if key == "esc" || key == "?" || key == "？" || key == "f1" {
 		_, _, editing := m.activeInputField()
 		if m.tooltip.key(v, m.tooltipFocus(), editing || m.ports.open && m.ports.editingText()) {
